@@ -1,0 +1,432 @@
+$	org.vcell.api.types.rpc.VCellApiRpcBody
+$.rpcDestination	enum org.vcell.api.types.rpc.VCellApiRpcBody$RpcDestination.DataRequestQueue
+$.rpcRequest	org.vcell.api.types.rpc.VCellApiRpcRequest
+$.rpcRequest.username	"rpcwire-sample"
+$.rpcRequest.args	java.lang.Object[5]
+$.rpcRequest.args[0]	cbit.vcell.simdata.OutputContext
+$.rpcRequest.args[0].outputFunctions	cbit.vcell.solver.AnnotatedFunction[4]
+$.rpcRequest.args[0].outputFunctions[0]	cbit.vcell.solver.AnnotatedFunction
+$.rpcRequest.args[0].outputFunctions[0].fieldErrorString	null
+$.rpcRequest.args[0].outputFunctions[0].fieldFunctionType	cbit.vcell.math.VariableType$TwoCodeType
+$.rpcRequest.args[0].outputFunctions[0].fieldFunctionType.secondaryType	Integer 8
+$.rpcRequest.args[0].outputFunctions[0].fieldFunctionType.type	Integer 1
+$.rpcRequest.args[0].outputFunctions[0].fieldFunctionType.variableDomain	enum cbit.vcell.math.VariableType$VariableDomain.VARIABLEDOMAIN_VOLUME
+$.rpcRequest.args[0].outputFunctions[0].fieldFunctionType.name	"Volume"
+$.rpcRequest.args[0].outputFunctions[0].fieldFunctionType.units	"uM"
+$.rpcRequest.args[0].outputFunctions[0].fieldFunctionType.label	"Conc"
+$.rpcRequest.args[0].outputFunctions[0].fieldFunctionType.legacyWarn	Boolean false
+$.rpcRequest.args[0].outputFunctions[0].functionCategory	enum cbit.vcell.solver.AnnotatedFunction$FunctionCategory.OUTPUTFUNCTION
+$.rpcRequest.args[0].outputFunctions[0].displayName	"switch"
+$.rpcRequest.args[0].outputFunctions[0].exp	cbit.vcell.parser.Expression
+$.rpcRequest.args[0].outputFunctions[0].exp.infix()	"(((Ca > 0.5) && (IP3 <= 2.0)) || !((flux == 0.0)))"
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode	cbit.vcell.parser.ASTOrNode
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.parent	null
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children	cbit.vcell.parser.Node[2]
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[0]	cbit.vcell.parser.ASTAndNode
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[0].parent	@$.rpcRequest.args[0].outputFunctions[0].exp.rootNode
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[0].children	cbit.vcell.parser.Node[2]
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[0].children[0]	cbit.vcell.parser.ASTRelationalNode
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[0].children[0].operation	Integer 1
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[0].children[0].opString	">"
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[0].children[0].parent	@$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[0]
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[0].children[0].children	cbit.vcell.parser.Node[2]
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[0].children[0].children[0]	cbit.vcell.parser.ASTIdNode
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[0].children[0].children[0].name	"Ca"
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[0].children[0].children[0].parent	@$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[0].children[0]
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[0].children[0].children[0].children	null
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[0].children[0].children[0].id	Integer 13
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[0].children[0].children[1]	cbit.vcell.parser.ASTFloatNode
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[0].children[0].children[1].value	Double 0.5
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[0].children[0].children[1].parent	@$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[0].children[0]
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[0].children[0].children[1].children	null
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[0].children[0].children[1].id	Integer 12
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[0].children[0].id	Integer -1
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[0].children[1]	cbit.vcell.parser.ASTRelationalNode
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[0].children[1].operation	Integer 3
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[0].children[1].opString	"<="
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[0].children[1].parent	@$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[0]
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[0].children[1].children	cbit.vcell.parser.Node[2]
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[0].children[1].children[0]	cbit.vcell.parser.ASTIdNode
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[0].children[1].children[0].name	"IP3"
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[0].children[1].children[0].parent	@$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[0].children[1]
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[0].children[1].children[0].children	null
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[0].children[1].children[0].id	Integer 13
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[0].children[1].children[1]	cbit.vcell.parser.ASTFloatNode
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[0].children[1].children[1].value	Double 2.0
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[0].children[1].children[1].parent	@$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[0].children[1]
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[0].children[1].children[1].children	null
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[0].children[1].children[1].id	Integer 12
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[0].children[1].id	Integer -1
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[0].id	Integer 3
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[1]	cbit.vcell.parser.ASTNotNode
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[1].parent	@$.rpcRequest.args[0].outputFunctions[0].exp.rootNode
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[1].children	cbit.vcell.parser.Node[1]
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[1].children[0]	cbit.vcell.parser.ASTRelationalNode
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[1].children[0].operation	Integer 5
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[1].children[0].opString	"=="
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[1].children[0].parent	@$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[1]
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[1].children[0].children	cbit.vcell.parser.Node[2]
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[1].children[0].children[0]	cbit.vcell.parser.ASTIdNode
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[1].children[0].children[0].name	"flux"
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[1].children[0].children[0].parent	@$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[1].children[0]
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[1].children[0].children[0].children	null
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[1].children[0].children[0].id	Integer 13
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[1].children[0].children[1]	cbit.vcell.parser.ASTFloatNode
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[1].children[0].children[1].value	Double 0.0
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[1].children[0].children[1].parent	@$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[1].children[0]
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[1].children[0].children[1].children	null
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[1].children[0].children[1].id	Integer 12
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[1].children[0].id	Integer -1
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.children[1].id	Integer 10
+$.rpcRequest.args[0].outputFunctions[0].exp.rootNode.id	Integer 2
+$.rpcRequest.args[0].outputFunctions[0].exp.normalizedInfixString	null
+$.rpcRequest.args[0].outputFunctions[0].bConstant	null
+$.rpcRequest.args[0].outputFunctions[0].name	"fn_switch"
+$.rpcRequest.args[0].outputFunctions[0].domain	null
+$.rpcRequest.args[0].outputFunctions[0].beforeComment	null
+$.rpcRequest.args[0].outputFunctions[0].afterComment	null
+$.rpcRequest.args[0].outputFunctions[1]	cbit.vcell.solver.AnnotatedFunction
+$.rpcRequest.args[0].outputFunctions[1].fieldErrorString	null
+$.rpcRequest.args[0].outputFunctions[1].fieldFunctionType	@$.rpcRequest.args[0].outputFunctions[0].fieldFunctionType
+$.rpcRequest.args[0].outputFunctions[1].functionCategory	enum cbit.vcell.solver.AnnotatedFunction$FunctionCategory.OUTPUTFUNCTION
+$.rpcRequest.args[0].outputFunctions[1].displayName	null
+$.rpcRequest.args[0].outputFunctions[1].exp	cbit.vcell.parser.Expression
+$.rpcRequest.args[0].outputFunctions[1].exp.infix()	"((kf * (Ca ^ 2.0) / (1.0 + pow(IP3,1.5))) - exp(( - t / 10.0)))"
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode	cbit.vcell.parser.ASTAddNode
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.parent	null
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children	cbit.vcell.parser.Node[2]
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0]	cbit.vcell.parser.ASTMultNode
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].parent	@$.rpcRequest.args[0].outputFunctions[1].exp.rootNode
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children	cbit.vcell.parser.Node[3]
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[0]	cbit.vcell.parser.ASTIdNode
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[0].name	"kf"
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[0].parent	@$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0]
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[0].children	null
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[0].id	Integer 13
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[1]	cbit.vcell.parser.ASTPowerNode
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[1].parent	@$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0]
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[1].children	cbit.vcell.parser.Node[2]
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[1].children[0]	cbit.vcell.parser.ASTIdNode
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[1].children[0].name	"Ca"
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[1].children[0].parent	@$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[1]
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[1].children[0].children	null
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[1].children[0].id	Integer 13
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[1].children[1]	cbit.vcell.parser.ASTFloatNode
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[1].children[1].value	Double 2.0
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[1].children[1].parent	@$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[1]
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[1].children[1].children	null
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[1].children[1].id	Integer 12
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[1].id	Integer 9
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[2]	cbit.vcell.parser.ASTInvertTermNode
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[2].parent	@$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0]
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[2].children	cbit.vcell.parser.Node[1]
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[2].children[0]	cbit.vcell.parser.ASTAddNode
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[2].children[0].parent	@$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[2]
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children	cbit.vcell.parser.Node[2]
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[0]	cbit.vcell.parser.ASTFloatNode
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[0].value	Double 1.0
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[0].parent	@$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[2].children[0]
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[0].children	null
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[0].id	Integer 12
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[1]	cbit.vcell.parser.ASTFuncNode
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[1].funcName	"pow"
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[1].funcType	enum cbit.vcell.parser.ASTFuncNode$FunctionType.POW
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[1].parent	@$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[2].children[0]
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[1].children	cbit.vcell.parser.Node[2]
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[1].children[0]	cbit.vcell.parser.ASTIdNode
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[1].children[0].name	"IP3"
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[1].children[0].parent	@$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[1]
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[1].children[0].children	null
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[1].children[0].id	Integer 13
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[1].children[1]	cbit.vcell.parser.ASTFloatNode
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[1].children[1].value	Double 1.5
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[1].children[1].parent	@$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[1]
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[1].children[1].children	null
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[1].children[1].id	Integer 12
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[1].id	Integer 11
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[2].children[0].id	Integer 5
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].children[2].id	Integer 8
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[0].id	Integer 7
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[1]	cbit.vcell.parser.ASTMinusTermNode
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[1].parent	@$.rpcRequest.args[0].outputFunctions[1].exp.rootNode
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[1].children	cbit.vcell.parser.Node[1]
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[1].children[0]	cbit.vcell.parser.ASTFuncNode
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[1].children[0].funcName	"exp"
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[1].children[0].funcType	enum cbit.vcell.parser.ASTFuncNode$FunctionType.EXP
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[1].children[0].parent	@$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[1]
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[1].children[0].children	cbit.vcell.parser.Node[1]
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[1].children[0].children[0]	cbit.vcell.parser.ASTMultNode
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[1].children[0].children[0].parent	@$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[1].children[0]
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[1].children[0].children[0].children	cbit.vcell.parser.Node[2]
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[1].children[0].children[0].children[0]	cbit.vcell.parser.ASTMinusTermNode
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[1].children[0].children[0].children[0].parent	@$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[1].children[0].children[0]
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[1].children[0].children[0].children[0].children	cbit.vcell.parser.Node[1]
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[1].children[0].children[0].children[0].children[0]	cbit.vcell.parser.ASTIdNode
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[1].children[0].children[0].children[0].children[0].name	"t"
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[1].children[0].children[0].children[0].children[0].parent	@$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[1].children[0].children[0].children[0]
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[1].children[0].children[0].children[0].children[0].children	null
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[1].children[0].children[0].children[0].children[0].id	Integer 13
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[1].children[0].children[0].children[0].id	Integer 6
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[1].children[0].children[0].children[1]	cbit.vcell.parser.ASTInvertTermNode
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[1].children[0].children[0].children[1].parent	@$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[1].children[0].children[0]
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[1].children[0].children[0].children[1].children	cbit.vcell.parser.Node[1]
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[1].children[0].children[0].children[1].children[0]	cbit.vcell.parser.ASTFloatNode
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[1].children[0].children[0].children[1].children[0].value	Double 10.0
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[1].children[0].children[0].children[1].children[0].parent	@$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[1].children[0].children[0].children[1]
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[1].children[0].children[0].children[1].children[0].children	null
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[1].children[0].children[0].children[1].children[0].id	Integer 12
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[1].children[0].children[0].children[1].id	Integer 8
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[1].children[0].children[0].id	Integer 7
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[1].children[0].id	Integer 11
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.children[1].id	Integer 6
+$.rpcRequest.args[0].outputFunctions[1].exp.rootNode.id	Integer 5
+$.rpcRequest.args[0].outputFunctions[1].exp.normalizedInfixString	null
+$.rpcRequest.args[0].outputFunctions[1].bConstant	null
+$.rpcRequest.args[0].outputFunctions[1].name	"fn_rate"
+$.rpcRequest.args[0].outputFunctions[1].domain	null
+$.rpcRequest.args[0].outputFunctions[1].beforeComment	null
+$.rpcRequest.args[0].outputFunctions[1].afterComment	null
+$.rpcRequest.args[0].outputFunctions[2]	cbit.vcell.solver.AnnotatedFunction
+$.rpcRequest.args[0].outputFunctions[2].fieldErrorString	null
+$.rpcRequest.args[0].outputFunctions[2].fieldFunctionType	cbit.vcell.math.VariableType$TwoCodeType
+$.rpcRequest.args[0].outputFunctions[2].fieldFunctionType.secondaryType	Integer 9
+$.rpcRequest.args[0].outputFunctions[2].fieldFunctionType.type	Integer 2
+$.rpcRequest.args[0].outputFunctions[2].fieldFunctionType.variableDomain	enum cbit.vcell.math.VariableType$VariableDomain.VARIABLEDOMAIN_MEMBRANE
+$.rpcRequest.args[0].outputFunctions[2].fieldFunctionType.name	"Membrane"
+$.rpcRequest.args[0].outputFunctions[2].fieldFunctionType.units	"molecules/um^2"
+$.rpcRequest.args[0].outputFunctions[2].fieldFunctionType.label	"Density"
+$.rpcRequest.args[0].outputFunctions[2].fieldFunctionType.legacyWarn	Boolean false
+$.rpcRequest.args[0].outputFunctions[2].functionCategory	enum cbit.vcell.solver.AnnotatedFunction$FunctionCategory.OUTPUTFUNCTION
+$.rpcRequest.args[0].outputFunctions[2].displayName	"membrane fn"
+$.rpcRequest.args[0].outputFunctions[2].exp	cbit.vcell.parser.Expression
+$.rpcRequest.args[0].outputFunctions[2].exp.infix()	"((max(abs((Ca - IP3)), sqrt(flux)) * (t >= 1.0)) + (log((1.0 + Ca)) * (IP3 != 3.0)))"
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode	cbit.vcell.parser.ASTAddNode
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.parent	null
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children	cbit.vcell.parser.Node[2]
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0]	cbit.vcell.parser.ASTMultNode
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].parent	@$.rpcRequest.args[0].outputFunctions[2].exp.rootNode
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children	cbit.vcell.parser.Node[2]
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0]	cbit.vcell.parser.ASTFuncNode
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].funcName	"max"
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].funcType	enum cbit.vcell.parser.ASTFuncNode$FunctionType.MAX
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].parent	@$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0]
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].children	cbit.vcell.parser.Node[2]
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].children[0]	cbit.vcell.parser.ASTFuncNode
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].children[0].funcName	"abs"
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].children[0].funcType	enum cbit.vcell.parser.ASTFuncNode$FunctionType.ABS
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].children[0].parent	@$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0]
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children	cbit.vcell.parser.Node[1]
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children[0]	cbit.vcell.parser.ASTAddNode
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children[0].parent	@$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].children[0]
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children[0].children	cbit.vcell.parser.Node[2]
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children[0].children[0]	cbit.vcell.parser.ASTIdNode
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children[0].children[0].name	"Ca"
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children[0].children[0].parent	@$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children[0]
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children[0].children[0].children	null
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children[0].children[0].id	Integer 13
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children[0].children[1]	cbit.vcell.parser.ASTMinusTermNode
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children[0].children[1].parent	@$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children[0]
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children[0].children[1].children	cbit.vcell.parser.Node[1]
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children[0].children[1].children[0]	cbit.vcell.parser.ASTIdNode
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children[0].children[1].children[0].name	"IP3"
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children[0].children[1].children[0].parent	@$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children[0].children[1]
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children[0].children[1].children[0].children	null
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children[0].children[1].children[0].id	Integer 13
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children[0].children[1].id	Integer 6
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children[0].id	Integer 5
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].children[0].id	Integer 11
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].children[1]	cbit.vcell.parser.ASTFuncNode
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].children[1].funcName	"sqrt"
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].children[1].funcType	enum cbit.vcell.parser.ASTFuncNode$FunctionType.SQRT
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].children[1].parent	@$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0]
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].children[1].children	cbit.vcell.parser.Node[1]
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].children[1].children[0]	cbit.vcell.parser.ASTIdNode
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].children[1].children[0].name	"flux"
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].children[1].children[0].parent	@$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].children[1]
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].children[1].children[0].children	null
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].children[1].children[0].id	Integer 13
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].children[1].id	Integer 11
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[0].id	Integer 11
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[1]	cbit.vcell.parser.ASTRelationalNode
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[1].operation	Integer 4
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[1].opString	">="
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[1].parent	@$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0]
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[1].children	cbit.vcell.parser.Node[2]
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[1].children[0]	cbit.vcell.parser.ASTIdNode
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[1].children[0].name	"t"
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[1].children[0].parent	@$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[1]
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[1].children[0].children	null
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[1].children[0].id	Integer 13
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[1].children[1]	cbit.vcell.parser.ASTFloatNode
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[1].children[1].value	Double 1.0
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[1].children[1].parent	@$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[1]
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[1].children[1].children	null
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[1].children[1].id	Integer 12
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].children[1].id	Integer -1
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[0].id	Integer 7
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1]	cbit.vcell.parser.ASTMultNode
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].parent	@$.rpcRequest.args[0].outputFunctions[2].exp.rootNode
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].children	cbit.vcell.parser.Node[2]
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].children[0]	cbit.vcell.parser.ASTFuncNode
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].children[0].funcName	"log"
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].children[0].funcType	enum cbit.vcell.parser.ASTFuncNode$FunctionType.LOG
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].children[0].parent	@$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1]
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].children[0].children	cbit.vcell.parser.Node[1]
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].children[0].children[0]	cbit.vcell.parser.ASTAddNode
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].children[0].children[0].parent	@$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].children[0]
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].children[0].children[0].children	cbit.vcell.parser.Node[2]
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].children[0].children[0].children[0]	cbit.vcell.parser.ASTFloatNode
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].children[0].children[0].children[0].value	Double 1.0
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].children[0].children[0].children[0].parent	@$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].children[0].children[0]
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].children[0].children[0].children[0].children	null
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].children[0].children[0].children[0].id	Integer 12
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].children[0].children[0].children[1]	cbit.vcell.parser.ASTIdNode
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].children[0].children[0].children[1].name	"Ca"
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].children[0].children[0].children[1].parent	@$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].children[0].children[0]
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].children[0].children[0].children[1].children	null
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].children[0].children[0].children[1].id	Integer 13
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].children[0].children[0].id	Integer 5
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].children[0].id	Integer 11
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].children[1]	cbit.vcell.parser.ASTRelationalNode
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].children[1].operation	Integer 6
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].children[1].opString	"!="
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].children[1].parent	@$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1]
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].children[1].children	cbit.vcell.parser.Node[2]
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].children[1].children[0]	cbit.vcell.parser.ASTIdNode
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].children[1].children[0].name	"IP3"
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].children[1].children[0].parent	@$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].children[1]
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].children[1].children[0].children	null
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].children[1].children[0].id	Integer 13
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].children[1].children[1]	cbit.vcell.parser.ASTFloatNode
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].children[1].children[1].value	Double 3.0
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].children[1].children[1].parent	@$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].children[1]
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].children[1].children[1].children	null
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].children[1].children[1].id	Integer 12
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].children[1].id	Integer -1
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.children[1].id	Integer 7
+$.rpcRequest.args[0].outputFunctions[2].exp.rootNode.id	Integer 5
+$.rpcRequest.args[0].outputFunctions[2].exp.normalizedInfixString	null
+$.rpcRequest.args[0].outputFunctions[2].bConstant	null
+$.rpcRequest.args[0].outputFunctions[2].name	"fn_membrane"
+$.rpcRequest.args[0].outputFunctions[2].domain	cbit.vcell.math.Variable$Domain
+$.rpcRequest.args[0].outputFunctions[2].domain.name	"Cyt_EC_membrane"
+$.rpcRequest.args[0].outputFunctions[2].beforeComment	null
+$.rpcRequest.args[0].outputFunctions[2].afterComment	null
+$.rpcRequest.args[0].outputFunctions[3]	cbit.vcell.solver.AnnotatedFunction
+$.rpcRequest.args[0].outputFunctions[3].fieldErrorString	"an error string"
+$.rpcRequest.args[0].outputFunctions[3].fieldFunctionType	@$.rpcRequest.args[0].outputFunctions[0].fieldFunctionType
+$.rpcRequest.args[0].outputFunctions[3].functionCategory	enum cbit.vcell.solver.AnnotatedFunction$FunctionCategory.OLDUSERDEFINED
+$.rpcRequest.args[0].outputFunctions[3].displayName	null
+$.rpcRequest.args[0].outputFunctions[3].exp	cbit.vcell.parser.Expression
+$.rpcRequest.args[0].outputFunctions[3].exp.infix()	"(( - Ca * sin((2.0 * 3.14159 * t))) + floor(IP3) - ceil(flux) + (Ca < IP3))"
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode	cbit.vcell.parser.ASTAddNode
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.parent	null
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children	cbit.vcell.parser.Node[4]
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0]	cbit.vcell.parser.ASTMultNode
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0].parent	@$.rpcRequest.args[0].outputFunctions[3].exp.rootNode
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0].children	cbit.vcell.parser.Node[2]
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0].children[0]	cbit.vcell.parser.ASTMinusTermNode
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0].children[0].parent	@$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0]
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0].children[0].children	cbit.vcell.parser.Node[1]
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0].children[0].children[0]	cbit.vcell.parser.ASTIdNode
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0].children[0].children[0].name	"Ca"
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0].children[0].children[0].parent	@$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0].children[0]
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0].children[0].children[0].children	null
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0].children[0].children[0].id	Integer 13
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0].children[0].id	Integer 6
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0].children[1]	cbit.vcell.parser.ASTFuncNode
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0].children[1].funcName	"sin"
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0].children[1].funcType	enum cbit.vcell.parser.ASTFuncNode$FunctionType.SIN
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0].children[1].parent	@$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0]
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0].children[1].children	cbit.vcell.parser.Node[1]
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0].children[1].children[0]	cbit.vcell.parser.ASTMultNode
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0].children[1].children[0].parent	@$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0].children[1]
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0].children[1].children[0].children	cbit.vcell.parser.Node[3]
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0].children[1].children[0].children[0]	cbit.vcell.parser.ASTFloatNode
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0].children[1].children[0].children[0].value	Double 2.0
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0].children[1].children[0].children[0].parent	@$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0].children[1].children[0]
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0].children[1].children[0].children[0].children	null
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0].children[1].children[0].children[0].id	Integer 12
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0].children[1].children[0].children[1]	cbit.vcell.parser.ASTFloatNode
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0].children[1].children[0].children[1].value	Double 3.14159
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0].children[1].children[0].children[1].parent	@$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0].children[1].children[0]
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0].children[1].children[0].children[1].children	null
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0].children[1].children[0].children[1].id	Integer 12
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0].children[1].children[0].children[2]	cbit.vcell.parser.ASTIdNode
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0].children[1].children[0].children[2].name	"t"
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0].children[1].children[0].children[2].parent	@$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0].children[1].children[0]
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0].children[1].children[0].children[2].children	null
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0].children[1].children[0].children[2].id	Integer 13
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0].children[1].children[0].id	Integer 7
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0].children[1].id	Integer 11
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[0].id	Integer 7
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[1]	cbit.vcell.parser.ASTFuncNode
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[1].funcName	"floor"
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[1].funcType	enum cbit.vcell.parser.ASTFuncNode$FunctionType.FLOOR
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[1].parent	@$.rpcRequest.args[0].outputFunctions[3].exp.rootNode
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[1].children	cbit.vcell.parser.Node[1]
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[1].children[0]	cbit.vcell.parser.ASTIdNode
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[1].children[0].name	"IP3"
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[1].children[0].parent	@$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[1]
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[1].children[0].children	null
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[1].children[0].id	Integer 13
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[1].id	Integer 11
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[2]	cbit.vcell.parser.ASTMinusTermNode
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[2].parent	@$.rpcRequest.args[0].outputFunctions[3].exp.rootNode
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[2].children	cbit.vcell.parser.Node[1]
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[2].children[0]	cbit.vcell.parser.ASTFuncNode
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[2].children[0].funcName	"ceil"
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[2].children[0].funcType	enum cbit.vcell.parser.ASTFuncNode$FunctionType.CEIL
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[2].children[0].parent	@$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[2]
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[2].children[0].children	cbit.vcell.parser.Node[1]
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[2].children[0].children[0]	cbit.vcell.parser.ASTIdNode
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[2].children[0].children[0].name	"flux"
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[2].children[0].children[0].parent	@$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[2].children[0]
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[2].children[0].children[0].children	null
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[2].children[0].children[0].id	Integer 13
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[2].children[0].id	Integer 11
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[2].id	Integer 6
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[3]	cbit.vcell.parser.ASTRelationalNode
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[3].operation	Integer 2
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[3].opString	"<"
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[3].parent	@$.rpcRequest.args[0].outputFunctions[3].exp.rootNode
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[3].children	cbit.vcell.parser.Node[2]
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[3].children[0]	cbit.vcell.parser.ASTIdNode
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[3].children[0].name	"Ca"
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[3].children[0].parent	@$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[3]
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[3].children[0].children	null
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[3].children[0].id	Integer 13
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[3].children[1]	cbit.vcell.parser.ASTIdNode
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[3].children[1].name	"IP3"
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[3].children[1].parent	@$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[3]
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[3].children[1].children	null
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[3].children[1].id	Integer 13
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.children[3].id	Integer -1
+$.rpcRequest.args[0].outputFunctions[3].exp.rootNode.id	Integer 5
+$.rpcRequest.args[0].outputFunctions[3].exp.normalizedInfixString	null
+$.rpcRequest.args[0].outputFunctions[3].bConstant	null
+$.rpcRequest.args[0].outputFunctions[3].name	"fn_trig"
+$.rpcRequest.args[0].outputFunctions[3].domain	null
+$.rpcRequest.args[0].outputFunctions[3].beforeComment	null
+$.rpcRequest.args[0].outputFunctions[3].afterComment	null
+$.rpcRequest.args[1]	org.vcell.util.document.User
+$.rpcRequest.args[1].userName	"rpcwire-sample"
+$.rpcRequest.args[1].key	org.vcell.util.document.KeyValue
+$.rpcRequest.args[1].key.value	BigDecimal 1001
+$.rpcRequest.args[1].mySpecials	null
+$.rpcRequest.args[2]	cbit.vcell.solver.VCSimulationDataIdentifier
+$.rpcRequest.args[2].vcSimID	cbit.vcell.solver.VCSimulationIdentifier
+$.rpcRequest.args[2].vcSimID.simulationKey	org.vcell.util.document.KeyValue
+$.rpcRequest.args[2].vcSimID.simulationKey.value	BigDecimal 2026120601
+$.rpcRequest.args[2].vcSimID.owner	@$.rpcRequest.args[1]
+$.rpcRequest.args[2].jobIndex	Integer 0
+$.rpcRequest.args[2].type	"VCSimulationDataIdentifier"
+$.rpcRequest.args[3]	"Ca"
+$.rpcRequest.args[4]	Double 2.5
+$.rpcRequest.rpcDestination	enum org.vcell.api.types.rpc.VCellApiRpcBody$RpcDestination.DataRequestQueue
+$.rpcRequest.methodName	"getSimDataBlock"
+$.rpcRequest.requestTimestampMS	Long 1767600000000
+$.returnedRequired	Boolean true
+$.timeoutMS	Integer 120000
+$.specialProperties	null
+$.specialValues	null

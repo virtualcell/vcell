@@ -1,0 +1,22 @@
+$	org.vcell.util.document.TimeSeriesJobSpec
+$.variableNames	java.lang.String[2]
+$.variableNames[0]	"Ca"
+$.variableNames[1]	"IP3"
+$.indices	null
+$.startTime	Double 0.0
+$.step	Integer 2
+$.endTime	Double 10.0
+$.calcSpaceStats	Boolean true
+$.calcTimeStats	Boolean false
+$.roi	java.util.BitSet[2]
+$.roi[0]	BitSet {3, 17, 40, 41, 42}
+$.roi[1]	BitSet {100, 101}
+$.vcDataJobID	org.vcell.util.document.VCDataJobID
+$.vcDataJobID.jobID	Long 42
+$.vcDataJobID.jobOwner	org.vcell.util.document.User
+$.vcDataJobID.jobOwner.userName	"rpcwire-sample"
+$.vcDataJobID.jobOwner.key	org.vcell.util.document.KeyValue
+$.vcDataJobID.jobOwner.key.value	BigDecimal 1001
+$.vcDataJobID.jobOwner.mySpecials	null
+$.vcDataJobID.isBackgroundTask	Boolean false
+$.crossingMembraneIndices	null

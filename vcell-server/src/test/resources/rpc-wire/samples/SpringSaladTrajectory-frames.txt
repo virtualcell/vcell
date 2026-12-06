@@ -1,0 +1,77 @@
+$	cbit.vcell.simdata.SpringSaladTrajectory
+$.totalTime	Double 0.02
+$.dtImage	Double 0.01
+$.xSize	Double 100.0
+$.ySize	Double 100.0
+$.zOutside	Double 10.0
+$.zInside	Double 90.0
+$.frames	java.util.Collections$UnmodifiableRandomAccessList size 2
+$.frames[0]	cbit.vcell.simdata.SpringSaladTrajectory$Frame
+$.frames[0].sceneNumber	Integer 0
+$.frames[0].time	Double 0.0
+$.frames[0].sites	java.util.Collections$UnmodifiableRandomAccessList size 3
+$.frames[0].sites[0]	cbit.vcell.simdata.SpringSaladTrajectory$Site
+$.frames[0].sites[0].id	Integer 0
+$.frames[0].sites[0].radius	Double 1.0
+$.frames[0].sites[0].color	"RED"
+$.frames[0].sites[0].x	Double 0.0
+$.frames[0].sites[0].y	Double 20.0
+$.frames[0].sites[0].z	Double 5.0
+$.frames[0].sites[1]	cbit.vcell.simdata.SpringSaladTrajectory$Site
+$.frames[0].sites[1].id	Integer 1
+$.frames[0].sites[1].radius	Double 1.5
+$.frames[0].sites[1].color	"GREEN"
+$.frames[0].sites[1].x	Double 1.0
+$.frames[0].sites[1].y	Double 19.0
+$.frames[0].sites[1].z	Double 5.0
+$.frames[0].sites[2]	cbit.vcell.simdata.SpringSaladTrajectory$Site
+$.frames[0].sites[2].id	Integer 2
+$.frames[0].sites[2].radius	Double 2.0
+$.frames[0].sites[2].color	"GREEN"
+$.frames[0].sites[2].x	Double 2.0
+$.frames[0].sites[2].y	Double 18.0
+$.frames[0].sites[2].z	Double 5.0
+$.frames[0].links	java.util.Collections$UnmodifiableRandomAccessList size 2
+$.frames[0].links[0]	int[2] [0, 1]
+$.frames[0].links[1]	int[2] [1, 2]
+$.frames[1]	cbit.vcell.simdata.SpringSaladTrajectory$Frame
+$.frames[1].sceneNumber	Integer 1
+$.frames[1].time	Double 0.01
+$.frames[1].sites	java.util.Collections$UnmodifiableRandomAccessList size 3
+$.frames[1].sites[0]	cbit.vcell.simdata.SpringSaladTrajectory$Site
+$.frames[1].sites[0].id	Integer 0
+$.frames[1].sites[0].radius	Double 1.0
+$.frames[1].sites[0].color	"RED"
+$.frames[1].sites[0].x	Double 10.0
+$.frames[1].sites[0].y	Double 20.0
+$.frames[1].sites[0].z	Double 6.0
+$.frames[1].sites[1]	cbit.vcell.simdata.SpringSaladTrajectory$Site
+$.frames[1].sites[1].id	Integer 1
+$.frames[1].sites[1].radius	Double 1.5
+$.frames[1].sites[1].color	"GREEN"
+$.frames[1].sites[1].x	Double 11.0
+$.frames[1].sites[1].y	Double 19.0
+$.frames[1].sites[1].z	Double 6.0
+$.frames[1].sites[2]	cbit.vcell.simdata.SpringSaladTrajectory$Site
+$.frames[1].sites[2].id	Integer 2
+$.frames[1].sites[2].radius	Double 2.0
+$.frames[1].sites[2].color	"GREEN"
+$.frames[1].sites[2].x	Double 12.0
+$.frames[1].sites[2].y	Double 18.0
+$.frames[1].sites[2].z	Double 6.0
+$.frames[1].links	java.util.Collections$UnmodifiableRandomAccessList size 2
+$.frames[1].links[0]	int[2] [0, 1]
+$.frames[1].links[1]	int[2] [1, 2]
+$.siteIdentities	java.util.Collections$UnmodifiableMap size 3
+$.siteIdentities{Integer 0}	cbit.vcell.simdata.SpringSaladTrajectory$SiteIdentity
+$.siteIdentities{Integer 0}.moleculeName	"MOLECULE_A"
+$.siteIdentities{Integer 0}.siteIndex	Integer 0
+$.siteIdentities{Integer 0}.siteTypeName	"Anchor"
+$.siteIdentities{Integer 1}	cbit.vcell.simdata.SpringSaladTrajectory$SiteIdentity
+$.siteIdentities{Integer 1}.moleculeName	"MOLECULE_A"
+$.siteIdentities{Integer 1}.siteIndex	Integer 1
+$.siteIdentities{Integer 1}.siteTypeName	"Linker"
+$.siteIdentities{Integer 2}	cbit.vcell.simdata.SpringSaladTrajectory$SiteIdentity
+$.siteIdentities{Integer 2}.moleculeName	"MOLECULE_A"
+$.siteIdentities{Integer 2}.siteIndex	Integer 2
+$.siteIdentities{Integer 2}.siteTypeName	"Binder"

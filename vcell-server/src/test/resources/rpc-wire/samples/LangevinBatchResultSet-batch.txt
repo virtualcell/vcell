@@ -1,0 +1,223 @@
+$	cbit.vcell.simdata.LangevinBatchResultSet
+$.odeDataInfo	cbit.vcell.simdata.ODEDataInfo
+$.odeDataInfo.user	org.vcell.util.document.User
+$.odeDataInfo.user.userName	"rpcwire-sample"
+$.odeDataInfo.user.key	org.vcell.util.document.KeyValue
+$.odeDataInfo.user.key.value	BigDecimal 1001
+$.odeDataInfo.user.mySpecials	null
+$.odeDataInfo.simID	"SimID_2026120601_0_"
+$.odeDataInfo.varName	""
+$.odeDataInfo.simTime	Double -1.0
+$.odeDataInfo.dataBlockTimeStamp	Long 1767600000000
+$.odeDataInfo.dataType	"Ode"
+$.odeSimDataAvg	cbit.vcell.solver.ode.ODESimData
+$.odeSimDataAvg.getColumnDescriptions()	cbit.vcell.util.ColumnDescription[3]
+$.odeSimDataAvg.getColumnDescriptions()[0]	cbit.vcell.math.ODESolverResultSetColumnDescription
+$.odeSimDataAvg.getColumnDescriptions()[0].fieldDisplayName	"t"
+$.odeSimDataAvg.getColumnDescriptions()[0].fieldVariableName	"t"
+$.odeSimDataAvg.getColumnDescriptions()[0].fieldParameterName	null
+$.odeSimDataAvg.getColumnDescriptions()[1]	cbit.vcell.math.ODESolverResultSetColumnDescription
+$.odeSimDataAvg.getColumnDescriptions()[1].fieldDisplayName	"MOLECULE_A_Free"
+$.odeSimDataAvg.getColumnDescriptions()[1].fieldVariableName	"MOLECULE_A_Free"
+$.odeSimDataAvg.getColumnDescriptions()[1].fieldParameterName	null
+$.odeSimDataAvg.getColumnDescriptions()[2]	cbit.vcell.math.ODESolverResultSetColumnDescription
+$.odeSimDataAvg.getColumnDescriptions()[2].fieldDisplayName	"MOLECULE_A_Bound"
+$.odeSimDataAvg.getColumnDescriptions()[2].fieldVariableName	"MOLECULE_A_Bound"
+$.odeSimDataAvg.getColumnDescriptions()[2].fieldParameterName	null
+$.odeSimDataAvg.getRowCount()	Integer 3
+$.odeSimDataAvg.extractColumn(0)	double[3] [0.0, 0.01, 0.02]
+$.odeSimDataAvg.extractColumn(1)	double[3] [1.0, 2.0, 3.0]
+$.odeSimDataAvg.extractColumn(2)	double[3] [2.0, 4.0, 6.0]
+$.odeSimDataAvg.formatID	"CompactODEData binary format version 1"
+$.odeSimDataAvg.mathName	"SimID_2026120601_0_"
+$.odeSimDataAvg.hdf5FileBytes	null
+$.odeSimDataAvg.dataColumnDescriptions	java.util.Vector size 3
+$.odeSimDataAvg.dataColumnDescriptions[0]	@$.odeSimDataAvg.getColumnDescriptions()[0]
+$.odeSimDataAvg.dataColumnDescriptions[1]	@$.odeSimDataAvg.getColumnDescriptions()[1]
+$.odeSimDataAvg.dataColumnDescriptions[2]	@$.odeSimDataAvg.getColumnDescriptions()[2]
+$.odeSimDataAvg.functionColumnDescriptions	java.util.Vector size 0
+$.odeSimDataAvg.values	java.util.ArrayList size 3
+$.odeSimDataAvg.values[0]	double[3] [0.0, 1.0, 2.0]
+$.odeSimDataAvg.values[1]	double[3] [0.01, 2.0, 4.0]
+$.odeSimDataAvg.values[2]	double[3] [0.02, 3.0, 6.0]
+$.odeSimDataAvg.columnDescriptions	@$.odeSimDataAvg.getColumnDescriptions()
+$.odeSimDataMax	cbit.vcell.solver.ode.ODESimData
+$.odeSimDataMax.getColumnDescriptions()	cbit.vcell.util.ColumnDescription[3]
+$.odeSimDataMax.getColumnDescriptions()[0]	cbit.vcell.math.ODESolverResultSetColumnDescription
+$.odeSimDataMax.getColumnDescriptions()[0].fieldDisplayName	"t"
+$.odeSimDataMax.getColumnDescriptions()[0].fieldVariableName	"t"
+$.odeSimDataMax.getColumnDescriptions()[0].fieldParameterName	null
+$.odeSimDataMax.getColumnDescriptions()[1]	cbit.vcell.math.ODESolverResultSetColumnDescription
+$.odeSimDataMax.getColumnDescriptions()[1].fieldDisplayName	"MOLECULE_A_Free"
+$.odeSimDataMax.getColumnDescriptions()[1].fieldVariableName	"MOLECULE_A_Free"
+$.odeSimDataMax.getColumnDescriptions()[1].fieldParameterName	null
+$.odeSimDataMax.getColumnDescriptions()[2]	cbit.vcell.math.ODESolverResultSetColumnDescription
+$.odeSimDataMax.getColumnDescriptions()[2].fieldDisplayName	"MOLECULE_A_Bound"
+$.odeSimDataMax.getColumnDescriptions()[2].fieldVariableName	"MOLECULE_A_Bound"
+$.odeSimDataMax.getColumnDescriptions()[2].fieldParameterName	null
+$.odeSimDataMax.getRowCount()	Integer 3
+$.odeSimDataMax.extractColumn(0)	double[3] [0.0, 0.01, 0.02]
+$.odeSimDataMax.extractColumn(1)	double[3] [2.0, 4.0, 6.0]
+$.odeSimDataMax.extractColumn(2)	double[3] [4.0, 8.0, 12.0]
+$.odeSimDataMax.formatID	"CompactODEData binary format version 1"
+$.odeSimDataMax.mathName	"SimID_2026120601_0_"
+$.odeSimDataMax.hdf5FileBytes	null
+$.odeSimDataMax.dataColumnDescriptions	java.util.Vector size 3
+$.odeSimDataMax.dataColumnDescriptions[0]	@$.odeSimDataMax.getColumnDescriptions()[0]
+$.odeSimDataMax.dataColumnDescriptions[1]	@$.odeSimDataMax.getColumnDescriptions()[1]
+$.odeSimDataMax.dataColumnDescriptions[2]	@$.odeSimDataMax.getColumnDescriptions()[2]
+$.odeSimDataMax.functionColumnDescriptions	java.util.Vector size 0
+$.odeSimDataMax.values	java.util.ArrayList size 3
+$.odeSimDataMax.values[0]	double[3] [0.0, 2.0, 4.0]
+$.odeSimDataMax.values[1]	double[3] [0.01, 4.0, 8.0]
+$.odeSimDataMax.values[2]	double[3] [0.02, 6.0, 12.0]
+$.odeSimDataMax.columnDescriptions	@$.odeSimDataMax.getColumnDescriptions()
+$.odeSimDataMin	cbit.vcell.solver.ode.ODESimData
+$.odeSimDataMin.getColumnDescriptions()	cbit.vcell.util.ColumnDescription[3]
+$.odeSimDataMin.getColumnDescriptions()[0]	cbit.vcell.math.ODESolverResultSetColumnDescription
+$.odeSimDataMin.getColumnDescriptions()[0].fieldDisplayName	"t"
+$.odeSimDataMin.getColumnDescriptions()[0].fieldVariableName	"t"
+$.odeSimDataMin.getColumnDescriptions()[0].fieldParameterName	null
+$.odeSimDataMin.getColumnDescriptions()[1]	cbit.vcell.math.ODESolverResultSetColumnDescription
+$.odeSimDataMin.getColumnDescriptions()[1].fieldDisplayName	"MOLECULE_A_Free"
+$.odeSimDataMin.getColumnDescriptions()[1].fieldVariableName	"MOLECULE_A_Free"
+$.odeSimDataMin.getColumnDescriptions()[1].fieldParameterName	null
+$.odeSimDataMin.getColumnDescriptions()[2]	cbit.vcell.math.ODESolverResultSetColumnDescription
+$.odeSimDataMin.getColumnDescriptions()[2].fieldDisplayName	"MOLECULE_A_Bound"
+$.odeSimDataMin.getColumnDescriptions()[2].fieldVariableName	"MOLECULE_A_Bound"
+$.odeSimDataMin.getColumnDescriptions()[2].fieldParameterName	null
+$.odeSimDataMin.getRowCount()	Integer 3
+$.odeSimDataMin.extractColumn(0)	double[3] [0.0, 0.01, 0.02]
+$.odeSimDataMin.extractColumn(1)	double[3] [0.5, 1.0, 1.5]
+$.odeSimDataMin.extractColumn(2)	double[3] [1.0, 2.0, 3.0]
+$.odeSimDataMin.formatID	"CompactODEData binary format version 1"
+$.odeSimDataMin.mathName	"SimID_2026120601_0_"
+$.odeSimDataMin.hdf5FileBytes	null
+$.odeSimDataMin.dataColumnDescriptions	java.util.Vector size 3
+$.odeSimDataMin.dataColumnDescriptions[0]	@$.odeSimDataMin.getColumnDescriptions()[0]
+$.odeSimDataMin.dataColumnDescriptions[1]	@$.odeSimDataMin.getColumnDescriptions()[1]
+$.odeSimDataMin.dataColumnDescriptions[2]	@$.odeSimDataMin.getColumnDescriptions()[2]
+$.odeSimDataMin.functionColumnDescriptions	java.util.Vector size 0
+$.odeSimDataMin.values	java.util.ArrayList size 3
+$.odeSimDataMin.values[0]	double[3] [0.0, 0.5, 1.0]
+$.odeSimDataMin.values[1]	double[3] [0.01, 1.0, 2.0]
+$.odeSimDataMin.values[2]	double[3] [0.02, 1.5, 3.0]
+$.odeSimDataMin.columnDescriptions	@$.odeSimDataMin.getColumnDescriptions()
+$.odeSimDataStd	cbit.vcell.solver.ode.ODESimData
+$.odeSimDataStd.getColumnDescriptions()	cbit.vcell.util.ColumnDescription[3]
+$.odeSimDataStd.getColumnDescriptions()[0]	cbit.vcell.math.ODESolverResultSetColumnDescription
+$.odeSimDataStd.getColumnDescriptions()[0].fieldDisplayName	"t"
+$.odeSimDataStd.getColumnDescriptions()[0].fieldVariableName	"t"
+$.odeSimDataStd.getColumnDescriptions()[0].fieldParameterName	null
+$.odeSimDataStd.getColumnDescriptions()[1]	cbit.vcell.math.ODESolverResultSetColumnDescription
+$.odeSimDataStd.getColumnDescriptions()[1].fieldDisplayName	"MOLECULE_A_Free"
+$.odeSimDataStd.getColumnDescriptions()[1].fieldVariableName	"MOLECULE_A_Free"
+$.odeSimDataStd.getColumnDescriptions()[1].fieldParameterName	null
+$.odeSimDataStd.getColumnDescriptions()[2]	cbit.vcell.math.ODESolverResultSetColumnDescription
+$.odeSimDataStd.getColumnDescriptions()[2].fieldDisplayName	"MOLECULE_A_Bound"
+$.odeSimDataStd.getColumnDescriptions()[2].fieldVariableName	"MOLECULE_A_Bound"
+$.odeSimDataStd.getColumnDescriptions()[2].fieldParameterName	null
+$.odeSimDataStd.getRowCount()	Integer 3
+$.odeSimDataStd.extractColumn(0)	double[3] [0.0, 0.01, 0.02]
+$.odeSimDataStd.extractColumn(1)	double[3] [0.1, 0.2, 0.30000000000000004]
+$.odeSimDataStd.extractColumn(2)	double[3] [0.2, 0.4, 0.6000000000000001]
+$.odeSimDataStd.formatID	"CompactODEData binary format version 1"
+$.odeSimDataStd.mathName	"SimID_2026120601_0_"
+$.odeSimDataStd.hdf5FileBytes	null
+$.odeSimDataStd.dataColumnDescriptions	java.util.Vector size 3
+$.odeSimDataStd.dataColumnDescriptions[0]	@$.odeSimDataStd.getColumnDescriptions()[0]
+$.odeSimDataStd.dataColumnDescriptions[1]	@$.odeSimDataStd.getColumnDescriptions()[1]
+$.odeSimDataStd.dataColumnDescriptions[2]	@$.odeSimDataStd.getColumnDescriptions()[2]
+$.odeSimDataStd.functionColumnDescriptions	java.util.Vector size 0
+$.odeSimDataStd.values	java.util.ArrayList size 3
+$.odeSimDataStd.values[0]	double[3] [0.0, 0.1, 0.2]
+$.odeSimDataStd.values[1]	double[3] [0.01, 0.2, 0.4]
+$.odeSimDataStd.values[2]	double[3] [0.02, 0.30000000000000004, 0.6000000000000001]
+$.odeSimDataStd.columnDescriptions	@$.odeSimDataStd.getColumnDescriptions()
+$.odeSimDataClusterCounts	cbit.vcell.solver.ode.ODESimData
+$.odeSimDataClusterCounts.getColumnDescriptions()	cbit.vcell.util.ColumnDescription[2]
+$.odeSimDataClusterCounts.getColumnDescriptions()[0]	cbit.vcell.math.ODESolverResultSetColumnDescription
+$.odeSimDataClusterCounts.getColumnDescriptions()[0].fieldDisplayName	"t"
+$.odeSimDataClusterCounts.getColumnDescriptions()[0].fieldVariableName	"t"
+$.odeSimDataClusterCounts.getColumnDescriptions()[0].fieldParameterName	null
+$.odeSimDataClusterCounts.getColumnDescriptions()[1]	cbit.vcell.math.ODESolverResultSetColumnDescription
+$.odeSimDataClusterCounts.getColumnDescriptions()[1].fieldDisplayName	"TotalCount"
+$.odeSimDataClusterCounts.getColumnDescriptions()[1].fieldVariableName	"TotalCount"
+$.odeSimDataClusterCounts.getColumnDescriptions()[1].fieldParameterName	null
+$.odeSimDataClusterCounts.getRowCount()	Integer 3
+$.odeSimDataClusterCounts.extractColumn(0)	double[3] [0.0, 0.01, 0.02]
+$.odeSimDataClusterCounts.extractColumn(1)	double[3] [3.0, 6.0, 9.0]
+$.odeSimDataClusterCounts.formatID	"CompactODEData binary format version 1"
+$.odeSimDataClusterCounts.mathName	"SimID_2026120601_0_"
+$.odeSimDataClusterCounts.hdf5FileBytes	null
+$.odeSimDataClusterCounts.dataColumnDescriptions	java.util.Vector size 2
+$.odeSimDataClusterCounts.dataColumnDescriptions[0]	@$.odeSimDataClusterCounts.getColumnDescriptions()[0]
+$.odeSimDataClusterCounts.dataColumnDescriptions[1]	@$.odeSimDataClusterCounts.getColumnDescriptions()[1]
+$.odeSimDataClusterCounts.functionColumnDescriptions	java.util.Vector size 0
+$.odeSimDataClusterCounts.values	java.util.ArrayList size 3
+$.odeSimDataClusterCounts.values[0]	double[2] [0.0, 3.0]
+$.odeSimDataClusterCounts.values[1]	double[2] [0.01, 6.0]
+$.odeSimDataClusterCounts.values[2]	double[2] [0.02, 9.0]
+$.odeSimDataClusterCounts.columnDescriptions	@$.odeSimDataClusterCounts.getColumnDescriptions()
+$.odeSimDataClusterMean	cbit.vcell.solver.ode.ODESimData
+$.odeSimDataClusterMean.getColumnDescriptions()	cbit.vcell.util.ColumnDescription[3]
+$.odeSimDataClusterMean.getColumnDescriptions()[0]	cbit.vcell.math.ODESolverResultSetColumnDescription
+$.odeSimDataClusterMean.getColumnDescriptions()[0].fieldDisplayName	"t"
+$.odeSimDataClusterMean.getColumnDescriptions()[0].fieldVariableName	"t"
+$.odeSimDataClusterMean.getColumnDescriptions()[0].fieldParameterName	null
+$.odeSimDataClusterMean.getColumnDescriptions()[1]	cbit.vcell.math.ODESolverResultSetColumnDescription
+$.odeSimDataClusterMean.getColumnDescriptions()[1].fieldDisplayName	"AVERAGE"
+$.odeSimDataClusterMean.getColumnDescriptions()[1].fieldVariableName	"AVERAGE"
+$.odeSimDataClusterMean.getColumnDescriptions()[1].fieldParameterName	null
+$.odeSimDataClusterMean.getColumnDescriptions()[2]	cbit.vcell.math.ODESolverResultSetColumnDescription
+$.odeSimDataClusterMean.getColumnDescriptions()[2].fieldDisplayName	"STD"
+$.odeSimDataClusterMean.getColumnDescriptions()[2].fieldVariableName	"STD"
+$.odeSimDataClusterMean.getColumnDescriptions()[2].fieldParameterName	null
+$.odeSimDataClusterMean.getRowCount()	Integer 3
+$.odeSimDataClusterMean.extractColumn(0)	double[3] [0.0, 0.01, 0.02]
+$.odeSimDataClusterMean.extractColumn(1)	double[3] [1.25, 2.5, 3.75]
+$.odeSimDataClusterMean.extractColumn(2)	double[3] [2.5, 5.0, 7.5]
+$.odeSimDataClusterMean.formatID	"CompactODEData binary format version 1"
+$.odeSimDataClusterMean.mathName	"SimID_2026120601_0_"
+$.odeSimDataClusterMean.hdf5FileBytes	null
+$.odeSimDataClusterMean.dataColumnDescriptions	java.util.Vector size 3
+$.odeSimDataClusterMean.dataColumnDescriptions[0]	@$.odeSimDataClusterMean.getColumnDescriptions()[0]
+$.odeSimDataClusterMean.dataColumnDescriptions[1]	@$.odeSimDataClusterMean.getColumnDescriptions()[1]
+$.odeSimDataClusterMean.dataColumnDescriptions[2]	@$.odeSimDataClusterMean.getColumnDescriptions()[2]
+$.odeSimDataClusterMean.functionColumnDescriptions	java.util.Vector size 0
+$.odeSimDataClusterMean.values	java.util.ArrayList size 3
+$.odeSimDataClusterMean.values[0]	double[3] [0.0, 1.25, 2.5]
+$.odeSimDataClusterMean.values[1]	double[3] [0.01, 2.5, 5.0]
+$.odeSimDataClusterMean.values[2]	double[3] [0.02, 3.75, 7.5]
+$.odeSimDataClusterMean.columnDescriptions	@$.odeSimDataClusterMean.getColumnDescriptions()
+$.odeSimDataClusterOverall	cbit.vcell.solver.ode.ODESimData
+$.odeSimDataClusterOverall.getColumnDescriptions()	cbit.vcell.util.ColumnDescription[3]
+$.odeSimDataClusterOverall.getColumnDescriptions()[0]	cbit.vcell.math.ODESolverResultSetColumnDescription
+$.odeSimDataClusterOverall.getColumnDescriptions()[0].fieldDisplayName	"t"
+$.odeSimDataClusterOverall.getColumnDescriptions()[0].fieldVariableName	"t"
+$.odeSimDataClusterOverall.getColumnDescriptions()[0].fieldParameterName	null
+$.odeSimDataClusterOverall.getColumnDescriptions()[1]	cbit.vcell.math.ODESolverResultSetColumnDescription
+$.odeSimDataClusterOverall.getColumnDescriptions()[1].fieldDisplayName	"Size_1"
+$.odeSimDataClusterOverall.getColumnDescriptions()[1].fieldVariableName	"Size_1"
+$.odeSimDataClusterOverall.getColumnDescriptions()[1].fieldParameterName	null
+$.odeSimDataClusterOverall.getColumnDescriptions()[2]	cbit.vcell.math.ODESolverResultSetColumnDescription
+$.odeSimDataClusterOverall.getColumnDescriptions()[2].fieldDisplayName	"Size_2"
+$.odeSimDataClusterOverall.getColumnDescriptions()[2].fieldVariableName	"Size_2"
+$.odeSimDataClusterOverall.getColumnDescriptions()[2].fieldParameterName	null
+$.odeSimDataClusterOverall.getRowCount()	Integer 3
+$.odeSimDataClusterOverall.extractColumn(0)	double[3] [0.0, 0.01, 0.02]
+$.odeSimDataClusterOverall.extractColumn(1)	double[3] [0.75, 1.5, 2.25]
+$.odeSimDataClusterOverall.extractColumn(2)	double[3] [1.5, 3.0, 4.5]
+$.odeSimDataClusterOverall.formatID	"CompactODEData binary format version 1"
+$.odeSimDataClusterOverall.mathName	"SimID_2026120601_0_"
+$.odeSimDataClusterOverall.hdf5FileBytes	null
+$.odeSimDataClusterOverall.dataColumnDescriptions	java.util.Vector size 3
+$.odeSimDataClusterOverall.dataColumnDescriptions[0]	@$.odeSimDataClusterOverall.getColumnDescriptions()[0]
+$.odeSimDataClusterOverall.dataColumnDescriptions[1]	@$.odeSimDataClusterOverall.getColumnDescriptions()[1]
+$.odeSimDataClusterOverall.dataColumnDescriptions[2]	@$.odeSimDataClusterOverall.getColumnDescriptions()[2]
+$.odeSimDataClusterOverall.functionColumnDescriptions	java.util.Vector size 0
+$.odeSimDataClusterOverall.values	java.util.ArrayList size 3
+$.odeSimDataClusterOverall.values[0]	double[3] [0.0, 0.75, 1.5]
+$.odeSimDataClusterOverall.values[1]	double[3] [0.01, 1.5, 3.0]
+$.odeSimDataClusterOverall.values[2]	double[3] [0.02, 2.25, 4.5]
+$.odeSimDataClusterOverall.columnDescriptions	@$.odeSimDataClusterOverall.getColumnDescriptions()

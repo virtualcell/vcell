@@ -1,0 +1,115 @@
+$	cbit.vcell.export.server.ExportSpecs
+$.vcDataIdentifier	cbit.vcell.solver.VCSimulationDataIdentifier
+$.vcDataIdentifier.vcSimID	cbit.vcell.solver.VCSimulationIdentifier
+$.vcDataIdentifier.vcSimID.simulationKey	org.vcell.util.document.KeyValue
+$.vcDataIdentifier.vcSimID.simulationKey.value	BigDecimal 2026120601
+$.vcDataIdentifier.vcSimID.owner	org.vcell.util.document.User
+$.vcDataIdentifier.vcSimID.owner.userName	"rpcwire-sample"
+$.vcDataIdentifier.vcSimID.owner.key	org.vcell.util.document.KeyValue
+$.vcDataIdentifier.vcSimID.owner.key.value	BigDecimal 1001
+$.vcDataIdentifier.vcSimID.owner.mySpecials	null
+$.vcDataIdentifier.jobIndex	Integer 0
+$.vcDataIdentifier.type	"VCSimulationDataIdentifier"
+$.format	enum cbit.vcell.export.server.ExportFormat.CSV
+$.timeSpecs	cbit.vcell.export.server.TimeSpecs
+$.timeSpecs.beginTimeIndex	Integer 1
+$.timeSpecs.endTimeIndex	Integer 3
+$.timeSpecs.allTimes	double[5] [0.0, 2.5, 5.0, 7.5, 10.0]
+$.timeSpecs.modeID	enum cbit.vcell.export.server.ExportEnums$TimeMode.TIME_RANGE
+$.variableSpecs	cbit.vcell.export.server.VariableSpecs
+$.variableSpecs.variableNames	java.lang.String[2]
+$.variableSpecs.variableNames[0]	"Ca"
+$.variableSpecs.variableNames[1]	"IP3"
+$.variableSpecs.modeID	enum cbit.vcell.export.server.ExportEnums$VariableMode.VARIABLE_MULTI
+$.geometrySpecs	cbit.vcell.export.server.GeometrySpecs
+$.geometrySpecs.getSelections()	cbit.vcell.simdata.SpatialSelection[2]
+$.geometrySpecs.getSelections()[0]	cbit.vcell.simdata.SpatialSelectionVolume
+$.geometrySpecs.getSelections()[0].curveSelectionInfo	cbit.vcell.geometry.CurveSelectionInfo
+$.geometrySpecs.getSelections()[0].curveSelectionInfo.fieldCurve	cbit.vcell.geometry.SinglePoint
+$.geometrySpecs.getSelections()[0].curveSelectionInfo.fieldCurve.controlPoints	java.util.Vector size 1
+$.geometrySpecs.getSelections()[0].curveSelectionInfo.fieldCurve.controlPoints[0]	org.vcell.util.Coordinate
+$.geometrySpecs.getSelections()[0].curveSelectionInfo.fieldCurve.controlPoints[0].x	Double 1.0
+$.geometrySpecs.getSelections()[0].curveSelectionInfo.fieldCurve.controlPoints[0].y	Double 2.0
+$.geometrySpecs.getSelections()[0].curveSelectionInfo.fieldCurve.controlPoints[0].z	Double 0.0
+$.geometrySpecs.getSelections()[0].curveSelectionInfo.fieldCurve.type	"SampledCurve"
+$.geometrySpecs.getSelections()[0].curveSelectionInfo.fieldCurve.bClosed	Boolean false
+$.geometrySpecs.getSelections()[0].curveSelectionInfo.fieldCurve.description	null
+$.geometrySpecs.getSelections()[0].curveSelectionInfo.fieldCurve.type	"ControlPointCurve"
+$.geometrySpecs.getSelections()[0].curveSelectionInfo.fieldType	Integer 0
+$.geometrySpecs.getSelections()[0].curveSelectionInfo.fieldControlPoint	Integer -1
+$.geometrySpecs.getSelections()[0].curveSelectionInfo.fieldSegment	Integer -1
+$.geometrySpecs.getSelections()[0].curveSelectionInfo.fieldU	Double -1.0
+$.geometrySpecs.getSelections()[0].curveSelectionInfo.fieldUExtended	Double -1.0
+$.geometrySpecs.getSelections()[0].curveSelectionInfo.fieldControlPointExtended	Integer -1
+$.geometrySpecs.getSelections()[0].curveSelectionInfo.fieldSegmentExtended	Integer -1
+$.geometrySpecs.getSelections()[0].curveSelectionInfo.fieldDirectionNegative	Boolean false
+$.geometrySpecs.getSelections()[0].varType	cbit.vcell.math.VariableType$TwoCodeType
+$.geometrySpecs.getSelections()[0].varType.secondaryType	Integer 8
+$.geometrySpecs.getSelections()[0].varType.type	Integer 1
+$.geometrySpecs.getSelections()[0].varType.variableDomain	enum cbit.vcell.math.VariableType$VariableDomain.VARIABLEDOMAIN_VOLUME
+$.geometrySpecs.getSelections()[0].varType.name	"Volume"
+$.geometrySpecs.getSelections()[0].varType.units	"uM"
+$.geometrySpecs.getSelections()[0].varType.label	"Conc"
+$.geometrySpecs.getSelections()[0].varType.legacyWarn	Boolean false
+$.geometrySpecs.getSelections()[0].type	"Volume"
+$.geometrySpecs.getSelections()[1]	cbit.vcell.simdata.SpatialSelectionVolume
+$.geometrySpecs.getSelections()[1].curveSelectionInfo	cbit.vcell.geometry.CurveSelectionInfo
+$.geometrySpecs.getSelections()[1].curveSelectionInfo.fieldCurve	cbit.vcell.geometry.Line
+$.geometrySpecs.getSelections()[1].curveSelectionInfo.fieldCurve.controlPoints	java.util.Vector size 2
+$.geometrySpecs.getSelections()[1].curveSelectionInfo.fieldCurve.controlPoints[0]	org.vcell.util.Coordinate
+$.geometrySpecs.getSelections()[1].curveSelectionInfo.fieldCurve.controlPoints[0].x	Double -5.0
+$.geometrySpecs.getSelections()[1].curveSelectionInfo.fieldCurve.controlPoints[0].y	Double -5.0
+$.geometrySpecs.getSelections()[1].curveSelectionInfo.fieldCurve.controlPoints[0].z	Double 0.0
+$.geometrySpecs.getSelections()[1].curveSelectionInfo.fieldCurve.controlPoints[1]	org.vcell.util.Coordinate
+$.geometrySpecs.getSelections()[1].curveSelectionInfo.fieldCurve.controlPoints[1].x	Double 5.0
+$.geometrySpecs.getSelections()[1].curveSelectionInfo.fieldCurve.controlPoints[1].y	Double 4.0
+$.geometrySpecs.getSelections()[1].curveSelectionInfo.fieldCurve.controlPoints[1].z	Double 0.0
+$.geometrySpecs.getSelections()[1].curveSelectionInfo.fieldCurve.type	"SampledCurve"
+$.geometrySpecs.getSelections()[1].curveSelectionInfo.fieldCurve.bClosed	Boolean false
+$.geometrySpecs.getSelections()[1].curveSelectionInfo.fieldCurve.description	null
+$.geometrySpecs.getSelections()[1].curveSelectionInfo.fieldCurve.type	"ControlPointCurve"
+$.geometrySpecs.getSelections()[1].curveSelectionInfo.fieldType	Integer 0
+$.geometrySpecs.getSelections()[1].curveSelectionInfo.fieldControlPoint	Integer -1
+$.geometrySpecs.getSelections()[1].curveSelectionInfo.fieldSegment	Integer -1
+$.geometrySpecs.getSelections()[1].curveSelectionInfo.fieldU	Double -1.0
+$.geometrySpecs.getSelections()[1].curveSelectionInfo.fieldUExtended	Double -1.0
+$.geometrySpecs.getSelections()[1].curveSelectionInfo.fieldControlPointExtended	Integer -1
+$.geometrySpecs.getSelections()[1].curveSelectionInfo.fieldSegmentExtended	Integer -1
+$.geometrySpecs.getSelections()[1].curveSelectionInfo.fieldDirectionNegative	Boolean false
+$.geometrySpecs.getSelections()[1].varType	cbit.vcell.math.VariableType$TwoCodeType
+$.geometrySpecs.getSelections()[1].varType.secondaryType	Integer 8
+$.geometrySpecs.getSelections()[1].varType.type	Integer 1
+$.geometrySpecs.getSelections()[1].varType.variableDomain	enum cbit.vcell.math.VariableType$VariableDomain.VARIABLEDOMAIN_VOLUME
+$.geometrySpecs.getSelections()[1].varType.name	"Volume"
+$.geometrySpecs.getSelections()[1].varType.units	"uM"
+$.geometrySpecs.getSelections()[1].varType.label	"Conc"
+$.geometrySpecs.getSelections()[1].varType.legacyWarn	Boolean false
+$.geometrySpecs.getSelections()[1].type	"Volume"
+$.geometrySpecs.axis	Integer 2
+$.geometrySpecs.sliceNumber	Integer 0
+$.geometrySpecs.modeID	enum cbit.vcell.export.server.ExportEnums$GeometryMode.GEOMETRY_SELECTIONS
+$.formatSpecificSpecs	cbit.vcell.export.server.ASCIISpecs
+$.formatSpecificSpecs.switchRowsColumns	Boolean false
+$.formatSpecificSpecs.format	enum cbit.vcell.export.server.ExportFormat.CSV
+$.formatSpecificSpecs.dataType	enum cbit.vcell.export.server.ExportEnums$ExportableDataType.PDE_VARIABLE_DATA
+$.formatSpecificSpecs.simNameSimDataIDs	cbit.vcell.export.server.SimNameSimDataID[1]
+$.formatSpecificSpecs.simNameSimDataIDs[0]	cbit.vcell.export.server.SimNameSimDataID
+$.formatSpecificSpecs.simNameSimDataIDs[0].simulationName	"sim one"
+$.formatSpecificSpecs.simNameSimDataIDs[0].vcSimulationIdentifier	@$.vcDataIdentifier.vcSimID
+$.formatSpecificSpecs.simNameSimDataIDs[0].exportParamScanInfo	cbit.vcell.export.server.ExportParamScanInfo
+$.formatSpecificSpecs.simNameSimDataIDs[0].exportParamScanInfo.paramScanJobIndexes	int[2] [0, 1]
+$.formatSpecificSpecs.simNameSimDataIDs[0].exportParamScanInfo.defaultParamScanJobIndex	Integer 0
+$.formatSpecificSpecs.simNameSimDataIDs[0].exportParamScanInfo.paramScanConstantNames	java.lang.String[1]
+$.formatSpecificSpecs.simNameSimDataIDs[0].exportParamScanInfo.paramScanConstantNames[0]	"k1"
+$.formatSpecificSpecs.simNameSimDataIDs[0].exportParamScanInfo.paramScanConstantValues	[Ljava.lang.String;[2]
+$.formatSpecificSpecs.simNameSimDataIDs[0].exportParamScanInfo.paramScanConstantValues[0]	java.lang.String[1]
+$.formatSpecificSpecs.simNameSimDataIDs[0].exportParamScanInfo.paramScanConstantValues[0][0]	"1.0"
+$.formatSpecificSpecs.simNameSimDataIDs[0].exportParamScanInfo.paramScanConstantValues[1]	java.lang.String[1]
+$.formatSpecificSpecs.simNameSimDataIDs[0].exportParamScanInfo.paramScanConstantValues[1][0]	"2.0"
+$.formatSpecificSpecs.exportMultipleParamScans	int[2] [0, 1]
+$.formatSpecificSpecs.csvLayout	enum cbit.vcell.export.server.ASCIISpecs$CsvRoiLayout.var_time_val
+$.formatSpecificSpecs.isHDF5	Boolean false
+$.formatSpecificSpecs.specClass	"ASCIISpecs"
+$.simulatioName	"sim one"
+$.contextName	"app one"
+$.humanReadableExportData	null

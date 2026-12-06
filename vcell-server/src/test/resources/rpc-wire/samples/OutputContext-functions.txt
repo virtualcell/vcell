@@ -1,0 +1,406 @@
+$	cbit.vcell.simdata.OutputContext
+$.outputFunctions	cbit.vcell.solver.AnnotatedFunction[4]
+$.outputFunctions[0]	cbit.vcell.solver.AnnotatedFunction
+$.outputFunctions[0].fieldErrorString	null
+$.outputFunctions[0].fieldFunctionType	cbit.vcell.math.VariableType$TwoCodeType
+$.outputFunctions[0].fieldFunctionType.secondaryType	Integer 8
+$.outputFunctions[0].fieldFunctionType.type	Integer 1
+$.outputFunctions[0].fieldFunctionType.variableDomain	enum cbit.vcell.math.VariableType$VariableDomain.VARIABLEDOMAIN_VOLUME
+$.outputFunctions[0].fieldFunctionType.name	"Volume"
+$.outputFunctions[0].fieldFunctionType.units	"uM"
+$.outputFunctions[0].fieldFunctionType.label	"Conc"
+$.outputFunctions[0].fieldFunctionType.legacyWarn	Boolean false
+$.outputFunctions[0].functionCategory	enum cbit.vcell.solver.AnnotatedFunction$FunctionCategory.OUTPUTFUNCTION
+$.outputFunctions[0].displayName	"switch"
+$.outputFunctions[0].exp	cbit.vcell.parser.Expression
+$.outputFunctions[0].exp.infix()	"(((Ca > 0.5) && (IP3 <= 2.0)) || !((flux == 0.0)))"
+$.outputFunctions[0].exp.rootNode	cbit.vcell.parser.ASTOrNode
+$.outputFunctions[0].exp.rootNode.parent	null
+$.outputFunctions[0].exp.rootNode.children	cbit.vcell.parser.Node[2]
+$.outputFunctions[0].exp.rootNode.children[0]	cbit.vcell.parser.ASTAndNode
+$.outputFunctions[0].exp.rootNode.children[0].parent	@$.outputFunctions[0].exp.rootNode
+$.outputFunctions[0].exp.rootNode.children[0].children	cbit.vcell.parser.Node[2]
+$.outputFunctions[0].exp.rootNode.children[0].children[0]	cbit.vcell.parser.ASTRelationalNode
+$.outputFunctions[0].exp.rootNode.children[0].children[0].operation	Integer 1
+$.outputFunctions[0].exp.rootNode.children[0].children[0].opString	">"
+$.outputFunctions[0].exp.rootNode.children[0].children[0].parent	@$.outputFunctions[0].exp.rootNode.children[0]
+$.outputFunctions[0].exp.rootNode.children[0].children[0].children	cbit.vcell.parser.Node[2]
+$.outputFunctions[0].exp.rootNode.children[0].children[0].children[0]	cbit.vcell.parser.ASTIdNode
+$.outputFunctions[0].exp.rootNode.children[0].children[0].children[0].name	"Ca"
+$.outputFunctions[0].exp.rootNode.children[0].children[0].children[0].parent	@$.outputFunctions[0].exp.rootNode.children[0].children[0]
+$.outputFunctions[0].exp.rootNode.children[0].children[0].children[0].children	null
+$.outputFunctions[0].exp.rootNode.children[0].children[0].children[0].id	Integer 13
+$.outputFunctions[0].exp.rootNode.children[0].children[0].children[1]	cbit.vcell.parser.ASTFloatNode
+$.outputFunctions[0].exp.rootNode.children[0].children[0].children[1].value	Double 0.5
+$.outputFunctions[0].exp.rootNode.children[0].children[0].children[1].parent	@$.outputFunctions[0].exp.rootNode.children[0].children[0]
+$.outputFunctions[0].exp.rootNode.children[0].children[0].children[1].children	null
+$.outputFunctions[0].exp.rootNode.children[0].children[0].children[1].id	Integer 12
+$.outputFunctions[0].exp.rootNode.children[0].children[0].id	Integer -1
+$.outputFunctions[0].exp.rootNode.children[0].children[1]	cbit.vcell.parser.ASTRelationalNode
+$.outputFunctions[0].exp.rootNode.children[0].children[1].operation	Integer 3
+$.outputFunctions[0].exp.rootNode.children[0].children[1].opString	"<="
+$.outputFunctions[0].exp.rootNode.children[0].children[1].parent	@$.outputFunctions[0].exp.rootNode.children[0]
+$.outputFunctions[0].exp.rootNode.children[0].children[1].children	cbit.vcell.parser.Node[2]
+$.outputFunctions[0].exp.rootNode.children[0].children[1].children[0]	cbit.vcell.parser.ASTIdNode
+$.outputFunctions[0].exp.rootNode.children[0].children[1].children[0].name	"IP3"
+$.outputFunctions[0].exp.rootNode.children[0].children[1].children[0].parent	@$.outputFunctions[0].exp.rootNode.children[0].children[1]
+$.outputFunctions[0].exp.rootNode.children[0].children[1].children[0].children	null
+$.outputFunctions[0].exp.rootNode.children[0].children[1].children[0].id	Integer 13
+$.outputFunctions[0].exp.rootNode.children[0].children[1].children[1]	cbit.vcell.parser.ASTFloatNode
+$.outputFunctions[0].exp.rootNode.children[0].children[1].children[1].value	Double 2.0
+$.outputFunctions[0].exp.rootNode.children[0].children[1].children[1].parent	@$.outputFunctions[0].exp.rootNode.children[0].children[1]
+$.outputFunctions[0].exp.rootNode.children[0].children[1].children[1].children	null
+$.outputFunctions[0].exp.rootNode.children[0].children[1].children[1].id	Integer 12
+$.outputFunctions[0].exp.rootNode.children[0].children[1].id	Integer -1
+$.outputFunctions[0].exp.rootNode.children[0].id	Integer 3
+$.outputFunctions[0].exp.rootNode.children[1]	cbit.vcell.parser.ASTNotNode
+$.outputFunctions[0].exp.rootNode.children[1].parent	@$.outputFunctions[0].exp.rootNode
+$.outputFunctions[0].exp.rootNode.children[1].children	cbit.vcell.parser.Node[1]
+$.outputFunctions[0].exp.rootNode.children[1].children[0]	cbit.vcell.parser.ASTRelationalNode
+$.outputFunctions[0].exp.rootNode.children[1].children[0].operation	Integer 5
+$.outputFunctions[0].exp.rootNode.children[1].children[0].opString	"=="
+$.outputFunctions[0].exp.rootNode.children[1].children[0].parent	@$.outputFunctions[0].exp.rootNode.children[1]
+$.outputFunctions[0].exp.rootNode.children[1].children[0].children	cbit.vcell.parser.Node[2]
+$.outputFunctions[0].exp.rootNode.children[1].children[0].children[0]	cbit.vcell.parser.ASTIdNode
+$.outputFunctions[0].exp.rootNode.children[1].children[0].children[0].name	"flux"
+$.outputFunctions[0].exp.rootNode.children[1].children[0].children[0].parent	@$.outputFunctions[0].exp.rootNode.children[1].children[0]
+$.outputFunctions[0].exp.rootNode.children[1].children[0].children[0].children	null
+$.outputFunctions[0].exp.rootNode.children[1].children[0].children[0].id	Integer 13
+$.outputFunctions[0].exp.rootNode.children[1].children[0].children[1]	cbit.vcell.parser.ASTFloatNode
+$.outputFunctions[0].exp.rootNode.children[1].children[0].children[1].value	Double 0.0
+$.outputFunctions[0].exp.rootNode.children[1].children[0].children[1].parent	@$.outputFunctions[0].exp.rootNode.children[1].children[0]
+$.outputFunctions[0].exp.rootNode.children[1].children[0].children[1].children	null
+$.outputFunctions[0].exp.rootNode.children[1].children[0].children[1].id	Integer 12
+$.outputFunctions[0].exp.rootNode.children[1].children[0].id	Integer -1
+$.outputFunctions[0].exp.rootNode.children[1].id	Integer 10
+$.outputFunctions[0].exp.rootNode.id	Integer 2
+$.outputFunctions[0].exp.normalizedInfixString	null
+$.outputFunctions[0].bConstant	null
+$.outputFunctions[0].name	"fn_switch"
+$.outputFunctions[0].domain	null
+$.outputFunctions[0].beforeComment	null
+$.outputFunctions[0].afterComment	null
+$.outputFunctions[1]	cbit.vcell.solver.AnnotatedFunction
+$.outputFunctions[1].fieldErrorString	null
+$.outputFunctions[1].fieldFunctionType	@$.outputFunctions[0].fieldFunctionType
+$.outputFunctions[1].functionCategory	enum cbit.vcell.solver.AnnotatedFunction$FunctionCategory.OUTPUTFUNCTION
+$.outputFunctions[1].displayName	null
+$.outputFunctions[1].exp	cbit.vcell.parser.Expression
+$.outputFunctions[1].exp.infix()	"((kf * (Ca ^ 2.0) / (1.0 + pow(IP3,1.5))) - exp(( - t / 10.0)))"
+$.outputFunctions[1].exp.rootNode	cbit.vcell.parser.ASTAddNode
+$.outputFunctions[1].exp.rootNode.parent	null
+$.outputFunctions[1].exp.rootNode.children	cbit.vcell.parser.Node[2]
+$.outputFunctions[1].exp.rootNode.children[0]	cbit.vcell.parser.ASTMultNode
+$.outputFunctions[1].exp.rootNode.children[0].parent	@$.outputFunctions[1].exp.rootNode
+$.outputFunctions[1].exp.rootNode.children[0].children	cbit.vcell.parser.Node[3]
+$.outputFunctions[1].exp.rootNode.children[0].children[0]	cbit.vcell.parser.ASTIdNode
+$.outputFunctions[1].exp.rootNode.children[0].children[0].name	"kf"
+$.outputFunctions[1].exp.rootNode.children[0].children[0].parent	@$.outputFunctions[1].exp.rootNode.children[0]
+$.outputFunctions[1].exp.rootNode.children[0].children[0].children	null
+$.outputFunctions[1].exp.rootNode.children[0].children[0].id	Integer 13
+$.outputFunctions[1].exp.rootNode.children[0].children[1]	cbit.vcell.parser.ASTPowerNode
+$.outputFunctions[1].exp.rootNode.children[0].children[1].parent	@$.outputFunctions[1].exp.rootNode.children[0]
+$.outputFunctions[1].exp.rootNode.children[0].children[1].children	cbit.vcell.parser.Node[2]
+$.outputFunctions[1].exp.rootNode.children[0].children[1].children[0]	cbit.vcell.parser.ASTIdNode
+$.outputFunctions[1].exp.rootNode.children[0].children[1].children[0].name	"Ca"
+$.outputFunctions[1].exp.rootNode.children[0].children[1].children[0].parent	@$.outputFunctions[1].exp.rootNode.children[0].children[1]
+$.outputFunctions[1].exp.rootNode.children[0].children[1].children[0].children	null
+$.outputFunctions[1].exp.rootNode.children[0].children[1].children[0].id	Integer 13
+$.outputFunctions[1].exp.rootNode.children[0].children[1].children[1]	cbit.vcell.parser.ASTFloatNode
+$.outputFunctions[1].exp.rootNode.children[0].children[1].children[1].value	Double 2.0
+$.outputFunctions[1].exp.rootNode.children[0].children[1].children[1].parent	@$.outputFunctions[1].exp.rootNode.children[0].children[1]
+$.outputFunctions[1].exp.rootNode.children[0].children[1].children[1].children	null
+$.outputFunctions[1].exp.rootNode.children[0].children[1].children[1].id	Integer 12
+$.outputFunctions[1].exp.rootNode.children[0].children[1].id	Integer 9
+$.outputFunctions[1].exp.rootNode.children[0].children[2]	cbit.vcell.parser.ASTInvertTermNode
+$.outputFunctions[1].exp.rootNode.children[0].children[2].parent	@$.outputFunctions[1].exp.rootNode.children[0]
+$.outputFunctions[1].exp.rootNode.children[0].children[2].children	cbit.vcell.parser.Node[1]
+$.outputFunctions[1].exp.rootNode.children[0].children[2].children[0]	cbit.vcell.parser.ASTAddNode
+$.outputFunctions[1].exp.rootNode.children[0].children[2].children[0].parent	@$.outputFunctions[1].exp.rootNode.children[0].children[2]
+$.outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children	cbit.vcell.parser.Node[2]
+$.outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[0]	cbit.vcell.parser.ASTFloatNode
+$.outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[0].value	Double 1.0
+$.outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[0].parent	@$.outputFunctions[1].exp.rootNode.children[0].children[2].children[0]
+$.outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[0].children	null
+$.outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[0].id	Integer 12
+$.outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[1]	cbit.vcell.parser.ASTFuncNode
+$.outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[1].funcName	"pow"
+$.outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[1].funcType	enum cbit.vcell.parser.ASTFuncNode$FunctionType.POW
+$.outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[1].parent	@$.outputFunctions[1].exp.rootNode.children[0].children[2].children[0]
+$.outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[1].children	cbit.vcell.parser.Node[2]
+$.outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[1].children[0]	cbit.vcell.parser.ASTIdNode
+$.outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[1].children[0].name	"IP3"
+$.outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[1].children[0].parent	@$.outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[1]
+$.outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[1].children[0].children	null
+$.outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[1].children[0].id	Integer 13
+$.outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[1].children[1]	cbit.vcell.parser.ASTFloatNode
+$.outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[1].children[1].value	Double 1.5
+$.outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[1].children[1].parent	@$.outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[1]
+$.outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[1].children[1].children	null
+$.outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[1].children[1].id	Integer 12
+$.outputFunctions[1].exp.rootNode.children[0].children[2].children[0].children[1].id	Integer 11
+$.outputFunctions[1].exp.rootNode.children[0].children[2].children[0].id	Integer 5
+$.outputFunctions[1].exp.rootNode.children[0].children[2].id	Integer 8
+$.outputFunctions[1].exp.rootNode.children[0].id	Integer 7
+$.outputFunctions[1].exp.rootNode.children[1]	cbit.vcell.parser.ASTMinusTermNode
+$.outputFunctions[1].exp.rootNode.children[1].parent	@$.outputFunctions[1].exp.rootNode
+$.outputFunctions[1].exp.rootNode.children[1].children	cbit.vcell.parser.Node[1]
+$.outputFunctions[1].exp.rootNode.children[1].children[0]	cbit.vcell.parser.ASTFuncNode
+$.outputFunctions[1].exp.rootNode.children[1].children[0].funcName	"exp"
+$.outputFunctions[1].exp.rootNode.children[1].children[0].funcType	enum cbit.vcell.parser.ASTFuncNode$FunctionType.EXP
+$.outputFunctions[1].exp.rootNode.children[1].children[0].parent	@$.outputFunctions[1].exp.rootNode.children[1]
+$.outputFunctions[1].exp.rootNode.children[1].children[0].children	cbit.vcell.parser.Node[1]
+$.outputFunctions[1].exp.rootNode.children[1].children[0].children[0]	cbit.vcell.parser.ASTMultNode
+$.outputFunctions[1].exp.rootNode.children[1].children[0].children[0].parent	@$.outputFunctions[1].exp.rootNode.children[1].children[0]
+$.outputFunctions[1].exp.rootNode.children[1].children[0].children[0].children	cbit.vcell.parser.Node[2]
+$.outputFunctions[1].exp.rootNode.children[1].children[0].children[0].children[0]	cbit.vcell.parser.ASTMinusTermNode
+$.outputFunctions[1].exp.rootNode.children[1].children[0].children[0].children[0].parent	@$.outputFunctions[1].exp.rootNode.children[1].children[0].children[0]
+$.outputFunctions[1].exp.rootNode.children[1].children[0].children[0].children[0].children	cbit.vcell.parser.Node[1]
+$.outputFunctions[1].exp.rootNode.children[1].children[0].children[0].children[0].children[0]	cbit.vcell.parser.ASTIdNode
+$.outputFunctions[1].exp.rootNode.children[1].children[0].children[0].children[0].children[0].name	"t"
+$.outputFunctions[1].exp.rootNode.children[1].children[0].children[0].children[0].children[0].parent	@$.outputFunctions[1].exp.rootNode.children[1].children[0].children[0].children[0]
+$.outputFunctions[1].exp.rootNode.children[1].children[0].children[0].children[0].children[0].children	null
+$.outputFunctions[1].exp.rootNode.children[1].children[0].children[0].children[0].children[0].id	Integer 13
+$.outputFunctions[1].exp.rootNode.children[1].children[0].children[0].children[0].id	Integer 6
+$.outputFunctions[1].exp.rootNode.children[1].children[0].children[0].children[1]	cbit.vcell.parser.ASTInvertTermNode
+$.outputFunctions[1].exp.rootNode.children[1].children[0].children[0].children[1].parent	@$.outputFunctions[1].exp.rootNode.children[1].children[0].children[0]
+$.outputFunctions[1].exp.rootNode.children[1].children[0].children[0].children[1].children	cbit.vcell.parser.Node[1]
+$.outputFunctions[1].exp.rootNode.children[1].children[0].children[0].children[1].children[0]	cbit.vcell.parser.ASTFloatNode
+$.outputFunctions[1].exp.rootNode.children[1].children[0].children[0].children[1].children[0].value	Double 10.0
+$.outputFunctions[1].exp.rootNode.children[1].children[0].children[0].children[1].children[0].parent	@$.outputFunctions[1].exp.rootNode.children[1].children[0].children[0].children[1]
+$.outputFunctions[1].exp.rootNode.children[1].children[0].children[0].children[1].children[0].children	null
+$.outputFunctions[1].exp.rootNode.children[1].children[0].children[0].children[1].children[0].id	Integer 12
+$.outputFunctions[1].exp.rootNode.children[1].children[0].children[0].children[1].id	Integer 8
+$.outputFunctions[1].exp.rootNode.children[1].children[0].children[0].id	Integer 7
+$.outputFunctions[1].exp.rootNode.children[1].children[0].id	Integer 11
+$.outputFunctions[1].exp.rootNode.children[1].id	Integer 6
+$.outputFunctions[1].exp.rootNode.id	Integer 5
+$.outputFunctions[1].exp.normalizedInfixString	null
+$.outputFunctions[1].bConstant	null
+$.outputFunctions[1].name	"fn_rate"
+$.outputFunctions[1].domain	null
+$.outputFunctions[1].beforeComment	null
+$.outputFunctions[1].afterComment	null
+$.outputFunctions[2]	cbit.vcell.solver.AnnotatedFunction
+$.outputFunctions[2].fieldErrorString	null
+$.outputFunctions[2].fieldFunctionType	cbit.vcell.math.VariableType$TwoCodeType
+$.outputFunctions[2].fieldFunctionType.secondaryType	Integer 9
+$.outputFunctions[2].fieldFunctionType.type	Integer 2
+$.outputFunctions[2].fieldFunctionType.variableDomain	enum cbit.vcell.math.VariableType$VariableDomain.VARIABLEDOMAIN_MEMBRANE
+$.outputFunctions[2].fieldFunctionType.name	"Membrane"
+$.outputFunctions[2].fieldFunctionType.units	"molecules/um^2"
+$.outputFunctions[2].fieldFunctionType.label	"Density"
+$.outputFunctions[2].fieldFunctionType.legacyWarn	Boolean false
+$.outputFunctions[2].functionCategory	enum cbit.vcell.solver.AnnotatedFunction$FunctionCategory.OUTPUTFUNCTION
+$.outputFunctions[2].displayName	"membrane fn"
+$.outputFunctions[2].exp	cbit.vcell.parser.Expression
+$.outputFunctions[2].exp.infix()	"((max(abs((Ca - IP3)), sqrt(flux)) * (t >= 1.0)) + (log((1.0 + Ca)) * (IP3 != 3.0)))"
+$.outputFunctions[2].exp.rootNode	cbit.vcell.parser.ASTAddNode
+$.outputFunctions[2].exp.rootNode.parent	null
+$.outputFunctions[2].exp.rootNode.children	cbit.vcell.parser.Node[2]
+$.outputFunctions[2].exp.rootNode.children[0]	cbit.vcell.parser.ASTMultNode
+$.outputFunctions[2].exp.rootNode.children[0].parent	@$.outputFunctions[2].exp.rootNode
+$.outputFunctions[2].exp.rootNode.children[0].children	cbit.vcell.parser.Node[2]
+$.outputFunctions[2].exp.rootNode.children[0].children[0]	cbit.vcell.parser.ASTFuncNode
+$.outputFunctions[2].exp.rootNode.children[0].children[0].funcName	"max"
+$.outputFunctions[2].exp.rootNode.children[0].children[0].funcType	enum cbit.vcell.parser.ASTFuncNode$FunctionType.MAX
+$.outputFunctions[2].exp.rootNode.children[0].children[0].parent	@$.outputFunctions[2].exp.rootNode.children[0]
+$.outputFunctions[2].exp.rootNode.children[0].children[0].children	cbit.vcell.parser.Node[2]
+$.outputFunctions[2].exp.rootNode.children[0].children[0].children[0]	cbit.vcell.parser.ASTFuncNode
+$.outputFunctions[2].exp.rootNode.children[0].children[0].children[0].funcName	"abs"
+$.outputFunctions[2].exp.rootNode.children[0].children[0].children[0].funcType	enum cbit.vcell.parser.ASTFuncNode$FunctionType.ABS
+$.outputFunctions[2].exp.rootNode.children[0].children[0].children[0].parent	@$.outputFunctions[2].exp.rootNode.children[0].children[0]
+$.outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children	cbit.vcell.parser.Node[1]
+$.outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children[0]	cbit.vcell.parser.ASTAddNode
+$.outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children[0].parent	@$.outputFunctions[2].exp.rootNode.children[0].children[0].children[0]
+$.outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children[0].children	cbit.vcell.parser.Node[2]
+$.outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children[0].children[0]	cbit.vcell.parser.ASTIdNode
+$.outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children[0].children[0].name	"Ca"
+$.outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children[0].children[0].parent	@$.outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children[0]
+$.outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children[0].children[0].children	null
+$.outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children[0].children[0].id	Integer 13
+$.outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children[0].children[1]	cbit.vcell.parser.ASTMinusTermNode
+$.outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children[0].children[1].parent	@$.outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children[0]
+$.outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children[0].children[1].children	cbit.vcell.parser.Node[1]
+$.outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children[0].children[1].children[0]	cbit.vcell.parser.ASTIdNode
+$.outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children[0].children[1].children[0].name	"IP3"
+$.outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children[0].children[1].children[0].parent	@$.outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children[0].children[1]
+$.outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children[0].children[1].children[0].children	null
+$.outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children[0].children[1].children[0].id	Integer 13
+$.outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children[0].children[1].id	Integer 6
+$.outputFunctions[2].exp.rootNode.children[0].children[0].children[0].children[0].id	Integer 5
+$.outputFunctions[2].exp.rootNode.children[0].children[0].children[0].id	Integer 11
+$.outputFunctions[2].exp.rootNode.children[0].children[0].children[1]	cbit.vcell.parser.ASTFuncNode
+$.outputFunctions[2].exp.rootNode.children[0].children[0].children[1].funcName	"sqrt"
+$.outputFunctions[2].exp.rootNode.children[0].children[0].children[1].funcType	enum cbit.vcell.parser.ASTFuncNode$FunctionType.SQRT
+$.outputFunctions[2].exp.rootNode.children[0].children[0].children[1].parent	@$.outputFunctions[2].exp.rootNode.children[0].children[0]
+$.outputFunctions[2].exp.rootNode.children[0].children[0].children[1].children	cbit.vcell.parser.Node[1]
+$.outputFunctions[2].exp.rootNode.children[0].children[0].children[1].children[0]	cbit.vcell.parser.ASTIdNode
+$.outputFunctions[2].exp.rootNode.children[0].children[0].children[1].children[0].name	"flux"
+$.outputFunctions[2].exp.rootNode.children[0].children[0].children[1].children[0].parent	@$.outputFunctions[2].exp.rootNode.children[0].children[0].children[1]
+$.outputFunctions[2].exp.rootNode.children[0].children[0].children[1].children[0].children	null
+$.outputFunctions[2].exp.rootNode.children[0].children[0].children[1].children[0].id	Integer 13
+$.outputFunctions[2].exp.rootNode.children[0].children[0].children[1].id	Integer 11
+$.outputFunctions[2].exp.rootNode.children[0].children[0].id	Integer 11
+$.outputFunctions[2].exp.rootNode.children[0].children[1]	cbit.vcell.parser.ASTRelationalNode
+$.outputFunctions[2].exp.rootNode.children[0].children[1].operation	Integer 4
+$.outputFunctions[2].exp.rootNode.children[0].children[1].opString	">="
+$.outputFunctions[2].exp.rootNode.children[0].children[1].parent	@$.outputFunctions[2].exp.rootNode.children[0]
+$.outputFunctions[2].exp.rootNode.children[0].children[1].children	cbit.vcell.parser.Node[2]
+$.outputFunctions[2].exp.rootNode.children[0].children[1].children[0]	cbit.vcell.parser.ASTIdNode
+$.outputFunctions[2].exp.rootNode.children[0].children[1].children[0].name	"t"
+$.outputFunctions[2].exp.rootNode.children[0].children[1].children[0].parent	@$.outputFunctions[2].exp.rootNode.children[0].children[1]
+$.outputFunctions[2].exp.rootNode.children[0].children[1].children[0].children	null
+$.outputFunctions[2].exp.rootNode.children[0].children[1].children[0].id	Integer 13
+$.outputFunctions[2].exp.rootNode.children[0].children[1].children[1]	cbit.vcell.parser.ASTFloatNode
+$.outputFunctions[2].exp.rootNode.children[0].children[1].children[1].value	Double 1.0
+$.outputFunctions[2].exp.rootNode.children[0].children[1].children[1].parent	@$.outputFunctions[2].exp.rootNode.children[0].children[1]
+$.outputFunctions[2].exp.rootNode.children[0].children[1].children[1].children	null
+$.outputFunctions[2].exp.rootNode.children[0].children[1].children[1].id	Integer 12
+$.outputFunctions[2].exp.rootNode.children[0].children[1].id	Integer -1
+$.outputFunctions[2].exp.rootNode.children[0].id	Integer 7
+$.outputFunctions[2].exp.rootNode.children[1]	cbit.vcell.parser.ASTMultNode
+$.outputFunctions[2].exp.rootNode.children[1].parent	@$.outputFunctions[2].exp.rootNode
+$.outputFunctions[2].exp.rootNode.children[1].children	cbit.vcell.parser.Node[2]
+$.outputFunctions[2].exp.rootNode.children[1].children[0]	cbit.vcell.parser.ASTFuncNode
+$.outputFunctions[2].exp.rootNode.children[1].children[0].funcName	"log"
+$.outputFunctions[2].exp.rootNode.children[1].children[0].funcType	enum cbit.vcell.parser.ASTFuncNode$FunctionType.LOG
+$.outputFunctions[2].exp.rootNode.children[1].children[0].parent	@$.outputFunctions[2].exp.rootNode.children[1]
+$.outputFunctions[2].exp.rootNode.children[1].children[0].children	cbit.vcell.parser.Node[1]
+$.outputFunctions[2].exp.rootNode.children[1].children[0].children[0]	cbit.vcell.parser.ASTAddNode
+$.outputFunctions[2].exp.rootNode.children[1].children[0].children[0].parent	@$.outputFunctions[2].exp.rootNode.children[1].children[0]
+$.outputFunctions[2].exp.rootNode.children[1].children[0].children[0].children	cbit.vcell.parser.Node[2]
+$.outputFunctions[2].exp.rootNode.children[1].children[0].children[0].children[0]	cbit.vcell.parser.ASTFloatNode
+$.outputFunctions[2].exp.rootNode.children[1].children[0].children[0].children[0].value	Double 1.0
+$.outputFunctions[2].exp.rootNode.children[1].children[0].children[0].children[0].parent	@$.outputFunctions[2].exp.rootNode.children[1].children[0].children[0]
+$.outputFunctions[2].exp.rootNode.children[1].children[0].children[0].children[0].children	null
+$.outputFunctions[2].exp.rootNode.children[1].children[0].children[0].children[0].id	Integer 12
+$.outputFunctions[2].exp.rootNode.children[1].children[0].children[0].children[1]	cbit.vcell.parser.ASTIdNode
+$.outputFunctions[2].exp.rootNode.children[1].children[0].children[0].children[1].name	"Ca"
+$.outputFunctions[2].exp.rootNode.children[1].children[0].children[0].children[1].parent	@$.outputFunctions[2].exp.rootNode.children[1].children[0].children[0]
+$.outputFunctions[2].exp.rootNode.children[1].children[0].children[0].children[1].children	null
+$.outputFunctions[2].exp.rootNode.children[1].children[0].children[0].children[1].id	Integer 13
+$.outputFunctions[2].exp.rootNode.children[1].children[0].children[0].id	Integer 5
+$.outputFunctions[2].exp.rootNode.children[1].children[0].id	Integer 11
+$.outputFunctions[2].exp.rootNode.children[1].children[1]	cbit.vcell.parser.ASTRelationalNode
+$.outputFunctions[2].exp.rootNode.children[1].children[1].operation	Integer 6
+$.outputFunctions[2].exp.rootNode.children[1].children[1].opString	"!="
+$.outputFunctions[2].exp.rootNode.children[1].children[1].parent	@$.outputFunctions[2].exp.rootNode.children[1]
+$.outputFunctions[2].exp.rootNode.children[1].children[1].children	cbit.vcell.parser.Node[2]
+$.outputFunctions[2].exp.rootNode.children[1].children[1].children[0]	cbit.vcell.parser.ASTIdNode
+$.outputFunctions[2].exp.rootNode.children[1].children[1].children[0].name	"IP3"
+$.outputFunctions[2].exp.rootNode.children[1].children[1].children[0].parent	@$.outputFunctions[2].exp.rootNode.children[1].children[1]
+$.outputFunctions[2].exp.rootNode.children[1].children[1].children[0].children	null
+$.outputFunctions[2].exp.rootNode.children[1].children[1].children[0].id	Integer 13
+$.outputFunctions[2].exp.rootNode.children[1].children[1].children[1]	cbit.vcell.parser.ASTFloatNode
+$.outputFunctions[2].exp.rootNode.children[1].children[1].children[1].value	Double 3.0
+$.outputFunctions[2].exp.rootNode.children[1].children[1].children[1].parent	@$.outputFunctions[2].exp.rootNode.children[1].children[1]
+$.outputFunctions[2].exp.rootNode.children[1].children[1].children[1].children	null
+$.outputFunctions[2].exp.rootNode.children[1].children[1].children[1].id	Integer 12
+$.outputFunctions[2].exp.rootNode.children[1].children[1].id	Integer -1
+$.outputFunctions[2].exp.rootNode.children[1].id	Integer 7
+$.outputFunctions[2].exp.rootNode.id	Integer 5
+$.outputFunctions[2].exp.normalizedInfixString	null
+$.outputFunctions[2].bConstant	null
+$.outputFunctions[2].name	"fn_membrane"
+$.outputFunctions[2].domain	cbit.vcell.math.Variable$Domain
+$.outputFunctions[2].domain.name	"Cyt_EC_membrane"
+$.outputFunctions[2].beforeComment	null
+$.outputFunctions[2].afterComment	null
+$.outputFunctions[3]	cbit.vcell.solver.AnnotatedFunction
+$.outputFunctions[3].fieldErrorString	"an error string"
+$.outputFunctions[3].fieldFunctionType	@$.outputFunctions[0].fieldFunctionType
+$.outputFunctions[3].functionCategory	enum cbit.vcell.solver.AnnotatedFunction$FunctionCategory.OLDUSERDEFINED
+$.outputFunctions[3].displayName	null
+$.outputFunctions[3].exp	cbit.vcell.parser.Expression
+$.outputFunctions[3].exp.infix()	"(( - Ca * sin((2.0 * 3.14159 * t))) + floor(IP3) - ceil(flux) + (Ca < IP3))"
+$.outputFunctions[3].exp.rootNode	cbit.vcell.parser.ASTAddNode
+$.outputFunctions[3].exp.rootNode.parent	null
+$.outputFunctions[3].exp.rootNode.children	cbit.vcell.parser.Node[4]
+$.outputFunctions[3].exp.rootNode.children[0]	cbit.vcell.parser.ASTMultNode
+$.outputFunctions[3].exp.rootNode.children[0].parent	@$.outputFunctions[3].exp.rootNode
+$.outputFunctions[3].exp.rootNode.children[0].children	cbit.vcell.parser.Node[2]
+$.outputFunctions[3].exp.rootNode.children[0].children[0]	cbit.vcell.parser.ASTMinusTermNode
+$.outputFunctions[3].exp.rootNode.children[0].children[0].parent	@$.outputFunctions[3].exp.rootNode.children[0]
+$.outputFunctions[3].exp.rootNode.children[0].children[0].children	cbit.vcell.parser.Node[1]
+$.outputFunctions[3].exp.rootNode.children[0].children[0].children[0]	cbit.vcell.parser.ASTIdNode
+$.outputFunctions[3].exp.rootNode.children[0].children[0].children[0].name	"Ca"
+$.outputFunctions[3].exp.rootNode.children[0].children[0].children[0].parent	@$.outputFunctions[3].exp.rootNode.children[0].children[0]
+$.outputFunctions[3].exp.rootNode.children[0].children[0].children[0].children	null
+$.outputFunctions[3].exp.rootNode.children[0].children[0].children[0].id	Integer 13
+$.outputFunctions[3].exp.rootNode.children[0].children[0].id	Integer 6
+$.outputFunctions[3].exp.rootNode.children[0].children[1]	cbit.vcell.parser.ASTFuncNode
+$.outputFunctions[3].exp.rootNode.children[0].children[1].funcName	"sin"
+$.outputFunctions[3].exp.rootNode.children[0].children[1].funcType	enum cbit.vcell.parser.ASTFuncNode$FunctionType.SIN
+$.outputFunctions[3].exp.rootNode.children[0].children[1].parent	@$.outputFunctions[3].exp.rootNode.children[0]
+$.outputFunctions[3].exp.rootNode.children[0].children[1].children	cbit.vcell.parser.Node[1]
+$.outputFunctions[3].exp.rootNode.children[0].children[1].children[0]	cbit.vcell.parser.ASTMultNode
+$.outputFunctions[3].exp.rootNode.children[0].children[1].children[0].parent	@$.outputFunctions[3].exp.rootNode.children[0].children[1]
+$.outputFunctions[3].exp.rootNode.children[0].children[1].children[0].children	cbit.vcell.parser.Node[3]
+$.outputFunctions[3].exp.rootNode.children[0].children[1].children[0].children[0]	cbit.vcell.parser.ASTFloatNode
+$.outputFunctions[3].exp.rootNode.children[0].children[1].children[0].children[0].value	Double 2.0
+$.outputFunctions[3].exp.rootNode.children[0].children[1].children[0].children[0].parent	@$.outputFunctions[3].exp.rootNode.children[0].children[1].children[0]
+$.outputFunctions[3].exp.rootNode.children[0].children[1].children[0].children[0].children	null
+$.outputFunctions[3].exp.rootNode.children[0].children[1].children[0].children[0].id	Integer 12
+$.outputFunctions[3].exp.rootNode.children[0].children[1].children[0].children[1]	cbit.vcell.parser.ASTFloatNode
+$.outputFunctions[3].exp.rootNode.children[0].children[1].children[0].children[1].value	Double 3.14159
+$.outputFunctions[3].exp.rootNode.children[0].children[1].children[0].children[1].parent	@$.outputFunctions[3].exp.rootNode.children[0].children[1].children[0]
+$.outputFunctions[3].exp.rootNode.children[0].children[1].children[0].children[1].children	null
+$.outputFunctions[3].exp.rootNode.children[0].children[1].children[0].children[1].id	Integer 12
+$.outputFunctions[3].exp.rootNode.children[0].children[1].children[0].children[2]	cbit.vcell.parser.ASTIdNode
+$.outputFunctions[3].exp.rootNode.children[0].children[1].children[0].children[2].name	"t"
+$.outputFunctions[3].exp.rootNode.children[0].children[1].children[0].children[2].parent	@$.outputFunctions[3].exp.rootNode.children[0].children[1].children[0]
+$.outputFunctions[3].exp.rootNode.children[0].children[1].children[0].children[2].children	null
+$.outputFunctions[3].exp.rootNode.children[0].children[1].children[0].children[2].id	Integer 13
+$.outputFunctions[3].exp.rootNode.children[0].children[1].children[0].id	Integer 7
+$.outputFunctions[3].exp.rootNode.children[0].children[1].id	Integer 11
+$.outputFunctions[3].exp.rootNode.children[0].id	Integer 7
+$.outputFunctions[3].exp.rootNode.children[1]	cbit.vcell.parser.ASTFuncNode
+$.outputFunctions[3].exp.rootNode.children[1].funcName	"floor"
+$.outputFunctions[3].exp.rootNode.children[1].funcType	enum cbit.vcell.parser.ASTFuncNode$FunctionType.FLOOR
+$.outputFunctions[3].exp.rootNode.children[1].parent	@$.outputFunctions[3].exp.rootNode
+$.outputFunctions[3].exp.rootNode.children[1].children	cbit.vcell.parser.Node[1]
+$.outputFunctions[3].exp.rootNode.children[1].children[0]	cbit.vcell.parser.ASTIdNode
+$.outputFunctions[3].exp.rootNode.children[1].children[0].name	"IP3"
+$.outputFunctions[3].exp.rootNode.children[1].children[0].parent	@$.outputFunctions[3].exp.rootNode.children[1]
+$.outputFunctions[3].exp.rootNode.children[1].children[0].children	null
+$.outputFunctions[3].exp.rootNode.children[1].children[0].id	Integer 13
+$.outputFunctions[3].exp.rootNode.children[1].id	Integer 11
+$.outputFunctions[3].exp.rootNode.children[2]	cbit.vcell.parser.ASTMinusTermNode
+$.outputFunctions[3].exp.rootNode.children[2].parent	@$.outputFunctions[3].exp.rootNode
+$.outputFunctions[3].exp.rootNode.children[2].children	cbit.vcell.parser.Node[1]
+$.outputFunctions[3].exp.rootNode.children[2].children[0]	cbit.vcell.parser.ASTFuncNode
+$.outputFunctions[3].exp.rootNode.children[2].children[0].funcName	"ceil"
+$.outputFunctions[3].exp.rootNode.children[2].children[0].funcType	enum cbit.vcell.parser.ASTFuncNode$FunctionType.CEIL
+$.outputFunctions[3].exp.rootNode.children[2].children[0].parent	@$.outputFunctions[3].exp.rootNode.children[2]
+$.outputFunctions[3].exp.rootNode.children[2].children[0].children	cbit.vcell.parser.Node[1]
+$.outputFunctions[3].exp.rootNode.children[2].children[0].children[0]	cbit.vcell.parser.ASTIdNode
+$.outputFunctions[3].exp.rootNode.children[2].children[0].children[0].name	"flux"
+$.outputFunctions[3].exp.rootNode.children[2].children[0].children[0].parent	@$.outputFunctions[3].exp.rootNode.children[2].children[0]
+$.outputFunctions[3].exp.rootNode.children[2].children[0].children[0].children	null
+$.outputFunctions[3].exp.rootNode.children[2].children[0].children[0].id	Integer 13
+$.outputFunctions[3].exp.rootNode.children[2].children[0].id	Integer 11
+$.outputFunctions[3].exp.rootNode.children[2].id	Integer 6
+$.outputFunctions[3].exp.rootNode.children[3]	cbit.vcell.parser.ASTRelationalNode
+$.outputFunctions[3].exp.rootNode.children[3].operation	Integer 2
+$.outputFunctions[3].exp.rootNode.children[3].opString	"<"
+$.outputFunctions[3].exp.rootNode.children[3].parent	@$.outputFunctions[3].exp.rootNode
+$.outputFunctions[3].exp.rootNode.children[3].children	cbit.vcell.parser.Node[2]
+$.outputFunctions[3].exp.rootNode.children[3].children[0]	cbit.vcell.parser.ASTIdNode
+$.outputFunctions[3].exp.rootNode.children[3].children[0].name	"Ca"
+$.outputFunctions[3].exp.rootNode.children[3].children[0].parent	@$.outputFunctions[3].exp.rootNode.children[3]
+$.outputFunctions[3].exp.rootNode.children[3].children[0].children	null
+$.outputFunctions[3].exp.rootNode.children[3].children[0].id	Integer 13
+$.outputFunctions[3].exp.rootNode.children[3].children[1]	cbit.vcell.parser.ASTIdNode
+$.outputFunctions[3].exp.rootNode.children[3].children[1].name	"IP3"
+$.outputFunctions[3].exp.rootNode.children[3].children[1].parent	@$.outputFunctions[3].exp.rootNode.children[3]
+$.outputFunctions[3].exp.rootNode.children[3].children[1].children	null
+$.outputFunctions[3].exp.rootNode.children[3].children[1].id	Integer 13
+$.outputFunctions[3].exp.rootNode.children[3].id	Integer -1
+$.outputFunctions[3].exp.rootNode.id	Integer 5
+$.outputFunctions[3].exp.normalizedInfixString	null
+$.outputFunctions[3].bConstant	null
+$.outputFunctions[3].name	"fn_trig"
+$.outputFunctions[3].domain	null
+$.outputFunctions[3].beforeComment	null
+$.outputFunctions[3].afterComment	null
