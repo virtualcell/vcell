@@ -20,6 +20,7 @@ import net.sourceforge.interval.ia_math.IANarrow;
 import net.sourceforge.interval.ia_math.RealInterval;
 
 public class ASTMultNode extends SimpleNode {
+	private static final long serialVersionUID = -5725237417496543864L;
 
 ASTMultNode() {
 	super(ExpressionParserTreeConstants.JJTMULTNODE);

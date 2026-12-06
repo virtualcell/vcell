@@ -36,6 +36,7 @@ import org.vcell.util.Coordinate;
 		requiredProperties = {"type"}
 )
 public abstract class Curve implements org.vcell.util.Matchable, java.io.Serializable, Cloneable {
+	private static final long serialVersionUID = -5685946965340686423L;
 	//Leave false by default
 	private boolean bClosed = false;
 	//

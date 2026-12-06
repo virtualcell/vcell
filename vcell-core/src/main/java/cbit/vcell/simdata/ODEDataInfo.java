@@ -16,6 +16,7 @@ package cbit.vcell.simdata;
  * @author: 
  */
 public class ODEDataInfo extends DataInfo {
+	private static final long serialVersionUID = -434764129070166331L;
 /**
  * Insert the method's description here.
  * Creation date: (1/14/00 1:56:03 PM)

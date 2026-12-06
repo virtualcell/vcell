@@ -5,8 +5,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class VtuFileContainer implements Serializable {
+	private static final long serialVersionUID = -3548173886900477434L;
 	
 	public static class VtuMesh implements Serializable {
+		private static final long serialVersionUID = -7925681955496091254L;
 		public final String domainName;
 		public final double time;
 		public final byte[] vtuMeshContents;

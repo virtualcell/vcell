@@ -14,6 +14,19 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+### Added
+- RPC wire compatibility, core tier (docs/rpc-wire-compatibility.md): server releases must stay wire-compatible with
+  desktops from the 2027-01-05 master-line release on, as long as the desktop still uses RPC. The 186 unpinned classes
+  that the live RPC calls can carry now declare `serialVersionUID`, each pinned to the value it already computed, so
+  the wire is unchanged. A new Fast test, `RpcWireCompatibilityTest` (vcell-server), walks that closure and fails on a
+  missing pin, a changed UID, a changed serialized field list or custom-serialization hook, a class entering or leaving
+  the wire, a changed enum constant list, or a new implementor of an interface or abstract class on the wire. Accept a
+  deliberate change with `-Drpc.wire.update=true` and review it against the policy.
+
+### Changed
+- `DerivativeNode.symbolTableEntryVariable` is `transient`, like `ASTIdNode`'s binding, so a derivative expression no
+  longer serializes its symbol table. Compatible both ways with desktops that still send the field.
+
 ## [8.3.7.16] - 2026-12-06
 
 **Highlights.** Stopping a simulation now kills only the batch jobs that the stop actually ended, so a run started right

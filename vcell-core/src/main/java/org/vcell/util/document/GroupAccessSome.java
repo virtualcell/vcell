@@ -25,6 +25,7 @@ import java.util.Vector;
 @SuppressWarnings("serial")
 @Schema(allOf = {GroupAccess.class}, requiredProperties = {"type"}, properties = {@SchemaProperty(name = "type", defaultValue = "GroupAccessSome", type = SchemaType.STRING)})
 public class GroupAccessSome extends GroupAccess {
+		private static final long serialVersionUID = 8020644446930342136L;
 		private java.math.BigDecimal    hash			= null;
 		private User[] 					groupMembers 	= null;
 		private boolean[]				hiddenMembers	= null;

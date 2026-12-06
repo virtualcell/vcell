@@ -33,6 +33,7 @@ import cbit.vcell.solvers.CartesianMesh;
 		requiredProperties = {"type"}
 )
 public abstract class SpatialSelection implements java.io.Serializable, org.vcell.util.Matchable {
+	private static final long serialVersionUID = 6877699137988054560L;
 	
 	private CurveSelectionInfo curveSelectionInfo = null;
 	transient private CartesianMesh mesh = null;

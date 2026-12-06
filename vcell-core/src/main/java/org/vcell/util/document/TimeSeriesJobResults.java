@@ -16,6 +16,7 @@ package org.vcell.util.document;
  */
 @SuppressWarnings("serial")
 public abstract class TimeSeriesJobResults implements java.io.Serializable{
+	private static final long serialVersionUID = -8104783287561578983L;
 
 	private String[] variableNames;
 	private int[][] indices;

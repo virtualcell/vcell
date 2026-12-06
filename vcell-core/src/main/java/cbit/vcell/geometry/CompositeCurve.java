@@ -20,6 +20,7 @@ import org.vcell.util.Coordinate;
  */
 @Schema(allOf = {Curve.class}, requiredProperties = {"type"}, properties = {@SchemaProperty(name = "type", type = SchemaType.STRING, defaultValue = "CompositeCurve")})
 public class CompositeCurve extends Curve {
+	private static final long serialVersionUID = -2364652391755570282L;
 	java.util.Vector fieldCurves = new java.util.Vector ();
 /**
  * CompositeCurve constructor comment.

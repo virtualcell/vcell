@@ -16,6 +16,7 @@ package org.vcell.util.document;
  */
 @SuppressWarnings("serial")
 public class TSJobResultsSpaceStats extends TimeSeriesJobResults {
+	private static final long serialVersionUID = -3352004914946835219L;
 	
 	private double[][] min;
 	private double[][] max;

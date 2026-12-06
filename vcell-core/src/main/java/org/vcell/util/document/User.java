@@ -28,6 +28,7 @@ import org.vcell.util.Matchable;
  */
 @SuppressWarnings("serial")
 public class User implements java.io.Serializable, Matchable, Immutable {
+	private static final long serialVersionUID = 593319932550180082L;
 	@JsonProperty
 	private String userName = null;
 	@JsonProperty

@@ -19,6 +19,7 @@ import org.vcell.util.document.KeyValue;
  * @author: Frank Morgan
  */
 public class AddTestCasesOPBioModel extends AddTestCasesOP {
+	private static final long serialVersionUID = -4829185663030317170L;
 
 	private KeyValue bioModelKey;
 	private KeyValue simContextKey;

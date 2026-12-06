@@ -13,6 +13,7 @@ package cbit.vcell.numericstest;
 import java.math.BigDecimal;
 
 public class EditTestSuiteOP extends TestSuiteOP {
+	private static final long serialVersionUID = 3318948934257352319L;
 	private BigDecimal[] testSuiteKeys;
 	private String[] newAnnotations;
 	private Boolean bLock = null;

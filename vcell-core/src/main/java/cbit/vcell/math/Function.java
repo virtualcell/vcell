@@ -19,6 +19,7 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
  * 
  */
 public class Function extends Variable {
+	private static final long serialVersionUID = -3515452190382846573L;
 	private Expression exp = null;
 	private Boolean bConstant = null;
 

@@ -16,6 +16,7 @@ package org.vcell.util.document;
  */
 @SuppressWarnings("serial")
 public class TSJobResultsNoStats extends TimeSeriesJobResults {
+	private static final long serialVersionUID = -1692311892704897820L;
 
 	//
 	//values encoding: double[varNameIndex][dataIndex+1][timeIndex]

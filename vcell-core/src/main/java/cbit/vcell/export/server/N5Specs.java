@@ -32,6 +32,7 @@ import java.util.Map;
 @SuppressWarnings("serial")
 @Schema(allOf = FormatSpecificSpecs.class, requiredProperties = {"specClass"})
 public class N5Specs extends FormatSpecificSpecs implements Serializable {
+	private static final long serialVersionUID = 1491892654100888186L;
 	private final ExportFormat formatType;
 	private final ExportEnums.ExportableDataType dataType;
 	public Map<Integer, String> subVolumeMapping;

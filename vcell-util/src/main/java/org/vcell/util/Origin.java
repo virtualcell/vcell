@@ -16,6 +16,7 @@ import javax.xml.bind.annotation.XmlAttribute;
  * This type was created in VisualAge.
  */
 public class Origin implements java.io.Serializable, Matchable {
+	private static final long serialVersionUID = -4208177961919599085L;
 	@XmlAttribute
 	private double x;
 	@XmlAttribute

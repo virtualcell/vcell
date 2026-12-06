@@ -37,6 +37,7 @@ import cbit.vcell.parser.SymbolTableEntry;
  */
 @Schema(allOf = {Curve.class}, requiredProperties = {"type"}, properties = {@SchemaProperty(name = "type", type = SchemaType.STRING, defaultValue = "AnalyticCurve")})
 public class AnalyticCurve extends Curve implements SymbolTable {
+	private static final long serialVersionUID = -73991628132328762L;
 	private Expression expX = null;
 	private Expression expY = null;
 	private Expression expZ = null;

@@ -16,6 +16,7 @@ import java.util.Random;
 
 @SuppressWarnings("serial")
 public class VCDataJobID implements Serializable{
+	private static final long serialVersionUID = 7863457807591900996L;
 
 	private long jobID;
 	private User jobOwner;

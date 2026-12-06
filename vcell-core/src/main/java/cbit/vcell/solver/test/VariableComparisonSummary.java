@@ -15,6 +15,7 @@ package cbit.vcell.solver.test;
  * @author: Jim Schaff
  */
 public class VariableComparisonSummary implements java.io.Serializable {
+	private static final long serialVersionUID = -5124969905415528714L;
 	
 	private Double maxRef;
 	private Double minRef;

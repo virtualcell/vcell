@@ -13,6 +13,7 @@ package cbit.vcell.numericstest;
 import java.math.BigDecimal;
 
 public class ChangeTestCriteriaErrorLimitOP extends TestSuiteOP{
+	private static final long serialVersionUID = -6500077319074319807L;
 
 	private BigDecimal[] changeTheseTCrit;
 	private double[] absErrorLimits;

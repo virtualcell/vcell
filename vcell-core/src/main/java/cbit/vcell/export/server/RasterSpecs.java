@@ -19,6 +19,7 @@ import java.io.Serializable;
  */
 @Schema(allOf = FormatSpecificSpecs.class, requiredProperties = {"specClass"})
 public class RasterSpecs extends FormatSpecificSpecs implements Serializable {
+	private static final long serialVersionUID = -3269026929508361348L;
 	private ExportEnums.RasterFormats format;
 	private boolean separateHeader;
 

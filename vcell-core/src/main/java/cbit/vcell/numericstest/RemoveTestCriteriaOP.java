@@ -16,6 +16,7 @@ package cbit.vcell.numericstest;
  * @author: Frank Morgan
  */
 public class RemoveTestCriteriaOP extends TestSuiteOP {
+	private static final long serialVersionUID = -1318214706776265571L;
 
 	private TestCriteriaNew[] testCriterias;
 /**

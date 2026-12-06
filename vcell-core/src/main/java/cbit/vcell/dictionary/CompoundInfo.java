@@ -19,6 +19,7 @@ import cbit.vcell.model.FormalSpeciesType;
  * @author: Steven Woolley
  */
 public class CompoundInfo extends FormalSpeciesInfo {
+	private static final long serialVersionUID = 6157326853374003118L;
 	private String formula = null;
 	private EnzymeRef[] enzymes = null;
 	private String casID = null;

@@ -20,6 +20,7 @@ import org.vcell.util.Coordinate;
  */
 @Schema(allOf = {ControlPointCurve.class}, requiredProperties = {"type"}, properties = {@SchemaProperty(name = "type", type = SchemaType.STRING, defaultValue = "Spline")})
 public class Spline extends ControlPointCurve {
+	private static final long serialVersionUID = 1680108708140707432L;
 /**
  * Insert the method's description here.
  * Creation date: (7/19/00 12:55:31 PM)

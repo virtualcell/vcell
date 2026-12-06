@@ -5,6 +5,7 @@ import org.vcell.util.document.MathModelInfo;
 import org.vcell.util.document.VCDocumentInfo;
 
 public class ModelGeometryOP extends TestSuiteOP {
+	private static final long serialVersionUID = -8803858729525206189L;
 
 	private VCDocumentInfo  vcDocumentInfo;
 	private String applicationName;

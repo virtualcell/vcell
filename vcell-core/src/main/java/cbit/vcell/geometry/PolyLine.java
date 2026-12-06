@@ -15,6 +15,7 @@ import org.vcell.util.Coordinate;
  * This type was created in VisualAge.
  */
 public class PolyLine extends SampledCurve{
+	private static final long serialVersionUID = 677558770411904392L;
 	
 /**
  * Insert the method's description here.

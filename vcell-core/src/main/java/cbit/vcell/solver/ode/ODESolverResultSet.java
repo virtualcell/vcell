@@ -27,6 +27,7 @@ import cbit.vcell.util.ColumnDescription;
  * @author: John Wagner
  */
 public class ODESolverResultSet extends RowColumnResultSet implements cbit.vcell.simdata.SimDataConstants, java.io.Serializable {
+	private static final long serialVersionUID = -4140565003059058571L;
 	public static final String TIME_COLUMN = ReservedVariable.TIME.getName();
 	/**
 	 * SimpleODEData constructor comment.

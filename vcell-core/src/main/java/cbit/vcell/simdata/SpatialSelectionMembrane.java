@@ -25,6 +25,7 @@ import org.vcell.util.document.GroupAccess;
  */
 @Schema(allOf = {SpatialSelection.class}, requiredProperties = "type", properties = {@SchemaProperty(name = "type", defaultValue = "Membrane", type = SchemaType.STRING)})
 public class SpatialSelectionMembrane extends SpatialSelection {
+	private static final long serialVersionUID = 2242903712128773049L;
 	private int[] fieldSampledDataIndexes = null;
 	@JsonProperty(value = "selectionSource")
 	private cbit.vcell.geometry.SampledCurve selectionSource = null;

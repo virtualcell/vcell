@@ -27,6 +27,7 @@ import org.vcell.util.Matchable;
  */
 @SuppressWarnings("serial")
 public class VariableType implements java.io.Serializable, org.vcell.util.Matchable {
+	private static final long serialVersionUID = -6059441557415284425L;
 
 	private int type = -1;
 	private VariableDomain variableDomain;
@@ -319,6 +320,7 @@ protected boolean supportsCode(int code) {
 }
 
 private static class TwoCodeType extends VariableType {
+	private static final long serialVersionUID = 7233832125744701193L;
 
 	private final int secondaryType;
 

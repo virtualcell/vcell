@@ -19,11 +19,13 @@ import java.util.Vector;
 import cbit.vcell.solver.test.VariableComparisonSummary;
 
 public class TestCriteriaCrossRefOPResults extends TestSuiteOPResults implements Serializable{
+	private static final long serialVersionUID = -269082200489819883L;
 
 	private BigDecimal testCriterium;
 	private Vector<CrossRefData> crossRefData;
 	
 	public static class CrossRefData implements Serializable{
+		private static final long serialVersionUID = -2810620217585445284L;
 		public boolean isBioModel;
 		public String tsVersion;
 		public BigDecimal tsKey;

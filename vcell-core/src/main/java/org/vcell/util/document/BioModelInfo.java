@@ -23,6 +23,7 @@ import java.util.ArrayList;
  */
 @SuppressWarnings("serial")
 public class BioModelInfo implements org.vcell.util.document.VCDocumentInfo {
+	private static final long serialVersionUID = -3226108980708689771L;
 	private Version version = null;
 	private BioModelChildSummary bioModelChildSummary = null; // Used for caching on server side
 	private BigString bioModelChildSummaryString = null; // String Required

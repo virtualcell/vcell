@@ -23,11 +23,13 @@ import org.vcell.util.document.VCDocumentInfo;
  * @author: Frank Morgan
  */
 public abstract class DBFormalSpecies implements SpeciesDescription {
+	private static final long serialVersionUID = 8487640713281905208L;
 
 	private org.vcell.util.document.KeyValue dbFormalSpeciesKey = null;
 	private FormalSpeciesInfo formalSpeciesInfo = null;
 	
 	public static class MatchedVCDocumentsFromSearch extends DBFormalSpecies{
+		private static final long serialVersionUID = -7186601244707551622L;
 		private ArrayList<VCDocumentInfo> matchedVCDocumentInfos;
 		public MatchedVCDocumentsFromSearch(ArrayList<VCDocumentInfo> matchedVCDocumentInfos) {
 			this.matchedVCDocumentInfos = matchedVCDocumentInfos;

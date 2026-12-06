@@ -16,6 +16,7 @@ package cbit.vcell.numericstest;
  * @author: Frank Morgan
  */
 public class AddTestSuiteOP extends TestSuiteOP {
+	private static final long serialVersionUID = -5862508148696119404L;
 
 	private AddTestCasesOP[] addTCOPs;
 	private String testSuiteVersionID;

@@ -18,6 +18,7 @@ import org.vcell.util.Coordinate;
  * @author: 
  */
 public class SinglePoint extends SampledCurve {
+	private static final long serialVersionUID = -5287961143381344032L;
 /**
  * SinglePoint constructor comment.
  */

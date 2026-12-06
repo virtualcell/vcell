@@ -14,6 +14,7 @@ package org.vcell.util;
  * This is an immutable class for storing points in 3-space.
  */
 public class Coordinate implements java.io.Serializable,Cloneable,org.vcell.util.Matchable {
+	private static final long serialVersionUID = 7139785932585495992L;
 	private double x;
 	private double y;
 	private double z;

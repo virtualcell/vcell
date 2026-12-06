@@ -18,6 +18,7 @@ import org.vcell.util.Coordinate;
  * @author: Jim Schaff
  */
 public class CurveSelectionCurve extends SampledCurve {
+	private static final long serialVersionUID = 8417997465141219220L;
 
 	private SampledCurve traceSource = null;
 	private CurveSelectionInfo tracedCSI = null;

@@ -55,6 +55,7 @@ import ucar.ma2.ArrayDouble;
  * @author: John Wagner
  */
 public class ODESimData extends ODESolverResultSet implements SimDataConstants, Serializable {
+	private static final long serialVersionUID = 5812954514050288123L;
 
 	private final static Logger lg = LogManager.getLogger(ODESimData.class);
 	private String formatID = null;

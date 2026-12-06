@@ -19,6 +19,7 @@ import net.sourceforge.interval.ia_math.IANarrow;
 import net.sourceforge.interval.ia_math.RealInterval;
 
 public class ASTRelationalNode extends SimpleNode {
+  private static final long serialVersionUID = -2913598168805015897L;
 
   public static final int GT = 1;
   public static final int LT = 2;

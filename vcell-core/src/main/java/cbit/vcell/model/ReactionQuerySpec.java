@@ -16,6 +16,7 @@ package cbit.vcell.model;
  * @author: Jim Schaff
  */
 public class ReactionQuerySpec implements java.io.Serializable {
+	private static final long serialVersionUID = 1441731488585023234L;
 
 	private String anyReactionParticipantLikeString = null;
 	private DBFormalSpecies anyReactionParticipantBoundSpecies = null;

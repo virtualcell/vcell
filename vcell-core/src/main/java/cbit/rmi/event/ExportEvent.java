@@ -25,6 +25,7 @@ import org.vcell.util.document.VCDataIdentifier;
  * This is the event class to support the cbit.vcell.desktop.controls.ExportListener interface.
  */
 public class ExportEvent extends MessageEvent {
+	private static final long serialVersionUID = -2600688301900880182L;
 	@JsonProperty(value = "eventType")
 	private final ExportEnums.ExportProgressType eventType;
 	@JsonProperty(value = "progress")

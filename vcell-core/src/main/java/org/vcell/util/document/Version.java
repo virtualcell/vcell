@@ -27,6 +27,7 @@ import org.vcell.util.Matchable;
 
 @SuppressWarnings("serial")
 public class Version implements Serializable, Matchable{
+	private static final long serialVersionUID = 8435813890991962479L;
 private KeyValue		versionKey = null;
 @JsonIgnore
 private String			versionName = null;

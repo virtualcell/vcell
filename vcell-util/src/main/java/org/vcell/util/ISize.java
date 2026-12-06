@@ -17,6 +17,7 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
  * This type was created in VisualAge.
  */
 public class ISize implements java.io.Serializable, Matchable {
+	private static final long serialVersionUID = -5717167802943046309L;
 	private int x;
 	private int y;
 	private int z;

@@ -15,6 +15,7 @@ import net.sourceforge.interval.ia_math.IAMath;
 import net.sourceforge.interval.ia_math.IANarrow;
 import net.sourceforge.interval.ia_math.RealInterval;
 public class ASTAddNode extends SimpleNode {
+	private static final long serialVersionUID = 7116633624441766599L;
 
 ASTAddNode() {
 	super(ExpressionParserTreeConstants.JJTADDNODE);

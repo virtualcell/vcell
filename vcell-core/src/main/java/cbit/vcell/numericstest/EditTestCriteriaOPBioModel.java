@@ -17,6 +17,7 @@ import org.vcell.util.document.KeyValue;
  * @author: Frank Morgan
  */
 public class EditTestCriteriaOPBioModel extends EditTestCriteriaOP {
+	private static final long serialVersionUID = -7102200162121036692L;
 
 	private KeyValue bioModelRegrSimRef;
 	private KeyValue bioModelRegrRef;

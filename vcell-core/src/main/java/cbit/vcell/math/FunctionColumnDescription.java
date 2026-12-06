@@ -17,6 +17,7 @@ import cbit.vcell.parser.Expression;
  * @author: John Wagner
  */
 public class FunctionColumnDescription implements cbit.vcell.util.ColumnDescription, java.io.Serializable {
+	private static final long serialVersionUID = 4388323009056765982L;
 	private java.lang.String fieldDisplayName = new String();
 	private java.lang.String fieldFunctionName = new String();
 	private java.lang.String fieldParameterName = null;

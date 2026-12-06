@@ -18,6 +18,7 @@ import org.vcell.util.document.KeyValue;
 
 
 public class LoadTestInfoOpResults extends TestSuiteOPResults {
+	private static final long serialVersionUID = -119018318439636787L;
 
 	public static final String MODELTYPE_MATH = "MATH";
 	public static final String MODELTYPE_BIO = "BIO";

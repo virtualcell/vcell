@@ -18,6 +18,7 @@ import cbit.vcell.model.DBSpecies;
  * @author: Frank Morgan
  */
 public class BoundCompound extends DBSpecies {
+	private static final long serialVersionUID = 1723054686964864279L;
 
 	private FormalCompound formalCompound = null;
 

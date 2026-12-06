@@ -16,6 +16,7 @@ import java.math.BigDecimal;
  * @author: Frank Morgan
  */
 public class TestSuiteInfoNew implements org.vcell.util.Matchable, java.io.Serializable {
+	private static final long serialVersionUID = -3903067056981720857L;
 
 	private BigDecimal tsKey;
 	private String tsID;

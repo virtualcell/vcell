@@ -19,6 +19,7 @@ import org.vcell.util.document.KeyValue;
  * @author: Frank Morgan
  */
 public class TestCaseNewBioModel extends TestCaseNew {
+	private static final long serialVersionUID = 8687330391246523830L;
 
 	private BioModelInfo bioModelInfo;
 	private String simContextName;

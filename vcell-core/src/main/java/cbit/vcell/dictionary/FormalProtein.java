@@ -18,6 +18,7 @@ import cbit.vcell.model.DBFormalSpecies;
  * @author: Frank Morgan
  */
 public class FormalProtein extends DBFormalSpecies {
+	private static final long serialVersionUID = 2429835971683018208L;
 
 	private ProteinInfo proteinInfo = null;
 

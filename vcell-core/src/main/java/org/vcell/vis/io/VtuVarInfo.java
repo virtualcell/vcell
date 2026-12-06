@@ -5,6 +5,7 @@ import java.io.Serializable;
 import cbit.vcell.math.VariableType.VariableDomain;
 
 public class VtuVarInfo implements Serializable {
+	private static final long serialVersionUID = -4213073346753203175L;
 	public final String name;
 	public final String displayName;
 	public final String domainName;

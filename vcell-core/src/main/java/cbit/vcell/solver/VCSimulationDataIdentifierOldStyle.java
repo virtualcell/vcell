@@ -26,6 +26,7 @@ public class VCSimulationDataIdentifierOldStyle
 	implements
 		java.io.Serializable,
 		SimResampleInfoProvider{
+	private static final long serialVersionUID = -1642749257912689422L;
 
 
 	@Override

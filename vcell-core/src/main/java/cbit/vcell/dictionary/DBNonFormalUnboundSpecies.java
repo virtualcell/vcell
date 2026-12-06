@@ -18,6 +18,7 @@ import cbit.vcell.model.SpeciesDescription;
  * @author: Frank Morgan
  */
 public class DBNonFormalUnboundSpecies  implements SpeciesDescription {
+	private static final long serialVersionUID = 2909601028104214133L;
 
 	private String descr_PreferredName = null;
 /**

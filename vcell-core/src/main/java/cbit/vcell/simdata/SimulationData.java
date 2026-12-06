@@ -1860,6 +1860,7 @@ private synchronized void readMesh(File meshFile,File membraneMeshMetricsFile) t
 }
 
 public static class CartesianMeshCOMSOL extends CartesianMesh {
+	private static final long serialVersionUID = -5535468590362162795L;
 	public CartesianMeshCOMSOL(){
 		super();
 	}

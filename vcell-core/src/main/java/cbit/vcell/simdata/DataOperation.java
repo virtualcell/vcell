@@ -10,6 +10,7 @@ public class DataOperation implements Serializable{
 	private static final long serialVersionUID = 6857219802563294204L;
 	
 	public static class DataProcessingOutputInfoOP extends DataOperation{
+		private static final long serialVersionUID = 2633558073887457802L;
 		private boolean bIncludeStatValuesInInfo;
 		public DataProcessingOutputInfoOP(VCDataIdentifier vcDataIdentifier,boolean bIncludeStatValuesInInfo,OutputContext outputContext){
 			super(vcDataIdentifier,outputContext);
@@ -20,7 +21,9 @@ public class DataOperation implements Serializable{
 		}
 	}
 	public static class DataProcessingOutputDataValuesOP extends DataOperation{
+		private static final long serialVersionUID = -8644763755154696942L;
 		public static class DataIndexHelper implements Serializable{
+			private static final long serialVersionUID = -2417446607160311789L;
 			private boolean isSingleSlice;
 			private int[] dataIndexes;
 			private DataIndexHelper(){
@@ -59,6 +62,7 @@ public class DataOperation implements Serializable{
 			}
 		}
 		public static class TimePointHelper implements Serializable{
+			private static final long serialVersionUID = 2189970881234550632L;
 			private double[] specificTimePoints;
 			private TimePointHelper(double[] specificTimePoints){
 				this.specificTimePoints = specificTimePoints;
@@ -115,6 +119,7 @@ public class DataOperation implements Serializable{
 	
 	
 	public static class DataProcessingOutputTimeSeriesOP extends DataOperation{
+		private static final long serialVersionUID = 3732623310312620708L;
 		private TimeSeriesJobSpec timeSeriesJobSpec;
 		private double[] allDatasetTimes;
 		public DataProcessingOutputTimeSeriesOP(VCDataIdentifier vcDataIdentifier,TimeSeriesJobSpec timeSeriesJobSpec,OutputContext outputContext,double[] allDatasetTimes){
