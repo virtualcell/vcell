@@ -119,6 +119,14 @@
 			<artifactId>vcell-core</artifactId>
 			<version>${project.version}</version>
 		</dependency>
+		<!-- the RPC wire-compatibility gate (RpcWireCompatibilityTest) walks from the desktop's request envelope,
+		     VCellApiRpcBody (docs/rpc-wire-compatibility.md) -->
+		<dependency>
+			<groupId>org.vcell</groupId>
+			<artifactId>vcell-api-types</artifactId>
+			<version>1.0.0</version>
+			<scope>test</scope>
+		</dependency>
 		<!-- sched writes the simulation-job event body with step 4's mapper and the shared JSON settings
 		     (docs/sched-event-log-proposal.md §3.4, Q7) -->
 		<dependency>
