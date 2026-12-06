@@ -286,7 +286,7 @@ public class RpcWireSamplesTest {
 	}
 
 	static List<String> lines(String name) throws IOException {
-		return Arrays.asList(new String(resource(name), StandardCharsets.UTF_8).split("\n"));
+		return Arrays.asList(new String(resource(name), StandardCharsets.UTF_8).split("\r?\n"));
 	}
 
 	static byte[] resource(String name) throws IOException {
