@@ -471,7 +471,7 @@ would replace and the design questions it depends on.
 | **Field values** | D15, D22, D13 | D-6, D-10, D-20 | Hot path; binary format decision |
 | **Mesh / grid** | D5, D21; FEniCSx mesh files | D-7 | Shared with the field viewer |
 | **Time series and derived data** | D16, D4, D18, D11, D10 | D-4, D-9, D-12 | Server-side compute; sync vs job |
-| **Bulk results** | D6, D7, D8, D25, D9, D12 | D-6, D-10 | Whole-result downloads; may overlap with export. Includes a v2 export-status read (closes #2390's export-completion gap: a dropped v2 export event means no download prompt) |
+| **Bulk results** | D6, D7, D8, D25, D9, D12 | D-6, D-10 | Whole-result downloads; may overlap with export. Non-spatial results (D6, D7, D8, D25): [`api-v2-nonspatial-results-design.md`](api-v2-nonspatial-results-design.md) (proposed 2026-12-06); D9, D12 decided by HV-6. Includes a v2 export-status read (closes #2390's export-completion gap: a dropped v2 export event means no download prompt) |
 | **Export** | D17 (non-N5 formats) | D-12 | Extend existing `/export` (N5 already there). Includes a v2 export-status read (closes #2390's export-completion gap: a dropped v2 export event means no download prompt) |
 | **Document sharing** | B19–B22 | D-19, D-5 | Applies to biomodel, mathmodel, geometry, image alike |
 | **Curation** | B2 | D-19 | Relation to `publications/{id}/publish` |
@@ -594,6 +594,8 @@ delivers what the hosted field viewer needs (§7).
 Design of the first group (dataset metadata, and the D-22 area runtime switch): [`api-v2-dataset-metadata-design.md`](api-v2-dataset-metadata-design.md) (proposed 2026-11-28, decided 2026-12-01).
 
 Design of the second and third groups (field values and the mesh; D-6's format and D-7): [`api-v2-field-values-mesh-design.md`](api-v2-field-values-mesh-design.md) (proposed 2026-12-01, decided 2026-12-01).
+
+Design of the non-spatial part of Bulk results (D6, D7, D8, D25; thin v2, closing AA-4 for non-spatial results): [`api-v2-nonspatial-results-design.md`](api-v2-nonspatial-results-design.md) (proposed 2026-12-06).
 
 _Status 2026-12-01:_ steps 1 (#2343), 2 (#2344), 3 (#2315), 4 (#2342), 5 (#2345) and 6 (#2352: the dataset-info
 endpoint) built; step 6's dev counts (design §6.4) were recorded 2026-12-01.

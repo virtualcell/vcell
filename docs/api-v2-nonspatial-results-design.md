@@ -1,0 +1,384 @@
+# API v2 Phase 3: non-spatial results, thin v2 (design)
+
+Status: **PROPOSED (2026-12-06)**. Design only; nothing here is built. It designs the non-spatial part of the plan's
+**Bulk results** group ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §4, Phase 3): RPC D6
+`getODEData`, D7 `getLangevinBatchResultSet`, D8 `getLangevinTrajectory` and D25 `getNFSimMolecularConfigurations`
+([`api-v0-rpc-inventory.md`](api-v0-rpc-inventory.md) §3). The rest of that group is not here: D9 and D12 (FEniCSx
+bundle files) were decided by HV-6 ([`api-v2-hosted-viewer-design.md`](api-v2-hosted-viewer-design.md): no raw bundle
+file access), and the export-status read belongs with Export.
+
+It is a **thin v2** port (lead architect, 2026-12-06): one endpoint per RPC method or small family, the same semantics,
+the same server code called in-process in the `rest-data` deployment (`VCELL_API_AREAS=data`), Java serialization
+replaced by explicit DTOs (JSON for small structures, Arrow for large numeric tables, plain byte streams for files), v2
+conventions (`AccessPolicy`, problem+json, D-20, size caps, gzip, ETags, telemetry), the desktop switched behind its
+existing interfaces by the facade, and **no redesign of the resource model and no new features**. There is no RPC
+fallback (D-25).
+
+It reuses, and does not restate, the decided designs: the dataset-metadata design
+([`api-v2-dataset-metadata-design.md`](api-v2-dataset-metadata-design.md), DM-n: the `data` area, resolution,
+`canReadResults`, `no-results`, `ETag` with `Cache-Control: private, no-cache`, anonymous reads) and the field-values
+design ([`api-v2-field-values-mesh-design.md`](api-v2-field-values-mesh-design.md), FM-n: Arrow IPC, the JSON cap,
+`413 too-large`, byte reservations, the `vcell.rowCount` check, the desktop facade). Anonymous limits are D-20's
+([`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md)). §9 lists the open decisions.
+
+Line numbers are from `master` at `a642696ab7`. DSI = `vcell-core/.../cbit/vcell/simdata/DataSetControllerImpl.java`,
+SD = `.../simdata/SimulationData.java`, ODM = `.../simdata/ODEDataManager.java`, LDSCM =
+`vcell-apiclient/.../org/vcell/api/messaging/LocalDataSetControllerMessaging.java`.
+
+---
+
+## 1. Today's behaviour
+
+### 1.1 The four calls
+
+All are `DataServerImpl` methods (DSImpl:180, 190, 200, 569), served over JMS RPC by the `data` deployment through the
+api pod, each a pass-through in LDSCM (273-287, 289-300, 303-314, 608-620) and `VCDataManager` (273, 287, 301, 375).
+
+| # | Returns | What the server reads per call | Cached on the server |
+|---|---|---|---|
+| D6 | `ODESimData` (a `RowColumnResultSet`): data columns with every row, **function columns as expressions only**, and `hdf5FileBytes` | the whole data file: `.ode` binary, `.ida` text, NetCDF, or NFSim `.gdat` (SD:697-720), plus `.functions`, whose functions become `FunctionColumnDescription`s, **substituted and flattened** to expressions of data columns only (`RowColumnResultSet.java:134-151`, `flatten` at :140). If `<data file>_hdf5` exists (multi-trial statistics), its bytes are attached whole (SD:736-742) | yes, in the shared `Cachetable` (DSI:2450-2462), **whatever the area's block-caching flag** |
+| D7 | `LangevinBatchResultSet`: up to 7 `ODESimData` (Avg, Min, Max, Std from `_Avg.ida` …; cluster counts, mean, overall from CSV) | each file present, read whole, IDA tables trimmed to 10,000 rows (DSI:2479-2537, `keepAtMost` at :2493); the IDA tables get the `.functions` columns, the CSV ones none (`ODESimData.java:412-463`). `null` for non-IDA results, an empty set (all 7 null) for IDA results without batch files | no: up to 7 files re-read on every call |
+| D8 | `SpringSaladTrajectory`: header, frames (per frame: every site's id, radius, color, x, y, z, and links), site identities | the solver's Run-0 viewer file, parsed on the server (`SpringSaladTrajectory.parse`), plus `SiteIDs.csv` when present (DSI:2701-2733). `null` when there is no viewer file | no |
+| D25 | `NFSimMolecularConfigurations`: an ordered `Map<String, Integer>` (pattern → count); `simId` and `timePoint` keep their constant defaults `"0"` and `0.0` (`NFSimMolecularConfigurations.java:37-39`) | `SimID_<key>_<job>_.species`, the end-of-run species list (DSI:4247-4268, `getTimePointMap` :62-91). `null` when absent | no |
+
+### 1.2 Who calls what
+
+- **One entry point.** `ODEDataManager.connect` (ODM:195-221) runs on every non-spatial open, for ODE, stochastic,
+  NFSim and SpringSaLaD alike (`ClientSimManager.java:625-628`, `ClientRequestManager.java:2918`): **D7 first**
+  (ODM:196); if the batch has both average and cluster data it is a SpringSaLaD batch run and its average becomes the
+  result set (ODM:198-202); otherwise **D6 then D25** (ODM:206-207); then **D8 for every run** (ODM:215, a failure only
+  logged). So an ODE open costs four RPCs, three of which answer nothing. The code's own profile: D6 + D25 about 328 ms,
+  D7 on a batch about 1,016 ms (ODM:191-194).
+- **Parameter scans**: the job chooser and the multi-scan plot build a new `ODEDataManager` per job
+  (`SimResultsViewer.java:457`, `ODETimePlotMultipleScansPanel.java:200-204`), so four RPCs per job, D8 included even
+  when only one variable is plotted.
+- **Consumers**: `SimResultsViewer.createODEDataViewer` (`SimResultsViewer.java:79-97`), the plot and table panes through
+  `ODEDataInterfaceImpl`, the Langevin cluster and molecule panels (`ClusterSpecificationPanel.java:472`,
+  `MoleculeSpecificationPanel.java:421`, `LangevinClustersResultsPanel.java:515`, …), the "3D Trajectory" tab
+  (`ODEDataViewer.java:612-618`, `SpringSaladViewerPanel`) and the NFSim species table
+  (`OutputSpeciesResultsPanel.java:292-303`).
+- **Not over RPC**: exporters (`ASCIIExporter.java:1044`, `SimulationDescription.java:54`), solver input writers and
+  local runs (`LocalDataSetControllerProvider`) call `DataServerImpl` in-process. Merged (comparison) datasets read
+  D6 through `MergedData` and stay on RPC (DM-16).
+- **Signed out**: the desktop's RPC sender refuses every call locally (`RemoteProxyVCellConnectionFactory.java:64-80`),
+  so D7, the first call, fails and **no non-spatial result opens without sign-in** (AA-4). On 8.1, D6 and D25 are in
+  the guest allowlist (`vcell-api/.../rpc/RpcRestlet.java:64-65`) but D7 and D3, which the same open also calls, are
+  not, so whether an 8.1 guest can open one was never checked in a running client (anonymous-access design §3). Either
+  way this design gives signed-out desktops these results (`RELEASING.md` item 13: parity with 8.1 guests).
+
+### 1.3 Functions and `OutputContext`
+
+- **Stored functions** travel as expressions and are **evaluated on the client**, lazily, per column
+  (`RowColumnResultSet.extractColumn`, :261-293; a divide-by-zero or domain error gives `NaN`). No function value is on
+  the wire.
+- **User functions** (`OutputContext`) never reach the server for non-spatial results: D6 takes no `OutputContext`, and
+  `ODEDataManager.setOutputContext` adds and removes them as function columns of the client's own copy (ODM:45-73,
+  `addOutputFunction` :222-246). The dataset-metadata facade already relies on this (DM §5.1: "RPC reads no
+  `OutputContext` for ODE, NFSim or Langevin results").
+- This is the reverse of spatial results, where RPC D15 evaluates both stored and user functions on the server, which
+  is why FM-10 added `POST …/field-values/query`.
+
+### 1.4 Trials and jobs
+
+- A **job** is a scan point (`{jobIndex}`); each job has its own files. Trials are inside a job and never addressable.
+- **Multi-trial stochastic** results are the histogram form: the first column is `TrialNo` (`SimDataConstants.java:73`)
+  instead of `t`, one row per trial, and no function columns (`ODESimData.java:515`). The desktop detects it by that
+  column name (`ODESolverResultSet.isMultiTrialData`, :43-56) and draws histograms.
+- **`hdf5FileBytes`** (the multi-trial statistics file: mean, min, max, std per time) is carried whole on every D6, but
+  its only reader, `ODEDataInterfaceImpl.extractColumn(name, SummaryStatisticType)` (:104-111), is called only from
+  commented-out code (`ODESolverPlotSpecificationPanel.java:1031-1033`). The wire-compatibility gate does not cover it
+  either ([`rpc-wire-compatibility.md`](rpc-wire-compatibility.md), "Not covered"). NS-4 decides it.
+
+### 1.5 Sizes
+
+Measured on the repository fixtures; the rest are bounds read from code. **Real distributions are build step 1's dev
+counts** (§8), recorded here before step 3, as FM step 1 did.
+
+| Result | Fixture (rows × data columns) | Typical (estimate) | Worst case (from code) |
+|---|---|---|---|
+| ODE / IDA table (D6) | scan `284673710`: 90 × 13; Langevin `303404574` base: 101 × 38; NFSim `274642453`: 21 × 10 | ≤ 1,000 rows (`DefaultOutputTimeSpec.DEFAULT_KEEP_AT_MOST`, :22) × 10-500 columns: 10⁴-5·10⁵ values, 80 KB-4 MB raw | rows are unbounded with uniform or explicit output times, columns grow with network-generated species: 10⁷+ values is possible (the inventory's "up to tens of MB") |
+| Langevin batch (D7) | 4 tables of 101 × 38, 3 CSV tables of 101 × 3-4 | 4 × (≤ 10,000 × 10-100) | 4 × 10,000 × columns, plus the CSVs; a few × 10⁶ values |
+| Trajectory (D8) | `SpringSaladTrajectory-frames` sample: 1,700 B serialized | hundreds to low thousands of sites × about 100 frames ([`salad-3d-renderer-design.md`](salad-3d-renderer-design.md) §5): 10⁵ site records, a few MB of text | frames × sites unbounded (long runs, small `dt_image`, many particles): 10⁸ records, GBs |
+| NFSim species (D25) | 3 entries, 239 B | 10-10³ patterns | polymerizing systems: 10⁵-10⁶ distinct patterns, each up to hundreds of characters |
+| RPC replies (rpc-wire samples) | `ODESimData-functions` 3,875 B, `LangevinBatchResultSet-batch` 3,782 B | | none today: RPC has no cap (replies over 100 KB go through a file on shared storage, inventory §2.3) |
+
+---
+
+## 2. Endpoints
+
+All under `{job}` = `/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}`, beside `info`, `field-values` and
+`particles`. DTOs in `org.vcell.api.dto.data`, mappers in `org.vcell.api.mapping.data`. Tag **Simulation data**.
+Feature group `data.nonspatial` (for pyvcell and other clients; the desktop reads none, D-25).
+
+| RPC method | Proposed endpoint | operationId | Representations |
+|---|---|---|---|
+| D6 `getODEData` | `GET {job}/tables/values` | `getNonSpatialTable` | Arrow; JSON under the cap |
+| D7 `getLangevinBatchResultSet` | `GET {job}/tables/{table}`, `table` ∈ `mean`, `min`, `max`, `std-dev`, `cluster-counts`, `cluster-mean`, `cluster-overall` (one request per table present, NS-2) | `getNonSpatialTable` | Arrow; JSON under the cap |
+| D8 `getLangevinTrajectory` | `GET {job}/langevin-trajectory` (the viewer file) and `GET {job}/langevin-trajectory/site-ids` (`SiteIDs.csv`), NS-3 | `getLangevinTrajectory`, `getLangevinSiteIds` | `text/plain; charset=utf-8`, `text/csv` |
+| D25 `getNFSimMolecularConfigurations` | `GET {job}/nfsim-species` | `getNfsimSpecies` | JSON |
+| (existence of each, today learnt by calling) | `GET {job}/info`, additive `outputs` fields (§3.4) | `getDatasetInfo` | JSON |
+
+- **One table endpoint for D6 and D7** ("small family"): every one of them is a `RowColumnResultSet` read from one file
+  by the same reader; `values` is D6's table, the others D7's parts. Only results whose `info.format` is `nonspatial`
+  have tables.
+- **The two trajectory resources are files**, served as stored, not reparsed (NS-3): thin v2's "plain byte streams for
+  files". The desktop parses them with the code the server uses today.
+- **No `POST` query form**: there are no server-evaluated functions to send (§4).
+- **Not here**: merged datasets (DM-16, RPC), D19 (no desktop caller), exports.
+
+---
+
+## 3. DTOs and media types
+
+**DTO names are the API's, not the domain's.** Commit `51eb1bba23` renamed `RowColumnResultSet`'s fields
+(`fieldValues` → `values`, …); under Java serialization that silently dropped the data on older desktops
+([`rpc-wire-compatibility.md`](rpc-wire-compatibility.md)). The records below are named for the API, the mappers in
+vcell-api-mapping are the only code that knows `ODESimData`, and a domain refactor cannot change the wire (oasdiff on
+the spec, the round-trip tests of §7).
+
+### 3.1 The table (D6, D7)
+
+**Arrow** (`application/vnd.apache.arrow.stream`, FM-1):
+
+- **One field per data column**, in the file's order (the first is `t`, or `TrialNo` for a multi-trial result, kept as
+  a data column as RPC does), `float64`, **non-nullable**: a stored table is rectangular, so nothing is missing
+  (style §2.3 rule 1); NaN and ±Infinity are native IEEE values (rule 2). Field metadata: `vcell.displayName`,
+  `vcell.parameterName` (sensitivity columns only).
+- **Function columns are not Arrow fields** (they have no values on the wire, NS-1). They are listed in the schema
+  metadata.
+- **Schema metadata**: `vcell.table`, `vcell.tableVersion` (also the `ETag`), `vcell.modified` (the data file's
+  modification time, for `ODEDataInfo`), `vcell.rowCount` and `vcell.batchRows` (every reader checks the row count,
+  FM §2.3), and `vcell.columns`: the JSON array of §3.2's column catalogue without values, in
+  `getColumnDescriptions()` order (data columns, then function columns), so the stream is self-describing.
+- **Batches** of at most 1 M values (rows × data columns), as FM §2.3. No Arrow compression; HTTP gzip.
+
+**JSON** (`application/json`), column-major as the mesh element tables (FM §2.2), the same content:
+
+```java
+record NonSpatialTable(NonSpatialTableId table, String tableVersion, long modified, int rowCount,
+                       List<NonSpatialColumn> columns)
+record NonSpatialColumn(String name, String displayName,
+                        NonSpatialColumnKind kind,   // data | function
+                        String parameterName,        // sensitivity data columns, else null
+                        String expression,           // function columns: VCell infix, as RPC carries it (flattened)
+                        @Float64 List<Double> values) // data columns: rowCount numbers, "NaN"/"Infinity" strings; functions: null
+enum NonSpatialTableId { VALUES, MEAN, MIN, MAX, STD_DEV, CLUSTER_COUNTS, CLUSTER_MEAN, CLUSTER_OVERALL, UNKNOWN }
+enum NonSpatialColumnKind { DATA, FUNCTION, UNKNOWN }
+```
+
+- `values` uses the spec's `Float64` (not `Float64OrNull`): no value is missing.
+- Above **100,000 values** (FM-2) the JSON form is `413 too-large` naming the Arrow media type.
+- **No units.** The results files store none (DM §2.2: "No units"); a `unit` column property is an additive change once
+  a source exists (the model), not part of a thin port. (The brief asked for one; it has nothing to report today.)
+- **No `formatId`.** `ODESimData.formatID` has no reader on the desktop; the mapper sets the value RPC would have, from
+  `info`, so the equivalence test compares it.
+
+### 3.2 Trajectory (D8)
+
+- `GET {job}/langevin-trajectory`: the viewer file's bytes, `text/plain; charset=utf-8`, gzip.
+- `GET {job}/langevin-trajectory/site-ids`: `SiteIDs.csv`, `text/csv` (added to `quarkus.http.compress-media-types`,
+  which lacks it, `application.properties:54`).
+- The desktop builds the same object: `SpringSaladTrajectory.parse` then `withSiteIdentities(parseSiteIdentities(…))`,
+  including today's rule that an unreadable site-ids file costs only the names (DSI:2722-2729).
+- The format is documented ([`salad-3d-renderer-design.md`](salad-3d-renderer-design.md) §5), so other clients can read
+  it; the verbose ASCII compresses well under gzip (radius and color repeat every frame).
+
+### 3.3 NFSim species (D25)
+
+```java
+record NfsimSpecies(String speciesVersion, List<NfsimSpeciesCount> species)  // file order, as the LinkedHashMap
+record NfsimSpeciesCount(String pattern, int count)
+```
+
+`simId` and `timePoint` are dropped: they are constants never set (§1.1); the mapper sets RPC's defaults. A repeated
+pattern collapses to its last count, as `getTimePointMap` does today (same server code). JSON only; its size is
+capped (§5).
+
+### 3.4 `info.outputs` (additive)
+
+`DatasetOutputs` gains `tables` (the `NonSpatialTableId`s present: `values` whenever `format` is `nonspatial`, the
+batch tables whose files exist), `langevinTrajectory` and `langevinSiteIds` (booleans). `resultsVersion`'s
+representation becomes `dataset-info/4`, and its fingerprint covers the batch files. `nfsimMolecularConfigurations`
+(DM-6) is unchanged. The facade decides from these which reads to make (§6), so an ODE open no longer makes three
+calls that answer nothing.
+
+---
+
+## 4. Functions and `OutputContext`
+
+**Rule (the same as the field-values design's): v2 evaluates functions where RPC evaluates them.** For spatial
+results that is the server (FM-10, `POST …/field-values/query`); for non-spatial results it is the client (§1.3). So:
+
+- tables carry **stored functions as expressions** (`kind: function`, `expression`), exactly the flattened infix RPC
+  carries, and no values (NS-1);
+- the desktop mapper rebuilds `FunctionColumnDescription`s through `addFunctionColumn`, and `extractColumn` evaluates
+  them as today, `NaN` on domain errors included;
+- **`OutputContext` stays on the client**: `ODEDataManager.setOutputContext` is unchanged, no user function is sent,
+  and there is no `POST` form. The dataset-metadata facade already appends no `OutputContext` functions for non-spatial
+  results (DM §5.1), so D1/D3 and D6 agree.
+
+---
+
+## 5. Access, limits, D-20, errors, ETags
+
+### 5.1 Access
+
+Exactly the dataset-metadata matrix (DM §2.5) and resolution (DM §2.7) for every endpoint here:
+`AccessPolicy.canReadResults` on the path's simulation, the same-owner parent (DM-3), admin (DM-14), unlinked login as
+anonymous (DM-15), `404 no-results` from `hasData` before any storage read (DM-7). **Public results are readable
+signed out** under `vcell.api.data.anonymous` (DM-22; prod `true` from the master-line cutover, D20-13), which gives a
+signed-out desktop the non-spatial results 8.1 guests have (AA-4 closed, `RELEASING.md` item 13). Field data has no
+non-spatial form, so there is no `{fd}` variant.
+
+### 5.2 Size caps and streaming
+
+| Setting | Default | Effect |
+|---|---|---|
+| `vcell.api.data.field-max-values` (FM §4.3, reused) | 2²⁴ values | a table with more values (rows × data columns; the row count is known only once read, so the reservation is taken at the table's upper bound as FM §4.3 does for fields of unknown size, then resized) is `413 too-large`, pointing to the ASCII export. NS-5 |
+| `vcell.api.data.json-max-values` | 100,000 | the table's JSON cap (FM-2) |
+| `vcell.api.data.file-max-bytes` (new) | 256 MB | the trajectory and NFSim species files: `413` from the file's length, before it is read. NS-5 |
+| `vcell.api.data.inflight-bytes` (FM §4.3, reused) | as `rest-data` | a table read reserves its parsed form (the row arrays, about 1.2 × 8 × values) plus one Arrow batch buffer; a file stream reserves its copy buffer only |
+
+- **Streaming**: tables are written in batches from the parsed rows; files are streamed from storage
+  (`StreamingOutput`), never loaded whole, so their memory does not grow with their size.
+- **Caching**: the server parses a table on each read, as D7 does today. **The shared `Cachetable` must not hold v2
+  table reads**: D6's reader caches there whatever the block flag (DSI:2450-2462), and on `rest-data`'s 500,000-byte
+  budget that evicts datasets or skips the cache (the FM-13 finding). Step 3 reads through a v2 path that bypasses it;
+  a repeat is answered by `304`.
+- The read and the worker timeout are FM §4.2's (16 workers, 30 s); write deadlines FM §4.3's.
+
+### 5.3 D-20 weights
+
+No new mechanism (D20-5): **1 token per request** up front, and **1 more per 8 MB reserved** afterwards. A table read
+reports its reservation as a field read does; a file stream reports its length. Opens on v2, from §6: ODE 2 requests
+(`info`, `values`), NFSim 3, a SpringSaLaD single run 3-4, a SpringSaLaD batch about 10 (`info`, 7 tables, 2 files), all
+inside the 120-token burst. Anonymous reads take the anonymous share (4 workers, 96 MB, D20-6): a table over about
+10⁷ values, or a file over the share, is `413` with "sign in to read results this large", the same accepted gap as
+fields (D20-6).
+
+### 5.4 Errors (problem+json, style §9)
+
+- `validation-failed` 400: `jobIndex` and ids as DM §2.4; a table id not in the enum (`invalid-value`); **results whose
+  `format` is not `nonspatial`** on `tables/*` (code `not-nonspatial`, as `field-values` answers `not-spatial`); an
+  absent fixed output on `langevin-trajectory` or `nfsim-species` (code `no-output`, following FM's `no-particles`).
+- `not-found` 404: no such simulation, not readable, `jobIndex` out of range; a **batch table the dataset does not
+  have** (as a `meshId` it does not list); `site-ids` when the run wrote none. `no-results` 404 as DM-7.
+- `too-large` 413 (§5.2); `not-authenticated` 401 where anonymous reads are off; `too-many-requests` 429 (D-20);
+  `service-unavailable` 503 + `Retry-After` (storage or budget, DM-9); `406` for an unacceptable `Accept`.
+- `internal-error` 500: a file `info` lists that cannot be read or parsed, never a partial table. **Behaviour change,
+  deliberate:** RPC's IDA reader logs and returns `null` on a parse error (`ODESimData.java:500-503`), which surfaces as
+  "failure reading ODE data"; v2 answers `500` with the dataset logged.
+
+### 5.5 ETags
+
+`Cache-Control: private, no-cache`, `Vary: Accept, Accept-Encoding`, `304` from `stat`s only (DM-13, FM §5.2):
+
+- a table's `tableVersion` hashes the data simulation, job, latest task id, table id, representation, and the length
+  and modification time of its file and of `.functions`;
+- `langevin-trajectory` and `site-ids`: their file's length and modification time;
+- `nfsim-species`: the `.species` file's.
+
+---
+
+## 6. The desktop facade switch
+
+In `SimulationDataV2Facade` (vcell-apiclient), which LDSCM already calls for D1-D3, D5, D13-D15 and D24 (#2428): D6,
+D7, D8 and D25 for a `VCSimulationDataIdentifier` (exact class) go to v2, with no RPC fallback and no capability check
+(D-25), the same error mapping (a `404` final, `not-found` an `ObjectNotFoundException`, `no-results` a
+`DataAccessException`, a `401` not retried), and the cached `DatasetInfo` (1 s, then revalidated). Merged and local
+identifiers are untouched.
+
+| Method | Facade |
+|---|---|
+| D7 | if `info.outputs.tables` lists no batch table, answer **`null` without a request**; else GET each listed table (in parallel, inside the facade) and build the `LangevinBatchResultSet` with `ODEDataInfo(owner, id, modified)` |
+| D6 | `tables/values` (Arrow) → `ODESimData`: data columns as `ODESolverResultSetColumnDescription(name, parameterName, displayName)`, the rows, then function columns through `addFunctionColumn`; `hdf5FileBytes` per NS-4 |
+| D25 | `null` without a request unless `info.outputs.nfsimMolecularConfigurations`; else `nfsim-species` → the ordered map |
+| D8 | `null` without a request unless `info.outputs.langevinTrajectory`; else both files → the parsed trajectory |
+
+- **Behaviour preserved at the `ODEDataManager` level, not object by object**: RPC D7 answers `null` or an all-empty set
+  depending on the file format, and `ODEDataManager` treats both alike (ODM:197-198); the facade answers `null`.
+- **Gains, without changing the interfaces**: an ODE open makes 2 requests instead of 4 RPCs; a scan job change no
+  longer reads the trajectory of a run that has none.
+- **Arrow** as FM §6.1 (`--add-opens`, `ArrowStream.read` checks `vcell.rowCount`).
+- **Gate**: the switch ships only after §7.3's measurement meets the budget, after a dev soak (§8).
+
+---
+
+## 7. Tests and measurement
+
+### 7.1 Every endpoint (style §3.1)
+
+The access matrix on each endpoint (owner, group, public, other, admin, anonymous with the switch on and off, unlinked
+login); every problem type of §5.4; `304` and `ETag` change when a file changes; JSON and Arrow carry the same table;
+the JSON cap and both hard limits; a short Arrow stream is refused by the reader; responses validated against
+`tools/openapi.yaml`; spec through Spectral and oasdiff.
+
+### 7.2 Equivalence with RPC (style §3.2.6)
+
+For every fixture, `DataServerImpl` is called as the data service does and the v2 endpoint through the facade's
+mapper, and the results compared:
+
+- **fixtures**: ODE `.ode` (`langevin/euler/303690651`), IDA scan jobs 0-2, NFSim `274642453` (`.gdat` + `.species`),
+  Langevin batch `303404574`, the rpc-wire cases (`ODESimData-functions`: functions on functions and a user function;
+  `ODESimData-domain-errors`: functions that evaluate to `NaN`; `SpringSaladTrajectory-frames`), and new ones from step
+  1: a multi-trial (`TrialNo`) result, a sensitivity result (`parameterName`), a trajectory with `SiteIDs.csv`;
+- **tables**: column names, display and parameter names, kinds and order equal; every function's `infix()` equal; for
+  every column, `extractColumn(i)` **bit-equal** (`doubleToRawLongBits`, so `NaN` and `-0.0` count); row count; the
+  same `OutputContext` added on both sides gives equal columns (it is client-side on both);
+- **batch**: each of the seven tables as above, and `LangevinSolverResultSet` built from both equal after
+  `postProcess`;
+- **trajectory**: header, every frame's sites and links, site identities equal; **NFSim**: the maps equal in order;
+- **`ODEDataManager` level**: for each fixture family, a manager built over the facade and one over RPC expose equal
+  result sets, batch, trajectory and NFSim configurations.
+
+### 7.3 Dev measurement (plan Phase 3, style §3.2.7)
+
+As FM §7.4: a gated live test (`VCELL_LIVE_DATA_TEST`) from a workstation against dev, on public non-spatial results
+chosen from step 1's counts (small and largest ODE tables, a multi-trial result, an NFSim run with a large `.species`, a
+SpringSaLaD batch with a long trajectory), 20 repetitions cold and warm, both ways: bytes on the wire (RPC: the
+`/api/v0/rpc` body; v2: with and without gzip), wall time to a usable `ODESimData` / batch / trajectory / map
+(deserialization and parsing included), and server time from the request log lines; equivalence asserted on the live
+data. For a batch, the RPC call against the facade's parallel GETs. Then the desktop path through the debug bridge
+(`tools/debug-bridge/`): open each result with the facade on and off. **Budget** (FM §7.4's): v2 p50 and p95 ≤ RPC,
+gzip bytes ≤ 1.1 × RPC, per size class; a miss is brought to the lead architect with the numbers. **Telemetry**: the
+per-request log line (style §7.1) records table, rows, data columns and bytes; the RPC telemetry (Phase 0, #2254)
+counts the four methods by client version, for their retirement (Phase 7).
+
+---
+
+## 8. Build steps
+
+Each is one PR; server first, desktop after a dev soak.
+
+1. **Characterize.** Extend `DataServerAnswers` to D6, D7, D8, D25 with the new fixtures (§7.2); the payload harness;
+   gated dev counts: rows × data columns of non-spatial tables, batch table sizes, trajectory and `.species` file
+   sizes, how many results have `_hdf5` files. Recorded in §1.5 before step 3; they settle NS-5's numbers.
+2. **DTOs and mappers.** §3's records in vcell-api-dto; `NonSpatialTableMapper` (`ODESimData` ↔ table, Arrow and JSON),
+   `NfsimSpeciesMapper`, the trajectory reader on the desktop side; `info.outputs` additions (§3.4); round-trip tests.
+3. **Tables.** `GET {job}/tables/{table}` in `rest-data` over `DataSetControllerImpl`'s readers on the storage workers,
+   bypassing the shared `Cachetable` (§5.2); reservations, limits, versions; §7.1-7.2 for tables; `data.nonspatial`;
+   spec and the three clients regenerated, `mvn compile test-compile -pl vcell-rest -am`.
+4. **Trajectory files and NFSim species.** The three remaining endpoints, `text/csv` compression, `file-max-bytes`;
+   their tests.
+5. **Dev deploy and soak**; §7.3's live measurement recorded here.
+6. **Desktop facade** (§6) and `ODEDataManager`-level equivalence; ships only within budget. Desktop help: a
+   signed-out user can now open non-spatial public results.
+7. **pyvcell** (its repository), if wanted: `get_nonspatial_table` with pyarrow.
+
+The RPC handlers stay, wire-compatible, until telemetry shows no use (D-24, Phase 7).
+
+---
+
+## 9. Decisions needed
+
+| # | Question | Options | Recommendation |
+|---|---|---|---|
+| NS-1 | Function columns on the wire | (a) expressions only, the client evaluates, as RPC; (b) expressions plus server-evaluated values as Arrow columns; (c) values only | **(a)**: same semantics and code path, bit-identical results, and the bytes stay within the 1.1 × RPC budget (RPC sends no values; function-heavy models could double the payload under (b)). (b) is additive later if pyvcell or a web client needs values without an evaluator |
+| NS-2 | Shape of D7 | (a) one table endpoint, the facade GETs each table present (in parallel); (b) one aggregate batch response (multipart, or JSON under the cap) | **(a)**: one response type per endpoint (style §1.3), each table cacheable and capped on its own, the same reader and DTO as D6. Cost: up to 7 requests per batch open instead of 1 RPC, measured in §7.3 against the budget |
+| NS-3 | Trajectory representation | (a) the viewer file and `SiteIDs.csv` as byte streams, parsed on the client; (b) a JSON DTO of `SpringSaladTrajectory`; (c) Arrow tables (sites, links) | **(a)**: thin v2's "files as byte streams", streamed without loading, the same parser as today, gzip removes the ASCII verbosity. (b) is several times the bytes with no gain; (c) is a new format, belongs to a hosted SpringSaLaD viewer if one is designed |
+| NS-4 | `hdf5FileBytes` (multi-trial statistics) | (a) drop: the desktop's `ODESimData` has it `null`; (b) carry as a file endpoint `GET {job}/multi-trial-statistics` (`application/x-hdf5`) | **(a)**: its only reader is reached from commented-out code (§1.4), and RPC ships the whole file on every D6. Step 1 counts how many results have one; if a live use turns up, (b) is additive |
+| NS-5 | Hard caps where RPC has none | (a) caps: tables at `field-max-values` (2²⁴ values), files at 256 MB, `413` pointing to the export; (b) no cap (parity) | **(a)**, with the numbers confirmed from step 1's counts before step 3: an uncapped read can exhaust `rest-data`'s memory, which D-20 and stage B exist to prevent. Signed-in users above a cap use the ASCII export; the anonymous gap above the 96 MB share is D20-6's, already accepted for fields |
+| NS-6 | Release | (a) target the master-line release (server and desktop), without gating it; (b) the next release after it | **(a)**: it closes the one remaining gap against 8.1 guests (item 13) and removes the desktop's last RPC on every non-spatial open. If step 6 has not met the budget by the release cut, the release ships with AA-4's "Sign in to view results" for non-spatial results and this follows as a patch |
+
+Defaults taken without a decision (overturnable): the `tables/{table}` URL and table ids, `not-nonspatial` / `no-output`
+codes, no units, the facade answering `null` without a request from `info.outputs`, and the `500` for unparsable files.
