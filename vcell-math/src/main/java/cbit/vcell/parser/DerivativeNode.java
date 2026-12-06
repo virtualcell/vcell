@@ -16,7 +16,8 @@ import net.sourceforge.interval.ia_math.RealInterval;
 public class DerivativeNode extends SimpleNode {
 	private static final long serialVersionUID = 7291432082821108064L;
 	String independentVar = null;
-   SymbolTableEntry symbolTableEntryVariable = null;
+   // a binding, like ASTIdNode.symbolTableEntry: re-established by bind(), never part of the serialized form
+   transient SymbolTableEntry symbolTableEntryVariable = null;
    Expression displayExp = null;
 DerivativeNode(String independentVariable) {
 	super(-1);
