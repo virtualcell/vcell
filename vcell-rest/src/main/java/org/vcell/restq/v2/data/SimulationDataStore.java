@@ -208,6 +208,26 @@ public class SimulationDataStore {
     @ConfigProperty(name = "vcell.api.data.anonymous-inflight-bytes", defaultValue = "100663296")
     long anonymousInflightBytes;
 
+    /**
+     * Where the VTU files of Chombo and moving boundary results are written (docs/api-v2-3d-viewer-data-design.md §6,
+     * VD-1): a pod-local directory (a Kubernetes {@code emptyDir}), never simulation storage. Blank: a directory under
+     * {@code java.io.tmpdir}.
+     */
+    @ConfigProperty(name = "vcell.api.data.vtu-scratch-dir")
+    java.util.Optional<String> vtuScratchDir;
+
+    /** The bytes the VTU scratch directory may hold; the least recently used time directories go first (VD-1). */
+    @ConfigProperty(name = "vcell.api.data.vtu-scratch-bytes", defaultValue = "2147483648")
+    long vtuScratchBytes;
+
+    /** The most VTU bytes one {@code vtu/meshes} response carries (design §6): 128 MB, as {@code field-max-values}. */
+    @ConfigProperty(name = "vcell.api.data.vtu-max-bytes", defaultValue = "134217728")
+    long vtuMaxBytes;
+
+    /** The largest FEniCSx bundle file (and Chombo mesh file) one response carries (design §6): 128 MB. */
+    @ConfigProperty(name = "vcell.api.data.bundle-file-max-bytes", defaultValue = "134217728")
+    long bundleFileMaxBytes;
+
     /** The longest a field response holds its memory reservation (design §4.3). */
     @ConfigProperty(name = "vcell.api.data.write-timeout", defaultValue = "5m")
     Duration writeTimeout;
@@ -237,6 +257,9 @@ public class SimulationDataStore {
     private volatile FieldReader fieldReader;
     private volatile MeshReader meshReader;
     private volatile ParticleReader particleReader;
+    private volatile VtuScratch vtuScratch;
+    private volatile VtuReader vtuReader;
+    private volatile FenicsBundleReader bundleReader;
     private volatile boolean metricsRegistered;
     /**
      * {@code vcell.primarySimdatadir.internal}, read when first needed from MicroProfile Config (the environment,
@@ -486,6 +509,154 @@ public class SimulationDataStore {
         return particleReader().version(dataset, timeIndex, species, form);
     }
 
+    // ------------------------------------------------------------------ the 3D viewer's data (docs/api-v2-3d-viewer-data-design.md)
+
+    /** The variables of the dataset's VTU meshes (§4 V1). */
+    public org.vcell.api.dto.data.VtuVariables vtuVariables(ResolvedDataset dataset) throws DataAccessException {
+        return vtuReader().variables(dataset);
+    }
+
+    /** The {@code ETag} {@link #vtuVariables} would answer, after the checks that they are served. */
+    public String vtuVariablesVersion(ResolvedDataset dataset) throws DataAccessException {
+        return vtuReader().variablesVersion(dataset);
+    }
+
+    /** The VTU meshes of one saved time (§4 V2), holding the response's reservation ({@link VtuMeshRead}). */
+    public VtuMeshRead vtuMeshes(ResolvedDataset dataset, int timeIndex, BulkRepresentations.Form form)
+            throws DataAccessException {
+        return vtuReader().meshes(dataset, timeIndex, form);
+    }
+
+    /** The {@code ETag} {@link #vtuMeshes} would answer, from {@code stat}s. */
+    public String vtuMeshesVersion(ResolvedDataset dataset, int timeIndex) throws DataAccessException {
+        return vtuReader().meshesVersion(dataset, timeIndex);
+    }
+
+    /** The values of one VTU variable (§4 V3), holding the response's reservation ({@link VtuFieldRead}). */
+    public VtuFieldRead vtuFieldValues(ResolvedDataset dataset, String variable, String domain, int timeIndex,
+                                       BulkRepresentations.Form form) throws DataAccessException {
+        return vtuReader().fieldValues(dataset, variable, domain, timeIndex, form);
+    }
+
+    /** The {@code ETag} {@link #vtuFieldValues} would answer, from {@code stat}s. */
+    public String vtuFieldValuesVersion(ResolvedDataset dataset, String variable, String domain, int timeIndex,
+                                        BulkRepresentations.Form form) throws DataAccessException {
+        return vtuReader().fieldValuesVersion(dataset, variable, domain, timeIndex, form);
+    }
+
+    /** One file of the dataset's FEniCSx bundle (§4 B1), streamed ({@link FileRead}). */
+    public FileRead fenicsBundleFile(ResolvedDataset dataset, String path) throws DataAccessException {
+        return bundleReader().file(dataset, path);
+    }
+
+    /** The {@code ETag} {@link #fenicsBundleFile} would answer, from {@code stat}s. */
+    public String fenicsBundleFileVersion(ResolvedDataset dataset, String path) throws DataAccessException {
+        return bundleReader().fileVersion(dataset, path);
+    }
+
+    /** Files of the dataset's FEniCSx bundle (§4 B2), a prefix of the paths. */
+    public HeldRead<byte[][]> fenicsBundleFiles(ResolvedDataset dataset, org.vcell.api.dto.data.FenicsBundleFilesQuery query,
+                                                BulkRepresentations.Form form) throws DataAccessException {
+        return bundleReader().files(dataset, query, form);
+    }
+
+    /** Samples of the dataset's FEniCSx bundle (§4 B3), a prefix of the rows. */
+    public HeldRead<org.vcell.solver.fenics.FenicsSamples> fenicsBundleSamples(ResolvedDataset dataset,
+            org.vcell.api.dto.data.FenicsSamplesQuery query, BulkRepresentations.Form form) throws DataAccessException {
+        return bundleReader().samples(dataset, query, form);
+    }
+
+    /** Located samples of the dataset's FEniCSx bundle (§4 B4), a prefix of the rows. */
+    public HeldRead<org.vcell.solver.fenics.FenicsLocatedSamples> fenicsBundleLocatedSamples(ResolvedDataset dataset,
+            org.vcell.api.dto.data.FenicsLocatedSamplesQuery query) throws DataAccessException {
+        return bundleReader().located(dataset, query);
+    }
+
+    /**
+     * The Chombo results' {@code .mesh.hdf5} (§4 M1, VD-4) for a streamed response, within
+     * {@code bundle-file-max-bytes}: on a storage worker, from {@code stat}s, holding the response's reservation.
+     *
+     * @throws ProblemException {@code not-found} (a mesh the dataset does not have), {@code validation-failed}
+     *                          ({@code unsupported-format} for results that are not Chombo's), {@code too-large},
+     *                          {@code no-results}, or {@code 503}
+     */
+    public FileRead chomboMeshFile(ResolvedDataset dataset, String meshId) throws DataAccessException {
+        String what = "Chombo mesh file of " + dataset;
+        ByteReservations.Reservation reservation = fieldReader().reservations().open(what, dataset.share());
+        try {
+            DatasetStorage store = storage();
+            return onStorage(store, dataset, what, () -> {
+                ChomboFile f = chomboFile(store, dataset, meshId);
+                if (f.size > bundleFileMaxBytes) {
+                    throw new ProblemException(ProblemType.TOO_LARGE, "The Chombo mesh file is " + f.size
+                            + " bytes, more than the " + bundleFileMaxBytes + " one response may carry.");
+                }
+                reservation.resize(Math.max(1, f.size));
+                return new FileRead(f.file.toPath(), f.size, f.version, CHOMBO_MESH_MEDIA_TYPE, reservation);
+            });
+        } catch (RuntimeException | Error | DataAccessException e) {
+            reservation.close();
+            throw e;
+        }
+    }
+
+    /** The {@code ETag} {@link #chomboMeshFile} would answer, after the same checks, from {@code stat}s. */
+    public String chomboMeshFileVersion(ResolvedDataset dataset, String meshId) throws DataAccessException {
+        DatasetStorage store = storage();
+        return onStorage(store, dataset, "Chombo mesh file version of " + dataset,
+                () -> chomboFile(store, dataset, meshId).version);
+    }
+
+    /** The media type of a Chombo {@code .mesh.hdf5} (§5). */
+    public static final String CHOMBO_MESH_MEDIA_TYPE = "application/x-hdf5";
+
+    /** Changes whenever the representation of a Chombo mesh file changes: every M1 {@code ETag} changes. */
+    static final String CHOMBO_MESH_FILE_VERSION = "chombo-mesh-file/1";
+
+    private static final class ChomboFile {
+        final java.io.File file;
+        final long size;
+        final String version;
+
+        ChomboFile(java.io.File file, long size, String version) {
+            this.file = file;
+            this.size = size;
+            this.version = version;
+        }
+    }
+
+    private ChomboFile chomboFile(DatasetStorage store, ResolvedDataset dataset, String meshId) throws DataAccessException {
+        DatasetInfo info = infoOnWorker(store, dataset);
+        if (info.format() != org.vcell.api.dto.data.ResultsFormat.CHOMBO) {
+            throw new ProblemException(ProblemType.VALIDATION_FAILED, "These results are not Chombo results.",
+                    java.util.List.of(org.vcell.api.mapping.data.VtuMapper.notChombo(info.format())));
+        }
+        if (!org.vcell.api.mapping.data.MeshMapper.MESH_ID.equals(meshId)) {
+            throw new ProblemException(ProblemType.NOT_FOUND, "The results have no mesh " + meshId + ".");
+        }
+        java.io.File file = store.chomboMeshFile(dataset.dataIdentifier());
+        if (file == null) {
+            throw new ProblemException(ProblemType.NOT_FOUND, "The results have no Chombo mesh file.");
+        }
+        long size = file.length();
+        String version = VtuReader.hash(CHOMBO_MESH_FILE_VERSION, dataset.storageKey(), Integer.toString(dataset.jobIndex()),
+                Integer.toString(dataset.taskId()), file.getName(), Long.toString(size), Long.toString(file.lastModified()));
+        return new ChomboFile(file, size, version);
+    }
+
+    /**
+     * Keeps the VTU scratch directory under {@code vcell.api.data.vtu-scratch-bytes} (§6, VD-1), least recently used
+     * first, and deletes abandoned writes.
+     */
+    @Scheduled(identity = "data-vtu-scratch-sweep", every = "60s", concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
+            skipExecutionIf = DataAreaNotServed.class)
+    void sweepVtuScratch() {
+        VtuScratch s = vtuScratch;
+        if (s != null) {
+            s.sweep();
+        }
+    }
+
     /**
      * Releases the memory reservations of field responses past {@code vcell.api.data.write-timeout} (a slow or stalled
      * client, or a reservation its endpoint forgot to release) and closes their responses.
@@ -696,6 +867,59 @@ public class SimulationDataStore {
         return r;
     }
 
+    /** The VTU scratch directory (VD-1), made on first use. */
+    VtuScratch vtuScratch() {
+        VtuScratch s = vtuScratch;
+        if (s == null) {
+            synchronized (this) {
+                if (vtuScratch == null) {
+                    String dir = vtuScratchDir == null ? null : vtuScratchDir.map(String::trim).filter(d -> !d.isEmpty())
+                            .orElse(null);
+                    if (dir == null) {
+                        dir = new File(System.getProperty("java.io.tmpdir"), "vcell-api-vtu-scratch").getPath();
+                    }
+                    vtuScratch = new VtuScratch(new File(dir).toPath(), vtuScratchBytes);
+                    lg.info("data area: VTU scratch directory {} (at most {} bytes), VTU responses at most {} bytes, "
+                            + "FEniCSx bundle files at most {} bytes", vtuScratch.root(), vtuScratchBytes, vtuMaxBytes,
+                            bundleFileMaxBytes);
+                }
+                s = vtuScratch;
+            }
+        }
+        return s;
+    }
+
+    /** The VTU reader: the same storage, workers, {@code DatasetInfo} reads and reservations as fields. */
+    private VtuReader vtuReader() {
+        VtuReader r = vtuReader;
+        if (r == null) {
+            synchronized (this) {
+                if (vtuReader == null) {
+                    vtuReader = new VtuReader(this::storage, this::workers, () -> fieldReader().reservations(),
+                            dataset -> infoOnWorker(storage(), dataset), this::vtuScratch, vtuMaxBytes, fieldMaxValues,
+                            jsonMaxValues, ArrowStream.DEFAULT_BATCH_VALUES);
+                }
+                r = vtuReader;
+            }
+        }
+        return r;
+    }
+
+    /** The FEniCSx bundle reader: the same storage, workers and reservations as fields. */
+    private FenicsBundleReader bundleReader() {
+        FenicsBundleReader r = bundleReader;
+        if (r == null) {
+            synchronized (this) {
+                if (bundleReader == null) {
+                    bundleReader = new FenicsBundleReader(this::storage, this::workers, () -> fieldReader().reservations(),
+                            bundleFileMaxBytes, jsonMaxValues);
+                }
+                r = bundleReader;
+            }
+        }
+        return r;
+    }
+
     private DataStorageWorkers workers() {
         DataStorageWorkers w = workers;
         if (w == null) {
@@ -869,6 +1093,10 @@ public class SimulationDataStore {
         if (r != null) {
             r.clearCache();
         }
+        VtuReader v = vtuReader;
+        if (v != null) {
+            v.clearCache();
+        }
     }
 
     /**
@@ -928,6 +1156,47 @@ public class SimulationDataStore {
             particleReader = maxParticles == null ? null : new ParticleReader(this::storage, this::workers,
                     () -> fieldReader().reservations(), dataset -> infoOnWorker(storage(), dataset), maxParticles,
                     jsonMaxValues, batchRows);
+        }
+    }
+
+    /** Replaces the VTU scratch directory (null: the configured one, made on next use); drops the VTU reader's cache. */
+    public void setVtuScratchForTesting(VtuScratch scratch) {
+        synchronized (this) {
+            vtuScratch = scratch;
+            vtuReader = null;
+        }
+    }
+
+    /** The VTU scratch directory in use (made if need be). */
+    public VtuScratch vtuScratchForTesting() {
+        return vtuScratch();
+    }
+
+    /** Replaces the VTU reader with one of this {@code vtu-max-bytes} (null: the configured one, built on next use). */
+    public void setVtuLimitsForTesting(Long vtuMaxBytes) {
+        synchronized (this) {
+            vtuReader = vtuMaxBytes == null ? null : new VtuReader(this::storage, this::workers,
+                    () -> fieldReader().reservations(), dataset -> infoOnWorker(storage(), dataset), this::vtuScratch,
+                    vtuMaxBytes, fieldMaxValues, jsonMaxValues, ArrowStream.DEFAULT_BATCH_VALUES);
+        }
+    }
+
+    /**
+     * Replaces the bundle reader with one of these limits (null {@code fileMaxBytes}: the configured ones, built on next
+     * use): the largest file, B2's byte budget and B3's Arrow values budget.
+     */
+    public void setBundleLimitsForTesting(Long fileMaxBytes, Long filesMaxBytes, Long sampleMaxValues) {
+        synchronized (this) {
+            bundleReader = fileMaxBytes == null ? null : new FenicsBundleReader(this::storage, this::workers,
+                    () -> fieldReader().reservations(), fileMaxBytes, jsonMaxValues, filesMaxBytes, sampleMaxValues);
+        }
+    }
+
+    /** Sets {@code bundle-file-max-bytes} of the Chombo mesh file (null: the configured one). */
+    public void setChomboMeshFileMaxBytesForTesting(Long bytes) {
+        synchronized (this) {
+            bundleFileMaxBytes = bytes != null ? bytes : ConfigProvider.getConfig()
+                    .getOptionalValue("vcell.api.data.bundle-file-max-bytes", Long.class).orElse(134217728L);
         }
     }
 

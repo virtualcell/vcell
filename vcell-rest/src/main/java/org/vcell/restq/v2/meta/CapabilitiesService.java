@@ -40,7 +40,10 @@ public class CapabilitiesService {
             Map.entry(Capabilities.FEATURE_DATA_MESH, Capabilities.AREA_DATA),
             Map.entry(Capabilities.FEATURE_DATA_FIELD_VALUES, Capabilities.AREA_DATA),
             Map.entry(Capabilities.FEATURE_DATA_PARTICLES, Capabilities.AREA_DATA),
-            Map.entry(Capabilities.FEATURE_DATA_FIELD_DATA, Capabilities.AREA_DATA));
+            Map.entry(Capabilities.FEATURE_DATA_FIELD_DATA, Capabilities.AREA_DATA),
+            // the 3D viewer's data, thin v2 (docs/api-v2-3d-viewer-data-design.md §4)
+            Map.entry(Capabilities.FEATURE_DATA_VTU, Capabilities.AREA_DATA),
+            Map.entry(Capabilities.FEATURE_DATA_FENICS_BUNDLE, Capabilities.AREA_DATA));
 
     /** The VCell software version, as {@code /api/v0/swversion} reports it ({@code PropertyLoader.vcellSoftwareVersion}). */
     @ConfigProperty(name = "vcell.softwareVersion")

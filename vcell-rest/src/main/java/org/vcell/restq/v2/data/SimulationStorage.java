@@ -10,6 +10,8 @@ import java.io.InputStreamReader;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
 import java.util.StringTokenizer;
 
 import cbit.vcell.simdata.Cachetable;
@@ -25,11 +27,16 @@ import cbit.vcell.simdata.VCData;
 import cbit.vcell.solver.AnnotatedFunction;
 import org.vcell.util.document.SimResampleInfoProvider;
 import cbit.vcell.solvers.CartesianMesh;
+import org.vcell.api.dto.data.ResultsFormat;
 import org.vcell.api.dto.data.VariableKind;
 import org.vcell.api.mapping.data.DatasetInfoMapper;
 import org.vcell.api.mapping.data.DatasetVariableMapper;
 import org.vcell.api.mapping.data.FieldValuesMapper;
+import org.vcell.solver.fenics.FenicsLocatedSamples;
+import org.vcell.solver.fenics.FenicsSamples;
 import org.vcell.util.DataAccessException;
+import org.vcell.vis.io.VtuFileContainer;
+import org.vcell.vis.io.VtuVarInfo;
 
 /**
  * {@link DatasetStorage} over {@link DataSetControllerImpl}, in the pod (DM-10), as the exporter and {@code FieldDataService}
@@ -266,6 +273,115 @@ public final class SimulationStorage implements DatasetStorage {
         }
     }
 
+    // ------------------------------------------------------------------ the 3D viewer's data (docs/api-v2-3d-viewer-data-design.md)
+
+    @Override
+    public VtuVarInfo[] vtuVariables(SimResampleInfoProvider id, ResultsFormat format) throws DataAccessException {
+        DataSetControllerImpl c = controllerFor(id);
+        try {
+            return switch (format) {
+                case CHOMBO -> c.getVtuVarInfos(c.getChomboFiles(id), STORED_FUNCTIONS_ONLY, id);
+                case MOVING_BOUNDARY -> c.getVtuVarInfos(c.getMovingBoundarySimFiles(id), STORED_FUNCTIONS_ONLY, id);
+                default -> throw new IllegalArgumentException("no VTU meshes of " + format.value() + " results");
+            };
+        } catch (DataAccessException | IllegalArgumentException e) {
+            throw e;
+        } catch (IOException | RuntimeException e) {
+            throw new DataAccessException("could not list the VTU variables of " + id.getID() + ": " + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public VtuFileContainer vtuMeshes(SimResampleInfoProvider id, ResultsFormat format, int timeIndex, File directory)
+            throws DataAccessException {
+        DataSetControllerImpl c = controllerFor(id);
+        try {
+            return switch (format) {
+                case CHOMBO -> c.getEmptyVtuMeshFiles(c.getChomboFiles(id), id, timeIndex, directory);
+                case MOVING_BOUNDARY -> c.getEmptyVtuMeshFiles(c.getMovingBoundarySimFiles(id), id, timeIndex, directory);
+                default -> throw new IllegalArgumentException("no VTU meshes of " + format.value() + " results");
+            };
+        } catch (DataAccessException | IllegalArgumentException e) {
+            throw e;
+        } catch (IOException | RuntimeException e) {
+            throw new DataAccessException("could not write the VTU meshes of " + id.getID() + ": " + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public double[] vtuFieldValues(SimResampleInfoProvider id, ResultsFormat format, VtuVarInfo variable, double time,
+                                   File directory) throws DataAccessException {
+        DataSetControllerImpl c = controllerFor(id);
+        try {
+            return switch (format) {
+                case CHOMBO -> c.getVtuMeshData(c.getChomboFiles(id), STORED_FUNCTIONS_ONLY, id, variable, time, directory);
+                case MOVING_BOUNDARY -> c.getVtuMeshData(c.getMovingBoundarySimFiles(id), STORED_FUNCTIONS_ONLY, id,
+                        variable, time, directory);
+                default -> throw new IllegalArgumentException("no VTU meshes of " + format.value() + " results");
+            };
+        } catch (DataAccessException | IllegalArgumentException e) {
+            throw e;
+        } catch (IOException | RuntimeException e) {
+            throw new DataAccessException("could not read " + variable.name + " of " + id.getID() + ": " + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public File chomboMeshFile(SimResampleInfoProvider id) {
+        SimulationData.SimDataFileLocator locator = locate(id);
+        if (locator == null) {
+            return null;
+        }
+        File file = locator.getMeshFile(true);   // SimID_<key>_<job>_.mesh.hdf5, as SimulationData.getChomboFiles names it
+        return file.isFile() ? file : null;
+    }
+
+    @Override
+    public boolean hasFenicsBundle(SimResampleInfoProvider id) {
+        return isBundle(new File(primaryUserDir(id), fenicsBundleName(id))) || isBundle(new File(secondaryUserDir(id), fenicsBundleName(id)));
+    }
+
+    @Override
+    public boolean fenicsBundleOnPrimary(SimResampleInfoProvider id) {
+        return isBundle(new File(primaryUserDir(id), fenicsBundleName(id)));
+    }
+
+    private static boolean isBundle(File dir) {
+        return Files.isDirectory(dir.toPath(), LinkOption.NOFOLLOW_LINKS);
+    }
+
+    /** {@code SimID_<key>_<job>_.fenics}, as {@code DataSetControllerImpl.resolveFenicsBundleFile} names it. */
+    private static String fenicsBundleName(SimResampleInfoProvider id) {
+        return SimulationData.createSimIDWithJobIndex(id.getSimulationKey(), id.getJobIndex(), false)
+                + SimDataConstants.FENICS_BUNDLE_EXTENSION;
+    }
+
+    @Override
+    public Path fenicsBundleFile(SimResampleInfoProvider id, String relativePath) throws DataAccessException {
+        // the primary-first controller looks in both roots, as RPC does, and creates no directory
+        return primaryFirst.resolveFenicsBundleFile(id, relativePath);
+    }
+
+    @Override
+    public FenicsSamples fenicsBundleSamples(SimResampleInfoProvider id, String[] arrays, int[] indices, int[] rows,
+                                             long maxValues) throws DataAccessException {
+        return primaryFirst.getFenicsBundleSamples(id, arrays, indices, rows, maxValues);
+    }
+
+    @Override
+    public FenicsLocatedSamples fenicsBundleLocatedSamples(SimResampleInfoProvider id, String meshPath, String coordsPath,
+                                                           String[] arrays, double[] points, boolean snap, int[] rows,
+                                                           long maxValues, long maxWork) throws DataAccessException {
+        return primaryFirst.getFenicsBundleLocatedSamples(id, meshPath, coordsPath, arrays, points, snap, rows, maxValues,
+                maxWork);
+    }
+
+    @Override
+    public String postProcessingFingerprint(SimResampleInfoProvider id) {
+        SimulationData.SimDataFileLocator locator = locate(id);
+        return locator == null ? "-" : stamp(locator.getPostProcessFile());
+    }
+
     /**
      * A block's values with the kind it is labelled with: for a function, the kind its evaluation produced
      * ({@link StoredField#kind}), as RPC answers it.
@@ -276,7 +392,8 @@ public final class SimulationStorage implements DatasetStorage {
             throw new DataAccessException("no values of " + variable + " at time " + time + " in " + id.getID());
         }
         VariableKind kind = block.getVariableType() == null ? null : DatasetVariableMapper.kindOf(block.getVariableType());
-        if (kind == null || !FieldValuesMapper.FIELD_KINDS.contains(kind)) {
+        // post-processing variables are served as stored, on their own grid (docs/api-v2-3d-viewer-data-design.md VD-5)
+        if (kind == null || !(FieldValuesMapper.FIELD_KINDS.contains(kind) || kind == VariableKind.POSTPROCESSING)) {
             throw new DataAccessException("the values of " + variable + " at time " + time + " in " + id.getID()
                     + " are of type " + block.getVariableType() + ", which has no field values");
         }
