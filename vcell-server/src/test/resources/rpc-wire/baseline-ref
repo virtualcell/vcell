@@ -1,0 +1,7 @@
+# The RPC wire-compatibility BASELINE: the release whose desktops must keep reading what later servers write
+# (docs/rpc-wire-compatibility.md). One git ref; tools/rpc-wire-reverse-check.sh and the "RPC wire reverse check"
+# workflow build the baseline jars from it.
+#
+# Until the 2027-01-05 master-line release is cut, the baseline is master itself. When it is cut, replace the line
+# below with its tag (RELEASING.md, master-line release checklist).
+master
