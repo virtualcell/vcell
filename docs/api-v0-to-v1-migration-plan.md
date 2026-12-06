@@ -184,7 +184,7 @@ float64 with metadata in headers or a sibling JSON call; (c) a container format 
 format-internal), endianness, NaN/Infinity (JSON cannot carry them; the event stream already had an
 Infinity bug, memory: #1837/#1838), `Range` requests.
 
-**D-7. Mesh and geometry representation.** _Decided 2026-12-01: (a), a VCell mesh record: `Mesh` JSON (structure, regions) plus per-element tables (Arrow or JSON), keyed by `meshId`, which rebuilds `CartesianMesh` exactly for the desktop ([`api-v2-field-values-mesh-design.md`](api-v2-field-values-mesh-design.md) FM-3); body-fitted meshes (FEniCSx, MovingBoundary, Chombo) add an `unstructured` kind of points and cells tables ([`api-v2-hosted-viewer-design.md`](api-v2-hosted-viewer-design.md) HV-5). VTU stays on RPC for now (FM-9, HV-7)._ `CartesianMesh`, VTU containers and FEniCSx meshes are
+**D-7. Mesh and geometry representation.** _Decided 2026-12-01: (a), a VCell mesh record: `Mesh` JSON (structure, regions) plus per-element tables (Arrow or JSON), keyed by `meshId`, which rebuilds `CartesianMesh` exactly for the desktop ([`api-v2-field-values-mesh-design.md`](api-v2-field-values-mesh-design.md) FM-3); body-fitted meshes (FEniCSx, MovingBoundary, Chombo) add an `unstructured` kind of points and cells tables ([`api-v2-hosted-viewer-design.md`](api-v2-hosted-viewer-design.md) HV-5). VTU stays on RPC for now (FM-9, HV-7)._ _Amended 2026-12-06: "VTU stays on RPC" is superseded for the desktop by [`api-v2-3d-viewer-data-design.md`](api-v2-3d-viewer-data-design.md) (decided 2026-12-06); the RPC methods stay in the wire-compatibility gate._ `CartesianMesh`, VTU containers and FEniCSx meshes are
 rich domain objects. Options: (a) a VCell-specific JSON/binary mesh DTO; (b) standard formats (VTU /
 VTK XML, XDMF, zarr layout of the FEniCSx bundle as-is); (c) the field viewer's existing `/grid`
 shape (points + cells) as the public format.
@@ -595,7 +595,7 @@ Design of the first group (dataset metadata, and the D-22 area runtime switch): 
 
 Design of the second and third groups (field values and the mesh; D-6's format and D-7): [`api-v2-field-values-mesh-design.md`](api-v2-field-values-mesh-design.md) (proposed 2026-12-01, decided 2026-12-01).
 
-Thin v2 for the 3D viewer's remaining data paths (VTU D21-D23, FEniCSx bundles D9-D12, the Chombo mesh FM-8, the facade's D15/D13 edges; revisits FM-9 and the hosted viewer's HV-6/HV-7 for the desktop): [`api-v2-3d-viewer-data-design.md`](api-v2-3d-viewer-data-design.md) (proposed 2026-12-06).
+Thin v2 for the 3D viewer's remaining data paths (VTU D21-D23, FEniCSx bundles D9-D12, the Chombo mesh FM-8, the facade's D15/D13 edges; revisits FM-9 and the hosted viewer's HV-6/HV-7 for the desktop): [`api-v2-3d-viewer-data-design.md`](api-v2-3d-viewer-data-design.md) (decided 2026-12-06).
 
 _Status 2026-12-01:_ steps 1 (#2343), 2 (#2344), 3 (#2315), 4 (#2342), 5 (#2345) and 6 (#2352: the dataset-info
 endpoint) built; step 6's dev counts (design §6.4) were recorded 2026-12-01.
@@ -668,7 +668,7 @@ _Decided 2026-12-02 (D-25):_ there is no RPC fallback to remove here; the deskto
 Phase 6 is the desktop's RPC paths for features whose v2 group ships last, which are their only path until then.
 Lockstep with the server version is what makes the switch without a fallback safe ([`RELEASING.md`](RELEASING.md)).
 Until those RPC paths are gone, server releases keep them wire-compatible with desktops from the master-line release on ([`rpc-wire-compatibility.md`](rpc-wire-compatibility.md), approved 2026-12-06).
-The 3D viewer's paths (VTU, FEniCSx bundles, Chombo meshes) move as thin v2 endpoints: [`api-v2-3d-viewer-data-design.md`](api-v2-3d-viewer-data-design.md) (proposed 2026-12-06).
+The 3D viewer's paths (VTU, FEniCSx bundles, Chombo meshes) move as thin v2 endpoints: [`api-v2-3d-viewer-data-design.md`](api-v2-3d-viewer-data-design.md) (decided 2026-12-06).
 
 ### Phase 6b — v1 parity
 

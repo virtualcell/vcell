@@ -1,6 +1,6 @@
 # API v2: thin v2 for the 3D viewer's data (VTU, FEniCSx) (design)
 
-Status: **PROPOSED (2026-12-06).** Design only; nothing here is built. For the lead architect's ruling on §12.
+Status: **proposed 2026-12-06, decided 2026-12-06** (lead architect: VD-1 to VD-5 as recommended, VD-6 decided against the recommendation: all seven VTU and bundle RPC methods and Chombo `getMesh` stay in the RPC wire-compatibility gate's live scope; §12). Design only; nothing here is built.
 
 It moves the desktop 3D field viewer's remaining RPC data paths to `/api/v2` as **thin v2**, as defined on
 2026-12-06:
@@ -17,7 +17,7 @@ It moves the desktop 3D field viewer's remaining RPC data paths to `/api/v2` as 
 There is no RPC fallback ([D-25](api-v0-to-v1-migration-plan.md)). Until the switch ships, these RPC paths stay
 wire-compatible under [`rpc-wire-compatibility.md`](rpc-wire-compatibility.md).
 
-**Earlier decisions this revisits** (§11 lists each conflict): FM-8 and FM-9 in
+**Earlier decisions this supersedes for the desktop** (§11 lists each; amendment notes dated 2026-12-06 in each document point here): FM-8 and FM-9 in
 [`api-v2-field-values-mesh-design.md`](api-v2-field-values-mesh-design.md) (FM below); HV-6, HV-7 and steps R4 and
 R5 in [`api-v2-hosted-viewer-design.md`](api-v2-hosted-viewer-design.md) (HV); DM-5 and Q-2 in
 [`api-v2-dataset-metadata-design.md`](api-v2-dataset-metadata-design.md) (DM). Those decisions deferred these paths
@@ -319,7 +319,7 @@ Server first. Each step is one PR unless noted.
 3. **DTOs and mappers** (vcell-api-dto, vcell-api-mapping) for §5, with round-trip unit tests.
 4. **VTU endpoints** V1-V3, `data.vtu`, the scratch sweeper. Tests §8 items 1-3.
 5. **Bundle endpoints** B1-B4, `data.fenics-bundle`. Tests §8 items 1-2.
-6. **Edge paths** M1, E1, E2 as decided (VD-4, VD-5).
+6. **Edge paths** M1, E1, E2 as decided (VD-4, VD-5): M1 refuses cleanly if step 1 finds no readable Chombo results; E1 lifts the post-processing refusal and serves the variables as stored if step 1 finds any, otherwise refuses cleanly.
 7. **Clients and contract.** Regenerate the three clients and compile downstream. Update the manifest's "v2
    operations that replace v0 or RPC" table and the inventory rows.
 8. **Dev deployment.** vcell-fluxcd: the scratch `emptyDir` and the two new settings on `rest-data` (dev overlay).
@@ -332,8 +332,7 @@ Server first. Each step is one PR unless noted.
    class. A miss blocks step 10 and goes to the lead architect with the numbers.
 10. **Desktop switch.** The Facade for the seven methods plus M1, E1, E2. Tests §8 item 4. Ships only after step 9
     meets the budget.
-11. **Retire.** Remove the switched methods from `RpcWireConfig`'s live scope per VD-6. Update plan Phase 6 status,
-    FM-8, FM-9, HV-6 and HV-7 (as superseded for the desktop), and DM-5.
+11. **Wire scope unchanged (VD-6).** `docs/rpc-wire-compatibility.md` and `RpcWireConfig` are **not** edited: D5 (Chombo `getMesh`), D9-D12 and D21-D23 stay in the gate's live scope after the desktop switch. Update plan Phase 6 status. The dated amendment notes on FM-8, FM-9, HV-6, HV-7, DM-5 and the plan's D-7 note (as superseded for the desktop) are already recorded with this design.
 
 ## 10. The facade's other RPC edges
 
@@ -353,7 +352,7 @@ covered by a Facade test.
 
 ## 11. Risks and conflicts with earlier decisions
 
-| Earlier decision | Conflict | Proposed resolution |
+| Earlier decision | Conflict | Resolution (decided 2026-12-06) |
 |---|---|---|
 | FM-9, HV-7 ("VTU served remotely later, built in memory, never through D21's file writes"; R5) | V2 calls D21's writer | Its reason, read-only storage, holds: writes go to pod scratch, never storage (VD-1). HV-7's in-memory semantic mesh stays the hosted viewer's R5 |
 | FM-8 (Chombo mesh stays on RPC) | M1 serves it | VD-4 |
@@ -366,10 +365,10 @@ Other risks:
 
 - **Additive-only (style §6.1).** Once B1-B4 ship, removing them needs expand, migrate, contract. Another client may
   adopt the bundle layout as a contract. Mitigated by VD-2's labelling and by telemetry by client.
-- **Wire compatibility after the switch.** Desktops of the master-line baseline keep calling the old RPC. Prod's
+- **Wire compatibility after the switch (VD-6, decided).** Desktops of the master-line baseline keep calling the old RPC. Prod's
   baseline installers ship with the field viewer and FEniCSx **off** (`RELEASING.md`, 2026-12-05), so they call
   D9-D12 and D21-D23 only if a user turns the flag on by hand. D5 (Chombo) is called by the Swing viewer whatever
-  the flag. See VD-6.
+  the flag. Jan 5 desktops that have the viewer enabled by hand must keep working, so all seven methods and Chombo `getMesh` **stay in the gate's live scope**; the gate configuration is unchanged.
 - **Scratch cost.** Every `rest-data` pod regenerates a Chombo or MovingBoundary mesh on its first request (57 ms for
   8³; seconds for large meshes). This is bounded by the worker timeout and the cache. The Chombo VTU already in
   storage is not reused (thinnest choice). Reusing it is a later optimization.
@@ -382,7 +381,7 @@ Other risks:
 - **B4 bytes.** JSON for located samples could miss the 1.1 × bytes budget on fine 3D moving meshes. If it does, add
   an Arrow form (additive) before step 10.
 
-## 12. Decisions needed
+## 12. Decisions (all decided 2026-12-06)
 
 **VD-1. Where V2 writes the VTU it generates, with storage mounted read-only.**
 (a) Pod-local scratch through a DSI `vtuOutputRoot` setting (§6). (b) Build the VTU in memory: refactor
@@ -390,6 +389,7 @@ Other risks:
 `rest-data`; contradicts DM-18. (d) Serve only VTU already in storage; breaks MovingBoundary, which is written on
 first view.
 _Recommendation: (a)._
+_Decided 2026-12-06 (lead architect): VD-1: generated VTU goes to pod-local scratch (an `emptyDir`), keyed per dataset version (option a)._
 
 **VD-2. Raw FEniCSx bundle file access in v2 (reverses HV-6's "no raw bundle file access" for the desktop).**
 (a) B1-B4 as proposed, labelled desktop transport (operation descriptions; a `Simulation data (desktop transport)`
@@ -397,12 +397,14 @@ tag), layout not a contract; the hosted viewer keeps R4. (b) Build R4's semantic
 the `unstructured` mesh kind, server-side functions) and port `FenicsBundleViews` to them. That is a redesign of
 weeks, not thin. (c) Keep FEniCSx on RPC, so the desktop is not RPC-free.
 _Recommendation: (a)._
+_Decided 2026-12-06 (lead architect): VD-2: raw FEniCSx bundle file access is allowed, labelled desktop transport and not a stable public contract (option a). The hosted viewer keeps its semantic redesign (R4/R5) for later._
 
 **VD-3. How a response carries several files** (V2's per-domain VTU, B2's batch).
 (a) An Arrow table of (name, bytes): one request, self-describing, row-count checked, readers in all three
 languages. (b) `multipart/mixed`: the generated Java client cannot parse it. (c) A JSON list plus one `GET` per
 file: more requests, and anonymous callers pay a D-20 token for each.
 _Recommendation: (a)._
+_Decided 2026-12-06 (lead architect): VD-3: multi-file responses are an Arrow table of name + bytes (option a)._
 
 **VD-4. Chombo meshes (FM-8): the Swing viewer and FVS both need `CartesianMeshChombo`.**
 (a) M1: stream the `.mesh.hdf5`; the desktop parses it with the server's own `CartesianMeshChombo.readMeshFile`,
@@ -411,16 +413,19 @@ fields RPC carries: vertices, segments or surface-triangle map, slice views, met
 for a retired solver. (c) Refuse cleanly: stored Chombo results are no longer viewable on the desktop, in either the
 Swing viewer or the 3D viewer.
 _Recommendation: (a), unless step 1 finds no Chombo results anyone can read. Then (c)._
+_Decided 2026-12-06 (lead architect): VD-4: stream the Chombo `.mesh.hdf5`, and the desktop parses it with the server's own reader (option a). Refuse cleanly (option c) if the step 1 dev counts find no readable Chombo results._
 
 **VD-5. Post-processing variables (E1): here, or in the derived-data group.**
 (a) Lift #7's `unsupported-variable` for kind `post-processing` and return DSI's block as is (thin; the desktop
 already knows the variable's mesh). (b) Leave them to the derived-data group (D18), with RPC as their only path
 until then, so the desktop is not RPC-free.
 _Recommendation: (a), if step 1 finds post-processing variables on dev. Otherwise refuse cleanly._
+_Decided 2026-12-06 (lead architect): VD-5: lift the post-processing refusal and serve post-processing variables as stored (option a), if the step 1 dev counts find any; otherwise refuse cleanly._
 
 **VD-6. RPC wire scope after the switch.**
 (a) At the switch, drop D9-D12 and D21-D23 from `RpcWireConfig`'s live scope (baseline desktops call them only with
 a flag turned on by hand), and keep D5 until `VCELL_CLIENT_MINIMUM_VERSION` passes the baseline. (b) Keep all of them
 in scope until the minimum version passes the baseline.
-_Recommendation: (a). Best of all, ship the switch before prod's field viewer is turned on, so no prod desktop
-with the viewer on ever depends on these RPCs._
+_Recommendation was (a); not taken._
+
+_Decided 2026-12-06 (lead architect): VD-6, **not the recommendation**: option (b), and stronger. KEEP all seven VTU and bundle RPC methods (D9-D12, D21-D23) and Chombo `getMesh` (D5) in the RPC wire-compatibility gate's live scope (`docs/rpc-wire-compatibility.md`, `RpcWireConfig`) after the desktop switch. Jan 5 desktops that have the viewer enabled by hand must keep working. The gate configuration is unchanged._
