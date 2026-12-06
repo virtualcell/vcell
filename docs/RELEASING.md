@@ -426,7 +426,9 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
   release), then run CD-sites for `rel` with that release to build the installers and publish them to `webstart/Rel`
   (the usual two runs: build, then `publish_installers_only`). Only installers built after the change carry it; that an
   in-place update rewrites an existing install's `vmoptions` file is install4j's behaviour and has not been checked
-  here. A user can turn one on for themselves by editing their installed `vmoptions` file. See
+  here. A user can turn one on for themselves by editing their installed `vmoptions` file. Turning them on adds
+  capabilities only, so it needs no advance notice to users (lead architect, 2026-12-05), only the usual permission for
+  a prod change (plan §5.1 rule 1). See
   [`docker/build/installers/README.md`](../docker/build/installers/README.md).
 
 ## Moving prod to the master line: retiring 8.1 desktops
