@@ -267,7 +267,9 @@ public final class NonSpatialReader {
                 DatasetStorage.StoredFile file = servedFile(dataset, which);
                 withinFileLimits(file, reservation);
                 reservation.resize(OutputFileRead.copyBufferBytes(file.length()));
-                return new OutputFileRead(file, fileVersion(dataset, which, file.fingerprint()), reservation);
+                boolean primary = storage.get().onPrimary(dataset.dataIdentifier());
+                return new OutputFileRead(file, fileVersion(dataset, which, file.fingerprint()), reservation,
+                        storageCalls(dataset, what, primary));
             });
         } catch (RuntimeException | Error | DataAccessException e) {
             reservation.close();
@@ -305,6 +307,26 @@ public final class NonSpatialReader {
             throw new ProblemException(ProblemType.NOT_FOUND, dataset.describe() + " has no such file now.");
         }
         return file;
+    }
+
+    /**
+     * Each access of a streamed file on a storage worker, as {@link #onStorage} runs a read: the pool's timeout and the
+     * request's share, and a secondary permit for a dataset not on primary storage (found once, when the file was
+     * checked). A refusal, a timeout or a failure is an {@link java.io.IOException}, which aborts the stream.
+     */
+    private OutputFileRead.StorageCalls storageCalls(ResolvedDataset dataset, String what, boolean primary) {
+        DataStorageWorkers w = workers.get();
+        return new OutputFileRead.StorageCalls() {
+            @Override
+            public <T> T call(Callable<T> access) throws java.io.IOException {
+                try {
+                    return w.call(dataset.share(), what, primary ? access : () -> w.onSecondary(what, access));
+                } catch (DataAccessException | RuntimeException e) {
+                    Throwable cause = e.getCause() instanceof java.io.IOException io ? io : e;
+                    throw cause instanceof java.io.IOException io ? io : new java.io.IOException(e.getMessage(), e);
+                }
+            }
+        };
     }
 
     /** {@code file-max-bytes}, and for an anonymous caller the anonymous share of {@code inflight-bytes} (D20-6). */

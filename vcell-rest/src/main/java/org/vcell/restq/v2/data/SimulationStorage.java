@@ -124,6 +124,11 @@ public final class SimulationStorage implements DatasetStorage {
             for (LangevinBatchResultSet.LangevinFileType type : LangevinBatchResultSet.LangevinFileType.values()) {
                 s.append('|').append(stamp(locator.getFile(base + type.suffix() + type.extension())));
             }
+            // and the run folder's copies SimulationData falls back to when the flat ones are missing (local runs)
+            s.append('|').append(stamp(locator.getFile(base + "_FOLDER" + File.separator + "viewer_files"
+                    + File.separator + base + "_VIEW_Run0.txt")));
+            s.append('|').append(stamp(locator.getFile(base + "_FOLDER" + File.separator + "data" + File.separator
+                    + "Run0" + File.separator + "SiteIDs.csv")));
         }
         return s.toString();
     }

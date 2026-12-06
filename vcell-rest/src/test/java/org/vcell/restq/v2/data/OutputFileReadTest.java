@@ -47,7 +47,7 @@ public class OutputFileReadTest {
     private OutputFileRead read(File f, long length, RecordingShare share, ByteReservations reservations) {
         ByteReservations.Reservation r = reservations.open("test", share);
         r.resize(OutputFileRead.copyBufferBytes(length));
-        return new OutputFileRead(new DatasetStorage.StoredFile(f, "fp", length), "v", r);
+        return new OutputFileRead(new DatasetStorage.StoredFile(f, "fp", length), "v", r, OutputFileRead.ON_THIS_THREAD);
     }
 
     @Test
@@ -67,8 +67,8 @@ public class OutputFileReadTest {
         assertArrayEquals(content, out.toByteArray());
         assertTrue(read.released());
         assertEquals(0, reservations.reservedBytes());
-        // the reservation's own debit (its most bytes, the buffer) and the stream's length (D-20 §5.3)
-        assertTrue(share.debits.contains((long) content.length), "the length is debited: " + share.debits);
+        // the reservation's own debit (its copy buffer) and the rest of the stream's length: the length once (D-20 §5.3)
+        assertEquals(content.length, share.debits.stream().mapToLong(Long::longValue).sum(), "debits " + share.debits);
         assertThrows(IOException.class, () -> read.writeTo(new ByteArrayOutputStream()), "written once");
     }
 
@@ -80,6 +80,45 @@ public class OutputFileReadTest {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         read(f, 10, share, reservations).writeTo(out);
         assertEquals("0123456789", out.toString());
+    }
+
+    /** Every storage access of the stream goes through the storage calls (DM-9), and a refused one aborts it. */
+    @Test
+    public void everyReadRunsThroughTheStorageCalls() throws Exception {
+        File f = Files.write(dir.resolve("chunks.txt"), new byte[150_000]).toFile();
+        ByteReservations reservations = new ByteReservations(1L << 20, Duration.ofMinutes(5), 10);
+        ByteReservations.Reservation r = reservations.open("test", new RecordingShare());
+        r.resize(OutputFileRead.copyBufferBytes(150_000));
+        int[] calls = {0};
+        OutputFileRead.StorageCalls counting = new OutputFileRead.StorageCalls() {
+            @Override
+            public <T> T call(java.util.concurrent.Callable<T> access) throws IOException {
+                calls[0]++;
+                return OutputFileRead.ON_THIS_THREAD.call(access);
+            }
+        };
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        new OutputFileRead(new DatasetStorage.StoredFile(f, "fp", 150_000), "v", r, counting).writeTo(out);
+        assertEquals(150_000, out.size());
+        assertEquals(1 + 3 + 1, calls[0], "open, three 64 KB chunks, close");
+        // a storage that does not answer (the worker timeout) aborts the stream and releases its reservation
+        ByteReservations.Reservation r2 = reservations.open("test", new RecordingShare());
+        r2.resize(OutputFileRead.copyBufferBytes(150_000));
+        int[] n = {0};
+        OutputFileRead.StorageCalls stalling = new OutputFileRead.StorageCalls() {
+            @Override
+            public <T> T call(java.util.concurrent.Callable<T> access) throws IOException {
+                if (++n[0] == 3) {
+                    throw new IOException("simulation storage did not answer in time");
+                }
+                return OutputFileRead.ON_THIS_THREAD.call(access);
+            }
+        };
+        ByteArrayOutputStream partial = new ByteArrayOutputStream();
+        assertThrows(IOException.class, () -> new OutputFileRead(new DatasetStorage.StoredFile(f, "fp", 150_000), "v", r2,
+                stalling).writeTo(partial));
+        assertEquals(OutputFileRead.COPY_BUFFER_BYTES, partial.size());
+        assertEquals(0, reservations.reservedBytes());
     }
 
     @Test

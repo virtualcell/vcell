@@ -368,8 +368,7 @@ Each is one PR; server first, desktop after a dev soak.
    for D6 and D7); `no-output` names the field `jobIndex`, `not-nonspatial` the field `table`; `langevinSiteIds` is
    reported independently, `site-ids` is `400 no-output` without a trajectory and `404` with one but no names; the
    client-side `formatID` is the compact one (no reader); a file endpoint returns `RestResponse<StreamingOutput>`
-   (`ApiV2ArchitectureTest` allows it only for endpoints producing no JSON or Arrow); the file copy runs on the
-   request's thread after the checks on a storage worker; a table reserves 12 bytes a value at its bound before the
+   (`ApiV2ArchitectureTest` allows it only for endpoints producing no JSON or Arrow); every read of a streamed file (open, each 64 KB chunk, close) runs on a storage worker with the request's share and, on secondary storage, a secondary permit (DM-9; #2483 review), only the writing on the request's thread; a table reserves 12 bytes a value at its bound before the
    parse, a species list 6 bytes a byte of its file.
 5. **Dev deploy and soak**; §7.3's live measurement recorded here.
 6. **Desktop facade** (§6) and `ODEDataManager`-level equivalence; ships only within budget, and in the Jan 5, 2027 release only if it is ready before the release-candidate cut (about Dec 29), else in a patch (NS-6). Desktop help: a
