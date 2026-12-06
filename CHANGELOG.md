@@ -36,6 +36,9 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 - `DerivativeNode.symbolTableEntryVariable` is `transient`, like `ASTIdNode`'s binding, so a derivative expression no
   longer serializes its symbol table. Compatible both ways with desktops that still send the field.
 
+### Security
+- Database service: access checks for the `getSimulationXML` RPC method.
+
 ## [8.3.7.16] - 2026-12-06
 
 **Highlights.** Stopping a simulation now kills only the batch jobs that the stop actually ended, so a run started right

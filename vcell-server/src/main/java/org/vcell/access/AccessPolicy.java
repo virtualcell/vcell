@@ -104,17 +104,17 @@ public class AccessPolicy {
 	public static final Duration DEFAULT_TTL = Duration.ofSeconds(60);
 	public static final long DEFAULT_MAX_ENTRIES = 10_000;
 
-	private enum Kind { RESULTS, BIOMODEL, MATHMODEL, GEOMETRY, IMAGE, FIELD_DATA, ADMIN,
+	private enum Kind { RESULTS, SIMULATION, BIOMODEL, MATHMODEL, GEOMETRY, IMAGE, FIELD_DATA, ADMIN,
 		SIMULATION_EXISTS, BIOMODEL_EXISTS, MATHMODEL_EXISTS, GEOMETRY_EXISTS, IMAGE_EXISTS, FIELD_DATA_EXISTS;
 
 		/** Decisions that can reach through another object's access: a document version, or a geometry's own. */
 		boolean reachesThroughOthers() {
-			return this == RESULTS || this == GEOMETRY || this == IMAGE;
+			return this == RESULTS || this == SIMULATION || this == GEOMETRY || this == IMAGE;
 		}
 
 		/** Decisions an access change can change: all but admin status and the existence checks of admin reads. */
 		boolean dependsOnAccess() {
-			return this == RESULTS || this == BIOMODEL || this == MATHMODEL || this == GEOMETRY || this == IMAGE;
+			return this == RESULTS || this == SIMULATION || this == BIOMODEL || this == MATHMODEL || this == GEOMETRY || this == IMAGE;
 		}
 	}
 
@@ -179,6 +179,26 @@ public class AccessPolicy {
 			return decide(new Key(Kind.SIMULATION_EXISTS, null, simulationKey));
 		}
 		return decide(new Key(Kind.RESULTS, callerKey(caller), simulationKey));
+	}
+
+	/**
+	 * May {@code caller} read the definition of simulation {@code simulationKey}? As {@link #canReadResults}, but only
+	 * through a document version that links the simulation itself: a document that links one of its children does not
+	 * count (children reuse their parent's results, not its definition). So: the simulation's owner, a reader of a
+	 * BioModel or MathModel version that links it, and admins.
+	 *
+	 * @param caller the linked VCell user, or null for an anonymous caller
+	 * @return false also when the simulation does not exist
+	 */
+	public boolean canReadSimulation(User caller, KeyValue simulationKey) throws DataAccessException {
+		Objects.requireNonNull(simulationKey, "simulationKey");
+		if (toLong(simulationKey) == null) {
+			return false; // not a key any row can have
+		}
+		if (isAdmin(caller)) {
+			return decide(new Key(Kind.SIMULATION_EXISTS, null, simulationKey));
+		}
+		return decide(new Key(Kind.SIMULATION, callerKey(caller), simulationKey));
 	}
 
 	/**
@@ -318,6 +338,7 @@ public class AccessPolicy {
 			return switch (key.kind()) {
 				case ADMIN -> queryIsAdmin(con, key.caller());
 				case RESULTS -> queryCanReadResults(con, key.caller(), key.object());
+				case SIMULATION -> queryCanReadSimulation(con, key.caller(), key.object());
 				case BIOMODEL -> queryCanReadDocument(con, key.caller(), key.object(), BIOMODEL_READABLE_ANONYMOUS, BIOMODEL_READABLE);
 				case MATHMODEL -> queryCanReadDocument(con, key.caller(), key.object(), MATHMODEL_READABLE_ANONYMOUS, MATHMODEL_READABLE);
 				case SIMULATION_EXISTS -> exists(con, SIMULATION_EXISTS, key.object());
@@ -407,6 +428,24 @@ public class AccessPolicy {
 				+ " UNION ALL SELECT 1 FROM " + String.format(children, mmsim.getTableName(), mmsim.simRef.getUnqualifiedColName()) + mmJoin
 				+ childCondition + mmReadable;
 	}
+
+	/** The two branches of {@link #reachQuery} that link S itself: BioModel versions, then MathModel versions. */
+	private static String directReachQuery(String bmReadable, String mmReadable) {
+		String bmJoin = " JOIN " + bm.getTableName() + " d ON d." + bm.id.getUnqualifiedColName() + " = l." + bmsim.bioModelRef.getUnqualifiedColName();
+		String mmJoin = " JOIN " + mm.getTableName() + " d ON d." + mm.id.getUnqualifiedColName() + " = l." + mmsim.mathModelRef.getUnqualifiedColName();
+		return "SELECT 1 FROM " + bmsim.getTableName() + " l" + bmJoin
+				+ " WHERE l." + bmsim.simRef.getUnqualifiedColName() + " = ? AND " + bmReadable
+				+ " UNION ALL SELECT 1 FROM " + mmsim.getTableName() + " l" + mmJoin
+				+ " WHERE l." + mmsim.simRef.getUnqualifiedColName() + " = ? AND " + mmReadable;
+	}
+
+	static final String DIRECT_REACH =
+			directReachQuery(readableBy(bm.ownerRef.getUnqualifiedColName(), bm.privacy.getUnqualifiedColName()),
+					readableBy(mm.ownerRef.getUnqualifiedColName(), mm.privacy.getUnqualifiedColName()));
+
+	static final String DIRECT_REACH_ANONYMOUS =
+			directReachQuery(readableByAnonymous(bm.privacy.getUnqualifiedColName()),
+					readableByAnonymous(mm.privacy.getUnqualifiedColName()));
 
 	static final String REACH =
 			reachQuery(readableBy(bm.ownerRef.getUnqualifiedColName(), bm.privacy.getUnqualifiedColName()),
@@ -540,6 +579,19 @@ public class AccessPolicy {
 		long c = toLong(callerKey);
 		// each branch binds: its simulation key, then the readable clause's owner and group-member keys
 		if (exists(con, REACH, s, c, c, s, c, c, s, c, c, s, c, c)) {
+			return true;
+		}
+		return exists(con, OWNER_OF_SIMULATION, s, c);
+	}
+
+	private static boolean queryCanReadSimulation(Connection con, KeyValue callerKey, KeyValue simKey) throws SQLException {
+		long s = toLong(simKey);
+		if (callerKey == null) {
+			return exists(con, DIRECT_REACH_ANONYMOUS, s, s);
+		}
+		long c = toLong(callerKey);
+		// each branch binds: the simulation key, then the readable clause's owner and group-member keys
+		if (exists(con, DIRECT_REACH, s, c, c, s, c, c)) {
 			return true;
 		}
 		return exists(con, OWNER_OF_SIMULATION, s, c);

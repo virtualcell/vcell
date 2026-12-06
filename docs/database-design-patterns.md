@@ -566,6 +566,10 @@ special-users table (`DbDriver.getSpecialUsers`), matched by user key. The claim
 arrived with a request are the caller's own statement and are never trusted for this. `DBTopLevel.mayRunTestSuiteOP` is
 the pattern: test-suite operations (other than the geometry lookup any user may run) are allowed for the VCell test
 account, which the desktop's testing framework uses, and for listed administrators.
+The RPC method `getSimulationXML`, which the testing framework and admin tools call, is limited the same way
+(`DatabaseServerImpl.requireSimulationXmlAccess`, admin from `AccessPolicy.isAdmin`), and returns only a simulation the
+caller can read (`AccessPolicy.canReadSimulation`: its owner, or a reader of a BioModel or MathModel version that links
+it). In-process services load a simulation without that check (`DatabaseServerImpl.loadSimulationXML`).
 
 For `/api/v2`, the check is `AccessPolicy.isAdmin` (`org.vcell.access.AccessPolicy`, vcell-server): all `/api/v2` admin
 checks go through it. Admin status is cached for 60 s, so granting or revoking admin takes effect within a minute
