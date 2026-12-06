@@ -121,6 +121,7 @@ public class ModelExplorerPanel extends JPanel {
 	private boolean rebuildAgain = false; // asked for while building: build once more after
 	private VCDocumentInfo pendingTarget = null; // a model to show once the tree is built
 	private boolean firstBuild = true;
+	private boolean startOver = false; // the next tree shown opens as at first, not as it was
 	// comparing: two models selected, or one being picked to compare a model with (the bar above the tree says which)
 	private final JPanel compareBar = new JPanel(new BorderLayout(12, 0));
 	private final JLabel compareMessage = new JLabel();
@@ -162,6 +163,22 @@ public class ModelExplorerPanel extends JPanel {
 		if (null == target) return;
 		this.pendingTarget = target;
 		if (null == this.building) this.selectPendingTarget();
+	}
+
+	/**
+	 * The tree as it opens at first: everything closed but the way to {@code target}, if it's listed, else Public Models;
+	 * then the target selected, as {@link #showModel} does. For the window shown again after being closed.
+	 */
+	public void startOver(VCDocumentInfo target) {
+		this.pendingTarget = target;
+		if (null != this.building) {
+			this.startOver = true; // once it's built
+			return;
+		}
+		DefaultMutableTreeNode root = (DefaultMutableTreeNode) this.treeModel.getRoot();
+		this.treeModel.nodeStructureChanged(root); // every folder closed
+		this.expandAtStart(root, !this.searchField.getText().isBlank());
+		this.selectPendingTarget();
 	}
 
 	// ---- the parts
@@ -534,22 +551,16 @@ public class ModelExplorerPanel extends JPanel {
 		if (this.tableShown && null == this.pendingTarget) this.selectInTable(tableSelected);
 		int models = ModelExplorerTree.modelsUnder(root).size(); // each model once, however many folders list it
 		this.status.setText(null == this.documentManager ? " " : String.format("%,d models and geometries", models));
-		// at first, the top folders open, and Public Models' own; searching, every folder down to the models, if not too many
-		if (null == expanded || searching) {
-			for (int i = 0; i < root.getChildCount(); i++) {
-				DefaultMutableTreeNode folder = (DefaultMutableTreeNode) root.getChildAt(i);
-				this.tree.expandPath(new TreePath(folder.getPath()));
-				if (folder.getUserObject() instanceof Folder about && Section.PUBLIC == about.getSection()) {
-					for (int j = 0; j < folder.getChildCount(); j++) this.tree.expandPath(new TreePath(((DefaultMutableTreeNode) folder.getChildAt(j)).getPath()));
-				}
-			}
-			if (searching && models < EXPAND_ALL_UNDER) this.expandDownToModels(root);
-		}
-		if (null != expanded) this.expandKeys(root, expanded);
+		boolean startingOver = this.startOver;
+		boolean fresh = null == expanded || startingOver;
+		this.startOver = false;
+		if (fresh || searching) this.expandAtStart(root, searching);
+		if (searching && models < EXPAND_ALL_UNDER) this.expandDownToModels(root);
+		if (!fresh) this.expandKeys(root, expanded);
 		this.firstBuild = false;
 		if (null != this.pendingTarget) {
 			this.selectPendingTarget();
-		} else if (null != selected) {
+		} else if (null != selected && !startingOver) {
 			TreePath path = this.findKey(root, selected);
 			if (null != path) this.select(path);
 			else this.details.show(null, null);
@@ -557,6 +568,22 @@ public class ModelExplorerPanel extends JPanel {
 			this.details.show(null, null);
 		}
 		if (this.tableShown) this.showSelected(); // the table's selection, not the tree's
+	}
+
+	// At first, only Public Models open, showing its folders; or, opened to a model, nothing but the way to it (opened
+	// as it's selected). Searching, the top folders, and Public Models' own.
+	private void expandAtStart(DefaultMutableTreeNode root, boolean searching) {
+		boolean toTarget = null != this.pendingTarget && null != ModelExplorerTree.find(root, this.pendingTarget);
+		for (int folderIndex = 0; folderIndex < root.getChildCount(); folderIndex++) {
+			DefaultMutableTreeNode folder = (DefaultMutableTreeNode) root.getChildAt(folderIndex);
+			boolean isPublic = folder.getUserObject() instanceof Folder about && Section.PUBLIC == about.getSection();
+			if (!searching && (!isPublic || toTarget)) continue;
+			this.tree.expandPath(new TreePath(folder.getPath()));
+			if (!isPublic || !searching) continue;
+			for (int childIndex = 0; childIndex < folder.getChildCount(); childIndex++) {
+				this.tree.expandPath(new TreePath(((DefaultMutableTreeNode) folder.getChildAt(childIndex)).getPath()));
+			}
+		}
 	}
 
 	private void expandDownToModels(DefaultMutableTreeNode node) {

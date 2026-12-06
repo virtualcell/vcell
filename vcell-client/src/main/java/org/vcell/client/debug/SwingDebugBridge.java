@@ -10,6 +10,7 @@
 
 package org.vcell.client.debug;
 
+import java.awt.Point;
 import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -126,6 +127,8 @@ public final class SwingDebugBridge {
 			s.createContext("/expandTreeRow", wrap(SwingDebugBridge::handleExpandTreeRow));
 			s.createContext("/doubleClickTreeRow", wrap(SwingDebugBridge::handleDoubleClickTreeRow));
 			s.createContext("/rightClick", wrap(SwingDebugBridge::handleRightClick));
+			s.createContext("/clickAt", SwingDebugBridge.wrap(SwingDebugBridge::handleClickAt));
+			s.createContext("/moveTo", SwingDebugBridge.wrap(SwingDebugBridge::handleMoveTo));
 			s.createContext("/listeners", wrap(SwingDebugBridge::handleListeners));
 			s.createContext("/find", wrap(SwingDebugBridge::handleFind));
 			s.createContext("/waitFor", wrap(SwingDebugBridge::handleWaitFor));
@@ -676,8 +679,35 @@ public final class SwingDebugBridge {
 		if (path == null || path.isEmpty()) {
 			return "{\"error\":\"missing 'path' query parameter\"}";
 		}
-		boolean ok = SwingInspector.rightClick(path);
+		Point at = SwingDebugBridge.pointOf(q); // optional: x and y in the component's own coordinates; its middle without
+		boolean ok = null == at ? SwingInspector.rightClick(path) : SwingInspector.rightClickAt(path, at);
 		return "{\"rightClicked\":" + ok + ",\"path\":\"" + jsonEscape(path) + "\"}";
+	}
+
+	private static String handleClickAt(HttpExchange ex) {
+		Map<String, String> parameters = SwingDebugBridge.query(ex);
+		String path = parameters.get("path");
+		Point at = SwingDebugBridge.pointOf(parameters);
+		if (null == path || path.isEmpty() || null == at) {
+			return "{\"error\":\"needs 'path', 'x' and 'y' query parameters\"}";
+		}
+		return "{\"clicked\":" + SwingInspector.clickAt(path, at) + ",\"path\":\"" + SwingDebugBridge.jsonEscape(path) + "\"}";
+	}
+
+	private static String handleMoveTo(HttpExchange ex) {
+		Map<String, String> parameters = SwingDebugBridge.query(ex);
+		String path = parameters.get("path");
+		Point at = SwingDebugBridge.pointOf(parameters);
+		if (null == path || path.isEmpty() || null == at) {
+			return "{\"error\":\"needs 'path', 'x' and 'y' query parameters\"}";
+		}
+		return "{\"moved\":" + SwingInspector.moveTo(path, at) + ",\"path\":\"" + SwingDebugBridge.jsonEscape(path) + "\"}";
+	}
+
+	// x and y from a query, in the component's own coordinates; null if either is missing
+	private static Point pointOf(Map<String, String> parameters) {
+		if (!parameters.containsKey("x") || !parameters.containsKey("y")) return null;
+		return new Point(Integer.parseInt(parameters.get("x")), Integer.parseInt(parameters.get("y")));
 	}
 
 	// ---------------------------------------------------------------------

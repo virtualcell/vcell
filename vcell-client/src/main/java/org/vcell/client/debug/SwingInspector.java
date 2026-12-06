@@ -1774,7 +1774,7 @@ public final class SwingInspector {
 			}
 			return new Point(rb.x + Math.min(rb.width / 2, 24), rb.y + rb.height / 2);
 		});
-		return popupTriggerAt(path, localPt);
+		return SwingInspector.popupTriggerAt(path, localPt);
 	}
 
 	/**
@@ -1783,6 +1783,31 @@ public final class SwingInspector {
 	 *
 	 * @return true if a showing component resolved and the right-click was issued
 	 */
+	/** A right-click at a point of a component, in its own coordinates, as {@link #rightClick(String)} at its middle. */
+	public static boolean rightClickAt(final String path, final Point localPt) {
+		return SwingInspector.popupTriggerAt(path, localPt);
+	}
+
+	/** A left click at a point of a component, in its own coordinates, dispatched as {@link #dispatchClicks} does. */
+	public static boolean clickAt(final String path, final Point localPt) {
+		return SwingInspector.dispatchClicks(path, localPt, InputEvent.BUTTON1_DOWN_MASK, 1);
+	}
+
+	/**
+	 * The mouse moved to a point of a component, in its own coordinates: a MOUSE_MOVED event to its listeners (for
+	 * hover effects), the physical cursor left where it is.
+	 */
+	public static boolean moveTo(final String path, final Point localPt) {
+		Component component = SwingInspector.findByPath(path);
+		if (null == component || null == localPt) {
+			return false;
+		}
+		return Boolean.TRUE.equals(SwingInspector.onEdt(() -> {
+			component.dispatchEvent(new MouseEvent(component, MouseEvent.MOUSE_MOVED, System.currentTimeMillis(), 0, localPt.x, localPt.y, 0, false, MouseEvent.NOBUTTON));
+			return true;
+		}));
+	}
+
 	public static boolean rightClick(final String path) {
 		Point localPt = onEdt(() -> {
 			Component c = findByPath(path);
@@ -1792,7 +1817,7 @@ public final class SwingInspector {
 			Dimension d = c.getSize();
 			return new Point(d.width / 2, d.height / 2);
 		});
-		return popupTriggerAt(path, localPt);
+		return SwingInspector.popupTriggerAt(path, localPt);
 	}
 
 	/**

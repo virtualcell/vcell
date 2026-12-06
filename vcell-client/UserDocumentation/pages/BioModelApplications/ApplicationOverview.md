@@ -61,9 +61,33 @@ available while connected.
 Properties for a selected object (e.g. species, reaction, simulation) are displayed in the
 Properties Pane below the main window.
 
-**Create** a new application by selecting "Applications" in the left menu. Right click opens a menu
-to create a deterministic, stochastic, or network-free application. Or, use the **New Application**
-button in the main window.
+**Create** a new application with **New Application**, the last row under "Applications &
+Simulations" in the left menu. On the left, give its name and choose:
+
+- its **Kind**: deterministic, stochastic, network-free or, where available, SpringSaLaD;
+- what it **Starts from**: empty, or a copy of one of the model's applications;
+- its **Geometry**: **None (Non-Spatial)**; **Copy from original**, the geometry of the application
+  it starts as a copy of; **From application...**, a copy of another of the model's applications'
+  geometry; or **From a model in the database...**, chosen once you press **Create Application**.
+
+In the middle, the form explains the kind chosen, says whether the application will be spatial or
+non-spatial and why, and notes what the choices will do. Below that, **Add a simulation** gives the
+new application a first simulation, with the name, end time and **Solver** you choose; the solvers
+listed are those for the kind, and whether it's spatial, with the usual one chosen. Should the
+application's math turn out to need another (one with fast reactions, say), the simulation gets the
+default solver and VCell says so; change it, and the other settings, in its Simulations tab. A
+simulation isn't offered with another application's geometry or one from the database, whose
+structures start unmapped: add one once they're mapped.
+
+At the right, **Warnings** say what the choices will do that you may not want: that simulations are
+copied only to an application of the same kind, say, or that structures start unmapped in a geometry
+from elsewhere (map them in the application's Geometry tab). **Errors** say what has to change
+before the application can be created; while there are any, **Create Application** can't be
+pressed. Applications can be added only to your own models: on someone else's (a tutorial, or a
+published model), **Save As...** beside it saves a copy of your own to add them to. To draw a new
+geometry, or make one from images, use the new application's Geometry tab. Right-clicking
+"Applications" and the **New Application** button above the applications table offer the kinds as a
+menu.
 
 **View/Edit** application components and properties by double-clicking, or selecting the + icon
 beside, the 'Applications' tree in the navigation panel to expose the names of applications

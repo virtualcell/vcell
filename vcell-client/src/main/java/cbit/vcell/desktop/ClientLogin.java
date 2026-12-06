@@ -1,5 +1,6 @@
 package cbit.vcell.desktop;
 
+import cbit.vcell.client.WelcomeWindowManager;
 import cbit.vcell.client.TopLevelWindowManager;
 import cbit.vcell.client.VCellClient;
 import cbit.vcell.client.server.ClientServerInfo;
@@ -92,13 +93,16 @@ public class ClientLogin {
 
 
 
-    /** Logs in again, without asking, if the user did not log out last time; otherwise leaves them logged out. */
-    public static AsynchClientTask loginIfStillLoggedIn(){
+    /**
+     * Connects as VCell starts, without asking: signed in again if the user signed in and did not log out, otherwise
+     * without signing in; not at all while VCell works offline.
+     */
+    public static AsynchClientTask connectAtStartup(){
         return new AsynchClientTask("Checking Login...", AsynchClientTask.TASKTYPE_SWING_BLOCKING) {
             @Override
             public void run(Hashtable<String, Object> hashTable) throws Exception {
-                hashTable.put("login", !Auth0ConnectionUtils.shouldWeShowLoginPopUp());
-                hashTable.put(NOT_SIGNED_IN, false);
+                hashTable.put("login", !WelcomeWindowManager.isWorkingOffline());
+                hashTable.put(NOT_SIGNED_IN, Auth0ConnectionUtils.shouldWeShowLoginPopUp());
             }
         };
     }

@@ -25,7 +25,9 @@
 #                                 never reaches, steps out of reading order, stops on hidden
 #                                 or nameless components. Run it on every screen you test.
 # Act:
-#   click <selector>            rclick <selector>
+#   click <selector>            rclick <selector> [x y]
+#   clickat <selector> <x> <y>  click at a point of a component, in its own pixels
+#   moveto <selector> <x> <y>   move the mouse there (hover effects), the real cursor left alone
 #   settext <selector> <text> [--enter]
 #   key <selector|focus> <KEY>  send a key inside the client (never a real keystroke):
 #                                 ENTER, ESCAPE, SPACE, DOWN, "shift TAB", "ctrl F" ...
@@ -162,7 +164,9 @@ case "$cmd" in
     ;;
 
   click)     get click --data-urlencode "path=$1" | pretty ;;
-  rclick)    get rightClick --data-urlencode "path=$1" | pretty ;;
+  rclick)    get rightClick --data-urlencode "path=$1" ${2:+--data-urlencode "x=$2"} ${3:+--data-urlencode "y=$3"} | pretty ;;
+  clickat)   get clickAt --data-urlencode "path=$1" --data-urlencode "x=$2" --data-urlencode "y=$3" | pretty ;;
+  moveto)    get moveTo --data-urlencode "path=$1" --data-urlencode "x=$2" --data-urlencode "y=$3" | pretty ;;
   settext)
     sel="$1" text="$2"
     enter=false

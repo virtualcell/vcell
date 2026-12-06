@@ -57,6 +57,14 @@ public abstract class VCellIcons {
         return ImageIO.read(resourceUrl);
     }
 
+    /**
+     * An icon with a lighter copy for dark themes (at <code>darkThemePath</code>), drawn in whichever suits the theme
+     * at the time: for black line art, which vanishes on a dark background. Both files are the same size.
+     */
+    public static Icon themedIcon(String lightThemePath, String darkThemePath) {
+        return new ThemedIcon(VCellIcons.makeIcon(lightThemePath), VCellIcons.makeIcon(darkThemePath));
+    }
+
     public static ImageIcon makeIcon(String resourcePath){
         URL resourceUrl = getResourceUrl(resourcePath);
         if(resourceUrl == null){
@@ -101,7 +109,7 @@ public abstract class VCellIcons {
 
     public final static Icon rbmMolecularComponentErrIcon = makeIcon("/icons/rbm_molecular_component_err.gif");
     public final static Icon rbmComponentStateIcon = makeIcon("/icons/rbm_component_state.png");
-    public final static Icon rbmObservableIcon = makeIcon("/icons/rbm_observable.gif");
+    public final static Icon rbmObservableIcon = makeIcon("/icons/rbm_observable.png");
     public final static Icon rbmReactantIcon = makeIcon("/icons/rbm_reactant.png");
     public final static Icon rbmProductIcon = makeIcon("/icons/rbm_product.png");
 
@@ -175,7 +183,7 @@ public abstract class VCellIcons {
 
     public final static Icon pathwayLeafIcon = makeIcon("/icons/pathwayLeaf.gif");
     public final static Icon kineticLawIcon = makeIcon("/icons/kineticLaw.gif");
-    public final static Icon kineticLaw2Icon = makeIcon("/icons/kineticLaw2.gif");
+    public final static Icon kineticLaw2Icon = VCellIcons.themedIcon("/icons/kineticLaw2.gif", "/icons/kineticLaw2_dark.gif");
     public final static Icon sortUpIcon = makeIcon("/images/sortUp.png");
     public final static Icon sortDownIcon = makeIcon("/images/sortDown.png");
 
@@ -184,8 +192,8 @@ public abstract class VCellIcons {
 
     //	public final static Icon applicationIcon = makeIcon("/images/application3_16x16.gif");
     public final static Icon appSpringSaLaDSpatialIcon = makeIcon("/images/app_spring_spatial_28x16.png");
-    public final static Icon appDetSpatialIcon = makeIcon("/images/app_det_spatial_28x16.png");
-    public final static Icon appDetNonspIcon = makeIcon("/images/app_det_nonsp_28x16.png");
+    public final static Icon appDetSpatialIcon = VCellIcons.themedIcon("/images/app_det_spatial_28x16.png", "/images/app_det_spatial_28x16_dark.png");
+    public final static Icon appDetNonspIcon = VCellIcons.themedIcon("/images/app_det_nonsp_28x16.png", "/images/app_det_nonsp_28x16_dark.png");
     public final static Icon appStoSpatialIcon = makeIcon("/images/app_sto_spatial_28x16.png");
     public final static Icon appStoNonspIcon = makeIcon("/images/app_sto_nonsp_28x16.png");
     public final static Icon appRbmNonspIcon = makeIcon("/images/app_rbm_nonsp_28x16.png");
@@ -195,7 +203,7 @@ public abstract class VCellIcons {
 
     // application
     public final static Icon geometryIcon = getScaledIcon(makeIcon("/images/geometry2_16x16.gif"));
-    public final static Icon simulationIcon = getScaledIcon(makeIcon("/images/run2_16x16.gif"));
+    public final static Icon simulationIcon = VCellIcons.themedIcon("/images/run2_16x16.png", "/images/run2_16x16_dark.png");
     public final static Icon settingsIcon = getScaledIcon(makeIcon("/icons/app_settings.gif"));
     public final static Icon protocolsIcon = getScaledIcon(makeIcon("/icons/app_protocols.png"));
     public final static Icon fittingIcon = getScaledIcon(makeIcon("/icons/app_fitting.gif"));
@@ -205,6 +213,16 @@ public abstract class VCellIcons {
     public final static Icon pathwayLookupIcon = getScaledIcon(makeIcon("/icons/search_icon.gif"));
     public final static Icon structureIcon = getScaledIcon(makeIcon("/images/bioModel_16x16.gif"));
     public final static Icon diagramIcon = getScaledIcon(makeIcon("/icons/diagram_icon.gif"));
+
+    // a BioModel window's navigator: one icon per section, all 16x16 so the rows' text lines up
+    public final static Icon bioModelIcon = VCellIcons.getScaledIcon(VCellIcons.makeIcon("/icons/biomodel.png")); // as the welcome window shows a BioModel
+    public final static Icon parametersIcon = VCellIcons.getScaledIcon(VCellIcons.makeIcon("/icons/parameter.gif"));
+    public final static Icon reactionsIcon = VCellIcons.kineticLaw2Icon; // 16x16 already
+    public final static Icon structuresIcon = VCellIcons.getScaledIcon(VCellIcons.makeIcon("/icons/spatial_volume.png"));
+    public final static Icon speciesIcon = VCellIcons.getScaledIcon(VCellIcons.makeIcon("/icons/rbm_species_green.png"));
+    public final static Icon moleculesIcon = VCellIcons.getScaledIcon(VCellIcons.makeIcon("/icons/rbm_molecule.png"));
+    public final static Icon observablesIcon = VCellIcons.getScaledIcon(VCellIcons.makeIcon("/icons/rbm_observable.png"));
+    public final static Icon applicationsIcon = VCellIcons.themedIcon("/images/simulations.png", "/images/simulations_dark.png");
     public final static Icon modelCuratedIcon = makeIcon("/icons/curatedComponent.png");
     public final static Icon modelCuratedBadIcon = makeIcon("/icons/curatedComponentBad.png");
 

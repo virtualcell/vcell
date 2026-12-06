@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- VCell logo, the tiled cube. "VCell" is in shapes, so it shows the same everywhere with no font;
-     vcellLogo-editable.svg has it as text, in Source Sans 3, for changes. vcellLogo.png and vcellLogo@2x.png
-     are this at 64 and 128 pixels. -->
+<!-- An experimental VCell logo, the tiled cube, not in use (VCell's is icons/vcell.gif). "VCell" is in shapes, so it
+     shows the same everywhere with no font; vcellLogo-experimental-editable.svg has it as text, in Source Sans 3, for
+     changes. vcellLogo-experimental.png and vcellLogo-experimental@2x.png are this at 64 and 128 pixels. -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
   <title>VCell logo</title>
   <defs>

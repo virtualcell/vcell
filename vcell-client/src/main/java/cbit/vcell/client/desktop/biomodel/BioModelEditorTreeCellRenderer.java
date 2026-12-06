@@ -44,6 +44,11 @@ public class BioModelEditorTreeCellRenderer extends DocumentEditorTreeCellRender
 		bioModel = newValue;
 	}
 
+	// a section of Physiology's icon: its own, where chosen in the Window menu, or the table icon they share
+	private static Icon sectionIcon(Icon ownIcon) {
+		return NavigationTreeStyle.usesSectionIcons() ? ownIcon : VCellIcons.tableIcon;
+	}
+
 	public Component getTreeCellRendererComponent(
                         JTree tree,
                         Object value,
@@ -79,7 +84,7 @@ public class BioModelEditorTreeCellRenderer extends DocumentEditorTreeCellRender
 	        Object userObj = node.getUserObject();
 	    	if (userObj instanceof BioModel) {
 	    		font = boldFont;
-	    		icon = VCellIcons.documentIcon;
+	    		icon = VCellIcons.bioModelIcon;
 	    		labelText = ((BioModel)userObj).getName();
 	    		toolTipPrefix = "BioModel: ";
 	    	} else if (userObj instanceof SimulationContext) {		// --- root: application name
@@ -132,7 +137,7 @@ public class BioModelEditorTreeCellRenderer extends DocumentEditorTreeCellRender
 //	    			}
 //	    			break;
 	    		case REACTIONS_NODE:
-	    			icon = VCellIcons.tableIcon;
+	    			icon = BioModelEditorTreeCellRenderer.sectionIcon(VCellIcons.reactionsIcon);
 	    			if (bioModel == null) {
 	    				labelText = folder.getName() + "(00000)";
 	    			} else {
@@ -144,7 +149,7 @@ public class BioModelEditorTreeCellRenderer extends DocumentEditorTreeCellRender
 	    			}
 	    			break;
 	    		case STRUCTURES_NODE:
-	    			icon = VCellIcons.tableIcon;
+	    			icon = BioModelEditorTreeCellRenderer.sectionIcon(VCellIcons.structuresIcon);
 	    			if (bioModel == null) {
 	    				labelText = folder.getName() + "(00000)";
 	    			} else {
@@ -152,7 +157,7 @@ public class BioModelEditorTreeCellRenderer extends DocumentEditorTreeCellRender
 	    			}
 	    			break;
 	    		case SPECIES_NODE:
-	    			icon = VCellIcons.tableIcon;
+	    			icon = BioModelEditorTreeCellRenderer.sectionIcon(VCellIcons.speciesIcon);
 	    			if (bioModel == null) {
 	    				labelText = folder.getName() + "(00000)";
 	    			} else {
@@ -160,7 +165,7 @@ public class BioModelEditorTreeCellRenderer extends DocumentEditorTreeCellRender
 	    			}
 	    			break;
 	    		case MOLECULAR_TYPES_NODE:
-	    			icon = VCellIcons.tableIcon;
+	    			icon = BioModelEditorTreeCellRenderer.sectionIcon(VCellIcons.moleculesIcon);
 	    			if (bioModel == null) {
 	    				labelText = folder.getName() + "(00000)";
 	    			} else {
@@ -173,7 +178,7 @@ public class BioModelEditorTreeCellRenderer extends DocumentEditorTreeCellRender
 	    			}
 	    			break;
 	    		case OBSERVABLES_NODE:
-	    			icon = VCellIcons.tableIcon;
+	    			icon = BioModelEditorTreeCellRenderer.sectionIcon(VCellIcons.observablesIcon);
 	    			if (bioModel == null) {
 	    				labelText = folder.getName() + "(00000)";
 	    			} else {
@@ -186,6 +191,7 @@ public class BioModelEditorTreeCellRenderer extends DocumentEditorTreeCellRender
 	    			}
 	    			break;
 	    		case APPLICATIONS_NODE:
+	    			icon = VCellIcons.applicationsIcon;
 	    			if (bioModel == null) {
 	    				labelText = folder.getName() + "(00000)";
 	    			} else {
@@ -195,7 +201,13 @@ public class BioModelEditorTreeCellRenderer extends DocumentEditorTreeCellRender
 	    		case REACTION_DIAGRAM_NODE:
 	    			icon = VCellIcons.diagramIcon;
 	    			break;
+	    		case NEW_APPLICATION_NODE:
+	    			icon = VCellIcons.addIcon;
+	    			break;
+	    		case BIOMODEL_PARAMETERS_NODE: // the navigator's "Parameters, Functions, and Units" row
 	    		case PARAMETERS_FUNCTIONS_NODE:
+	    			icon = VCellIcons.parametersIcon;
+	    			break;
 	    		case PREDEFINED_SYMBOLS_NODE:
 	    		case MODEL_UNIT_SYSTEM_NODE:
 	    			icon = VCellIcons.tableIcon;

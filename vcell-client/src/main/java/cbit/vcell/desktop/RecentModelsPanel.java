@@ -37,7 +37,12 @@ public class RecentModelsPanel extends JPanel {
 
 	private final Set<VCDocumentType> documentTypes;
 	private final DefaultListModel<VCDocumentInfo> listModel = new DefaultListModel<>();
-	private final JList<VCDocumentInfo> list = new JList<>(this.listModel);
+	private final JList<VCDocumentInfo> list = new JList<>(this.listModel) {
+		@Override
+		public boolean getScrollableTracksViewportWidth() {
+			return true; // as wide as it shows: a long name ends in "...", rather than running past the edge
+		}
+	};
 	// always with its scroll bar, so the list keeps its width as "Show more" brings in more than fit
 	private final JScrollPane listScroller = new JScrollPane(this.list, ScrollPaneConstants.VERTICAL_SCROLLBAR_ALWAYS, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
 	private final JLabel message = new JLabel("", SwingConstants.CENTER);
@@ -185,6 +190,13 @@ public class RecentModelsPanel extends JPanel {
 	/** The message shown instead of the list (logged out, or no models), or null while the list is shown. */
 	String getMessageShown() {
 		return this.message.isVisible() ? this.message.getText() : null;
+	}
+
+	/** Whether each model takes one line, cut off where the list ends, or two. */
+	public void setOneLine(boolean oneLine) {
+		this.renderer.setOneLine(oneLine);
+		this.showModels(); // as many as now fit, each its new height
+		this.list.repaint();
 	}
 
 	JList<VCDocumentInfo> getList() {
