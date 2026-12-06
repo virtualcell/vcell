@@ -48,7 +48,7 @@ public final class RpcWireReverseCheck {
 				failures.add(row.name() + ": the current code wrote no sample (expected " + ser + ")");
 				continue;
 			}
-			List<String> expected = Files.readAllLines(samples.resolve(row.name() + ".txt"), StandardCharsets.UTF_8);
+			List<String> expected = expectation(samples, row.name());
 			List<String> problems = check(ser, row, expected);
 			checked++;
 			if (problems.isEmpty()) {
@@ -75,7 +75,30 @@ public final class RpcWireReverseCheck {
 		System.exit(1);
 	}
 
+	/**
+	 * What the baseline should read from the current bytes: its own view of its own bytes ({@code <case>.txt}), with the
+	 * values of any accepted drift ({@code <case>.current.txt}) for the paths the baseline has. Paths only in the drift
+	 * file are fields the baseline lacks, which it skips.
+	 */
+	static List<String> expectation(Path samples, String name) throws java.io.IOException {
+		List<String> baseline = Files.readAllLines(samples.resolve(name + ".txt"), StandardCharsets.UTF_8);
+		Path drift = samples.resolve(name + ".current.txt");
+		if (!Files.exists(drift)) return baseline;
+		Map<String, String> accepted = new LinkedHashMap<>();
+		for (String l : Files.readAllLines(drift, StandardCharsets.UTF_8)) {
+			int tab = l.indexOf('\t');
+			if (tab > 0) accepted.put(l.substring(0, tab), l);
+		}
+		List<String> merged = new ArrayList<>();
+		for (String l : baseline) {
+			int tab = l.indexOf('\t');
+			merged.add(tab > 0 && accepted.containsKey(l.substring(0, tab)) ? accepted.get(l.substring(0, tab)) : l);
+		}
+		return merged;
+	}
+
 	static List<String> check(Path ser, Row row, List<String> expected) {
+
 		Object o;
 		try (InputStream in = Files.newInputStream(ser); ObjectInputStream ois = new ObjectInputStream(in)) {
 			o = ois.readObject();

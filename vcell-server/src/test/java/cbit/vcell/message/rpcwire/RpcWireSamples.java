@@ -123,6 +123,8 @@ final class RpcWireSamples {
 		// ------------------------------------------------ non-spatial results
 		c.add(new Case("ODESimData-functions", "getODEData reply: 4 data columns and 3 function columns (one user-defined, one built on another), evaluated by the reader",
 				RpcWireSamples::odeSimData));
+		c.add(new Case("ODESimData-domain-errors", "getODEData reply: function columns that divide by zero and leave a function's domain in some rows, which the reader evaluates to NaN",
+				RpcWireSamples::odeSimDataDomainErrors));
 		c.add(new Case("LangevinBatchResultSet-batch", "getLangevinBatchResultSet reply: SpringSaLaD batch statistics (avg/min/max/std) and cluster tables, each an ODESimData",
 				RpcWireSamples::langevinBatch));
 		c.add(new Case("SpringSaladTrajectory-frames", "getLangevinTrajectory reply: two frames of SpringSaLaD sites and links, with site identities",
@@ -196,7 +198,17 @@ final class RpcWireSamples {
 		return new ODESimData(VCDATA_ID, rs);
 	}
 
+	static ODESimData odeSimDataDomainErrors() throws Exception {
+		ODESolverResultSet rs = new ODESolverResultSet();
+		for (String col : new String[] {"t", "A", "B"}) rs.addDataColumn(new ODESolverResultSetColumnDescription(col));
+		for (int r = 0; r < 4; r++) rs.addRow(new double[] {r, (r % 2 == 0) ? 0.0 : 2.0, 3.0 - 2.0 * r});
+		rs.addFunctionColumn(new FunctionColumnDescription(new Expression("1.0 / A"), "inv_A", null, "inv_A", false));
+		rs.addFunctionColumn(new FunctionColumnDescription(new Expression("log(B) + sqrt(B)"), "logsqrt_B", null, "logsqrt_B", false));
+		return new ODESimData(VCDATA_ID, rs);
+	}
+
 	static ODESimData smallOde(String[] columns, double scale) throws Exception {
+
 		ODESolverResultSet rs = new ODESolverResultSet();
 		for (String col : columns) rs.addDataColumn(new ODESolverResultSetColumnDescription(col));
 		for (int r = 0; r < 3; r++) {

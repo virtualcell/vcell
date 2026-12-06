@@ -35,16 +35,19 @@ import cbit.vcell.message.rpcwire.RpcWireSamples.Case;
  * <p>
  * {@code src/test/resources/rpc-wire/samples/} holds, per case of {@link RpcWireSamples}: {@code <case>.ser}, the case
  * serialized by the BASELINE code, and {@code <case>.txt}, the {@link RpcWireDescriber description} of what the baseline
- * read back from those bytes; {@code manifest.tsv} lists the cases with their class and the commit that wrote them.
+ * read back from those bytes; {@code manifest.tsv} lists the cases with their class and the commit that wrote them. A
+ * {@code <case>.current.txt} records an accepted change in what the current code writes (reviewed like any golden diff).
  * <ul>
  * <li>forward (old bytes, new code): the current code reads each baseline .ser and must see what the baseline saw;</li>
- * <li>current writer: the current code builds each case, writes it, reads it back, and must see the same; a mismatch means
- * the writer changed what a reader gets, or someone edited a case instead of adding one;</li>
+ * <li>current writer: the current code builds each case, writes it, reads it back, and must see the same (or the accepted
+ * drift); a mismatch means the writer changed what a reader gets, or someone edited a case instead of adding one;</li>
  * <li>reverse (new bytes, released code) is not here: it needs the released jars, so it runs as its own CI job
  * ({@code tools/rpc-wire-reverse-check.sh}); {@link #writeCurrentSamples()} produces its input.</li>
  * </ul>
- * Regenerate with {@code -Drpc.wire.update=true} (adds new cases and drops departed ones; never rewrites an existing
- * fixture) or, only when moving the baseline, {@code -Drpc.wire.rebaseline=true} on a checkout of the new baseline.
+ * Regenerate with {@code -Drpc.wire.update=true} (adds new cases, drops departed ones, records accepted drift; never
+ * rewrites an existing fixture) or, only when moving the baseline, {@code -Drpc.wire.rebaseline=true} on a checkout of
+ * the new baseline.
+
  */
 @Tag("Fast")
 public class RpcWireSamplesTest {
@@ -54,6 +57,8 @@ public class RpcWireSamplesTest {
 	static final String OUT_PROPERTY = "rpc.wire.samples.out";
 	static final String REBASELINE_PROPERTY = "rpc.wire.rebaseline";
 	static final String MANIFEST_HEADER = "file\tclass\twritten by (commit)\tbyte-stable\tdescription";
+	/** Accepted drift: what a reader sees in the CURRENT code's bytes for a case, where that differs from the baseline's. */
+	static final String CURRENT_SUFFIX = ".current.txt";
 
 	static final String RUN = "mvn test -pl vcell-server -am -Dgroups=Fast -Dtest=RpcWireSamplesTest -Dsurefire.failIfNoSpecifiedTests=false";
 
@@ -105,16 +110,25 @@ public class RpcWireSamplesTest {
 			if (!rows.containsKey(c.name())) continue; // reported by theManifestListsEveryCase
 			List<String> diff;
 			try {
-				diff = RpcWireDescriber.compare(lines(c.name() + ".txt"), RpcWireDescriber.describe(roundTrip(c)));
+				diff = RpcWireDescriber.compare(currentExpectation(c.name()), RpcWireDescriber.describe(roundTrip(c)));
 			} catch (Exception e) {
 				diff = List.of("building, writing or reading the case failed: " + e);
 			}
 			if (!diff.isEmpty()) problems.add(summary(c.name(), diff));
 		}
 		report("what the current code writes reads differently from the baseline sample", problems,
-				"Either the writer changed what a reader gets (a writeObject or getOutputFields change, a value no longer written), which"
-						+ " also breaks deployed desktops reading the new bytes; or a case in RpcWireSamples was edited, which it must not be: its"
-						+ " fixture records the baseline. Add a new case instead.");
+				"Either the writer changed what a reader gets (a writeObject or getOutputFields change, a value written differently or no"
+						+ " longer written), which deployed desktops reading the new bytes will see too (the reverse check runs them); or a case in"
+						+ " RpcWireSamples was edited, which it must not be: its fixture records the baseline, so add a new case instead.\nIf the"
+						+ " writer change is deliberate, classify it against the policy and accept it with -D" + RpcWireCompatibilityTest.UPDATE_PROPERTY
+						+ "=true, which records what the current code writes in <case>.current.txt (the baseline .ser/.txt stay); commit that"
+						+ " file and name the category in the PR.");
+	}
+
+	/** What a reader of the current writer's bytes should see: the accepted drift if there is one, else the baseline view. */
+	static List<String> currentExpectation(String name) throws IOException {
+		return RpcWireSamplesTest.class.getClassLoader().getResource(SAMPLES + name + CURRENT_SUFFIX) != null
+				? lines(name + CURRENT_SUFFIX) : lines(name + ".txt");
 	}
 
 	// ---------------------------------------------------------------- bookkeeping
@@ -210,6 +224,16 @@ public class RpcWireSamplesTest {
 							+ "=true only when moving the baseline)");
 				}
 				if (!exists || rebaseline) stable = Arrays.equals(bytes, again) ? "yes" : "no (compared by description)";
+				// accepted drift: record what the current writer's bytes read as, when it is not what the baseline's read as
+				Path current = dir.resolve(c.name() + CURRENT_SUFFIX);
+				List<String> baselineView = Files.readAllLines(txt, StandardCharsets.UTF_8);
+				if (RpcWireDescriber.compare(baselineView, desc).isEmpty()) {
+					if (Files.deleteIfExists(current)) System.out.println("RPC wire sample " + c.name() + ": accepted drift no longer needed, removed");
+				} else if (!Files.exists(current) || !Files.readAllLines(current, StandardCharsets.UTF_8).equals(desc)) {
+					Files.write(current, RpcWireDescriber.utf8(desc));
+					System.out.println("RPC wire sample " + c.name() + ": the current writer differs from the baseline; recorded in " + current.getFileName()
+							+ " (accepted drift: review it against the policy)");
+				}
 				manifest.add(c.name() + "\t" + built.getClass().getName() + "\t" + writtenBy + "\t" + stable + "\t" + c.description());
 			} catch (Exception e) {
 				throw new IllegalStateException("building sample " + c.name() + " failed", e);
@@ -219,6 +243,8 @@ public class RpcWireSamplesTest {
 			if (!names.contains(gone)) {
 				Files.deleteIfExists(dir.resolve(gone + ".ser"));
 				Files.deleteIfExists(dir.resolve(gone + ".txt"));
+				Files.deleteIfExists(dir.resolve(gone + CURRENT_SUFFIX));
+
 				System.out.println("RPC wire sample dropped: " + gone);
 			}
 		}

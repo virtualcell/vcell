@@ -10,6 +10,7 @@ CartesianMeshChombo-2d	cbit.vcell.solvers.CartesianMeshChombo	ccba6ec943	yes	get
 CartesianMeshChombo-3d	cbit.vcell.solvers.CartesianMeshChombo	ccba6ec943	yes	getMesh reply: a 3D Chombo mesh of a sphere (the dimension==3 branch: surface triangle map and slice views)
 CartesianMeshMovingBoundary-2d	cbit.vcell.solvers.CartesianMeshMovingBoundary	ccba6ec943	yes	getMesh reply: a moving-boundary mesh (its own stream format: dimension, size, origin, extent)
 ODESimData-functions	cbit.vcell.solver.ode.ODESimData	ccba6ec943	yes	getODEData reply: 4 data columns and 3 function columns (one user-defined, one built on another), evaluated by the reader
+ODESimData-domain-errors	cbit.vcell.solver.ode.ODESimData	780796efef	yes	getODEData reply: function columns that divide by zero and leave a function's domain in some rows, which the reader evaluates to NaN
 LangevinBatchResultSet-batch	cbit.vcell.simdata.LangevinBatchResultSet	ccba6ec943	yes	getLangevinBatchResultSet reply: SpringSaLaD batch statistics (avg/min/max/std) and cluster tables, each an ODESimData
 SpringSaladTrajectory-frames	cbit.vcell.simdata.SpringSaladTrajectory	ccba6ec943	yes	getLangevinTrajectory reply: two frames of SpringSaLaD sites and links, with site identities
 TimeSeriesJobSpec-roi-stats	org.vcell.util.document.TimeSeriesJobSpec	ccba6ec943	yes	getTimeSeriesValues argument: ROI bitsets, space statistics, a VCDataJobID
