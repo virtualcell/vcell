@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * {@link DatabaseServerImpl#requireSimulationXmlAccess}: who may read a simulation's VCML through the RPC method
- * {@code getSimulationXML}. The database decisions ({@link AccessPolicy#isAdmin}, {@link AccessPolicy#canReadResults})
+ * {@code getSimulationXML}. The database decisions ({@link AccessPolicy#isAdmin}, {@link AccessPolicy#canReadSimulation})
  * are stood in for here; their SQL is covered by {@code AccessPolicySqlTest}.
  */
 @Tag("Fast")
@@ -58,7 +58,7 @@ public class SimulationXmlAccessTest {
 		}
 
 		@Override
-		public boolean canReadResults(User caller, KeyValue simulationKey) {
+		public boolean canReadSimulation(User caller, KeyValue simulationKey) {
 			canReadCalls++;
 			if (!existingSims.contains(simulationKey)) return false;
 			if (isAdmin(caller)) return true;

@@ -843,10 +843,11 @@ public BigString getSimulationXML(User user, KeyValue key) throws DataAccessExce
  *       ({@link AccessPolicy#isAdmin}; a claim carried by the {@link User} object is not used), or the VCell test
  *       account, as for the test-suite operations the testing framework also calls ({@code DBTopLevel.mayRunTestSuiteOP}).
  *       Anyone else gets a {@link PermissionException}.</li>
- *   <li>The caller must be able to read the simulation ({@link AccessPolicy#canReadResults}): its owner, or a reader of
- *       a BioModel or MathModel version that links it (its owner, a member of the group it is shared with, or anyone
- *       if it is public). Administrators read every existing simulation. A simulation the caller cannot read is
- *       reported as not found, as one that does not exist.</li>
+ *   <li>The caller must be able to read the simulation ({@link AccessPolicy#canReadSimulation}): its owner, or a
+ *       reader of a BioModel or MathModel version that links it (its owner, a member of the group it is shared with,
+ *       or anyone if it is public). Administrators read every existing simulation. A simulation the caller cannot
+ *       read is reported as not found, as one that does not exist. Decisions are cached for up to
+ *       {@link AccessPolicy#DEFAULT_TTL}.</li>
  * </ul>
  */
 static void requireSimulationXmlAccess(AccessPolicy accessPolicy, User caller, KeyValue simKey)
@@ -861,7 +862,7 @@ static void requireSimulationXmlAccess(AccessPolicy accessPolicy, User caller, K
 		throw new PermissionException("getSimulationXML: user '" + caller.getName()
 				+ "' is not authorized; it is limited to administrators and the VCell test account");
 	}
-	if (!accessPolicy.canReadResults(caller, simKey)) {
+	if (!accessPolicy.canReadSimulation(caller, simKey)) {
 		throw new ObjectNotFoundException("Simulation id=" + simKey + " not found for user '" + caller.getName() + "'");
 	}
 }
