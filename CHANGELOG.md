@@ -36,6 +36,12 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 - `DerivativeNode.symbolTableEntryVariable` is `transient`, like `ASTIdNode`'s binding, so a derivative expression no
   longer serializes its symbol table. Compatible both ways with desktops that still send the field.
 
+### Fixed
+- `/api/v1`: an anonymous `GET /api/v1/mathModel/{id}` (and `/summary/{id}`, `/summaries`) answered `500` ("Improper parameters
+  for getVersionables"); it now behaves like the BioModel endpoints (public models readable, others refused). An
+  unsupported `Accept` header (e.g. `application/xml` on bioModel `vcml_download`) answered `500`; the catch-all mapper
+  now keeps the status of a 4xx `WebApplicationException` (`406`, `405`, `415`, ...). #2458, #2459
+
 ### Security
 - Database service: access checks for the `getSimulationXML` RPC method.
 
