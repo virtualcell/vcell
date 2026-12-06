@@ -1,6 +1,6 @@
 # API v2 Phase 3: non-spatial results, thin v2 (design)
 
-Status: **proposed 2026-12-06, decided 2026-12-06** (lead architect, NS-1 to NS-6 all accepted as recommended; §9). Design only; nothing here is built. It designs the non-spatial part of the plan's
+Status: **proposed 2026-12-06, decided 2026-12-06** (lead architect, NS-1 to NS-6 all accepted as recommended; §9). **Server side (build steps 2-4) built in #2483**; the desktop switch (step 6) waits for the dev soak and measurement (step 5); step 1's dev counts are not yet recorded. It designs the non-spatial part of the plan's
 **Bulk results** group ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §4, Phase 3): RPC D6
 `getODEData`, D7 `getLangevinBatchResultSet`, D8 `getLangevinTrajectory` and D25 `getNFSimMolecularConfigurations`
 ([`api-v0-rpc-inventory.md`](api-v0-rpc-inventory.md) §3). The rest of that group is not here: D9 and D12 (FEniCSx
@@ -360,6 +360,17 @@ Each is one PR; server first, desktop after a dev soak.
    spec and the three clients regenerated, `mvn compile test-compile -pl vcell-rest -am`.
 4. **Trajectory files and NFSim species.** The three remaining endpoints, `text/csv` compression, `file-max-bytes`;
    their tests.
+   _Steps 2-4 built in #2483._ As built: `NonSpatialTableMapper`, `NfsimSpeciesMapper`, `LangevinTrajectoryMapper`
+   (vcell-api-mapping); `NonSpatialReader` with `NonSpatialTablesResource`, `LangevinTrajectoryResource`,
+   `NfsimSpeciesResource` (vcell-rest); `SimulationData.readODESimData` (D6's read without `_hdf5` and without the
+   block cache) and `DataSetControllerImpl.readLangevinBatchTable` (D7's per-table read, which D7 now uses). **Defaults
+   taken** (for the lead architect to confirm): every table's `modified` is the data file's time (RPC's `ODEDataInfo`
+   for D6 and D7); `no-output` names the field `jobIndex`, `not-nonspatial` the field `table`; `langevinSiteIds` is
+   reported independently, `site-ids` is `400 no-output` without a trajectory and `404` with one but no names; the
+   client-side `formatID` is the compact one (no reader); a file endpoint returns `RestResponse<StreamingOutput>`
+   (`ApiV2ArchitectureTest` allows it only for endpoints producing no JSON or Arrow); the file copy runs on the
+   request's thread after the checks on a storage worker; a table reserves 12 bytes a value at its bound before the
+   parse, a species list 6 bytes a byte of its file.
 5. **Dev deploy and soak**; §7.3's live measurement recorded here.
 6. **Desktop facade** (§6) and `ODEDataManager`-level equivalence; ships only within budget, and in the Jan 5, 2027 release only if it is ready before the release-candidate cut (about Dec 29), else in a patch (NS-6). Desktop help: a
    signed-out user can now open non-spatial public results.
