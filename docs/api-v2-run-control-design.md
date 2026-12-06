@@ -932,6 +932,14 @@ of a public model sees its runs' status through #4-#6, not through events.
 A `text/event-stream` representation of #9 (same envelope; `id:` = cursor, so `Last-Event-ID` resumes),
 fed by polling the same table on the server. It is not part of Phase 5.
 
+### 3.9 The sched insert timeout on dev's Oracle path (RELEASING item 5)
+
+Read from dev's sched logs, 2026-11-22 to 2026-12-06: no event-insert timeout, no lost event and no WARN or ERROR line
+from the event writer, over about 4.5 days with the 2 s timeout in place. Dev's route to the database only: prod's nodes
+reach it from a different network zone, and the out-of-band cancel was never exercised. Counts by day, what is not
+logged (slow inserts, successful inserts) and the caveats are in
+[`sched-event-log-proposal.md`](sched-event-log-proposal.md) §3.7.
+
 ### 3.8 As built in step 7 (#9, #10, #11, the export writer, `vc_announcement`)
 
 `MyEventsResource` and `EventsService` (#9), `AnnouncementResource` (#10), `AdminAnnouncementResource` (#11) and
