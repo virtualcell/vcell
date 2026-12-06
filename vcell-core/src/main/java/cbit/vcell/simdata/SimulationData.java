@@ -697,6 +697,30 @@ private synchronized File getMeshFile() throws FileNotFoundException {
 public synchronized ODEDataBlock getODEDataBlock() throws DataAccessException, IOException {
 	File file = getODEDataFile();
 	long lastModified = file.lastModified();
+	ODESimData odeSimData = readODESimData();
+	if (odeSimData == null) {
+		return null;
+	}
+	ODEDataInfo odeDataInfo = new ODEDataInfo(vcDataId.getOwner(), vcDataId.getID(), lastModified);
+	byte[] hdf5FileBytes = null;
+	// try to open non-spatial stochastic MultiTrialStats HDF5 file
+	File hdf5File = new File(file.getParent(),file.getName()+"_hdf5");
+	if(hdf5File.exists()) {
+		hdf5FileBytes = Files.readAllBytes(hdf5File.toPath());
+		odeSimData.setHdf5FileBytes(hdf5FileBytes);
+	}
+	return new ODEDataBlock(odeDataInfo, odeSimData);
+}
+
+/**
+ * The non-spatial results' table as {@link #getODEDataBlock} reads it (the data file the log names, with the
+ * functions of {@code .functions} as expressions of the data columns), without the multi-trial statistics file
+ * ({@code hdf5FileBytes}); null when the reader returns none (an IDA file it cannot parse). Also refreshes the
+ * dataset's times, as {@link #getODEDataBlock} does. The /api/v2 non-spatial table reads this directly, so it never
+ * puts the table in the shared {@code Cachetable} (docs/api-v2-nonspatial-results-design.md §5.2, NS-4).
+ */
+public synchronized ODESimData readODESimData() throws DataAccessException, IOException {
+	getODEDataFile();   // refreshes the log first: it names the data file and its format (odeIdentifier)
 	ODESimData odeSimData = null;
 	try {
 
@@ -731,16 +755,8 @@ public synchronized ODEDataBlock getODEDataBlock() throws DataAccessException, I
 	} catch (FileNotFoundException e) {
 		throw new DataAccessException("error getting dataset times: "+e.getMessage(), e);
 	}
-	ODEDataInfo odeDataInfo = new ODEDataInfo(vcDataId.getOwner(), vcDataId.getID(), lastModified);
 	VCAssert.assertFalse(odeSimData == null, "should have returned null already");
-	byte[] hdf5FileBytes = null;
-	// try to open non-spatial stochastic MultiTrialStats HDF5 file
-	File hdf5File = new File(file.getParent(),file.getName()+"_hdf5");
-	if(hdf5File.exists()) {
-		hdf5FileBytes = Files.readAllBytes(hdf5File.toPath());
-		odeSimData.setHdf5FileBytes(hdf5FileBytes);
-	}
-	return new ODEDataBlock(odeDataInfo, odeSimData);
+	return odeSimData;
 }
 
 	public synchronized File getLangevinFile(LangevinBatchResultSet.LangevinFileType type) throws DataAccessException {

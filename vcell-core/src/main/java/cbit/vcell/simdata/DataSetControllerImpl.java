@@ -2490,50 +2490,45 @@ public LangevinBatchResultSet getLangevinBatchResultSet(VCDataIdentifier vcdID) 
 
 		ODEDataInfo odeDataInfo = new ODEDataInfo(vcdID.getOwner(), vcdID.getID(),
 									simData.getDataBlockTimeStamp(ODE_DATA, 0));
-		int keepAtMost = 10000;
-		File functionsFile = simData.getJobFunctionsFile();
+		simData.getJobFunctionsFile();   // as before: a batch result without .functions fails here, whatever files it has
 		LangevinBatchResultSet lbrs = new LangevinBatchResultSet(odeDataInfo);
-
-		File avg_file = simData.getLangevinFile(LangevinBatchResultSet.LangevinFileType.Avg);
-		if (avg_file != null && avg_file.exists()) {
-			ODESimData odeSimData_avg = ODESimData.readIDADataFile(vcdID, avg_file, keepAtMost, functionsFile);
-			lbrs.setOdeSimDataAvg(odeSimData_avg);
-		}
-		File max_file = simData.getLangevinFile(LangevinBatchResultSet.LangevinFileType.Max);
-		if (max_file != null && max_file.exists()) {
-			ODESimData odeSimData_max = ODESimData.readIDADataFile(vcdID, max_file, keepAtMost, functionsFile);
-			lbrs.setOdeSimDataMax(odeSimData_max);
-		}
-		File min_file = simData.getLangevinFile(LangevinBatchResultSet.LangevinFileType.Min);
-		if (min_file != null && min_file.exists()) {
-			ODESimData odeSimData_min = ODESimData.readIDADataFile(vcdID, min_file, keepAtMost, functionsFile);
-			lbrs.setOdeSimDataMin(odeSimData_min);
-		}
-		File std_file = simData.getLangevinFile(LangevinBatchResultSet.LangevinFileType.Std);
-		if (std_file != null && std_file.exists()) {
-			ODESimData odeSimData_std = ODESimData.readIDADataFile(vcdID, std_file, keepAtMost, functionsFile);
-			lbrs.setOdeSimDataStd(odeSimData_std);
-		}
-
-		File counts = simData.getLangevinFile(LangevinBatchResultSet.LangevinFileType.ClusterCounts);
-		if (counts != null && counts.exists()) {
-			ODESimData odeSimData_clusterCounts = ODESimData.readCSVDataFile(vcdID, counts);
-			lbrs.setOdeSimDataClusterCounts(odeSimData_clusterCounts);
-		}
-		File mean = simData.getLangevinFile(LangevinBatchResultSet.LangevinFileType.ClusterMean);
-		if (mean != null && mean.exists()) {
-			ODESimData odeSimData_clusterMean = ODESimData.readCSVDataFile(vcdID, mean);
-			lbrs.setOdeSimDataClusterMean(odeSimData_clusterMean);
-		}
-		File overall = simData.getLangevinFile(LangevinBatchResultSet.LangevinFileType.ClusterOverall);
-		if (overall != null && overall.exists()) {
-			ODESimData odeSimData_clusterOverall = ODESimData.readCSVDataFile(vcdID, overall);
-			lbrs.setOdeSimDataClusterOverall(odeSimData_clusterOverall);
-		}
+		lbrs.setOdeSimDataAvg(readLangevinBatchTable(vcdID, simData, LangevinBatchResultSet.LangevinFileType.Avg));
+		lbrs.setOdeSimDataMax(readLangevinBatchTable(vcdID, simData, LangevinBatchResultSet.LangevinFileType.Max));
+		lbrs.setOdeSimDataMin(readLangevinBatchTable(vcdID, simData, LangevinBatchResultSet.LangevinFileType.Min));
+		lbrs.setOdeSimDataStd(readLangevinBatchTable(vcdID, simData, LangevinBatchResultSet.LangevinFileType.Std));
+		lbrs.setOdeSimDataClusterCounts(readLangevinBatchTable(vcdID, simData, LangevinBatchResultSet.LangevinFileType.ClusterCounts));
+		lbrs.setOdeSimDataClusterMean(readLangevinBatchTable(vcdID, simData, LangevinBatchResultSet.LangevinFileType.ClusterMean));
+		lbrs.setOdeSimDataClusterOverall(readLangevinBatchTable(vcdID, simData, LangevinBatchResultSet.LangevinFileType.ClusterOverall));
 
 		return lbrs;
 	} catch (IOException e) {
 		throw new DataAccessException(e.getMessage(), e);
+	}
+}
+
+/** The rows {@link #getLangevinBatchResultSet} keeps of each IDA batch table (statistics over time). */
+public static final int LANGEVIN_BATCH_KEEP_AT_MOST = 10000;
+
+/**
+ * One table of a Langevin batch run, as {@link #getLangevinBatchResultSet} reads it: an IDA statistics table
+ * ({@code Avg}, {@code Min}, {@code Max}, {@code Std}) with the job's {@code .functions} columns and at most
+ * {@link #LANGEVIN_BATCH_KEEP_AT_MOST} rows, or a cluster CSV table without functions; null when its file does not
+ * exist (or an IDA file cannot be parsed, as {@code ODESimData.readIDADataFile} answers). The /api/v2 non-spatial
+ * tables read one table per request through this (docs/api-v2-nonspatial-results-design.md §2).
+ */
+public static ODESimData readLangevinBatchTable(VCDataIdentifier vcdID, SimulationData simData,
+		LangevinBatchResultSet.LangevinFileType type) throws DataAccessException, IOException {
+	File file = simData.getLangevinFile(type);
+	if (file == null || !file.exists()) {
+		return null;
+	}
+	switch (type) {
+		case Avg: case Max: case Min: case Std:
+			return ODESimData.readIDADataFile(vcdID, file, LANGEVIN_BATCH_KEEP_AT_MOST, simData.getJobFunctionsFile());
+		case ClusterCounts: case ClusterMean: case ClusterOverall:
+			return ODESimData.readCSVDataFile(vcdID, file);
+		default:
+			throw new IllegalArgumentException("not a batch table: " + type);
 	}
 }
 
