@@ -88,6 +88,97 @@ public class SimulationDataApi {
   }
 
   /**
+   * Get the mesh file of a job&#39;s Chombo results
+   * Returns the Chombo results&#39; mesh file (.mesh.hdf5) unchanged, as application/x-hdf5, for the desktop to read with VCell&#39;s own Chombo mesh reader (docs/api-v2-3d-viewer-data-design.md VD-4): the Chombo mesh getMesh does not serve. The format is the retired Chombo solver&#39;s. Files over the server&#39;s size limit are 413. Readable by whoever can read the dataset&#39;s info. The ETag depends on the file&#39;s size and modification time; send it back in If-None-Match to get 304 while it has not changed.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param meshId The mesh, as the dataset&#39;s info lists it (meshes[].meshId); opaque. (required)
+   * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the file has not changed since. (optional)
+   * @return File
+   * @throws ApiException if fails to make API call
+   */
+  public File getChomboMeshFile(String simulationId, String jobIndex, String meshId, String ifNoneMatch) throws ApiException {
+    ApiResponse<File> localVarResponse = getChomboMeshFileWithHttpInfo(simulationId, jobIndex, meshId, ifNoneMatch);
+    return localVarResponse.getData();
+  }
+
+  /**
+   * Get the mesh file of a job&#39;s Chombo results
+   * Returns the Chombo results&#39; mesh file (.mesh.hdf5) unchanged, as application/x-hdf5, for the desktop to read with VCell&#39;s own Chombo mesh reader (docs/api-v2-3d-viewer-data-design.md VD-4): the Chombo mesh getMesh does not serve. The format is the retired Chombo solver&#39;s. Files over the server&#39;s size limit are 413. Readable by whoever can read the dataset&#39;s info. The ETag depends on the file&#39;s size and modification time; send it back in If-None-Match to get 304 while it has not changed.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param meshId The mesh, as the dataset&#39;s info lists it (meshes[].meshId); opaque. (required)
+   * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the file has not changed since. (optional)
+   * @return ApiResponse&lt;File&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<File> getChomboMeshFileWithHttpInfo(String simulationId, String jobIndex, String meshId, String ifNoneMatch) throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = getChomboMeshFileRequestBuilder(simulationId, jobIndex, meshId, ifNoneMatch);
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("getChomboMeshFile", localVarResponse);
+        }
+        return new ApiResponse<File>(
+          localVarResponse.statusCode(),
+          localVarResponse.headers().map(),
+          localVarResponse.body() == null ? null : memberVarObjectMapper.readValue(localVarResponse.body(), new TypeReference<File>() {}) // closes the InputStream
+        );
+      } finally {
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder getChomboMeshFileRequestBuilder(String simulationId, String jobIndex, String meshId, String ifNoneMatch) throws ApiException {
+    // verify the required parameter 'simulationId' is set
+    if (simulationId == null) {
+      throw new ApiException(400, "Missing the required parameter 'simulationId' when calling getChomboMeshFile");
+    }
+    // verify the required parameter 'jobIndex' is set
+    if (jobIndex == null) {
+      throw new ApiException(400, "Missing the required parameter 'jobIndex' when calling getChomboMeshFile");
+    }
+    // verify the required parameter 'meshId' is set
+    if (meshId == null) {
+      throw new ApiException(400, "Missing the required parameter 'meshId' when calling getChomboMeshFile");
+    }
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId}/chombo-file"
+        .replace("{simulationId}", ApiClient.urlEncode(simulationId.toString()))
+        .replace("{jobIndex}", ApiClient.urlEncode(jobIndex.toString()))
+        .replace("{meshId}", ApiClient.urlEncode(meshId.toString()));
+
+    localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+
+    if (ifNoneMatch != null) {
+      localVarRequestBuilder.header("If-None-Match", ifNoneMatch.toString());
+    }
+    localVarRequestBuilder.header("Accept", "application/x-hdf5, application/problem+json");
+
+    localVarRequestBuilder.method("GET", HttpRequest.BodyPublishers.noBody());
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
+  /**
    * Get the metadata of one job&#39;s results
    * Returns the metadata of the results of one job of a simulation (one point of its parameter scan): the saved times, the variables and the functions stored with the results, and which other outputs exist. The simulation may be the one whose results are wanted or the one that holds them (a simulation saved as equivalent to an earlier one reads that one&#39;s results until it is run itself). Readable by whoever can read a document version that links the simulation, or a simulation of the same owner that inherits its results: its owner, administrators, members of a group such a document is shared with, and anyone, without signing in, when such a document is public (on servers that allow anonymous data reads). A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a simulation that does not exist. The response&#39;s ETag is its resultsVersion; send it back in If-None-Match to get 304 while the results have not changed (a running simulation&#39;s results change with every saved time).
    * @param simulationId The simulation. (required)
@@ -172,8 +263,113 @@ public class SimulationDataApi {
     return localVarRequestBuilder;
   }
   /**
+   * Get one file of a job&#39;s FEniCSx results bundle
+   * Returns one file of a job&#39;s FEniCSx results bundle, by its path relative to the bundle, its bytes unchanged: a .vtu mesh as application/xml, the bundle&#39;s .zattrs, .zarray and .zgroup metadata as application/json, anything else (zlib-compressed array chunks) as application/octet-stream. A file the bundle does not have (yet) is 404 not-found: normal for a chunk a running solver has not written. Files over the server&#39;s size limit are 413. Readable by whoever can read the dataset&#39;s info. The ETag depends on the file&#39;s size and modification time: a written chunk never changes, while the bundle&#39;s manifest changes as a run writes. Desktop transport: the bundle&#39;s layout is the FEniCSx solver&#39;s, not a stable public contract; it may change with the solver.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param path The file&#39;s path relative to the bundle, such as cyto/u/3.0 or .zattrs. (required)
+   * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the file has not changed since. (optional)
+   * @return File
+   * @throws ApiException if fails to make API call
+   */
+  public File getFenicsBundleFile(String simulationId, String jobIndex, String path, String ifNoneMatch) throws ApiException {
+    ApiResponse<File> localVarResponse = getFenicsBundleFileWithHttpInfo(simulationId, jobIndex, path, ifNoneMatch);
+    return localVarResponse.getData();
+  }
+
+  /**
+   * Get one file of a job&#39;s FEniCSx results bundle
+   * Returns one file of a job&#39;s FEniCSx results bundle, by its path relative to the bundle, its bytes unchanged: a .vtu mesh as application/xml, the bundle&#39;s .zattrs, .zarray and .zgroup metadata as application/json, anything else (zlib-compressed array chunks) as application/octet-stream. A file the bundle does not have (yet) is 404 not-found: normal for a chunk a running solver has not written. Files over the server&#39;s size limit are 413. Readable by whoever can read the dataset&#39;s info. The ETag depends on the file&#39;s size and modification time: a written chunk never changes, while the bundle&#39;s manifest changes as a run writes. Desktop transport: the bundle&#39;s layout is the FEniCSx solver&#39;s, not a stable public contract; it may change with the solver.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param path The file&#39;s path relative to the bundle, such as cyto/u/3.0 or .zattrs. (required)
+   * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the file has not changed since. (optional)
+   * @return ApiResponse&lt;File&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<File> getFenicsBundleFileWithHttpInfo(String simulationId, String jobIndex, String path, String ifNoneMatch) throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = getFenicsBundleFileRequestBuilder(simulationId, jobIndex, path, ifNoneMatch);
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("getFenicsBundleFile", localVarResponse);
+        }
+        return new ApiResponse<File>(
+          localVarResponse.statusCode(),
+          localVarResponse.headers().map(),
+          localVarResponse.body() == null ? null : memberVarObjectMapper.readValue(localVarResponse.body(), new TypeReference<File>() {}) // closes the InputStream
+        );
+      } finally {
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder getFenicsBundleFileRequestBuilder(String simulationId, String jobIndex, String path, String ifNoneMatch) throws ApiException {
+    // verify the required parameter 'simulationId' is set
+    if (simulationId == null) {
+      throw new ApiException(400, "Missing the required parameter 'simulationId' when calling getFenicsBundleFile");
+    }
+    // verify the required parameter 'jobIndex' is set
+    if (jobIndex == null) {
+      throw new ApiException(400, "Missing the required parameter 'jobIndex' when calling getFenicsBundleFile");
+    }
+    // verify the required parameter 'path' is set
+    if (path == null) {
+      throw new ApiException(400, "Missing the required parameter 'path' when calling getFenicsBundleFile");
+    }
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/fenics-bundle/file"
+        .replace("{simulationId}", ApiClient.urlEncode(simulationId.toString()))
+        .replace("{jobIndex}", ApiClient.urlEncode(jobIndex.toString()));
+
+    List<Pair> localVarQueryParams = new ArrayList<>();
+    StringJoiner localVarQueryStringJoiner = new StringJoiner("&");
+    String localVarQueryParameterBaseName;
+    localVarQueryParameterBaseName = "path";
+    localVarQueryParams.addAll(ApiClient.parameterToPairs("path", path));
+
+    if (!localVarQueryParams.isEmpty() || localVarQueryStringJoiner.length() != 0) {
+      StringJoiner queryJoiner = new StringJoiner("&");
+      localVarQueryParams.forEach(p -> queryJoiner.add(p.getName() + '=' + p.getValue()));
+      if (localVarQueryStringJoiner.length() != 0) {
+        queryJoiner.add(localVarQueryStringJoiner.toString());
+      }
+      localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath + '?' + queryJoiner.toString()));
+    } else {
+      localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+    }
+
+    if (ifNoneMatch != null) {
+      localVarRequestBuilder.header("If-None-Match", ifNoneMatch.toString());
+    }
+    localVarRequestBuilder.header("Accept", "application/octet-stream, application/xml, application/json, application/problem+json");
+
+    localVarRequestBuilder.method("GET", HttpRequest.BodyPublishers.noBody());
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
+  /**
    * Get the values of one field data variable at one saved time
-   * Returns the values of one variable of a field data set at one saved time, as getFieldValues returns a job&#39;s: one value per element of the variable&#39;s kind, in element index order, or, with subdomain, only that compartment&#39;s or membrane&#39;s elements. A value is missing (null in JSON, a cleared validity bit in Arrow) outside the variable&#39;s domain and where no value was stored. As an Arrow IPC stream (one float64 column &#39;value&#39;; the schema metadata carries vcell.variable, vcell.kind, vcell.domain, vcell.timeIndex, vcell.time, vcell.meshId, vcell.subdomain, vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). The variable may be a function stored with the field data, evaluated as getFieldValues evaluates a stored function; there is no query form with the caller&#39;s own functions here. Readable by the field data&#39;s owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. The ETag is the valuesVersion, which also depends on the subdomain and the representation; send it back in If-None-Match to get 304 while the values have not changed.
+   * Returns the values of one variable of a field data set at one saved time, as getFieldValues returns a job&#39;s: one value per element of the variable&#39;s kind, in element index order, or, with subdomain, only that compartment&#39;s or membrane&#39;s elements. A value is missing (null in JSON, a cleared validity bit in Arrow) outside the variable&#39;s domain and where no value was stored. As an Arrow IPC stream (one float64 column &#39;value&#39;; the schema metadata carries vcell.variable, vcell.kind, vcell.domain, vcell.timeIndex, vcell.time, vcell.meshId, vcell.subdomain, vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). The variable may be a function stored with the field data, evaluated as getFieldValues evaluates a stored function; queryFieldDataFieldValues takes functions of the caller&#39;s own. Readable by the field data&#39;s owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. The ETag is the valuesVersion, which also depends on the subdomain and the representation; send it back in If-None-Match to get 304 while the values have not changed.
    * @param fieldDataId The field data set. (required)
    * @param timeIndex The saved time: an index into the field data&#39;s info.times, from 0. (required)
    * @param variable The variable, as the field data&#39;s info lists it (variables[].name). (required)
@@ -189,7 +385,7 @@ public class SimulationDataApi {
 
   /**
    * Get the values of one field data variable at one saved time
-   * Returns the values of one variable of a field data set at one saved time, as getFieldValues returns a job&#39;s: one value per element of the variable&#39;s kind, in element index order, or, with subdomain, only that compartment&#39;s or membrane&#39;s elements. A value is missing (null in JSON, a cleared validity bit in Arrow) outside the variable&#39;s domain and where no value was stored. As an Arrow IPC stream (one float64 column &#39;value&#39;; the schema metadata carries vcell.variable, vcell.kind, vcell.domain, vcell.timeIndex, vcell.time, vcell.meshId, vcell.subdomain, vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). The variable may be a function stored with the field data, evaluated as getFieldValues evaluates a stored function; there is no query form with the caller&#39;s own functions here. Readable by the field data&#39;s owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. The ETag is the valuesVersion, which also depends on the subdomain and the representation; send it back in If-None-Match to get 304 while the values have not changed.
+   * Returns the values of one variable of a field data set at one saved time, as getFieldValues returns a job&#39;s: one value per element of the variable&#39;s kind, in element index order, or, with subdomain, only that compartment&#39;s or membrane&#39;s elements. A value is missing (null in JSON, a cleared validity bit in Arrow) outside the variable&#39;s domain and where no value was stored. As an Arrow IPC stream (one float64 column &#39;value&#39;; the schema metadata carries vcell.variable, vcell.kind, vcell.domain, vcell.timeIndex, vcell.time, vcell.meshId, vcell.subdomain, vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). The variable may be a function stored with the field data, evaluated as getFieldValues evaluates a stored function; queryFieldDataFieldValues takes functions of the caller&#39;s own. Readable by the field data&#39;s owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. The ETag is the valuesVersion, which also depends on the subdomain and the representation; send it back in If-None-Match to get 304 while the values have not changed.
    * @param fieldDataId The field data set. (required)
    * @param timeIndex The saved time: an index into the field data&#39;s info.times, from 0. (required)
    * @param variable The variable, as the field data&#39;s info lists it (variables[].name). (required)
@@ -633,7 +829,7 @@ public class SimulationDataApi {
   }
   /**
    * Get the values of one variable at one saved time
-   * Returns the values of one variable, or one function stored with the results, at one saved time of a job&#39;s spatial results: one value per element of the variable&#39;s kind (volume elements, membrane elements, or regions), in element index order, as the mesh&#39;s element tables number them; or, with subdomain, only that compartment&#39;s or membrane&#39;s elements, in ascending element index. A value is missing (null in JSON, a cleared validity bit in Arrow) outside the variable&#39;s domain and where the results stored no value. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one float64 column &#39;value&#39;; the schema metadata carries vcell.variable, vcell.kind, vcell.domain, vcell.timeIndex, vcell.time, vcell.meshId, vcell.subdomain, vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). Post-processing and contour variables, functions not stored with the results, and non-spatial results have no field values here (400). Readable by whoever can read the dataset&#39;s info. The ETag is the valuesVersion, which also depends on the subdomain and the representation; send it back in If-None-Match to get 304 while the values have not changed. Saving later times does not change it.
+   * Returns the values of one variable, or one function stored with the results, at one saved time of a job&#39;s spatial results: one value per element of the variable&#39;s kind (volume elements, membrane elements, or regions), in element index order, as the mesh&#39;s element tables number them; or, with subdomain, only that compartment&#39;s or membrane&#39;s elements, in ascending element index. A value is missing (null in JSON, a cleared validity bit in Arrow) outside the variable&#39;s domain and where the results stored no value. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one float64 column &#39;value&#39;; the schema metadata carries vcell.variable, vcell.kind, vcell.domain, vcell.timeIndex, vcell.time, vcell.meshId, vcell.subdomain, vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). A post-processing variable&#39;s values are served as stored, on the variable&#39;s own grid (meshId &#39;post-processing&#39;; no subdomain). Contour variables, functions not stored with the results, and non-spatial results have no field values here (400). Readable by whoever can read the dataset&#39;s info. The ETag is the valuesVersion, which also depends on the subdomain and the representation; send it back in If-None-Match to get 304 while the values have not changed. Saving later times does not change it.
    * @param simulationId The simulation. (required)
    * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
    * @param timeIndex The saved time: an index into the dataset&#39;s info.times, from 0. (required)
@@ -650,7 +846,7 @@ public class SimulationDataApi {
 
   /**
    * Get the values of one variable at one saved time
-   * Returns the values of one variable, or one function stored with the results, at one saved time of a job&#39;s spatial results: one value per element of the variable&#39;s kind (volume elements, membrane elements, or regions), in element index order, as the mesh&#39;s element tables number them; or, with subdomain, only that compartment&#39;s or membrane&#39;s elements, in ascending element index. A value is missing (null in JSON, a cleared validity bit in Arrow) outside the variable&#39;s domain and where the results stored no value. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one float64 column &#39;value&#39;; the schema metadata carries vcell.variable, vcell.kind, vcell.domain, vcell.timeIndex, vcell.time, vcell.meshId, vcell.subdomain, vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). Post-processing and contour variables, functions not stored with the results, and non-spatial results have no field values here (400). Readable by whoever can read the dataset&#39;s info. The ETag is the valuesVersion, which also depends on the subdomain and the representation; send it back in If-None-Match to get 304 while the values have not changed. Saving later times does not change it.
+   * Returns the values of one variable, or one function stored with the results, at one saved time of a job&#39;s spatial results: one value per element of the variable&#39;s kind (volume elements, membrane elements, or regions), in element index order, as the mesh&#39;s element tables number them; or, with subdomain, only that compartment&#39;s or membrane&#39;s elements, in ascending element index. A value is missing (null in JSON, a cleared validity bit in Arrow) outside the variable&#39;s domain and where the results stored no value. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one float64 column &#39;value&#39;; the schema metadata carries vcell.variable, vcell.kind, vcell.domain, vcell.timeIndex, vcell.time, vcell.meshId, vcell.subdomain, vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). A post-processing variable&#39;s values are served as stored, on the variable&#39;s own grid (meshId &#39;post-processing&#39;; no subdomain). Contour variables, functions not stored with the results, and non-spatial results have no field values here (400). Readable by whoever can read the dataset&#39;s info. The ETag is the valuesVersion, which also depends on the subdomain and the representation; send it back in If-None-Match to get 304 while the values have not changed. Saving later times does not change it.
    * @param simulationId The simulation. (required)
    * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
    * @param timeIndex The saved time: an index into the dataset&#39;s info.times, from 0. (required)
@@ -750,7 +946,7 @@ public class SimulationDataApi {
   }
   /**
    * Get the structure of one mesh of a job&#39;s results
-   * Returns one mesh of a job&#39;s results, as the dataset&#39;s info lists them (meshes): its grid (size, origin, extent, how an element index maps to a position), its volume and membrane regions, and the compartments and membranes they belong to. The per-element tables are separate resources (volume-elements, membrane-elements). Finite volume and moving boundary meshes are served; a Chombo mesh is not (400 unsupported-mesh). Readable by whoever can read the dataset&#39;s info. The ETag is the meshVersion; send it back in If-None-Match to get 304 while the mesh has not changed.
+   * Returns one mesh of a job&#39;s results, as the dataset&#39;s info lists them (meshes): its grid (size, origin, extent, how an element index maps to a position), its volume and membrane regions, and the compartments and membranes they belong to. The per-element tables are separate resources (volume-elements, membrane-elements). Finite volume and moving boundary meshes are served; a Chombo mesh is not (400 unsupported-mesh: its mesh file is chombo-file). Readable by whoever can read the dataset&#39;s info. The ETag is the meshVersion; send it back in If-None-Match to get 304 while the mesh has not changed.
    * @param simulationId The simulation. (required)
    * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
    * @param meshId The mesh, as the dataset&#39;s info lists it (meshes[].meshId); opaque. (required)
@@ -765,7 +961,7 @@ public class SimulationDataApi {
 
   /**
    * Get the structure of one mesh of a job&#39;s results
-   * Returns one mesh of a job&#39;s results, as the dataset&#39;s info lists them (meshes): its grid (size, origin, extent, how an element index maps to a position), its volume and membrane regions, and the compartments and membranes they belong to. The per-element tables are separate resources (volume-elements, membrane-elements). Finite volume and moving boundary meshes are served; a Chombo mesh is not (400 unsupported-mesh). Readable by whoever can read the dataset&#39;s info. The ETag is the meshVersion; send it back in If-None-Match to get 304 while the mesh has not changed.
+   * Returns one mesh of a job&#39;s results, as the dataset&#39;s info lists them (meshes): its grid (size, origin, extent, how an element index maps to a position), its volume and membrane regions, and the compartments and membranes they belong to. The per-element tables are separate resources (volume-elements, membrane-elements). Finite volume and moving boundary meshes are served; a Chombo mesh is not (400 unsupported-mesh: its mesh file is chombo-file). Readable by whoever can read the dataset&#39;s info. The ETag is the meshVersion; send it back in If-None-Match to get 304 while the mesh has not changed.
    * @param simulationId The simulation. (required)
    * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
    * @param meshId The mesh, as the dataset&#39;s info lists it (meshes[].meshId); opaque. (required)
@@ -1143,6 +1339,673 @@ public class SimulationDataApi {
     localVarRequestBuilder.header("Accept", "application/json, application/vnd.apache.arrow.stream, application/problem+json");
 
     localVarRequestBuilder.method("GET", HttpRequest.BodyPublishers.noBody());
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
+  /**
+   * Get the values of one VTU variable at one saved time
+   * Returns the values of one variable of a job&#39;s VTU meshes at one saved time, one per cell (or point) of the variable&#39;s VTU mesh, in the mesh&#39;s order, as the desktop&#39;s 3D viewer reads them. The variable is named by its name and domain, as getVtuVariables lists it; functions stored with the results are evaluated on the server. A value is missing (null in JSON, a cleared validity bit in Arrow) where the results stored none. As an Arrow IPC stream (one float64 column &#39;value&#39;; the schema metadata carries vcell.variable, vcell.domain, vcell.timeIndex, vcell.time, vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). Chombo and moving boundary results only (finite volume results have the mesh endpoints instead); others are 400 unsupported-format. Readable by whoever can read the dataset&#39;s info. The ETag is the valuesVersion, which also depends on the representation; send it back in If-None-Match to get 304 while the values have not changed.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param domain The variable&#39;s VTU domain, as getVtuVariables lists it. (required)
+   * @param timeIndex The saved time: an index into the dataset&#39;s info.times, from 0. (required)
+   * @param variable The variable&#39;s name, as getVtuVariables lists it. (required)
+   * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the values have not changed since. (optional)
+   * @return org.vcell.api.dto.data.VtuFieldValues
+   * @throws ApiException if fails to make API call
+   */
+  public org.vcell.api.dto.data.VtuFieldValues getVtuFieldValues(String simulationId, String jobIndex, String domain, Integer timeIndex, String variable, String ifNoneMatch) throws ApiException {
+    ApiResponse<org.vcell.api.dto.data.VtuFieldValues> localVarResponse = getVtuFieldValuesWithHttpInfo(simulationId, jobIndex, domain, timeIndex, variable, ifNoneMatch);
+    return localVarResponse.getData();
+  }
+
+  /**
+   * Get the values of one VTU variable at one saved time
+   * Returns the values of one variable of a job&#39;s VTU meshes at one saved time, one per cell (or point) of the variable&#39;s VTU mesh, in the mesh&#39;s order, as the desktop&#39;s 3D viewer reads them. The variable is named by its name and domain, as getVtuVariables lists it; functions stored with the results are evaluated on the server. A value is missing (null in JSON, a cleared validity bit in Arrow) where the results stored none. As an Arrow IPC stream (one float64 column &#39;value&#39;; the schema metadata carries vcell.variable, vcell.domain, vcell.timeIndex, vcell.time, vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). Chombo and moving boundary results only (finite volume results have the mesh endpoints instead); others are 400 unsupported-format. Readable by whoever can read the dataset&#39;s info. The ETag is the valuesVersion, which also depends on the representation; send it back in If-None-Match to get 304 while the values have not changed.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param domain The variable&#39;s VTU domain, as getVtuVariables lists it. (required)
+   * @param timeIndex The saved time: an index into the dataset&#39;s info.times, from 0. (required)
+   * @param variable The variable&#39;s name, as getVtuVariables lists it. (required)
+   * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the values have not changed since. (optional)
+   * @return ApiResponse&lt;org.vcell.api.dto.data.VtuFieldValues&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<org.vcell.api.dto.data.VtuFieldValues> getVtuFieldValuesWithHttpInfo(String simulationId, String jobIndex, String domain, Integer timeIndex, String variable, String ifNoneMatch) throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = getVtuFieldValuesRequestBuilder(simulationId, jobIndex, domain, timeIndex, variable, ifNoneMatch);
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("getVtuFieldValues", localVarResponse);
+        }
+        return new ApiResponse<org.vcell.api.dto.data.VtuFieldValues>(
+          localVarResponse.statusCode(),
+          localVarResponse.headers().map(),
+          localVarResponse.body() == null ? null : memberVarObjectMapper.readValue(localVarResponse.body(), new TypeReference<org.vcell.api.dto.data.VtuFieldValues>() {}) // closes the InputStream
+        );
+      } finally {
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder getVtuFieldValuesRequestBuilder(String simulationId, String jobIndex, String domain, Integer timeIndex, String variable, String ifNoneMatch) throws ApiException {
+    // verify the required parameter 'simulationId' is set
+    if (simulationId == null) {
+      throw new ApiException(400, "Missing the required parameter 'simulationId' when calling getVtuFieldValues");
+    }
+    // verify the required parameter 'jobIndex' is set
+    if (jobIndex == null) {
+      throw new ApiException(400, "Missing the required parameter 'jobIndex' when calling getVtuFieldValues");
+    }
+    // verify the required parameter 'domain' is set
+    if (domain == null) {
+      throw new ApiException(400, "Missing the required parameter 'domain' when calling getVtuFieldValues");
+    }
+    // verify the required parameter 'timeIndex' is set
+    if (timeIndex == null) {
+      throw new ApiException(400, "Missing the required parameter 'timeIndex' when calling getVtuFieldValues");
+    }
+    // verify the required parameter 'variable' is set
+    if (variable == null) {
+      throw new ApiException(400, "Missing the required parameter 'variable' when calling getVtuFieldValues");
+    }
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/vtu/field-values"
+        .replace("{simulationId}", ApiClient.urlEncode(simulationId.toString()))
+        .replace("{jobIndex}", ApiClient.urlEncode(jobIndex.toString()));
+
+    List<Pair> localVarQueryParams = new ArrayList<>();
+    StringJoiner localVarQueryStringJoiner = new StringJoiner("&");
+    String localVarQueryParameterBaseName;
+    localVarQueryParameterBaseName = "domain";
+    localVarQueryParams.addAll(ApiClient.parameterToPairs("domain", domain));
+    localVarQueryParameterBaseName = "timeIndex";
+    localVarQueryParams.addAll(ApiClient.parameterToPairs("timeIndex", timeIndex));
+    localVarQueryParameterBaseName = "variable";
+    localVarQueryParams.addAll(ApiClient.parameterToPairs("variable", variable));
+
+    if (!localVarQueryParams.isEmpty() || localVarQueryStringJoiner.length() != 0) {
+      StringJoiner queryJoiner = new StringJoiner("&");
+      localVarQueryParams.forEach(p -> queryJoiner.add(p.getName() + '=' + p.getValue()));
+      if (localVarQueryStringJoiner.length() != 0) {
+        queryJoiner.add(localVarQueryStringJoiner.toString());
+      }
+      localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath + '?' + queryJoiner.toString()));
+    } else {
+      localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+    }
+
+    if (ifNoneMatch != null) {
+      localVarRequestBuilder.header("If-None-Match", ifNoneMatch.toString());
+    }
+    localVarRequestBuilder.header("Accept", "application/json, application/vnd.apache.arrow.stream, application/problem+json");
+
+    localVarRequestBuilder.method("GET", HttpRequest.BodyPublishers.noBody());
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
+  /**
+   * Get a job&#39;s VTU meshes at one saved time
+   * Returns the VTU meshes of one saved time of a job&#39;s results, one per VTU domain, as the desktop&#39;s 3D viewer reads them: as an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one row per domain, with columns &#39;domain&#39; (string), &#39;time&#39; (float64) and &#39;content&#39; (binary, the VTU file&#39;s bytes unchanged); the schema metadata carries vcell.timeIndex, vcell.meshVersion and vcell.rowCount, which a reader must check) or as JSON (the files in base64), up to the JSON limit of bytes (413 above it). Chombo results have one mesh, at time index 0; moving boundary results one per saved time. The server writes the VTU files on first use, into its own scratch space, never into the results. Chombo and moving boundary results only (finite volume results have the mesh endpoints instead); others are 400 unsupported-format. Readable by whoever can read the dataset&#39;s info. The ETag depends on the meshVersion and the representation; send it back in If-None-Match to get 304 while the mesh has not changed.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param timeIndex The saved time: an index into the dataset&#39;s info.times, from 0 (only 0 for Chombo results). (required)
+   * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the meshes have not changed since. (optional)
+   * @return org.vcell.api.dto.data.VtuMeshes
+   * @throws ApiException if fails to make API call
+   */
+  public org.vcell.api.dto.data.VtuMeshes getVtuMeshes(String simulationId, String jobIndex, Integer timeIndex, String ifNoneMatch) throws ApiException {
+    ApiResponse<org.vcell.api.dto.data.VtuMeshes> localVarResponse = getVtuMeshesWithHttpInfo(simulationId, jobIndex, timeIndex, ifNoneMatch);
+    return localVarResponse.getData();
+  }
+
+  /**
+   * Get a job&#39;s VTU meshes at one saved time
+   * Returns the VTU meshes of one saved time of a job&#39;s results, one per VTU domain, as the desktop&#39;s 3D viewer reads them: as an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one row per domain, with columns &#39;domain&#39; (string), &#39;time&#39; (float64) and &#39;content&#39; (binary, the VTU file&#39;s bytes unchanged); the schema metadata carries vcell.timeIndex, vcell.meshVersion and vcell.rowCount, which a reader must check) or as JSON (the files in base64), up to the JSON limit of bytes (413 above it). Chombo results have one mesh, at time index 0; moving boundary results one per saved time. The server writes the VTU files on first use, into its own scratch space, never into the results. Chombo and moving boundary results only (finite volume results have the mesh endpoints instead); others are 400 unsupported-format. Readable by whoever can read the dataset&#39;s info. The ETag depends on the meshVersion and the representation; send it back in If-None-Match to get 304 while the mesh has not changed.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param timeIndex The saved time: an index into the dataset&#39;s info.times, from 0 (only 0 for Chombo results). (required)
+   * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the meshes have not changed since. (optional)
+   * @return ApiResponse&lt;org.vcell.api.dto.data.VtuMeshes&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<org.vcell.api.dto.data.VtuMeshes> getVtuMeshesWithHttpInfo(String simulationId, String jobIndex, Integer timeIndex, String ifNoneMatch) throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = getVtuMeshesRequestBuilder(simulationId, jobIndex, timeIndex, ifNoneMatch);
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("getVtuMeshes", localVarResponse);
+        }
+        return new ApiResponse<org.vcell.api.dto.data.VtuMeshes>(
+          localVarResponse.statusCode(),
+          localVarResponse.headers().map(),
+          localVarResponse.body() == null ? null : memberVarObjectMapper.readValue(localVarResponse.body(), new TypeReference<org.vcell.api.dto.data.VtuMeshes>() {}) // closes the InputStream
+        );
+      } finally {
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder getVtuMeshesRequestBuilder(String simulationId, String jobIndex, Integer timeIndex, String ifNoneMatch) throws ApiException {
+    // verify the required parameter 'simulationId' is set
+    if (simulationId == null) {
+      throw new ApiException(400, "Missing the required parameter 'simulationId' when calling getVtuMeshes");
+    }
+    // verify the required parameter 'jobIndex' is set
+    if (jobIndex == null) {
+      throw new ApiException(400, "Missing the required parameter 'jobIndex' when calling getVtuMeshes");
+    }
+    // verify the required parameter 'timeIndex' is set
+    if (timeIndex == null) {
+      throw new ApiException(400, "Missing the required parameter 'timeIndex' when calling getVtuMeshes");
+    }
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/vtu/meshes"
+        .replace("{simulationId}", ApiClient.urlEncode(simulationId.toString()))
+        .replace("{jobIndex}", ApiClient.urlEncode(jobIndex.toString()));
+
+    List<Pair> localVarQueryParams = new ArrayList<>();
+    StringJoiner localVarQueryStringJoiner = new StringJoiner("&");
+    String localVarQueryParameterBaseName;
+    localVarQueryParameterBaseName = "timeIndex";
+    localVarQueryParams.addAll(ApiClient.parameterToPairs("timeIndex", timeIndex));
+
+    if (!localVarQueryParams.isEmpty() || localVarQueryStringJoiner.length() != 0) {
+      StringJoiner queryJoiner = new StringJoiner("&");
+      localVarQueryParams.forEach(p -> queryJoiner.add(p.getName() + '=' + p.getValue()));
+      if (localVarQueryStringJoiner.length() != 0) {
+        queryJoiner.add(localVarQueryStringJoiner.toString());
+      }
+      localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath + '?' + queryJoiner.toString()));
+    } else {
+      localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+    }
+
+    if (ifNoneMatch != null) {
+      localVarRequestBuilder.header("If-None-Match", ifNoneMatch.toString());
+    }
+    localVarRequestBuilder.header("Accept", "application/json, application/vnd.apache.arrow.stream, application/problem+json");
+
+    localVarRequestBuilder.method("GET", HttpRequest.BodyPublishers.noBody());
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
+  /**
+   * Get the variables of a job&#39;s VTU meshes
+   * Returns the variables of the VTU meshes of a job&#39;s results, as the desktop&#39;s 3D viewer lists them: each named by its name and VTU domain, with the kind of domain, whether its values are on cells or points, and whether it is a quantity of the mesh itself. Chombo and moving boundary results only (finite volume results have the mesh endpoints instead); others are 400 unsupported-format. Readable by whoever can read the dataset&#39;s info. The ETag depends on the results&#39; version; send it back in If-None-Match to get 304 while they have not changed.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the variables have not changed since. (optional)
+   * @return org.vcell.api.dto.data.VtuVariables
+   * @throws ApiException if fails to make API call
+   */
+  public org.vcell.api.dto.data.VtuVariables getVtuVariables(String simulationId, String jobIndex, String ifNoneMatch) throws ApiException {
+    ApiResponse<org.vcell.api.dto.data.VtuVariables> localVarResponse = getVtuVariablesWithHttpInfo(simulationId, jobIndex, ifNoneMatch);
+    return localVarResponse.getData();
+  }
+
+  /**
+   * Get the variables of a job&#39;s VTU meshes
+   * Returns the variables of the VTU meshes of a job&#39;s results, as the desktop&#39;s 3D viewer lists them: each named by its name and VTU domain, with the kind of domain, whether its values are on cells or points, and whether it is a quantity of the mesh itself. Chombo and moving boundary results only (finite volume results have the mesh endpoints instead); others are 400 unsupported-format. Readable by whoever can read the dataset&#39;s info. The ETag depends on the results&#39; version; send it back in If-None-Match to get 304 while they have not changed.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the variables have not changed since. (optional)
+   * @return ApiResponse&lt;org.vcell.api.dto.data.VtuVariables&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<org.vcell.api.dto.data.VtuVariables> getVtuVariablesWithHttpInfo(String simulationId, String jobIndex, String ifNoneMatch) throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = getVtuVariablesRequestBuilder(simulationId, jobIndex, ifNoneMatch);
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("getVtuVariables", localVarResponse);
+        }
+        return new ApiResponse<org.vcell.api.dto.data.VtuVariables>(
+          localVarResponse.statusCode(),
+          localVarResponse.headers().map(),
+          localVarResponse.body() == null ? null : memberVarObjectMapper.readValue(localVarResponse.body(), new TypeReference<org.vcell.api.dto.data.VtuVariables>() {}) // closes the InputStream
+        );
+      } finally {
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder getVtuVariablesRequestBuilder(String simulationId, String jobIndex, String ifNoneMatch) throws ApiException {
+    // verify the required parameter 'simulationId' is set
+    if (simulationId == null) {
+      throw new ApiException(400, "Missing the required parameter 'simulationId' when calling getVtuVariables");
+    }
+    // verify the required parameter 'jobIndex' is set
+    if (jobIndex == null) {
+      throw new ApiException(400, "Missing the required parameter 'jobIndex' when calling getVtuVariables");
+    }
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/vtu/variables"
+        .replace("{simulationId}", ApiClient.urlEncode(simulationId.toString()))
+        .replace("{jobIndex}", ApiClient.urlEncode(jobIndex.toString()));
+
+    localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+
+    if (ifNoneMatch != null) {
+      localVarRequestBuilder.header("If-None-Match", ifNoneMatch.toString());
+    }
+    localVarRequestBuilder.header("Accept", "application/json, application/problem+json");
+
+    localVarRequestBuilder.method("GET", HttpRequest.BodyPublishers.noBody());
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
+  /**
+   * Get several files of a job&#39;s FEniCSx results bundle
+   * Returns files of a job&#39;s FEniCSx results bundle, by their paths relative to the bundle (1 to 256): for the longest prefix of the paths that fits in one reply (8 MB of files, the first file always), one entry per path in request order, without content where the bundle has no such file (yet); the client asks again for the rest. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; columns &#39;path&#39; (string) and &#39;content&#39; (binary, null when absent); the schema metadata carries vcell.rowCount, which a reader must check) or as JSON (the files in base64, within the JSON limit of bytes). A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset&#39;s info; not cached. Desktop transport: the bundle&#39;s layout is the FEniCSx solver&#39;s, not a stable public contract; it may change with the solver.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param orgVcellApiDtoDataFenicsBundleFilesQuery  (required)
+   * @return org.vcell.api.dto.data.FenicsBundleFiles
+   * @throws ApiException if fails to make API call
+   */
+  public org.vcell.api.dto.data.FenicsBundleFiles queryFenicsBundleFiles(String simulationId, String jobIndex, org.vcell.api.dto.data.FenicsBundleFilesQuery orgVcellApiDtoDataFenicsBundleFilesQuery) throws ApiException {
+    ApiResponse<org.vcell.api.dto.data.FenicsBundleFiles> localVarResponse = queryFenicsBundleFilesWithHttpInfo(simulationId, jobIndex, orgVcellApiDtoDataFenicsBundleFilesQuery);
+    return localVarResponse.getData();
+  }
+
+  /**
+   * Get several files of a job&#39;s FEniCSx results bundle
+   * Returns files of a job&#39;s FEniCSx results bundle, by their paths relative to the bundle (1 to 256): for the longest prefix of the paths that fits in one reply (8 MB of files, the first file always), one entry per path in request order, without content where the bundle has no such file (yet); the client asks again for the rest. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; columns &#39;path&#39; (string) and &#39;content&#39; (binary, null when absent); the schema metadata carries vcell.rowCount, which a reader must check) or as JSON (the files in base64, within the JSON limit of bytes). A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset&#39;s info; not cached. Desktop transport: the bundle&#39;s layout is the FEniCSx solver&#39;s, not a stable public contract; it may change with the solver.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param orgVcellApiDtoDataFenicsBundleFilesQuery  (required)
+   * @return ApiResponse&lt;org.vcell.api.dto.data.FenicsBundleFiles&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<org.vcell.api.dto.data.FenicsBundleFiles> queryFenicsBundleFilesWithHttpInfo(String simulationId, String jobIndex, org.vcell.api.dto.data.FenicsBundleFilesQuery orgVcellApiDtoDataFenicsBundleFilesQuery) throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = queryFenicsBundleFilesRequestBuilder(simulationId, jobIndex, orgVcellApiDtoDataFenicsBundleFilesQuery);
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("queryFenicsBundleFiles", localVarResponse);
+        }
+        return new ApiResponse<org.vcell.api.dto.data.FenicsBundleFiles>(
+          localVarResponse.statusCode(),
+          localVarResponse.headers().map(),
+          localVarResponse.body() == null ? null : memberVarObjectMapper.readValue(localVarResponse.body(), new TypeReference<org.vcell.api.dto.data.FenicsBundleFiles>() {}) // closes the InputStream
+        );
+      } finally {
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder queryFenicsBundleFilesRequestBuilder(String simulationId, String jobIndex, org.vcell.api.dto.data.FenicsBundleFilesQuery orgVcellApiDtoDataFenicsBundleFilesQuery) throws ApiException {
+    // verify the required parameter 'simulationId' is set
+    if (simulationId == null) {
+      throw new ApiException(400, "Missing the required parameter 'simulationId' when calling queryFenicsBundleFiles");
+    }
+    // verify the required parameter 'jobIndex' is set
+    if (jobIndex == null) {
+      throw new ApiException(400, "Missing the required parameter 'jobIndex' when calling queryFenicsBundleFiles");
+    }
+    // verify the required parameter 'orgVcellApiDtoDataFenicsBundleFilesQuery' is set
+    if (orgVcellApiDtoDataFenicsBundleFilesQuery == null) {
+      throw new ApiException(400, "Missing the required parameter 'orgVcellApiDtoDataFenicsBundleFilesQuery' when calling queryFenicsBundleFiles");
+    }
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/fenics-bundle/files/query"
+        .replace("{simulationId}", ApiClient.urlEncode(simulationId.toString()))
+        .replace("{jobIndex}", ApiClient.urlEncode(jobIndex.toString()));
+
+    localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+
+    localVarRequestBuilder.header("Content-Type", "application/json");
+    localVarRequestBuilder.header("Accept", "application/json, application/vnd.apache.arrow.stream, application/problem+json");
+
+    try {
+      byte[] localVarPostBody = memberVarObjectMapper.writeValueAsBytes(orgVcellApiDtoDataFenicsBundleFilesQuery);
+      localVarRequestBuilder.method("POST", HttpRequest.BodyPublishers.ofByteArray(localVarPostBody));
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
+  /**
+   * Locate points in a job&#39;s moving FEniCSx mesh row by row
+   * Locates lab-frame points (1 to 4,096, x, y, z) in a moving FEniCSx mesh at each row (1 to 1,000), as the desktop locates them, and returns per answered row the cell each point fell in (its index, VTK type and vertices), the located cells&#39; vertices with their positions in that row, and the arrays&#39; values (0 to 16 arrays) at those vertices, for the longest prefix of the rows that fits in one reply&#39;s values and work; the client asks again for the rest. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset&#39;s info; not cached. Desktop transport: the bundle&#39;s layout is the FEniCSx solver&#39;s, not a stable public contract; it may change with the solver.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param orgVcellApiDtoDataFenicsLocatedSamplesQuery  (required)
+   * @return org.vcell.api.dto.data.FenicsLocatedSamples
+   * @throws ApiException if fails to make API call
+   */
+  public org.vcell.api.dto.data.FenicsLocatedSamples queryFenicsBundleLocatedSamples(String simulationId, String jobIndex, org.vcell.api.dto.data.FenicsLocatedSamplesQuery orgVcellApiDtoDataFenicsLocatedSamplesQuery) throws ApiException {
+    ApiResponse<org.vcell.api.dto.data.FenicsLocatedSamples> localVarResponse = queryFenicsBundleLocatedSamplesWithHttpInfo(simulationId, jobIndex, orgVcellApiDtoDataFenicsLocatedSamplesQuery);
+    return localVarResponse.getData();
+  }
+
+  /**
+   * Locate points in a job&#39;s moving FEniCSx mesh row by row
+   * Locates lab-frame points (1 to 4,096, x, y, z) in a moving FEniCSx mesh at each row (1 to 1,000), as the desktop locates them, and returns per answered row the cell each point fell in (its index, VTK type and vertices), the located cells&#39; vertices with their positions in that row, and the arrays&#39; values (0 to 16 arrays) at those vertices, for the longest prefix of the rows that fits in one reply&#39;s values and work; the client asks again for the rest. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset&#39;s info; not cached. Desktop transport: the bundle&#39;s layout is the FEniCSx solver&#39;s, not a stable public contract; it may change with the solver.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param orgVcellApiDtoDataFenicsLocatedSamplesQuery  (required)
+   * @return ApiResponse&lt;org.vcell.api.dto.data.FenicsLocatedSamples&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<org.vcell.api.dto.data.FenicsLocatedSamples> queryFenicsBundleLocatedSamplesWithHttpInfo(String simulationId, String jobIndex, org.vcell.api.dto.data.FenicsLocatedSamplesQuery orgVcellApiDtoDataFenicsLocatedSamplesQuery) throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = queryFenicsBundleLocatedSamplesRequestBuilder(simulationId, jobIndex, orgVcellApiDtoDataFenicsLocatedSamplesQuery);
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("queryFenicsBundleLocatedSamples", localVarResponse);
+        }
+        return new ApiResponse<org.vcell.api.dto.data.FenicsLocatedSamples>(
+          localVarResponse.statusCode(),
+          localVarResponse.headers().map(),
+          localVarResponse.body() == null ? null : memberVarObjectMapper.readValue(localVarResponse.body(), new TypeReference<org.vcell.api.dto.data.FenicsLocatedSamples>() {}) // closes the InputStream
+        );
+      } finally {
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder queryFenicsBundleLocatedSamplesRequestBuilder(String simulationId, String jobIndex, org.vcell.api.dto.data.FenicsLocatedSamplesQuery orgVcellApiDtoDataFenicsLocatedSamplesQuery) throws ApiException {
+    // verify the required parameter 'simulationId' is set
+    if (simulationId == null) {
+      throw new ApiException(400, "Missing the required parameter 'simulationId' when calling queryFenicsBundleLocatedSamples");
+    }
+    // verify the required parameter 'jobIndex' is set
+    if (jobIndex == null) {
+      throw new ApiException(400, "Missing the required parameter 'jobIndex' when calling queryFenicsBundleLocatedSamples");
+    }
+    // verify the required parameter 'orgVcellApiDtoDataFenicsLocatedSamplesQuery' is set
+    if (orgVcellApiDtoDataFenicsLocatedSamplesQuery == null) {
+      throw new ApiException(400, "Missing the required parameter 'orgVcellApiDtoDataFenicsLocatedSamplesQuery' when calling queryFenicsBundleLocatedSamples");
+    }
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/fenics-bundle/located-samples/query"
+        .replace("{simulationId}", ApiClient.urlEncode(simulationId.toString()))
+        .replace("{jobIndex}", ApiClient.urlEncode(jobIndex.toString()));
+
+    localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+
+    localVarRequestBuilder.header("Content-Type", "application/json");
+    localVarRequestBuilder.header("Accept", "application/json, application/problem+json");
+
+    try {
+      byte[] localVarPostBody = memberVarObjectMapper.writeValueAsBytes(orgVcellApiDtoDataFenicsLocatedSamplesQuery);
+      localVarRequestBuilder.method("POST", HttpRequest.BodyPublishers.ofByteArray(localVarPostBody));
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
+  /**
+   * Get some values of some arrays of a job&#39;s FEniCSx results bundle
+   * Returns, for each array (1 to 16, relative to the bundle, all of one row length), at each row (1 to 1,000), its values at the indices (1 to 65,536, strictly increasing), decoded on the server, for the longest prefix of the rows that fits in one reply (2^20 values for Arrow, the JSON limit for JSON); the client asks again for the rest. An unwritten row holds the array&#39;s fill value and is marked unwritten. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one row per (array, answered row), array-major, with columns &#39;array&#39; (int32, an index into arrays), &#39;row&#39; (int32), &#39;written&#39; (bool) and &#39;values&#39; (fixed-size list of float64, one per index); the schema metadata carries vcell.arrays, vcell.indices and vcell.rowCount, which a reader must check) or as JSON. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset&#39;s info; not cached. Desktop transport: the bundle&#39;s layout is the FEniCSx solver&#39;s, not a stable public contract; it may change with the solver.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param orgVcellApiDtoDataFenicsSamplesQuery  (required)
+   * @return org.vcell.api.dto.data.FenicsSamples
+   * @throws ApiException if fails to make API call
+   */
+  public org.vcell.api.dto.data.FenicsSamples queryFenicsBundleSamples(String simulationId, String jobIndex, org.vcell.api.dto.data.FenicsSamplesQuery orgVcellApiDtoDataFenicsSamplesQuery) throws ApiException {
+    ApiResponse<org.vcell.api.dto.data.FenicsSamples> localVarResponse = queryFenicsBundleSamplesWithHttpInfo(simulationId, jobIndex, orgVcellApiDtoDataFenicsSamplesQuery);
+    return localVarResponse.getData();
+  }
+
+  /**
+   * Get some values of some arrays of a job&#39;s FEniCSx results bundle
+   * Returns, for each array (1 to 16, relative to the bundle, all of one row length), at each row (1 to 1,000), its values at the indices (1 to 65,536, strictly increasing), decoded on the server, for the longest prefix of the rows that fits in one reply (2^20 values for Arrow, the JSON limit for JSON); the client asks again for the rest. An unwritten row holds the array&#39;s fill value and is marked unwritten. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one row per (array, answered row), array-major, with columns &#39;array&#39; (int32, an index into arrays), &#39;row&#39; (int32), &#39;written&#39; (bool) and &#39;values&#39; (fixed-size list of float64, one per index); the schema metadata carries vcell.arrays, vcell.indices and vcell.rowCount, which a reader must check) or as JSON. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset&#39;s info; not cached. Desktop transport: the bundle&#39;s layout is the FEniCSx solver&#39;s, not a stable public contract; it may change with the solver.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param orgVcellApiDtoDataFenicsSamplesQuery  (required)
+   * @return ApiResponse&lt;org.vcell.api.dto.data.FenicsSamples&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<org.vcell.api.dto.data.FenicsSamples> queryFenicsBundleSamplesWithHttpInfo(String simulationId, String jobIndex, org.vcell.api.dto.data.FenicsSamplesQuery orgVcellApiDtoDataFenicsSamplesQuery) throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = queryFenicsBundleSamplesRequestBuilder(simulationId, jobIndex, orgVcellApiDtoDataFenicsSamplesQuery);
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("queryFenicsBundleSamples", localVarResponse);
+        }
+        return new ApiResponse<org.vcell.api.dto.data.FenicsSamples>(
+          localVarResponse.statusCode(),
+          localVarResponse.headers().map(),
+          localVarResponse.body() == null ? null : memberVarObjectMapper.readValue(localVarResponse.body(), new TypeReference<org.vcell.api.dto.data.FenicsSamples>() {}) // closes the InputStream
+        );
+      } finally {
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder queryFenicsBundleSamplesRequestBuilder(String simulationId, String jobIndex, org.vcell.api.dto.data.FenicsSamplesQuery orgVcellApiDtoDataFenicsSamplesQuery) throws ApiException {
+    // verify the required parameter 'simulationId' is set
+    if (simulationId == null) {
+      throw new ApiException(400, "Missing the required parameter 'simulationId' when calling queryFenicsBundleSamples");
+    }
+    // verify the required parameter 'jobIndex' is set
+    if (jobIndex == null) {
+      throw new ApiException(400, "Missing the required parameter 'jobIndex' when calling queryFenicsBundleSamples");
+    }
+    // verify the required parameter 'orgVcellApiDtoDataFenicsSamplesQuery' is set
+    if (orgVcellApiDtoDataFenicsSamplesQuery == null) {
+      throw new ApiException(400, "Missing the required parameter 'orgVcellApiDtoDataFenicsSamplesQuery' when calling queryFenicsBundleSamples");
+    }
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/fenics-bundle/samples/query"
+        .replace("{simulationId}", ApiClient.urlEncode(simulationId.toString()))
+        .replace("{jobIndex}", ApiClient.urlEncode(jobIndex.toString()));
+
+    localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+
+    localVarRequestBuilder.header("Content-Type", "application/json");
+    localVarRequestBuilder.header("Accept", "application/json, application/vnd.apache.arrow.stream, application/problem+json");
+
+    try {
+      byte[] localVarPostBody = memberVarObjectMapper.writeValueAsBytes(orgVcellApiDtoDataFenicsSamplesQuery);
+      localVarRequestBuilder.method("POST", HttpRequest.BodyPublishers.ofByteArray(localVarPostBody));
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
+  /**
+   * Get the values of one field data variable at one saved time, with functions of the caller&#39;s own
+   * Returns what getFieldDataFieldValues returns, for a variable that may also be one of the functions the body defines, exactly as queryFieldValues does for a job&#39;s results (docs/api-v2-3d-viewer-data-design.md §4 E2): the same body, limits and evaluation. Readable by the field data&#39;s owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. A POST is not cached: the response carries the valuesVersion but no ETag.
+   * @param fieldDataId The field data set. (required)
+   * @param orgVcellApiDtoDataFieldValuesQuery  (required)
+   * @return org.vcell.api.dto.data.FieldValues
+   * @throws ApiException if fails to make API call
+   */
+  public org.vcell.api.dto.data.FieldValues queryFieldDataFieldValues(String fieldDataId, org.vcell.api.dto.data.FieldValuesQuery orgVcellApiDtoDataFieldValuesQuery) throws ApiException {
+    ApiResponse<org.vcell.api.dto.data.FieldValues> localVarResponse = queryFieldDataFieldValuesWithHttpInfo(fieldDataId, orgVcellApiDtoDataFieldValuesQuery);
+    return localVarResponse.getData();
+  }
+
+  /**
+   * Get the values of one field data variable at one saved time, with functions of the caller&#39;s own
+   * Returns what getFieldDataFieldValues returns, for a variable that may also be one of the functions the body defines, exactly as queryFieldValues does for a job&#39;s results (docs/api-v2-3d-viewer-data-design.md §4 E2): the same body, limits and evaluation. Readable by the field data&#39;s owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. A POST is not cached: the response carries the valuesVersion but no ETag.
+   * @param fieldDataId The field data set. (required)
+   * @param orgVcellApiDtoDataFieldValuesQuery  (required)
+   * @return ApiResponse&lt;org.vcell.api.dto.data.FieldValues&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<org.vcell.api.dto.data.FieldValues> queryFieldDataFieldValuesWithHttpInfo(String fieldDataId, org.vcell.api.dto.data.FieldValuesQuery orgVcellApiDtoDataFieldValuesQuery) throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = queryFieldDataFieldValuesRequestBuilder(fieldDataId, orgVcellApiDtoDataFieldValuesQuery);
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("queryFieldDataFieldValues", localVarResponse);
+        }
+        return new ApiResponse<org.vcell.api.dto.data.FieldValues>(
+          localVarResponse.statusCode(),
+          localVarResponse.headers().map(),
+          localVarResponse.body() == null ? null : memberVarObjectMapper.readValue(localVarResponse.body(), new TypeReference<org.vcell.api.dto.data.FieldValues>() {}) // closes the InputStream
+        );
+      } finally {
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder queryFieldDataFieldValuesRequestBuilder(String fieldDataId, org.vcell.api.dto.data.FieldValuesQuery orgVcellApiDtoDataFieldValuesQuery) throws ApiException {
+    // verify the required parameter 'fieldDataId' is set
+    if (fieldDataId == null) {
+      throw new ApiException(400, "Missing the required parameter 'fieldDataId' when calling queryFieldDataFieldValues");
+    }
+    // verify the required parameter 'orgVcellApiDtoDataFieldValuesQuery' is set
+    if (orgVcellApiDtoDataFieldValuesQuery == null) {
+      throw new ApiException(400, "Missing the required parameter 'orgVcellApiDtoDataFieldValuesQuery' when calling queryFieldDataFieldValues");
+    }
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/api/v2/data/field-data/{fieldDataId}/field-values/query"
+        .replace("{fieldDataId}", ApiClient.urlEncode(fieldDataId.toString()));
+
+    localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+
+    localVarRequestBuilder.header("Content-Type", "application/json");
+    localVarRequestBuilder.header("Accept", "application/json, application/vnd.apache.arrow.stream, application/problem+json");
+
+    try {
+      byte[] localVarPostBody = memberVarObjectMapper.writeValueAsBytes(orgVcellApiDtoDataFieldValuesQuery);
+      localVarRequestBuilder.method("POST", HttpRequest.BodyPublishers.ofByteArray(localVarPostBody));
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
     if (memberVarReadTimeout != null) {
       localVarRequestBuilder.timeout(memberVarReadTimeout);
     }

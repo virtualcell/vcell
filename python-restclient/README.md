@@ -153,7 +153,9 @@ Class | Method | HTTP request | Description
 *SimulationResourceApi* | [**get_simulation_status**](docs/SimulationResourceApi.md#get_simulation_status) | **GET** /api/v1/Simulation/{simID}/simulationStatus | Get the status of simulation running
 *SimulationResourceApi* | [**start_simulation**](docs/SimulationResourceApi.md#start_simulation) | **POST** /api/v1/Simulation/{simID}/startSimulation | Start a simulation.
 *SimulationResourceApi* | [**stop_simulation**](docs/SimulationResourceApi.md#stop_simulation) | **POST** /api/v1/Simulation/{simID}/stopSimulation | Stop a simulation.
+*SimulationDataApi* | [**get_chombo_mesh_file**](docs/SimulationDataApi.md#get_chombo_mesh_file) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId}/chombo-file | Get the mesh file of a job&#39;s Chombo results
 *SimulationDataApi* | [**get_dataset_info**](docs/SimulationDataApi.md#get_dataset_info) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/info | Get the metadata of one job&#39;s results
+*SimulationDataApi* | [**get_fenics_bundle_file**](docs/SimulationDataApi.md#get_fenics_bundle_file) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/fenics-bundle/file | Get one file of a job&#39;s FEniCSx results bundle
 *SimulationDataApi* | [**get_field_data_field_values**](docs/SimulationDataApi.md#get_field_data_field_values) | **GET** /api/v2/data/field-data/{fieldDataId}/field-values | Get the values of one field data variable at one saved time
 *SimulationDataApi* | [**get_field_data_info**](docs/SimulationDataApi.md#get_field_data_info) | **GET** /api/v2/data/field-data/{fieldDataId}/info | Get the metadata of one field data set
 *SimulationDataApi* | [**get_field_data_mesh**](docs/SimulationDataApi.md#get_field_data_mesh) | **GET** /api/v2/data/field-data/{fieldDataId}/meshes/{meshId} | Get the structure of one mesh of a field data set
@@ -164,6 +166,13 @@ Class | Method | HTTP request | Description
 *SimulationDataApi* | [**get_mesh_membrane_elements**](docs/SimulationDataApi.md#get_mesh_membrane_elements) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId}/membrane-elements | Get the membrane element table of a mesh
 *SimulationDataApi* | [**get_mesh_volume_elements**](docs/SimulationDataApi.md#get_mesh_volume_elements) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId}/volume-elements | Get the volume element table of a mesh
 *SimulationDataApi* | [**get_particles**](docs/SimulationDataApi.md#get_particles) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/particles | Get the particle positions at one saved time
+*SimulationDataApi* | [**get_vtu_field_values**](docs/SimulationDataApi.md#get_vtu_field_values) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/vtu/field-values | Get the values of one VTU variable at one saved time
+*SimulationDataApi* | [**get_vtu_meshes**](docs/SimulationDataApi.md#get_vtu_meshes) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/vtu/meshes | Get a job&#39;s VTU meshes at one saved time
+*SimulationDataApi* | [**get_vtu_variables**](docs/SimulationDataApi.md#get_vtu_variables) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/vtu/variables | Get the variables of a job&#39;s VTU meshes
+*SimulationDataApi* | [**query_fenics_bundle_files**](docs/SimulationDataApi.md#query_fenics_bundle_files) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/fenics-bundle/files/query | Get several files of a job&#39;s FEniCSx results bundle
+*SimulationDataApi* | [**query_fenics_bundle_located_samples**](docs/SimulationDataApi.md#query_fenics_bundle_located_samples) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/fenics-bundle/located-samples/query | Locate points in a job&#39;s moving FEniCSx mesh row by row
+*SimulationDataApi* | [**query_fenics_bundle_samples**](docs/SimulationDataApi.md#query_fenics_bundle_samples) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/fenics-bundle/samples/query | Get some values of some arrays of a job&#39;s FEniCSx results bundle
+*SimulationDataApi* | [**query_field_data_field_values**](docs/SimulationDataApi.md#query_field_data_field_values) | **POST** /api/v2/data/field-data/{fieldDataId}/field-values/query | Get the values of one field data variable at one saved time, with functions of the caller&#39;s own
 *SimulationDataApi* | [**query_field_values**](docs/SimulationDataApi.md#query_field_values) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/field-values/query | Get the values of one variable at one saved time, with functions of the caller&#39;s own
 *SimulationsApi* | [**get_simulation_run**](docs/SimulationsApi.md#get_simulation_run) | **GET** /api/v2/simulations/{simulationId}/runs/{runId} | Get a run of a simulation
 *SimulationsApi* | [**get_simulation_run_request**](docs/SimulationsApi.md#get_simulation_run_request) | **GET** /api/v2/simulations/{simulationId}/run-requests/{requestId} | Get a run request
@@ -244,6 +253,13 @@ Class | Method | HTTP request | Description
  - [ExportableDataType](docs/ExportableDataType.md)
  - [Extent](docs/Extent.md)
  - [ExternalDataIdentifier](docs/ExternalDataIdentifier.md)
+ - [FenicsBundleFile](docs/FenicsBundleFile.md)
+ - [FenicsBundleFiles](docs/FenicsBundleFiles.md)
+ - [FenicsBundleFilesQuery](docs/FenicsBundleFilesQuery.md)
+ - [FenicsLocatedSamples](docs/FenicsLocatedSamples.md)
+ - [FenicsLocatedSamplesQuery](docs/FenicsLocatedSamplesQuery.md)
+ - [FenicsSamples](docs/FenicsSamples.md)
+ - [FenicsSamplesQuery](docs/FenicsSamplesQuery.md)
  - [FieldData](docs/FieldData.md)
  - [FieldDataReference](docs/FieldDataReference.md)
  - [FieldDataSavedResults](docs/FieldDataSavedResults.md)
@@ -351,6 +367,13 @@ Class | Method | HTTP request | Description
  - [VersionInfo](docs/VersionInfo.md)
  - [VersionRep](docs/VersionRep.md)
  - [VolumeRegion](docs/VolumeRegion.md)
+ - [VtuDomainKind](docs/VtuDomainKind.md)
+ - [VtuFieldValues](docs/VtuFieldValues.md)
+ - [VtuLocation](docs/VtuLocation.md)
+ - [VtuMesh](docs/VtuMesh.md)
+ - [VtuMeshes](docs/VtuMeshes.md)
+ - [VtuVariable](docs/VtuVariable.md)
+ - [VtuVariables](docs/VtuVariables.md)
 
 
 <a id="documentation-for-authorization"></a>

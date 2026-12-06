@@ -4522,12 +4522,12 @@ paths:
         \ vcell.time, vcell.meshId, vcell.subdomain, vcell.valuesVersion and vcell.rowCount,\
         \ which a reader must check) or as JSON, up to the JSON limit of values (413\
         \ above it). The variable may be a function stored with the field data, evaluated\
-        \ as getFieldValues evaluates a stored function; there is no query form with\
-        \ the caller's own functions here. Readable by the field data's owner and\
-        \ administrators only; anyone else, anonymous callers included, gets 404 (not-found),\
-        \ as for field data that does not exist. The ETag is the valuesVersion, which\
-        \ also depends on the subdomain and the representation; send it back in If-None-Match\
-        \ to get 304 while the values have not changed."
+        \ as getFieldValues evaluates a stored function; queryFieldDataFieldValues\
+        \ takes functions of the caller's own. Readable by the field data's owner\
+        \ and administrators only; anyone else, anonymous callers included, gets 404\
+        \ (not-found), as for field data that does not exist. The ETag is the valuesVersion,\
+        \ which also depends on the subdomain and the representation; send it back\
+        \ in If-None-Match to get 304 while the values have not changed."
       operationId: getFieldDataFieldValues
       parameters:
       - description: The field data set.
@@ -4728,6 +4728,169 @@ paths:
       summary: Get the values of one field data variable at one saved time
       tags:
       - Simulation data
+      x-accepts: application/json
+  /api/v2/data/field-data/{fieldDataId}/field-values/query:
+    post:
+      description: "Returns what getFieldDataFieldValues returns, for a variable that\
+        \ may also be one of the functions the body defines, exactly as queryFieldValues\
+        \ does for a job's results (docs/api-v2-3d-viewer-data-design.md §4 E2): the\
+        \ same body, limits and evaluation. Readable by the field data's owner and\
+        \ administrators only; anyone else, anonymous callers included, gets 404 (not-found),\
+        \ as for field data that does not exist. A POST is not cached: the response\
+        \ carries the valuesVersion but no ETag."
+      operationId: queryFieldDataFieldValues
+      parameters:
+      - description: The field data set.
+        explode: false
+        in: path
+        name: fieldDataId
+        required: true
+        schema:
+          example: "301234568"
+          type: string
+        style: simple
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FieldValuesQuery'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FieldValues'
+            application/vnd.apache.arrow.stream:
+              schema:
+                format: binary
+                type: string
+          description: The values.
+          headers:
+            Cache-Control:
+              description: "private, no-cache."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem bad-request: the body is not JSON of this shape. Problem\
+            \ validation-failed: as for queryFieldValues; and the field data id is\
+            \ not a number (code invalid-id)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: as for the field data's info."
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem forbidden: as for the field data's info."
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: no such field data, or not field data the\
+            \ caller can read. Problem no-results: the field data's files are missing."
+        "406":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: neither JSON nor the Arrow stream is\
+            \ acceptable."
+        "411":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the request has no Content-Length (a\
+            \ chunked body); send the body with its length."
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-large: the JSON form would have more values than\
+            \ its limit (ask for application/vnd.apache.arrow.stream, or for one subdomain),\
+            \ or the field more values than one response may carry."
+        "415":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the body is not application/json."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error, such as stored\
+            \ values that cannot be read."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: simulation storage did not answer\
+            \ in time or is busy, or the server is reading too much data now. Retry\
+            \ after the Retry-After header's seconds. Also when this server's capacity\
+            \ for anonymous callers is full (sign in, or retry after Retry-After seconds)."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+      security:
+      - openId: []
+      - {}
+      summary: "Get the values of one field data variable at one saved time, with\
+        \ functions of the caller's own"
+      tags:
+      - Simulation data
+      x-content-type: application/json
       x-accepts: application/json
   /api/v2/data/field-data/{fieldDataId}/info:
     get:
@@ -5428,6 +5591,757 @@ paths:
       tags:
       - Simulation data
       x-accepts: application/json
+  /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/fenics-bundle/file:
+    get:
+      description: "Returns one file of a job's FEniCSx results bundle, by its path\
+        \ relative to the bundle, its bytes unchanged: a .vtu mesh as application/xml,\
+        \ the bundle's .zattrs, .zarray and .zgroup metadata as application/json,\
+        \ anything else (zlib-compressed array chunks) as application/octet-stream.\
+        \ A file the bundle does not have (yet) is 404 not-found: normal for a chunk\
+        \ a running solver has not written. Files over the server's size limit are\
+        \ 413. Readable by whoever can read the dataset's info. The ETag depends on\
+        \ the file's size and modification time: a written chunk never changes, while\
+        \ the bundle's manifest changes as a run writes. Desktop transport: the bundle's\
+        \ layout is the FEniCSx solver's, not a stable public contract; it may change\
+        \ with the solver."
+      operationId: getFenicsBundleFile
+      parameters:
+      - description: The simulation.
+        explode: false
+        in: path
+        name: simulationId
+        required: true
+        schema:
+          example: "301234567"
+          type: string
+        style: simple
+      - description: "The job's index, from 0: its parameter scan point."
+        explode: false
+        in: path
+        name: jobIndex
+        required: true
+        schema:
+          example: "0"
+          type: string
+        style: simple
+      - description: "The file's path relative to the bundle, such as cyto/u/3.0 or\
+          \ .zattrs."
+        example: cyto/u/3.0
+        explode: true
+        in: query
+        name: path
+        required: true
+        schema:
+          type: string
+        style: form
+      - description: The ETag of a copy the caller already has; 304 if the file has
+          not changed since.
+        example: '"51be0f9a2c7d4e18"'
+        explode: false
+        in: header
+        name: If-None-Match
+        required: false
+        schema:
+          type: string
+        style: simple
+      responses:
+        "200":
+          content:
+            application/octet-stream:
+              schema:
+                format: binary
+                type: string
+            application/xml:
+              schema:
+                format: binary
+                type: string
+            application/json:
+              schema:
+                format: binary
+                type: string
+          description: The file's bytes.
+          headers:
+            ETag:
+              description: "The file's version, quoted."
+              explode: false
+              schema:
+                type: string
+              style: simple
+            Cache-Control:
+              description: "private, no-cache: revalidate before reuse."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "304":
+          description: "Not modified: If-None-Match names the file's current version."
+          headers:
+            ETag:
+              description: "The file's version, quoted."
+              explode: false
+              schema:
+                type: string
+              style: simple
+            Cache-Control:
+              description: "private, no-cache: revalidate before reuse."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem validation-failed: an id in the path is not valid\
+            \ (code invalid-id); path is missing (code required); path is sent more\
+            \ than once, is not a plain path relative to the bundle, escapes it or\
+            \ is not a regular file of it (code invalid-value); the results are not\
+            \ FEniCSx results (code unsupported-format)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired, or this server does not allow anonymous data reads and the\
+            \ caller is anonymous or its login has no linked VCell account."
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem forbidden: a token was sent for a login linked to\
+            \ more than one VCell account."
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: no such simulation, not one the caller\
+            \ can read, or no such job index. Problem no-results: the simulation has\
+            \ no results for this job. Problem not-found also when the bundle has\
+            \ no such file (yet)."
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-large: the file is larger than one response may\
+            \ carry. Also when a caller who is not signed in (no token, or a login\
+            \ with no linked VCell account) asks for more than this server reads for\
+            \ such callers at once: sign in."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error, such as a\
+            \ file that cannot be read."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: simulation storage did not answer\
+            \ in time or is busy, or the server is reading too much data now. Retry\
+            \ after the Retry-After header's seconds. Also when this server's capacity\
+            \ for anonymous callers is full (sign in, or retry after Retry-After seconds)."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+      security:
+      - openId: []
+      - {}
+      summary: Get one file of a job's FEniCSx results bundle
+      tags:
+      - Simulation data
+      x-accepts: application/json
+  /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/fenics-bundle/files/query:
+    post:
+      description: "Returns files of a job's FEniCSx results bundle, by their paths\
+        \ relative to the bundle (1 to 256): for the longest prefix of the paths that\
+        \ fits in one reply (8 MB of files, the first file always), one entry per\
+        \ path in request order, without content where the bundle has no such file\
+        \ (yet); the client asks again for the rest. As an Arrow IPC stream (Accept:\
+        \ application/vnd.apache.arrow.stream; columns 'path' (string) and 'content'\
+        \ (binary, null when absent); the schema metadata carries vcell.rowCount,\
+        \ which a reader must check) or as JSON (the files in base64, within the JSON\
+        \ limit of bytes). A safe, side-effect-free query: POST only because its body\
+        \ may be long. Readable by whoever can read the dataset's info; not cached.\
+        \ Desktop transport: the bundle's layout is the FEniCSx solver's, not a stable\
+        \ public contract; it may change with the solver."
+      operationId: queryFenicsBundleFiles
+      parameters:
+      - description: The simulation.
+        explode: false
+        in: path
+        name: simulationId
+        required: true
+        schema:
+          example: "301234567"
+          type: string
+        style: simple
+      - description: "The job's index, from 0: its parameter scan point."
+        explode: false
+        in: path
+        name: jobIndex
+        required: true
+        schema:
+          example: "0"
+          type: string
+        style: simple
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FenicsBundleFilesQuery'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FenicsBundleFiles'
+            application/vnd.apache.arrow.stream:
+              schema:
+                format: binary
+                type: string
+          description: The files of a prefix of the paths.
+          headers:
+            Cache-Control:
+              description: "private, no-cache."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem bad-request: the body is not JSON of this shape. Problem\
+            \ validation-failed: an id in the path is not valid (code invalid-id);\
+            \ paths is missing or empty (code required); more than 256 paths or a\
+            \ body over 1 MB (code too-many); a path is not a plain path relative\
+            \ to the bundle, escapes it or is not a regular file of it (code invalid-value);\
+            \ the results are not FEniCSx results (code unsupported-format)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired, or this server does not allow anonymous data reads and the\
+            \ caller is anonymous or its login has no linked VCell account."
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem forbidden: a token was sent for a login linked to\
+            \ more than one VCell account."
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: no such simulation, not one the caller\
+            \ can read, or no such job index. Problem no-results: the simulation has\
+            \ no results for this job."
+        "406":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: neither JSON nor the Arrow stream is\
+            \ acceptable."
+        "411":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the request has no Content-Length (a\
+            \ chunked body); send the body with its length."
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-large: a file is larger than one response may\
+            \ carry, or than the JSON limit (ask for application/vnd.apache.arrow.stream).\
+            \ Also when a caller who is not signed in (no token, or a login with no\
+            \ linked VCell account) asks for more than this server reads for such\
+            \ callers at once: sign in."
+        "415":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the body is not application/json."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error, such as a\
+            \ file that cannot be read."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: simulation storage did not answer\
+            \ in time or is busy, or the server is reading too much data now. Retry\
+            \ after the Retry-After header's seconds. Also when this server's capacity\
+            \ for anonymous callers is full (sign in, or retry after Retry-After seconds)."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+      security:
+      - openId: []
+      - {}
+      summary: Get several files of a job's FEniCSx results bundle
+      tags:
+      - Simulation data
+      x-content-type: application/json
+      x-accepts: application/json
+  /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/fenics-bundle/located-samples/query:
+    post:
+      description: "Locates lab-frame points (1 to 4,096, x, y, z) in a moving FEniCSx\
+        \ mesh at each row (1 to 1,000), as the desktop locates them, and returns\
+        \ per answered row the cell each point fell in (its index, VTK type and vertices),\
+        \ the located cells' vertices with their positions in that row, and the arrays'\
+        \ values (0 to 16 arrays) at those vertices, for the longest prefix of the\
+        \ rows that fits in one reply's values and work; the client asks again for\
+        \ the rest. A safe, side-effect-free query: POST only because its body may\
+        \ be long. Readable by whoever can read the dataset's info; not cached. Desktop\
+        \ transport: the bundle's layout is the FEniCSx solver's, not a stable public\
+        \ contract; it may change with the solver."
+      operationId: queryFenicsBundleLocatedSamples
+      parameters:
+      - description: The simulation.
+        explode: false
+        in: path
+        name: simulationId
+        required: true
+        schema:
+          example: "301234567"
+          type: string
+        style: simple
+      - description: "The job's index, from 0: its parameter scan point."
+        explode: false
+        in: path
+        name: jobIndex
+        required: true
+        schema:
+          example: "0"
+          type: string
+        style: simple
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FenicsLocatedSamplesQuery'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FenicsLocatedSamples'
+          description: The located samples of a prefix of the rows.
+          headers:
+            Cache-Control:
+              description: "private, no-cache."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem bad-request: the body is not JSON of this shape. Problem\
+            \ validation-failed: an id in the path is not valid (code invalid-id);\
+            \ meshPath, coordsPath, arrays, points or rows is missing (code required);\
+            \ more than 16 arrays, 4,096 points or 1,000 rows, or a body over 1 MB\
+            \ (code too-many); a path is not a plain relative path or names no file\
+            \ of the bundle, points are not finite x, y, z triples, the arrays do\
+            \ not fit the mesh, or a row is negative (code invalid-value); a row is\
+            \ past the arrays' rows (code out-of-range); the results are not FEniCSx\
+            \ results (code unsupported-format)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired, or this server does not allow anonymous data reads and the\
+            \ caller is anonymous or its login has no linked VCell account."
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem forbidden: a token was sent for a login linked to\
+            \ more than one VCell account."
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: no such simulation, not one the caller\
+            \ can read, or no such job index. Problem no-results: the simulation has\
+            \ no results for this job."
+        "411":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the request has no Content-Length (a\
+            \ chunked body); send the body with its length."
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-large: the reply needs more server memory than\
+            \ one read may hold. Also when a caller who is not signed in (no token,\
+            \ or a login with no linked VCell account) asks for more than this server\
+            \ reads for such callers at once: sign in."
+        "415":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the body is not application/json."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error, such as a\
+            \ mesh that cannot be parsed."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: simulation storage did not answer\
+            \ in time or is busy, or the server is reading too much data now. Retry\
+            \ after the Retry-After header's seconds. Also when this server's capacity\
+            \ for anonymous callers is full (sign in, or retry after Retry-After seconds)."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+      security:
+      - openId: []
+      - {}
+      summary: Locate points in a job's moving FEniCSx mesh row by row
+      tags:
+      - Simulation data
+      x-content-type: application/json
+      x-accepts: application/json
+  /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/fenics-bundle/samples/query:
+    post:
+      description: "Returns, for each array (1 to 16, relative to the bundle, all\
+        \ of one row length), at each row (1 to 1,000), its values at the indices\
+        \ (1 to 65,536, strictly increasing), decoded on the server, for the longest\
+        \ prefix of the rows that fits in one reply (2^20 values for Arrow, the JSON\
+        \ limit for JSON); the client asks again for the rest. An unwritten row holds\
+        \ the array's fill value and is marked unwritten. As an Arrow IPC stream (Accept:\
+        \ application/vnd.apache.arrow.stream; one row per (array, answered row),\
+        \ array-major, with columns 'array' (int32, an index into arrays), 'row' (int32),\
+        \ 'written' (bool) and 'values' (fixed-size list of float64, one per index);\
+        \ the schema metadata carries vcell.arrays, vcell.indices and vcell.rowCount,\
+        \ which a reader must check) or as JSON. A safe, side-effect-free query: POST\
+        \ only because its body may be long. Readable by whoever can read the dataset's\
+        \ info; not cached. Desktop transport: the bundle's layout is the FEniCSx\
+        \ solver's, not a stable public contract; it may change with the solver."
+      operationId: queryFenicsBundleSamples
+      parameters:
+      - description: The simulation.
+        explode: false
+        in: path
+        name: simulationId
+        required: true
+        schema:
+          example: "301234567"
+          type: string
+        style: simple
+      - description: "The job's index, from 0: its parameter scan point."
+        explode: false
+        in: path
+        name: jobIndex
+        required: true
+        schema:
+          example: "0"
+          type: string
+        style: simple
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FenicsSamplesQuery'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FenicsSamples'
+            application/vnd.apache.arrow.stream:
+              schema:
+                format: binary
+                type: string
+          description: The samples of a prefix of the rows.
+          headers:
+            Cache-Control:
+              description: "private, no-cache."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem bad-request: the body is not JSON of this shape. Problem\
+            \ validation-failed: an id in the path is not valid (code invalid-id);\
+            \ arrays, indices or rows is missing or empty (code required); more than\
+            \ 16 arrays, 65,536 indices or 1,000 rows, or a body over 1 MB (code too-many);\
+            \ an array path is not a plain relative path or names no array of the\
+            \ bundle, indices are not strictly increasing from 0 or lie outside a\
+            \ row, the arrays' rows differ in length, a row is negative, or one row\
+            \ is more values than one reply (code invalid-value); a row is past the\
+            \ arrays' rows (code out-of-range); the results are not FEniCSx results\
+            \ (code unsupported-format)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired, or this server does not allow anonymous data reads and the\
+            \ caller is anonymous or its login has no linked VCell account."
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem forbidden: a token was sent for a login linked to\
+            \ more than one VCell account."
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: no such simulation, not one the caller\
+            \ can read, or no such job index. Problem no-results: the simulation has\
+            \ no results for this job."
+        "406":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: neither JSON nor the Arrow stream is\
+            \ acceptable."
+        "411":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the request has no Content-Length (a\
+            \ chunked body); send the body with its length."
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-large: the samples need more server memory than\
+            \ one read may hold. Also when a caller who is not signed in (no token,\
+            \ or a login with no linked VCell account) asks for more than this server\
+            \ reads for such callers at once: sign in."
+        "415":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the body is not application/json."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error, such as an\
+            \ array that cannot be decoded."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: simulation storage did not answer\
+            \ in time or is busy, or the server is reading too much data now. Retry\
+            \ after the Retry-After header's seconds. Also when this server's capacity\
+            \ for anonymous callers is full (sign in, or retry after Retry-After seconds)."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+      security:
+      - openId: []
+      - {}
+      summary: Get some values of some arrays of a job's FEniCSx results bundle
+      tags:
+      - Simulation data
+      x-content-type: application/json
+      x-accepts: application/json
   /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/field-values:
     get:
       description: "Returns the values of one variable, or one function stored with\
@@ -5441,12 +6355,14 @@ paths:
         \ one float64 column 'value'; the schema metadata carries vcell.variable,\
         \ vcell.kind, vcell.domain, vcell.timeIndex, vcell.time, vcell.meshId, vcell.subdomain,\
         \ vcell.valuesVersion and vcell.rowCount, which a reader must check) or as\
-        \ JSON, up to the JSON limit of values (413 above it). Post-processing and\
-        \ contour variables, functions not stored with the results, and non-spatial\
-        \ results have no field values here (400). Readable by whoever can read the\
-        \ dataset's info. The ETag is the valuesVersion, which also depends on the\
-        \ subdomain and the representation; send it back in If-None-Match to get 304\
-        \ while the values have not changed. Saving later times does not change it."
+        \ JSON, up to the JSON limit of values (413 above it). A post-processing variable's\
+        \ values are served as stored, on the variable's own grid (meshId 'post-processing';\
+        \ no subdomain). Contour variables, functions not stored with the results,\
+        \ and non-spatial results have no field values here (400). Readable by whoever\
+        \ can read the dataset's info. The ETag is the valuesVersion, which also depends\
+        \ on the subdomain and the representation; send it back in If-None-Match to\
+        \ get 304 while the values have not changed. Saving later times does not change\
+        \ it."
       operationId: getFieldValues
       parameters:
       - description: The simulation.
@@ -5560,9 +6476,10 @@ paths:
             \ into the dataset's times (code out-of-range); the results have no such\
             \ variable or stored function, or no such subdomain (code unknown-name);\
             \ the subdomain is a membrane for a volume variable or a compartment for\
-            \ a membrane variable (code wrong-domain); the variable is a post-processing\
-            \ or contour variable, or the results' format has no field values here\
-            \ (code unsupported-variable); the results are not spatial (code not-spatial)."
+            \ a membrane variable (code wrong-domain); a subdomain for a post-processing\
+            \ variable (code invalid-value); the variable is a contour variable, or\
+            \ the results' format has no field values here (code unsupported-variable);\
+            \ the results are not spatial (code not-spatial)."
         "401":
           content:
             application/problem+json:
@@ -6044,9 +6961,10 @@ paths:
         \ to a position), its volume and membrane regions, and the compartments and\
         \ membranes they belong to. The per-element tables are separate resources\
         \ (volume-elements, membrane-elements). Finite volume and moving boundary\
-        \ meshes are served; a Chombo mesh is not (400 unsupported-mesh). Readable\
-        \ by whoever can read the dataset's info. The ETag is the meshVersion; send\
-        \ it back in If-None-Match to get 304 while the mesh has not changed."
+        \ meshes are served; a Chombo mesh is not (400 unsupported-mesh: its mesh\
+        \ file is chombo-file). Readable by whoever can read the dataset's info. The\
+        \ ETag is the meshVersion; send it back in If-None-Match to get 304 while\
+        \ the mesh has not changed."
       operationId: getMesh
       parameters:
       - description: The simulation.
@@ -6214,6 +7132,192 @@ paths:
       tags:
       - Simulation data
       x-accepts: application/json
+  /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId}/chombo-file:
+    get:
+      description: "Returns the Chombo results' mesh file (.mesh.hdf5) unchanged,\
+        \ as application/x-hdf5, for the desktop to read with VCell's own Chombo mesh\
+        \ reader (docs/api-v2-3d-viewer-data-design.md VD-4): the Chombo mesh getMesh\
+        \ does not serve. The format is the retired Chombo solver's. Files over the\
+        \ server's size limit are 413. Readable by whoever can read the dataset's\
+        \ info. The ETag depends on the file's size and modification time; send it\
+        \ back in If-None-Match to get 304 while it has not changed."
+      operationId: getChomboMeshFile
+      parameters:
+      - description: The simulation.
+        explode: false
+        in: path
+        name: simulationId
+        required: true
+        schema:
+          example: "301234567"
+          type: string
+        style: simple
+      - description: "The job's index, from 0: its parameter scan point."
+        explode: false
+        in: path
+        name: jobIndex
+        required: true
+        schema:
+          example: "0"
+          type: string
+        style: simple
+      - description: "The mesh, as the dataset's info lists it (meshes[].meshId);\
+          \ opaque."
+        explode: false
+        in: path
+        name: meshId
+        required: true
+        schema:
+          example: "0"
+          type: string
+        style: simple
+      - description: The ETag of a copy the caller already has; 304 if the file has
+          not changed since.
+        example: '"9a1c44e0b7d2f315"'
+        explode: false
+        in: header
+        name: If-None-Match
+        required: false
+        schema:
+          type: string
+        style: simple
+      responses:
+        "200":
+          content:
+            application/x-hdf5:
+              schema:
+                format: binary
+                type: string
+          description: The mesh file's bytes.
+          headers:
+            ETag:
+              description: "The file's version, quoted."
+              explode: false
+              schema:
+                type: string
+              style: simple
+            Cache-Control:
+              description: "private, no-cache: revalidate before reuse."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "304":
+          description: "Not modified: If-None-Match names the file's current version."
+          headers:
+            ETag:
+              description: "The file's version, quoted."
+              explode: false
+              schema:
+                type: string
+              style: simple
+            Cache-Control:
+              description: "private, no-cache: revalidate before reuse."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem validation-failed: the simulation id is not a number,\
+            \ or the job index not a non-negative whole number (errors[] code invalid-id);\
+            \ the results are not Chombo results (code unsupported-format)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired, or this server does not allow anonymous data reads and the\
+            \ caller is anonymous or its login has no linked VCell account."
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem forbidden: a token was sent for a login linked to\
+            \ more than one VCell account."
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: no such simulation, not one the caller\
+            \ can read, no such job index, no such mesh, or no mesh file. Problem\
+            \ no-results: the simulation has no results for this job."
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-large: the file is larger than one response may\
+            \ carry. Also when a caller who is not signed in (no token, or a login\
+            \ with no linked VCell account) asks for more than this server reads for\
+            \ such callers at once: sign in."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: simulation storage did not answer\
+            \ in time or is busy, or the server is reading too much data now. Retry\
+            \ after the Retry-After header's seconds. Also when this server's capacity\
+            \ for anonymous callers is full (sign in, or retry after Retry-After seconds)."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+      security:
+      - openId: []
+      - {}
+      summary: Get the mesh file of a job's Chombo results
+      tags:
+      - Simulation data
+      x-accepts: "application/problem+json,application/x-hdf5"
   /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId}/membrane-elements:
     get:
       description: "Returns one row per membrane element of a finite volume mesh,\
@@ -6836,6 +7940,612 @@ paths:
       - openId: []
       - {}
       summary: Get the particle positions at one saved time
+      tags:
+      - Simulation data
+      x-accepts: application/json
+  /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/vtu/field-values:
+    get:
+      description: "Returns the values of one variable of a job's VTU meshes at one\
+        \ saved time, one per cell (or point) of the variable's VTU mesh, in the mesh's\
+        \ order, as the desktop's 3D viewer reads them. The variable is named by its\
+        \ name and domain, as getVtuVariables lists it; functions stored with the\
+        \ results are evaluated on the server. A value is missing (null in JSON, a\
+        \ cleared validity bit in Arrow) where the results stored none. As an Arrow\
+        \ IPC stream (one float64 column 'value'; the schema metadata carries vcell.variable,\
+        \ vcell.domain, vcell.timeIndex, vcell.time, vcell.valuesVersion and vcell.rowCount,\
+        \ which a reader must check) or as JSON, up to the JSON limit of values (413\
+        \ above it). Chombo and moving boundary results only (finite volume results\
+        \ have the mesh endpoints instead); others are 400 unsupported-format. Readable\
+        \ by whoever can read the dataset's info. The ETag is the valuesVersion, which\
+        \ also depends on the representation; send it back in If-None-Match to get\
+        \ 304 while the values have not changed."
+      operationId: getVtuFieldValues
+      parameters:
+      - description: The simulation.
+        explode: false
+        in: path
+        name: simulationId
+        required: true
+        schema:
+          example: "301234567"
+          type: string
+        style: simple
+      - description: "The job's index, from 0: its parameter scan point."
+        explode: false
+        in: path
+        name: jobIndex
+        required: true
+        schema:
+          example: "0"
+          type: string
+        style: simple
+      - description: "The variable's VTU domain, as getVtuVariables lists it."
+        example: subdomain1
+        explode: true
+        in: query
+        name: domain
+        required: true
+        schema:
+          type: string
+        style: form
+      - description: "The saved time: an index into the dataset's info.times, from\
+          \ 0."
+        example: 0
+        explode: true
+        in: query
+        name: timeIndex
+        required: true
+        schema:
+          minimum: 0
+          type: integer
+        style: form
+      - description: "The variable's name, as getVtuVariables lists it."
+        example: C_cyt
+        explode: true
+        in: query
+        name: variable
+        required: true
+        schema:
+          type: string
+        style: form
+      - description: The ETag of a copy the caller already has; 304 if the values
+          have not changed since.
+        example: '"51be0f9a2c7d4e18"'
+        explode: false
+        in: header
+        name: If-None-Match
+        required: false
+        schema:
+          type: string
+        style: simple
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VtuFieldValues'
+            application/vnd.apache.arrow.stream:
+              schema:
+                format: binary
+                type: string
+          description: The values.
+          headers:
+            ETag:
+              description: "The values' version (valuesVersion), quoted."
+              explode: false
+              schema:
+                type: string
+              style: simple
+            Cache-Control:
+              description: "private, no-cache: revalidate before reuse."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "304":
+          description: "Not modified: If-None-Match names the values' current version."
+          headers:
+            ETag:
+              description: "The values' version (valuesVersion), quoted."
+              explode: false
+              schema:
+                type: string
+              style: simple
+            Cache-Control:
+              description: "private, no-cache: revalidate before reuse."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem validation-failed: an id in the path is not valid\
+            \ (code invalid-id); variable, domain or timeIndex is missing (code required);\
+            \ timeIndex is not a whole number, or a parameter is sent more than once\
+            \ (code invalid-value); timeIndex is not an index into the dataset's times\
+            \ (code out-of-range); getVtuVariables lists no such variable in that\
+            \ domain (code unknown-name); the results have no VTU values of the variable\
+            \ (code unsupported-variable); the results are not Chombo or moving boundary\
+            \ results (code unsupported-format)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired, or this server does not allow anonymous data reads and the\
+            \ caller is anonymous or its login has no linked VCell account."
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem forbidden: a token was sent for a login linked to\
+            \ more than one VCell account."
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: no such simulation, not one the caller\
+            \ can read, or no such job index. Problem no-results: the simulation has\
+            \ no results for this job."
+        "406":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: neither JSON nor the Arrow stream is\
+            \ acceptable."
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-large: the JSON form would have more values than\
+            \ its limit (ask for application/vnd.apache.arrow.stream), or the variable\
+            \ more values than one response may carry. Also when a caller who is not\
+            \ signed in (no token, or a login with no linked VCell account) asks for\
+            \ more than this server reads for such callers at once: sign in."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error, such as values\
+            \ that cannot be read or a stored function that cannot be evaluated."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: simulation storage did not answer\
+            \ in time or is busy, or the server is reading too much data now. Retry\
+            \ after the Retry-After header's seconds. Also when this server's capacity\
+            \ for anonymous callers is full (sign in, or retry after Retry-After seconds)."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+      security:
+      - openId: []
+      - {}
+      summary: Get the values of one VTU variable at one saved time
+      tags:
+      - Simulation data
+      x-accepts: application/json
+  /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/vtu/meshes:
+    get:
+      description: "Returns the VTU meshes of one saved time of a job's results, one\
+        \ per VTU domain, as the desktop's 3D viewer reads them: as an Arrow IPC stream\
+        \ (Accept: application/vnd.apache.arrow.stream; one row per domain, with columns\
+        \ 'domain' (string), 'time' (float64) and 'content' (binary, the VTU file's\
+        \ bytes unchanged); the schema metadata carries vcell.timeIndex, vcell.meshVersion\
+        \ and vcell.rowCount, which a reader must check) or as JSON (the files in\
+        \ base64), up to the JSON limit of bytes (413 above it). Chombo results have\
+        \ one mesh, at time index 0; moving boundary results one per saved time. The\
+        \ server writes the VTU files on first use, into its own scratch space, never\
+        \ into the results. Chombo and moving boundary results only (finite volume\
+        \ results have the mesh endpoints instead); others are 400 unsupported-format.\
+        \ Readable by whoever can read the dataset's info. The ETag depends on the\
+        \ meshVersion and the representation; send it back in If-None-Match to get\
+        \ 304 while the mesh has not changed."
+      operationId: getVtuMeshes
+      parameters:
+      - description: The simulation.
+        explode: false
+        in: path
+        name: simulationId
+        required: true
+        schema:
+          example: "301234567"
+          type: string
+        style: simple
+      - description: "The job's index, from 0: its parameter scan point."
+        explode: false
+        in: path
+        name: jobIndex
+        required: true
+        schema:
+          example: "0"
+          type: string
+        style: simple
+      - description: "The saved time: an index into the dataset's info.times, from\
+          \ 0 (only 0 for Chombo results)."
+        example: 0
+        explode: true
+        in: query
+        name: timeIndex
+        required: true
+        schema:
+          minimum: 0
+          type: integer
+        style: form
+      - description: The ETag of a copy the caller already has; 304 if the meshes
+          have not changed since.
+        example: '"51be0f9a2c7d4e18"'
+        explode: false
+        in: header
+        name: If-None-Match
+        required: false
+        schema:
+          type: string
+        style: simple
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VtuMeshes'
+            application/vnd.apache.arrow.stream:
+              schema:
+                format: binary
+                type: string
+          description: The meshes.
+          headers:
+            ETag:
+              description: "The meshes' version (meshVersion), quoted."
+              explode: false
+              schema:
+                type: string
+              style: simple
+            Cache-Control:
+              description: "private, no-cache: revalidate before reuse."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "304":
+          description: "Not modified: If-None-Match names the meshes' current version."
+          headers:
+            ETag:
+              description: "The meshes' version (meshVersion), quoted."
+              explode: false
+              schema:
+                type: string
+              style: simple
+            Cache-Control:
+              description: "private, no-cache: revalidate before reuse."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem validation-failed: an id in the path is not valid\
+            \ (code invalid-id); timeIndex is missing (code required); timeIndex is\
+            \ not a whole number, or is sent more than once (code invalid-value);\
+            \ timeIndex is not an index into the dataset's times, or is not 0 for\
+            \ Chombo results (code out-of-range); the results are not Chombo or moving\
+            \ boundary results (code unsupported-format)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired, or this server does not allow anonymous data reads and the\
+            \ caller is anonymous or its login has no linked VCell account."
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem forbidden: a token was sent for a login linked to\
+            \ more than one VCell account."
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: no such simulation, not one the caller\
+            \ can read, or no such job index. Problem no-results: the simulation has\
+            \ no results for this job."
+        "406":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: neither JSON nor the Arrow stream is\
+            \ acceptable."
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-large: the JSON form would carry more bytes than\
+            \ its limit (ask for application/vnd.apache.arrow.stream), or the meshes\
+            \ are larger than one response may carry. Also when a caller who is not\
+            \ signed in (no token, or a login with no linked VCell account) asks for\
+            \ more than this server reads for such callers at once: sign in."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error, such as results\
+            \ whose VTU meshes cannot be written."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: simulation storage did not answer\
+            \ in time or is busy, or the server is reading too much data now. Retry\
+            \ after the Retry-After header's seconds. Also when this server's capacity\
+            \ for anonymous callers is full (sign in, or retry after Retry-After seconds)."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+      security:
+      - openId: []
+      - {}
+      summary: Get a job's VTU meshes at one saved time
+      tags:
+      - Simulation data
+      x-accepts: application/json
+  /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/vtu/variables:
+    get:
+      description: "Returns the variables of the VTU meshes of a job's results, as\
+        \ the desktop's 3D viewer lists them: each named by its name and VTU domain,\
+        \ with the kind of domain, whether its values are on cells or points, and\
+        \ whether it is a quantity of the mesh itself. Chombo and moving boundary\
+        \ results only (finite volume results have the mesh endpoints instead); others\
+        \ are 400 unsupported-format. Readable by whoever can read the dataset's info.\
+        \ The ETag depends on the results' version; send it back in If-None-Match\
+        \ to get 304 while they have not changed."
+      operationId: getVtuVariables
+      parameters:
+      - description: The simulation.
+        explode: false
+        in: path
+        name: simulationId
+        required: true
+        schema:
+          example: "301234567"
+          type: string
+        style: simple
+      - description: "The job's index, from 0: its parameter scan point."
+        explode: false
+        in: path
+        name: jobIndex
+        required: true
+        schema:
+          example: "0"
+          type: string
+        style: simple
+      - description: The ETag of a copy the caller already has; 304 if the variables
+          have not changed since.
+        example: '"51be0f9a2c7d4e18"'
+        explode: false
+        in: header
+        name: If-None-Match
+        required: false
+        schema:
+          type: string
+        style: simple
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VtuVariables'
+          description: The variables.
+          headers:
+            ETag:
+              description: "The variables' version, quoted."
+              explode: false
+              schema:
+                type: string
+              style: simple
+            Cache-Control:
+              description: "private, no-cache: revalidate before reuse."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "304":
+          description: "Not modified: If-None-Match names the variables' current version."
+          headers:
+            ETag:
+              description: "The variables' version, quoted."
+              explode: false
+              schema:
+                type: string
+              style: simple
+            Cache-Control:
+              description: "private, no-cache: revalidate before reuse."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem validation-failed: an id in the path is not valid\
+            \ (code invalid-id); the results are not Chombo or moving boundary results\
+            \ (code unsupported-format)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired, or this server does not allow anonymous data reads and the\
+            \ caller is anonymous or its login has no linked VCell account."
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem forbidden: a token was sent for a login linked to\
+            \ more than one VCell account."
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: no such simulation, not one the caller\
+            \ can read, or no such job index. Problem no-results: the simulation has\
+            \ no results for this job."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error, such as results\
+            \ that cannot be read."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: simulation storage did not answer\
+            \ in time or is busy, or the server is reading too much data now. Retry\
+            \ after the Retry-After header's seconds. Also when this server's capacity\
+            \ for anonymous callers is full (sign in, or retry after Retry-After seconds)."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+      security:
+      - openId: []
+      - {}
+      summary: Get the variables of a job's VTU meshes
       tags:
       - Simulation data
       x-accepts: application/json
@@ -10698,6 +12408,351 @@ components:
           type: boolean
         dataKey:
           type: string
+      type: object
+    FenicsBundleFile:
+      description: "One file of a FEniCSx results bundle: absent (no content) when\
+        \ the bundle has no such file yet."
+      example:
+        path: cyto/u/3.0
+        content: ""
+      properties:
+        path:
+          description: "The path asked for, relative to the bundle."
+          example: cyto/u/3.0
+          type: string
+        content:
+          description: The file's bytes (base64 in JSON); absent when the bundle has
+            no such file (yet).
+          format: binary
+          type: string
+      required:
+      - path
+      type: object
+    FenicsBundleFiles:
+      description: "Files of a FEniCSx results bundle, for a prefix of the paths asked\
+        \ for, in request order (ask again for the rest)."
+      example:
+        files:
+        - path: cyto/u/3.0
+          content: ""
+        - path: cyto/u/3.0
+          content: ""
+      properties:
+        files:
+          description: One entry per answered path.
+          items:
+            $ref: '#/components/schemas/FenicsBundleFile'
+          type: array
+      required:
+      - files
+      type: object
+    FenicsBundleFilesQuery:
+      description: "Files of a FEniCSx results bundle, by their paths relative to\
+        \ the bundle (desktop transport: the bundle's layout is the solver's, not\
+        \ a stable contract)."
+      properties:
+        paths:
+          description: "1 to 256 paths relative to the bundle, such as 'cyto/u/3.0'\
+            \ or '.zattrs'."
+          example:
+          - .zattrs
+          - mesh_cyto.vtu
+          items:
+            type: string
+          type: array
+      required:
+      - paths
+      type: object
+    FenicsLocatedSamples:
+      description: "Points located in a moving FEniCSx mesh row by row, for a prefix\
+        \ of the rows asked for (ask again for the rest), with the located cells'\
+        \ vertices, their positions and the arrays' values there."
+      example:
+        cells:
+        - - 6
+          - 6
+        - - 6
+          - 6
+        cellVertices:
+        - - - 1
+            - 1
+          - - 1
+            - 1
+        - - - 1
+            - 1
+          - - 1
+            - 1
+        cellTypes:
+        - - 5
+          - 5
+        - - 5
+          - 5
+        vertices:
+        - - 5
+          - 5
+        - - 5
+          - 5
+        values:
+        - - - null
+            - null
+          - - null
+            - null
+        - - - null
+            - null
+          - - null
+            - null
+        snapped:
+        - - null
+          - null
+        - - null
+          - null
+        written:
+        - - true
+          - true
+        - - true
+          - true
+        rows:
+        - 0
+        - 0
+        coords:
+        - - null
+          - null
+        - - null
+          - null
+        coordsWritten:
+        - true
+        - true
+      properties:
+        rows:
+          description: "The rows answered: a prefix of the rows asked for."
+          items:
+            format: int32
+            type: integer
+          type: array
+        cells:
+          description: "cells[row][point]: the cell holding the point, -1 outside."
+          items:
+            items:
+              format: int32
+              type: integer
+            type: array
+          type: array
+        cellVertices:
+          description: "cellVertices[row][point]: that cell's vertices, empty outside."
+          items:
+            items:
+              items:
+                format: int32
+                type: integer
+              type: array
+            type: array
+          type: array
+        cellTypes:
+          description: "cellTypes[row][point]: that cell's VTK type, -1 outside."
+          items:
+            items:
+              format: int32
+              type: integer
+            type: array
+          type: array
+        snapped:
+          description: "snapped[row]: empty when no point of the row was moved; else\
+            \ x, y, z per point where the snap moved it, NaN where it did not (Float64)."
+          items:
+            items:
+              $ref: '#/components/schemas/Float64'
+            type: array
+          type: array
+        vertices:
+          description: "vertices[row]: the located cells' vertices, strictly increasing."
+          items:
+            items:
+              format: int32
+              type: integer
+            type: array
+          type: array
+        coords:
+          description: "coords[row]: x, y, z of each of vertices[row] in that row's\
+            \ mesh (Float64)."
+          items:
+            items:
+              $ref: '#/components/schemas/Float64'
+            type: array
+          type: array
+        coordsWritten:
+          description: "coordsWritten[row]: false where the row's point positions\
+            \ are not written yet."
+          items:
+            type: boolean
+          type: array
+        values:
+          description: "values[array][row][i]: the array's value at vertices[row][i]\
+            \ (Float64)."
+          items:
+            items:
+              items:
+                $ref: '#/components/schemas/Float64'
+              type: array
+            type: array
+          type: array
+        written:
+          description: "written[array][row]: false where the row is not written yet."
+          items:
+            items:
+              type: boolean
+            type: array
+          type: array
+      required:
+      - cellTypes
+      - cellVertices
+      - cells
+      - coords
+      - coordsWritten
+      - rows
+      - snapped
+      - values
+      - vertices
+      - written
+      type: object
+    FenicsLocatedSamplesQuery:
+      description: "Lab-frame points to locate in a moving FEniCSx mesh row by row,\
+        \ with the values of some arrays there (desktop transport: the bundle's layout\
+        \ is the solver's, not a stable contract)."
+      properties:
+        meshPath:
+          description: "The segment's VTU mesh, relative to the bundle."
+          example: mesh_cyto.vtu
+          type: string
+        coordsPath:
+          description: "The segment's point positions array, relative to the bundle."
+          example: cyto/coords
+          type: string
+        arrays:
+          description: "0 to 16 array paths relative to the bundle, one value per\
+            \ mesh point."
+          example:
+          - cyto/u
+          items:
+            type: string
+          type: array
+        points:
+          description: "x, y, z of each point, flat: 1 to 4,096 points, finite numbers."
+          example:
+          - 0.5
+          - 0.5
+          - 0.0
+          items:
+            format: double
+            type: number
+          type: array
+        snap:
+          description: Move a point that falls outside the mesh onto it; false when
+            absent.
+          type: boolean
+        rows:
+          description: "1 to 1,000 rows of the arrays."
+          example:
+          - 0
+          - 1
+          items:
+            format: int32
+            type: integer
+          type: array
+      required:
+      - arrays
+      - coordsPath
+      - meshPath
+      - points
+      - rows
+      type: object
+    FenicsSamples:
+      description: "Values of some arrays of a FEniCSx results bundle at some indices,\
+        \ for a prefix of the rows asked for (ask again for the rest)."
+      example:
+        values:
+        - - - null
+            - null
+          - - null
+            - null
+        - - - null
+            - null
+          - - null
+            - null
+        written:
+        - - true
+          - true
+        - - true
+          - true
+        rows:
+        - 0
+        - 0
+      properties:
+        rows:
+          description: "The rows answered: a prefix of the rows asked for."
+          items:
+            format: int32
+            type: integer
+          type: array
+        values:
+          description: "values[array][row][index]: an unwritten row holds the array's\
+            \ fill value (Float64)."
+          items:
+            items:
+              items:
+                $ref: '#/components/schemas/Float64'
+              type: array
+            type: array
+          type: array
+        written:
+          description: "written[array][row]: false where the row is not written yet\
+            \ (a running solver)."
+          items:
+            items:
+              type: boolean
+            type: array
+          type: array
+      required:
+      - rows
+      - values
+      - written
+      type: object
+    FenicsSamplesQuery:
+      description: "Some values of some arrays of a FEniCSx results bundle: for each\
+        \ array, at each row, the values at the indices (desktop transport: the bundle's\
+        \ layout is the solver's, not a stable contract)."
+      properties:
+        arrays:
+          description: "1 to 16 array paths relative to the bundle, all with the same\
+            \ row length."
+          example:
+          - cyto/u
+          items:
+            type: string
+          type: array
+        indices:
+          description: "1 to 65,536 indices within a row, strictly increasing."
+          example:
+          - 0
+          - 5
+          - 9
+          items:
+            format: int32
+            type: integer
+          type: array
+        rows:
+          description: "1 to 1,000 rows of the arrays."
+          example:
+          - 0
+          - 1
+          - 2
+          items:
+            format: int32
+            type: integer
+          type: array
+      required:
+      - arrays
+      - indices
+      - rows
       type: object
     FieldData:
       example:
@@ -15077,6 +17132,220 @@ components:
       - index
       - subdomainHandle
       - volume
+      type: object
+    VtuDomainKind:
+      description: "The kind of domain a VTU variable lives on: volume, membrane,\
+        \ contour, nonspatial, point, post-processing, or 'undetermined'. A client\
+        \ must accept values it does not know."
+      enum:
+      - volume
+      - membrane
+      - contour
+      - nonspatial
+      - point
+      - post-processing
+      - undetermined
+      type: string
+    VtuFieldValues:
+      description: "The values of one VTU variable at one saved time: one value per\
+        \ cell (or point) of the variable's VTU mesh at that time, in the mesh's order.\
+        \ A value is null where the stored results hold none; NaN and infinities are\
+        \ the strings \"NaN\", \"Infinity\", \"-Infinity\"."
+      example:
+        timeIndex: 0
+        valuesVersion: 51be0f9a2c7d4e18
+        domain: subdomain1
+        values:
+        - null
+        - null
+        variable: C_cyt
+        time: 0.0
+      properties:
+        variable:
+          description: The variable's name.
+          example: C_cyt
+          type: string
+        domain:
+          description: The VTU domain whose mesh the values belong to.
+          example: subdomain1
+          type: string
+        timeIndex:
+          description: "The saved time, an index into the dataset's times."
+          example: 0
+          format: int32
+          type: integer
+        time:
+          description: "The saved time itself, in seconds."
+          example: 0.0
+          format: double
+          type: number
+        valuesVersion:
+          description: Opaque version of these values; changes whenever they do. Also
+            sent as the response's ETag.
+          example: 51be0f9a2c7d4e18
+          type: string
+        values:
+          description: "The values (Float64: a number, null where missing, or \"NaN\"\
+            , \"Infinity\", \"-Infinity\")."
+          items:
+            $ref: '#/components/schemas/Float64OrNull'
+          type: array
+      required:
+      - domain
+      - time
+      - timeIndex
+      - values
+      - valuesVersion
+      - variable
+      type: object
+    VtuLocation:
+      description: "Where a VTU variable's values sit in its VTU mesh: one per cell,\
+        \ or one per point. A client must accept values it does not know."
+      enum:
+      - cell
+      - point
+      type: string
+    VtuMesh:
+      description: The VTU mesh file of one domain at one saved time.
+      example:
+        domain: subdomain1
+        time: 0.0
+        content: ""
+      properties:
+        domain:
+          description: The VTU domain.
+          example: subdomain1
+          type: string
+        time:
+          description: "The saved time, in seconds."
+          example: 0.0
+          format: double
+          type: number
+        content:
+          description: "The VTU file's bytes, unchanged (base64 in JSON)."
+          format: binary
+          type: string
+      required:
+      - content
+      - time
+      type: object
+    VtuMeshes:
+      description: "The VTU meshes of one saved time, one per VTU domain (the files\
+        \ in base64; the Arrow form carries them as binary)."
+      example:
+        timeIndex: 0
+        meshVersion: 51be0f9a2c7d4e18
+        meshes:
+        - domain: subdomain1
+          time: 0.0
+          content: ""
+        - domain: subdomain1
+          time: 0.0
+          content: ""
+      properties:
+        timeIndex:
+          description: "The saved time, an index into the dataset's times."
+          example: 0
+          format: int32
+          type: integer
+        meshVersion:
+          description: Opaque version of these meshes; changes whenever they do. Also
+            sent as the response's ETag.
+          example: 51be0f9a2c7d4e18
+          type: string
+        meshes:
+          description: "The meshes, one per domain."
+          items:
+            $ref: '#/components/schemas/VtuMesh'
+          type: array
+      required:
+      - meshVersion
+      - meshes
+      - timeIndex
+      type: object
+    VtuVariable:
+      description: "One variable of a dataset's VTU meshes, named in vtu/field-values\
+        \ by its name and domain."
+      example:
+        meshVariable: true
+        expression: C_cyt + 1
+        displayName: (subdomain1)  C_cyt
+        domain: subdomain1
+        name: C_cyt
+        location: location
+        domainKind: domainKind
+      properties:
+        name:
+          description: The variable's name.
+          example: C_cyt
+          type: string
+        displayName:
+          description: The name to show for it.
+          example: (subdomain1)  C_cyt
+          type: string
+        domain:
+          description: The VTU domain whose mesh carries its values.
+          example: subdomain1
+          type: string
+        domainKind:
+          allOf:
+          - $ref: '#/components/schemas/VtuDomainKind'
+          description: The kind of domain it lives on; null when the results do not
+            say.
+          type: string
+        location:
+          allOf:
+          - $ref: '#/components/schemas/VtuLocation'
+          description: Where its values sit in the VTU mesh.
+          type: string
+        expression:
+          description: "For a function stored with the results, its expression; null\
+            \ for a variable. Informational: the server evaluates it, a client never\
+            \ sends it back."
+          example: C_cyt + 1
+          type: string
+        meshVariable:
+          description: "True for a quantity of the mesh itself (an element's index\
+            \ or level), false for a simulation variable or function."
+          type: boolean
+      required:
+      - meshVariable
+      - name
+      type: object
+    VtuVariables:
+      description: "The variables of a job's VTU meshes (Chombo and moving boundary\
+        \ results), in the order the results list them."
+      example:
+        variables:
+        - meshVariable: true
+          expression: C_cyt + 1
+          displayName: (subdomain1)  C_cyt
+          domain: subdomain1
+          name: C_cyt
+          location: location
+          domainKind: domainKind
+        - meshVariable: true
+          expression: C_cyt + 1
+          displayName: (subdomain1)  C_cyt
+          domain: subdomain1
+          name: C_cyt
+          location: location
+          domainKind: domainKind
+        resultsVersion: 51be0f9a2c7d4e18
+      properties:
+        resultsVersion:
+          description: Opaque version of these results; changes whenever they do.
+            Also sent as the response's ETag.
+          example: 51be0f9a2c7d4e18
+          type: string
+        variables:
+          description: The variables.
+          items:
+            $ref: '#/components/schemas/VtuVariable'
+          type: array
+      required:
+      - resultsVersion
+      - variables
       type: object
     Float64:
       anyOf:

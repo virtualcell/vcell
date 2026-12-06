@@ -100,6 +100,13 @@ model/export-progress-type.ts
 model/exportable-data-type.ts
 model/extent.ts
 model/external-data-identifier.ts
+model/fenics-bundle-file.ts
+model/fenics-bundle-files-query.ts
+model/fenics-bundle-files.ts
+model/fenics-located-samples-query.ts
+model/fenics-located-samples.ts
+model/fenics-samples-query.ts
+model/fenics-samples.ts
 model/field-data-reference.ts
 model/field-data-saved-results.ts
 model/field-data-shape.ts
@@ -208,5 +215,12 @@ model/vcellopt.ts
 model/version-info.ts
 model/version-rep.ts
 model/volume-region.ts
+model/vtu-domain-kind.ts
+model/vtu-field-values.ts
+model/vtu-location.ts
+model/vtu-mesh.ts
+model/vtu-meshes.ts
+model/vtu-variable.ts
+model/vtu-variables.ts
 param.ts
 variables.ts
