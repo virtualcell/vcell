@@ -1,0 +1,27 @@
+$	cbit.vcell.simdata.ParticleDataBlock
+$.particleDataInfo	cbit.vcell.simdata.ParticleDataInfo
+$.particleDataInfo.user	org.vcell.util.document.User
+$.particleDataInfo.user.userName	"rpcwire-sample"
+$.particleDataInfo.user.key	org.vcell.util.document.KeyValue
+$.particleDataInfo.user.key.value	BigDecimal 1001
+$.particleDataInfo.user.mySpecials	null
+$.particleDataInfo.simID	"SimID_2026120601_0_"
+$.particleDataInfo.varName	""
+$.particleDataInfo.simTime	Double 1.25
+$.particleDataInfo.dataBlockTimeStamp	Long 1767600000000
+$.particleDataInfo.dataType	"Particle"
+$.cMap	java.util.LinkedHashMap size 2
+$.cMap{"A_Cyt"}	java.util.ArrayList size 2
+$.cMap{"A_Cyt"}[0]	org.vcell.util.Coordinate
+$.cMap{"A_Cyt"}[0].x	Double 0.5
+$.cMap{"A_Cyt"}[0].y	Double 1.5
+$.cMap{"A_Cyt"}[0].z	Double 0.0
+$.cMap{"A_Cyt"}[1]	org.vcell.util.Coordinate
+$.cMap{"A_Cyt"}[1].x	Double -2.25
+$.cMap{"A_Cyt"}[1].y	Double 3.0
+$.cMap{"A_Cyt"}[1].z	Double 0.0
+$.cMap{"B_EC"}	java.util.ArrayList size 1
+$.cMap{"B_EC"}[0]	org.vcell.util.Coordinate
+$.cMap{"B_EC"}[0].x	Double 7.0
+$.cMap{"B_EC"}[0].y	Double -7.0
+$.cMap{"B_EC"}[0].z	Double 0.0

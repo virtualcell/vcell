@@ -1,0 +1,78 @@
+name: RPC wire reverse check
+
+# RPC wire compatibility, strong tier, the reverse direction (docs/rpc-wire-compatibility.md): can a desktop from
+# the BASELINE release read what this code's server writes? Builds the baseline release's jars from the ref in
+# vcell-server/src/test/resources/rpc-wire/baseline-ref, has the current code serialize the golden-sample cases,
+# and reads them with only the baseline jars on the classpath (tools/rpc-wire-reverse-check.sh).
+#
+# Its own workflow, not part of ci.yml, so the fast lane does not pay for a second (baseline) build: it runs only
+# when a pull request touches a module whose classes travel over the RPC wire, or the gate itself. Not a required
+# check; a failure is a forced-desktop-update decision for the reviewer, not a broken build.
+
+on:
+  pull_request:
+    paths:
+      - 'vcell-util/src/main/**'
+      - 'vcell-math/src/main/**'
+      - 'vcell-core/src/main/**'
+      - 'vcell-api-types/src/main/**'
+      - 'vcell-server/src/test/java/cbit/vcell/message/rpcwire/**'
+      - 'vcell-server/src/test/resources/rpc-wire/**'
+      - 'tools/rpc-wire-reverse-check.sh'
+      - '.github/workflows/rpc-wire-reverse.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: rpc-wire-reverse-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rpc-wire-reverse:
+    name: rpc-wire-reverse
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: setup java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      # Restore only, as in ci.yml's test jobs: ci.yml's build job saves the shared cache.
+      - name: maven repository cache (restore only)
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ hashFiles('**/pom.xml') }}-${{ github.run_id }}
+          restore-keys: |
+            maven-${{ hashFiles('**/pom.xml') }}-
+            maven-
+
+      - name: resolve the baseline commit
+        id: baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          ref=$(grep -v '^[[:space:]]*#' vcell-server/src/test/resources/rpc-wire/baseline-ref | grep -v '^[[:space:]]*$' | head -1)
+          git fetch -q --depth=1 origin "$ref"
+          sha=$(git rev-parse FETCH_HEAD)
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "### RPC wire reverse check: baseline \`$ref\` = \`$sha\`" >> "$GITHUB_STEP_SUMMARY"
+
+      # The baseline jars depend only on the baseline commit, so build them once per commit.
+      - name: baseline jars cache
+        uses: actions/cache@v4
+        with:
+          path: ~/rpc-wire-baseline-jars
+          key: rpc-wire-baseline-jars-${{ steps.baseline.outputs.sha }}
+
+      - name: reverse check
+        shell: bash
+        run: |
+          set -euo pipefail
+          export RPC_WIRE_BASELINE_JARS="$HOME/rpc-wire-baseline-jars"
+          export RPC_WIRE_WORK="$RUNNER_TEMP/rpc-wire-reverse"
+          tools/rpc-wire-reverse-check.sh "${{ steps.baseline.outputs.sha }}" 2>&1 | tee "$RUNNER_TEMP/rpc-wire-reverse.log"

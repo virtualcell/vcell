@@ -22,6 +22,15 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   missing pin, a changed UID, a changed serialized field list or custom-serialization hook, a class entering or leaving
   the wire, a changed enum constant list, or a new implementor of an interface or abstract class on the wire. Accept a
   deliberate change with `-Drpc.wire.update=true` and review it against the policy.
+- RPC wire compatibility, strong tier (docs/rpc-wire-compatibility.md): 26 golden serialized samples of the classes the
+  core tier cannot fully see (the custom stream formats of `SimDataBlock`, `CartesianMesh` and its subclasses and
+  `BigString`; `ODESimData` with function columns, the Langevin batch results and trajectory; time series specs and
+  results; `ParticleDataBlock`; an `OutputContext` with varied expressions; one `ExportSpecs` per format; the
+  `VCellApiRpcBody` envelope), written by the baseline code. A Fast test, `RpcWireSamplesTest` (vcell-server), reads
+  them with the current code and checks the current writer; a new workflow, `rpc-wire-reverse`
+  (`tools/rpc-wire-reverse-check.sh`), checks that the baseline release's jars read what the current code writes. The
+  baseline is one value, `rpc-wire/baseline-ref`: `master` until the 2027-01-05 release tag exists.
+
 
 ### Changed
 - `DerivativeNode.symbolTableEntryVariable` is `transient`, like `ASTIdNode`'s binding, so a derivative expression no

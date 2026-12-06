@@ -401,6 +401,11 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
       separate `rest-data` deployment (`VCELL_API_AREAS=data`), on its own Ingress with D-20's per-address limits; the
       `rest` deployment serves the core area only (`VCELL_API_AREAS=core`), so load on the data endpoints cannot take
       down the main ones. The dev vcell-fluxcd PR and the update of #75 are in progress.
+14. **Move the RPC wire-compatibility baseline to the release tag**, once the release is tagged
+    ([`rpc-wire-compatibility.md`](rpc-wire-compatibility.md), "Moving the baseline at a release"): set
+    `vcell-server/src/test/resources/rpc-wire/baseline-ref` to the tag, rewrite the golden samples from a checkout of
+    the tag with `-Drpc.wire.rebaseline=true`, and commit both to master. Until then the reverse check compares against
+    master, not against the desktops prod users will run. No prod access needed.
 
 **Decided for the first master-line release (lead architect, 2026-12-03):**
 

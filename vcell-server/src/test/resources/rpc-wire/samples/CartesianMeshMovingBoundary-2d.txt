@@ -1,0 +1,19 @@
+$	cbit.vcell.solvers.CartesianMeshMovingBoundary
+$.dimension	Integer 2
+$.subdomainInfo	null
+$.membraneElements	null
+$.contourElements	null
+$.meshRegionInfo	null
+$.size	org.vcell.util.ISize
+$.size.x	Integer 32
+$.size.y	Integer 16
+$.size.z	Integer 1
+$.origin	org.vcell.util.Origin
+$.origin.x	Double -1.0
+$.origin.y	Double -0.5
+$.origin.z	Double 0.5
+$.extent	org.vcell.util.Extent
+$.extent.x	Double 2.0
+$.extent.y	Double 1.0
+$.extent.z	Double 0.5
+$.version	null

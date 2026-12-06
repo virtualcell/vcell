@@ -1,0 +1,313 @@
+$	cbit.vcell.solver.ode.ODESimData
+$.getColumnDescriptions()	cbit.vcell.util.ColumnDescription[7]
+$.getColumnDescriptions()[0]	cbit.vcell.math.ODESolverResultSetColumnDescription
+$.getColumnDescriptions()[0].fieldDisplayName	"t"
+$.getColumnDescriptions()[0].fieldVariableName	"t"
+$.getColumnDescriptions()[0].fieldParameterName	null
+$.getColumnDescriptions()[1]	cbit.vcell.math.ODESolverResultSetColumnDescription
+$.getColumnDescriptions()[1].fieldDisplayName	"A"
+$.getColumnDescriptions()[1].fieldVariableName	"A"
+$.getColumnDescriptions()[1].fieldParameterName	null
+$.getColumnDescriptions()[2]	cbit.vcell.math.ODESolverResultSetColumnDescription
+$.getColumnDescriptions()[2].fieldDisplayName	"B"
+$.getColumnDescriptions()[2].fieldVariableName	"B"
+$.getColumnDescriptions()[2].fieldParameterName	null
+$.getColumnDescriptions()[3]	cbit.vcell.math.ODESolverResultSetColumnDescription
+$.getColumnDescriptions()[3].fieldDisplayName	"C"
+$.getColumnDescriptions()[3].fieldVariableName	"C"
+$.getColumnDescriptions()[3].fieldParameterName	null
+$.getColumnDescriptions()[4]	cbit.vcell.math.FunctionColumnDescription
+$.getColumnDescriptions()[4].fieldDisplayName	"J_net"
+$.getColumnDescriptions()[4].fieldFunctionName	"J_net"
+$.getColumnDescriptions()[4].fieldParameterName	null
+$.getColumnDescriptions()[4].fieldIsUserDefined	Boolean false
+$.getColumnDescriptions()[4].fieldExpression	cbit.vcell.parser.Expression
+$.getColumnDescriptions()[4].fieldExpression.infix()	"((2.0 * A) - (B ^ 2.0))"
+$.getColumnDescriptions()[4].fieldExpression.rootNode	cbit.vcell.parser.ASTAddNode
+$.getColumnDescriptions()[4].fieldExpression.rootNode.parent	null
+$.getColumnDescriptions()[4].fieldExpression.rootNode.children	cbit.vcell.parser.Node[2]
+$.getColumnDescriptions()[4].fieldExpression.rootNode.children[0]	cbit.vcell.parser.ASTMultNode
+$.getColumnDescriptions()[4].fieldExpression.rootNode.children[0].parent	@$.getColumnDescriptions()[4].fieldExpression.rootNode
+$.getColumnDescriptions()[4].fieldExpression.rootNode.children[0].children	cbit.vcell.parser.Node[2]
+$.getColumnDescriptions()[4].fieldExpression.rootNode.children[0].children[0]	cbit.vcell.parser.ASTFloatNode
+$.getColumnDescriptions()[4].fieldExpression.rootNode.children[0].children[0].value	Double 2.0
+$.getColumnDescriptions()[4].fieldExpression.rootNode.children[0].children[0].parent	@$.getColumnDescriptions()[4].fieldExpression.rootNode.children[0]
+$.getColumnDescriptions()[4].fieldExpression.rootNode.children[0].children[0].children	null
+$.getColumnDescriptions()[4].fieldExpression.rootNode.children[0].children[0].id	Integer 12
+$.getColumnDescriptions()[4].fieldExpression.rootNode.children[0].children[1]	cbit.vcell.parser.ASTIdNode
+$.getColumnDescriptions()[4].fieldExpression.rootNode.children[0].children[1].name	"A"
+$.getColumnDescriptions()[4].fieldExpression.rootNode.children[0].children[1].parent	@$.getColumnDescriptions()[4].fieldExpression.rootNode.children[0]
+$.getColumnDescriptions()[4].fieldExpression.rootNode.children[0].children[1].children	null
+$.getColumnDescriptions()[4].fieldExpression.rootNode.children[0].children[1].id	Integer 13
+$.getColumnDescriptions()[4].fieldExpression.rootNode.children[0].id	Integer 7
+$.getColumnDescriptions()[4].fieldExpression.rootNode.children[1]	cbit.vcell.parser.ASTMinusTermNode
+$.getColumnDescriptions()[4].fieldExpression.rootNode.children[1].parent	@$.getColumnDescriptions()[4].fieldExpression.rootNode
+$.getColumnDescriptions()[4].fieldExpression.rootNode.children[1].children	cbit.vcell.parser.Node[1]
+$.getColumnDescriptions()[4].fieldExpression.rootNode.children[1].children[0]	cbit.vcell.parser.ASTPowerNode
+$.getColumnDescriptions()[4].fieldExpression.rootNode.children[1].children[0].parent	@$.getColumnDescriptions()[4].fieldExpression.rootNode.children[1]
+$.getColumnDescriptions()[4].fieldExpression.rootNode.children[1].children[0].children	cbit.vcell.parser.Node[2]
+$.getColumnDescriptions()[4].fieldExpression.rootNode.children[1].children[0].children[0]	cbit.vcell.parser.ASTIdNode
+$.getColumnDescriptions()[4].fieldExpression.rootNode.children[1].children[0].children[0].name	"B"
+$.getColumnDescriptions()[4].fieldExpression.rootNode.children[1].children[0].children[0].parent	@$.getColumnDescriptions()[4].fieldExpression.rootNode.children[1].children[0]
+$.getColumnDescriptions()[4].fieldExpression.rootNode.children[1].children[0].children[0].children	null
+$.getColumnDescriptions()[4].fieldExpression.rootNode.children[1].children[0].children[0].id	Integer 13
+$.getColumnDescriptions()[4].fieldExpression.rootNode.children[1].children[0].children[1]	cbit.vcell.parser.ASTFloatNode
+$.getColumnDescriptions()[4].fieldExpression.rootNode.children[1].children[0].children[1].value	Double 2.0
+$.getColumnDescriptions()[4].fieldExpression.rootNode.children[1].children[0].children[1].parent	@$.getColumnDescriptions()[4].fieldExpression.rootNode.children[1].children[0]
+$.getColumnDescriptions()[4].fieldExpression.rootNode.children[1].children[0].children[1].children	null
+$.getColumnDescriptions()[4].fieldExpression.rootNode.children[1].children[0].children[1].id	Integer 12
+$.getColumnDescriptions()[4].fieldExpression.rootNode.children[1].children[0].id	Integer 9
+$.getColumnDescriptions()[4].fieldExpression.rootNode.children[1].id	Integer 6
+$.getColumnDescriptions()[4].fieldExpression.rootNode.id	Integer 5
+$.getColumnDescriptions()[4].fieldExpression.normalizedInfixString	null
+$.getColumnDescriptions()[5]	cbit.vcell.math.FunctionColumnDescription
+$.getColumnDescriptions()[5].fieldDisplayName	"J_switch"
+$.getColumnDescriptions()[5].fieldFunctionName	"J_switch"
+$.getColumnDescriptions()[5].fieldParameterName	null
+$.getColumnDescriptions()[5].fieldIsUserDefined	Boolean false
+$.getColumnDescriptions()[5].fieldExpression	cbit.vcell.parser.Expression
+$.getColumnDescriptions()[5].fieldExpression.infix()	"(((A > B) * ((2.0 * A) - (B ^ 2.0))) + (exp( - (0.5 * t)) * ((C <= 1.0) || (A >= 2.0))))"
+$.getColumnDescriptions()[5].fieldExpression.rootNode	cbit.vcell.parser.ASTAddNode
+$.getColumnDescriptions()[5].fieldExpression.rootNode.parent	null
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children	cbit.vcell.parser.Node[2]
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0]	cbit.vcell.parser.ASTMultNode
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].parent	@$.getColumnDescriptions()[5].fieldExpression.rootNode
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children	cbit.vcell.parser.Node[2]
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[0]	cbit.vcell.parser.ASTRelationalNode
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[0].operation	Integer 1
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[0].opString	">"
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[0].parent	@$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0]
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[0].children	cbit.vcell.parser.Node[2]
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[0].children[0]	cbit.vcell.parser.ASTIdNode
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[0].children[0].name	"A"
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[0].children[0].parent	@$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[0]
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[0].children[0].children	null
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[0].children[0].id	Integer 13
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[0].children[1]	cbit.vcell.parser.ASTIdNode
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[0].children[1].name	"B"
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[0].children[1].parent	@$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[0]
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[0].children[1].children	null
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[0].children[1].id	Integer 13
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[0].id	Integer -1
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1]	cbit.vcell.parser.ASTAddNode
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1].parent	@$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0]
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1].children	cbit.vcell.parser.Node[2]
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1].children[0]	cbit.vcell.parser.ASTMultNode
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1].children[0].parent	@$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1]
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1].children[0].children	cbit.vcell.parser.Node[2]
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1].children[0].children[0]	cbit.vcell.parser.ASTFloatNode
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1].children[0].children[0].value	Double 2.0
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1].children[0].children[0].parent	@$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1].children[0]
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1].children[0].children[0].children	null
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1].children[0].children[0].id	Integer 12
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1].children[0].children[1]	cbit.vcell.parser.ASTIdNode
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1].children[0].children[1].name	"A"
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1].children[0].children[1].parent	@$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1].children[0]
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1].children[0].children[1].children	null
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1].children[0].children[1].id	Integer 13
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1].children[0].id	Integer 7
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1].children[1]	cbit.vcell.parser.ASTMinusTermNode
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1].children[1].parent	@$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1]
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1].children[1].children	cbit.vcell.parser.Node[1]
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1].children[1].children[0]	cbit.vcell.parser.ASTPowerNode
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1].children[1].children[0].parent	@$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1].children[1]
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1].children[1].children[0].children	cbit.vcell.parser.Node[2]
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1].children[1].children[0].children[0]	cbit.vcell.parser.ASTIdNode
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1].children[1].children[0].children[0].name	"B"
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1].children[1].children[0].children[0].parent	@$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1].children[1].children[0]
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1].children[1].children[0].children[0].children	null
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1].children[1].children[0].children[0].id	Integer 13
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1].children[1].children[0].children[1]	cbit.vcell.parser.ASTFloatNode
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1].children[1].children[0].children[1].value	Double 2.0
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1].children[1].children[0].children[1].parent	@$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1].children[1].children[0]
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1].children[1].children[0].children[1].children	null
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1].children[1].children[0].children[1].id	Integer 12
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1].children[1].children[0].id	Integer 9
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1].children[1].id	Integer 6
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].children[1].id	Integer 5
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[0].id	Integer 7
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1]	cbit.vcell.parser.ASTMultNode
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].parent	@$.getColumnDescriptions()[5].fieldExpression.rootNode
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children	cbit.vcell.parser.Node[2]
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[0]	cbit.vcell.parser.ASTFuncNode
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[0].funcName	"exp"
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[0].funcType	enum cbit.vcell.parser.ASTFuncNode$FunctionType.EXP
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[0].parent	@$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1]
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[0].children	cbit.vcell.parser.Node[1]
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[0].children[0]	cbit.vcell.parser.ASTMinusTermNode
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[0].children[0].parent	@$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[0]
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[0].children[0].children	cbit.vcell.parser.Node[1]
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[0].children[0].children[0]	cbit.vcell.parser.ASTMultNode
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[0].children[0].children[0].parent	@$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[0].children[0]
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[0].children[0].children[0].children	cbit.vcell.parser.Node[2]
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[0].children[0].children[0].children[0]	cbit.vcell.parser.ASTFloatNode
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[0].children[0].children[0].children[0].value	Double 0.5
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[0].children[0].children[0].children[0].parent	@$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[0].children[0].children[0]
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[0].children[0].children[0].children[0].children	null
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[0].children[0].children[0].children[0].id	Integer 12
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[0].children[0].children[0].children[1]	cbit.vcell.parser.ASTIdNode
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[0].children[0].children[0].children[1].name	"t"
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[0].children[0].children[0].children[1].parent	@$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[0].children[0].children[0]
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[0].children[0].children[0].children[1].children	null
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[0].children[0].children[0].children[1].id	Integer 13
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[0].children[0].children[0].id	Integer 7
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[0].children[0].id	Integer 6
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[0].id	Integer 11
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[1]	cbit.vcell.parser.ASTOrNode
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[1].parent	@$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1]
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[1].children	cbit.vcell.parser.Node[2]
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[1].children[0]	cbit.vcell.parser.ASTRelationalNode
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[1].children[0].operation	Integer 3
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[1].children[0].opString	"<="
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[1].children[0].parent	@$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[1]
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[1].children[0].children	cbit.vcell.parser.Node[2]
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[1].children[0].children[0]	cbit.vcell.parser.ASTIdNode
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[1].children[0].children[0].name	"C"
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[1].children[0].children[0].parent	@$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[1].children[0]
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[1].children[0].children[0].children	null
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[1].children[0].children[0].id	Integer 13
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[1].children[0].children[1]	cbit.vcell.parser.ASTFloatNode
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[1].children[0].children[1].value	Double 1.0
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[1].children[0].children[1].parent	@$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[1].children[0]
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[1].children[0].children[1].children	null
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[1].children[0].children[1].id	Integer 12
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[1].children[0].id	Integer -1
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[1].children[1]	cbit.vcell.parser.ASTRelationalNode
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[1].children[1].operation	Integer 4
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[1].children[1].opString	">="
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[1].children[1].parent	@$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[1]
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[1].children[1].children	cbit.vcell.parser.Node[2]
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[1].children[1].children[0]	cbit.vcell.parser.ASTIdNode
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[1].children[1].children[0].name	"A"
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[1].children[1].children[0].parent	@$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[1].children[1]
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[1].children[1].children[0].children	null
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[1].children[1].children[0].id	Integer 13
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[1].children[1].children[1]	cbit.vcell.parser.ASTFloatNode
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[1].children[1].children[1].value	Double 2.0
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[1].children[1].children[1].parent	@$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[1].children[1]
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[1].children[1].children[1].children	null
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[1].children[1].children[1].id	Integer 12
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[1].children[1].id	Integer -1
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].children[1].id	Integer 2
+$.getColumnDescriptions()[5].fieldExpression.rootNode.children[1].id	Integer 7
+$.getColumnDescriptions()[5].fieldExpression.rootNode.id	Integer 5
+$.getColumnDescriptions()[5].fieldExpression.normalizedInfixString	null
+$.getColumnDescriptions()[6]	cbit.vcell.math.FunctionColumnDescription
+$.getColumnDescriptions()[6].fieldDisplayName	"user ratio"
+$.getColumnDescriptions()[6].fieldFunctionName	"user_ratio"
+$.getColumnDescriptions()[6].fieldParameterName	null
+$.getColumnDescriptions()[6].fieldIsUserDefined	Boolean false
+$.getColumnDescriptions()[6].fieldExpression	cbit.vcell.parser.Expression
+$.getColumnDescriptions()[6].fieldExpression.infix()	"(((A ^ 1.5) / (1.0 + abs((B - C)))) - !((C == 0.0)))"
+$.getColumnDescriptions()[6].fieldExpression.rootNode	cbit.vcell.parser.ASTAddNode
+$.getColumnDescriptions()[6].fieldExpression.rootNode.parent	null
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children	cbit.vcell.parser.Node[2]
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0]	cbit.vcell.parser.ASTMultNode
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].parent	@$.getColumnDescriptions()[6].fieldExpression.rootNode
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children	cbit.vcell.parser.Node[2]
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[0]	cbit.vcell.parser.ASTPowerNode
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[0].parent	@$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0]
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[0].children	cbit.vcell.parser.Node[2]
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[0].children[0]	cbit.vcell.parser.ASTIdNode
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[0].children[0].name	"A"
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[0].children[0].parent	@$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[0]
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[0].children[0].children	null
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[0].children[0].id	Integer 13
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[0].children[1]	cbit.vcell.parser.ASTFloatNode
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[0].children[1].value	Double 1.5
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[0].children[1].parent	@$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[0]
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[0].children[1].children	null
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[0].children[1].id	Integer 12
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[0].id	Integer 9
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1]	cbit.vcell.parser.ASTInvertTermNode
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1].parent	@$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0]
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1].children	cbit.vcell.parser.Node[1]
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1].children[0]	cbit.vcell.parser.ASTAddNode
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1].children[0].parent	@$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1]
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1].children[0].children	cbit.vcell.parser.Node[2]
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1].children[0].children[0]	cbit.vcell.parser.ASTFloatNode
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1].children[0].children[0].value	Double 1.0
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1].children[0].children[0].parent	@$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1].children[0]
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1].children[0].children[0].children	null
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1].children[0].children[0].id	Integer 12
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1].children[0].children[1]	cbit.vcell.parser.ASTFuncNode
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1].children[0].children[1].funcName	"abs"
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1].children[0].children[1].funcType	enum cbit.vcell.parser.ASTFuncNode$FunctionType.ABS
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1].children[0].children[1].parent	@$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1].children[0]
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1].children[0].children[1].children	cbit.vcell.parser.Node[1]
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1].children[0].children[1].children[0]	cbit.vcell.parser.ASTAddNode
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1].children[0].children[1].children[0].parent	@$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1].children[0].children[1]
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1].children[0].children[1].children[0].children	cbit.vcell.parser.Node[2]
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1].children[0].children[1].children[0].children[0]	cbit.vcell.parser.ASTIdNode
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1].children[0].children[1].children[0].children[0].name	"B"
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1].children[0].children[1].children[0].children[0].parent	@$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1].children[0].children[1].children[0]
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1].children[0].children[1].children[0].children[0].children	null
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1].children[0].children[1].children[0].children[0].id	Integer 13
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1].children[0].children[1].children[0].children[1]	cbit.vcell.parser.ASTMinusTermNode
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1].children[0].children[1].children[0].children[1].parent	@$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1].children[0].children[1].children[0]
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1].children[0].children[1].children[0].children[1].children	cbit.vcell.parser.Node[1]
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1].children[0].children[1].children[0].children[1].children[0]	cbit.vcell.parser.ASTIdNode
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1].children[0].children[1].children[0].children[1].children[0].name	"C"
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1].children[0].children[1].children[0].children[1].children[0].parent	@$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1].children[0].children[1].children[0].children[1]
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1].children[0].children[1].children[0].children[1].children[0].children	null
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1].children[0].children[1].children[0].children[1].children[0].id	Integer 13
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1].children[0].children[1].children[0].children[1].id	Integer 6
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1].children[0].children[1].children[0].id	Integer 5
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1].children[0].children[1].id	Integer 11
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1].children[0].id	Integer 5
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].children[1].id	Integer 8
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[0].id	Integer 7
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[1]	cbit.vcell.parser.ASTMinusTermNode
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[1].parent	@$.getColumnDescriptions()[6].fieldExpression.rootNode
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[1].children	cbit.vcell.parser.Node[1]
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[1].children[0]	cbit.vcell.parser.ASTNotNode
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[1].children[0].parent	@$.getColumnDescriptions()[6].fieldExpression.rootNode.children[1]
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[1].children[0].children	cbit.vcell.parser.Node[1]
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[1].children[0].children[0]	cbit.vcell.parser.ASTRelationalNode
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[1].children[0].children[0].operation	Integer 5
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[1].children[0].children[0].opString	"=="
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[1].children[0].children[0].parent	@$.getColumnDescriptions()[6].fieldExpression.rootNode.children[1].children[0]
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[1].children[0].children[0].children	cbit.vcell.parser.Node[2]
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[1].children[0].children[0].children[0]	cbit.vcell.parser.ASTIdNode
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[1].children[0].children[0].children[0].name	"C"
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[1].children[0].children[0].children[0].parent	@$.getColumnDescriptions()[6].fieldExpression.rootNode.children[1].children[0].children[0]
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[1].children[0].children[0].children[0].children	null
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[1].children[0].children[0].children[0].id	Integer 13
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[1].children[0].children[0].children[1]	cbit.vcell.parser.ASTFloatNode
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[1].children[0].children[0].children[1].value	Double 0.0
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[1].children[0].children[0].children[1].parent	@$.getColumnDescriptions()[6].fieldExpression.rootNode.children[1].children[0].children[0]
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[1].children[0].children[0].children[1].children	null
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[1].children[0].children[0].children[1].id	Integer 12
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[1].children[0].children[0].id	Integer -1
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[1].children[0].id	Integer 10
+$.getColumnDescriptions()[6].fieldExpression.rootNode.children[1].id	Integer 6
+$.getColumnDescriptions()[6].fieldExpression.rootNode.id	Integer 5
+$.getColumnDescriptions()[6].fieldExpression.normalizedInfixString	null
+$.getRowCount()	Integer 6
+$.extractColumn(0)	double[6] [0.0, 0.5, 1.0, 1.5, 2.0, 2.5]
+$.extractColumn(1)	double[6] [1.0, 1.25, 1.5, 1.75, 2.0, 2.25]
+$.extractColumn(2)	double[6] [3.0, 2.5, 2.0, 1.5, 1.0, 0.5]
+$.extractColumn(3)	double[6] [0.0, 1.5, 0.0, 1.5, 0.0, 1.5]
+$.extractColumn(4)	double[6] [-7.0, -3.75, -1.0, 1.25, 3.0, 4.25]
+$.extractColumn(5)	double[6] [1.0, 0.0, 0.6065306597126334, 1.25, 3.3678794411714423, 4.53650479686019]
+$.extractColumn(6)	double[6] [0.25, -0.3012287570313157, 0.6123724356957945, 1.315032397181517, 1.4142135623730951, 0.6875]
+$.formatID	"CompactODEData binary format version 1"
+$.mathName	"SimID_2026120601_0_"
+$.hdf5FileBytes	null
+$.dataColumnDescriptions	java.util.Vector size 4
+$.dataColumnDescriptions[0]	@$.getColumnDescriptions()[0]
+$.dataColumnDescriptions[1]	@$.getColumnDescriptions()[1]
+$.dataColumnDescriptions[2]	@$.getColumnDescriptions()[2]
+$.dataColumnDescriptions[3]	@$.getColumnDescriptions()[3]
+$.functionColumnDescriptions	java.util.Vector size 3
+$.functionColumnDescriptions[0]	@$.getColumnDescriptions()[4]
+$.functionColumnDescriptions[1]	@$.getColumnDescriptions()[5]
+$.functionColumnDescriptions[2]	@$.getColumnDescriptions()[6]
+$.values	java.util.ArrayList size 6
+$.values[0]	double[4] [0.0, 1.0, 3.0, 0.0]
+$.values[1]	double[4] [0.5, 1.25, 2.5, 1.5]
+$.values[2]	double[4] [1.0, 1.5, 2.0, 0.0]
+$.values[3]	double[4] [1.5, 1.75, 1.5, 1.5]
+$.values[4]	double[4] [2.0, 2.0, 1.0, 0.0]
+$.values[5]	double[4] [2.5, 2.25, 0.5, 1.5]
+$.columnDescriptions	@$.getColumnDescriptions()

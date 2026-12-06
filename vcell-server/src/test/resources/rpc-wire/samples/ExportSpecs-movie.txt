@@ -1,0 +1,55 @@
+$	cbit.vcell.export.server.ExportSpecs
+$.vcDataIdentifier	cbit.vcell.solver.VCSimulationDataIdentifier
+$.vcDataIdentifier.vcSimID	cbit.vcell.solver.VCSimulationIdentifier
+$.vcDataIdentifier.vcSimID.simulationKey	org.vcell.util.document.KeyValue
+$.vcDataIdentifier.vcSimID.simulationKey.value	BigDecimal 2026120601
+$.vcDataIdentifier.vcSimID.owner	org.vcell.util.document.User
+$.vcDataIdentifier.vcSimID.owner.userName	"rpcwire-sample"
+$.vcDataIdentifier.vcSimID.owner.key	org.vcell.util.document.KeyValue
+$.vcDataIdentifier.vcSimID.owner.key.value	BigDecimal 1001
+$.vcDataIdentifier.vcSimID.owner.mySpecials	null
+$.vcDataIdentifier.jobIndex	Integer 0
+$.vcDataIdentifier.type	"VCSimulationDataIdentifier"
+$.format	enum cbit.vcell.export.server.ExportFormat.QUICKTIME
+$.timeSpecs	cbit.vcell.export.server.TimeSpecs
+$.timeSpecs.beginTimeIndex	Integer 1
+$.timeSpecs.endTimeIndex	Integer 3
+$.timeSpecs.allTimes	double[5] [0.0, 2.5, 5.0, 7.5, 10.0]
+$.timeSpecs.modeID	enum cbit.vcell.export.server.ExportEnums$TimeMode.TIME_RANGE
+$.variableSpecs	cbit.vcell.export.server.VariableSpecs
+$.variableSpecs.variableNames	java.lang.String[2]
+$.variableSpecs.variableNames[0]	"Ca"
+$.variableSpecs.variableNames[1]	"IP3"
+$.variableSpecs.modeID	enum cbit.vcell.export.server.ExportEnums$VariableMode.VARIABLE_MULTI
+$.geometrySpecs	cbit.vcell.export.server.GeometrySpecs
+$.geometrySpecs.getSelections()	null
+$.geometrySpecs.axis	Integer 2
+$.geometrySpecs.sliceNumber	Integer 0
+$.geometrySpecs.modeID	enum cbit.vcell.export.server.ExportEnums$GeometryMode.GEOMETRY_SLICE
+$.formatSpecificSpecs	cbit.vcell.export.server.MovieSpecs
+$.formatSpecificSpecs.duration	Double 10.0
+$.formatSpecificSpecs.overlayMode	Boolean true
+$.formatSpecificSpecs.displayPreferences	cbit.image.DisplayPreferences[1]
+$.formatSpecificSpecs.displayPreferences[0]	cbit.image.DisplayPreferences
+$.formatSpecificSpecs.displayPreferences[0].colorMode	"Blue-Green-Red"
+$.formatSpecificSpecs.displayPreferences[0].scaleSettings	org.vcell.util.Range
+$.formatSpecificSpecs.displayPreferences[0].scaleSettings.min	Double 0.0
+$.formatSpecificSpecs.displayPreferences[0].scaleSettings.max	Double 12.5
+$.formatSpecificSpecs.displayPreferences[0].specialColors	int[2] [16711680, 65280]
+$.formatSpecificSpecs.displayPreferences[0].domainValid	null
+$.formatSpecificSpecs.displayPreferences[0].bAuto	Boolean false
+$.formatSpecificSpecs.displayPreferences[0].bAllTimes	Boolean true
+$.formatSpecificSpecs.encodingFormat	enum cbit.vcell.export.server.ExportFormat.QUICKTIME
+$.formatSpecificSpecs.mirroringType	enum cbit.vcell.export.server.ExportEnums$MirroringMethod.MIRROR_LEFT
+$.formatSpecificSpecs.volVarMembrOutlineThickness	Integer 1
+$.formatSpecificSpecs.imageScaling	Integer 1
+$.formatSpecificSpecs.membraneScaling	Integer 1
+$.formatSpecificSpecs.meshMode	Integer 0
+$.formatSpecificSpecs.compressionType	Integer 0
+$.formatSpecificSpecs.compressionQuality	Float 0.8
+$.formatSpecificSpecs.bQTVR	Boolean false
+$.formatSpecificSpecs.particleMode	Integer 0
+$.formatSpecificSpecs.specClass	"MovieSpecs"
+$.simulatioName	"sim one"
+$.contextName	"app one"
+$.humanReadableExportData	null

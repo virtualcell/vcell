@@ -1,0 +1,24 @@
+$	org.vcell.util.document.TimeSeriesJobSpec
+$.variableNames	java.lang.String[2]
+$.variableNames[0]	"Ca"
+$.variableNames[1]	"flux"
+$.indices	[I[2]
+$.indices[0]	int[2] [3, 17]
+$.indices[1]	int[1] [5]
+$.startTime	Double 0.0
+$.step	Integer 1
+$.endTime	Double 4.0
+$.calcSpaceStats	Boolean false
+$.calcTimeStats	Boolean false
+$.roi	null
+$.vcDataJobID	org.vcell.util.document.VCDataJobID
+$.vcDataJobID.jobID	Long 43
+$.vcDataJobID.jobOwner	org.vcell.util.document.User
+$.vcDataJobID.jobOwner.userName	"rpcwire-sample"
+$.vcDataJobID.jobOwner.key	org.vcell.util.document.KeyValue
+$.vcDataJobID.jobOwner.key.value	BigDecimal 1001
+$.vcDataJobID.jobOwner.mySpecials	null
+$.vcDataJobID.isBackgroundTask	Boolean true
+$.crossingMembraneIndices	[I[2]
+$.crossingMembraneIndices[0]	int[2] [-1, 4]
+$.crossingMembraneIndices[1]	int[1] [2]

@@ -1,0 +1,16 @@
+$	org.vcell.util.document.TSJobResultsNoStats
+$.values	[[D[2]
+$.values[0]	[D[3]
+$.values[0][0]	double[3] [0.0, 2.0, 4.0]
+$.values[0][1]	double[3] [1.0, 1.5, 1.75]
+$.values[0][2]	double[3] [0.5, 0.25, 0.125]
+$.values[1]	[D[2]
+$.values[1][0]	double[3] [0.0, 2.0, 4.0]
+$.values[1][1]	double[3] [7.0, 6.0, 5.0]
+$.variableNames	java.lang.String[2]
+$.variableNames[0]	"Ca"
+$.variableNames[1]	"IP3"
+$.indices	[I[2]
+$.indices[0]	int[2] [3, 17]
+$.indices[1]	int[1] [40]
+$.times	double[3] [0.0, 2.0, 4.0]
