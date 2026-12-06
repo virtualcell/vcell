@@ -10,12 +10,16 @@ import java.io.InputStreamReader;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.EnumSet;
+import java.util.Set;
 import java.util.StringTokenizer;
 
 import cbit.vcell.simdata.Cachetable;
 import cbit.vcell.simdata.DataIdentifier;
 import cbit.vcell.simdata.DataSetControllerImpl;
+import cbit.vcell.simdata.LangevinBatchResultSet;
 import cbit.vcell.math.MathException;
+import cbit.vcell.math.RowColumnResultSet;
 import cbit.vcell.simdata.OutputContext;
 import cbit.vcell.simdata.ParticleDataBlock;
 import cbit.vcell.simdata.SimDataBlock;
@@ -23,12 +27,15 @@ import cbit.vcell.simdata.SimDataConstants;
 import cbit.vcell.simdata.SimulationData;
 import cbit.vcell.simdata.VCData;
 import cbit.vcell.solver.AnnotatedFunction;
+import cbit.vcell.solver.ode.ODESimData;
 import org.vcell.util.document.SimResampleInfoProvider;
 import cbit.vcell.solvers.CartesianMesh;
+import org.vcell.api.dto.data.NonSpatialTableId;
 import org.vcell.api.dto.data.VariableKind;
 import org.vcell.api.mapping.data.DatasetInfoMapper;
 import org.vcell.api.mapping.data.DatasetVariableMapper;
 import org.vcell.api.mapping.data.FieldValuesMapper;
+import org.vcell.api.mapping.data.NonSpatialTableMapper;
 import org.vcell.util.DataAccessException;
 
 /**
@@ -106,7 +113,19 @@ public final class SimulationStorage implements DatasetStorage {
         File log = locator.getLogFile();
         String stamp = stamp(log) + "|" + stamp(locator.getFunctionsFile(false));
         String dataFile = nonSpatialDataFile(log);
-        return dataFile == null ? stamp : stamp + "|" + stamp(locator.getFile(dataFile));
+        if (dataFile == null) {
+            return stamp;
+        }
+        StringBuilder s = new StringBuilder(stamp).append('|').append(stamp(locator.getFile(dataFile)));
+        // the Langevin batch tables and trajectory files info.outputs lists (non-spatial design §3.4): a batch run writes
+        // them after its data file, so their appearing changes the results' version
+        String base = baseName(dataFile);
+        if (base != null) {
+            for (LangevinBatchResultSet.LangevinFileType type : LangevinBatchResultSet.LangevinFileType.values()) {
+                s.append('|').append(stamp(locator.getFile(base + type.suffix() + type.extension())));
+            }
+        }
+        return s.toString();
     }
 
     @Override
@@ -131,8 +150,25 @@ public final class SimulationStorage implements DatasetStorage {
                     : dataSetController.getDataSetTimes(id);
             boolean particles = dataSetController.getParticleDataExists(id);
             boolean nfsim = locator != null && locator.getNFSimOutputFile().exists();
+            // non-spatial outputs (non-spatial design §3.4): the batch tables RPC D7 reads (IDA results only), and the
+            // trajectory files D8 reads
+            Set<NonSpatialTableId> batchTables = EnumSet.noneOf(NonSpatialTableId.class);
+            boolean trajectory = false;
+            boolean siteIds = false;
+            if (nonSpatial) {
+                SimulationData sd = (SimulationData) vcData;
+                trajectory = langevinFile(sd, OutputFile.LANGEVIN_TRAJECTORY) != null;
+                siteIds = langevinFile(sd, OutputFile.LANGEVIN_SITE_IDS) != null;
+                if (sd.getIsIDAData()) {
+                    for (NonSpatialTableId t : NonSpatialTableMapper.BATCH_TABLES) {
+                        if (sd.getLangevinFile(NonSpatialTableMapper.batchFileOf(t)) != null) {
+                            batchTables.add(t);
+                        }
+                    }
+                }
+            }
             return new StoredMetadata(DatasetInfoMapper.formatOf(nonSpatial, chombo, movingBoundary, comsol), times,
-                    identifiers, functions, particles, nfsim);
+                    identifiers, functions, particles, nfsim, batchTables, trajectory, siteIds);
         } catch (DataAccessException e) {
             throw e;
         } catch (IOException | RuntimeException | cbit.vcell.parser.ExpressionBindingException e) {
@@ -291,6 +327,122 @@ public final class SimulationStorage implements DatasetStorage {
             }
         }
         return null;
+    }
+
+    // ------------------------------------------------------------------ non-spatial results (non-spatial design)
+
+    @Override
+    public TableFile tableFile(SimResampleInfoProvider id, NonSpatialTableId table) throws DataAccessException {
+        SimulationData.SimDataFileLocator locator = locate(id);
+        if (locator == null) {
+            return null;
+        }
+        String dataFileName = nonSpatialDataFile(locator.getLogFile());
+        if (dataFileName == null) {
+            return null;
+        }
+        File dataFile = locator.getFile(dataFileName);
+        File file = dataFile;
+        if (table != NonSpatialTableId.VALUES) {
+            // as SimulationData.getLangevinFile names it: the data file's base name, the type's suffix and extension
+            String base = baseName(dataFileName);
+            LangevinBatchResultSet.LangevinFileType type = NonSpatialTableMapper.batchFileOf(table);
+            if (base == null || type == null) {
+                return null;
+            }
+            file = locator.getFile(base + type.suffix() + type.extension());
+        }
+        if (!file.isFile()) {
+            return null;
+        }
+        return new TableFile(stamp(file) + "|" + stamp(locator.getFunctionsFile(false)) + "|" + stamp(dataFile),
+                file.length(), dataFile.lastModified());
+    }
+
+    /**
+     * Reads the table as RPC does, through the dataset the {@code Cachetable} holds ({@code SimulationData}, which
+     * holds no table) but without putting the table there: {@code values} by {@code SimulationData.readODESimData}
+     * ({@code getODEDataBlock} without its multi-trial statistics file and without {@code DataSetControllerImpl}'s
+     * cache of the block), a batch table by {@code DataSetControllerImpl.readLangevinBatchTable}.
+     */
+    @Override
+    public RowColumnResultSet readTable(SimResampleInfoProvider id, NonSpatialTableId table) throws DataAccessException {
+        SimulationData sd = simulationData(id);
+        try {
+            if (table == NonSpatialTableId.VALUES) {
+                ODESimData data = sd.readODESimData();
+                if (data == null) {
+                    throw new DataAccessException("the results table of " + id.getID() + " cannot be parsed");
+                }
+                return data;
+            }
+            LangevinBatchResultSet.LangevinFileType type = NonSpatialTableMapper.batchFileOf(table);
+            if (type == null) {
+                return null;
+            }
+            ODESimData data = DataSetControllerImpl.readLangevinBatchTable(id, sd, type);
+            if (data == null) {
+                if (sd.getLangevinFile(type) != null) {
+                    throw new DataAccessException("the " + table.value() + " table of " + id.getID() + " cannot be parsed");
+                }
+                return null;
+            }
+            return data;
+        } catch (DataAccessException e) {
+            throw e;
+        } catch (IOException | RuntimeException e) {
+            throw new DataAccessException("could not read the " + table.value() + " table of " + id.getID() + ": "
+                    + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public StoredFile outputFile(SimResampleInfoProvider id, OutputFile which) throws DataAccessException {
+        File file;
+        if (which == OutputFile.NFSIM_SPECIES) {
+            SimulationData.SimDataFileLocator locator = locate(id);
+            file = locator == null ? null : locator.getNFSimOutputFile();
+        } else {
+            file = langevinFile(simulationData(id), which);
+        }
+        if (file == null || !file.isFile()) {
+            return null;
+        }
+        return new StoredFile(file, stamp(file), file.length());
+    }
+
+    /**
+     * The trajectory's viewer file or {@code SiteIDs.csv}, as RPC D8 finds them ({@code SimulationData}: the flat
+     * canonical name, then the solver's run folder); null when there is none, or the results name no data file (their
+     * log is not a non-spatial one), where RPC would fail.
+     */
+    private static File langevinFile(SimulationData sd, OutputFile which) {
+        try {
+            File f = which == OutputFile.LANGEVIN_TRAJECTORY ? sd.getLangevinViewerFile() : sd.getLangevinSiteIdsFile();
+            return f != null && f.exists() ? f : null;
+        } catch (DataAccessException e) {
+            return null;
+        }
+    }
+
+    /** The dataset as the {@code Cachetable} holds it; never a table. */
+    private SimulationData simulationData(SimResampleInfoProvider id) throws DataAccessException {
+        VCData vcData;
+        try {
+            vcData = controllerFor(id).getVCData(id);
+        } catch (IOException e) {
+            throw new DataAccessException("could not read " + id.getID() + ": " + e.getMessage(), e);
+        }
+        if (!(vcData instanceof SimulationData sd)) {
+            throw new DataAccessException(id.getID() + " is not a simulation's results");
+        }
+        return sd;
+    }
+
+    /** A data file's name without its extension, as {@code SimulationData.getLangevinFile} takes it; null if none. */
+    static String baseName(String dataFileName) {
+        int dot = dataFileName.lastIndexOf('.');
+        return dot <= 0 ? null : dataFileName.substring(0, dot);
     }
 
     /**

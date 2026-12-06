@@ -23,6 +23,11 @@ public final class NfsimSpeciesMapper {
     private NfsimSpeciesMapper() {
     }
 
+    /** The {@code validation-failed} error of a request for an output the results did not save ({@value #NO_OUTPUT}). */
+    public static org.vcell.api.dto.problem.FieldError noOutput(String message) {
+        return new org.vcell.api.dto.problem.FieldError("jobIndex", NO_OUTPUT, message);
+    }
+
     /** Domain to wire: the species map as the server reads it ({@code NFSimMolecularConfigurations.getTimePointMap}). */
     public static NfsimSpecies toDto(Map<String, Integer> species, String speciesVersion) {
         List<NfsimSpeciesCount> list = new ArrayList<>(species.size());
