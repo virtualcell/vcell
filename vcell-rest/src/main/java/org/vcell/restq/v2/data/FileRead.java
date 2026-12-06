@@ -1,38 +1,68 @@
 package org.vcell.restq.v2.data;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.OutputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 
 import jakarta.ws.rs.core.StreamingOutput;
+import org.vcell.util.DataAccessException;
 
 /**
  * One stored file streamed to one response, unchanged (docs/api-v2-3d-viewer-data-design.md §4 B1, M1; §6): a FEniCSx
  * bundle file, or a Chombo results' {@code .mesh.hdf5}. Found and measured on a storage worker, within its size cap;
  * its size is reserved in {@code inflight-bytes} (so the D-20 weights apply, design §6), and the reservation is released
  * when the stream ends, however it ends, or at the write deadline. It is never held whole in memory: at most
- * {@link #CHUNK_BYTES} at a time, and at most the size measured (a file that grew since sends its first bytes, as a
- * bundle's manifest that the solver rewrites; a file that shrank sends what it has).
+ * {@link #CHUNK_BYTES} at a time.
+ *
+ * <p><b>Storage is read only on the data area's storage workers</b> (DM-9; a hard-mounted NFS read cannot be
+ * interrupted): the file is opened and measured on a worker, and every chunk is read on a worker
+ * ({@link ChunkReader}, with the worker timeout and the secondary-storage permits), never on the response's thread.
+ * The file is read through the channel opened when it was measured, so a file replaced since (a manifest the solver
+ * rewrites by rename) is still the one measured and tagged; a file truncated in place since ends the body short,
+ * which the client sees as a broken response.
  */
 public final class FileRead implements AutoCloseable {
 
     /** The bytes read from storage at a time. */
     static final int CHUNK_BYTES = 256 * 1024;
 
-    private final Path file;
+    /** Reads one chunk of the open file at a position, on a storage worker. */
+    @FunctionalInterface
+    public interface ChunkReader {
+        int read(FileChannel channel, ByteBuffer buffer, long position) throws IOException;
+    }
+
+    private final FileChannel channel;
+    private final ChunkReader reader;
     private final long size;
     private final String version;
     private final String mediaType;
     private final ByteReservations.Reservation reservation;
 
-    FileRead(Path file, long size, String version, String mediaType, ByteReservations.Reservation reservation) {
-        this.file = file;
+    FileRead(FileChannel channel, ChunkReader reader, long size, String version, String mediaType,
+             ByteReservations.Reservation reservation) {
+        this.channel = channel;
+        this.reader = reader;
         this.size = size;
         this.version = version;
         this.mediaType = mediaType;
         this.reservation = reservation;
+    }
+
+    /**
+     * A {@link ChunkReader} that reads each chunk on {@code workers} (the worker timeout, and a secondary-storage permit
+     * when the file is not on primary storage), never on the calling thread.
+     */
+    static ChunkReader onWorkers(DataStorageWorkers workers, String what, boolean onPrimary) {
+        return (channel, buffer, position) -> {
+            try {
+                return workers.call(what, () -> onPrimary ? channel.read(buffer, position)
+                        : workers.onSecondary(what, () -> channel.read(buffer, position)));
+            } catch (DataAccessException | RuntimeException e) {
+                throw new IOException("could not read " + what + ": " + e.getMessage(), e);
+            }
+        };
     }
 
     /** The {@code ETag}: the file's path, size and modification time. */
@@ -70,33 +100,40 @@ public final class FileRead implements AutoCloseable {
 
     private void write(OutputStream out) throws IOException {
         if (!reservation.start()) {
-            reservation.close();
+            close();
             throw new IOException("this file's response was already written, or its memory released");
         }
-        try (InputStream in = Files.newInputStream(file)) {
-            byte[] buffer = new byte[(int) Math.min(CHUNK_BYTES, Math.max(1, size))];
-            long left = size;
-            while (left > 0) {
+        try {
+            ByteBuffer buffer = ByteBuffer.allocate((int) Math.min(CHUNK_BYTES, Math.max(1, size)));
+            long position = 0;
+            while (position < size) {
                 if (reservation.isClosed()) {
                     throw new IOException(reservation.expired() ? "the response passed its write deadline"
                             : "the response's memory was released");
                 }
-                int n = in.read(buffer, 0, (int) Math.min(buffer.length, left));
+                buffer.clear();
+                buffer.limit((int) Math.min(buffer.capacity(), size - position));
+                int n = reader.read(channel, buffer, position);
                 if (n < 0) {
-                    break;
+                    throw new IOException("the file ended at " + position + " of the " + size + " bytes measured");
                 }
-                out.write(buffer, 0, n);
-                left -= n;
+                out.write(buffer.array(), 0, n);
+                position += n;
             }
             out.flush();
         } finally {
-            reservation.close();
+            close();
         }
     }
 
-    /** Releases the memory reservation; idempotent. */
+    /** Releases the memory reservation and closes the file; idempotent. */
     @Override
     public void close() {
         reservation.close();
+        try {
+            channel.close();
+        } catch (IOException e) {
+            // nothing more to read from it
+        }
     }
 }

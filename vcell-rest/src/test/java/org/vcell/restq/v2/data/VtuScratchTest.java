@@ -69,9 +69,20 @@ public class VtuScratchTest {
         assertEquals(100, VtuReader.vtuBytes(again.directory().toPath()), "only .vtu files count");
         // another time is another directory
         assertTrue(scratch.ensure(d, "v1", 3, dir -> writeBytes(dir, 1)).generated());
-        // a new version replaces the dataset's other versions (a re-run never meets a stale mesh)
+        // a version still in use (a live run's previous version) is left to the sweeper
         scratch.ensure(d, "v2", 0, dir -> writeBytes(dir, 1));
-        assertFalse(Files.exists(root.resolve("schaff").resolve("123_0").resolve("v1")), "the old version is gone");
+        assertTrue(Files.exists(root.resolve("schaff").resolve("123_0").resolve("v1")), "a version in use stays");
+        // a new version replaces the dataset's versions nothing has used for a while (a re-run's stale meshes)
+        Path v1 = root.resolve("schaff").resolve("123_0").resolve("v1");
+        long old = System.currentTimeMillis() - VtuScratch.ABANDONED_MILLIS - 60_000;
+        try (Stream<Path> times = Files.list(v1)) {
+            for (Path t : (Iterable<Path>) times::iterator) {
+                Files.setLastModifiedTime(t, FileTime.fromMillis(old));
+            }
+        }
+        Files.setLastModifiedTime(v1, FileTime.fromMillis(old));
+        scratch.ensure(d, "v2", 1, dir -> writeBytes(dir, 1));
+        assertFalse(Files.exists(v1), "the old version is gone");
         assertTrue(Files.isDirectory(scratch.timeDirectory(d, "v2", 0)));
         // names never escape the root
         ResolvedDataset odd = new ResolvedDataset(new KeyValue("9"), 0, new KeyValue("9"), new User("../..", new KeyValue("1")), 1, true);

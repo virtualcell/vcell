@@ -112,13 +112,38 @@ public final class FenicsBundleReader {
         ByteReservations.Reservation reservation = reservations.get().open(what, dataset.share());
         try {
             return onStorage(dataset, what, () -> {
-                Stat stat = stat(dataset, path);
-                if (stat.size > fileMaxBytes) {
-                    throw new ProblemException(ProblemType.TOO_LARGE, "The bundle file '" + path + "' is " + stat.size
-                            + " bytes, more than the " + fileMaxBytes + " one response may carry.");
+                requireBundle(dataset);
+                Path file = resolve(dataset, "path", path);
+                if (file == null) {
+                    lg.debug("{}: no bundle file {} (yet)", dataset, path);
+                    throw new ProblemException(ProblemType.NOT_FOUND, "The bundle has no file '" + path + "' (yet).");
                 }
-                reservation.resize(Math.max(1, stat.size));
-                return new FileRead(stat.file, stat.size, stat.version, mediaTypeOf(path), reservation);
+                // opened and measured here, on the worker: the body reads this channel, so what is tagged is what is sent
+                java.nio.channels.FileChannel channel;
+                try {
+                    channel = java.nio.channels.FileChannel.open(file, java.nio.file.StandardOpenOption.READ);
+                } catch (NoSuchFileException e) {
+                    throw new ProblemException(ProblemType.NOT_FOUND, "The bundle has no file '" + path + "' (yet).");
+                } catch (IOException e) {
+                    throw new DataAccessException("could not open the bundle file " + path + " of " + dataset + ": "
+                            + e.getMessage(), e);
+                }
+                try {
+                    long size = channel.size();
+                    if (size > fileMaxBytes) {
+                        throw new ProblemException(ProblemType.TOO_LARGE, "The bundle file '" + path + "' is " + size
+                                + " bytes, more than the " + fileMaxBytes + " one response may carry.");
+                    }
+                    String version = fileVersion(dataset, path, size, Files.getLastModifiedTime(file).toMillis());
+                    reservation.resize(Math.max(1, size));
+                    return new FileRead(channel, chunks(dataset, what), size, version, mediaTypeOf(path), reservation);
+                } catch (IOException e) {
+                    channel.close();
+                    throw new DataAccessException("could not read the bundle file " + path + ": " + e.getMessage(), e);
+                } catch (RuntimeException | Error e) {
+                    channel.close();
+                    throw e;
+                }
             });
         } catch (RuntimeException | Error | DataAccessException e) {
             reservation.close();
@@ -126,41 +151,39 @@ public final class FenicsBundleReader {
         }
     }
 
+    /**
+     * Reads a streamed file's chunks on the storage workers (with a secondary permit for a bundle not on primary
+     * storage), never on the response's thread. A chunk read is not tied to the request's anonymous lease, which ends
+     * when the resource method returns: it takes a worker of the whole pool; its bytes are already reserved in the
+     * request's share.
+     */
+    FileRead.ChunkReader chunks(ResolvedDataset dataset, String what) {
+        boolean primary = storage.get().fenicsBundleOnPrimary(dataset.dataIdentifier());
+        return FileRead.onWorkers(workers.get(), what, primary);
+    }
+
     /** The {@code ETag} {@link #file} would answer, from {@code stat}s only. */
     public String fileVersion(ResolvedDataset dataset, String path) throws DataAccessException {
-        return onStorage(dataset, "bundle file version " + path + " of " + dataset, () -> stat(dataset, path).version);
+        return onStorage(dataset, "bundle file version " + path + " of " + dataset, () -> {
+            requireBundle(dataset);
+            Path file = resolve(dataset, "path", path);
+            if (file == null) {
+                throw new ProblemException(ProblemType.NOT_FOUND, "The bundle has no file '" + path + "' (yet).");
+            }
+            try {
+                return fileVersion(dataset, path, Files.size(file), Files.getLastModifiedTime(file).toMillis());
+            } catch (NoSuchFileException e) {
+                throw new ProblemException(ProblemType.NOT_FOUND, "The bundle has no file '" + path + "' (yet).");
+            } catch (IOException e) {
+                throw new DataAccessException("could not read the bundle file " + path + " of " + dataset + ": "
+                        + e.getMessage(), e);
+            }
+        });
     }
 
-    /** A found file, its size and version. */
-    private static final class Stat {
-        final Path file;
-        final long size;
-        final String version;
-
-        Stat(Path file, long size, String version) {
-            this.file = file;
-            this.size = size;
-            this.version = version;
-        }
-    }
-
-    private Stat stat(ResolvedDataset dataset, String path) throws DataAccessException {
-        Path file = resolve(dataset, "path", path);
-        if (file == null) {
-            lg.debug("{}: no bundle file {} (yet)", dataset, path);
-            throw new ProblemException(ProblemType.NOT_FOUND, "The bundle has no file '" + path + "' (yet).");
-        }
-        try {
-            long size = Files.size(file);
-            long modified = Files.getLastModifiedTime(file).toMillis();
-            String version = VtuReader.hash(FILE_VERSION, dataset.storageKey(), Integer.toString(dataset.jobIndex()),
-                    Integer.toString(dataset.taskId()), path, Long.toString(size), Long.toString(modified));
-            return new Stat(file, size, version);
-        } catch (NoSuchFileException e) {
-            throw new ProblemException(ProblemType.NOT_FOUND, "The bundle has no file '" + path + "' (yet).");
-        } catch (IOException e) {
-            throw new DataAccessException("could not read the bundle file " + path + " of " + dataset + ": " + e.getMessage(), e);
-        }
+    private static String fileVersion(ResolvedDataset dataset, String path, long size, long modified) {
+        return VtuReader.hash(FILE_VERSION, dataset.storageKey(), Integer.toString(dataset.jobIndex()),
+                Integer.toString(dataset.taskId()), path, Long.toString(size), Long.toString(modified));
     }
 
     /** The media type of a bundle file (design §5): it drives gzip only. */
@@ -189,6 +212,7 @@ public final class FenicsBundleReader {
         ByteReservations.Reservation reservation = reservations.get().open(what, dataset.share());
         try {
             return onStorage(dataset, what, () -> {
+                requireBundle(dataset);
                 List<String> paths = query.paths();
                 List<byte[]> files = new ArrayList<>();
                 long bytes = 0;
@@ -200,12 +224,12 @@ public final class FenicsBundleReader {
                     }
                     Path file = resolve(dataset, "paths[" + i + "]", paths.get(i));
                     long size = file == null ? 0 : sizeOf(file);
+                    if (file != null && !files.isEmpty() && bytes + size > budget) {
+                        break;   // the next request carries it (RPC's prefix rule comes before any cap, as RPC answers)
+                    }
                     if (size > fileMaxBytes) {
                         throw new ProblemException(ProblemType.TOO_LARGE, "The bundle file '" + paths.get(i) + "' is "
                                 + size + " bytes, more than the " + fileMaxBytes + " one response may carry.");
-                    }
-                    if (file != null && !files.isEmpty() && bytes + size > budget) {
-                        break;   // the next request carries it
                     }
                     if (form == BulkRepresentations.Form.JSON && size > budget) {
                         throw new ProblemException(ProblemType.TOO_LARGE, "The bundle file '" + paths.get(i) + "' is "
@@ -354,7 +378,6 @@ public final class FenicsBundleReader {
 
     /** A file of the dataset's bundle, as RPC finds it; null when absent. Bad paths are {@code 400 invalid-value}. */
     private Path resolve(ResolvedDataset dataset, String field, String path) throws DataAccessException {
-        requireBundle(dataset);
         try {
             return storage.get().fenicsBundleFile(dataset.dataIdentifier(), path);
         } catch (IllegalArgumentException e) {
@@ -400,7 +423,9 @@ public final class FenicsBundleReader {
         DatasetStorage store = storage.get();
         DataStorageWorkers w = workers.get();
         SimResampleInfoProvider id = dataset.dataIdentifier();
-        return w.call(dataset.share(), what, () -> store.hasFenicsBundle(id) ? (store.fenicsBundleOnPrimary(id) ? read.call()
-                : w.onSecondary(what, read)) : (store.onPrimary(id) ? read.call() : w.onSecondary(what, read)));
+        // only primary storage is looked at before the secondary permit is taken: a secondary stall holds at most the
+        // secondary permits' workers
+        return w.call(dataset.share(), what, () -> store.fenicsBundleOnPrimary(id) || store.onPrimary(id) ? read.call()
+                : w.onSecondary(what, read));
     }
 }

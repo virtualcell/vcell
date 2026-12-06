@@ -176,9 +176,17 @@ public final class VtuReader {
                 Path dir = scratch.get().timeDirectory(dataset, info.resultsVersion(), timeIndex);
                 VtuFileContainer container;
                 boolean generated;
+                long existing = -1;
                 if (Files.isDirectory(dir)) {
+                    try {
+                        existing = vtuBytes(dir);
+                    } catch (DataAccessException e) {
+                        existing = -1;   // swept meanwhile: written again below
+                    }
+                }
+                if (existing >= 0) {
                     // written before: refused over the cap from the files' sizes, before they are read
-                    reserveFor(reservation, requireWithinVtuMax(vtuBytes(dir), form));
+                    reserveFor(reservation, requireWithinVtuMax(existing, form));
                     VtuScratch.Generated<VtuFileContainer> g = scratch.get().ensure(dataset, info.resultsVersion(), timeIndex,
                             d -> store.vtuMeshes(id, info.format(), timeIndex, d));
                     container = g.written() != null ? g.written() : store.vtuMeshes(id, info.format(), timeIndex, g.directory());

@@ -120,6 +120,9 @@ public final class VtuScratch {
                 }
                 Path versionDir = dir.getParent();
                 Path temp = versionDir.resolve(dir.getFileName() + TEMP_MARKER + UUID.randomUUID());
+                if (sizeBytes() > budgetBytes) {
+                    sweep();   // keep the budget before writing more, not only every minute
+                }
                 try {
                     Files.createDirectories(versionDir);
                     removeOtherVersions(versionDir);
@@ -184,12 +187,17 @@ public final class VtuScratch {
         }
     }
 
-    /** Deletes the dataset's directories of versions other than {@code versionDir}'s (a re-run's stale meshes). */
+    /**
+     * Deletes the dataset's directories of other versions (a re-run's stale meshes) that nothing has used for
+     * {@link #ABANDONED_MILLIS}: a version still in use (a live run's version changes while viewers read the previous
+     * one) is left to the sweeper, so a request reading or writing it is never pulled out from under.
+     */
     private void removeOtherVersions(Path versionDir) {
         Path datasetDir = versionDir.getParent();
+        long now = System.currentTimeMillis();
         try (Stream<Path> versions = Files.list(datasetDir)) {
             for (Path other : (Iterable<Path>) versions::iterator) {
-                if (!other.equals(versionDir)) {
+                if (!other.equals(versionDir) && now - lastUsed(other) > ABANDONED_MILLIS) {
                     lg.debug("VTU scratch: removing {}, a version replaced by {}", other, versionDir.getFileName());
                     deleteQuietly(other);
                 }
@@ -197,6 +205,20 @@ public final class VtuScratch {
         } catch (IOException e) {
             lg.warn("VTU scratch: could not list {}: {}", datasetDir, e.getMessage());
         }
+    }
+
+    /** The latest modification time of a version directory or any of its time directories. */
+    private static long lastUsed(Path versionDir) {
+        long latest = 0;
+        try (Stream<Path> times = Files.list(versionDir)) {
+            for (Path t : (Iterable<Path>) times::iterator) {
+                latest = Math.max(latest, Files.getLastModifiedTime(t, LinkOption.NOFOLLOW_LINKS).toMillis());
+            }
+            latest = Math.max(latest, Files.getLastModifiedTime(versionDir, LinkOption.NOFOLLOW_LINKS).toMillis());
+        } catch (IOException | UncheckedIOException e) {
+            return Long.MAX_VALUE;   // being changed: in use
+        }
+        return latest;
     }
 
     private static void touch(Path dir) {
@@ -233,8 +255,10 @@ public final class VtuScratch {
                 if (now - modified > ABANDONED_MILLIS) {
                     deleteQuietly(timeDir);
                     deleted += bytes;
+                } else {
+                    total += bytes;   // a write in progress: counted against the budget, never deleted
                 }
-                continue;   // a write in progress: counted by the next sweep, when it is in place
+                continue;
             }
             entries.add(new Entry(timeDir, bytes, modified));
             total += bytes;

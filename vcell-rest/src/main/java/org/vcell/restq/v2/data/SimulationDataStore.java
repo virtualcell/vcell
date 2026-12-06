@@ -587,12 +587,31 @@ public class SimulationDataStore {
             DatasetStorage store = storage();
             return onStorage(store, dataset, what, () -> {
                 ChomboFile f = chomboFile(store, dataset, meshId);
-                if (f.size > bundleFileMaxBytes) {
-                    throw new ProblemException(ProblemType.TOO_LARGE, "The Chombo mesh file is " + f.size
-                            + " bytes, more than the " + bundleFileMaxBytes + " one response may carry.");
+                // opened and measured here, on the worker; the body's chunks are read on the workers too
+                java.nio.channels.FileChannel channel;
+                long size;
+                try {
+                    channel = java.nio.channels.FileChannel.open(f.file.toPath(), java.nio.file.StandardOpenOption.READ);
+                    size = channel.size();
+                } catch (java.io.IOException e) {
+                    throw new DataAccessException("could not open the Chombo mesh file of " + dataset + ": " + e.getMessage(), e);
                 }
-                reservation.resize(Math.max(1, f.size));
-                return new FileRead(f.file.toPath(), f.size, f.version, CHOMBO_MESH_MEDIA_TYPE, reservation);
+                try {
+                    if (size > bundleFileMaxBytes) {
+                        throw new ProblemException(ProblemType.TOO_LARGE, "The Chombo mesh file is " + size
+                                + " bytes, more than the " + bundleFileMaxBytes + " one response may carry.");
+                    }
+                    reservation.resize(Math.max(1, size));
+                    return new FileRead(channel, FileRead.onWorkers(workers(), what, store.onPrimary(dataset.dataIdentifier())),
+                            size, f.version, CHOMBO_MESH_MEDIA_TYPE, reservation);
+                } catch (RuntimeException | Error e) {
+                    try {
+                        channel.close();
+                    } catch (java.io.IOException ignored) {
+                        // closing a file only read
+                    }
+                    throw e;
+                }
             });
         } catch (RuntimeException | Error | DataAccessException e) {
             reservation.close();
