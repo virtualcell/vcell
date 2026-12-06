@@ -267,8 +267,11 @@ ids from `api-v0-rpc-inventory.md`), or that had no v1 equivalent at all:
 | `listGeometryReferencingDocuments`, `listFieldDataReferencingDocuments` | RPC B6 |
 | `listBioModelGeometries`, `listMathModelGeometries` | RPC `ModelGeometryOP` (the geometry lookup inside B5) |
 | `getDatasetInfo`, `getFieldDataInfo` | RPC D1, D2, D3, D14, D19, D23, D24, and the metadata part of D25 |
-| `getMesh`, `getMeshVolumeElements`, `getMeshMembraneElements`, and the `getFieldDataMesh…` three | RPC D5 (D21-D23, the VTU calls, are not replaced) |
-| `getFieldValues`, `queryFieldValues`, `getFieldDataFieldValues` | RPC D15 (`queryFieldValues` with the client's own functions) |
+| `getMesh`, `getMeshVolumeElements`, `getMeshMembraneElements`, and the `getFieldDataMesh…` three | RPC D5 (finite volume and moving boundary meshes) |
+| `getChomboMeshFile` | RPC D5 for Chombo meshes (3D viewer data design VD-4) |
+| `getVtuVariables`, `getVtuMeshes`, `getVtuFieldValues` | RPC D23, D21, D22 (Chombo and moving boundary VTU; 3D viewer data design) |
+| `getFenicsBundleFile`, `queryFenicsBundleFiles`, `queryFenicsBundleSamples`, `queryFenicsBundleLocatedSamples` | RPC D9, D12, D11, D10 (desktop transport, VD-2) |
+| `getFieldValues`, `queryFieldValues`, `getFieldDataFieldValues`, `queryFieldDataFieldValues` | RPC D15 (`query…` with the client's own functions; post-processing variables since VD-5) |
 | `getParticles` | RPC D13 (Smoldyn results) |
 | `getVersion` | v0 `/swversion` (which stays on the server for older clients) |
 
