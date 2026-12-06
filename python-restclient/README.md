@@ -160,9 +160,13 @@ Class | Method | HTTP request | Description
 *SimulationDataApi* | [**get_field_data_mesh_membrane_elements**](docs/SimulationDataApi.md#get_field_data_mesh_membrane_elements) | **GET** /api/v2/data/field-data/{fieldDataId}/meshes/{meshId}/membrane-elements | Get the membrane element table of a field data mesh
 *SimulationDataApi* | [**get_field_data_mesh_volume_elements**](docs/SimulationDataApi.md#get_field_data_mesh_volume_elements) | **GET** /api/v2/data/field-data/{fieldDataId}/meshes/{meshId}/volume-elements | Get the volume element table of a field data mesh
 *SimulationDataApi* | [**get_field_values**](docs/SimulationDataApi.md#get_field_values) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/field-values | Get the values of one variable at one saved time
+*SimulationDataApi* | [**get_langevin_site_ids**](docs/SimulationDataApi.md#get_langevin_site_ids) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/langevin-trajectory/site-ids | Get the names of a SpringSaLaD trajectory&#39;s sites
+*SimulationDataApi* | [**get_langevin_trajectory**](docs/SimulationDataApi.md#get_langevin_trajectory) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/langevin-trajectory | Get a SpringSaLaD run&#39;s trajectory file
 *SimulationDataApi* | [**get_mesh**](docs/SimulationDataApi.md#get_mesh) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId} | Get the structure of one mesh of a job&#39;s results
 *SimulationDataApi* | [**get_mesh_membrane_elements**](docs/SimulationDataApi.md#get_mesh_membrane_elements) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId}/membrane-elements | Get the membrane element table of a mesh
 *SimulationDataApi* | [**get_mesh_volume_elements**](docs/SimulationDataApi.md#get_mesh_volume_elements) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId}/volume-elements | Get the volume element table of a mesh
+*SimulationDataApi* | [**get_nfsim_species**](docs/SimulationDataApi.md#get_nfsim_species) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/nfsim-species | Get an NFSim run&#39;s species at its end
+*SimulationDataApi* | [**get_non_spatial_table**](docs/SimulationDataApi.md#get_non_spatial_table) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/tables/{table} | Get a table of a job&#39;s non-spatial results
 *SimulationDataApi* | [**get_particles**](docs/SimulationDataApi.md#get_particles) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/particles | Get the particle positions at one saved time
 *SimulationDataApi* | [**query_field_values**](docs/SimulationDataApi.md#query_field_values) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/field-values/query | Get the values of one variable at one saved time, with functions of the caller&#39;s own
 *SimulationsApi* | [**get_simulation_run**](docs/SimulationsApi.md#get_simulation_run) | **GET** /api/v2/simulations/{simulationId}/runs/{runId} | Get a run of a simulation
@@ -278,6 +282,12 @@ Class | Method | HTTP request | Description
  - [MeshVolumeElements](docs/MeshVolumeElements.md)
  - [ModelType](docs/ModelType.md)
  - [N5ExportRequest](docs/N5ExportRequest.md)
+ - [NfsimSpecies](docs/NfsimSpecies.md)
+ - [NfsimSpeciesCount](docs/NfsimSpeciesCount.md)
+ - [NonSpatialColumn](docs/NonSpatialColumn.md)
+ - [NonSpatialColumnKind](docs/NonSpatialColumnKind.md)
+ - [NonSpatialTable](docs/NonSpatialTable.md)
+ - [NonSpatialTableId](docs/NonSpatialTableId.md)
  - [OptJobStatus](docs/OptJobStatus.md)
  - [OptProblem](docs/OptProblem.md)
  - [OptProgressItem](docs/OptProgressItem.md)

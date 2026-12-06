@@ -36,6 +36,8 @@ from vcell_client.models.field_values_query import FieldValuesQuery
 from vcell_client.models.mesh import Mesh
 from vcell_client.models.mesh_membrane_elements import MeshMembraneElements
 from vcell_client.models.mesh_volume_elements import MeshVolumeElements
+from vcell_client.models.nfsim_species import NfsimSpecies
+from vcell_client.models.non_spatial_table import NonSpatialTable
 from vcell_client.models.particles import Particles
 
 from vcell_client.api_client import ApiClient
@@ -2414,6 +2416,658 @@ class SimulationDataApi:
 
 
     @validate_call
+    def get_langevin_site_ids(
+        self,
+        simulation_id: Annotated[StrictStr, Field(description="The simulation.")],
+        job_index: Annotated[StrictStr, Field(description="The job's index, from 0: its parameter scan point.")],
+        if_none_match: Annotated[Optional[StrictStr], Field(description="The ETag of a copy the caller already has; 304 if the file has not changed since.")] = None,
+        _request_timeout: Union[
+            None,
+            Annotated[StrictFloat, Field(gt=0)],
+            Tuple[
+                Annotated[StrictFloat, Field(gt=0)],
+                Annotated[StrictFloat, Field(gt=0)]
+            ]
+        ] = None,
+        _request_auth: Optional[Dict[StrictStr, Any]] = None,
+        _content_type: Optional[StrictStr] = None,
+        _headers: Optional[Dict[StrictStr, Any]] = None,
+        _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
+    ) -> str:
+        """Get the names of a SpringSaLaD trajectory's sites
+
+        Returns the SiteIDs.csv the solver wrote beside the trajectory of the first run: one line per site, '<siteId>,<Molecule> Site <n> SiteType <Type>'. The dataset's info.outputs.langevinSiteIds says whether it has one; runs from before the solver saved it have none (404), and a client then shows the sites unnamed. Readable by whoever can read the dataset's info. The ETag depends on the file; send it back in If-None-Match to get 304 while it has not changed.
+
+        :param simulation_id: The simulation. (required)
+        :type simulation_id: str
+        :param job_index: The job's index, from 0: its parameter scan point. (required)
+        :type job_index: str
+        :param if_none_match: The ETag of a copy the caller already has; 304 if the file has not changed since.
+        :type if_none_match: str
+        :param _request_timeout: timeout setting for this request. If one
+                                 number provided, it will be total request
+                                 timeout. It can also be a pair (tuple) of
+                                 (connection, read) timeouts.
+        :type _request_timeout: int, tuple(int, int), optional
+        :param _request_auth: set to override the auth_settings for an a single
+                              request; this effectively ignores the
+                              authentication in the spec for a single request.
+        :type _request_auth: dict, optional
+        :param _content_type: force content-type for the request.
+        :type _content_type: str, Optional
+        :param _headers: set to override the headers for a single
+                         request; this effectively ignores the headers
+                         in the spec for a single request.
+        :type _headers: dict, optional
+        :param _host_index: set to override the host_index for a single
+                            request; this effectively ignores the host_index
+                            in the spec for a single request.
+        :type _host_index: int, optional
+        :return: Returns the result object.
+        """ # noqa: E501
+
+        _param = self._get_langevin_site_ids_serialize(
+            simulation_id=simulation_id,
+            job_index=job_index,
+            if_none_match=if_none_match,
+            _request_auth=_request_auth,
+            _content_type=_content_type,
+            _headers=_headers,
+            _host_index=_host_index
+        )
+
+        _response_types_map: Dict[str, Optional[str]] = {
+            '200': "str",
+            '304': None,
+            '400': "Problem",
+            '401': "Problem",
+            '403': "Problem",
+            '404': "Problem",
+            '406': "Problem",
+            '413': "Problem",
+            '426': "Problem",
+            '429': "Problem",
+            '500': "Problem",
+            '503': "Problem"
+            
+        }
+        response_data = self.api_client.call_api(
+            *_param,
+            _request_timeout=_request_timeout
+        )
+        response_data.read()
+        return self.api_client.response_deserialize(
+            response_data=response_data,
+            response_types_map=_response_types_map,
+        ).data
+
+
+    @validate_call
+    def get_langevin_site_ids_with_http_info(
+        self,
+        simulation_id: Annotated[StrictStr, Field(description="The simulation.")],
+        job_index: Annotated[StrictStr, Field(description="The job's index, from 0: its parameter scan point.")],
+        if_none_match: Annotated[Optional[StrictStr], Field(description="The ETag of a copy the caller already has; 304 if the file has not changed since.")] = None,
+        _request_timeout: Union[
+            None,
+            Annotated[StrictFloat, Field(gt=0)],
+            Tuple[
+                Annotated[StrictFloat, Field(gt=0)],
+                Annotated[StrictFloat, Field(gt=0)]
+            ]
+        ] = None,
+        _request_auth: Optional[Dict[StrictStr, Any]] = None,
+        _content_type: Optional[StrictStr] = None,
+        _headers: Optional[Dict[StrictStr, Any]] = None,
+        _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
+    ) -> ApiResponse[str]:
+        """Get the names of a SpringSaLaD trajectory's sites
+
+        Returns the SiteIDs.csv the solver wrote beside the trajectory of the first run: one line per site, '<siteId>,<Molecule> Site <n> SiteType <Type>'. The dataset's info.outputs.langevinSiteIds says whether it has one; runs from before the solver saved it have none (404), and a client then shows the sites unnamed. Readable by whoever can read the dataset's info. The ETag depends on the file; send it back in If-None-Match to get 304 while it has not changed.
+
+        :param simulation_id: The simulation. (required)
+        :type simulation_id: str
+        :param job_index: The job's index, from 0: its parameter scan point. (required)
+        :type job_index: str
+        :param if_none_match: The ETag of a copy the caller already has; 304 if the file has not changed since.
+        :type if_none_match: str
+        :param _request_timeout: timeout setting for this request. If one
+                                 number provided, it will be total request
+                                 timeout. It can also be a pair (tuple) of
+                                 (connection, read) timeouts.
+        :type _request_timeout: int, tuple(int, int), optional
+        :param _request_auth: set to override the auth_settings for an a single
+                              request; this effectively ignores the
+                              authentication in the spec for a single request.
+        :type _request_auth: dict, optional
+        :param _content_type: force content-type for the request.
+        :type _content_type: str, Optional
+        :param _headers: set to override the headers for a single
+                         request; this effectively ignores the headers
+                         in the spec for a single request.
+        :type _headers: dict, optional
+        :param _host_index: set to override the host_index for a single
+                            request; this effectively ignores the host_index
+                            in the spec for a single request.
+        :type _host_index: int, optional
+        :return: Returns the result object.
+        """ # noqa: E501
+
+        _param = self._get_langevin_site_ids_serialize(
+            simulation_id=simulation_id,
+            job_index=job_index,
+            if_none_match=if_none_match,
+            _request_auth=_request_auth,
+            _content_type=_content_type,
+            _headers=_headers,
+            _host_index=_host_index
+        )
+
+        _response_types_map: Dict[str, Optional[str]] = {
+            '200': "str",
+            '304': None,
+            '400': "Problem",
+            '401': "Problem",
+            '403': "Problem",
+            '404': "Problem",
+            '406': "Problem",
+            '413': "Problem",
+            '426': "Problem",
+            '429': "Problem",
+            '500': "Problem",
+            '503': "Problem"
+            
+        }
+        response_data = self.api_client.call_api(
+            *_param,
+            _request_timeout=_request_timeout
+        )
+        response_data.read()
+        return self.api_client.response_deserialize(
+            response_data=response_data,
+            response_types_map=_response_types_map,
+        )
+
+
+    @validate_call
+    def get_langevin_site_ids_without_preload_content(
+        self,
+        simulation_id: Annotated[StrictStr, Field(description="The simulation.")],
+        job_index: Annotated[StrictStr, Field(description="The job's index, from 0: its parameter scan point.")],
+        if_none_match: Annotated[Optional[StrictStr], Field(description="The ETag of a copy the caller already has; 304 if the file has not changed since.")] = None,
+        _request_timeout: Union[
+            None,
+            Annotated[StrictFloat, Field(gt=0)],
+            Tuple[
+                Annotated[StrictFloat, Field(gt=0)],
+                Annotated[StrictFloat, Field(gt=0)]
+            ]
+        ] = None,
+        _request_auth: Optional[Dict[StrictStr, Any]] = None,
+        _content_type: Optional[StrictStr] = None,
+        _headers: Optional[Dict[StrictStr, Any]] = None,
+        _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
+    ) -> RESTResponseType:
+        """Get the names of a SpringSaLaD trajectory's sites
+
+        Returns the SiteIDs.csv the solver wrote beside the trajectory of the first run: one line per site, '<siteId>,<Molecule> Site <n> SiteType <Type>'. The dataset's info.outputs.langevinSiteIds says whether it has one; runs from before the solver saved it have none (404), and a client then shows the sites unnamed. Readable by whoever can read the dataset's info. The ETag depends on the file; send it back in If-None-Match to get 304 while it has not changed.
+
+        :param simulation_id: The simulation. (required)
+        :type simulation_id: str
+        :param job_index: The job's index, from 0: its parameter scan point. (required)
+        :type job_index: str
+        :param if_none_match: The ETag of a copy the caller already has; 304 if the file has not changed since.
+        :type if_none_match: str
+        :param _request_timeout: timeout setting for this request. If one
+                                 number provided, it will be total request
+                                 timeout. It can also be a pair (tuple) of
+                                 (connection, read) timeouts.
+        :type _request_timeout: int, tuple(int, int), optional
+        :param _request_auth: set to override the auth_settings for an a single
+                              request; this effectively ignores the
+                              authentication in the spec for a single request.
+        :type _request_auth: dict, optional
+        :param _content_type: force content-type for the request.
+        :type _content_type: str, Optional
+        :param _headers: set to override the headers for a single
+                         request; this effectively ignores the headers
+                         in the spec for a single request.
+        :type _headers: dict, optional
+        :param _host_index: set to override the host_index for a single
+                            request; this effectively ignores the host_index
+                            in the spec for a single request.
+        :type _host_index: int, optional
+        :return: Returns the result object.
+        """ # noqa: E501
+
+        _param = self._get_langevin_site_ids_serialize(
+            simulation_id=simulation_id,
+            job_index=job_index,
+            if_none_match=if_none_match,
+            _request_auth=_request_auth,
+            _content_type=_content_type,
+            _headers=_headers,
+            _host_index=_host_index
+        )
+
+        _response_types_map: Dict[str, Optional[str]] = {
+            '200': "str",
+            '304': None,
+            '400': "Problem",
+            '401': "Problem",
+            '403': "Problem",
+            '404': "Problem",
+            '406': "Problem",
+            '413': "Problem",
+            '426': "Problem",
+            '429': "Problem",
+            '500': "Problem",
+            '503': "Problem"
+            
+        }
+        response_data = self.api_client.call_api(
+            *_param,
+            _request_timeout=_request_timeout
+        )
+        return response_data.response
+
+
+    def _get_langevin_site_ids_serialize(
+        self,
+        simulation_id,
+        job_index,
+        if_none_match,
+        _request_auth,
+        _content_type,
+        _headers,
+        _host_index,
+    ) -> Tuple:
+
+        _host = None
+
+        _collection_formats: Dict[str, str] = {
+            
+        }
+
+        _path_params: Dict[str, str] = {}
+        _query_params: List[Tuple[str, str]] = []
+        _header_params: Dict[str, Optional[str]] = _headers or {}
+        _form_params: List[Tuple[str, str]] = []
+        _files: Dict[str, str] = {}
+        _body_params: Optional[bytes] = None
+
+        # process the path parameters
+        if simulation_id is not None:
+            _path_params['simulationId'] = simulation_id
+        if job_index is not None:
+            _path_params['jobIndex'] = job_index
+        # process the query parameters
+        # process the header parameters
+        if if_none_match is not None:
+            _header_params['If-None-Match'] = if_none_match
+        # process the form parameters
+        # process the body parameter
+
+
+        # set the HTTP header `Accept`
+        _header_params['Accept'] = self.api_client.select_header_accept(
+            [
+                'text/csv; charset=utf-8', 
+                'application/problem+json'
+            ]
+        )
+
+
+        # authentication setting
+        _auth_settings: List[str] = [
+            'openId'
+        ]
+
+        return self.api_client.param_serialize(
+            method='GET',
+            resource_path='/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/langevin-trajectory/site-ids',
+            path_params=_path_params,
+            query_params=_query_params,
+            header_params=_header_params,
+            body=_body_params,
+            post_params=_form_params,
+            files=_files,
+            auth_settings=_auth_settings,
+            collection_formats=_collection_formats,
+            _host=_host,
+            _request_auth=_request_auth
+        )
+
+
+
+
+    @validate_call
+    def get_langevin_trajectory(
+        self,
+        simulation_id: Annotated[StrictStr, Field(description="The simulation.")],
+        job_index: Annotated[StrictStr, Field(description="The job's index, from 0: its parameter scan point.")],
+        if_none_match: Annotated[Optional[StrictStr], Field(description="The ETag of a copy the caller already has; 304 if the file has not changed since.")] = None,
+        _request_timeout: Union[
+            None,
+            Annotated[StrictFloat, Field(gt=0)],
+            Tuple[
+                Annotated[StrictFloat, Field(gt=0)],
+                Annotated[StrictFloat, Field(gt=0)]
+            ]
+        ] = None,
+        _request_auth: Optional[Dict[StrictStr, Any]] = None,
+        _content_type: Optional[StrictStr] = None,
+        _headers: Optional[Dict[StrictStr, Any]] = None,
+        _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
+    ) -> str:
+        """Get a SpringSaLaD run's trajectory file
+
+        Returns the trajectory of the first run of a job's SpringSaLaD (Langevin) results as the solver wrote it (the viewer file: per saved frame, every site's id, radius, color and position, and the links between sites; docs/salad-3d-renderer-design.md §5 describes the format). The dataset's info.outputs.langevinTrajectory says whether it has one. Readable by whoever can read the dataset's info. A file longer than one response may carry is 413. The ETag depends on the file; send it back in If-None-Match to get 304 while it has not changed.
+
+        :param simulation_id: The simulation. (required)
+        :type simulation_id: str
+        :param job_index: The job's index, from 0: its parameter scan point. (required)
+        :type job_index: str
+        :param if_none_match: The ETag of a copy the caller already has; 304 if the file has not changed since.
+        :type if_none_match: str
+        :param _request_timeout: timeout setting for this request. If one
+                                 number provided, it will be total request
+                                 timeout. It can also be a pair (tuple) of
+                                 (connection, read) timeouts.
+        :type _request_timeout: int, tuple(int, int), optional
+        :param _request_auth: set to override the auth_settings for an a single
+                              request; this effectively ignores the
+                              authentication in the spec for a single request.
+        :type _request_auth: dict, optional
+        :param _content_type: force content-type for the request.
+        :type _content_type: str, Optional
+        :param _headers: set to override the headers for a single
+                         request; this effectively ignores the headers
+                         in the spec for a single request.
+        :type _headers: dict, optional
+        :param _host_index: set to override the host_index for a single
+                            request; this effectively ignores the host_index
+                            in the spec for a single request.
+        :type _host_index: int, optional
+        :return: Returns the result object.
+        """ # noqa: E501
+
+        _param = self._get_langevin_trajectory_serialize(
+            simulation_id=simulation_id,
+            job_index=job_index,
+            if_none_match=if_none_match,
+            _request_auth=_request_auth,
+            _content_type=_content_type,
+            _headers=_headers,
+            _host_index=_host_index
+        )
+
+        _response_types_map: Dict[str, Optional[str]] = {
+            '200': "str",
+            '304': None,
+            '400': "Problem",
+            '401': "Problem",
+            '403': "Problem",
+            '404': "Problem",
+            '406': "Problem",
+            '413': "Problem",
+            '426': "Problem",
+            '429': "Problem",
+            '500': "Problem",
+            '503': "Problem"
+            
+        }
+        response_data = self.api_client.call_api(
+            *_param,
+            _request_timeout=_request_timeout
+        )
+        response_data.read()
+        return self.api_client.response_deserialize(
+            response_data=response_data,
+            response_types_map=_response_types_map,
+        ).data
+
+
+    @validate_call
+    def get_langevin_trajectory_with_http_info(
+        self,
+        simulation_id: Annotated[StrictStr, Field(description="The simulation.")],
+        job_index: Annotated[StrictStr, Field(description="The job's index, from 0: its parameter scan point.")],
+        if_none_match: Annotated[Optional[StrictStr], Field(description="The ETag of a copy the caller already has; 304 if the file has not changed since.")] = None,
+        _request_timeout: Union[
+            None,
+            Annotated[StrictFloat, Field(gt=0)],
+            Tuple[
+                Annotated[StrictFloat, Field(gt=0)],
+                Annotated[StrictFloat, Field(gt=0)]
+            ]
+        ] = None,
+        _request_auth: Optional[Dict[StrictStr, Any]] = None,
+        _content_type: Optional[StrictStr] = None,
+        _headers: Optional[Dict[StrictStr, Any]] = None,
+        _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
+    ) -> ApiResponse[str]:
+        """Get a SpringSaLaD run's trajectory file
+
+        Returns the trajectory of the first run of a job's SpringSaLaD (Langevin) results as the solver wrote it (the viewer file: per saved frame, every site's id, radius, color and position, and the links between sites; docs/salad-3d-renderer-design.md §5 describes the format). The dataset's info.outputs.langevinTrajectory says whether it has one. Readable by whoever can read the dataset's info. A file longer than one response may carry is 413. The ETag depends on the file; send it back in If-None-Match to get 304 while it has not changed.
+
+        :param simulation_id: The simulation. (required)
+        :type simulation_id: str
+        :param job_index: The job's index, from 0: its parameter scan point. (required)
+        :type job_index: str
+        :param if_none_match: The ETag of a copy the caller already has; 304 if the file has not changed since.
+        :type if_none_match: str
+        :param _request_timeout: timeout setting for this request. If one
+                                 number provided, it will be total request
+                                 timeout. It can also be a pair (tuple) of
+                                 (connection, read) timeouts.
+        :type _request_timeout: int, tuple(int, int), optional
+        :param _request_auth: set to override the auth_settings for an a single
+                              request; this effectively ignores the
+                              authentication in the spec for a single request.
+        :type _request_auth: dict, optional
+        :param _content_type: force content-type for the request.
+        :type _content_type: str, Optional
+        :param _headers: set to override the headers for a single
+                         request; this effectively ignores the headers
+                         in the spec for a single request.
+        :type _headers: dict, optional
+        :param _host_index: set to override the host_index for a single
+                            request; this effectively ignores the host_index
+                            in the spec for a single request.
+        :type _host_index: int, optional
+        :return: Returns the result object.
+        """ # noqa: E501
+
+        _param = self._get_langevin_trajectory_serialize(
+            simulation_id=simulation_id,
+            job_index=job_index,
+            if_none_match=if_none_match,
+            _request_auth=_request_auth,
+            _content_type=_content_type,
+            _headers=_headers,
+            _host_index=_host_index
+        )
+
+        _response_types_map: Dict[str, Optional[str]] = {
+            '200': "str",
+            '304': None,
+            '400': "Problem",
+            '401': "Problem",
+            '403': "Problem",
+            '404': "Problem",
+            '406': "Problem",
+            '413': "Problem",
+            '426': "Problem",
+            '429': "Problem",
+            '500': "Problem",
+            '503': "Problem"
+            
+        }
+        response_data = self.api_client.call_api(
+            *_param,
+            _request_timeout=_request_timeout
+        )
+        response_data.read()
+        return self.api_client.response_deserialize(
+            response_data=response_data,
+            response_types_map=_response_types_map,
+        )
+
+
+    @validate_call
+    def get_langevin_trajectory_without_preload_content(
+        self,
+        simulation_id: Annotated[StrictStr, Field(description="The simulation.")],
+        job_index: Annotated[StrictStr, Field(description="The job's index, from 0: its parameter scan point.")],
+        if_none_match: Annotated[Optional[StrictStr], Field(description="The ETag of a copy the caller already has; 304 if the file has not changed since.")] = None,
+        _request_timeout: Union[
+            None,
+            Annotated[StrictFloat, Field(gt=0)],
+            Tuple[
+                Annotated[StrictFloat, Field(gt=0)],
+                Annotated[StrictFloat, Field(gt=0)]
+            ]
+        ] = None,
+        _request_auth: Optional[Dict[StrictStr, Any]] = None,
+        _content_type: Optional[StrictStr] = None,
+        _headers: Optional[Dict[StrictStr, Any]] = None,
+        _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
+    ) -> RESTResponseType:
+        """Get a SpringSaLaD run's trajectory file
+
+        Returns the trajectory of the first run of a job's SpringSaLaD (Langevin) results as the solver wrote it (the viewer file: per saved frame, every site's id, radius, color and position, and the links between sites; docs/salad-3d-renderer-design.md §5 describes the format). The dataset's info.outputs.langevinTrajectory says whether it has one. Readable by whoever can read the dataset's info. A file longer than one response may carry is 413. The ETag depends on the file; send it back in If-None-Match to get 304 while it has not changed.
+
+        :param simulation_id: The simulation. (required)
+        :type simulation_id: str
+        :param job_index: The job's index, from 0: its parameter scan point. (required)
+        :type job_index: str
+        :param if_none_match: The ETag of a copy the caller already has; 304 if the file has not changed since.
+        :type if_none_match: str
+        :param _request_timeout: timeout setting for this request. If one
+                                 number provided, it will be total request
+                                 timeout. It can also be a pair (tuple) of
+                                 (connection, read) timeouts.
+        :type _request_timeout: int, tuple(int, int), optional
+        :param _request_auth: set to override the auth_settings for an a single
+                              request; this effectively ignores the
+                              authentication in the spec for a single request.
+        :type _request_auth: dict, optional
+        :param _content_type: force content-type for the request.
+        :type _content_type: str, Optional
+        :param _headers: set to override the headers for a single
+                         request; this effectively ignores the headers
+                         in the spec for a single request.
+        :type _headers: dict, optional
+        :param _host_index: set to override the host_index for a single
+                            request; this effectively ignores the host_index
+                            in the spec for a single request.
+        :type _host_index: int, optional
+        :return: Returns the result object.
+        """ # noqa: E501
+
+        _param = self._get_langevin_trajectory_serialize(
+            simulation_id=simulation_id,
+            job_index=job_index,
+            if_none_match=if_none_match,
+            _request_auth=_request_auth,
+            _content_type=_content_type,
+            _headers=_headers,
+            _host_index=_host_index
+        )
+
+        _response_types_map: Dict[str, Optional[str]] = {
+            '200': "str",
+            '304': None,
+            '400': "Problem",
+            '401': "Problem",
+            '403': "Problem",
+            '404': "Problem",
+            '406': "Problem",
+            '413': "Problem",
+            '426': "Problem",
+            '429': "Problem",
+            '500': "Problem",
+            '503': "Problem"
+            
+        }
+        response_data = self.api_client.call_api(
+            *_param,
+            _request_timeout=_request_timeout
+        )
+        return response_data.response
+
+
+    def _get_langevin_trajectory_serialize(
+        self,
+        simulation_id,
+        job_index,
+        if_none_match,
+        _request_auth,
+        _content_type,
+        _headers,
+        _host_index,
+    ) -> Tuple:
+
+        _host = None
+
+        _collection_formats: Dict[str, str] = {
+            
+        }
+
+        _path_params: Dict[str, str] = {}
+        _query_params: List[Tuple[str, str]] = []
+        _header_params: Dict[str, Optional[str]] = _headers or {}
+        _form_params: List[Tuple[str, str]] = []
+        _files: Dict[str, str] = {}
+        _body_params: Optional[bytes] = None
+
+        # process the path parameters
+        if simulation_id is not None:
+            _path_params['simulationId'] = simulation_id
+        if job_index is not None:
+            _path_params['jobIndex'] = job_index
+        # process the query parameters
+        # process the header parameters
+        if if_none_match is not None:
+            _header_params['If-None-Match'] = if_none_match
+        # process the form parameters
+        # process the body parameter
+
+
+        # set the HTTP header `Accept`
+        _header_params['Accept'] = self.api_client.select_header_accept(
+            [
+                'text/plain; charset=utf-8', 
+                'application/problem+json'
+            ]
+        )
+
+
+        # authentication setting
+        _auth_settings: List[str] = [
+            'openId'
+        ]
+
+        return self.api_client.param_serialize(
+            method='GET',
+            resource_path='/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/langevin-trajectory',
+            path_params=_path_params,
+            query_params=_query_params,
+            header_params=_header_params,
+            body=_body_params,
+            post_params=_form_params,
+            files=_files,
+            auth_settings=_auth_settings,
+            collection_formats=_collection_formats,
+            _host=_host,
+            _request_auth=_request_auth
+        )
+
+
+
+
+    @validate_call
     def get_mesh(
         self,
         simulation_id: Annotated[StrictStr, Field(description="The simulation.")],
@@ -3434,6 +4088,674 @@ class SimulationDataApi:
         return self.api_client.param_serialize(
             method='GET',
             resource_path='/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId}/volume-elements',
+            path_params=_path_params,
+            query_params=_query_params,
+            header_params=_header_params,
+            body=_body_params,
+            post_params=_form_params,
+            files=_files,
+            auth_settings=_auth_settings,
+            collection_formats=_collection_formats,
+            _host=_host,
+            _request_auth=_request_auth
+        )
+
+
+
+
+    @validate_call
+    def get_nfsim_species(
+        self,
+        simulation_id: Annotated[StrictStr, Field(description="The simulation.")],
+        job_index: Annotated[StrictStr, Field(description="The job's index, from 0: its parameter scan point.")],
+        if_none_match: Annotated[Optional[StrictStr], Field(description="The ETag of a copy the caller already has; 304 if the list has not changed since.")] = None,
+        _request_timeout: Union[
+            None,
+            Annotated[StrictFloat, Field(gt=0)],
+            Tuple[
+                Annotated[StrictFloat, Field(gt=0)],
+                Annotated[StrictFloat, Field(gt=0)]
+            ]
+        ] = None,
+        _request_auth: Optional[Dict[StrictStr, Any]] = None,
+        _content_type: Optional[StrictStr] = None,
+        _headers: Optional[Dict[StrictStr, Any]] = None,
+        _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
+    ) -> NfsimSpecies:
+        """Get an NFSim run's species at its end
+
+        Returns the species an NFSim (rule-based) run listed at its end, each with its count, in the order the run listed them. The dataset's info.outputs.nfsimMolecularConfigurations says whether it has them. Readable by whoever can read the dataset's info. A list whose file is longer than one response may carry is 413. The ETag depends on the file; send it back in If-None-Match to get 304 while it has not changed.
+
+        :param simulation_id: The simulation. (required)
+        :type simulation_id: str
+        :param job_index: The job's index, from 0: its parameter scan point. (required)
+        :type job_index: str
+        :param if_none_match: The ETag of a copy the caller already has; 304 if the list has not changed since.
+        :type if_none_match: str
+        :param _request_timeout: timeout setting for this request. If one
+                                 number provided, it will be total request
+                                 timeout. It can also be a pair (tuple) of
+                                 (connection, read) timeouts.
+        :type _request_timeout: int, tuple(int, int), optional
+        :param _request_auth: set to override the auth_settings for an a single
+                              request; this effectively ignores the
+                              authentication in the spec for a single request.
+        :type _request_auth: dict, optional
+        :param _content_type: force content-type for the request.
+        :type _content_type: str, Optional
+        :param _headers: set to override the headers for a single
+                         request; this effectively ignores the headers
+                         in the spec for a single request.
+        :type _headers: dict, optional
+        :param _host_index: set to override the host_index for a single
+                            request; this effectively ignores the host_index
+                            in the spec for a single request.
+        :type _host_index: int, optional
+        :return: Returns the result object.
+        """ # noqa: E501
+
+        _param = self._get_nfsim_species_serialize(
+            simulation_id=simulation_id,
+            job_index=job_index,
+            if_none_match=if_none_match,
+            _request_auth=_request_auth,
+            _content_type=_content_type,
+            _headers=_headers,
+            _host_index=_host_index
+        )
+
+        _response_types_map: Dict[str, Optional[str]] = {
+            '200': "NfsimSpecies",
+            '304': None,
+            '400': "Problem",
+            '401': "Problem",
+            '403': "Problem",
+            '404': "Problem",
+            '406': "Problem",
+            '413': "Problem",
+            '426': "Problem",
+            '429': "Problem",
+            '500': "Problem",
+            '503': "Problem"
+            
+        }
+        response_data = self.api_client.call_api(
+            *_param,
+            _request_timeout=_request_timeout
+        )
+        response_data.read()
+        return self.api_client.response_deserialize(
+            response_data=response_data,
+            response_types_map=_response_types_map,
+        ).data
+
+
+    @validate_call
+    def get_nfsim_species_with_http_info(
+        self,
+        simulation_id: Annotated[StrictStr, Field(description="The simulation.")],
+        job_index: Annotated[StrictStr, Field(description="The job's index, from 0: its parameter scan point.")],
+        if_none_match: Annotated[Optional[StrictStr], Field(description="The ETag of a copy the caller already has; 304 if the list has not changed since.")] = None,
+        _request_timeout: Union[
+            None,
+            Annotated[StrictFloat, Field(gt=0)],
+            Tuple[
+                Annotated[StrictFloat, Field(gt=0)],
+                Annotated[StrictFloat, Field(gt=0)]
+            ]
+        ] = None,
+        _request_auth: Optional[Dict[StrictStr, Any]] = None,
+        _content_type: Optional[StrictStr] = None,
+        _headers: Optional[Dict[StrictStr, Any]] = None,
+        _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
+    ) -> ApiResponse[NfsimSpecies]:
+        """Get an NFSim run's species at its end
+
+        Returns the species an NFSim (rule-based) run listed at its end, each with its count, in the order the run listed them. The dataset's info.outputs.nfsimMolecularConfigurations says whether it has them. Readable by whoever can read the dataset's info. A list whose file is longer than one response may carry is 413. The ETag depends on the file; send it back in If-None-Match to get 304 while it has not changed.
+
+        :param simulation_id: The simulation. (required)
+        :type simulation_id: str
+        :param job_index: The job's index, from 0: its parameter scan point. (required)
+        :type job_index: str
+        :param if_none_match: The ETag of a copy the caller already has; 304 if the list has not changed since.
+        :type if_none_match: str
+        :param _request_timeout: timeout setting for this request. If one
+                                 number provided, it will be total request
+                                 timeout. It can also be a pair (tuple) of
+                                 (connection, read) timeouts.
+        :type _request_timeout: int, tuple(int, int), optional
+        :param _request_auth: set to override the auth_settings for an a single
+                              request; this effectively ignores the
+                              authentication in the spec for a single request.
+        :type _request_auth: dict, optional
+        :param _content_type: force content-type for the request.
+        :type _content_type: str, Optional
+        :param _headers: set to override the headers for a single
+                         request; this effectively ignores the headers
+                         in the spec for a single request.
+        :type _headers: dict, optional
+        :param _host_index: set to override the host_index for a single
+                            request; this effectively ignores the host_index
+                            in the spec for a single request.
+        :type _host_index: int, optional
+        :return: Returns the result object.
+        """ # noqa: E501
+
+        _param = self._get_nfsim_species_serialize(
+            simulation_id=simulation_id,
+            job_index=job_index,
+            if_none_match=if_none_match,
+            _request_auth=_request_auth,
+            _content_type=_content_type,
+            _headers=_headers,
+            _host_index=_host_index
+        )
+
+        _response_types_map: Dict[str, Optional[str]] = {
+            '200': "NfsimSpecies",
+            '304': None,
+            '400': "Problem",
+            '401': "Problem",
+            '403': "Problem",
+            '404': "Problem",
+            '406': "Problem",
+            '413': "Problem",
+            '426': "Problem",
+            '429': "Problem",
+            '500': "Problem",
+            '503': "Problem"
+            
+        }
+        response_data = self.api_client.call_api(
+            *_param,
+            _request_timeout=_request_timeout
+        )
+        response_data.read()
+        return self.api_client.response_deserialize(
+            response_data=response_data,
+            response_types_map=_response_types_map,
+        )
+
+
+    @validate_call
+    def get_nfsim_species_without_preload_content(
+        self,
+        simulation_id: Annotated[StrictStr, Field(description="The simulation.")],
+        job_index: Annotated[StrictStr, Field(description="The job's index, from 0: its parameter scan point.")],
+        if_none_match: Annotated[Optional[StrictStr], Field(description="The ETag of a copy the caller already has; 304 if the list has not changed since.")] = None,
+        _request_timeout: Union[
+            None,
+            Annotated[StrictFloat, Field(gt=0)],
+            Tuple[
+                Annotated[StrictFloat, Field(gt=0)],
+                Annotated[StrictFloat, Field(gt=0)]
+            ]
+        ] = None,
+        _request_auth: Optional[Dict[StrictStr, Any]] = None,
+        _content_type: Optional[StrictStr] = None,
+        _headers: Optional[Dict[StrictStr, Any]] = None,
+        _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
+    ) -> RESTResponseType:
+        """Get an NFSim run's species at its end
+
+        Returns the species an NFSim (rule-based) run listed at its end, each with its count, in the order the run listed them. The dataset's info.outputs.nfsimMolecularConfigurations says whether it has them. Readable by whoever can read the dataset's info. A list whose file is longer than one response may carry is 413. The ETag depends on the file; send it back in If-None-Match to get 304 while it has not changed.
+
+        :param simulation_id: The simulation. (required)
+        :type simulation_id: str
+        :param job_index: The job's index, from 0: its parameter scan point. (required)
+        :type job_index: str
+        :param if_none_match: The ETag of a copy the caller already has; 304 if the list has not changed since.
+        :type if_none_match: str
+        :param _request_timeout: timeout setting for this request. If one
+                                 number provided, it will be total request
+                                 timeout. It can also be a pair (tuple) of
+                                 (connection, read) timeouts.
+        :type _request_timeout: int, tuple(int, int), optional
+        :param _request_auth: set to override the auth_settings for an a single
+                              request; this effectively ignores the
+                              authentication in the spec for a single request.
+        :type _request_auth: dict, optional
+        :param _content_type: force content-type for the request.
+        :type _content_type: str, Optional
+        :param _headers: set to override the headers for a single
+                         request; this effectively ignores the headers
+                         in the spec for a single request.
+        :type _headers: dict, optional
+        :param _host_index: set to override the host_index for a single
+                            request; this effectively ignores the host_index
+                            in the spec for a single request.
+        :type _host_index: int, optional
+        :return: Returns the result object.
+        """ # noqa: E501
+
+        _param = self._get_nfsim_species_serialize(
+            simulation_id=simulation_id,
+            job_index=job_index,
+            if_none_match=if_none_match,
+            _request_auth=_request_auth,
+            _content_type=_content_type,
+            _headers=_headers,
+            _host_index=_host_index
+        )
+
+        _response_types_map: Dict[str, Optional[str]] = {
+            '200': "NfsimSpecies",
+            '304': None,
+            '400': "Problem",
+            '401': "Problem",
+            '403': "Problem",
+            '404': "Problem",
+            '406': "Problem",
+            '413': "Problem",
+            '426': "Problem",
+            '429': "Problem",
+            '500': "Problem",
+            '503': "Problem"
+            
+        }
+        response_data = self.api_client.call_api(
+            *_param,
+            _request_timeout=_request_timeout
+        )
+        return response_data.response
+
+
+    def _get_nfsim_species_serialize(
+        self,
+        simulation_id,
+        job_index,
+        if_none_match,
+        _request_auth,
+        _content_type,
+        _headers,
+        _host_index,
+    ) -> Tuple:
+
+        _host = None
+
+        _collection_formats: Dict[str, str] = {
+            
+        }
+
+        _path_params: Dict[str, str] = {}
+        _query_params: List[Tuple[str, str]] = []
+        _header_params: Dict[str, Optional[str]] = _headers or {}
+        _form_params: List[Tuple[str, str]] = []
+        _files: Dict[str, str] = {}
+        _body_params: Optional[bytes] = None
+
+        # process the path parameters
+        if simulation_id is not None:
+            _path_params['simulationId'] = simulation_id
+        if job_index is not None:
+            _path_params['jobIndex'] = job_index
+        # process the query parameters
+        # process the header parameters
+        if if_none_match is not None:
+            _header_params['If-None-Match'] = if_none_match
+        # process the form parameters
+        # process the body parameter
+
+
+        # set the HTTP header `Accept`
+        _header_params['Accept'] = self.api_client.select_header_accept(
+            [
+                'application/json', 
+                'application/problem+json'
+            ]
+        )
+
+
+        # authentication setting
+        _auth_settings: List[str] = [
+            'openId'
+        ]
+
+        return self.api_client.param_serialize(
+            method='GET',
+            resource_path='/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/nfsim-species',
+            path_params=_path_params,
+            query_params=_query_params,
+            header_params=_header_params,
+            body=_body_params,
+            post_params=_form_params,
+            files=_files,
+            auth_settings=_auth_settings,
+            collection_formats=_collection_formats,
+            _host=_host,
+            _request_auth=_request_auth
+        )
+
+
+
+
+    @validate_call
+    def get_non_spatial_table(
+        self,
+        simulation_id: Annotated[StrictStr, Field(description="The simulation.")],
+        job_index: Annotated[StrictStr, Field(description="The job's index, from 0: its parameter scan point.")],
+        table: Annotated[StrictStr, Field(description="The table: 'values', or a Langevin batch table, 'mean', 'min', 'max', 'std-dev', 'cluster-counts', 'cluster-mean', 'cluster-overall'.")],
+        if_none_match: Annotated[Optional[StrictStr], Field(description="The ETag of a copy the caller already has; 304 if the table has not changed since.")] = None,
+        _request_timeout: Union[
+            None,
+            Annotated[StrictFloat, Field(gt=0)],
+            Tuple[
+                Annotated[StrictFloat, Field(gt=0)],
+                Annotated[StrictFloat, Field(gt=0)]
+            ]
+        ] = None,
+        _request_auth: Optional[Dict[StrictStr, Any]] = None,
+        _content_type: Optional[StrictStr] = None,
+        _headers: Optional[Dict[StrictStr, Any]] = None,
+        _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
+    ) -> NonSpatialTable:
+        """Get a table of a job's non-spatial results
+
+        Returns one table of a job's non-spatial results (ODE, stochastic, rule-based and Langevin results: the dataset's info.format is 'nonspatial'): 'values', the results table, or a table of a Langevin batch run ('mean', 'min', 'max', 'std-dev', 'cluster-counts', 'cluster-mean', 'cluster-overall'). The dataset's info.outputs.tables lists the tables it has. Data columns carry their stored values; function columns carry only their expression (of the data columns), which the client evaluates row by row. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one non-nullable float64 column per data column, in order, with the field metadata vcell.displayName and, for sensitivity columns, vcell.parameterName; the schema metadata carries vcell.table, vcell.tableVersion, vcell.modified, vcell.columns (the JSON list of every column without values) and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). A table with more values than one response may carry is 413: export it instead. Readable by whoever can read the dataset's info. The ETag depends on the table's files and the representation; send it back in If-None-Match to get 304 while they have not changed.
+
+        :param simulation_id: The simulation. (required)
+        :type simulation_id: str
+        :param job_index: The job's index, from 0: its parameter scan point. (required)
+        :type job_index: str
+        :param table: The table: 'values', or a Langevin batch table, 'mean', 'min', 'max', 'std-dev', 'cluster-counts', 'cluster-mean', 'cluster-overall'. (required)
+        :type table: str
+        :param if_none_match: The ETag of a copy the caller already has; 304 if the table has not changed since.
+        :type if_none_match: str
+        :param _request_timeout: timeout setting for this request. If one
+                                 number provided, it will be total request
+                                 timeout. It can also be a pair (tuple) of
+                                 (connection, read) timeouts.
+        :type _request_timeout: int, tuple(int, int), optional
+        :param _request_auth: set to override the auth_settings for an a single
+                              request; this effectively ignores the
+                              authentication in the spec for a single request.
+        :type _request_auth: dict, optional
+        :param _content_type: force content-type for the request.
+        :type _content_type: str, Optional
+        :param _headers: set to override the headers for a single
+                         request; this effectively ignores the headers
+                         in the spec for a single request.
+        :type _headers: dict, optional
+        :param _host_index: set to override the host_index for a single
+                            request; this effectively ignores the host_index
+                            in the spec for a single request.
+        :type _host_index: int, optional
+        :return: Returns the result object.
+        """ # noqa: E501
+
+        _param = self._get_non_spatial_table_serialize(
+            simulation_id=simulation_id,
+            job_index=job_index,
+            table=table,
+            if_none_match=if_none_match,
+            _request_auth=_request_auth,
+            _content_type=_content_type,
+            _headers=_headers,
+            _host_index=_host_index
+        )
+
+        _response_types_map: Dict[str, Optional[str]] = {
+            '200': "NonSpatialTable",
+            '304': None,
+            '400': "Problem",
+            '401': "Problem",
+            '403': "Problem",
+            '404': "Problem",
+            '406': "Problem",
+            '413': "Problem",
+            '426': "Problem",
+            '429': "Problem",
+            '500': "Problem",
+            '503': "Problem"
+            
+        }
+        response_data = self.api_client.call_api(
+            *_param,
+            _request_timeout=_request_timeout
+        )
+        response_data.read()
+        return self.api_client.response_deserialize(
+            response_data=response_data,
+            response_types_map=_response_types_map,
+        ).data
+
+
+    @validate_call
+    def get_non_spatial_table_with_http_info(
+        self,
+        simulation_id: Annotated[StrictStr, Field(description="The simulation.")],
+        job_index: Annotated[StrictStr, Field(description="The job's index, from 0: its parameter scan point.")],
+        table: Annotated[StrictStr, Field(description="The table: 'values', or a Langevin batch table, 'mean', 'min', 'max', 'std-dev', 'cluster-counts', 'cluster-mean', 'cluster-overall'.")],
+        if_none_match: Annotated[Optional[StrictStr], Field(description="The ETag of a copy the caller already has; 304 if the table has not changed since.")] = None,
+        _request_timeout: Union[
+            None,
+            Annotated[StrictFloat, Field(gt=0)],
+            Tuple[
+                Annotated[StrictFloat, Field(gt=0)],
+                Annotated[StrictFloat, Field(gt=0)]
+            ]
+        ] = None,
+        _request_auth: Optional[Dict[StrictStr, Any]] = None,
+        _content_type: Optional[StrictStr] = None,
+        _headers: Optional[Dict[StrictStr, Any]] = None,
+        _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
+    ) -> ApiResponse[NonSpatialTable]:
+        """Get a table of a job's non-spatial results
+
+        Returns one table of a job's non-spatial results (ODE, stochastic, rule-based and Langevin results: the dataset's info.format is 'nonspatial'): 'values', the results table, or a table of a Langevin batch run ('mean', 'min', 'max', 'std-dev', 'cluster-counts', 'cluster-mean', 'cluster-overall'). The dataset's info.outputs.tables lists the tables it has. Data columns carry their stored values; function columns carry only their expression (of the data columns), which the client evaluates row by row. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one non-nullable float64 column per data column, in order, with the field metadata vcell.displayName and, for sensitivity columns, vcell.parameterName; the schema metadata carries vcell.table, vcell.tableVersion, vcell.modified, vcell.columns (the JSON list of every column without values) and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). A table with more values than one response may carry is 413: export it instead. Readable by whoever can read the dataset's info. The ETag depends on the table's files and the representation; send it back in If-None-Match to get 304 while they have not changed.
+
+        :param simulation_id: The simulation. (required)
+        :type simulation_id: str
+        :param job_index: The job's index, from 0: its parameter scan point. (required)
+        :type job_index: str
+        :param table: The table: 'values', or a Langevin batch table, 'mean', 'min', 'max', 'std-dev', 'cluster-counts', 'cluster-mean', 'cluster-overall'. (required)
+        :type table: str
+        :param if_none_match: The ETag of a copy the caller already has; 304 if the table has not changed since.
+        :type if_none_match: str
+        :param _request_timeout: timeout setting for this request. If one
+                                 number provided, it will be total request
+                                 timeout. It can also be a pair (tuple) of
+                                 (connection, read) timeouts.
+        :type _request_timeout: int, tuple(int, int), optional
+        :param _request_auth: set to override the auth_settings for an a single
+                              request; this effectively ignores the
+                              authentication in the spec for a single request.
+        :type _request_auth: dict, optional
+        :param _content_type: force content-type for the request.
+        :type _content_type: str, Optional
+        :param _headers: set to override the headers for a single
+                         request; this effectively ignores the headers
+                         in the spec for a single request.
+        :type _headers: dict, optional
+        :param _host_index: set to override the host_index for a single
+                            request; this effectively ignores the host_index
+                            in the spec for a single request.
+        :type _host_index: int, optional
+        :return: Returns the result object.
+        """ # noqa: E501
+
+        _param = self._get_non_spatial_table_serialize(
+            simulation_id=simulation_id,
+            job_index=job_index,
+            table=table,
+            if_none_match=if_none_match,
+            _request_auth=_request_auth,
+            _content_type=_content_type,
+            _headers=_headers,
+            _host_index=_host_index
+        )
+
+        _response_types_map: Dict[str, Optional[str]] = {
+            '200': "NonSpatialTable",
+            '304': None,
+            '400': "Problem",
+            '401': "Problem",
+            '403': "Problem",
+            '404': "Problem",
+            '406': "Problem",
+            '413': "Problem",
+            '426': "Problem",
+            '429': "Problem",
+            '500': "Problem",
+            '503': "Problem"
+            
+        }
+        response_data = self.api_client.call_api(
+            *_param,
+            _request_timeout=_request_timeout
+        )
+        response_data.read()
+        return self.api_client.response_deserialize(
+            response_data=response_data,
+            response_types_map=_response_types_map,
+        )
+
+
+    @validate_call
+    def get_non_spatial_table_without_preload_content(
+        self,
+        simulation_id: Annotated[StrictStr, Field(description="The simulation.")],
+        job_index: Annotated[StrictStr, Field(description="The job's index, from 0: its parameter scan point.")],
+        table: Annotated[StrictStr, Field(description="The table: 'values', or a Langevin batch table, 'mean', 'min', 'max', 'std-dev', 'cluster-counts', 'cluster-mean', 'cluster-overall'.")],
+        if_none_match: Annotated[Optional[StrictStr], Field(description="The ETag of a copy the caller already has; 304 if the table has not changed since.")] = None,
+        _request_timeout: Union[
+            None,
+            Annotated[StrictFloat, Field(gt=0)],
+            Tuple[
+                Annotated[StrictFloat, Field(gt=0)],
+                Annotated[StrictFloat, Field(gt=0)]
+            ]
+        ] = None,
+        _request_auth: Optional[Dict[StrictStr, Any]] = None,
+        _content_type: Optional[StrictStr] = None,
+        _headers: Optional[Dict[StrictStr, Any]] = None,
+        _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
+    ) -> RESTResponseType:
+        """Get a table of a job's non-spatial results
+
+        Returns one table of a job's non-spatial results (ODE, stochastic, rule-based and Langevin results: the dataset's info.format is 'nonspatial'): 'values', the results table, or a table of a Langevin batch run ('mean', 'min', 'max', 'std-dev', 'cluster-counts', 'cluster-mean', 'cluster-overall'). The dataset's info.outputs.tables lists the tables it has. Data columns carry their stored values; function columns carry only their expression (of the data columns), which the client evaluates row by row. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one non-nullable float64 column per data column, in order, with the field metadata vcell.displayName and, for sensitivity columns, vcell.parameterName; the schema metadata carries vcell.table, vcell.tableVersion, vcell.modified, vcell.columns (the JSON list of every column without values) and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). A table with more values than one response may carry is 413: export it instead. Readable by whoever can read the dataset's info. The ETag depends on the table's files and the representation; send it back in If-None-Match to get 304 while they have not changed.
+
+        :param simulation_id: The simulation. (required)
+        :type simulation_id: str
+        :param job_index: The job's index, from 0: its parameter scan point. (required)
+        :type job_index: str
+        :param table: The table: 'values', or a Langevin batch table, 'mean', 'min', 'max', 'std-dev', 'cluster-counts', 'cluster-mean', 'cluster-overall'. (required)
+        :type table: str
+        :param if_none_match: The ETag of a copy the caller already has; 304 if the table has not changed since.
+        :type if_none_match: str
+        :param _request_timeout: timeout setting for this request. If one
+                                 number provided, it will be total request
+                                 timeout. It can also be a pair (tuple) of
+                                 (connection, read) timeouts.
+        :type _request_timeout: int, tuple(int, int), optional
+        :param _request_auth: set to override the auth_settings for an a single
+                              request; this effectively ignores the
+                              authentication in the spec for a single request.
+        :type _request_auth: dict, optional
+        :param _content_type: force content-type for the request.
+        :type _content_type: str, Optional
+        :param _headers: set to override the headers for a single
+                         request; this effectively ignores the headers
+                         in the spec for a single request.
+        :type _headers: dict, optional
+        :param _host_index: set to override the host_index for a single
+                            request; this effectively ignores the host_index
+                            in the spec for a single request.
+        :type _host_index: int, optional
+        :return: Returns the result object.
+        """ # noqa: E501
+
+        _param = self._get_non_spatial_table_serialize(
+            simulation_id=simulation_id,
+            job_index=job_index,
+            table=table,
+            if_none_match=if_none_match,
+            _request_auth=_request_auth,
+            _content_type=_content_type,
+            _headers=_headers,
+            _host_index=_host_index
+        )
+
+        _response_types_map: Dict[str, Optional[str]] = {
+            '200': "NonSpatialTable",
+            '304': None,
+            '400': "Problem",
+            '401': "Problem",
+            '403': "Problem",
+            '404': "Problem",
+            '406': "Problem",
+            '413': "Problem",
+            '426': "Problem",
+            '429': "Problem",
+            '500': "Problem",
+            '503': "Problem"
+            
+        }
+        response_data = self.api_client.call_api(
+            *_param,
+            _request_timeout=_request_timeout
+        )
+        return response_data.response
+
+
+    def _get_non_spatial_table_serialize(
+        self,
+        simulation_id,
+        job_index,
+        table,
+        if_none_match,
+        _request_auth,
+        _content_type,
+        _headers,
+        _host_index,
+    ) -> Tuple:
+
+        _host = None
+
+        _collection_formats: Dict[str, str] = {
+            
+        }
+
+        _path_params: Dict[str, str] = {}
+        _query_params: List[Tuple[str, str]] = []
+        _header_params: Dict[str, Optional[str]] = _headers or {}
+        _form_params: List[Tuple[str, str]] = []
+        _files: Dict[str, str] = {}
+        _body_params: Optional[bytes] = None
+
+        # process the path parameters
+        if simulation_id is not None:
+            _path_params['simulationId'] = simulation_id
+        if job_index is not None:
+            _path_params['jobIndex'] = job_index
+        if table is not None:
+            _path_params['table'] = table
+        # process the query parameters
+        # process the header parameters
+        if if_none_match is not None:
+            _header_params['If-None-Match'] = if_none_match
+        # process the form parameters
+        # process the body parameter
+
+
+        # set the HTTP header `Accept`
+        _header_params['Accept'] = self.api_client.select_header_accept(
+            [
+                'application/json', 
+                'application/vnd.apache.arrow.stream', 
+                'application/problem+json'
+            ]
+        )
+
+
+        # authentication setting
+        _auth_settings: List[str] = [
+            'openId'
+        ]
+
+        return self.api_client.param_serialize(
+            method='GET',
+            resource_path='/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/tables/{table}',
             path_params=_path_params,
             query_params=_query_params,
             header_params=_header_params,

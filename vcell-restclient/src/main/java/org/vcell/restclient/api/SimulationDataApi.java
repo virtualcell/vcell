@@ -749,6 +749,182 @@ public class SimulationDataApi {
     return localVarRequestBuilder;
   }
   /**
+   * Get the names of a SpringSaLaD trajectory&#39;s sites
+   * Returns the SiteIDs.csv the solver wrote beside the trajectory of the first run: one line per site, &#39;&lt;siteId&gt;,&lt;Molecule&gt; Site &lt;n&gt; SiteType &lt;Type&gt;&#39;. The dataset&#39;s info.outputs.langevinSiteIds says whether it has one; runs from before the solver saved it have none (404), and a client then shows the sites unnamed. Readable by whoever can read the dataset&#39;s info. The ETag depends on the file; send it back in If-None-Match to get 304 while it has not changed.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the file has not changed since. (optional)
+   * @return String
+   * @throws ApiException if fails to make API call
+   */
+  public String getLangevinSiteIds(String simulationId, String jobIndex, String ifNoneMatch) throws ApiException {
+    ApiResponse<String> localVarResponse = getLangevinSiteIdsWithHttpInfo(simulationId, jobIndex, ifNoneMatch);
+    return localVarResponse.getData();
+  }
+
+  /**
+   * Get the names of a SpringSaLaD trajectory&#39;s sites
+   * Returns the SiteIDs.csv the solver wrote beside the trajectory of the first run: one line per site, &#39;&lt;siteId&gt;,&lt;Molecule&gt; Site &lt;n&gt; SiteType &lt;Type&gt;&#39;. The dataset&#39;s info.outputs.langevinSiteIds says whether it has one; runs from before the solver saved it have none (404), and a client then shows the sites unnamed. Readable by whoever can read the dataset&#39;s info. The ETag depends on the file; send it back in If-None-Match to get 304 while it has not changed.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the file has not changed since. (optional)
+   * @return ApiResponse&lt;String&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<String> getLangevinSiteIdsWithHttpInfo(String simulationId, String jobIndex, String ifNoneMatch) throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = getLangevinSiteIdsRequestBuilder(simulationId, jobIndex, ifNoneMatch);
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("getLangevinSiteIds", localVarResponse);
+        }
+        return new ApiResponse<String>(
+          localVarResponse.statusCode(),
+          localVarResponse.headers().map(),
+          localVarResponse.body() == null ? null : memberVarObjectMapper.readValue(localVarResponse.body(), new TypeReference<String>() {}) // closes the InputStream
+        );
+      } finally {
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder getLangevinSiteIdsRequestBuilder(String simulationId, String jobIndex, String ifNoneMatch) throws ApiException {
+    // verify the required parameter 'simulationId' is set
+    if (simulationId == null) {
+      throw new ApiException(400, "Missing the required parameter 'simulationId' when calling getLangevinSiteIds");
+    }
+    // verify the required parameter 'jobIndex' is set
+    if (jobIndex == null) {
+      throw new ApiException(400, "Missing the required parameter 'jobIndex' when calling getLangevinSiteIds");
+    }
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/langevin-trajectory/site-ids"
+        .replace("{simulationId}", ApiClient.urlEncode(simulationId.toString()))
+        .replace("{jobIndex}", ApiClient.urlEncode(jobIndex.toString()));
+
+    localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+
+    if (ifNoneMatch != null) {
+      localVarRequestBuilder.header("If-None-Match", ifNoneMatch.toString());
+    }
+    localVarRequestBuilder.header("Accept", "text/csv; charset&#x3D;utf-8, application/problem+json");
+
+    localVarRequestBuilder.method("GET", HttpRequest.BodyPublishers.noBody());
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
+  /**
+   * Get a SpringSaLaD run&#39;s trajectory file
+   * Returns the trajectory of the first run of a job&#39;s SpringSaLaD (Langevin) results as the solver wrote it (the viewer file: per saved frame, every site&#39;s id, radius, color and position, and the links between sites; docs/salad-3d-renderer-design.md §5 describes the format). The dataset&#39;s info.outputs.langevinTrajectory says whether it has one. Readable by whoever can read the dataset&#39;s info. A file longer than one response may carry is 413. The ETag depends on the file; send it back in If-None-Match to get 304 while it has not changed.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the file has not changed since. (optional)
+   * @return String
+   * @throws ApiException if fails to make API call
+   */
+  public String getLangevinTrajectory(String simulationId, String jobIndex, String ifNoneMatch) throws ApiException {
+    ApiResponse<String> localVarResponse = getLangevinTrajectoryWithHttpInfo(simulationId, jobIndex, ifNoneMatch);
+    return localVarResponse.getData();
+  }
+
+  /**
+   * Get a SpringSaLaD run&#39;s trajectory file
+   * Returns the trajectory of the first run of a job&#39;s SpringSaLaD (Langevin) results as the solver wrote it (the viewer file: per saved frame, every site&#39;s id, radius, color and position, and the links between sites; docs/salad-3d-renderer-design.md §5 describes the format). The dataset&#39;s info.outputs.langevinTrajectory says whether it has one. Readable by whoever can read the dataset&#39;s info. A file longer than one response may carry is 413. The ETag depends on the file; send it back in If-None-Match to get 304 while it has not changed.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the file has not changed since. (optional)
+   * @return ApiResponse&lt;String&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<String> getLangevinTrajectoryWithHttpInfo(String simulationId, String jobIndex, String ifNoneMatch) throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = getLangevinTrajectoryRequestBuilder(simulationId, jobIndex, ifNoneMatch);
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("getLangevinTrajectory", localVarResponse);
+        }
+        // for plain text response
+        if (localVarResponse.headers().map().containsKey("Content-Type") &&
+                "text/plain".equalsIgnoreCase(localVarResponse.headers().map().get("Content-Type").get(0).split(";")[0].trim())) {
+          java.util.Scanner s = new java.util.Scanner(localVarResponse.body()).useDelimiter("\\A");
+          String responseBodyText = s.hasNext() ? s.next() : "";
+          return new ApiResponse<String>(
+                  localVarResponse.statusCode(),
+                  localVarResponse.headers().map(),
+                  responseBodyText
+          );
+        } else {
+            throw new RuntimeException("Error! The response Content-Type is supposed to be `text/plain` but it's not: " + localVarResponse);
+        }
+      } finally {
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder getLangevinTrajectoryRequestBuilder(String simulationId, String jobIndex, String ifNoneMatch) throws ApiException {
+    // verify the required parameter 'simulationId' is set
+    if (simulationId == null) {
+      throw new ApiException(400, "Missing the required parameter 'simulationId' when calling getLangevinTrajectory");
+    }
+    // verify the required parameter 'jobIndex' is set
+    if (jobIndex == null) {
+      throw new ApiException(400, "Missing the required parameter 'jobIndex' when calling getLangevinTrajectory");
+    }
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/langevin-trajectory"
+        .replace("{simulationId}", ApiClient.urlEncode(simulationId.toString()))
+        .replace("{jobIndex}", ApiClient.urlEncode(jobIndex.toString()));
+
+    localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+
+    if (ifNoneMatch != null) {
+      localVarRequestBuilder.header("If-None-Match", ifNoneMatch.toString());
+    }
+    localVarRequestBuilder.header("Accept", "text/plain; charset&#x3D;utf-8, application/problem+json");
+
+    localVarRequestBuilder.method("GET", HttpRequest.BodyPublishers.noBody());
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
+  /**
    * Get the structure of one mesh of a job&#39;s results
    * Returns one mesh of a job&#39;s results, as the dataset&#39;s info lists them (meshes): its grid (size, origin, extent, how an element index maps to a position), its volume and membrane regions, and the compartments and membranes they belong to. The per-element tables are separate resources (volume-elements, membrane-elements). Finite volume and moving boundary meshes are served; a Chombo mesh is not (400 unsupported-mesh). Readable by whoever can read the dataset&#39;s info. The ETag is the meshVersion; send it back in If-None-Match to get 304 while the mesh has not changed.
    * @param simulationId The simulation. (required)
@@ -1025,6 +1201,181 @@ public class SimulationDataApi {
         .replace("{simulationId}", ApiClient.urlEncode(simulationId.toString()))
         .replace("{jobIndex}", ApiClient.urlEncode(jobIndex.toString()))
         .replace("{meshId}", ApiClient.urlEncode(meshId.toString()));
+
+    localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+
+    if (ifNoneMatch != null) {
+      localVarRequestBuilder.header("If-None-Match", ifNoneMatch.toString());
+    }
+    localVarRequestBuilder.header("Accept", "application/json, application/vnd.apache.arrow.stream, application/problem+json");
+
+    localVarRequestBuilder.method("GET", HttpRequest.BodyPublishers.noBody());
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
+  /**
+   * Get an NFSim run&#39;s species at its end
+   * Returns the species an NFSim (rule-based) run listed at its end, each with its count, in the order the run listed them. The dataset&#39;s info.outputs.nfsimMolecularConfigurations says whether it has them. Readable by whoever can read the dataset&#39;s info. A list whose file is longer than one response may carry is 413. The ETag depends on the file; send it back in If-None-Match to get 304 while it has not changed.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the list has not changed since. (optional)
+   * @return org.vcell.api.dto.data.NfsimSpecies
+   * @throws ApiException if fails to make API call
+   */
+  public org.vcell.api.dto.data.NfsimSpecies getNfsimSpecies(String simulationId, String jobIndex, String ifNoneMatch) throws ApiException {
+    ApiResponse<org.vcell.api.dto.data.NfsimSpecies> localVarResponse = getNfsimSpeciesWithHttpInfo(simulationId, jobIndex, ifNoneMatch);
+    return localVarResponse.getData();
+  }
+
+  /**
+   * Get an NFSim run&#39;s species at its end
+   * Returns the species an NFSim (rule-based) run listed at its end, each with its count, in the order the run listed them. The dataset&#39;s info.outputs.nfsimMolecularConfigurations says whether it has them. Readable by whoever can read the dataset&#39;s info. A list whose file is longer than one response may carry is 413. The ETag depends on the file; send it back in If-None-Match to get 304 while it has not changed.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the list has not changed since. (optional)
+   * @return ApiResponse&lt;org.vcell.api.dto.data.NfsimSpecies&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<org.vcell.api.dto.data.NfsimSpecies> getNfsimSpeciesWithHttpInfo(String simulationId, String jobIndex, String ifNoneMatch) throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = getNfsimSpeciesRequestBuilder(simulationId, jobIndex, ifNoneMatch);
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("getNfsimSpecies", localVarResponse);
+        }
+        return new ApiResponse<org.vcell.api.dto.data.NfsimSpecies>(
+          localVarResponse.statusCode(),
+          localVarResponse.headers().map(),
+          localVarResponse.body() == null ? null : memberVarObjectMapper.readValue(localVarResponse.body(), new TypeReference<org.vcell.api.dto.data.NfsimSpecies>() {}) // closes the InputStream
+        );
+      } finally {
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder getNfsimSpeciesRequestBuilder(String simulationId, String jobIndex, String ifNoneMatch) throws ApiException {
+    // verify the required parameter 'simulationId' is set
+    if (simulationId == null) {
+      throw new ApiException(400, "Missing the required parameter 'simulationId' when calling getNfsimSpecies");
+    }
+    // verify the required parameter 'jobIndex' is set
+    if (jobIndex == null) {
+      throw new ApiException(400, "Missing the required parameter 'jobIndex' when calling getNfsimSpecies");
+    }
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/nfsim-species"
+        .replace("{simulationId}", ApiClient.urlEncode(simulationId.toString()))
+        .replace("{jobIndex}", ApiClient.urlEncode(jobIndex.toString()));
+
+    localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+
+    if (ifNoneMatch != null) {
+      localVarRequestBuilder.header("If-None-Match", ifNoneMatch.toString());
+    }
+    localVarRequestBuilder.header("Accept", "application/json, application/problem+json");
+
+    localVarRequestBuilder.method("GET", HttpRequest.BodyPublishers.noBody());
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
+  /**
+   * Get a table of a job&#39;s non-spatial results
+   * Returns one table of a job&#39;s non-spatial results (ODE, stochastic, rule-based and Langevin results: the dataset&#39;s info.format is &#39;nonspatial&#39;): &#39;values&#39;, the results table, or a table of a Langevin batch run (&#39;mean&#39;, &#39;min&#39;, &#39;max&#39;, &#39;std-dev&#39;, &#39;cluster-counts&#39;, &#39;cluster-mean&#39;, &#39;cluster-overall&#39;). The dataset&#39;s info.outputs.tables lists the tables it has. Data columns carry their stored values; function columns carry only their expression (of the data columns), which the client evaluates row by row. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one non-nullable float64 column per data column, in order, with the field metadata vcell.displayName and, for sensitivity columns, vcell.parameterName; the schema metadata carries vcell.table, vcell.tableVersion, vcell.modified, vcell.columns (the JSON list of every column without values) and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). A table with more values than one response may carry is 413: export it instead. Readable by whoever can read the dataset&#39;s info. The ETag depends on the table&#39;s files and the representation; send it back in If-None-Match to get 304 while they have not changed.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param table The table: &#39;values&#39;, or a Langevin batch table, &#39;mean&#39;, &#39;min&#39;, &#39;max&#39;, &#39;std-dev&#39;, &#39;cluster-counts&#39;, &#39;cluster-mean&#39;, &#39;cluster-overall&#39;. (required)
+   * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the table has not changed since. (optional)
+   * @return org.vcell.api.dto.data.NonSpatialTable
+   * @throws ApiException if fails to make API call
+   */
+  public org.vcell.api.dto.data.NonSpatialTable getNonSpatialTable(String simulationId, String jobIndex, String table, String ifNoneMatch) throws ApiException {
+    ApiResponse<org.vcell.api.dto.data.NonSpatialTable> localVarResponse = getNonSpatialTableWithHttpInfo(simulationId, jobIndex, table, ifNoneMatch);
+    return localVarResponse.getData();
+  }
+
+  /**
+   * Get a table of a job&#39;s non-spatial results
+   * Returns one table of a job&#39;s non-spatial results (ODE, stochastic, rule-based and Langevin results: the dataset&#39;s info.format is &#39;nonspatial&#39;): &#39;values&#39;, the results table, or a table of a Langevin batch run (&#39;mean&#39;, &#39;min&#39;, &#39;max&#39;, &#39;std-dev&#39;, &#39;cluster-counts&#39;, &#39;cluster-mean&#39;, &#39;cluster-overall&#39;). The dataset&#39;s info.outputs.tables lists the tables it has. Data columns carry their stored values; function columns carry only their expression (of the data columns), which the client evaluates row by row. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one non-nullable float64 column per data column, in order, with the field metadata vcell.displayName and, for sensitivity columns, vcell.parameterName; the schema metadata carries vcell.table, vcell.tableVersion, vcell.modified, vcell.columns (the JSON list of every column without values) and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). A table with more values than one response may carry is 413: export it instead. Readable by whoever can read the dataset&#39;s info. The ETag depends on the table&#39;s files and the representation; send it back in If-None-Match to get 304 while they have not changed.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param table The table: &#39;values&#39;, or a Langevin batch table, &#39;mean&#39;, &#39;min&#39;, &#39;max&#39;, &#39;std-dev&#39;, &#39;cluster-counts&#39;, &#39;cluster-mean&#39;, &#39;cluster-overall&#39;. (required)
+   * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the table has not changed since. (optional)
+   * @return ApiResponse&lt;org.vcell.api.dto.data.NonSpatialTable&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<org.vcell.api.dto.data.NonSpatialTable> getNonSpatialTableWithHttpInfo(String simulationId, String jobIndex, String table, String ifNoneMatch) throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = getNonSpatialTableRequestBuilder(simulationId, jobIndex, table, ifNoneMatch);
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("getNonSpatialTable", localVarResponse);
+        }
+        return new ApiResponse<org.vcell.api.dto.data.NonSpatialTable>(
+          localVarResponse.statusCode(),
+          localVarResponse.headers().map(),
+          localVarResponse.body() == null ? null : memberVarObjectMapper.readValue(localVarResponse.body(), new TypeReference<org.vcell.api.dto.data.NonSpatialTable>() {}) // closes the InputStream
+        );
+      } finally {
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder getNonSpatialTableRequestBuilder(String simulationId, String jobIndex, String table, String ifNoneMatch) throws ApiException {
+    // verify the required parameter 'simulationId' is set
+    if (simulationId == null) {
+      throw new ApiException(400, "Missing the required parameter 'simulationId' when calling getNonSpatialTable");
+    }
+    // verify the required parameter 'jobIndex' is set
+    if (jobIndex == null) {
+      throw new ApiException(400, "Missing the required parameter 'jobIndex' when calling getNonSpatialTable");
+    }
+    // verify the required parameter 'table' is set
+    if (table == null) {
+      throw new ApiException(400, "Missing the required parameter 'table' when calling getNonSpatialTable");
+    }
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/tables/{table}"
+        .replace("{simulationId}", ApiClient.urlEncode(simulationId.toString()))
+        .replace("{jobIndex}", ApiClient.urlEncode(jobIndex.toString()))
+        .replace("{table}", ApiClient.urlEncode(table.toString()));
 
     localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
 
