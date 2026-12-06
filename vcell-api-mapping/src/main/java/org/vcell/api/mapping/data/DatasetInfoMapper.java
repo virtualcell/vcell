@@ -9,6 +9,7 @@ import org.vcell.api.dto.data.DatasetInfo;
 import org.vcell.api.dto.data.DatasetOutputs;
 import org.vcell.api.dto.data.DatasetVariable;
 import org.vcell.api.dto.data.MeshSummary;
+import org.vcell.api.dto.data.NonSpatialTableId;
 import org.vcell.api.dto.data.ResultsFormat;
 
 import cbit.vcell.parser.ExpressionException;
@@ -80,12 +81,41 @@ public final class DatasetInfoMapper {
                                     boolean resultsFinal, ResultsFormat format, double[] times,
                                     DataIdentifier[] identifiers, AnnotatedFunction[] functions, boolean particles,
                                     boolean nfsimMolecularConfigurations) {
+        return toDto(simulationId, jobIndex, dataSimulationId, resultsVersion, resultsFinal, format, times, identifiers,
+                functions, particles, nfsimMolecularConfigurations, List.of(), false, false);
+    }
+
+    /**
+     * {@link #toDto(String, int, String, String, boolean, ResultsFormat, double[], DataIdentifier[], AnnotatedFunction[],
+     * boolean, boolean)} with the non-spatial outputs (docs/api-v2-nonspatial-results-design.md §3.4): {@code tables}
+     * lists {@link NonSpatialTableId#VALUES} whenever the results are {@code nonspatial}, then the batch tables of
+     * {@code batchTables} in {@link NonSpatialTableMapper#BATCH_TABLES} order.
+     *
+     * @param batchTables        the Langevin batch tables whose files exist (only for non-spatial results)
+     * @param langevinTrajectory true when D8 would answer a trajectory
+     * @param langevinSiteIds    true when the trajectory's site names were saved
+     */
+    public static DatasetInfo toDto(String simulationId, int jobIndex, String dataSimulationId, String resultsVersion,
+                                    boolean resultsFinal, ResultsFormat format, double[] times,
+                                    DataIdentifier[] identifiers, AnnotatedFunction[] functions, boolean particles,
+                                    boolean nfsimMolecularConfigurations, java.util.Collection<NonSpatialTableId> batchTables,
+                                    boolean langevinTrajectory, boolean langevinSiteIds) {
         if (format == null || format == ResultsFormat.UNKNOWN) {
             throw new IllegalArgumentException("the server always names the results' format");
         }
+        List<NonSpatialTableId> tables = new ArrayList<>();
+        if (format == ResultsFormat.NONSPATIAL) {
+            tables.add(NonSpatialTableId.VALUES);
+            for (NonSpatialTableId t : NonSpatialTableMapper.BATCH_TABLES) {
+                if (batchTables.contains(t)) {
+                    tables.add(t);
+                }
+            }
+        }
         return new DatasetInfo(simulationId, jobIndex, dataSimulationId, resultsVersion, resultsFinal, format,
                 timesToDto(times), variablesToDto(identifiers, functions),
-                new DatasetOutputs(particles, nfsimMolecularConfigurations), null, null, null, null, null);
+                new DatasetOutputs(particles, nfsimMolecularConfigurations, List.copyOf(tables), langevinTrajectory,
+                        langevinSiteIds), null, null, null, null, null);
     }
 
     /**
