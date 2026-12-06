@@ -201,3 +201,4 @@ After major changes (especially removing/renaming user-facing features):
 - Break changes into logically grouped commits (not one big commit)
 - Research known issues before trial-and-error config changes
 - When test output is saved to `./output.txt`, analyze it with grep/read instead of rerunning tests
+- Classes the remaining RPC carries follow [docs/rpc-wire-compatibility.md](docs/rpc-wire-compatibility.md): `RpcWireCompatibilityTest` fails on a wire change; accept one only after review against that policy

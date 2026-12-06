@@ -665,6 +665,7 @@ _Items added 2026-12-03 (lead architect)._ The first two are prerequisites of th
 _Decided 2026-12-02 (D-25):_ there is no RPC fallback to remove here; the desktop has none. What remains for
 Phase 6 is the desktop's RPC paths for features whose v2 group ships last, which are their only path until then.
 Lockstep with the server version is what makes the switch without a fallback safe ([`RELEASING.md`](RELEASING.md)).
+Until those RPC paths are gone, server releases keep them wire-compatible with desktops from the master-line release on ([`rpc-wire-compatibility.md`](rpc-wire-compatibility.md), approved 2026-12-06).
 
 ### Phase 6b — v1 parity
 
