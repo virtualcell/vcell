@@ -283,7 +283,7 @@ public class SimulationDatabaseDirect implements SimulationDatabase {
 	public Simulation getSimulation(User user, KeyValue simKey) throws DataAccessException {
 		Simulation sim = null;
 
-		BigString simstr = databaseServerImpl.getSimulationXML(user,simKey);	
+		BigString simstr = databaseServerImpl.loadSimulationXML(user,simKey);	
 		if (simstr != null){
 			try {
 				sim = XmlHelper.XMLToSim(simstr.toString());

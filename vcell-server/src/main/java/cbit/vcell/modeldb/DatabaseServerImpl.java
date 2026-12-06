@@ -36,11 +36,13 @@ import cbit.vcell.xml.Xmlproducer;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jdom2.Element;
+import org.vcell.access.AccessPolicy;
 import org.vcell.db.ConnectionFactory;
 import org.vcell.db.KeyFactory;
 import org.vcell.util.BigString;
 import org.vcell.util.DataAccessException;
 import org.vcell.util.ObjectNotFoundException;
+import org.vcell.util.PermissionException;
 import org.vcell.util.Preference;
 import org.vcell.util.document.*;
 
@@ -57,6 +59,8 @@ public class DatabaseServerImpl {
 	private DBTopLevel dbTop = null;
 	private DictionaryDBTopLevel dictionaryTop = null;
 	private AdminDBTopLevel adminDbTop = null;
+	private final ConnectionFactory conFactory;
+	private AccessPolicy accessPolicy = null;   // created on first use: few instances ever need it
 	private ServerDocumentManager serverDocumentManager = new ServerDocumentManager(this);
 
 	public enum OrderBy {
@@ -76,6 +80,7 @@ public class DatabaseServerImpl {
 public DatabaseServerImpl(ConnectionFactory conFactory, KeyFactory keyFactory) 
 						throws DataAccessException {
 	super();
+	this.conFactory = conFactory;
 	try {
 		dbTop = new DBTopLevel(conFactory);
 	} catch (Exception e) {
@@ -94,6 +99,14 @@ public DatabaseServerImpl(ConnectionFactory conFactory, KeyFactory keyFactory)
 		lg.error(e.getMessage(),e);
 		throw new DataAccessException("Error creating AdminDbTopLevel " + e.getMessage());
 	}		
+}
+
+
+private synchronized AccessPolicy getAccessPolicy() {
+	if (accessPolicy == null) {
+		accessPolicy = new AccessPolicy(conFactory);
+	}
+	return accessPolicy;
 }
 
 public TreeMap<SpecialUser.SPECIAL_CLAIM,TreeMap<User,String>> getSpecialUsers(User user) throws DataAccessException{
@@ -809,11 +822,58 @@ public SimulationStatusPersistent getSimulationStatus(KeyValue simulationKey) th
 
 
 /**
- * getVersionable method comment.
+ * The VCML of a simulation, for the RPC method {@code getSimulationXML}. Limited to administrators and the VCell test
+ * account (the desktop testing framework), and only for a simulation the caller can read
+ * ({@link #requireSimulationXmlAccess}).
+ *
+ * @throws PermissionException if the caller is not an administrator or the test account
+ * @throws ObjectNotFoundException if the simulation does not exist or the caller cannot read it
  */
 public BigString getSimulationXML(User user, KeyValue key) throws DataAccessException, ObjectNotFoundException {
+	if (lg.isTraceEnabled()) lg.trace("DatabaseServerImpl.getSimulationXML(user="+user+", Key="+key+")");
+	requireSimulationXmlAccess(getAccessPolicy(), user, key);
+	return loadSimulationXML(user, key);
+}
+
+
+/**
+ * Whether {@code caller} may read the VCML of simulation {@code simKey} through {@link #getSimulationXML}.
+ * <ul>
+ *   <li>The caller must be an administrator, as listed in the database's special users
+ *       ({@link AccessPolicy#isAdmin}; a claim carried by the {@link User} object is not used), or the VCell test
+ *       account, as for the test-suite operations the testing framework also calls ({@code DBTopLevel.mayRunTestSuiteOP}).
+ *       Anyone else gets a {@link PermissionException}.</li>
+ *   <li>The caller must be able to read the simulation ({@link AccessPolicy#canReadResults}): its owner, or a reader of
+ *       a BioModel or MathModel version that links it (its owner, a member of the group it is shared with, or anyone
+ *       if it is public). Administrators read every existing simulation. A simulation the caller cannot read is
+ *       reported as not found, as one that does not exist.</li>
+ * </ul>
+ */
+static void requireSimulationXmlAccess(AccessPolicy accessPolicy, User caller, KeyValue simKey)
+		throws DataAccessException, ObjectNotFoundException {
+	if (caller == null || caller.getID() == null || caller.getName() == null) {
+		throw new PermissionException("getSimulationXML: not authorized");
+	}
+	if (simKey == null) {
+		throw new ObjectNotFoundException("Simulation not found: no key");
+	}
+	if (!caller.isTestAccount() && !accessPolicy.isAdmin(caller)) {
+		throw new PermissionException("getSimulationXML: user '" + caller.getName()
+				+ "' is not authorized; it is limited to administrators and the VCell test account");
+	}
+	if (!accessPolicy.canReadResults(caller, simKey)) {
+		throw new ObjectNotFoundException("Simulation id=" + simKey + " not found for user '" + caller.getName() + "'");
+	}
+}
+
+
+/**
+ * The VCML of a simulation, for in-process services (the simulation dispatcher), which decide access themselves.
+ * Not an RPC method ({@code RpcMethodAllowlist}) and no access check: remote callers use {@link #getSimulationXML}.
+ */
+public BigString loadSimulationXML(User user, KeyValue key) throws DataAccessException, ObjectNotFoundException {
 	try {
-		if (lg.isTraceEnabled()) lg.trace("DatabaseServerImpl.getSimulationXML(user="+user+", Key="+key+")");
+		if (lg.isTraceEnabled()) lg.trace("DatabaseServerImpl.loadSimulationXML(user="+user+", Key="+key+")");
 		Simulation sim = dbTop.getSimulation(new QueryHashtable(), user,key);
 		return new BigString(XmlHelper.simToXML(sim));
 	} catch (ObjectNotFoundException e) {
