@@ -223,6 +223,46 @@ public class ApiV2ArchitectureTest {
         return args.size() == 1 && args.get(0) instanceof JavaClass c && isDto(c);
     }
 
+    /**
+     * A raw {@code Response}: a stored file streamed as it is, documented {@code type: string, format: binary}
+     * (docs/api-v2-3d-viewer-data-design.md: "plain byte streams for files"; a FEniCSx bundle file, a Chombo mesh
+     * file). Its body is never a Java structure, so there is no DTO to declare; and the writer must be chosen per
+     * response (the file's stream, or a problem), which a typed {@code RestResponse<byte[]>} does not allow. Only
+     * endpoints that declare every 200 content as binary may.
+     */
+    private static boolean isFileStream(JavaMethod m) {
+        if (!m.getRawReturnType().getName().equals(jakarta.ws.rs.core.Response.class.getName())) {
+            return false;
+        }
+        List<JavaAnnotation<?>> responses = new java.util.ArrayList<>();
+        for (JavaAnnotation<JavaMethod> a : m.getAnnotations()) {
+            String type = a.getRawType().getName();
+            if (type.equals(org.eclipse.microprofile.openapi.annotations.responses.APIResponse.class.getName())) {
+                responses.add(a);
+            } else if (type.equals(org.eclipse.microprofile.openapi.annotations.responses.APIResponses.class.getName())) {
+                for (Object r : (Object[]) a.get("value").orElse(new Object[0])) {
+                    responses.add((JavaAnnotation<?>) r);
+                }
+            }
+        }
+        for (JavaAnnotation<?> a : responses) {
+            if ("200".equals(a.get("responseCode").orElse(null))) {
+                Object[] contents = (Object[]) a.get("content").orElse(new Object[0]);
+                if (contents.length == 0) {
+                    return false;
+                }
+                for (Object content : contents) {
+                    Object schema = ((JavaAnnotation<?>) content).get("schema").orElse(null);
+                    if (!(schema instanceof JavaAnnotation<?> s) || !"binary".equals(s.get("format").orElse(null))) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static boolean isBody(JavaParameter p) {
         for (JavaAnnotation<JavaParameter> a : p.getAnnotations()) {
             if (NON_BODY_PARAMETER_ANNOTATIONS.contains(a.getRawType().getName())) {
@@ -237,7 +277,8 @@ public class ApiV2ArchitectureTest {
             @Override
             public void check(JavaMethod m, ConditionEvents events) {
                 JavaClass ret = m.getRawReturnType();
-                boolean returnOk = ret.getName().equals("void") || isDto(ret) || isRestResponseOfADto(m.getReturnType());
+                boolean returnOk = ret.getName().equals("void") || isDto(ret) || isRestResponseOfADto(m.getReturnType())
+                        || isFileStream(m);
                 events.add(new SimpleConditionEvent(m, returnOk, m.getFullName() + " returns " + m.getReturnType().getName()));
                 for (JavaParameter p : m.getParameters()) {
                     if (isBody(p)) {

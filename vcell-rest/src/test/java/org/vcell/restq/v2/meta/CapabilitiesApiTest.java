@@ -27,9 +27,9 @@ import org.vcell.restq.config.CDIVCellConfigProvider;
 public class CapabilitiesApiTest {
 
     static final Capabilities EXPECTED = new Capabilities("8.0.0", List.of(Capabilities.AREA_CORE, Capabilities.AREA_DATA),
-            List.of(Capabilities.FEATURE_DATA_DATASET_INFO, Capabilities.FEATURE_DATA_FIELD_DATA,
-                    Capabilities.FEATURE_DATA_FIELD_VALUES, Capabilities.FEATURE_DATA_MESH,
-                    Capabilities.FEATURE_DATA_PARTICLES,
+            List.of(Capabilities.FEATURE_DATA_DATASET_INFO, Capabilities.FEATURE_DATA_FENICS_BUNDLE,
+                    Capabilities.FEATURE_DATA_FIELD_DATA, Capabilities.FEATURE_DATA_FIELD_VALUES,
+                    Capabilities.FEATURE_DATA_MESH, Capabilities.FEATURE_DATA_PARTICLES, Capabilities.FEATURE_DATA_VTU,
                     Capabilities.FEATURE_DOCUMENTS_ACCESS,
                     Capabilities.FEATURE_DOCUMENTS_CURATION, Capabilities.FEATURE_DOCUMENTS_GEOMETRIES,
                     Capabilities.FEATURE_DOCUMENTS_REFERENCES, Capabilities.FEATURE_SIMULATIONS_RUNS,
