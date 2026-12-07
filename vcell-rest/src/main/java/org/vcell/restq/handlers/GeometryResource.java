@@ -59,7 +59,7 @@ public class GeometryResource {
     @Path("/{id}")
     @Operation(operationId = "getGeometryVCML", description = "Returns <Geometry> as root element in VCML format.")
     public String getGeometry(@PathParam("id") String id) throws DataAccessWebException, NotFoundWebException, PermissionWebException {
-        User user = userRestService.getUserOrAnonymousFromIdentity(securityIdentity);
+        User user = userRestService.getReaderFromIdentity(securityIdentity);
         try{
             return geometryService.getGeometryVCML(user, new KeyValue(id)).toString();
         } catch (ObjectNotFoundException e) {
@@ -76,7 +76,7 @@ public class GeometryResource {
     @Path("/summary/{id}")
     @Operation(operationId = "getGeometrySummary", description = "All of the text based information about a Geometry (dimensions, extent, origin, etc...), but not the actual Geometry itself.")
     public GeometrySummary getGeometrySummary(@PathParam("id") String id) throws DataAccessWebException, NotFoundWebException, PermissionWebException {
-        User user = userRestService.getUserOrAnonymousFromIdentity(securityIdentity);
+        User user = userRestService.getReaderFromIdentity(securityIdentity);
         try {
             GeometryInfo info = geometryService.getGeometryInfo(user, new KeyValue(id));
             return GeometrySummary.fromGeometryInfo(info);
@@ -96,7 +96,7 @@ public class GeometryResource {
     public List<GeometrySummary> getGeometrySummaries(
             @Parameter(required = false, description = "Include Geometry summaries that are public and shared with the requester. Default is true.")
             @QueryParam("includePublicAndShared") Optional<Boolean> includePublicAndShared) throws DataAccessWebException, ObjectNotFoundException {
-        User user = userRestService.getUserOrAnonymousFromIdentity(securityIdentity);
+        User user = userRestService.getReaderFromIdentity(securityIdentity);
         try{
             GeometryInfo[] infos = geometryService.getGeometryInfos(user, includePublicAndShared.orElse(true));
             ArrayList<GeometrySummary> summaries = new ArrayList<GeometrySummary>();

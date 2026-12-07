@@ -10,6 +10,7 @@ import jakarta.inject.Inject;
 import jakarta.ws.rs.WebApplicationException;
 import org.eclipse.microprofile.jwt.JsonWebToken;
 import org.vcell.auth.JWTUtils;
+import org.vcell.restq.Main;
 import org.vcell.restq.auth.CustomSecurityIdentityAugmentor;
 import org.vcell.restq.db.AgroalConnectionFactory;
 import org.vcell.restq.errors.exceptions.*;
@@ -72,6 +73,17 @@ public class UserRestService {
         } catch (NotAuthenticatedWebException e){
             return null;
         }
+    }
+
+    /**
+     * The user a v1 document read runs as: the signed-in caller, or {@link Main#DUMMY_USER} for an anonymous one.
+     * The database layer needs a user ({@code DbDriver.getVersionableInfos} refuses null), and its access check
+     * admits a record that the user owns, that is public, or that is shared with a group the user is in.
+     * {@code DUMMY_USER} owns nothing and is in no group, so an anonymous caller reads public records only.
+     */
+    public User getReaderFromIdentity(SecurityIdentity securityIdentity) throws DataAccessWebException {
+        User user = getUserOrAnonymousFromIdentity(securityIdentity);
+        return user != null ? user : Main.DUMMY_USER;
     }
 
     // TODO: add some short-lived caching here to avoid repeated database calls

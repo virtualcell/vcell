@@ -547,6 +547,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Not Allowed
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VCellHTTPError'
+          description: Not found
         "429":
           content:
             application/problem+json:
