@@ -142,6 +142,12 @@ from vcell_client.models.mesh_summary import MeshSummary
 from vcell_client.models.mesh_volume_elements import MeshVolumeElements
 from vcell_client.models.model_type import ModelType
 from vcell_client.models.n5_export_request import N5ExportRequest
+from vcell_client.models.nfsim_species import NfsimSpecies
+from vcell_client.models.nfsim_species_count import NfsimSpeciesCount
+from vcell_client.models.non_spatial_column import NonSpatialColumn
+from vcell_client.models.non_spatial_column_kind import NonSpatialColumnKind
+from vcell_client.models.non_spatial_table import NonSpatialTable
+from vcell_client.models.non_spatial_table_id import NonSpatialTableId
 from vcell_client.models.opt_job_status import OptJobStatus
 from vcell_client.models.opt_problem import OptProblem
 from vcell_client.models.opt_progress_item import OptProgressItem

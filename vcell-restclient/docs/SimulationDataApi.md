@@ -22,12 +22,20 @@ All URIs are relative to *https://vcell.cam.uchc.edu*
 | [**getFieldDataMeshVolumeElementsWithHttpInfo**](SimulationDataApi.md#getFieldDataMeshVolumeElementsWithHttpInfo) | **GET** /api/v2/data/field-data/{fieldDataId}/meshes/{meshId}/volume-elements | Get the volume element table of a field data mesh |
 | [**getFieldValues**](SimulationDataApi.md#getFieldValues) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/field-values | Get the values of one variable at one saved time |
 | [**getFieldValuesWithHttpInfo**](SimulationDataApi.md#getFieldValuesWithHttpInfo) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/field-values | Get the values of one variable at one saved time |
+| [**getLangevinSiteIds**](SimulationDataApi.md#getLangevinSiteIds) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/langevin-trajectory/site-ids | Get the names of a SpringSaLaD trajectory&#39;s sites |
+| [**getLangevinSiteIdsWithHttpInfo**](SimulationDataApi.md#getLangevinSiteIdsWithHttpInfo) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/langevin-trajectory/site-ids | Get the names of a SpringSaLaD trajectory&#39;s sites |
+| [**getLangevinTrajectory**](SimulationDataApi.md#getLangevinTrajectory) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/langevin-trajectory | Get a SpringSaLaD run&#39;s trajectory file |
+| [**getLangevinTrajectoryWithHttpInfo**](SimulationDataApi.md#getLangevinTrajectoryWithHttpInfo) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/langevin-trajectory | Get a SpringSaLaD run&#39;s trajectory file |
 | [**getMesh**](SimulationDataApi.md#getMesh) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId} | Get the structure of one mesh of a job&#39;s results |
 | [**getMeshWithHttpInfo**](SimulationDataApi.md#getMeshWithHttpInfo) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId} | Get the structure of one mesh of a job&#39;s results |
 | [**getMeshMembraneElements**](SimulationDataApi.md#getMeshMembraneElements) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId}/membrane-elements | Get the membrane element table of a mesh |
 | [**getMeshMembraneElementsWithHttpInfo**](SimulationDataApi.md#getMeshMembraneElementsWithHttpInfo) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId}/membrane-elements | Get the membrane element table of a mesh |
 | [**getMeshVolumeElements**](SimulationDataApi.md#getMeshVolumeElements) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId}/volume-elements | Get the volume element table of a mesh |
 | [**getMeshVolumeElementsWithHttpInfo**](SimulationDataApi.md#getMeshVolumeElementsWithHttpInfo) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId}/volume-elements | Get the volume element table of a mesh |
+| [**getNfsimSpecies**](SimulationDataApi.md#getNfsimSpecies) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/nfsim-species | Get an NFSim run&#39;s species at its end |
+| [**getNfsimSpeciesWithHttpInfo**](SimulationDataApi.md#getNfsimSpeciesWithHttpInfo) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/nfsim-species | Get an NFSim run&#39;s species at its end |
+| [**getNonSpatialTable**](SimulationDataApi.md#getNonSpatialTable) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/tables/{table} | Get a table of a job&#39;s non-spatial results |
+| [**getNonSpatialTableWithHttpInfo**](SimulationDataApi.md#getNonSpatialTableWithHttpInfo) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/tables/{table} | Get a table of a job&#39;s non-spatial results |
 | [**getParticles**](SimulationDataApi.md#getParticles) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/particles | Get the particle positions at one saved time |
 | [**getParticlesWithHttpInfo**](SimulationDataApi.md#getParticlesWithHttpInfo) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/particles | Get the particle positions at one saved time |
 | [**getVtuFieldValues**](SimulationDataApi.md#getVtuFieldValues) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/vtu/field-values | Get the values of one VTU variable at one saved time |
@@ -1627,6 +1635,354 @@ ApiResponse<[**org.vcell.api.dto.data.FieldValues**](org.vcell.api.dto.data.Fiel
 | **503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
 
 
+## getLangevinSiteIds
+
+> String getLangevinSiteIds(simulationId, jobIndex, ifNoneMatch)
+
+Get the names of a SpringSaLaD trajectory&#39;s sites
+
+Returns the SiteIDs.csv the solver wrote beside the trajectory of the first run: one line per site, &#39;&lt;siteId&gt;,&lt;Molecule&gt; Site &lt;n&gt; SiteType &lt;Type&gt;&#39;. The dataset&#39;s info.outputs.langevinSiteIds says whether it has one; runs from before the solver saved it have none (404), and a client then shows the sites unnamed. Readable by whoever can read the dataset&#39;s info. The ETag depends on the file; send it back in If-None-Match to get 304 while it has not changed.
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.SimulationDataApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
+
+        SimulationDataApi apiInstance = new SimulationDataApi(defaultClient);
+        String simulationId = "301234567"; // String | The simulation.
+        String jobIndex = "0"; // String | The job's index, from 0: its parameter scan point.
+        String ifNoneMatch = "\"51be0f9a2c7d4e18\""; // String | The ETag of a copy the caller already has; 304 if the file has not changed since.
+        try {
+            String result = apiInstance.getLangevinSiteIds(simulationId, jobIndex, ifNoneMatch);
+            System.out.println(result);
+        } catch (ApiException e) {
+            System.err.println("Exception when calling SimulationDataApi#getLangevinSiteIds");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Reason: " + e.getResponseBody());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **simulationId** | **String**| The simulation. | |
+| **jobIndex** | **String**| The job&#39;s index, from 0: its parameter scan point. | |
+| **ifNoneMatch** | **String**| The ETag of a copy the caller already has; 304 if the file has not changed since. | [optional] |
+
+### Return type
+
+**String**
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: text/csv; charset=utf-8, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The site names. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **304** | Not modified: If-None-Match names the file&#39;s current version. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **400** | Problem validation-failed: an id in the path is not valid (code invalid-id); the results saved no trajectory (code no-output). |  -  |
+| **401** | Problem not-authenticated: a token was sent but is invalid or expired, or this server does not allow anonymous data reads and the caller is anonymous or its login has no linked VCell account. |  * WWW-Authenticate - Bearer <br>  |
+| **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. |  -  |
+| **404** | Problem not-found: no such simulation, not one the caller can read, no such job index, or the run saved no site names. Problem no-results: the simulation has no results for this job. |  -  |
+| **406** | Problem about:blank: text/csv is not acceptable. |  -  |
+| **413** | Problem too-large: the file is longer than one response may carry. Also when a caller who is not signed in (no token, or a login with no linked VCell account) asks for more than this server reads for such callers at once: sign in. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+| **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+| **500** | Problem internal-error: unexpected server error. |  -  |
+| **503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+## getLangevinSiteIdsWithHttpInfo
+
+> ApiResponse<String> getLangevinSiteIds getLangevinSiteIdsWithHttpInfo(simulationId, jobIndex, ifNoneMatch)
+
+Get the names of a SpringSaLaD trajectory&#39;s sites
+
+Returns the SiteIDs.csv the solver wrote beside the trajectory of the first run: one line per site, &#39;&lt;siteId&gt;,&lt;Molecule&gt; Site &lt;n&gt; SiteType &lt;Type&gt;&#39;. The dataset&#39;s info.outputs.langevinSiteIds says whether it has one; runs from before the solver saved it have none (404), and a client then shows the sites unnamed. Readable by whoever can read the dataset&#39;s info. The ETag depends on the file; send it back in If-None-Match to get 304 while it has not changed.
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.ApiResponse;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.SimulationDataApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
+
+        SimulationDataApi apiInstance = new SimulationDataApi(defaultClient);
+        String simulationId = "301234567"; // String | The simulation.
+        String jobIndex = "0"; // String | The job's index, from 0: its parameter scan point.
+        String ifNoneMatch = "\"51be0f9a2c7d4e18\""; // String | The ETag of a copy the caller already has; 304 if the file has not changed since.
+        try {
+            ApiResponse<String> response = apiInstance.getLangevinSiteIdsWithHttpInfo(simulationId, jobIndex, ifNoneMatch);
+            System.out.println("Status code: " + response.getStatusCode());
+            System.out.println("Response headers: " + response.getHeaders());
+            System.out.println("Response body: " + response.getData());
+        } catch (ApiException e) {
+            System.err.println("Exception when calling SimulationDataApi#getLangevinSiteIds");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            System.err.println("Reason: " + e.getResponseBody());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **simulationId** | **String**| The simulation. | |
+| **jobIndex** | **String**| The job&#39;s index, from 0: its parameter scan point. | |
+| **ifNoneMatch** | **String**| The ETag of a copy the caller already has; 304 if the file has not changed since. | [optional] |
+
+### Return type
+
+ApiResponse<**String**>
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: text/csv; charset=utf-8, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The site names. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **304** | Not modified: If-None-Match names the file&#39;s current version. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **400** | Problem validation-failed: an id in the path is not valid (code invalid-id); the results saved no trajectory (code no-output). |  -  |
+| **401** | Problem not-authenticated: a token was sent but is invalid or expired, or this server does not allow anonymous data reads and the caller is anonymous or its login has no linked VCell account. |  * WWW-Authenticate - Bearer <br>  |
+| **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. |  -  |
+| **404** | Problem not-found: no such simulation, not one the caller can read, no such job index, or the run saved no site names. Problem no-results: the simulation has no results for this job. |  -  |
+| **406** | Problem about:blank: text/csv is not acceptable. |  -  |
+| **413** | Problem too-large: the file is longer than one response may carry. Also when a caller who is not signed in (no token, or a login with no linked VCell account) asks for more than this server reads for such callers at once: sign in. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+| **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+| **500** | Problem internal-error: unexpected server error. |  -  |
+| **503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+
+## getLangevinTrajectory
+
+> String getLangevinTrajectory(simulationId, jobIndex, ifNoneMatch)
+
+Get a SpringSaLaD run&#39;s trajectory file
+
+Returns the trajectory of the first run of a job&#39;s SpringSaLaD (Langevin) results as the solver wrote it (the viewer file: per saved frame, every site&#39;s id, radius, color and position, and the links between sites; docs/salad-3d-renderer-design.md §5 describes the format). The dataset&#39;s info.outputs.langevinTrajectory says whether it has one. Readable by whoever can read the dataset&#39;s info. A file longer than one response may carry is 413. The ETag depends on the file; send it back in If-None-Match to get 304 while it has not changed.
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.SimulationDataApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
+
+        SimulationDataApi apiInstance = new SimulationDataApi(defaultClient);
+        String simulationId = "301234567"; // String | The simulation.
+        String jobIndex = "0"; // String | The job's index, from 0: its parameter scan point.
+        String ifNoneMatch = "\"51be0f9a2c7d4e18\""; // String | The ETag of a copy the caller already has; 304 if the file has not changed since.
+        try {
+            String result = apiInstance.getLangevinTrajectory(simulationId, jobIndex, ifNoneMatch);
+            System.out.println(result);
+        } catch (ApiException e) {
+            System.err.println("Exception when calling SimulationDataApi#getLangevinTrajectory");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Reason: " + e.getResponseBody());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **simulationId** | **String**| The simulation. | |
+| **jobIndex** | **String**| The job&#39;s index, from 0: its parameter scan point. | |
+| **ifNoneMatch** | **String**| The ETag of a copy the caller already has; 304 if the file has not changed since. | [optional] |
+
+### Return type
+
+**String**
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: text/plain; charset=utf-8, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The trajectory file. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **304** | Not modified: If-None-Match names the file&#39;s current version. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **400** | Problem validation-failed: an id in the path is not valid (code invalid-id); the results saved no trajectory (code no-output). |  -  |
+| **401** | Problem not-authenticated: a token was sent but is invalid or expired, or this server does not allow anonymous data reads and the caller is anonymous or its login has no linked VCell account. |  * WWW-Authenticate - Bearer <br>  |
+| **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. |  -  |
+| **404** | Problem not-found: no such simulation, not one the caller can read, or no such job index. Problem no-results: the simulation has no results for this job. |  -  |
+| **406** | Problem about:blank: text/plain is not acceptable. |  -  |
+| **413** | Problem too-large: the file is longer than one response may carry (export the results instead). Also when a caller who is not signed in (no token, or a login with no linked VCell account) asks for more than this server reads for such callers at once: sign in. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+| **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+| **500** | Problem internal-error: unexpected server error. |  -  |
+| **503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+## getLangevinTrajectoryWithHttpInfo
+
+> ApiResponse<String> getLangevinTrajectory getLangevinTrajectoryWithHttpInfo(simulationId, jobIndex, ifNoneMatch)
+
+Get a SpringSaLaD run&#39;s trajectory file
+
+Returns the trajectory of the first run of a job&#39;s SpringSaLaD (Langevin) results as the solver wrote it (the viewer file: per saved frame, every site&#39;s id, radius, color and position, and the links between sites; docs/salad-3d-renderer-design.md §5 describes the format). The dataset&#39;s info.outputs.langevinTrajectory says whether it has one. Readable by whoever can read the dataset&#39;s info. A file longer than one response may carry is 413. The ETag depends on the file; send it back in If-None-Match to get 304 while it has not changed.
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.ApiResponse;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.SimulationDataApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
+
+        SimulationDataApi apiInstance = new SimulationDataApi(defaultClient);
+        String simulationId = "301234567"; // String | The simulation.
+        String jobIndex = "0"; // String | The job's index, from 0: its parameter scan point.
+        String ifNoneMatch = "\"51be0f9a2c7d4e18\""; // String | The ETag of a copy the caller already has; 304 if the file has not changed since.
+        try {
+            ApiResponse<String> response = apiInstance.getLangevinTrajectoryWithHttpInfo(simulationId, jobIndex, ifNoneMatch);
+            System.out.println("Status code: " + response.getStatusCode());
+            System.out.println("Response headers: " + response.getHeaders());
+            System.out.println("Response body: " + response.getData());
+        } catch (ApiException e) {
+            System.err.println("Exception when calling SimulationDataApi#getLangevinTrajectory");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            System.err.println("Reason: " + e.getResponseBody());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **simulationId** | **String**| The simulation. | |
+| **jobIndex** | **String**| The job&#39;s index, from 0: its parameter scan point. | |
+| **ifNoneMatch** | **String**| The ETag of a copy the caller already has; 304 if the file has not changed since. | [optional] |
+
+### Return type
+
+ApiResponse<**String**>
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: text/plain; charset=utf-8, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The trajectory file. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **304** | Not modified: If-None-Match names the file&#39;s current version. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **400** | Problem validation-failed: an id in the path is not valid (code invalid-id); the results saved no trajectory (code no-output). |  -  |
+| **401** | Problem not-authenticated: a token was sent but is invalid or expired, or this server does not allow anonymous data reads and the caller is anonymous or its login has no linked VCell account. |  * WWW-Authenticate - Bearer <br>  |
+| **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. |  -  |
+| **404** | Problem not-found: no such simulation, not one the caller can read, or no such job index. Problem no-results: the simulation has no results for this job. |  -  |
+| **406** | Problem about:blank: text/plain is not acceptable. |  -  |
+| **413** | Problem too-large: the file is longer than one response may carry (export the results instead). Also when a caller who is not signed in (no token, or a login with no linked VCell account) asks for more than this server reads for such callers at once: sign in. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+| **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+| **500** | Problem internal-error: unexpected server error. |  -  |
+| **503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+
 ## getMesh
 
 > org.vcell.api.dto.data.Mesh getMesh(simulationId, jobIndex, meshId, ifNoneMatch)
@@ -2158,6 +2514,358 @@ ApiResponse<[**org.vcell.api.dto.data.MeshVolumeElements**](org.vcell.api.dto.da
 | **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
 | **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
+| **503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+
+## getNfsimSpecies
+
+> org.vcell.api.dto.data.NfsimSpecies getNfsimSpecies(simulationId, jobIndex, ifNoneMatch)
+
+Get an NFSim run&#39;s species at its end
+
+Returns the species an NFSim (rule-based) run listed at its end, each with its count, in the order the run listed them. The dataset&#39;s info.outputs.nfsimMolecularConfigurations says whether it has them. Readable by whoever can read the dataset&#39;s info. A list whose file is longer than one response may carry is 413. The ETag depends on the file; send it back in If-None-Match to get 304 while it has not changed.
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.SimulationDataApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
+
+        SimulationDataApi apiInstance = new SimulationDataApi(defaultClient);
+        String simulationId = "301234567"; // String | The simulation.
+        String jobIndex = "0"; // String | The job's index, from 0: its parameter scan point.
+        String ifNoneMatch = "\"51be0f9a2c7d4e18\""; // String | The ETag of a copy the caller already has; 304 if the list has not changed since.
+        try {
+            org.vcell.api.dto.data.NfsimSpecies result = apiInstance.getNfsimSpecies(simulationId, jobIndex, ifNoneMatch);
+            System.out.println(result);
+        } catch (ApiException e) {
+            System.err.println("Exception when calling SimulationDataApi#getNfsimSpecies");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Reason: " + e.getResponseBody());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **simulationId** | **String**| The simulation. | |
+| **jobIndex** | **String**| The job&#39;s index, from 0: its parameter scan point. | |
+| **ifNoneMatch** | **String**| The ETag of a copy the caller already has; 304 if the list has not changed since. | [optional] |
+
+### Return type
+
+[**org.vcell.api.dto.data.NfsimSpecies**](org.vcell.api.dto.data.NfsimSpecies.md)
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The species. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **304** | Not modified: If-None-Match names the list&#39;s current version. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **400** | Problem validation-failed: an id in the path is not valid (code invalid-id); the results saved no NFSim species (code no-output). |  -  |
+| **401** | Problem not-authenticated: a token was sent but is invalid or expired, or this server does not allow anonymous data reads and the caller is anonymous or its login has no linked VCell account. |  * WWW-Authenticate - Bearer <br>  |
+| **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. |  -  |
+| **404** | Problem not-found: no such simulation, not one the caller can read, or no such job index. Problem no-results: the simulation has no results for this job. |  -  |
+| **406** | Problem about:blank: JSON is not acceptable. |  -  |
+| **413** | Problem too-large: the species file is longer than one response may carry. Also when a caller who is not signed in (no token, or a login with no linked VCell account) asks for more than this server reads for such callers at once: sign in. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+| **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+| **500** | Problem internal-error: unexpected server error, such as a species file that cannot be parsed. |  -  |
+| **503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+## getNfsimSpeciesWithHttpInfo
+
+> ApiResponse<org.vcell.api.dto.data.NfsimSpecies> getNfsimSpecies getNfsimSpeciesWithHttpInfo(simulationId, jobIndex, ifNoneMatch)
+
+Get an NFSim run&#39;s species at its end
+
+Returns the species an NFSim (rule-based) run listed at its end, each with its count, in the order the run listed them. The dataset&#39;s info.outputs.nfsimMolecularConfigurations says whether it has them. Readable by whoever can read the dataset&#39;s info. A list whose file is longer than one response may carry is 413. The ETag depends on the file; send it back in If-None-Match to get 304 while it has not changed.
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.ApiResponse;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.SimulationDataApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
+
+        SimulationDataApi apiInstance = new SimulationDataApi(defaultClient);
+        String simulationId = "301234567"; // String | The simulation.
+        String jobIndex = "0"; // String | The job's index, from 0: its parameter scan point.
+        String ifNoneMatch = "\"51be0f9a2c7d4e18\""; // String | The ETag of a copy the caller already has; 304 if the list has not changed since.
+        try {
+            ApiResponse<org.vcell.api.dto.data.NfsimSpecies> response = apiInstance.getNfsimSpeciesWithHttpInfo(simulationId, jobIndex, ifNoneMatch);
+            System.out.println("Status code: " + response.getStatusCode());
+            System.out.println("Response headers: " + response.getHeaders());
+            System.out.println("Response body: " + response.getData());
+        } catch (ApiException e) {
+            System.err.println("Exception when calling SimulationDataApi#getNfsimSpecies");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            System.err.println("Reason: " + e.getResponseBody());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **simulationId** | **String**| The simulation. | |
+| **jobIndex** | **String**| The job&#39;s index, from 0: its parameter scan point. | |
+| **ifNoneMatch** | **String**| The ETag of a copy the caller already has; 304 if the list has not changed since. | [optional] |
+
+### Return type
+
+ApiResponse<[**org.vcell.api.dto.data.NfsimSpecies**](org.vcell.api.dto.data.NfsimSpecies.md)>
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The species. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **304** | Not modified: If-None-Match names the list&#39;s current version. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **400** | Problem validation-failed: an id in the path is not valid (code invalid-id); the results saved no NFSim species (code no-output). |  -  |
+| **401** | Problem not-authenticated: a token was sent but is invalid or expired, or this server does not allow anonymous data reads and the caller is anonymous or its login has no linked VCell account. |  * WWW-Authenticate - Bearer <br>  |
+| **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. |  -  |
+| **404** | Problem not-found: no such simulation, not one the caller can read, or no such job index. Problem no-results: the simulation has no results for this job. |  -  |
+| **406** | Problem about:blank: JSON is not acceptable. |  -  |
+| **413** | Problem too-large: the species file is longer than one response may carry. Also when a caller who is not signed in (no token, or a login with no linked VCell account) asks for more than this server reads for such callers at once: sign in. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+| **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+| **500** | Problem internal-error: unexpected server error, such as a species file that cannot be parsed. |  -  |
+| **503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+
+## getNonSpatialTable
+
+> org.vcell.api.dto.data.NonSpatialTable getNonSpatialTable(simulationId, jobIndex, table, ifNoneMatch)
+
+Get a table of a job&#39;s non-spatial results
+
+Returns one table of a job&#39;s non-spatial results (ODE, stochastic, rule-based and Langevin results: the dataset&#39;s info.format is &#39;nonspatial&#39;): &#39;values&#39;, the results table, or a table of a Langevin batch run (&#39;mean&#39;, &#39;min&#39;, &#39;max&#39;, &#39;std-dev&#39;, &#39;cluster-counts&#39;, &#39;cluster-mean&#39;, &#39;cluster-overall&#39;). The dataset&#39;s info.outputs.tables lists the tables it has. Data columns carry their stored values; function columns carry only their expression (of the data columns), which the client evaluates row by row. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one non-nullable float64 column per data column, in order, with the field metadata vcell.displayName and, for sensitivity columns, vcell.parameterName; the schema metadata carries vcell.table, vcell.tableVersion, vcell.modified, vcell.columns (the JSON list of every column without values) and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). A table with more values than one response may carry is 413: export it instead. Readable by whoever can read the dataset&#39;s info. The ETag depends on the table&#39;s files and the representation; send it back in If-None-Match to get 304 while they have not changed.
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.SimulationDataApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
+
+        SimulationDataApi apiInstance = new SimulationDataApi(defaultClient);
+        String simulationId = "301234567"; // String | The simulation.
+        String jobIndex = "0"; // String | The job's index, from 0: its parameter scan point.
+        String table = "values"; // String | The table: 'values', or a Langevin batch table, 'mean', 'min', 'max', 'std-dev', 'cluster-counts', 'cluster-mean', 'cluster-overall'.
+        String ifNoneMatch = "\"51be0f9a2c7d4e18\""; // String | The ETag of a copy the caller already has; 304 if the table has not changed since.
+        try {
+            org.vcell.api.dto.data.NonSpatialTable result = apiInstance.getNonSpatialTable(simulationId, jobIndex, table, ifNoneMatch);
+            System.out.println(result);
+        } catch (ApiException e) {
+            System.err.println("Exception when calling SimulationDataApi#getNonSpatialTable");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Reason: " + e.getResponseBody());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **simulationId** | **String**| The simulation. | |
+| **jobIndex** | **String**| The job&#39;s index, from 0: its parameter scan point. | |
+| **table** | **String**| The table: &#39;values&#39;, or a Langevin batch table, &#39;mean&#39;, &#39;min&#39;, &#39;max&#39;, &#39;std-dev&#39;, &#39;cluster-counts&#39;, &#39;cluster-mean&#39;, &#39;cluster-overall&#39;. | |
+| **ifNoneMatch** | **String**| The ETag of a copy the caller already has; 304 if the table has not changed since. | [optional] |
+
+### Return type
+
+[**org.vcell.api.dto.data.NonSpatialTable**](org.vcell.api.dto.data.NonSpatialTable.md)
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json, application/vnd.apache.arrow.stream, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The table. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **304** | Not modified: If-None-Match names the table&#39;s current version. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **400** | Problem validation-failed: an id in the path is not valid (code invalid-id); the table is not one of the tables named above (code invalid-value); the results are not non-spatial (code not-nonspatial). |  -  |
+| **401** | Problem not-authenticated: a token was sent but is invalid or expired, or this server does not allow anonymous data reads and the caller is anonymous or its login has no linked VCell account. |  * WWW-Authenticate - Bearer <br>  |
+| **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. |  -  |
+| **404** | Problem not-found: no such simulation, not one the caller can read, no such job index, or a table the dataset does not have (info.outputs.tables lists those it has). Problem no-results: the simulation has no results for this job. |  -  |
+| **406** | Problem about:blank: neither JSON nor the Arrow stream is acceptable. |  -  |
+| **413** | Problem too-large: the JSON form would have more values than its limit (ask for application/vnd.apache.arrow.stream), or the table has more values than one response may carry (export the results instead). Also when a caller who is not signed in (no token, or a login with no linked VCell account) asks for more than this server reads for such callers at once: sign in. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+| **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+| **500** | Problem internal-error: unexpected server error, such as a results file that cannot be read or parsed. |  -  |
+| **503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+## getNonSpatialTableWithHttpInfo
+
+> ApiResponse<org.vcell.api.dto.data.NonSpatialTable> getNonSpatialTable getNonSpatialTableWithHttpInfo(simulationId, jobIndex, table, ifNoneMatch)
+
+Get a table of a job&#39;s non-spatial results
+
+Returns one table of a job&#39;s non-spatial results (ODE, stochastic, rule-based and Langevin results: the dataset&#39;s info.format is &#39;nonspatial&#39;): &#39;values&#39;, the results table, or a table of a Langevin batch run (&#39;mean&#39;, &#39;min&#39;, &#39;max&#39;, &#39;std-dev&#39;, &#39;cluster-counts&#39;, &#39;cluster-mean&#39;, &#39;cluster-overall&#39;). The dataset&#39;s info.outputs.tables lists the tables it has. Data columns carry their stored values; function columns carry only their expression (of the data columns), which the client evaluates row by row. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one non-nullable float64 column per data column, in order, with the field metadata vcell.displayName and, for sensitivity columns, vcell.parameterName; the schema metadata carries vcell.table, vcell.tableVersion, vcell.modified, vcell.columns (the JSON list of every column without values) and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). A table with more values than one response may carry is 413: export it instead. Readable by whoever can read the dataset&#39;s info. The ETag depends on the table&#39;s files and the representation; send it back in If-None-Match to get 304 while they have not changed.
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.ApiResponse;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.SimulationDataApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
+
+        SimulationDataApi apiInstance = new SimulationDataApi(defaultClient);
+        String simulationId = "301234567"; // String | The simulation.
+        String jobIndex = "0"; // String | The job's index, from 0: its parameter scan point.
+        String table = "values"; // String | The table: 'values', or a Langevin batch table, 'mean', 'min', 'max', 'std-dev', 'cluster-counts', 'cluster-mean', 'cluster-overall'.
+        String ifNoneMatch = "\"51be0f9a2c7d4e18\""; // String | The ETag of a copy the caller already has; 304 if the table has not changed since.
+        try {
+            ApiResponse<org.vcell.api.dto.data.NonSpatialTable> response = apiInstance.getNonSpatialTableWithHttpInfo(simulationId, jobIndex, table, ifNoneMatch);
+            System.out.println("Status code: " + response.getStatusCode());
+            System.out.println("Response headers: " + response.getHeaders());
+            System.out.println("Response body: " + response.getData());
+        } catch (ApiException e) {
+            System.err.println("Exception when calling SimulationDataApi#getNonSpatialTable");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            System.err.println("Reason: " + e.getResponseBody());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **simulationId** | **String**| The simulation. | |
+| **jobIndex** | **String**| The job&#39;s index, from 0: its parameter scan point. | |
+| **table** | **String**| The table: &#39;values&#39;, or a Langevin batch table, &#39;mean&#39;, &#39;min&#39;, &#39;max&#39;, &#39;std-dev&#39;, &#39;cluster-counts&#39;, &#39;cluster-mean&#39;, &#39;cluster-overall&#39;. | |
+| **ifNoneMatch** | **String**| The ETag of a copy the caller already has; 304 if the table has not changed since. | [optional] |
+
+### Return type
+
+ApiResponse<[**org.vcell.api.dto.data.NonSpatialTable**](org.vcell.api.dto.data.NonSpatialTable.md)>
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json, application/vnd.apache.arrow.stream, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The table. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **304** | Not modified: If-None-Match names the table&#39;s current version. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **400** | Problem validation-failed: an id in the path is not valid (code invalid-id); the table is not one of the tables named above (code invalid-value); the results are not non-spatial (code not-nonspatial). |  -  |
+| **401** | Problem not-authenticated: a token was sent but is invalid or expired, or this server does not allow anonymous data reads and the caller is anonymous or its login has no linked VCell account. |  * WWW-Authenticate - Bearer <br>  |
+| **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. |  -  |
+| **404** | Problem not-found: no such simulation, not one the caller can read, no such job index, or a table the dataset does not have (info.outputs.tables lists those it has). Problem no-results: the simulation has no results for this job. |  -  |
+| **406** | Problem about:blank: neither JSON nor the Arrow stream is acceptable. |  -  |
+| **413** | Problem too-large: the JSON form would have more values than its limit (ask for application/vnd.apache.arrow.stream), or the table has more values than one response may carry (export the results instead). Also when a caller who is not signed in (no token, or a login with no linked VCell account) asks for more than this server reads for such callers at once: sign in. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+| **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+| **500** | Problem internal-error: unexpected server error, such as a results file that cannot be read or parsed. |  -  |
 | **503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
 
 

@@ -152,6 +152,7 @@ public class ApiV2ArchitectureTest {
         assertRejects(V2_ENDPOINTS_USE_ONLY_DTOS, TakesADomainBody.class);
         assertRejects(V2_ENDPOINTS_USE_ONLY_DTOS, ReturnsARestResponseOfADomainType.class);
         assertRejects(V2_ENDPOINTS_USE_ONLY_DTOS, ReturnsARawRestResponse.class);
+        assertRejects(V2_ENDPOINTS_USE_ONLY_DTOS, StreamsAJsonBody.class);
     }
 
     @Test
@@ -263,6 +264,30 @@ public class ApiV2ArchitectureTest {
         return false;
     }
 
+    /**
+     * {@code RestResponse<StreamingOutput>} of an endpoint that produces only a file's media type (no JSON, no Arrow):
+     * a file served as stored, thin v2's "plain byte streams for files" (docs/api-v2-nonspatial-results-design.md §3.2,
+     * NS-3: a SpringSaLaD trajectory and its site names). A JSON or Arrow endpoint still returns a DTO.
+     */
+    private static boolean isAFileStream(JavaMethod m) {
+        if (!(m.getReturnType() instanceof JavaParameterizedType p) || !p.toErasure().getName().equals(RestResponse.class.getName())
+                || p.getActualTypeArguments().size() != 1 || !(p.getActualTypeArguments().get(0) instanceof JavaClass c)
+                || !c.getName().equals(jakarta.ws.rs.core.StreamingOutput.class.getName())) {
+            return false;
+        }
+        if (!m.isAnnotatedWith(jakarta.ws.rs.Produces.class)) {
+            return false;
+        }
+        String[] produces = m.getAnnotationOfType(jakarta.ws.rs.Produces.class).value();
+        for (String type : produces) {
+            String t = type.toLowerCase(java.util.Locale.ROOT);
+            if (t.contains("json") || t.contains("arrow") || t.contains("*")) {
+                return false;
+            }
+        }
+        return produces.length > 0;
+    }
+
     private static boolean isBody(JavaParameter p) {
         for (JavaAnnotation<JavaParameter> a : p.getAnnotations()) {
             if (NON_BODY_PARAMETER_ANNOTATIONS.contains(a.getRawType().getName())) {
@@ -278,7 +303,8 @@ public class ApiV2ArchitectureTest {
             public void check(JavaMethod m, ConditionEvents events) {
                 JavaClass ret = m.getRawReturnType();
                 boolean returnOk = ret.getName().equals("void") || isDto(ret) || isRestResponseOfADto(m.getReturnType())
-                        || isFileStream(m);
+                        || isFileStream(m)
+                        || isAFileStream(m);
                 events.add(new SimpleConditionEvent(m, returnOk, m.getFullName() + " returns " + m.getReturnType().getName()));
                 for (JavaParameter p : m.getParameters()) {
                     if (isBody(p)) {
@@ -366,6 +392,16 @@ public class ApiV2ArchitectureTest {
     public static class ReturnsARawRestResponse {
         @GET
         public RestResponse get() { return null; }
+    }
+
+    /** A file stream is only for a file's media type: a JSON endpoint returns a DTO. */
+    @IfBuildProfile("archunit-fixture-never-active")
+    @Path("/api/v2/archunit-fixtures/json-stream")
+    @Authenticated
+    public static class StreamsAJsonBody {
+        @GET
+        @jakarta.ws.rs.Produces("application/json")
+        public RestResponse<jakarta.ws.rs.core.StreamingOutput> get() { return null; }
     }
 
     @IfBuildProfile("archunit-fixture-never-active")

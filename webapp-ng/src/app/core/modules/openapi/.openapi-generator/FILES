@@ -142,6 +142,12 @@ model/mesh.ts
 model/model-type.ts
 model/models.ts
 model/n5-export-request.ts
+model/nfsim-species-count.ts
+model/nfsim-species.ts
+model/non-spatial-column-kind.ts
+model/non-spatial-column.ts
+model/non-spatial-table-id.ts
+model/non-spatial-table.ts
 model/opt-job-status.ts
 model/opt-problem.ts
 model/opt-progress-item.ts

@@ -112,6 +112,15 @@ public record Capabilities(
     public static final String FEATURE_DATA_FIELD_DATA = "data.field-data";
 
     /**
+     * A job's non-spatial results: {@code GET …/jobs/{jobIndex}/tables/{table}} (the results table and the Langevin
+     * batch tables), {@code …/langevin-trajectory} with {@code …/langevin-trajectory/site-ids}, {@code …/nfsim-species},
+     * and {@code info.outputs}' {@code tables}, {@code langevinTrajectory} and {@code langevinSiteIds} (area
+     * {@code data}; docs/api-v2-nonspatial-results-design.md §2). For pyvcell and other clients; the desktop reads none
+     * (D-25).
+     */
+    public static final String FEATURE_DATA_NONSPATIAL = "data.nonspatial";
+
+    /**
      * {@code GET …/jobs/{jobIndex}/vtu/variables}, {@code …/vtu/meshes} and {@code …/vtu/field-values}: the VTU meshes
      * of Chombo and moving boundary results and their variables' values, for the desktop's 3D viewer, with the Chombo
      * mesh file ({@code …/meshes/{meshId}/chombo-file}) (area {@code data}; docs/api-v2-3d-viewer-data-design.md §4

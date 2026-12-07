@@ -156,6 +156,13 @@ public class SimulationDataStore {
     @ConfigProperty(name = "vcell.api.data.field-max-values", defaultValue = "16777216")
     long fieldMaxValues;
 
+    /**
+     * The longest file a non-spatial result serves, the trajectory files and the NFSim species list
+     * (docs/api-v2-nonspatial-results-design.md §5.2, NS-5): 256 MB.
+     */
+    @ConfigProperty(name = "vcell.api.data.file-max-bytes", defaultValue = "268435456")
+    long fileMaxBytes;
+
     /** The JSON form's cap (FM-2), as {@link BulkRepresentations} applies it. */
     @ConfigProperty(name = "vcell.api.data.json-max-values", defaultValue = "100000")
     long jsonMaxValues;
@@ -260,6 +267,7 @@ public class SimulationDataStore {
     private volatile VtuScratch vtuScratch;
     private volatile VtuReader vtuReader;
     private volatile FenicsBundleReader bundleReader;
+    private volatile NonSpatialReader nonSpatialReader;
     private volatile boolean metricsRegistered;
     /**
      * {@code vcell.primarySimdatadir.internal}, read when first needed from MicroProfile Config (the environment,
@@ -401,7 +409,7 @@ public class SimulationDataStore {
         DatasetInfo info = DatasetInfoMapper.toDto(dataset.simulationKey().toString(), dataset.jobIndex(),
                 dataset.dataSimulationKey().toString(), version, dataset.resultsFinal(), stored.format,
                 stored.times, stored.identifiers, stored.functions, stored.particles,
-                stored.nfsimMolecularConfigurations);
+                stored.nfsimMolecularConfigurations, stored.batchTables, stored.langevinTrajectory, stored.langevinSiteIds);
         if (DatasetInfoMapper.MESH_FORMATS.contains(stored.format)) {
             // non-spatial results (NFSim's included, since 2026-12-03) never get here: they have no spatial fields, so
             // no mesh endpoint serves them
@@ -676,6 +684,45 @@ public class SimulationDataStore {
         }
     }
 
+    // ------------------------------------------------------------------ non-spatial results (non-spatial design)
+
+    /**
+     * A table of the job's non-spatial results ({@code values} or a Langevin batch table) for a response in
+     * {@code form} (docs/api-v2-nonspatial-results-design.md §2, §5), holding the response's memory reservation, which
+     * the response releases ({@link NonSpatialTableRead}).
+     *
+     * @throws ProblemException {@code validation-failed}, {@code not-found}, {@code too-large}, {@code no-results}, or
+     *                          {@code 503} with {@code Retry-After}
+     */
+    public NonSpatialTableRead nonSpatialTable(ResolvedDataset dataset, org.vcell.api.dto.data.NonSpatialTableId table,
+                                               BulkRepresentations.Form form) throws DataAccessException {
+        return nonSpatialReader().table(dataset, table, form);
+    }
+
+    /** The {@code ETag} {@link #nonSpatialTable} would answer, after the checks that it is served, from {@code stat}s. */
+    public String nonSpatialTableVersion(ResolvedDataset dataset, org.vcell.api.dto.data.NonSpatialTableId table,
+                                         BulkRepresentations.Form form) throws DataAccessException {
+        return nonSpatialReader().tableVersion(dataset, table, form);
+    }
+
+    /**
+     * A trajectory file of the job (D8, §3.2) for a response that streams it, holding the copy buffer's reservation,
+     * which the response releases ({@link OutputFileRead}).
+     */
+    public OutputFileRead outputFile(ResolvedDataset dataset, DatasetStorage.OutputFile which) throws DataAccessException {
+        return nonSpatialReader().file(dataset, which);
+    }
+
+    /** The {@code ETag} {@link #outputFile} or {@link #nfsimSpecies} would answer, from {@code stat}s. */
+    public String outputFileVersion(ResolvedDataset dataset, DatasetStorage.OutputFile which) throws DataAccessException {
+        return nonSpatialReader().fileVersion(dataset, which);
+    }
+
+    /** The job's NFSim species list (D25, §3.3), holding the response's memory reservation ({@link NfsimSpeciesRead}). */
+    public NfsimSpeciesRead nfsimSpecies(ResolvedDataset dataset) throws DataAccessException {
+        return nonSpatialReader().nfsimSpecies(dataset);
+    }
+
     /**
      * Releases the memory reservations of field responses past {@code vcell.api.data.write-timeout} (a slow or stalled
      * client, or a reservation its endpoint forgot to release) and closes their responses.
@@ -924,6 +971,24 @@ public class SimulationDataStore {
         return r;
     }
 
+    /**
+     * The non-spatial reader: the same storage, workers and {@code DatasetInfo} reads as fields, the field reader's
+     * memory reservations, {@code field-max-values}, {@code json-max-values} and {@code file-max-bytes} as its limits.
+     */
+    private NonSpatialReader nonSpatialReader() {
+        NonSpatialReader r = nonSpatialReader;
+        if (r == null) {
+            synchronized (this) {
+                if (nonSpatialReader == null) {
+                    nonSpatialReader = newNonSpatialReader(fieldMaxValues, jsonMaxValues, fileMaxBytes,
+                            ArrowStream.DEFAULT_BATCH_VALUES);
+                }
+                r = nonSpatialReader;
+            }
+        }
+        return r;
+    }
+
     /** The FEniCSx bundle reader: the same storage, workers and reservations as fields. */
     private FenicsBundleReader bundleReader() {
         FenicsBundleReader r = bundleReader;
@@ -937,6 +1002,11 @@ public class SimulationDataStore {
             }
         }
         return r;
+    }
+
+    private NonSpatialReader newNonSpatialReader(long maxValues, long jsonMax, long fileMax, int batchValues) {
+        return new NonSpatialReader(this::storage, this::workers, () -> fieldReader().reservations(),
+                dataset -> infoOnWorker(storage(), dataset), maxValues, jsonMax, fileMax, batchValues);
     }
 
     private DataStorageWorkers workers() {
@@ -1216,6 +1286,17 @@ public class SimulationDataStore {
         synchronized (this) {
             bundleFileMaxBytes = bytes != null ? bytes : ConfigProvider.getConfig()
                     .getOptionalValue("vcell.api.data.bundle-file-max-bytes", Long.class).orElse(134217728L);
+        }
+    }
+
+    /**
+     * Replaces the non-spatial reader with one of these limits (null {@code maxValues}: the configured ones, built on
+     * next use); it shares the field reader's reservations.
+     */
+    public void setNonSpatialLimitsForTesting(Long maxValues, Long jsonMaxValues, Long fileMaxBytes, Integer batchValues) {
+        synchronized (this) {
+            nonSpatialReader = maxValues == null ? null
+                    : newNonSpatialReader(maxValues, jsonMaxValues, fileMaxBytes, batchValues);
         }
     }
 
