@@ -9,6 +9,7 @@ import org.vcell.api.utils.Auth0ConnectionUtils;
 import com.google.inject.Inject;
 import com.google.inject.name.Named;
 import org.vcell.DependencyConstants;
+import org.vcell.util.UserCancelException;
 import org.vcell.util.gui.VCellIcons;
 
 import javax.swing.*;
@@ -112,6 +113,9 @@ public class ClientLogin {
             @Override
             public void run(Hashtable<String, Object> hashTable) throws Exception {
                 if ((boolean)hashTable.get("login")) {
+                    // a new login, signed in or not, is the user's choice now: a browser sign-in still waiting from
+                    // before (VCell's start, an earlier Sign in) is cancelled, and ends quietly
+                    auth0ConnectionUtils.cancelPendingSignIn();
                     boolean notSignedIn = (boolean)hashTable.get(NOT_SIGNED_IN);
                     // a sign-up (from a session not signed in, say) opens the browser on the sign-up screen, then logs in
                     auth0ConnectionUtils.auth0SignIn(notSignedIn, Boolean.TRUE.equals(hashTable.get("signUp")));
@@ -139,11 +143,12 @@ public class ClientLogin {
                 if (login) {
                     if (!notSignedIn){
                         // the sign-in becomes the session's only once its VCell identity is found; until then, and if
-                        // it never is, the session (not signed in, say) keeps its own client unchanged
-                        boolean mapped = false;
+                        // it never is, the session (not signed in, say) keeps its own client unchanged. Cancelled
+                        // meanwhile (the user chose something else), it ends quietly, connecting nothing.
+                        boolean committed = false;
                         try {
                             int numberOfPolls = 0;
-                            while(!auth0ConnectionUtils.isVCellIdentityMapped()){
+                            while(!auth0ConnectionUtils.isSignInIdentityMapped()){
                                 if (numberOfPolls==100) {
                                     String message = "Please restart the VCell application for we can't find your UserID. " +
                                             "If you have not created/claimed " +
@@ -155,13 +160,14 @@ public class ClientLogin {
                                 numberOfPolls++;
                                 Thread.sleep(5000); // Poll every 5 seconds
                             }
-                            mapped = true;
+                            committed = auth0ConnectionUtils.commitSignIn();
                         } finally {
-                            if (mapped) {
-                                auth0ConnectionUtils.commitSignIn();
-                            } else {
+                            if (!committed) {
                                 auth0ConnectionUtils.abandonSignIn();
                             }
+                        }
+                        if (!committed) {
+                            throw UserCancelException.CANCEL_GENERIC; // cancelled as it was found: not the session's
                         }
                         Auth0ConnectionUtils.setShowLoginPopUp(false);
                     }
