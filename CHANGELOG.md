@@ -14,6 +14,14 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+### Fixed
+- `/api/v1`: anonymous reads of public documents answered `500` ("Improper parameters for getVersionables"):
+  `GET /bioModel/summaries`, `/bioModel/{id}/summary`, `/geometry/summaries`, `/geometry/{id}`, `/image/summaries`
+  and `/image/{id}`. Every v1 document read now resolves an anonymous caller the same way
+  (`UserRestService.getReaderFromIdentity`). `GET /bioModel/{id}/summary` answers `404` for a model the caller cannot
+  read (it answered `500`). `GET /geometry/summary/{id}` and `/image/summary/{id}` still read the caller's own
+  geometries and images only, so an anonymous caller gets `404` there (it got `500`).
+
 ## [8.3.7.18] - 2026-12-07
 
 **Highlights.** Public Chombo results that answered `500` on `/api/v2` (and most likely through RPC, which shares the
