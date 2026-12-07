@@ -165,7 +165,7 @@ must expand name=bioModelEditorTree "$(navrow 'Spatial')" true >/dev/null; sleep
 navselect 'Simulations'; sleep 2
 while "$B" findrow name=SimulationsTable "Simulation" 2>/dev/null | grep -q '"row": 0'; do
   must trow name=SimulationsTable 0 >/dev/null; sleep 1
-  must click name=DeleteButton >/dev/null; sleep 2
+  ("$B" key name=SimulationsTable DELETE >/dev/null 2>&1 &); sleep 2 # Delete has no tool bar button now; the key call waits on the confirmation
   dismiss Yes; dismiss OK; sleep 1
 done
 
