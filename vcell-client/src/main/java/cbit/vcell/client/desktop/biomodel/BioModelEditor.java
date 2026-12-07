@@ -1010,7 +1010,8 @@ private void setRightTopPanel(Object selectedObject, SimulationContext simulatio
 				|| folderClass == DocumentEditorTreeFolderClass.PROTOCOLS_NODE
 				|| folderClass == DocumentEditorTreeFolderClass.SIMULATIONS_NODE
 				|| folderClass == DocumentEditorTreeFolderClass.GEOMETRY_NODE
-				|| folderClass == DocumentEditorTreeFolderClass.PARAMETER_ESTIMATION_NODE) {
+				|| folderClass == DocumentEditorTreeFolderClass.PARAMETER_ESTIMATION_NODE
+				|| folderClass.isOfEstimationTask()) {
 			newTopPanel = bioModelEditorApplicationPanel;
 			bioModelEditorApplicationPanel.setSimulationContext(simulationContext);
 		}

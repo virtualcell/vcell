@@ -25,6 +25,7 @@ import cbit.vcell.mapping.BioEvent;
 import cbit.vcell.mapping.RateRule;
 import cbit.vcell.mapping.SimulationContext;
 import cbit.vcell.mapping.SimulationContextEntity;
+import cbit.vcell.modelopt.ParameterEstimationTask;
 
 @SuppressWarnings("serial")
 public abstract class DocumentEditorTreeModel extends DefaultTreeModel
@@ -61,6 +62,32 @@ public abstract class DocumentEditorTreeModel extends DefaultTreeModel
 			return getName();
 		}
 	}
+
+	/** A parameter estimation task's node, under Parameter Estimation: the task's sections are its children. */
+	public static class ParameterEstimationTaskNode extends DocumentEditorTreeFolderNode {
+		private final ParameterEstimationTask task;
+
+		public ParameterEstimationTaskNode(ParameterEstimationTask task) {
+			super(DocumentEditorTreeFolderClass.PARAMETER_ESTIMATION_TASK_NODE, false);
+			this.task = task;
+		}
+		public ParameterEstimationTask getTask() {
+			return this.task;
+		}
+		@Override
+		public String toString() {
+			return this.task.getName();
+		}
+	}
+
+	/** The parameter estimation task a node is, or is a section of; null for any other node. */
+	public static ParameterEstimationTask taskOf(BioModelNode node) {
+		for (javax.swing.tree.TreeNode at = node; null != at; at = at.getParent()) {
+			if (!(at instanceof BioModelNode)) return null;
+			if (((BioModelNode) at).getUserObject() instanceof ParameterEstimationTaskNode taskNode) return taskNode.getTask();
+		}
+		return null;
+	}
 	
 	public enum DocumentEditorTreeFolderClass {
 		BIOCHEMISTRY_NODE(			cbit.vcell.client.constants.GuiConstants.DOCUMENT_EDITOR_FOLDERNAME_BIOCHEMISTRY),
@@ -91,6 +118,12 @@ public abstract class DocumentEditorTreeModel extends DefaultTreeModel
 		PROTOCOLS_NODE(				cbit.vcell.client.constants.GuiConstants.DOCUMENT_EDITOR_FOLDERNAME_PROTOCOLS),
 		SIMULATIONS_NODE(			cbit.vcell.client.constants.GuiConstants.DOCUMENT_EDITOR_FOLDERNAME_SIMULATIONS),
 		PARAMETER_ESTIMATION_NODE(	cbit.vcell.client.constants.GuiConstants.DOCUMENT_EDITOR_FOLDERNAME_PARAMETERESTIMATION),
+		// one task under Parameter Estimation, and its sections
+		PARAMETER_ESTIMATION_TASK_NODE(				"Parameter Estimation Task"),
+		PARAMETER_ESTIMATION_PARAMETERS_NODE(		cbit.vcell.client.constants.GuiConstants.PARAMETER_ESTIMATION_TAB_PARAMETERS),
+		PARAMETER_ESTIMATION_EXPERIMENTAL_DATA_NODE(cbit.vcell.client.constants.GuiConstants.PARAMETER_ESTIMATION_TAB_EXPDATAIMPORT),
+		PARAMETER_ESTIMATION_DATA_MAPPING_NODE(		cbit.vcell.client.constants.GuiConstants.PARAMETER_ESTIMATION_TAB_EXPDATAMAPPING),
+		PARAMETER_ESTIMATION_RUN_NODE(				cbit.vcell.client.constants.GuiConstants.PARAMETER_ESTIMATION_TAB_RUNTASK),
 		
 		MATH_ANNOTATION_NODE(		cbit.vcell.client.constants.GuiConstants.DOCUMENT_EDITOR_FOLDERNAME_MATH_ANNOTATION),
 		MATH_VCML_NODE(				cbit.vcell.client.constants.GuiConstants.DOCUMENT_EDITOR_FOLDERNAME_MATH_VCML),
@@ -119,6 +152,15 @@ public abstract class DocumentEditorTreeModel extends DefaultTreeModel
 				// Mathematics & Units is one panel now: its former tabs' views are its own node's
 				case PARAMETERS_FUNCTIONS_NODE, PREDEFINED_SYMBOLS_NODE, MODEL_UNIT_SYSTEM_NODE -> BIOMODEL_PARAMETERS_NODE;
 				default -> this;
+			};
+		}
+
+		/** A view of one parameter estimation task: there's a node of this class under each task. */
+		public final boolean isOfEstimationTask() {
+			return switch (this) {
+				case PARAMETER_ESTIMATION_TASK_NODE, PARAMETER_ESTIMATION_PARAMETERS_NODE, PARAMETER_ESTIMATION_EXPERIMENTAL_DATA_NODE,
+					 PARAMETER_ESTIMATION_DATA_MAPPING_NODE, PARAMETER_ESTIMATION_RUN_NODE -> true;
+				default -> false;
 			};
 		}
 	}
@@ -203,6 +245,9 @@ public abstract class DocumentEditorTreeModel extends DefaultTreeModel
 		if (userObject instanceof DocumentEditorTreeFolderNode && nodeClass.equals(((DocumentEditorTreeFolderNode)userObject).getFolderClass())) {
 			return;				// the nodeClass we want is selected already, no need to select it again
 		}
+		if (DocumentEditorTreeFolderClass.PARAMETER_ESTIMATION_NODE == nodeClass && null != DocumentEditorTreeModel.taskOf(selectedBioModelNode)) {
+			return;				// a task, or one of its sections, is under it already
+		}
 		BioModelNode startNode = rootNode;
 		if (simulationContext != null) {
 			startNode = rootNode.findNodeByUserObject(simulationContext);
@@ -246,7 +291,33 @@ public abstract class DocumentEditorTreeModel extends DefaultTreeModel
 		if (folderClass == null) {
 			return startNode;
 		}
+		if (folderClass.isOfEstimationTask()) {
+			// every task has these: look under the task chosen now
+			BioModelNode taskNode = this.chosenTaskNode(startNode);
+			if (null == taskNode) return null;
+			startNode = taskNode;
+		}
 		return findNodeByFolderClass(startNode, folderClass);
+	}
+
+	/**
+	 * The node of the parameter estimation task to show, if it's under <code>startNode</code>: the task the view comes
+	 * with (as Parameter Estimation's list opens one), else the one the tree's selection is in.
+	 */
+	private BioModelNode chosenTaskNode(BioModelNode startNode) {
+		Object[] selected = null == this.selectionManager ? null : this.selectionManager.getSelectedObjects();
+		if (null != selected && 1 == selected.length && selected[0] instanceof ParameterEstimationTask task) {
+			for (java.util.Enumeration<?> nodes = startNode.breadthFirstEnumeration(); nodes.hasMoreElements(); ) {
+				BioModelNode node = (BioModelNode) nodes.nextElement();
+				if (node.getUserObject() instanceof ParameterEstimationTaskNode taskNode && task == taskNode.getTask()) return node;
+			}
+		}
+		for (javax.swing.tree.TreeNode at = this.selectedBioModelNode; null != at; at = at.getParent()) {
+			if (!(at instanceof BioModelNode node)) return null;
+			if (!(node.getUserObject() instanceof ParameterEstimationTaskNode)) continue;
+			return startNode.isNodeDescendant(node) ? node : null;
+		}
+		return null;
 	}
 	
 	private BioModelNode findNodeByFolderClass(BioModelNode startNode, DocumentEditorTreeFolderClass viewClass) {

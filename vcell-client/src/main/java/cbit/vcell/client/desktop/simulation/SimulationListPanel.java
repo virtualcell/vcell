@@ -87,6 +87,13 @@ import cbit.vcell.server.SimulationStatus;
 import cbit.vcell.solver.SimulationOwner.UnitInfo;
 import cbit.vcell.solver.SolverDescription.SolverFeature;
 import org.vcell.solver.fenics.FenicsDocker;
+import org.vcell.util.gui.TableRowActions;
+import javax.swing.AbstractAction;
+import javax.swing.JComponent;
+import javax.swing.KeyStroke;
+import java.awt.event.ActionEvent;
+import java.awt.event.KeyEvent;
+import org.vcell.util.gui.TrashIcon;
 
 /**
  * Insert the type's description here.
@@ -515,10 +522,7 @@ private javax.swing.JToolBar getToolBar() {
 			quickNativeRunButton.addActionListener(ivjEventHandler);
 
 			toolBar.addSeparator();
-			toolBar.add(getNewButton());
-			toolBar.add(copyButton);
-			toolBar.add(getEditButton());
-			toolBar.add(getDeleteButton());
+			toolBar.add(getEditButton()); // New is the table's last row; Copy and Delete, each row's buttons
 			toolBar.addSeparator();
 			toolBar.add(createBatchButton);
 			toolBar.add(getBatchResultsButton);
@@ -538,7 +542,6 @@ private javax.swing.JToolBar getToolBar() {
 			toolBar.add(quickNativeRunButton);
 //			toolBar.add(particleViewButton);
 
-			ReactionCartoonEditorPanel.setToolBarButtonSizes(getNewButton());
 			ReactionCartoonEditorPanel.setToolBarButtonSizes(createBatchButton);
 			ReactionCartoonEditorPanel.setToolBarButtonSizes(getBatchResultsButton);
 			ReactionCartoonEditorPanel.setToolBarButtonSizes(copyButton);
@@ -1036,12 +1039,39 @@ private void initialize() {
 		setLayout(new BorderLayout());
 		add(getToolBar(), BorderLayout.NORTH);
 		add(getScrollPaneTable().getEnclosingScrollPane(), BorderLayout.CENTER);
+		installRowButtons();
 
 		initConnections();
 		getScrollPaneTable().setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
 	} catch (java.lang.Throwable ivjExc) {
 		handleException(ivjExc);
 	}
+}
+
+// Each simulation's Copy and Delete (not while it runs) as buttons at the right of its row, and Add Simulation as the
+// table's last row; the keyboard's Delete deletes the selected simulations
+private void installRowButtons() {
+	this.getNewButton().setText("Add Simulation");
+	this.getNewButton().setToolTipText("A new simulation, with the application's default settings");
+	TableRowActions.install(this.getScrollPaneTable(), List.of(
+			TableRowActions.Action.always(VCellIcons.copySimIcon, "Copy this simulation", (row, invoker, button) -> this.copySimulations()),
+			new TableRowActions.Action(new TrashIcon(), "Delete this simulation", this::isDeletable, (row, invoker, button) -> this.deleteSimulations())),
+			this.getNewButton());
+	this.getScrollPaneTable().getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_DELETE, 0), "deleteSimulations");
+	this.getScrollPaneTable().getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_BACK_SPACE, 0), "deleteSimulations");
+	this.getScrollPaneTable().getActionMap().put("deleteSimulations", new AbstractAction() {
+		@Override
+		public void actionPerformed(ActionEvent event) {
+			SimulationListPanel.this.deleteSimulations();
+		}
+	});
+}
+
+// a simulation can be deleted unless it's running
+private boolean isDeletable(int row) {
+	if (null == this.getSimulationWorkspace() || row >= this.ivjSimulationListTableModel1.getRowCount()) return false;
+	Simulation simulation = this.ivjSimulationListTableModel1.getValueAt(row);
+	return null != simulation && !this.getSimulationWorkspace().getSimulationStatus(simulation).isRunning();
 }
 
 /**

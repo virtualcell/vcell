@@ -47,8 +47,12 @@ The Species Tab has several columns:
 Ctrl+F) at the right of the toolbar above the table shows to enter a species name or a structure
 name.
 
-**Delete** species by highlighting and using the delete button (the trash can) at the right of the
-toolbar.
+**Add** a species with **Add Species**, the table's last row, in the structure you choose from its
+menu (straight away, in a model with one structure). In a rule-based model, the copy button at the
+right of a species' row **duplicates** its molecular pattern into a structure of the same kind.
+
+**Delete** a species with the trash can at the right of its row, or select species and press
+**Delete**; VCell asks before deleting.
 
 If you wish to use [Pathways Commons](../BiologicalPathways/PathwayOverview.md) data, select the
 species and use the [Pathway Links](PathLink.md) button (the chain).

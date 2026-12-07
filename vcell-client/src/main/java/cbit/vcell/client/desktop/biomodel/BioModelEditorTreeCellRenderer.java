@@ -254,6 +254,23 @@ public class BioModelEditorTreeCellRenderer extends DocumentEditorTreeCellRender
 	    		case PARAMETER_ESTIMATION_NODE:
 	    			icon = VCellIcons.fittingIcon;
 	    			break;
+	    		case PARAMETER_ESTIMATION_TASK_NODE:
+	    			icon = VCellIcons.estimationTaskIcon;
+	    			labelText = folder.toString(); // the task's name
+	    			toolTipPrefix = "Parameter Estimation Task: ";
+	    			break;
+	    		case PARAMETER_ESTIMATION_PARAMETERS_NODE:
+	    			icon = VCellIcons.parametersIcon;
+	    			break;
+	    		case PARAMETER_ESTIMATION_EXPERIMENTAL_DATA_NODE:
+	    			icon = VCellIcons.experimentalDataIcon;
+	    			break;
+	    		case PARAMETER_ESTIMATION_DATA_MAPPING_NODE:
+	    			icon = VCellIcons.linkIcon;
+	    			break;
+	    		case PARAMETER_ESTIMATION_RUN_NODE:
+	    			icon = VCellIcons.runTaskIcon;
+	    			break;
 	    		case PATHWAY_DIAGRAM_NODE:
 	    			icon = VCellIcons.diagramIcon;
 	    			break;

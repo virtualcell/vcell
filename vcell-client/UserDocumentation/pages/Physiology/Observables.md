@@ -52,8 +52,12 @@ in the bottom right of the overall workspace.
 ⌘F / Ctrl+F) at the right of the toolbar above the table shows to enter a name or any part of the
 observable composition.
 
-**Delete** an observable by selecting and using the delete button (the trash can) at the right of
-the toolbar above the table.
+**Add** an observable with **Add Observable**, the table's last row, in the structure you choose
+from its menu; the copy button at the right of an observable's row **duplicates** it into a
+structure you choose.
+
+**Delete** an observable with the trash can at the right of its row, or select observables and press
+**Delete**; VCell asks before deleting.
 
 **Add or Edit Annotations** using the [Annotations](../PropertiesPanes/PP_Annotations.md) tab in the
 Properties Pane.
