@@ -8705,11 +8705,13 @@ paths:
         \ IPC stream (one float64 column 'value'; the schema metadata carries vcell.variable,\
         \ vcell.domain, vcell.timeIndex, vcell.time, vcell.valuesVersion and vcell.rowCount,\
         \ which a reader must check) or as JSON, up to the JSON limit of values (413\
-        \ above it). Chombo and moving boundary results only (finite volume results\
-        \ have the mesh endpoints instead); others are 400 unsupported-format. Readable\
-        \ by whoever can read the dataset's info. The ETag is the valuesVersion, which\
-        \ also depends on the representation; send it back in If-None-Match to get\
-        \ 304 while the values have not changed."
+        \ above it). Only results with VTU meshes, as the dataset's info.outputs.vtu\
+        \ says: Chombo results saved in Chombo's format, and moving boundary results\
+        \ (finite volume results have the mesh endpoints instead, and Chombo results\
+        \ saved only in VCell's format the field values and the Chombo mesh file);\
+        \ others are 400 unsupported-format. Readable by whoever can read the dataset's\
+        \ info. The ETag is the valuesVersion, which also depends on the representation;\
+        \ send it back in If-None-Match to get 304 while the values have not changed."
       operationId: getVtuFieldValues
       parameters:
       - description: The simulation.
@@ -8819,8 +8821,8 @@ paths:
             \ (code invalid-value); timeIndex is not an index into the dataset's times\
             \ (code out-of-range); getVtuVariables lists no such variable in that\
             \ domain (code unknown-name); the results have no VTU values of the variable\
-            \ (code unsupported-variable); the results are not Chombo or moving boundary\
-            \ results (code unsupported-format)."
+            \ (code unsupported-variable); the results have no VTU meshes (info.outputs.vtu\
+            \ is false; code unsupported-format)."
         "401":
           content:
             application/problem+json:
@@ -8934,11 +8936,13 @@ paths:
         \ base64), up to the JSON limit of bytes (413 above it). Chombo results have\
         \ one mesh, at time index 0; moving boundary results one per saved time. The\
         \ server writes the VTU files on first use, into its own scratch space, never\
-        \ into the results. Chombo and moving boundary results only (finite volume\
-        \ results have the mesh endpoints instead); others are 400 unsupported-format.\
-        \ Readable by whoever can read the dataset's info. The ETag depends on the\
-        \ meshVersion and the representation; send it back in If-None-Match to get\
-        \ 304 while the mesh has not changed."
+        \ into the results. Only results with VTU meshes, as the dataset's info.outputs.vtu\
+        \ says: Chombo results saved in Chombo's format, and moving boundary results\
+        \ (finite volume results have the mesh endpoints instead, and Chombo results\
+        \ saved only in VCell's format the field values and the Chombo mesh file);\
+        \ others are 400 unsupported-format. Readable by whoever can read the dataset's\
+        \ info. The ETag depends on the meshVersion and the representation; send it\
+        \ back in If-None-Match to get 304 while the mesh has not changed."
       operationId: getVtuMeshes
       parameters:
       - description: The simulation.
@@ -9028,8 +9032,8 @@ paths:
             \ (code invalid-id); timeIndex is missing (code required); timeIndex is\
             \ not a whole number, or is sent more than once (code invalid-value);\
             \ timeIndex is not an index into the dataset's times, or is not 0 for\
-            \ Chombo results (code out-of-range); the results are not Chombo or moving\
-            \ boundary results (code unsupported-format)."
+            \ Chombo results (code out-of-range); the results have no VTU meshes (info.outputs.vtu\
+            \ is false; code unsupported-format)."
         "401":
           content:
             application/problem+json:
@@ -9137,11 +9141,13 @@ paths:
       description: "Returns the variables of the VTU meshes of a job's results, as\
         \ the desktop's 3D viewer lists them: each named by its name and VTU domain,\
         \ with the kind of domain, whether its values are on cells or points, and\
-        \ whether it is a quantity of the mesh itself. Chombo and moving boundary\
-        \ results only (finite volume results have the mesh endpoints instead); others\
-        \ are 400 unsupported-format. Readable by whoever can read the dataset's info.\
-        \ The ETag depends on the results' version; send it back in If-None-Match\
-        \ to get 304 while they have not changed."
+        \ whether it is a quantity of the mesh itself. Only results with VTU meshes,\
+        \ as the dataset's info.outputs.vtu says: Chombo results saved in Chombo's\
+        \ format, and moving boundary results (finite volume results have the mesh\
+        \ endpoints instead, and Chombo results saved only in VCell's format the field\
+        \ values and the Chombo mesh file); others are 400 unsupported-format. Readable\
+        \ by whoever can read the dataset's info. The ETag depends on the results'\
+        \ version; send it back in If-None-Match to get 304 while they have not changed."
       operationId: getVtuVariables
       parameters:
       - description: The simulation.
@@ -9213,8 +9219,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem validation-failed: an id in the path is not valid\
-            \ (code invalid-id); the results are not Chombo or moving boundary results\
-            \ (code unsupported-format)."
+            \ (code invalid-id); the results have no VTU meshes (info.outputs.vtu\
+            \ is false; code unsupported-format)."
         "401":
           content:
             application/problem+json:
@@ -12691,12 +12697,19 @@ components:
           description: True when the names of the trajectory's sites were saved (read
             them at …/langevin-trajectory/site-ids).
           type: boolean
+        vtu:
+          description: "True when the dataset has VTU meshes (read them at …/vtu/variables,\
+            \ …/vtu/meshes and …/vtu/field-values): Chombo results saved in Chombo's\
+            \ format, and moving boundary results. False for every other result, including\
+            \ Chombo results saved only in VCell's format."
+          type: boolean
       required:
       - langevinSiteIds
       - langevinTrajectory
       - nfsimMolecularConfigurations
       - particles
       - tables
+      - vtu
       type: object
     DatasetVariable:
       description: One variable or function of a dataset. The functions are those
