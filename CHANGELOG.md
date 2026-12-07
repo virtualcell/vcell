@@ -14,6 +14,13 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+### Fixed
+- Chombo simulations saved before 2017 have a task description the reader refused, so the simulation loaded without
+  one (logged at `ERROR` with the whole text): a `MeshRefinement` of `RefinementLevel` blocks (written 2012-2015), or
+  `RefinementRoi` blocks that carry their own `TagsGrow` (2015-2017; "unexpected identifier 2"). Both now read into
+  the current form: each legacy level becomes a membrane ROI at that level (its ROI expression, or `1.0` without one),
+  and a legacy `TagsGrow` becomes the spec's `TagsGrow` unless the spec sets its own. The written format is unchanged.
+
 ## [8.3.7.18] - 2026-12-07
 
 **Highlights.** Public Chombo results that answered `500` on `/api/v2` (and most likely through RPC, which shares the
