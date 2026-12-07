@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
@@ -199,11 +200,24 @@ public class ViewerDataResourceTest {
 
     /** A result fixture under {@code root/<n>/primary/schaff}, read-only, answered for every dataset. */
     private ViewerStorage install(String[] fixture) throws Exception {
+        return install(fixture, false);
+    }
+
+    /**
+     * {@link #install(String[])}; with {@code vcellFormatOnly}, the Chombo fixture as a run that saved its results only
+     * in VCell's format (the solver's 'VCell' data format): its {@code .simtask.xml} says not to save Chombo output, and
+     * Chombo's per-time HDF5 files are absent. Most public Chombo results on the servers are such runs.
+     */
+    private ViewerStorage install(String[] fixture, boolean vcellFormatOnly) throws Exception {
         Path base = Files.createDirectories(root.resolve("s" + (++documents)));
         Path primary = ViewerDataStorageTest.install(Paths.get(fixture[0]), fixture[1], base);
         ViewerStorage s = new ViewerStorage(primary.toFile(), fixture[1]);
         // RPC reads a writable copy of its own, as the data service does (its VTU writes go there)
         s.rpcPrimary = ViewerDataStorageTest.install(Paths.get(fixture[0]), fixture[1], base.resolve("rpc")).toFile();
+        if (vcellFormatOnly) {
+            ViewerDataStorageTest.vcellFormatOnly(primary, fixture[1]);
+            ViewerDataStorageTest.vcellFormatOnly(s.rpcPrimary.toPath(), fixture[1]);
+        }
         s.before = ViewerDataStorageTest.tree(primary);
         ViewerDataStorageTest.readOnly(primary, true);
         return s;
@@ -624,6 +638,54 @@ public class ViewerDataResourceTest {
             assertTrue(scratch.sizeBytes() > 0, "the VTU files are in scratch");
             assertStorageUnchanged(storage);
             assertReservationsReleased();
+        } finally {
+            storage.restoreRpcPrimary();
+        }
+    }
+
+    /**
+     * Chombo results saved only in VCell's format have no VTU meshes (RPC's VTU paths throw a {@code RuntimeException},
+     * which was a 500 here): info says so ({@code outputs.vtu} false), every VTU endpoint answers 400
+     * {@code unsupported-format} before any VTU read, and the Chombo mesh file and field values still serve them. RPC is
+     * unchanged: it still fails the same way.
+     */
+    @Test
+    public void chomboResultsSavedInVCellFormatHaveNoVtu() throws Exception {
+        use(install(CHOMBO));
+        KeyValue sim = bobsSimulation();
+        as(Caller.BOB).get(job(sim) + "/info").then().statusCode(200)
+                .body("format", equalTo("chombo")).body("outputs.vtu", equalTo(true));
+
+        use(install(CHOMBO, true));
+        as(Caller.BOB).get(job(sim) + "/info").then().statusCode(200)
+                .body("format", equalTo("chombo")).body("outputs.vtu", equalTo(false));
+        for (String path : List.of(vtuVariables(sim), vtuMeshes(sim, 0), vtuValues(sim, "C_cyt", "subdomain1", 0))) {
+            for (String accept : List.of("application/json", ARROW)) {
+                if (path.equals(vtuVariables(sim)) && accept.equals(ARROW)) {
+                    continue;
+                }
+                Response r = as(Caller.BOB, !ARROW.equals(accept)).accept(accept).get(path);
+                assertProblem(r, 400, ProblemType.VALIDATION_FAILED);
+                assertFieldError(r, "simulationId", VtuMapper.UNSUPPORTED_FORMAT);
+                r.then().body("errors[0].message", org.hamcrest.Matchers.containsString("VCell's format"));
+            }
+        }
+        // the results are still served as they are: the Chombo mesh file, and the values of their variables
+        as(Caller.BOB, false).get(job(sim) + "/meshes/0/chombo-file").then().statusCode(200);
+        String variable = as(Caller.BOB).get(job(sim) + "/info").then().extract()
+                .path("variables.find { !it.function }.name");
+        assertNotNull(variable, "a state variable");
+        as(Caller.BOB).accept("application/json").get(job(sim) + "/field-values?variable=" + variable + "&timeIndex=0")
+                .then().statusCode(200);
+        assertStorageUnchanged(storage);
+        assertReservationsReleased();
+
+        // RPC unchanged: its VTU paths still fail on these results
+        DataServerImpl rpc = storage.rpc();
+        try {
+            DataAccessException e = assertThrows(DataAccessException.class,
+                    () -> rpc.getVtuVarInfos(FIXTURE_OWNER, EMPTY, storage.fixtureId));
+            assertTrue(String.valueOf(e.getMessage()).contains("requires chombo data"), e.getMessage());
         } finally {
             storage.restoreRpcPrimary();
         }

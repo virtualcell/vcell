@@ -152,6 +152,13 @@ Notes:
 - **Finite volume and COMSOL VTU are refused** with `400 validation-failed`, code `unsupported-format`. Finite volume
   VTU needs Python, and no live caller reads it: FVS builds finite-volume grids from #4-#6. COMSOL is dead
   (FM §1.3).
+- **Chombo results saved only in VCell's format have no VTU meshes** (added 2026-12-07). The VTU paths read Chombo's
+  own per-time HDF5 files, which a run writes only when its solver options select the 'Chombo' data format (or it
+  runs in parallel); otherwise RPC's `SimulationData.getChomboFiles` throws a `RuntimeException`, which v2 answered as
+  `500` (86 of 93 public Chombo results on dev, 8.3.7.17). `info.outputs.vtu` says whether a dataset has VTU meshes
+  (read from the run's `.simtask.xml`, the same test `getChomboFiles` applies), and every VTU endpoint refuses a
+  dataset without them with `400 unsupported-format` before any VTU read. Their field values and Chombo mesh file (M1) are
+  still served. RPC is unchanged.
 - **POST is justified by style §1.2 condition 1.** B2 takes up to 256 paths, B3 up to 65,536 indices, B4 up to
   4,096 points. All three are safe and side-effect free, and each spec description says so.
 - **Bundle paths are a query parameter** (`?path=cyto/u/3.0`), not a path segment. That keeps `/`, `.zattrs` and
@@ -241,7 +248,7 @@ first rows). A MovingBoundary scrub costs 2 requests per time (mesh and field).
 | missing or empty `timeIndex`, `variable`, `domain`, `path`; a repeated parameter | `400 validation-failed`, `required` / `invalid-value` (FM §2.6 rules) |
 | `timeIndex` not in `info.times`; Chombo `timeIndex` > 0 | `400`, `out-of-range` |
 | `(variable, domain)` not in V1's answer | `400`, `unknown-name` |
-| VTU on finite volume, COMSOL, non-spatial or FEniCSx results; bundle endpoints on results without a bundle directory | `400`, **`unsupported-format`** (new code) |
+| VTU on finite volume, COMSOL, non-spatial or FEniCSx results, or on Chombo results saved only in VCell's format (`info.outputs.vtu` false); bundle endpoints on results without a bundle directory | `400`, **`unsupported-format`** (new code) |
 | a bundle path that fails `checkRelativePath`, escapes the bundle, or is not a regular file | `400`, `invalid-value` (RPC: `DataAccessException`) |
 | over FB's or B2's count limits; a non-finite number in `points` (style §2.3 rule 5) | `400`, `too-many` / `invalid-value` |
 | an absent bundle file (a chunk not yet written) | `404 not-found`, logged at debug; the client reads it as `null` |
