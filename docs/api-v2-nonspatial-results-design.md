@@ -344,6 +344,34 @@ gzip bytes ≤ 1.1 × RPC, per size class; a miss is brought to the lead archite
 per-request log line (style §7.1) records table, rows, data columns and bytes; the RPC telemetry (Phase 0, #2254)
 counts the four methods by client version, for their retirement (Phase 7).
 
+**Dev soak (2026-12-07, dev 8.3.7.17, before the desktop switch).** Run from a workstation over the VPN, one request at a time, at most about 2 a second. **Identities:** no signed-in token could be had without a person present, so RPC was called as the shared guest account (the legacy token of `POST /api/v1/users/guestBearerToken`, as "Login as Guest" desktops do), and v2 was read anonymously. That limits RPC to its guest allowlist (`RpcRestlet.vcellguestAllowed`): D6 and D25 are on it, **D7 and D8 are not**. **Datasets:** public only, chosen from the 2026-12-05 read-only storage probe of public results (`tools/public-data-storage-tier`): ODE/IDA by `.ode`/`.ida` size (median 38 KB, 90th percentile 2.4 MB, of 10,167), NFSim by `.species` size. **Method:** a throwaway harness modelled on `LiveDesktopDataMeasurementTest` (not committed). Each rep is one RPC read and one v2 read, timed to a usable Java object: RPC is the `POST /api/v0/rpc` round trip plus deserialization; v2 is the GET plus gunzip, `NonSpatialTableMapper.fromArrow` and `toODESimData` (or `NfsimSpeciesMapper.toMolecularConfigurations`), over one kept-alive `HttpClient` built as the desktop builds it. p50/p95 are over reads 2-20 (warm); "first" is read 1. Bytes are the median on the wire (RPC: the reply body; v2: the gzip body). Server time comes from Loki: v2's `RequestLogLine` `event.duration`, and the data service's `rpcServiceTime`.
+
+| dataset (owner) | class | item | RPC first / p50 / p95 ms | v2 first / p50 / p95 ms | RPC bytes | v2 gzip bytes (×RPC) | server p50 RPC / v2 ms | budget |
+|---|---|---|---|---|---|---|---|---|
+| 17178819:7 (eungdamr) | S: 38 KB `.ida`, 51×30 +75 fn | D6 `tables/values` | 230 / 102 / 138 | 157 / 109 / 159 | 19,888 | 15,827 (0.80) | 0 / 10 | **miss** (p50 +7, p95 +22 ms) |
+| 26462064:2 (Brown) | M: 2.4 MB `.ida`, 596×25 +49 fn | D6 | 672 / 241 / 272 | 168 / 219 / 307 | 115,045 | 111,536 (0.97) | 0 / 40 | **miss** (p95 +35 ms) |
+| 94501097:0 (RonghuaY) | L: 32 MB `.ida`, 26,079×51 +244 fn | D6 | 8,438 / 6,658 / 7,864 | 1,908 / 2,316 / 2,758 | 8,188,829 | 7,734,837 (0.94) | 399 / 735 | pass |
+| 259000293:0 (seriously) | L: 173 MB `.ida`, 605×24 +21 fn | D6 | 5,028 / 184 / 223 | 4,121 / 3,977 / 4,115 | 81,014 | 76,476 (0.94) | 0 / 3,842 | **miss** (p50 21×) |
+| 82252327:0 (sihar) | XL: 612 MB `.ida`, 647×85 +311 fn; **5 reps** | D6 | 13,437 / 510 / 574 | 10,481 / 10,586 / 10,710 | 251,159 | 225,306 (0.90) | not pulled | **miss** (p50 21×) |
+| 133573802:0 (kjp15105) | S: 19 KB `.species`, 88 species | D25 `nfsim-species` | 61 / 50 / 96 | 49 / 41 / 65 | 1,968 | 1,469 (0.75) | 1 / 4 | pass |
+| 255279394:4 (ywan) | L: 2.6 MB `.species`, 729 species | D25 | 1,302 / 1,251 / 1,552 | 237 / 228 / 339 | 207,031 | 203,213 (0.98) | 8 / 18 | pass |
+
+v2 identity (no gzip) bytes, for the record: 37,432; 135,400; 10,874,776; 126,656; 559,944; 20,964; 2,640,975.
+
+**Equality on the live data: all equal.** D6 on all five datasets: the same columns (names, display and parameter names, kinds, order), every function's `infix()`, and every data value bit-equal (`doubleToRawLongBits`). D25 on both: equal maps, in the same order.
+
+**Not measured:**
+
+- **D7 (batch tables) and D8 (trajectory).** No public SpringSaLaD results exist. The public `vcInfoContainer` lists no SpringSaLaD application, and `info` on all 699 public IDA-only results written since 2024 lists only the `values` table. RPC also refuses both methods to the guest. The rpc-wire fixtures (`LangevinBatchResultSet-batch`, 3,782 B; `SpringSaladTrajectory-frames`) and the §7.2 equivalence tests are the only RPC evidence. **Re-measure with a signed-in token on a private SpringSaLaD run** before the D7/D8 part of step 6 ships.
+- **The largest public ODE result** (95456199:0, 966 MB `.ida`, on secondary storage) answers v2 `503 service-unavailable` ("Simulation storage did not answer in time", `Retry-After: 30`) after 30 s. RPC was not tried on it: a read that size could take dev's data service down.
+
+**Budget result: met for NFSim, and for ODE tables whose data service cache is cold; missed for repeated reads of ODE results.**
+
+1. **Large ODE files read again (the 173 MB and 612 MB `.ida`): 21× slower at p50.** RPC's data service keeps the parsed `ODEDataBlock` in its `Cachetable`, so every read after the first takes 0 ms on the server; only the reply is serialized and sent. v2 bypasses the shared cache by design (§5.2) and parses the whole file on every read: 3.8 s for 173 MB, about 10 s for 612 MB. Both files are mostly rows the reader drops (it keeps the run's keep-at-most rows, read from the `.log`), so the parse dominates. **On the first read v2 is faster** (4.1 s vs 5.0 s; 10.5 s vs 13.4 s). Options for the lead architect: a small per-pod cache of parsed tables keyed by `tableVersion` (the `ETag` already exists, so a desktop re-open could also get a `304`); or accept, because the desktop reads a table once per open and the facade could keep it.
+2. **Small and medium tables: v2 within 7-35 ms of RPC.** The same cause at small scale: v2's server takes 10-40 ms to read and encode, and RPC's takes 0 ms (cache hit). This is inside the noise of 20 reads on a shared dev site, the kind FM §7.4's acceptance item 2 allowed.
+
+Bytes are within budget everywhere (0.75-0.98 × RPC).
+
 ---
 
 ## 8. Build steps
