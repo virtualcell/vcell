@@ -42,6 +42,10 @@ public class WelcomeWindow extends LWTopFrame implements TopLevelWindow {
 			else newMathModel.add(item);
 		}
 		file.add(newMathModel);
+		JMenuItem importFile = new JMenuItem("Import File...");
+		importFile.setName("WelcomeImportFile");
+		importFile.addActionListener(e -> this.manager.importModel());
+		file.add(importFile);
 		file.addSeparator();
 		JMenuItem exit = new JMenuItem("Exit");
 		exit.addActionListener(e -> this.manager.getRequestManager().exitApplication());

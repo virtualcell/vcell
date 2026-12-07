@@ -579,7 +579,7 @@ private void initialize() {
 					if(spss == null) {
 						continue;
 					}
-					spss.paintSelf(g);
+					spss.paintCentered(g, this);
 				}
 			}
 		};

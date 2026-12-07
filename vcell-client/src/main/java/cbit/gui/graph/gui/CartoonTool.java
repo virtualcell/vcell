@@ -217,6 +217,13 @@ public abstract class CartoonTool implements GraphView, MouseListener,
 	public void mouseReleased(MouseEvent event) {
 	}
 
+	/**
+	 * Adds a tool's own items to its right-click menu for {@code shape}, opened at x, y on the graph pane (in its
+	 * pixels), once the shared items are in it; none, here.
+	 */
+	protected void addMenuItems(JPopupMenu menu, Shape shape, int x, int y) {
+	}
+
 	protected final void popupMenu(Shape shape, int x, int y) throws Exception {
 
 		if (getGraphPane() == null) {
@@ -278,6 +285,7 @@ public abstract class CartoonTool implements GraphView, MouseListener,
 				}
 				popupMenu.add(new JSeparator(), editV.size());
 			}
+			this.addMenuItems(popupMenu, shape, x, y);
 			if (popupMenu != null && (popupMenu.getComponentCount() > 0)) {
 				popupMenu.show(getGraphPane(), x, y);
 			}

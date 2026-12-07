@@ -15,17 +15,17 @@ Structures are depicted as connected rectangles within the workspace. Lines each
 (green or blue balls) with one reaction (yellow square): solid lines with arrows denote reactants
 and products with the arrow indicating the direction of the forward reaction; dashed lines denote
 catalysts as defined by the reaction kinetics. Stoichiometric coefficients, if different from one,
-are displayed next to the appropriate lines. Toolbars above and below the diagram provide tools to
-edit the diagram.
+are displayed next to the appropriate lines. The toolbar above the diagram provides the tools to
+edit it.
 
 When a single object in the graph is selected, properties of that object are displayed in the
 Properties Pane in the bottom right pane of the window. Kinetics of reactions and fluxes are edited
 in this pane, as described in the [reaction](../PropertiesPanes/PP_Reactions.md) and the
 [membrane flux](../PropertiesPanes/PP_MemFlux.md) Properties Pane Help.
 
-**Create and edit the Physiology** using the tools in the toolbar above the graph; selecting the
-tool alters the function of the mouse to edit different components of the physiology as described
-below.
+**Create and edit the Physiology** using the five tools at the left of the toolbar; selecting a tool
+alters the function of the mouse to edit different components of the physiology as described below.
+With the keyboard, Tab reaches the tool chosen, and the left and right arrow keys choose another.
 
 ![](../../images/icon_arrowselect.gif)
 
@@ -40,6 +40,11 @@ new structures to the ends. Dashed vertical lines appear on the reaction diagram
 structures can be added. Hovering with the mouse turns the dashed lines green with instructions to
 **'click to insert structure'**. When clicked a menu appears to **'Add Compartment** to add a volume
 compartment or **'Add Membrane"** to add a membrane compartment.
+
+With the **Selection** tool, hovering over the edge of a structure (or between two) lights the same
+green lines; clicking there shows the same menu, so you can add a structure without changing tools.
+The right-click menu's **New Compartment** and **New Membrane** add one before or after the structure
+clicked.
 
 **Move a structure** using the 'Selection tool'. Click and drag on the **structure name** to enable
 **drag to move**; releasing the mouse over any set of vertical dashed lines moves the structure and
@@ -86,17 +91,21 @@ species. Dragging to or from open space automatically creates a new species.
 **Enter kinetics** of fluxes in the Object Properties pane when the Membrane Flux is selected, as
 described in the [membrane flux](../PropertiesPanes/PP_MemFlux.md) Properties Pane Help.
 
-![](../../images/icon_ImageEd_zooms.png)
+The rest of the toolbar's tools are grouped behind four buttons: **View**, **Layout**, **Rule View**
+and **Display**. Click a group's button to show its tools in its place; the narrow **‹** after them
+folds them back. Any number of groups can be open at once, and VCell remembers which you left open.
 
-buttons vary the display magnification of the reaction diagram.
+**View** holds the zoom buttons, which vary the display magnification of the reaction diagram (zoom
+in, zoom out, fit the whole diagram, 100%), and **Expand Canvas** and **Shrink Canvas**.
 
-The **layout buttons** automatically arrange the components (graph elements) by different
-algorithms. These include (from left to right) random, within an ellipse within each structure, so
-that most lines point downward, to make lines shorter and more similar to each other in lengths, and
-to place nodes more evenly across each structure.
+**Layout** holds the layout buttons, which automatically arrange the components (graph elements) by
+different algorithms. These include (from left to right) random, within an ellipse within each
+structure, so that most lines point downward, to make lines shorter and more similar to each other
+in lengths, and to place nodes more evenly across each structure.
 
-Buttons to the right of the layout buttons alter the depiction of species and reactions in the
-diagram and are particularly useful for **Rule-based models**.
+**Rule View** and **Display** alter the depiction of species and reactions in the diagram and are
+particularly useful for **Rule-based models**. Rule View only appears when a rule-based model is
+opened.
 
 ![](../../images/RxDiag_RulePartUngroup.png)
 
@@ -130,9 +139,13 @@ Allows the Reaction Diagram pane to float free from the rest of the VCell worksp
 useful when looking at simulation results or parameters, for example. Closing the Reaction diagram
 window returns it to the VCell workspace.
 
-The mouse popup menu provides several functions depending on the current selection
-(structures,reactions,species):
+The right-click menu provides several functions depending on what is clicked (structures,
+reactions, species); right-clicking something not yet selected selects it first:
 
+- **New Species Here** (in a structure's open space) adds a species where you clicked.
+- **New Compartment** and **New Membrane** (in a structure) add one before or after that structure.
+- **New Reaction From** (on a species) adds a reaction with that species as its reactant, just to its
+  right, ready for its products to be drawn with the Reaction tool.
 - **Save As Image** saves a snapshot of the whole reaction diagram to file. The width of the image
   in pixels needs to be specified. Zooming up the reaction diagram view increases the resolution of
   the image.
@@ -140,14 +153,19 @@ The mouse popup menu provides several functions depending on the current selecti
   to the user, either private, shared or public models.
 - **Delete** or **Copy** selected reactions and species.
 - **Paste** copied reactions and species into selected structures.
+- **Pathway Links**, as the toolbar's button has it.
+- Below a separator each, the **View** tools, and **Layout**, **Rule View** and **Display** as
+  submenus, as the toolbar's groups have them.
 
-The **delete button** deletes selected elements. Delete will fail if a species is connected to a
-reaction or flux; you must first delete the reaction or disconnect the species from the reaction.
+At the right of the toolbar, the **delete button** (the trash can) deletes selected elements. Delete
+will fail if a species is connected to a reaction or flux; you must first delete the reaction or
+disconnect the species from the reaction.
 
-The [Pathway Links](PathLink.md) button allows the user to follow links from model elements
-(species, reactions or fluxes) to pathway elements, or to edit pathway links.
+The [Pathway Links](PathLink.md) button (the chain) allows the user to follow links from model
+elements (species, reactions or fluxes) to pathway elements, or to edit pathway links.
 
-The **search** text field allows the user to select multiple components that have a similar name.
+The **search** button (the magnifier, or ⌘F / Ctrl+F) shows a search field over the toolbar, which
+selects the components whose names match as you type; **Done** (or Escape) closes it.
 
 The bottom pane of the window displays the **Object Properties** for the selected
 [reaction](../PropertiesPanes/PP_Reactions.md), [membrane flux](../PropertiesPanes/PP_MemFlux.md),
