@@ -31,6 +31,23 @@ public class MovingBoundaryVtkFileWriter {
 	
 	public static final String MEMBRANE_DOMAIN_SUFFIX = "_Membrane";
 
+	/**
+	 * Where the per-time index files ({@code .mbindex}) go: null for next to the results' {@code .h5}, as the data
+	 * service has always written them; else this directory (the /api/v2 data area, whose storage is read-only, writes
+	 * them into its own scratch directory with the VTU files, docs/api-v2-3d-viewer-data-design.md VD-1).
+	 */
+	private final File indexDirectory;
+
+	/** Index files next to the results' {@code .h5}. */
+	public MovingBoundaryVtkFileWriter() {
+		this(null);
+	}
+
+	/** Index files in {@code indexDirectory}; null for next to the results' {@code .h5}. */
+	public MovingBoundaryVtkFileWriter(File indexDirectory) {
+		this.indexDirectory = indexDirectory;
+	}
+
 	public interface ProgressListener {
 		public void progress(double percentDone);
 	}
@@ -120,7 +137,7 @@ public class MovingBoundaryVtkFileWriter {
 	}
 	
 	private File getMovingBoundaryIndexDataFileName(MovingBoundarySimFiles movingBoundarySimFiles, String domainName, int timeIndex) {
-		File directory = movingBoundarySimFiles.hdf5OutputFile.getParentFile();
+		File directory = indexDirectory != null ? indexDirectory : movingBoundarySimFiles.hdf5OutputFile.getParentFile();
 		return new File(directory,movingBoundarySimFiles.getCannonicalFilePrefix(domainName) + "_" + String.format(java.util.Locale.ROOT, "%06d", timeIndex) + SimDataConstants.MOVINGBOUNDARYINDEX_FILE_EXTENSION);
 	}
 

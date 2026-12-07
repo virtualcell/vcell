@@ -14,6 +14,12 @@ import { HttpHeaders }                                       from '@angular/comm
 import { Observable }                                        from 'rxjs';
 
 import { DatasetInfo } from '../model/models';
+import { FenicsBundleFiles } from '../model/models';
+import { FenicsBundleFilesQuery } from '../model/models';
+import { FenicsLocatedSamples } from '../model/models';
+import { FenicsLocatedSamplesQuery } from '../model/models';
+import { FenicsSamples } from '../model/models';
+import { FenicsSamplesQuery } from '../model/models';
 import { FieldValues } from '../model/models';
 import { FieldValuesQuery } from '../model/models';
 import { Mesh } from '../model/models';
@@ -23,6 +29,9 @@ import { NfsimSpecies } from '../model/models';
 import { NonSpatialTable } from '../model/models';
 import { Particles } from '../model/models';
 import { Problem } from '../model/models';
+import { VtuFieldValues } from '../model/models';
+import { VtuMeshes } from '../model/models';
+import { VtuVariables } from '../model/models';
 
 
 import { Configuration }                                     from '../configuration';
@@ -34,6 +43,16 @@ export interface SimulationDataServiceInterface {
     configuration: Configuration;
 
     /**
+     * Get the mesh file of a job\&#39;s Chombo results
+     * Returns the Chombo results\&#39; mesh file (.mesh.hdf5) unchanged, as application/x-hdf5, for the desktop to read with VCell\&#39;s own Chombo mesh reader (docs/api-v2-3d-viewer-data-design.md VD-4): the Chombo mesh getMesh does not serve. The format is the retired Chombo solver\&#39;s. Files over the server\&#39;s size limit are 413. Readable by whoever can read the dataset\&#39;s info. The ETag depends on the file\&#39;s size and modification time; send it back in If-None-Match to get 304 while it has not changed.
+     * @param simulationId The simulation.
+     * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
+     * @param meshId The mesh, as the dataset\&#39;s info lists it (meshes[].meshId); opaque.
+     * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the file has not changed since.
+     */
+    getChomboMeshFile(simulationId: string, jobIndex: string, meshId: string, ifNoneMatch?: string, extraHttpRequestParams?: any): Observable<Blob>;
+
+    /**
      * Get the metadata of one job\&#39;s results
      * Returns the metadata of the results of one job of a simulation (one point of its parameter scan): the saved times, the variables and the functions stored with the results, and which other outputs exist. The simulation may be the one whose results are wanted or the one that holds them (a simulation saved as equivalent to an earlier one reads that one\&#39;s results until it is run itself). Readable by whoever can read a document version that links the simulation, or a simulation of the same owner that inherits its results: its owner, administrators, members of a group such a document is shared with, and anyone, without signing in, when such a document is public (on servers that allow anonymous data reads). A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a simulation that does not exist. The response\&#39;s ETag is its resultsVersion; send it back in If-None-Match to get 304 while the results have not changed (a running simulation\&#39;s results change with every saved time).
      * @param simulationId The simulation.
@@ -43,8 +62,18 @@ export interface SimulationDataServiceInterface {
     getDatasetInfo(simulationId: string, jobIndex: string, ifNoneMatch?: string, extraHttpRequestParams?: any): Observable<DatasetInfo>;
 
     /**
+     * Get one file of a job\&#39;s FEniCSx results bundle
+     * Returns one file of a job\&#39;s FEniCSx results bundle, by its path relative to the bundle, its bytes unchanged: a .vtu mesh as application/xml, the bundle\&#39;s .zattrs, .zarray and .zgroup metadata as application/json, anything else (zlib-compressed array chunks) as application/octet-stream. A file the bundle does not have (yet) is 404 not-found: normal for a chunk a running solver has not written. Files over the server\&#39;s size limit are 413. Readable by whoever can read the dataset\&#39;s info. The ETag depends on the file\&#39;s size and modification time: a written chunk never changes, while the bundle\&#39;s manifest changes as a run writes. Desktop transport: the bundle\&#39;s layout is the FEniCSx solver\&#39;s, not a stable public contract; it may change with the solver.
+     * @param simulationId The simulation.
+     * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
+     * @param path The file\&#39;s path relative to the bundle, such as cyto/u/3.0 or .zattrs.
+     * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the file has not changed since.
+     */
+    getFenicsBundleFile(simulationId: string, jobIndex: string, path: string, ifNoneMatch?: string, extraHttpRequestParams?: any): Observable<Blob>;
+
+    /**
      * Get the values of one field data variable at one saved time
-     * Returns the values of one variable of a field data set at one saved time, as getFieldValues returns a job\&#39;s: one value per element of the variable\&#39;s kind, in element index order, or, with subdomain, only that compartment\&#39;s or membrane\&#39;s elements. A value is missing (null in JSON, a cleared validity bit in Arrow) outside the variable\&#39;s domain and where no value was stored. As an Arrow IPC stream (one float64 column \&#39;value\&#39;; the schema metadata carries vcell.variable, vcell.kind, vcell.domain, vcell.timeIndex, vcell.time, vcell.meshId, vcell.subdomain, vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). The variable may be a function stored with the field data, evaluated as getFieldValues evaluates a stored function; there is no query form with the caller\&#39;s own functions here. Readable by the field data\&#39;s owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. The ETag is the valuesVersion, which also depends on the subdomain and the representation; send it back in If-None-Match to get 304 while the values have not changed.
+     * Returns the values of one variable of a field data set at one saved time, as getFieldValues returns a job\&#39;s: one value per element of the variable\&#39;s kind, in element index order, or, with subdomain, only that compartment\&#39;s or membrane\&#39;s elements. A value is missing (null in JSON, a cleared validity bit in Arrow) outside the variable\&#39;s domain and where no value was stored. As an Arrow IPC stream (one float64 column \&#39;value\&#39;; the schema metadata carries vcell.variable, vcell.kind, vcell.domain, vcell.timeIndex, vcell.time, vcell.meshId, vcell.subdomain, vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). The variable may be a function stored with the field data, evaluated as getFieldValues evaluates a stored function; queryFieldDataFieldValues takes functions of the caller\&#39;s own. Readable by the field data\&#39;s owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. The ETag is the valuesVersion, which also depends on the subdomain and the representation; send it back in If-None-Match to get 304 while the values have not changed.
      * @param fieldDataId The field data set.
      * @param timeIndex The saved time: an index into the field data\&#39;s info.times, from 0.
      * @param variable The variable, as the field data\&#39;s info lists it (variables[].name).
@@ -91,7 +120,7 @@ export interface SimulationDataServiceInterface {
 
     /**
      * Get the values of one variable at one saved time
-     * Returns the values of one variable, or one function stored with the results, at one saved time of a job\&#39;s spatial results: one value per element of the variable\&#39;s kind (volume elements, membrane elements, or regions), in element index order, as the mesh\&#39;s element tables number them; or, with subdomain, only that compartment\&#39;s or membrane\&#39;s elements, in ascending element index. A value is missing (null in JSON, a cleared validity bit in Arrow) outside the variable\&#39;s domain and where the results stored no value. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one float64 column \&#39;value\&#39;; the schema metadata carries vcell.variable, vcell.kind, vcell.domain, vcell.timeIndex, vcell.time, vcell.meshId, vcell.subdomain, vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). Post-processing and contour variables, functions not stored with the results, and non-spatial results have no field values here (400). Readable by whoever can read the dataset\&#39;s info. The ETag is the valuesVersion, which also depends on the subdomain and the representation; send it back in If-None-Match to get 304 while the values have not changed. Saving later times does not change it.
+     * Returns the values of one variable, or one function stored with the results, at one saved time of a job\&#39;s spatial results: one value per element of the variable\&#39;s kind (volume elements, membrane elements, or regions), in element index order, as the mesh\&#39;s element tables number them; or, with subdomain, only that compartment\&#39;s or membrane\&#39;s elements, in ascending element index. A value is missing (null in JSON, a cleared validity bit in Arrow) outside the variable\&#39;s domain and where the results stored no value. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one float64 column \&#39;value\&#39;; the schema metadata carries vcell.variable, vcell.kind, vcell.domain, vcell.timeIndex, vcell.time, vcell.meshId, vcell.subdomain, vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). A post-processing variable\&#39;s values are served as stored, on the variable\&#39;s own grid (meshId \&#39;post-processing\&#39;; no subdomain). Contour variables, functions not stored with the results, and non-spatial results have no field values here (400). Readable by whoever can read the dataset\&#39;s info. The ETag is the valuesVersion, which also depends on the subdomain and the representation; send it back in If-None-Match to get 304 while the values have not changed. Saving later times does not change it.
      * @param simulationId The simulation.
      * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
      * @param timeIndex The saved time: an index into the dataset\&#39;s info.times, from 0.
@@ -121,7 +150,7 @@ export interface SimulationDataServiceInterface {
 
     /**
      * Get the structure of one mesh of a job\&#39;s results
-     * Returns one mesh of a job\&#39;s results, as the dataset\&#39;s info lists them (meshes): its grid (size, origin, extent, how an element index maps to a position), its volume and membrane regions, and the compartments and membranes they belong to. The per-element tables are separate resources (volume-elements, membrane-elements). Finite volume and moving boundary meshes are served; a Chombo mesh is not (400 unsupported-mesh). Readable by whoever can read the dataset\&#39;s info. The ETag is the meshVersion; send it back in If-None-Match to get 304 while the mesh has not changed.
+     * Returns one mesh of a job\&#39;s results, as the dataset\&#39;s info lists them (meshes): its grid (size, origin, extent, how an element index maps to a position), its volume and membrane regions, and the compartments and membranes they belong to. The per-element tables are separate resources (volume-elements, membrane-elements). Finite volume and moving boundary meshes are served; a Chombo mesh is not (400 unsupported-mesh: its mesh file is chombo-file). Readable by whoever can read the dataset\&#39;s info. The ETag is the meshVersion; send it back in If-None-Match to get 304 while the mesh has not changed.
      * @param simulationId The simulation.
      * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
      * @param meshId The mesh, as the dataset\&#39;s info lists it (meshes[].meshId); opaque.
@@ -179,6 +208,72 @@ export interface SimulationDataServiceInterface {
      * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the particles have not changed since.
      */
     getParticles(simulationId: string, jobIndex: string, timeIndex: number, species?: string, ifNoneMatch?: string, extraHttpRequestParams?: any): Observable<Particles>;
+
+    /**
+     * Get the values of one VTU variable at one saved time
+     * Returns the values of one variable of a job\&#39;s VTU meshes at one saved time, one per cell (or point) of the variable\&#39;s VTU mesh, in the mesh\&#39;s order, as the desktop\&#39;s 3D viewer reads them. The variable is named by its name and domain, as getVtuVariables lists it; functions stored with the results are evaluated on the server. A value is missing (null in JSON, a cleared validity bit in Arrow) where the results stored none. As an Arrow IPC stream (one float64 column \&#39;value\&#39;; the schema metadata carries vcell.variable, vcell.domain, vcell.timeIndex, vcell.time, vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). Chombo and moving boundary results only (finite volume results have the mesh endpoints instead); others are 400 unsupported-format. Readable by whoever can read the dataset\&#39;s info. The ETag is the valuesVersion, which also depends on the representation; send it back in If-None-Match to get 304 while the values have not changed.
+     * @param simulationId The simulation.
+     * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
+     * @param domain The variable\&#39;s VTU domain, as getVtuVariables lists it.
+     * @param timeIndex The saved time: an index into the dataset\&#39;s info.times, from 0.
+     * @param variable The variable\&#39;s name, as getVtuVariables lists it.
+     * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the values have not changed since.
+     */
+    getVtuFieldValues(simulationId: string, jobIndex: string, domain: string, timeIndex: number, variable: string, ifNoneMatch?: string, extraHttpRequestParams?: any): Observable<VtuFieldValues>;
+
+    /**
+     * Get a job\&#39;s VTU meshes at one saved time
+     * Returns the VTU meshes of one saved time of a job\&#39;s results, one per VTU domain, as the desktop\&#39;s 3D viewer reads them: as an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one row per domain, with columns \&#39;domain\&#39; (string), \&#39;time\&#39; (float64) and \&#39;content\&#39; (binary, the VTU file\&#39;s bytes unchanged); the schema metadata carries vcell.timeIndex, vcell.meshVersion and vcell.rowCount, which a reader must check) or as JSON (the files in base64), up to the JSON limit of bytes (413 above it). Chombo results have one mesh, at time index 0; moving boundary results one per saved time. The server writes the VTU files on first use, into its own scratch space, never into the results. Chombo and moving boundary results only (finite volume results have the mesh endpoints instead); others are 400 unsupported-format. Readable by whoever can read the dataset\&#39;s info. The ETag depends on the meshVersion and the representation; send it back in If-None-Match to get 304 while the mesh has not changed.
+     * @param simulationId The simulation.
+     * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
+     * @param timeIndex The saved time: an index into the dataset\&#39;s info.times, from 0 (only 0 for Chombo results).
+     * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the meshes have not changed since.
+     */
+    getVtuMeshes(simulationId: string, jobIndex: string, timeIndex: number, ifNoneMatch?: string, extraHttpRequestParams?: any): Observable<VtuMeshes>;
+
+    /**
+     * Get the variables of a job\&#39;s VTU meshes
+     * Returns the variables of the VTU meshes of a job\&#39;s results, as the desktop\&#39;s 3D viewer lists them: each named by its name and VTU domain, with the kind of domain, whether its values are on cells or points, and whether it is a quantity of the mesh itself. Chombo and moving boundary results only (finite volume results have the mesh endpoints instead); others are 400 unsupported-format. Readable by whoever can read the dataset\&#39;s info. The ETag depends on the results\&#39; version; send it back in If-None-Match to get 304 while they have not changed.
+     * @param simulationId The simulation.
+     * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
+     * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the variables have not changed since.
+     */
+    getVtuVariables(simulationId: string, jobIndex: string, ifNoneMatch?: string, extraHttpRequestParams?: any): Observable<VtuVariables>;
+
+    /**
+     * Get several files of a job\&#39;s FEniCSx results bundle
+     * Returns files of a job\&#39;s FEniCSx results bundle, by their paths relative to the bundle (1 to 256): for the longest prefix of the paths that fits in one reply (8 MB of files, the first file always), one entry per path in request order, without content where the bundle has no such file (yet); the client asks again for the rest. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; columns \&#39;path\&#39; (string) and \&#39;content\&#39; (binary, null when absent); the schema metadata carries vcell.rowCount, which a reader must check) or as JSON (the files in base64, within the JSON limit of bytes). A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset\&#39;s info; not cached. Desktop transport: the bundle\&#39;s layout is the FEniCSx solver\&#39;s, not a stable public contract; it may change with the solver.
+     * @param simulationId The simulation.
+     * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
+     * @param fenicsBundleFilesQuery 
+     */
+    queryFenicsBundleFiles(simulationId: string, jobIndex: string, fenicsBundleFilesQuery: FenicsBundleFilesQuery, extraHttpRequestParams?: any): Observable<FenicsBundleFiles>;
+
+    /**
+     * Locate points in a job\&#39;s moving FEniCSx mesh row by row
+     * Locates lab-frame points (1 to 4,096, x, y, z) in a moving FEniCSx mesh at each row (1 to 1,000), as the desktop locates them, and returns per answered row the cell each point fell in (its index, VTK type and vertices), the located cells\&#39; vertices with their positions in that row, and the arrays\&#39; values (0 to 16 arrays) at those vertices, for the longest prefix of the rows that fits in one reply\&#39;s values and work; the client asks again for the rest. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset\&#39;s info; not cached. Desktop transport: the bundle\&#39;s layout is the FEniCSx solver\&#39;s, not a stable public contract; it may change with the solver.
+     * @param simulationId The simulation.
+     * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
+     * @param fenicsLocatedSamplesQuery 
+     */
+    queryFenicsBundleLocatedSamples(simulationId: string, jobIndex: string, fenicsLocatedSamplesQuery: FenicsLocatedSamplesQuery, extraHttpRequestParams?: any): Observable<FenicsLocatedSamples>;
+
+    /**
+     * Get some values of some arrays of a job\&#39;s FEniCSx results bundle
+     * Returns, for each array (1 to 16, relative to the bundle, all of one row length), at each row (1 to 1,000), its values at the indices (1 to 65,536, strictly increasing), decoded on the server, for the longest prefix of the rows that fits in one reply (2^20 values for Arrow, the JSON limit for JSON); the client asks again for the rest. An unwritten row holds the array\&#39;s fill value and is marked unwritten. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one row per (array, answered row), array-major, with columns \&#39;array\&#39; (int32, an index into arrays), \&#39;row\&#39; (int32), \&#39;written\&#39; (bool) and \&#39;values\&#39; (fixed-size list of float64, one per index); the schema metadata carries vcell.arrays, vcell.indices and vcell.rowCount, which a reader must check) or as JSON. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset\&#39;s info; not cached. Desktop transport: the bundle\&#39;s layout is the FEniCSx solver\&#39;s, not a stable public contract; it may change with the solver.
+     * @param simulationId The simulation.
+     * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
+     * @param fenicsSamplesQuery 
+     */
+    queryFenicsBundleSamples(simulationId: string, jobIndex: string, fenicsSamplesQuery: FenicsSamplesQuery, extraHttpRequestParams?: any): Observable<FenicsSamples>;
+
+    /**
+     * Get the values of one field data variable at one saved time, with functions of the caller\&#39;s own
+     * Returns what getFieldDataFieldValues returns, for a variable that may also be one of the functions the body defines, exactly as queryFieldValues does for a job\&#39;s results (docs/api-v2-3d-viewer-data-design.md §4 E2): the same body, limits and evaluation. Readable by the field data\&#39;s owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. A POST is not cached: the response carries the valuesVersion but no ETag.
+     * @param fieldDataId The field data set.
+     * @param fieldValuesQuery 
+     */
+    queryFieldDataFieldValues(fieldDataId: string, fieldValuesQuery: FieldValuesQuery, extraHttpRequestParams?: any): Observable<FieldValues>;
 
     /**
      * Get the values of one variable at one saved time, with functions of the caller\&#39;s own

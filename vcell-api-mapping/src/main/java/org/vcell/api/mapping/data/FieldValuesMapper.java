@@ -360,7 +360,8 @@ public final class FieldValuesMapper {
     /**
      * The {@code validation-failed} errors of a request for {@code variable} at {@code timeIndex} of a dataset:
      * {@value #NOT_SPATIAL} for non-spatial results, {@value #UNSUPPORTED_VARIABLE} for a format or a kind of
-     * variable without field values here (post-processing, contour), {@value #UNKNOWN_NAME} for a variable the dataset
+     * variable without field values here (contour; post-processing variables are served since VD-5),
+     * {@value #UNKNOWN_NAME} for a variable the dataset
      * does not have, {@link FieldError#OUT_OF_RANGE} for a time index outside {@code info.times}. Empty when valid.
      */
     public static List<FieldError> validate(DatasetInfo info, String variable, int timeIndex) {
@@ -380,7 +381,9 @@ public final class FieldValuesMapper {
                     + variable + "'."));
         } else if (v.kind() == VariableKind.NONSPATIAL) {
             errors.add(new FieldError("variable", NOT_SPATIAL, "'" + variable + "' is not spatial."));
-        } else if (!FIELD_KINDS.contains(v.kind())) {
+        } else if (!FIELD_KINDS.contains(v.kind()) && v.kind() != VariableKind.POSTPROCESSING) {
+            // post-processing variables are served as stored, on their own grid (docs/api-v2-3d-viewer-data-design.md
+            // §4 E1, VD-5); contour variables, and the other kinds, have no field values here
             errors.add(new FieldError("variable", UNSUPPORTED_VARIABLE, "Field values of a " + v.kind().value()
                     + " variable are not available."));
         }
@@ -390,6 +393,15 @@ public final class FieldValuesMapper {
                     ? "The results have no saved times." : "The time index must be from 0 to " + (times - 1) + "."));
         }
         return errors;
+    }
+
+    /**
+     * {@link FieldError#INVALID_VALUE} for a subdomain with a post-processing variable (VD-5): its values are on its
+     * own grid, which has no subdomains.
+     */
+    public static FieldError postProcessingSubdomain(String variable) {
+        return new FieldError(SUBDOMAIN_PARAM, FieldError.INVALID_VALUE, "'" + variable + "' is a post-processing variable: "
+                + "its values are on its own grid, which has no subdomains. Omit subdomain.");
     }
 
     /** The dataset's variable or stored function named {@code name}; null when there is none. */

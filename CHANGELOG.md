@@ -45,9 +45,25 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   length). Table reads never enter the shared `Cachetable`; the multi-trial statistics file (`hdf5FileBytes`) is not
   served (NS-4). Feature group `data.nonspatial`. The desktop keeps RPC for these until a later PR switches it after a
   dev soak; the RPC handlers are unchanged on the wire.
-
+- `/api/v2` data area: the 3D viewer's remaining data as thin v2 (docs/api-v2-3d-viewer-data-design.md, decisions
+  VD-1 to VD-6), server side only; the desktop still uses RPC for these until its switch, after a dev soak and
+  measurement. Under `/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}`: `vtu/variables`, `vtu/meshes` (Arrow
+  table of domain, time, VTU bytes, or JSON) and `vtu/field-values` for Chombo and moving boundary results (RPC
+  `getVtuVarInfos`, `getEmptyVtuMeshFiles`, `getVtuMeshData`), the VTU written into a pod-local scratch directory, never
+  into storage (`vcell.api.data.vtu-scratch-dir`, `vtu-scratch-bytes`, default 2 GiB, swept least recently used first;
+  `vtu-max-bytes`, 128 MB); `fenics-bundle/file` (streamed, `bundle-file-max-bytes`, 128 MB), `fenics-bundle/files/query`,
+  `samples/query` and `located-samples/query` for FEniCSx bundles (RPC `getFenicsBundleFile(s)`,
+  `getFenicsBundleSamples`, `getFenicsBundleLocatedSamples`), documented as desktop transport, not a stable contract;
+  `meshes/{meshId}/chombo-file`, the Chombo `.mesh.hdf5` as stored. And `POST /api/v2/data/field-data/{fieldDataId}/field-values/query`,
+  the caller's own functions over field data. Capabilities feature groups `data.vtu` and `data.fenics-bundle`. The same
+  access, D-20 anonymous shares and memory reservations as the other data endpoints. The RPC methods stay in the RPC
+  wire gate's live scope (VD-6).
 
 ### Changed
+- `/api/v2` `field-values`: post-processing variables are served as stored, on their own grid (`kind`
+  `postprocessing`, `meshId` `post-processing`, no subdomain), instead of `400 unsupported-variable`
+  (docs/api-v2-3d-viewer-data-design.md VD-5). Contour variables are still refused.
+- vcell-rest gzips `application/xml` responses (a FEniCSx bundle's VTU meshes).
 - `DerivativeNode.symbolTableEntryVariable` is `transient`, like `ASTIdNode`'s binding, so a derivative expression no
   longer serializes its symbol table. Compatible both ways with desktops that still send the field.
 

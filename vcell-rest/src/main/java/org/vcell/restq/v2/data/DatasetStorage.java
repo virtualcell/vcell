@@ -173,6 +173,88 @@ public interface DatasetStorage {
         throw new UnsupportedOperationException(getClass().getSimpleName() + " has no particles");
     }
 
+    // ------------------------------------------------------------------ the 3D viewer's data (docs/api-v2-3d-viewer-data-design.md)
+
+    /**
+     * The variables of the dataset's VTU meshes, as RPC {@code getVtuVarInfos} answers them with an empty
+     * {@code OutputContext} (design §4 V1), for Chombo and moving boundary results.
+     */
+    default org.vcell.vis.io.VtuVarInfo[] vtuVariables(SimResampleInfoProvider id, ResultsFormat format)
+            throws DataAccessException {
+        throw new UnsupportedOperationException(getClass().getSimpleName() + " has no VTU meshes");
+    }
+
+    /**
+     * The VTU meshes of saved time {@code timeIndex}, as RPC {@code getEmptyVtuMeshFiles} answers them (design §4 V2),
+     * written into and read from {@code directory}, never into storage (VD-1). The caller makes the directory and keeps
+     * concurrent writers of it apart.
+     */
+    default org.vcell.vis.io.VtuFileContainer vtuMeshes(SimResampleInfoProvider id, ResultsFormat format, int timeIndex,
+                                                        java.io.File directory) throws DataAccessException {
+        throw new UnsupportedOperationException(getClass().getSimpleName() + " has no VTU meshes");
+    }
+
+    /**
+     * The values of {@code variable} at {@code time}, as RPC {@code getVtuMeshData} answers them with an empty
+     * {@code OutputContext} (design §4 V3), reading the index files of {@link #vtuMeshes} in {@code directory} (the
+     * caller has written them there first). Null where RPC answers null (a kind the writer has no values of).
+     */
+    default double[] vtuFieldValues(SimResampleInfoProvider id, ResultsFormat format, org.vcell.vis.io.VtuVarInfo variable,
+                                    double time, java.io.File directory) throws DataAccessException {
+        throw new UnsupportedOperationException(getClass().getSimpleName() + " has no VTU meshes");
+    }
+
+    /** The Chombo results' {@code .mesh.hdf5} (design §4 M1); null when there is none. */
+    default java.io.File chomboMeshFile(SimResampleInfoProvider id) throws DataAccessException {
+        throw new UnsupportedOperationException(getClass().getSimpleName() + " has no Chombo meshes");
+    }
+
+    /**
+     * Whether the dataset has a FEniCSx results bundle ({@code SimID_<key>_<job>_.fenics}) on primary or secondary
+     * storage; {@link #onPrimary} answers for the bundle when there is one.
+     */
+    default boolean hasFenicsBundle(SimResampleInfoProvider id) {
+        return false;
+    }
+
+    /** Whether the dataset's FEniCSx bundle is on primary storage. */
+    default boolean fenicsBundleOnPrimary(SimResampleInfoProvider id) {
+        return true;
+    }
+
+    /**
+     * One file of the dataset's FEniCSx bundle, found as RPC {@code getFenicsBundleFile} finds it (design §4 B1,
+     * {@code DataSetControllerImpl.resolveFenicsBundleFile}); null when it does not exist (yet).
+     *
+     * @throws IllegalArgumentException the path is not a plain relative path
+     * @throws DataAccessException      it escapes the bundle or is not a regular file of it, or storage failed
+     */
+    default java.nio.file.Path fenicsBundleFile(SimResampleInfoProvider id, String relativePath) throws DataAccessException {
+        throw new UnsupportedOperationException(getClass().getSimpleName() + " has no FEniCSx bundles");
+    }
+
+    /** RPC {@code getFenicsBundleSamples} with a budget of {@code maxValues} (design §4 B3). */
+    default org.vcell.solver.fenics.FenicsSamples fenicsBundleSamples(SimResampleInfoProvider id, String[] arrays,
+                                                                      int[] indices, int[] rows, long maxValues)
+            throws DataAccessException {
+        throw new UnsupportedOperationException(getClass().getSimpleName() + " has no FEniCSx bundles");
+    }
+
+    /** RPC {@code getFenicsBundleLocatedSamples} with budgets (design §4 B4). */
+    default org.vcell.solver.fenics.FenicsLocatedSamples fenicsBundleLocatedSamples(SimResampleInfoProvider id,
+            String meshPath, String coordsPath, String[] arrays, double[] points, boolean snap, int[] rows, long maxValues,
+            long maxWork) throws DataAccessException {
+        throw new UnsupportedOperationException(getClass().getSimpleName() + " has no FEniCSx bundles");
+    }
+
+    /**
+     * The storage part of a post-processing variable's version (design VD-5): the {@code stat}s of the results'
+     * post-processing file, which holds every post-processing variable at every time.
+     */
+    default String postProcessingFingerprint(SimResampleInfoProvider id) throws DataAccessException {
+        throw new UnsupportedOperationException(getClass().getSimpleName() + " has no post-processing data");
+    }
+
     /** {@link #particleFile}'s answer (a class, not a record: no records in v2 code outside the DTOs). */
     final class ParticleFile {
         private final String fingerprint;

@@ -126,9 +126,10 @@ public class FieldValuesResource {
                     + "application/vnd.apache.arrow.stream; one float64 column 'value'; the schema metadata carries "
                     + "vcell.variable, vcell.kind, vcell.domain, vcell.timeIndex, vcell.time, vcell.meshId, "
                     + "vcell.subdomain, vcell.valuesVersion and vcell.rowCount, which a reader must check) or as "
-                    + "JSON, up to the JSON limit of values (413 above it). Post-processing and contour variables, "
-                    + "functions not stored with the results, and non-spatial results have no field values here "
-                    + "(400). Readable by whoever can read the dataset's info. The ETag is the valuesVersion, which "
+                    + "JSON, up to the JSON limit of values (413 above it). A post-processing variable's values are "
+                    + "served as stored, on the variable's own grid (meshId 'post-processing'; no subdomain). Contour "
+                    + "variables, functions not stored with the results, and non-spatial results have no field values "
+                    + "here (400). Readable by whoever can read the dataset's info. The ETag is the valuesVersion, which "
                     + "also depends on the subdomain and the representation; send it back in If-None-Match to get "
                     + "304 while the values have not changed. Saving later times does not change it.")
     @Parameter(name = "simulationId", description = "The simulation.",
@@ -155,8 +156,9 @@ public class FieldValuesResource {
             + "subdomain is empty, or a parameter is sent more than once (code invalid-value); timeIndex is not an index into the dataset's times (code "
             + "out-of-range); the results have no such variable or stored function, or no such subdomain (code "
             + "unknown-name); the subdomain is a membrane for a volume variable or a compartment for a membrane "
-            + "variable (code wrong-domain); the variable is a post-processing or contour variable, or the results' "
-            + "format has no field values here (code unsupported-variable); the results are not spatial (code "
+            + "variable (code wrong-domain); a subdomain for a post-processing variable (code invalid-value); the "
+            + "variable is a contour variable, or the results' format has no field values here (code "
+            + "unsupported-variable); the results are not spatial (code "
             + "not-spatial).",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "401", description = "Problem not-authenticated: a token was sent but is invalid or "
@@ -330,7 +332,7 @@ public class FieldValuesResource {
 
     /** A field read. */
     @FunctionalInterface
-    private interface Read {
+    interface Read {
         FieldRead read() throws DataAccessException;
     }
 
@@ -341,7 +343,7 @@ public class FieldValuesResource {
      * write deadline. The handler closes whatever read is held by then; a response already ended when the read returns
      * is released at once.
      */
-    private static FieldRead held(RoutingContext routingContext, Read read) throws DataAccessException {
+    static FieldRead held(RoutingContext routingContext, Read read) throws DataAccessException {
         HttpServerResponse response = routingContext.response();
         AtomicReference<FieldRead> held = new AtomicReference<>();
         routingContext.addEndHandler(ended -> {
@@ -362,7 +364,7 @@ public class FieldValuesResource {
      * The response of a held read in {@code form}: {@code Cache-Control: private, no-cache}, {@code Vary}, and, when
      * {@code tagged}, the {@code ETag}; the write deadline closes its connection.
      */
-    private static RestResponse<FieldValues> answer(RoutingContext routingContext, FieldRead read,
+    static RestResponse<FieldValues> answer(RoutingContext routingContext, FieldRead read,
                                                     BulkRepresentations.Form form, boolean tagged) {
         HttpServerResponse response = routingContext.response();
         try {

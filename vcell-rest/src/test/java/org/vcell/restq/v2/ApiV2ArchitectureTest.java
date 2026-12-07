@@ -225,6 +225,46 @@ public class ApiV2ArchitectureTest {
     }
 
     /**
+     * A raw {@code Response}: a stored file streamed as it is, documented {@code type: string, format: binary}
+     * (docs/api-v2-3d-viewer-data-design.md: "plain byte streams for files"; a FEniCSx bundle file, a Chombo mesh
+     * file). Its body is never a Java structure, so there is no DTO to declare; and the writer must be chosen per
+     * response (the file's stream, or a problem), which a typed {@code RestResponse<byte[]>} does not allow. Only
+     * endpoints that declare every 200 content as binary may.
+     */
+    private static boolean isFileStream(JavaMethod m) {
+        if (!m.getRawReturnType().getName().equals(jakarta.ws.rs.core.Response.class.getName())) {
+            return false;
+        }
+        List<JavaAnnotation<?>> responses = new java.util.ArrayList<>();
+        for (JavaAnnotation<JavaMethod> a : m.getAnnotations()) {
+            String type = a.getRawType().getName();
+            if (type.equals(org.eclipse.microprofile.openapi.annotations.responses.APIResponse.class.getName())) {
+                responses.add(a);
+            } else if (type.equals(org.eclipse.microprofile.openapi.annotations.responses.APIResponses.class.getName())) {
+                for (Object r : (Object[]) a.get("value").orElse(new Object[0])) {
+                    responses.add((JavaAnnotation<?>) r);
+                }
+            }
+        }
+        for (JavaAnnotation<?> a : responses) {
+            if ("200".equals(a.get("responseCode").orElse(null))) {
+                Object[] contents = (Object[]) a.get("content").orElse(new Object[0]);
+                if (contents.length == 0) {
+                    return false;
+                }
+                for (Object content : contents) {
+                    Object schema = ((JavaAnnotation<?>) content).get("schema").orElse(null);
+                    if (!(schema instanceof JavaAnnotation<?> s) || !"binary".equals(s.get("format").orElse(null))) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * {@code RestResponse<StreamingOutput>} of an endpoint that produces only a file's media type (no JSON, no Arrow):
      * a file served as stored, thin v2's "plain byte streams for files" (docs/api-v2-nonspatial-results-design.md §3.2,
      * NS-3: a SpringSaLaD trajectory and its site names). A JSON or Arrow endpoint still returns a DTO.
@@ -263,6 +303,7 @@ public class ApiV2ArchitectureTest {
             public void check(JavaMethod m, ConditionEvents events) {
                 JavaClass ret = m.getRawReturnType();
                 boolean returnOk = ret.getName().equals("void") || isDto(ret) || isRestResponseOfADto(m.getReturnType())
+                        || isFileStream(m)
                         || isAFileStream(m);
                 events.add(new SimpleConditionEvent(m, returnOk, m.getFullName() + " returns " + m.getReturnType().getName()));
                 for (JavaParameter p : m.getParameters()) {

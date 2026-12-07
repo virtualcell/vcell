@@ -2657,6 +2657,27 @@ private org.vcell.solver.fenics.BundleStore fenicsBundleStore(VCDataIdentifier v
 }
 
 public byte[] getFenicsBundleFile(VCDataIdentifier vcdID, String relativePath) throws DataAccessException {
+	java.nio.file.Path file = resolveFenicsBundleFile(vcdID, relativePath);
+	if (file == null) {
+		return null; // e.g. a chunk not yet written by a running simulation
+	}
+	try {
+		return java.nio.file.Files.readAllBytes(file);
+	} catch (IOException e) {
+		throw new DataAccessException("reading FEniCSx results " + vcdID.getID() + "/" + relativePath + ": " + e.getMessage(), e);
+	}
+}
+
+/**
+ * Where {@link #getFenicsBundleFile} finds one file of a FEniCSx results bundle, with the same rules (primary then
+ * secondary user directory; a plain relative path that stays inside the bundle and names a regular file, no links),
+ * without reading it: the /api/v2 data area streams it (docs/api-v2-3d-viewer-data-design.md §6, build step 2).
+ *
+ * @return the file, or null if the bundle or the file does not exist (yet)
+ * @throws IllegalArgumentException the path is not a plain relative path ({@code BundleStore.checkRelativePath})
+ * @throws DataAccessException      the path escapes the bundle or is not a regular file of it, or storage failed
+ */
+public java.nio.file.Path resolveFenicsBundleFile(VCDataIdentifier vcdID, String relativePath) throws DataAccessException {
 	if (!(vcdID instanceof VCSimulationDataIdentifier)) {
 		throw new DataAccessException("FEniCSx results are simulation data; got " + vcdID);
 	}
@@ -2685,7 +2706,7 @@ public byte[] getFenicsBundleFile(VCDataIdentifier vcdID, String relativePath) t
 					|| !file.toRealPath().startsWith(realBundle)) {
 				throw new DataAccessException("bundle path '" + relativePath + "' is not a file of the results bundle");
 			}
-			return java.nio.file.Files.readAllBytes(file);
+			return file;
 		}
 		return null;
 	} catch (IOException e) {
@@ -3993,11 +4014,29 @@ public ComsolSimFiles getComsolSimFiles(VCDataIdentifier vcdataID) throws DataAc
 			if (timeIndex>0){
 				throw new RuntimeException("only time index 0 supported for chombo vtk mesh files");
 			}
-			ChomboVtkFileWriter chomboVTKFileWriter = new ChomboVtkFileWriter();
 			File primaryDirectory = (vcdataID instanceof LocalVCDataIdentifier local)
 					? local.getLocalDirectory() // a desktop (quick) run: its own directory
 					: getPrimaryUserDir(vcdataID.getOwner(), false);
-			VtuFileContainer vtuFiles = chomboVTKFileWriter.getEmptyVtuMeshFiles(chomboFiles, primaryDirectory);
+			return getEmptyVtuMeshFiles(chomboFiles, vcdataID, timeIndex, primaryDirectory);
+		}catch (DataAccessException e){
+			throw e;
+		}catch (Exception e){
+			throw new DataAccessException("failed to retrieve VTK files: "+e.getMessage(),e);
+		}
+	}
+
+	/**
+	 * {@link #getEmptyVtuMeshFiles(ChomboFiles, VCDataIdentifier, int)} with the VTU files (and their index files)
+	 * written to and read from {@code vtuDirectory} instead of the owner's primary directory: the /api/v2 data area,
+	 * whose storage is mounted read-only, passes its own scratch directory (docs/api-v2-3d-viewer-data-design.md VD-1).
+	 */
+	public VtuFileContainer getEmptyVtuMeshFiles(ChomboFiles chomboFiles, VCDataIdentifier vcdataID, int timeIndex, File vtuDirectory) throws DataAccessException {
+		try {
+			if (timeIndex>0){
+				throw new RuntimeException("only time index 0 supported for chombo vtk mesh files");
+			}
+			ChomboVtkFileWriter chomboVTKFileWriter = new ChomboVtkFileWriter();
+			VtuFileContainer vtuFiles = chomboVTKFileWriter.getEmptyVtuMeshFiles(chomboFiles, vtuDirectory);
 			return vtuFiles;
 		}catch (Exception e){
 			throw new DataAccessException("failed to retrieve VTK files: "+e.getMessage(),e);
@@ -4031,6 +4070,20 @@ public ComsolSimFiles getComsolSimFiles(VCDataIdentifier vcdataID) throws DataAc
 		}
 	}
 
+	/**
+	 * {@link #getEmptyVtuMeshFiles(MovingBoundarySimFiles, VCDataIdentifier, int)} with the VTU files and their index
+	 * files written to and read from {@code vtuDirectory} only (never the primary root, nor next to the results'
+	 * {@code .h5}): the /api/v2 data area's scratch directory (docs/api-v2-3d-viewer-data-design.md VD-1).
+	 */
+	public VtuFileContainer getEmptyVtuMeshFiles(MovingBoundarySimFiles movingBoundarySimFiles, VCDataIdentifier vcdataID, int timeIndex, File vtuDirectory) throws DataAccessException {
+		try {
+			MovingBoundaryVtkFileWriter movingBoundaryVtkFileWriter = new MovingBoundaryVtkFileWriter(vtuDirectory);
+			return movingBoundaryVtkFileWriter.getEmptyVtuMeshFiles(movingBoundarySimFiles, timeIndex, vtuDirectory);
+		}catch (Exception e){
+			throw new DataAccessException("failed to retrieve VTK files: "+e.getMessage(),e);
+		}
+	}
+
 	public double[] getVtuTimes(ComsolSimFiles comsolSimFiles, VCDataIdentifier vcdataID) throws DataAccessException, IOException {
 		ComsolVtkFileWriter comsolVTKFileWriter = new ComsolVtkFileWriter();
 		double[] times = comsolVTKFileWriter.getVtuTimes(comsolSimFiles, getUserDataDirectory(vcdataID));
@@ -4059,6 +4112,15 @@ public ComsolSimFiles getComsolSimFiles(VCDataIdentifier vcdataID) throws DataAc
 	}
 	
 	public double[] getVtuMeshData(ChomboFiles chomboFiles, OutputContext outputContext, VCDataIdentifier vcdataID, VtuVarInfo var, double time) throws DataAccessException {
+		return getVtuMeshData(chomboFiles, outputContext, vcdataID, var, time, null);
+	}
+
+	/**
+	 * {@link #getVtuMeshData(ChomboFiles, OutputContext, VCDataIdentifier, VtuVarInfo, double)} reading (and, when
+	 * missing, writing) the VTU index files in {@code vtuDirectory}; null for the owner's primary directory, as the data
+	 * service does (docs/api-v2-3d-viewer-data-design.md VD-1).
+	 */
+	public double[] getVtuMeshData(ChomboFiles chomboFiles, OutputContext outputContext, VCDataIdentifier vcdataID, VtuVarInfo var, double time, File vtuDirectory) throws DataAccessException {
 		try {
 			double[] times = getDataSetTimes(vcdataID);
 			int timeIndex = -1;
@@ -4072,7 +4134,8 @@ public ComsolSimFiles getComsolSimFiles(VCDataIdentifier vcdataID) throws DataAc
 				throw new DataAccessException("data for dataset "+vcdataID+" not found at time "+time);
 			}
 			ChomboVtkFileWriter chomboVTKFileWriter = new ChomboVtkFileWriter();
-			File userDataDirectory = (vcdataID instanceof LocalVCDataIdentifier local)
+			File userDataDirectory = vtuDirectory != null ? vtuDirectory
+					: (vcdataID instanceof LocalVCDataIdentifier local)
 					? local.getLocalDirectory() // a desktop (quick) run: no server data directory
 					: getUserDataDirectory(vcdataID);
 			double[] vtuData = chomboVTKFileWriter.getVtuMeshData(chomboFiles, outputContext, userDataDirectory, time, var, timeIndex);
@@ -4083,6 +4146,15 @@ public ComsolSimFiles getComsolSimFiles(VCDataIdentifier vcdataID) throws DataAc
 	}
 	
 	public double[] getVtuMeshData(MovingBoundarySimFiles movingBoundarySimFiles, OutputContext outputContext, VCDataIdentifier vcdataID, VtuVarInfo var, double time) throws DataAccessException {
+		return getVtuMeshData(movingBoundarySimFiles, outputContext, vcdataID, var, time, null);
+	}
+
+	/**
+	 * {@link #getVtuMeshData(MovingBoundarySimFiles, OutputContext, VCDataIdentifier, VtuVarInfo, double)} reading (and,
+	 * when missing, writing) the VTU files and their index files in {@code vtuDirectory} only; null for the data
+	 * service's places (docs/api-v2-3d-viewer-data-design.md VD-1).
+	 */
+	public double[] getVtuMeshData(MovingBoundarySimFiles movingBoundarySimFiles, OutputContext outputContext, VCDataIdentifier vcdataID, VtuVarInfo var, double time, File vtuDirectory) throws DataAccessException {
 		try {
 			double[] times = getDataSetTimes(vcdataID);
 			int timeIndex = -1;
@@ -4098,8 +4170,9 @@ public ComsolSimFiles getComsolSimFiles(VCDataIdentifier vcdataID) throws DataAc
 			//VCData simulationData = getVCData(vcdataID);
 			SimDataBlock simDataBlock = getSimDataBlock(outputContext, vcdataID, var.name, time);
 			double[] volumeVarData = simDataBlock.getData();
-			MovingBoundaryVtkFileWriter movingBoundaryVtkFileWriter = new MovingBoundaryVtkFileWriter();
-			File userDataDirectory = (vcdataID instanceof LocalVCDataIdentifier local)
+			MovingBoundaryVtkFileWriter movingBoundaryVtkFileWriter = new MovingBoundaryVtkFileWriter(vtuDirectory);
+			File userDataDirectory = vtuDirectory != null ? vtuDirectory
+					: (vcdataID instanceof LocalVCDataIdentifier local)
 					? local.getLocalDirectory() // a desktop (quick) run: no server data directory
 					: getUserDataDirectory(vcdataID);
 			double[] vtuData = movingBoundaryVtkFileWriter.getVtuMeshData(movingBoundarySimFiles, volumeVarData, userDataDirectory, var, timeIndex);

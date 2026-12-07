@@ -101,6 +101,13 @@ from vcell_client.models.export_progress_type import ExportProgressType
 from vcell_client.models.exportable_data_type import ExportableDataType
 from vcell_client.models.extent import Extent
 from vcell_client.models.external_data_identifier import ExternalDataIdentifier
+from vcell_client.models.fenics_bundle_file import FenicsBundleFile
+from vcell_client.models.fenics_bundle_files import FenicsBundleFiles
+from vcell_client.models.fenics_bundle_files_query import FenicsBundleFilesQuery
+from vcell_client.models.fenics_located_samples import FenicsLocatedSamples
+from vcell_client.models.fenics_located_samples_query import FenicsLocatedSamplesQuery
+from vcell_client.models.fenics_samples import FenicsSamples
+from vcell_client.models.fenics_samples_query import FenicsSamplesQuery
 from vcell_client.models.field_data import FieldData
 from vcell_client.models.field_data_reference import FieldDataReference
 from vcell_client.models.field_data_saved_results import FieldDataSavedResults
@@ -214,3 +221,10 @@ from vcell_client.models.vcellopt_status import VcelloptStatus
 from vcell_client.models.version_info import VersionInfo
 from vcell_client.models.version_rep import VersionRep
 from vcell_client.models.volume_region import VolumeRegion
+from vcell_client.models.vtu_domain_kind import VtuDomainKind
+from vcell_client.models.vtu_field_values import VtuFieldValues
+from vcell_client.models.vtu_location import VtuLocation
+from vcell_client.models.vtu_mesh import VtuMesh
+from vcell_client.models.vtu_meshes import VtuMeshes
+from vcell_client.models.vtu_variable import VtuVariable
+from vcell_client.models.vtu_variables import VtuVariables
