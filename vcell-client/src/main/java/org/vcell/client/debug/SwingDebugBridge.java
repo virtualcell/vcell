@@ -98,6 +98,20 @@ public final class SwingDebugBridge {
 	}
 
 	/**
+	 * With {@code -Dvcell.debugBridge.stubBrowser=true}, a browser sign-in opens no browser: the login page's address is
+	 * only logged, as if the user had left the page open without signing in (a sign-in abandoned in the browser).
+	 */
+	private static void stubBrowserIfAsked() {
+		if (!Boolean.getBoolean("vcell.debugBridge.stubBrowser")) {
+			return;
+		}
+		org.vcell.restclient.auth.InteractiveLogin.setBrowserOpener(uri -> {
+			LG.warn("debug bridge: not opening a browser for " + uri);
+			return true;
+		});
+	}
+
+	/**
 	 * Start the bridge if enabled. Safe to call more than once (subsequent calls
 	 * are no-ops). Never throws; failures are logged so a debug facility can
 	 * never take down the client.
@@ -109,6 +123,7 @@ public final class SwingDebugBridge {
 		if (server != null) {
 			return;
 		}
+		stubBrowserIfAsked();
 		int port = Integer.getInteger(PORT_PROP, DEFAULT_PORT);
 		try {
 			HttpServer s = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), 0);
