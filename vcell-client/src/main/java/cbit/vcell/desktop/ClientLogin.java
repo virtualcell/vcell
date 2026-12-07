@@ -1,18 +1,24 @@
 package cbit.vcell.desktop;
 
+import cbit.vcell.client.ClientRequestManager;
+import cbit.vcell.client.PopupGenerator;
 import cbit.vcell.client.WelcomeWindowManager;
 import cbit.vcell.client.TopLevelWindowManager;
 import cbit.vcell.client.VCellClient;
 import cbit.vcell.client.server.ClientServerInfo;
 import cbit.vcell.client.task.AsynchClientTask;
+import cbit.vcell.client.task.ClientTaskDispatcher;
 import org.vcell.api.utils.Auth0ConnectionUtils;
 import com.google.inject.Inject;
 import com.google.inject.name.Named;
 import org.vcell.DependencyConstants;
+import org.vcell.util.UserCancelException;
 import org.vcell.util.gui.VCellIcons;
 
 import javax.swing.*;
+import java.awt.GraphicsEnvironment;
 import java.util.Hashtable;
+import java.util.function.Function;
 
 public class ClientLogin {
 
@@ -107,11 +113,79 @@ public class ClientLogin {
         };
     }
 
+    /** The task hashtable's key for the {@link BackgroundSignIn} that {@link #signInInBackground} started, if it did. */
+    public static final String BACKGROUND_SIGN_IN = "backgroundSignIn";
+
+    /**
+     * Signs in through the browser off the task dispatcher ({@link BackgroundSignIn}), for VCell's start: if the tasks
+     * before it chose to sign in, it starts the browser sign-in on a thread of its own, with a notice offering to
+     * continue without signing in, and the dispatch carries on without it ("login" is then false, so
+     * {@link #loginWithAuth0} and {@link #connectToServer} after it do nothing). A browser left open, or a sign-in
+     * abandoned there, then holds no dispatch: nothing else waits behind it. Once the browser comes back signed in, the
+     * rest of the sign-in ({@link #connectToServer}) is dispatched as before; continuing without signing in connects
+     * without signing in.
+     */
+    public static AsynchClientTask signInInBackground(Auth0ConnectionUtils auth0ConnectionUtils, ClientServerInfo clientServerInfo){
+        return signInInBackground(requester -> new BackgroundSignIn(
+                new BackgroundSignIn.BrowserWait() {
+                    @Override
+                    public void await() throws Exception {
+                        auth0ConnectionUtils.cancelPendingSignIn(); // any older one is superseded
+                        auth0ConnectionUtils.auth0SignIn(false, false);
+                    }
+
+                    @Override
+                    public void cancel() {
+                        auth0ConnectionUtils.cancelPendingSignIn();
+                    }
+                },
+                () -> SwingUtilities.invokeLater(() -> {
+                    // the browser came back signed in: find its VCell identity and connect, as a sign-in always has
+                    Hashtable<String, Object> hash = new Hashtable<>();
+                    hash.put("login", true);
+                    hash.put(NOT_SIGNED_IN, false);
+                    if (requester != null) hash.put("currWindowManager", requester);
+                    ClientTaskDispatcher.dispatch(requester == null ? null : requester.getComponent(), hash,
+                            new AsynchClientTask[] { connectToServer(auth0ConnectionUtils, clientServerInfo) });
+                }),
+                () -> ClientLogin.connectWithoutSigningIn(requester),
+                failure -> SwingUtilities.invokeLater(() -> {
+                    // as the dispatcher would have reported it; then not left offline: connected without signing in
+                    PopupGenerator.showErrorDialog(requester, ClientTaskDispatcher.describeFailure(failure), failure);
+                    ClientLogin.connectWithoutSigningIn(requester);
+                })), !GraphicsEnvironment.isHeadless());
+    }
+
+    /** As {@link #signInInBackground(Auth0ConnectionUtils, ClientServerInfo)}, with the background sign-in given (tests). */
+    static AsynchClientTask signInInBackground(Function<TopLevelWindowManager, BackgroundSignIn> backgroundSignIn, boolean showNotice){
+        return new AsynchClientTask("Signing in...", AsynchClientTask.TASKTYPE_SWING_BLOCKING) {
+            @Override
+            public void run(Hashtable<String, Object> hashTable) throws Exception {
+                if (!(boolean)hashTable.get("login") || (boolean)hashTable.get(NOT_SIGNED_IN)) return; // no browser sign-in
+                // the sign-in is the background sign-in's now: the rest of this dispatch does not wait for the browser
+                hashTable.put("login", false);
+                TopLevelWindowManager requester = (TopLevelWindowManager)hashTable.get("currWindowManager");
+                BackgroundSignIn signIn = backgroundSignIn.apply(requester);
+                hashTable.put(BACKGROUND_SIGN_IN, signIn);
+                signIn.start(requester == null ? null : requester.getComponent(), showNotice);
+            }
+        };
+    }
+
+    // Connects without signing in, as the user chose when a browser sign-in was waiting
+    private static void connectWithoutSigningIn(TopLevelWindowManager requester) {
+        if (requester == null || !(requester.getRequestManager() instanceof ClientRequestManager requestManager)) return;
+        requestManager.logIn(requester, true);
+    }
+
     public static AsynchClientTask loginWithAuth0(Auth0ConnectionUtils auth0ConnectionUtils){
         AsynchClientTask task = new AsynchClientTask("Login With Auth0...", AsynchClientTask.TASKTYPE_NONSWING_BLOCKING) {
             @Override
             public void run(Hashtable<String, Object> hashTable) throws Exception {
                 if ((boolean)hashTable.get("login")) {
+                    // a new login, signed in or not, is the user's choice now: a browser sign-in still waiting from
+                    // before (VCell's start, an earlier Sign in) is cancelled, and ends quietly
+                    auth0ConnectionUtils.cancelPendingSignIn();
                     boolean notSignedIn = (boolean)hashTable.get(NOT_SIGNED_IN);
                     // a sign-up (from a session not signed in, say) opens the browser on the sign-up screen, then logs in
                     auth0ConnectionUtils.auth0SignIn(notSignedIn, Boolean.TRUE.equals(hashTable.get("signUp")));
@@ -139,11 +213,12 @@ public class ClientLogin {
                 if (login) {
                     if (!notSignedIn){
                         // the sign-in becomes the session's only once its VCell identity is found; until then, and if
-                        // it never is, the session (not signed in, say) keeps its own client unchanged
-                        boolean mapped = false;
+                        // it never is, the session (not signed in, say) keeps its own client unchanged. Cancelled
+                        // meanwhile (the user chose something else), it ends quietly, connecting nothing.
+                        boolean committed = false;
                         try {
                             int numberOfPolls = 0;
-                            while(!auth0ConnectionUtils.isVCellIdentityMapped()){
+                            while(!auth0ConnectionUtils.isSignInIdentityMapped()){
                                 if (numberOfPolls==100) {
                                     String message = "Please restart the VCell application for we can't find your UserID. " +
                                             "If you have not created/claimed " +
@@ -155,13 +230,14 @@ public class ClientLogin {
                                 numberOfPolls++;
                                 Thread.sleep(5000); // Poll every 5 seconds
                             }
-                            mapped = true;
+                            committed = auth0ConnectionUtils.commitSignIn();
                         } finally {
-                            if (mapped) {
-                                auth0ConnectionUtils.commitSignIn();
-                            } else {
+                            if (!committed) {
                                 auth0ConnectionUtils.abandonSignIn();
                             }
+                        }
+                        if (!committed) {
+                            throw UserCancelException.CANCEL_GENERIC; // cancelled as it was found: not the session's
                         }
                         Auth0ConnectionUtils.setShowLoginPopUp(false);
                     }

@@ -689,6 +689,8 @@ public class ClientRequestManager
 	// Connects without signing in, or through the browser's sign-in, on its sign-up screen first if signUp
 	private void connect(final TopLevelWindowManager requester, boolean notSignedIn, boolean signUp) {
 		Auth0ConnectionUtils auth0ConnectionUtils = this.getClientServerManager().auth0ConnectionUtils;
+		// the user's choice now: a browser sign-in still waiting from before ends quietly
+		this.cancelPendingSignIn();
 		Hashtable<String, Object> hash = new Hashtable<>();
 		hash.put("currWindowManager", requester);
 		hash.put("login", true);
@@ -708,6 +710,8 @@ public class ClientRequestManager
 	 * Open windows stay open.
 	 */
 	public void goOffline(final TopLevelWindowManager requester) {
+		// a browser sign-in still waiting would connect once it came back
+		this.cancelPendingSignIn();
 		// polling first: a poll that finds the connection gone reconnects
 		this.getClientServerManager().getAsynchMessageManager().stopPolling();
 		this.getClientServerManager().cleanup();
@@ -716,6 +720,12 @@ public class ClientRequestManager
 	/** Online again: signed in if a sign-in is saved, otherwise without signing in. */
 	public void goOnline(final TopLevelWindowManager requester) {
 		this.logIn(requester, !ClientRequestManager.hasSavedSignIn());
+	}
+
+	// Cancels a browser sign-in still waiting (VCell's start, an earlier Sign in): it ends quietly, connecting nothing
+	private void cancelPendingSignIn() {
+		Auth0ConnectionUtils auth0ConnectionUtils = this.getClientServerManager().auth0ConnectionUtils;
+		if (auth0ConnectionUtils != null) auth0ConnectionUtils.cancelPendingSignIn();
 	}
 
 	// whether VCell signs in by itself: the user signed in and didn't log out
@@ -756,6 +766,8 @@ public class ClientRequestManager
 		String confirm = DialogUtils.showWarningDialog(requester.getComponent(), "Logout", dialogMessage.toString(),
 				new String[] { "Continue", "Cancel" }, "Continue");
 		if ("Continue".equals(confirm))  {
+			// a browser sign-in still waiting would sign the user back in once it came back
+			this.cancelPendingSignIn();
 			closeAllWindows(false);
 			// polling first: a poll that finds the connection gone reconnects, logging the user back in
 			getClientServerManager().getAsynchMessageManager().stopPolling();

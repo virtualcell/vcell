@@ -15,6 +15,14 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 ## [Unreleased]
 
 ### Fixed
+- Desktop: a sign-in left waiting in the browser no longer blocks the client. Started with a saved sign-in whose
+  browser session had expired, VCell waited up to 10 minutes for the browser while holding its task dispatcher, so a
+  results viewer opened meanwhile stalled behind a modal "PDEDataViewer Setup..." progress dialog, again at every
+  parameter-scan job change, even after the user continued without signing in. Signing in again at VCell's start now
+  waits for the browser on a thread of its own, with a small non-modal *Signing in to VCell* notice whose
+  **Continue without signing in** cancels the wait and connects without signing in. Continuing without signing in,
+  signing in or up again, logging out and working offline each cancel any browser sign-in still waiting, which ends
+  quietly (no error dialog, and it never replaces the connection the user chose).
 - Chombo simulations saved before 2017 have a task description the reader refused, so the simulation loaded without
   one (logged at `ERROR` with the whole text): a `MeshRefinement` of `RefinementLevel` blocks (written 2012-2015), or
   `RefinementRoi` blocks that carry their own `TagsGrow` (2015-2017; "unexpected identifier 2"). Both now read into

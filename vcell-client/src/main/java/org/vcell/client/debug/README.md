@@ -39,6 +39,8 @@ Or add JVM args to any launch (IDE run config, or install4j vmoptions):
 -Dvcell.debugBridge=true
 -Dvcell.debugBridge.port=9123          # optional, default 9123
 -Dvcell.debugBridge.dir=/tmp/vcell-debug   # optional screenshot dir
+-Dvcell.debugBridge.stubBrowser=true   # optional: a sign-in opens no browser, only logs the
+                                       # login page's address (a sign-in abandoned in the browser)
 ```
 
 On startup you'll see a `WARN` log line: `Swing debug bridge listening on http://127.0.0.1:9123`.
