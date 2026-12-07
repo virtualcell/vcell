@@ -92,6 +92,31 @@ public class ViewerDataStorageTest {
         return base.resolve("primary");
     }
 
+    /**
+     * Makes an installed Chombo fixture a run that saved its results only in VCell's format (the solver's 'VCell' data
+     * format): its {@code .simtask.xml} says not to save Chombo output, and Chombo's per-time HDF5 files
+     * ({@code SimID_<key>_0_<iteration>_<feature>_vol<n>.hdf5}) are gone. The VCell-format files stay.
+     */
+    static void vcellFormatOnly(Path userDirParent, String simKey) throws IOException {
+        Path user = userDirParent.resolve(OWNER.getName());
+        Pattern chomboFile = Pattern.compile("SimID_" + simKey + "_0_\\d+_.+_vol\\d+\\.hdf5");
+        int removed = 0;
+        try (Stream<Path> files = Files.list(user)) {
+            for (Path p : (Iterable<Path>) files::iterator) {
+                if (chomboFile.matcher(p.getFileName().toString()).matches()) {
+                    Files.delete(p);
+                    removed++;
+                }
+            }
+        }
+        assertTrue(removed > 0, "the fixture had Chombo's HDF5 files");
+        Path simtask = user.resolve("SimID_" + simKey + "_0__0.simtask.xml");
+        String xml = Files.readString(simtask, StandardCharsets.UTF_8);
+        String vcellFormat = xml.replace("<SaveChomboOutput>true</SaveChomboOutput>", "<SaveChomboOutput>false</SaveChomboOutput>");
+        assertFalse(vcellFormat.equals(xml), "the fixture saved Chombo output");
+        Files.writeString(simtask, vcellFormat, StandardCharsets.UTF_8);
+    }
+
     /** Copies a bundle fixture to {@code base/primary/schaff/SimID_<key>_0_.fenics}; answers {@code base/primary}. */
     static Path installBundle(String fixture, String simKey, Path base) throws IOException {
         Path source = CLIENT.resolve(fixture + ".fenics");
