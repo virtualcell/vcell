@@ -150,6 +150,70 @@ public class Hdf5PostProcessorTest {
         }
     }
 
+    /**
+     * A Chombo run whose variable has an EXACT solution also writes the error against it. Before 2016-06 the solver
+     * wrote {@code <var>_mean, _total, _l2Error, _maxError} (SimID_99759164, May 2016). Those names were rejected
+     * ("No Statistic with name l2Error"), and since this file is read whenever a run's data is opened, none of the
+     * run's data could be read.
+     */
+    @Test
+    public void testReadChomboExactErrorStatistics_before2016() throws IOException {
+        Hdf5PostProcessor.PostProcessing postProcessing = readResource("SimID_99759164_0_.hdf5");
+        Assertions.assertEquals(20, postProcessing.times.length);
+        assertVariables(postProcessing,
+                new Hdf5PostProcessor.VariableInfo(0, "Cnew_mean", average, "uM", 0, "Cnew"),
+                new Hdf5PostProcessor.VariableInfo(1, "Cnew_total", total, "molecules", 0, "Cnew"),
+                new Hdf5PostProcessor.VariableInfo(2, "Cnew_l2Error", l2Error, "molecules", 0, "Cnew"),
+                new Hdf5PostProcessor.VariableInfo(3, "Cnew_maxError", maxError, "molecules", 0, "Cnew"));
+        // h5dump /PostProcessing/VariableStatistics/time000001
+        double[] maxErrors = postProcessing.readVariableData(postProcessing.getVariables().get(3));
+        Assertions.assertEquals(1.0599e-05, maxErrors[1], 1e-9);
+    }
+
+    /**
+     * Since 2016-06 the Chombo solver writes min and max as well, and spells the L2 error {@code L2Error}: six
+     * statistics for a variable with an EXACT solution (SimID_102875765, Sep 2016). That is more than the four the
+     * reader assumed per variable, so the variable index has to come from the names, not from channel / 4.
+     */
+    @Test
+    public void testReadChomboExactErrorStatistics_since2016() throws IOException {
+        Hdf5PostProcessor.PostProcessing postProcessing = readResource("SimID_102875765_0_.hdf5");
+        Assertions.assertEquals(6, postProcessing.times.length);
+        assertVariables(postProcessing,
+                new Hdf5PostProcessor.VariableInfo(0, "Cnew_mean", average, "uM", 0, "Cnew"),
+                new Hdf5PostProcessor.VariableInfo(1, "Cnew_total", total, "molecules", 0, "Cnew"),
+                new Hdf5PostProcessor.VariableInfo(2, "Cnew_min", min, "uM", 0, "Cnew"),
+                new Hdf5PostProcessor.VariableInfo(3, "Cnew_max", max, "uM", 0, "Cnew"),
+                new Hdf5PostProcessor.VariableInfo(4, "Cnew_L2Error", l2Error, "molecules", 0, "Cnew"),
+                new Hdf5PostProcessor.VariableInfo(5, "Cnew_maxError", maxError, "molecules", 0, "Cnew"));
+        // h5dump /PostProcessing/VariableStatistics/time000001
+        double[] l2Errors = postProcessing.readVariableData(postProcessing.getVariables().get(4));
+        Assertions.assertEquals(0.00225028, l2Errors[1], 1e-8);
+    }
+
+    @Test
+    public void testUnknownStatisticIsStillRejected() {
+        Assertions.assertThrows(IllegalArgumentException.class, () -> Hdf5PostProcessor.StatisticType.fromName("median"));
+    }
+
+    private static Hdf5PostProcessor.PostProcessing readResource(String name) throws IOException {
+        File file = File.createTempFile(name, ".hdf5");
+        try {
+            Resources.asByteSource(Resources.getResource("cbit/vcell/simdata/" + name)).copyTo(Files.asByteSink(file));
+            Hdf5PostProcessor.PostProcessing postProcessing = new Hdf5PostProcessor.PostProcessing(file.toPath());
+            postProcessing.read();
+            return postProcessing;
+        } finally {
+            //noinspection ResultOfMethodCallIgnored
+            file.delete();
+        }
+    }
+
+    private static void assertVariables(Hdf5PostProcessor.PostProcessing postProcessing, Hdf5PostProcessor.VariableInfo... expected) {
+        Assertions.assertEquals(Arrays.asList(expected), postProcessing.getVariables());
+        Assertions.assertEquals(expected.length, postProcessing.statistics_by_channel.size());
+    }
+
     private static double max_of_array(double[][][] fluorescence_data_0) {
         //noinspection OptionalGetWithoutIsPresent
         return Arrays.stream(fluorescence_data_0).flatMap(Arrays::stream).flatMapToDouble(Arrays::stream).max().getAsDouble();

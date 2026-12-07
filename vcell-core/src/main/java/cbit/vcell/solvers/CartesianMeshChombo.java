@@ -3,6 +3,7 @@ package cbit.vcell.solvers;
 import java.io.File;
 import java.io.IOException;
 import java.io.Serializable;
+import java.lang.reflect.Array;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -22,6 +23,7 @@ import io.jhdf.api.Attribute;
 import io.jhdf.api.Dataset;
 import io.jhdf.api.Group;
 import io.jhdf.api.Node;
+import io.jhdf.object.datatype.CompoundDataType;
 
 
 public class CartesianMeshChombo extends CartesianMesh {
@@ -338,9 +340,24 @@ public class CartesianMeshChombo extends CartesianMesh {
     /**
      * The columns of a compound dataset, in the order the file declares its members — the
      * {@code collect*} methods below read them positionally. jhdf keys them by member name.
+     * <p>
+     * A dataset with no rows is still a table: the solver writes {@code vertices}, {@code segments}
+     * and {@code membrane elements} empty when there is no membrane, and older 3D meshes always
+     * leave {@code vertices} empty. jhdf returns null for an empty dataset, so its columns are made
+     * here as empty arrays of each member's type.
      */
     private static Vector<Object> columnsOf(Dataset dataset){
         Object data = dataset.getData();
+        if(data == null){
+            if(dataset.isEmpty() && dataset.getDataType() instanceof CompoundDataType compound){
+                Vector<Object> emptyColumns = new Vector<Object>();
+                for(CompoundDataType.CompoundDataMember member : compound.getMembers()){
+                    emptyColumns.add(Array.newInstance(member.getDataType().getJavaType(), 0));
+                }
+                return emptyColumns;
+            }
+            throw new IllegalStateException("mesh dataset '" + dataset.getPath() + "' has no data");
+        }
         if(data instanceof Map){
             @SuppressWarnings("unchecked")
             Map<String, Object> columns = (Map<String, Object>) data;
