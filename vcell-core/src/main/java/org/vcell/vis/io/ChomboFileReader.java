@@ -1,6 +1,7 @@
 package org.vcell.vis.io;
 
 import java.io.*;
+import java.lang.reflect.Array;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.StringTokenizer;
@@ -31,6 +32,7 @@ import io.jhdf.HdfFile;
 import io.jhdf.api.Dataset;
 import io.jhdf.api.Group;
 import io.jhdf.api.Node;
+import io.jhdf.object.datatype.CompoundDataType;
 
 public class ChomboFileReader {
 	//private static final String METRICS_DATASET = "metrics";
@@ -492,7 +494,20 @@ public class ChomboFileReader {
 		if (!(child instanceof Dataset)) {
 			throw new RuntimeException("expecting a dataset for group member '"+name+"', found "+child.getClass().getName());
 		}
-		Object data = ((Dataset) child).getData();
+		Dataset dataset = (Dataset) child;
+		Object data = dataset.getData();
+		if (data == null) {
+			// jhdf returns null for a dataset with no rows, which the solver writes for a mesh without membrane
+			// (vertices, segments, membrane elements); keep it a table with empty columns of the members' types
+			if (dataset.isEmpty() && dataset.getDataType() instanceof CompoundDataType compound) {
+				ArrayList<DataColumn> emptyColumns = new ArrayList<DataColumn>();
+				for (CompoundDataType.CompoundDataMember member : compound.getMembers()) {
+					emptyColumns.add(toColumn(member.getName(), Array.newInstance(member.getDataType().getJavaType(), 0), name));
+				}
+				return emptyColumns.toArray(new DataColumn[0]);
+			}
+			throw new RuntimeException("dataset '"+name+"' has no data");
+		}
 		if (data instanceof java.util.Map) {
 			@SuppressWarnings("unchecked")
 			java.util.Map<String, Object> columns = (java.util.Map<String, Object>) data;
