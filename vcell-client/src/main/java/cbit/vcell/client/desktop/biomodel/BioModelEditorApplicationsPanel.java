@@ -14,25 +14,38 @@ import org.vcell.documentation.HelpIds;
 import org.vcell.documentation.HelpContext;
 import javax.swing.JPanel;
 import cbit.vcell.client.desktop.biomodel.DocumentEditorTreeModel.DocumentEditorTreeFolderClass;
-import java.awt.GridBagConstraints;
-import java.awt.GridBagLayout;
-import java.awt.Insets;
 import java.beans.PropertyVetoException;
 import java.util.ArrayList;
 import java.util.Hashtable;
 
+import java.awt.BorderLayout;
+import java.awt.Component;
+import java.awt.event.ActionEvent;
+import java.awt.event.KeyEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+
+import javax.swing.AbstractAction;
+import javax.swing.BorderFactory;
 import javax.swing.JButton;
+import javax.swing.JComponent;
 import javax.swing.JFrame;
+import javax.swing.JScrollPane;
+import javax.swing.JSplitPane;
+import javax.swing.JViewport;
+import javax.swing.KeyStroke;
+import javax.swing.SwingUtilities;
 import javax.swing.JLabel;
 import javax.swing.JMenu;
 import javax.swing.JMenuItem;
 import javax.swing.JPopupMenu;
-import javax.swing.SwingConstants;
 import javax.swing.UIManager;
 
 import org.vcell.model.ssld.SsldUtils;
 import org.vcell.util.gui.DialogUtils;
-import org.vcell.util.gui.DownArrowIcon;
+import org.vcell.util.gui.TableRowActions;
+import org.vcell.util.gui.TrashIcon;
+import org.vcell.util.gui.VCellIcons;
 
 import cbit.util.xml.XmlUtil;
 import cbit.vcell.biomodel.BioModel;
@@ -61,7 +74,6 @@ import org.vcell.client.logicalwindow.LWSize;
 @SuppressWarnings("serial")
 public class BioModelEditorApplicationsPanel extends BioModelEditorRightSidePanel<SimulationContext> {
 	private JButton compareButton = null;
-	private JButton moreActionsButton = null;
 	// application popup menu items
 	private JPopupMenu appsPopupMenu = null;
 	private final RunQueuePanel runQueuePanel = new RunQueuePanel(this::openRun); // the model window's runs, newest first
@@ -90,9 +102,7 @@ public class BioModelEditorApplicationsPanel extends BioModelEditorRightSidePane
 	
 	private class EventHandler implements java.awt.event.ActionListener {
 		public void actionPerformed(java.awt.event.ActionEvent e) {
-			if (e.getSource() == moreActionsButton) {
-				moreActionsButtonPressed();
-			} else if (e.getSource() == compareButton) {
+			if (e.getSource() == BioModelEditorApplicationsPanel.this.compareButton) {
 				compareButtonPressed();
 			} else if (e.getSource() == appNewStochApp
 					|| e.getSource() == appNewDeterministicApp
@@ -118,56 +128,104 @@ public class BioModelEditorApplicationsPanel extends BioModelEditorRightSidePane
 	}
         
 	private void initialize() {
-		addNewButton.setName("New Application");
-		addNewButton.setIcon(new DownArrowIcon());
-		DownArrowIcon.keepPushButtonLook(addNewButton);
-		addNewButton.setHorizontalTextPosition(SwingConstants.LEFT);
-		moreActionsButton = new JButton("More Copy Actions");
-		moreActionsButton.setIcon(new DownArrowIcon());
-		DownArrowIcon.keepPushButtonLook(moreActionsButton);
-		moreActionsButton.setHorizontalTextPosition(SwingConstants.LEFT);		
-		compareButton = new JButton("Compare...");
-		
-		// the applications on the left, the runs requested on the right
-		JPanel applicationsPanel = new JPanel(new GridBagLayout());
-		int gridy = 0;
-		GridBagConstraints gbc = new GridBagConstraints();
-		gbc.gridx = 0;
-		gbc.insets = new Insets(4,4,4,4);
-		gbc.gridy = gridy;
-		gbc.weighty = 1.0;
-		gbc.weightx = 1.0;
-		gbc.gridwidth = 7;
-		gbc.fill = GridBagConstraints.BOTH;
-		table.setName("ApplicationsTable");
-		table.getAccessibleContext().setAccessibleName("Applications");
-		applicationsPanel.add(table.getEnclosingScrollPane(), gbc);
-		
-		// the buttons and search: a row that wraps rather than insisting on its width, which would squeeze the navigation column
-		gridy ++;
-		gbc = new GridBagConstraints();
-		gbc.gridx = 0;
-		gbc.gridy = gridy;
-		gbc.weightx = 1.0;
-		gbc.gridwidth = 7;
-		gbc.fill = GridBagConstraints.HORIZONTAL;
-		applicationsPanel.add(org.vcell.util.gui.ButtonRowLayout.withSearch(java.util.List.of(addNewButton, deleteButton, moreActionsButton, compareButton), textFieldSearch), gbc);
-		javax.swing.JSplitPane split = new javax.swing.JSplitPane(javax.swing.JSplitPane.HORIZONTAL_SPLIT, applicationsPanel, runQueuePanel);
+		this.setName("ApplicationsPanel");
+		this.compareButton = new JButton("Compare Applications...");
+		this.compareButton.setName("CompareApplicationsButton");
+		this.compareButton.setToolTipText("Compare two applications: choose both in the table (Ctrl- or Cmd-click the second)");
+		this.addNewButton.setText("Add Application...");
+		this.addNewButton.setName("AddApplicationButton");
+		this.addNewButton.setToolTipText("A new application: deterministic, stochastic, rule-based...");
+		this.table.setName("ApplicationsTable");
+		this.table.getAccessibleContext().setAccessibleName("Applications");
+		this.configureRowButtons();
+
+		// the applications, the last row adding one; then, between them and the runs requested, on the Run Queue's
+		// title line, the tab's buttons and its search
+		this.runQueuePanel.setHeaderTools(this.createToolRow());
+		JComponent applications = this.table.getEnclosingScrollPane();
+		JScrollPane scrollPane = (JScrollPane) SwingUtilities.getAncestorOfClass(JScrollPane.class, this.table);
+		JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, applications, this.runQueuePanel);
 		split.setName("ApplicationsRunQueueSplit");
-		split.setResizeWeight(0.45);
+		split.setResizeWeight(0.5);
 		split.setContinuousLayout(true);
 		split.setBorder(null);
-		setLayout(new java.awt.BorderLayout());
-		add(split, java.awt.BorderLayout.CENTER);
-						
-		compareButton.setEnabled(false);
-		compareButton.addActionListener(eventHandler);		
-		moreActionsButton.setEnabled(false);
-		moreActionsButton.addActionListener(eventHandler);		
-		getJMenuAppCopyAs().addActionListener(eventHandler);
-		getJMenuItemAppCopy().addActionListener(eventHandler);
+		this.setLayout(new BorderLayout());
+		this.setBorder(BorderFactory.createEmptyBorder(4, 4, 0, 4));
+		this.add(split, BorderLayout.CENTER);
+		this.deselectOnBlankClicks(scrollPane);
+
+		this.compareButton.setEnabled(false);
+		this.compareButton.addActionListener(this.eventHandler);
+		this.getJMenuAppCopyAs().addActionListener(this.eventHandler);
+		this.getJMenuItemAppCopy().addActionListener(this.eventHandler);
 	}
-	
+
+	// Compare Applications..., Open Detailed Run View... and the search, narrowing the applications (Cmd-F / Ctrl-F
+	// goes to it): a row that wraps rather than insisting on its width
+	private JComponent createToolRow() {
+		JPanel row = org.vcell.util.gui.ButtonRowLayout.withSearch(
+				java.util.List.of(this.compareButton, this.runQueuePanel.getDetailedViewButton()), this.textFieldSearch);
+		row.setName("ApplicationsToolRow");
+		this.textFieldSearch.setName("ApplicationsSearchField");
+		this.textFieldSearch.getAccessibleContext().setAccessibleName("Search the applications");
+		int menuKey = java.awt.Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
+		this.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(KeyStroke.getKeyStroke(KeyEvent.VK_F, menuKey), "searchApplications");
+		this.getActionMap().put("searchApplications", new AbstractAction() {
+			@Override
+			public void actionPerformed(ActionEvent event) {
+				BioModelEditorApplicationsPanel.this.textFieldSearch.requestFocusInWindow();
+				BioModelEditorApplicationsPanel.this.textFieldSearch.selectAll();
+			}
+		});
+		return row;
+	}
+
+	// A click on no control: on a table's empty space, that table's rows unchosen; anywhere else, both tables'. (The
+	// runs table, filling its view, sees to its own.) With no application chosen, the runs show every application's.
+	// A click goes to the deepest component listening for clicks, so each of the tab's backgrounds listens.
+	private void deselectOnBlankClicks(JScrollPane applicationsScroll) {
+		MouseAdapter blankClick = new MouseAdapter() {
+			@Override
+			public void mousePressed(MouseEvent event) {
+				Component clicked = event.getComponent();
+				boolean inApplications = SwingUtilities.isDescendingFrom(clicked, applicationsScroll);
+				boolean inRuns = BioModelEditorApplicationsPanel.this.runQueuePanel.holdsRunsArea(clicked);
+				if (!inRuns) BioModelEditorApplicationsPanel.this.table.clearSelection();
+				if (!inApplications) BioModelEditorApplicationsPanel.this.runQueuePanel.clearSelection();
+			}
+		};
+		BioModelEditorApplicationsPanel.listenOnBackgrounds(this, blankClick);
+	}
+
+	// the listener on a component and each of its descendants that's only a background: a panel, a label, a scroll
+	// pane or its view, a split pane; not a control, nor what a table or a control holds
+	private static void listenOnBackgrounds(Component component, MouseAdapter listener) {
+		boolean background = component instanceof JPanel || component instanceof JLabel || component instanceof JScrollPane
+				|| component instanceof JViewport || component instanceof JSplitPane;
+		if (!background) return;
+		component.addMouseListener(listener);
+		if (!(component instanceof java.awt.Container container)) return;
+		for (Component child : container.getComponents()) BioModelEditorApplicationsPanel.listenOnBackgrounds(child, listener);
+	}
+
+	// each row's Copy (a menu of the ways to copy it) and Delete, as buttons; the keyboard's Delete does the same to
+	// the chosen rows
+	private void configureRowButtons() {
+		TableRowActions.install(this.table, java.util.List.of(
+				TableRowActions.Action.always(VCellIcons.copySimIcon, "Copy this application...",
+						(row, invoker, button) -> this.getMoreActionsPopupMenu().show(invoker, button.x, button.y + button.height)),
+				TableRowActions.Action.always(new TrashIcon(), "Delete this application", (row, invoker, button) -> this.deleteButtonPressed())),
+				this.addNewButton);
+		this.table.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_DELETE, 0), "deleteApplications");
+		this.table.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_BACK_SPACE, 0), "deleteApplications");
+		this.table.getActionMap().put("deleteApplications", new AbstractAction() {
+			@Override
+			public void actionPerformed(ActionEvent event) {
+				BioModelEditorApplicationsPanel.this.deleteButtonPressed();
+			}
+		});
+	}
+
 	public static void main(java.lang.String[] args) {
 		try {
 			UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
@@ -209,13 +267,6 @@ public class BioModelEditorApplicationsPanel extends BioModelEditorRightSidePane
 		getNewAppPopupMenu().show(invoker, x, y);
 	}
 
-	private void moreActionsButtonPressed() {
-		int[] rows = table.getSelectedRows();
-		if (rows != null && rows.length == 1) {					
-			getMoreActionsPopupMenu().show(moreActionsButton, 0, addNewButton.getHeight());
-		}
-	}
-	
 	private void compareButtonPressed() {
 		int[] rows = table.getSelectedRows();
 		if (rows == null || rows.length != 2) {
@@ -273,28 +324,30 @@ public class BioModelEditorApplicationsPanel extends BioModelEditorRightSidePane
 	}
 	
 	protected void deleteButtonPressed() {
-		int[] rows = table.getSelectedRows();
-		if (rows == null || rows.length == 0) {
-			return;
+		java.util.List<SimulationContext> applications = new ArrayList<>();
+		for (int row : this.table.getSelectedRows()) {
+			SimulationContext application = this.tableModel.getValueAt(row);
+			if (null != application) applications.add(application);
 		}
-		String confirm = PopupGenerator.showOKCancelWarningDialog(this, "Deleting application(s)", "Are you sure you want to delete selected application(s)?");
-		if (confirm.equals(UserMessage.OPTION_CANCEL)) {
-			return;
-		}
-		ArrayList<SimulationContext> deleteList = new ArrayList<SimulationContext>();
-		for (int r : rows) {
-			SimulationContext simContext = tableModel.getValueAt(r);
-			if (simContext != null) {
-				deleteList.add(simContext);
-			}
-		}
+		this.confirmAndDelete(applications);
+	}
+
+	// the applications deleted, with their simulations, once the user says so
+	private void confirmAndDelete(java.util.List<SimulationContext> applications) {
+		if (applications.isEmpty()) return;
+		int simulations = 0;
+		for (SimulationContext application : applications) simulations += application.getSimulations().length;
+		String what = 1 == applications.size() ? "application '" + applications.get(0).getName() + "'" : applications.size() + " applications";
+		String whose = 1 == applications.size() ? "its" : "their";
+		String along = 0 == simulations ? "" : ", with " + whose + " " + (1 == simulations ? "simulation" : simulations + " simulations") + ",";
+		String confirm = PopupGenerator.showOKCancelWarningDialog(this, "Delete " + (1 == applications.size() ? "Application" : "Applications"),
+				"Delete " + what + along + " from the model?");
+		if (UserMessage.OPTION_CANCEL.equals(confirm)) return;
 		try {
-			for (SimulationContext sc : deleteList) {
-				deleteApplication(sc);
-			}
-		} catch (PropertyVetoException ex) {
-			ex.printStackTrace();
-			DialogUtils.showErrorDialog(BioModelEditorApplicationsPanel.this, ex.getMessage());
+			for (SimulationContext application : applications) this.deleteApplication(application);
+		} catch (PropertyVetoException exception) {
+			exception.printStackTrace();
+			DialogUtils.showErrorDialog(this, exception.getMessage());
 		}
 	}
 
@@ -306,9 +359,14 @@ public class BioModelEditorApplicationsPanel extends BioModelEditorRightSidePane
 	@Override
 	protected void tableSelectionChanged() {
 		super.tableSelectionChanged();
-		int[] rows = table.getSelectedRows();			
-		compareButton.setEnabled(rows != null && rows.length == 2);
-		moreActionsButton.setEnabled(rows != null && rows.length == 1);
+		int[] rows = this.table.getSelectedRows();
+		this.compareButton.setEnabled(2 == rows.length);
+		java.util.List<SimulationContext> chosen = new ArrayList<>();
+		for (int row : rows) {
+			SimulationContext application = this.tableModel.getValueAt(row);
+			if (null != application) chosen.add(application);
+		}
+		this.runQueuePanel.showOnly(chosen);
 	}
 
 	private javax.swing.JPopupMenu getMoreActionsPopupMenu() {

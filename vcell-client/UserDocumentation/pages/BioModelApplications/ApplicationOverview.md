@@ -46,17 +46,29 @@ network-free applications can be made:
   [Network-free](../Appendix/Definitions.md#rule-based) applications do not allow spatial geometry
   (compartmental only).
 
-The Application directory displays the Applications associated with the BioModel. The main window
-lists the applications on the left, with buttons to create new applications or to delete or copy
-applications.
+The Application directory displays the Applications associated with the BioModel. Its tab shows the
+applications above, and the runs requested from them below:
 
-On the right, the **Run Queue** lists the simulation runs requested from this model, the most
-recently dispatched first: each simulation's latest run on the VCell server, and each Quick Run
-started on this computer, with where it runs and its status (a running run shows its progress).
-Double-click a run to open its application's simulations, with that simulation selected. The **View
-Simulation Jobs...** button opens [View Simulation Jobs](../Introduction/ViewSimStatus.md), to
-search all of your jobs on the server, from every model; like Account > View Simulation Jobs, it is
-available while connected.
+- the applications table. At the right of each row, the copy button offers **Copy**, an exact copy
+  of the application, and **Copy As**, a copy as another kind; the trash can deletes the
+  application, with its simulations, once you confirm. The **Delete** key deletes the selected
+  applications the same way, and the context-menu key (or **Shift+F10**) opens a menu of the selected
+  row's buttons. The table's last row, **Add Application...**, offers the kinds of application to add;
+- between the two, on the Run Queue's title line, **Compare Applications...**, available while two
+  applications are selected (see [Comparing Applications](CompareApplications.md));
+  **Open Detailed Run View...**, which opens [View Simulation Jobs](../Introduction/ViewSimStatus.md)
+  to search all of your jobs on the server, from every model (like Account > View Simulation Jobs,
+  it is available while connected); and **Search** (**Cmd+F**, or **Ctrl+F** on Windows and Linux,
+  goes to it), which shows only the applications whose names contain its text;
+- the **Run Queue**, the simulation runs requested from this model, the most recently dispatched
+  first: each simulation's latest run on the VCell server, and each Quick Run started on this
+  computer, with where it runs and its status (a running run shows its progress). While
+  applications are selected above, it lists only their runs, and its title names them. Its title
+  counts the runs listed, as in "2 Running: 5 Total (40%)", the percent being the share of them
+  running. Double-click a run to open its application's simulations, with that simulation selected.
+
+Click a table's empty space to deselect its rows, or the tab anywhere else outside the tables (the
+title line, say) to deselect both; with no application selected, the Run Queue lists every run.
 
 Properties for a selected object (e.g. species, reaction, simulation) are displayed in the
 Properties Pane below the main window.
@@ -86,8 +98,8 @@ before the application can be created; while there are any, **Create Application
 pressed. Applications can be added only to your own models: on someone else's (a tutorial, or a
 published model), **Save As...** beside it saves a copy of your own to add them to. To draw a new
 geometry, or make one from images, use the new application's Geometry tab. Right-clicking
-"Applications" and the **New Application** button above the applications table offer the kinds as a
-menu.
+"Applications", and **Add Application...** at the bottom of the applications table, offer the kinds
+as a menu.
 
 **View/Edit** application components and properties by double-clicking, or selecting the + icon
 beside, the 'Applications' tree in the navigation panel to expose the names of applications
