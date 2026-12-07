@@ -14,6 +14,40 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+## [8.3.7.18] - 2026-12-07
+
+**Highlights.** Public Chombo results that answered `500` on `/api/v2` (and most likely through RPC, which shares the
+readers) now read: the post-processing statistics of runs with an exact solution, meshes with empty tables, and 2014-era
+meshes without `featurephasevols`. The VTU endpoints answer `400 unsupported-format` for Chombo results saved only in
+VCell's format, and a failed `squeue` is named in the sched log instead of an NPE.
+
+### Added
+- `/api/v2` `info.outputs.vtu` (additive): true for moving boundary results and for Chombo results saved in Chombo's
+  format; false for Chombo results saved in VCell's format (`SaveChomboOutput=false`). If the `.simtask.xml` cannot be
+  read the flag stays true (logged at warn).
+
+### Fixed
+- `/api/v2` VTU (`vtu/variables`, `vtu/meshes`, `vtu/field-values`, #2491): a Chombo result saved in VCell's format has no
+  Chombo HDF5 files to build VTU from; the three endpoints now answer `400 validation-failed`, code
+  `unsupported-format`, before any VTU read, instead of `500` (53 of 93 public Chombo results on dev). The Chombo mesh
+  file and the field values still serve these results. RPC is unchanged (`SimulationData.hasChomboFormatOutput()` is the
+  extracted check `getChomboFiles` already made).
+- Chombo readers (#2492), three failures on public results, each an `info` `500` (30 of 33 runs) or a VTU `500`:
+  `Hdf5PostProcessor.StatisticType` knew neither `l2Error` nor `L2Error` nor `maxError` (post-processing files of runs with
+  an `EXACT` solution), and variables are now numbered in the order their names appear instead of by `channel / 4`
+  (Chombo writes 2, 4 or 6 statistics per variable, Smoldyn 2); `CartesianMeshChombo` and `ChomboFileReader` read a
+  mesh table with zero rows as an empty table (`ArrayIndexOutOfBoundsException: 1` after the HDF5 library switch);
+  `ChomboFileReader.readMesh` no longer throws an NPE on meshes written before `featurephasevols`. RPC goes through the
+  same readers, so it most likely failed the same way.
+- sched (#2486): a failed `squeue` (ssh failing on every host) is reported as `squeue failed (exit N): stderr`, and empty
+  `squeue` output as an `IOException`, instead of an NPE on the missing header. Log message only: every caller takes
+  the same catch path as before; the state machine, dispatch and kill decisions are unchanged.
+
+### Notes for API consumers
+- `/api/v2`: `info.outputs` gains `vtu` (additive). The VTU endpoints answer `400` `unsupported-format` where they
+  answered `500` for Chombo results saved in VCell's format; check `info.outputs.vtu` first.
+- Desktop RPC wire is unchanged.
+
 ## [8.3.7.17] - 2026-12-06
 
 **Highlights.** The `/api/v2` data area gains the non-spatial results (ODE, stochastic, NFSim and Langevin tables and
