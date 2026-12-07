@@ -41,6 +41,9 @@ import org.vcell.api.mapping.data.FieldValuesMapper;
 import org.vcell.solver.fenics.FenicsLocatedSamples;
 import org.vcell.solver.fenics.FenicsSamples;
 import org.vcell.api.mapping.data.NonSpatialTableMapper;
+import org.vcell.api.mapping.data.VtuMapper;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.vcell.util.DataAccessException;
 import org.vcell.vis.io.VtuFileContainer;
 import org.vcell.vis.io.VtuVarInfo;
@@ -66,6 +69,8 @@ import org.vcell.vis.io.VtuVarInfo;
  * the Chombo sentinel in the array it returns (row 3 (b)).
  */
 public final class SimulationStorage implements DatasetStorage {
+
+    private static final Logger lg = LogManager.getLogger(SimulationStorage.class);
 
     /** The data service's expiry ({@code SimDataServer}). */
     static final long CACHE_EXPIRY_MS = 20 * Cachetable.minute;
@@ -179,12 +184,36 @@ public final class SimulationStorage implements DatasetStorage {
                     }
                 }
             }
-            return new StoredMetadata(DatasetInfoMapper.formatOf(nonSpatial, chombo, movingBoundary, comsol), times,
-                    identifiers, functions, particles, nfsim, batchTables, trajectory, siteIds);
+            ResultsFormat format = DatasetInfoMapper.formatOf(nonSpatial, chombo, movingBoundary, comsol);
+            return new StoredMetadata(format, times, identifiers, functions, particles, nfsim, batchTables, trajectory,
+                    siteIds, hasVtu(id, format, vcData));
         } catch (DataAccessException e) {
             throw e;
         } catch (IOException | RuntimeException | cbit.vcell.parser.ExpressionBindingException e) {
             throw new DataAccessException("could not read the metadata of " + id.getID() + ": " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Whether the results have VTU meshes (3D viewer design §7): moving boundary results, and Chombo results saved in
+     * Chombo's format, which the VTU paths read ({@code SimulationData.getChomboFiles}). A Chombo run saved only in
+     * VCell's format has none, as its {@code .simtask.xml} says. When that file cannot be read the answer is true, so the
+     * VTU endpoints report the read's own failure, as before.
+     */
+    static boolean hasVtu(SimResampleInfoProvider id, ResultsFormat format, VCData vcData) {
+        if (!VtuMapper.VTU_FORMATS.contains(format)) {
+            return false;
+        }
+        if (format != ResultsFormat.CHOMBO || !(vcData instanceof SimulationData sd)) {
+            return true;
+        }
+        try {
+            return sd.hasChomboFormatOutput();
+        } catch (IOException | cbit.vcell.xml.XmlParseException | cbit.vcell.parser.ExpressionException | RuntimeException e) {
+            // no or an unreadable .simtask.xml
+            lg.warn("{}: could not tell whether its Chombo results were saved in Chombo's format: {}", id.getID(),
+                    e.getMessage());
+            return true;
         }
     }
 

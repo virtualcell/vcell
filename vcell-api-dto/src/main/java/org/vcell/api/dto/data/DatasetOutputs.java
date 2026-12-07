@@ -6,7 +6,8 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
 
 /**
  * Which outputs of a dataset exist besides its variables (docs/api-v2-dataset-metadata-design.md §2.2, DM-6;
- * docs/api-v2-nonspatial-results-design.md §3.4). Their content is read elsewhere.
+ * docs/api-v2-nonspatial-results-design.md §3.4; docs/api-v2-3d-viewer-data-design.md §7 for {@code vtu}). Their content
+ * is read elsewhere.
  */
 @Schema(description = "Which outputs of the dataset exist besides its variables. Their content is read "
         + "elsewhere.")
@@ -26,10 +27,14 @@ public record DatasetOutputs(
         boolean langevinTrajectory,
         @Schema(required = true, description = "True when the names of the trajectory's sites were saved (read them "
                 + "at …/langevin-trajectory/site-ids).")
-        boolean langevinSiteIds) {
+        boolean langevinSiteIds,
+        @Schema(required = true, description = "True when the dataset has VTU meshes (read them at …/vtu/variables, "
+                + "…/vtu/meshes and …/vtu/field-values): Chombo results saved in Chombo's format, and moving boundary "
+                + "results. False for every other result, including Chombo results saved only in VCell's format.")
+        boolean vtu) {
 
-    /** The outputs of a dataset without non-spatial tables or a Langevin trajectory. */
+    /** The outputs of a dataset without non-spatial tables, a Langevin trajectory or VTU meshes. */
     public DatasetOutputs(boolean particles, boolean nfsimMolecularConfigurations) {
-        this(particles, nfsimMolecularConfigurations, List.of(), false, false);
+        this(particles, nfsimMolecularConfigurations, List.of(), false, false, false);
     }
 }
