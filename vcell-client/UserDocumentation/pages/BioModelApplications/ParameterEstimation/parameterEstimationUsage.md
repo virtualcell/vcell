@@ -4,29 +4,34 @@ This section describes about how to use COPASI based parameter estimation in the
 
 If you have a non-spatial deterministic model and have questions on some model paramters (say
 kinetic rate constants), you can run a parameter estimation to get model parameters estimated. To
-start your parameter estimation, select your non-spatial deterministic application and click on the
-"Parameter Estimation" tab.
+start your parameter estimation, open your non-spatial deterministic application in the Model
+Navigator and choose its **Parameter Estimation**.
 
-- **Create a new parameter estimation task**
+- **Parameter estimation tasks**
 
-- On top of the "Parameter Esimation" tab, click “New…” button. A window will pop up to prompt you
-  to enter a name for the new task. After you click “OK”, the newly created task will show up in the
-  drop down menu named "Select a Task".
+- **Parameter Estimation** lists the application's tasks: for each, how many parameters it
+  estimates, its experimental data and its best fit so far. Each task is also in the Model
+  Navigator, under Parameter Estimation, with its four sections under it: **Parameters**,
+  **Experimental Data Import**, **Experimental Data Mapping** and **Run Task**. Choose a section
+  there (or its tab), or double-click a task in the list outside its name (or choose it and press
+  **Enter**) to open it on its Parameters.
 
-  ![](../../../images/pe_new.png)
+- **Add Task...**, the list's last row, makes a new task: name it, and it opens on its Parameters.
+  A new application has one task already, DefaultTask.
 
 - **Add parameter to be estimated**
 
-- Click on the "Parameters" tab under "Parameter Estimation". You can add parameters you want to be
-  estimated by clicking the "add parameters" button. A "Select Parameters" window will pop up. You
-  then can select one or more parameters (use "control" or "shift" + mouse click) in the window.
+- Choose the task's **Parameters**. You can add parameters you want to be estimated with **Add
+  Parameters...**, the table's last row. A "Select Parameters" window will pop up. You then can
+  select one or more parameters (use "control" or "shift" + mouse click) in the window.
 
   ![](../../../images/pe_addParameter.gif)
 
   Click on the "OK" button. The selected parameters will show up in a table. In this table, you can
   change initial guess, lower and upper bounds of the parameters just by double clicking the
   corresponding table cells. Right-click menu allows copy/paste of "Initial Guess" values and items
-  to edit other table values.
+  to edit other table values. The trash can at the right of a parameter's row (or **Delete**, on
+  the chosen parameters) takes it out of the estimation.
 
   ![](../../../images/pe_parameterTable.png)
 
@@ -76,6 +81,9 @@ start your parameter estimation, select your non-spatial deterministic applicati
   parameter estimation task and add an annotation. click the 'Problems' tab to see more information
   about any problems in the model.
 
-- **Copy and delete a parameter estimation task**
+- **Copy, rename and delete a parameter estimation task**
 
-- You can copy or delete a parameter estimation task by clicking “Copy…” or “Delete” button.
+- In Parameter Estimation's list, the copy button at the right of a task's row copies it, with its
+  parameters and data, as "name Copy1"; the trash can deletes it (VCell asks first), as does
+  **Delete** on the chosen task. Double-click a task's name to rename it, or rename it in the
+  Object Properties pane.
