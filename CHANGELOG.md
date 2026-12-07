@@ -14,6 +14,25 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+## [8.3.7.19] - 2026-12-07
+
+**Highlights.** Anonymous callers of `/api/v1` read public documents again instead of getting `500`, and Chombo
+simulations saved before 2017 load their task description. The desktop client opens straight into anonymous mode with a
+redesigned welcome window and New Application form, and a sign-in left waiting in the browser no longer blocks it.
+
+### Changed
+- Desktop (#2453): the welcome window opens straight into anonymous mode and signs in again if you did not log out last
+  time; Personal is split into Private, Shared With Others, Shared With Me and Public, with an option to list each model
+  on one line. The model window shows who owns the model (status bar and title bar) and no longer saves on closing when
+  you cancel saving someone else's model; *Open Model Database Explorer* is split into **Welcome Window** and
+  **Database Explorer**, and the Model Explorer opens shallow. In the BioModel editor the navigator has its own icons
+  and a **New Application** row in place of the [+] buttons; New Application is a three-column form (name, kind,
+  starting point and geometry; description, spatial or not, and a first simulation with its solver; warnings and
+  errors), available on your own models only (on someone else's, Save As... is offered). The reaction diagram folds its
+  tools into groups, physiology tables get a tool bar, expressions in tables are drawn sharp with superscript
+  exponents, rule-based depictions scale with the text, and files open in the system's own file dialog. The help pages
+  are updated to match.
+
 ### Fixed
 - Desktop: a sign-in left waiting in the browser no longer blocks the client. Started with a saved sign-in whose
   browser session had expired, VCell waited up to 10 minutes for the browser while holding its task dispatcher, so a
