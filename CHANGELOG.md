@@ -14,6 +14,14 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+## [8.3.7.17] - 2026-12-06
+
+**Highlights.** The `/api/v2` data area gains the non-spatial results (ODE, stochastic, NFSim and Langevin tables and
+files) and the 3D viewer's remaining data (VTU, FEniCSx bundles, Chombo mesh), server side only: the desktop still uses
+RPC for them until a later switch after a dev soak. The v1 MathModel endpoints no longer answer `500` to anonymous
+callers, and an unsupported `Accept` header answers `406` instead of `500`. The RPC wire-compatibility gates (core and
+strong tier) land, and the Database service checks read access when returning a simulation.
+
 ### Added
 - RPC wire compatibility, core tier (docs/rpc-wire-compatibility.md): server releases must stay wire-compatible with
   desktops from the 2027-01-05 master-line release on, as long as the desktop still uses RPC. The 186 unpinned classes
@@ -74,7 +82,19 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   now keeps the status of a 4xx `WebApplicationException` (`406`, `405`, `415`, ...). #2458, #2459
 
 ### Security
-- Database service: access checks for the `getSimulationXML` RPC method.
+- Database service: `getSimulationXML` checks read access when returning a simulation.
+
+### Changed (docs)
+- Characterization tests and measurement scripts for the `/api/v2` documents design (#2482); tests and docs only, no
+  behaviour change.
+
+### Notes for API consumers
+- `/api/v1`: `vcml_download` (and other endpoints) called with an unsupported `Accept`, e.g. `Accept: application/xml` on
+  bioModel `vcml_download`, now answers `406` instead of `500`. Anonymous `GET /api/v1/mathModel/...` follows the
+  BioModel rules instead of answering `500`.
+- `/api/v2`: new data endpoints (feature groups `data.nonspatial`, `data.vtu`, `data.fenics-bundle` in capabilities).
+  `dataset-info/4` replaces the previous representation, so a dataset's info ETag changes once after this release.
+- Desktop RPC wire is unchanged.
 
 ## [8.3.7.16] - 2026-12-06
 
