@@ -15,6 +15,11 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 ## [Unreleased]
 
 ### Fixed
+- Chombo simulations saved before 2017 have a task description the reader refused, so the simulation loaded without
+  one (logged at `ERROR` with the whole text): a `MeshRefinement` of `RefinementLevel` blocks (written 2012-2015), or
+  `RefinementRoi` blocks that carry their own `TagsGrow` (2015-2017; "unexpected identifier 2"). Both now read into
+  the current form: each legacy level becomes a membrane ROI at that level (its ROI expression, or `1.0` without one),
+  and a legacy `TagsGrow` becomes the spec's `TagsGrow` unless the spec sets its own. The written format is unchanged.
 - `/api/v1`: anonymous reads of public documents answered `500` ("Improper parameters for getVersionables"):
   `GET /bioModel/summaries`, `/bioModel/{id}/summary`, `/geometry/summaries`, `/geometry/{id}`, `/image/summaries`
   and `/image/{id}`. Every v1 document read now resolves an anonymous caller the same way
