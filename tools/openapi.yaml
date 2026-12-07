@@ -513,6 +513,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VCellHTTPError'
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\

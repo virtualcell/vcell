@@ -20,6 +20,12 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   `RefinementRoi` blocks that carry their own `TagsGrow` (2015-2017; "unexpected identifier 2"). Both now read into
   the current form: each legacy level becomes a membrane ROI at that level (its ROI expression, or `1.0` without one),
   and a legacy `TagsGrow` becomes the spec's `TagsGrow` unless the spec sets its own. The written format is unchanged.
+- `/api/v1`: anonymous reads of public documents answered `500` ("Improper parameters for getVersionables"):
+  `GET /bioModel/summaries`, `/bioModel/{id}/summary`, `/geometry/summaries`, `/geometry/{id}`, `/image/summaries`
+  and `/image/{id}`. Every v1 document read now resolves an anonymous caller the same way
+  (`UserRestService.getReaderFromIdentity`). `GET /bioModel/{id}/summary` answers `404` for a model the caller cannot
+  read (it answered `500`). `GET /geometry/summary/{id}` and `/image/summary/{id}` still read the caller's own
+  geometries and images only, so an anonymous caller gets `404` there (it got `500`).
 
 ## [8.3.7.18] - 2026-12-07
 

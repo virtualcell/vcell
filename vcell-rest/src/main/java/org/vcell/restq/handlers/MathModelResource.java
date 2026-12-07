@@ -11,7 +11,6 @@ import org.eclipse.microprofile.openapi.annotations.Operation;
 import org.eclipse.microprofile.openapi.annotations.parameters.Parameter;
 import org.eclipse.microprofile.openapi.annotations.parameters.RequestBody;
 import org.jdom2.JDOMException;
-import org.vcell.restq.Main;
 import org.vcell.restq.errors.exceptions.*;
 import org.vcell.restq.handlers.dto.PublicationInfoRep;
 import org.vcell.restq.handlers.dto.VersionRep;
@@ -59,10 +58,7 @@ public class MathModelResource {
     @Path("/{id}")
     @Operation(operationId = "getVCML", description = "Returns MathModel in VCML format.")
     public String getMathModel(@PathParam("id") String id) throws DataAccessWebException, NotFoundWebException, PermissionWebException {
-        User user = userRestService.getUserOrAnonymousFromIdentity(securityIdentity);
-        if (user == null) {
-            user = Main.DUMMY_USER; // anonymous: public models only, as for BioModel
-        }
+        User user = userRestService.getReaderFromIdentity(securityIdentity);
         try{
             BigString result = mathModelService.getMathModelVCML(user, new KeyValue(id));
             XmlUtil.vetXMLForMaliciousEntities(result.toString());
@@ -83,10 +79,7 @@ public class MathModelResource {
     @Path("/summary/{id}")
     @Operation(operationId = "getSummary", description = "All of the text based information about a MathModel (summary, version, publication status, etc...), but not the actual MathModel itself.")
     public MathModelSummary getMathModelSummary(@PathParam("id") String id) throws DataAccessWebException, NotFoundWebException, PermissionWebException {
-        User user = userRestService.getUserOrAnonymousFromIdentity(securityIdentity);
-        if (user == null) {
-            user = Main.DUMMY_USER; // anonymous: public models only, as for BioModel
-        }
+        User user = userRestService.getReaderFromIdentity(securityIdentity);
         try{
             MathModelInfo info = mathModelService.getMathModelInfo(user, new KeyValue(id));
             if (info == null) {
@@ -109,10 +102,7 @@ public class MathModelResource {
     public List<MathModelSummary> getMathModelSummaries(
             @Parameter(required = false, description = "Include MathModel summaries that are public and shared with the requester. Default is true.")
             @QueryParam("includePublicAndShared") Optional<Boolean> includePublicAndShared) throws DataAccessWebException, ObjectNotFoundException {
-        User user = userRestService.getUserOrAnonymousFromIdentity(securityIdentity);
-        if (user == null) {
-            user = Main.DUMMY_USER; // anonymous: public models only, as for BioModel
-        }
+        User user = userRestService.getReaderFromIdentity(securityIdentity);
         try{
             MathModelInfo[] infos = mathModelService.getMathModelInfos(user, includePublicAndShared.orElse(true));
             ArrayList<MathModelSummary> summaries = new ArrayList<>();

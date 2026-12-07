@@ -13,7 +13,6 @@ import org.eclipse.microprofile.openapi.annotations.Operation;
 import org.eclipse.microprofile.openapi.annotations.parameters.Parameter;
 import org.eclipse.microprofile.openapi.annotations.parameters.RequestBody;
 import org.jdom2.JDOMException;
-import org.vcell.restq.Main;
 import org.vcell.restq.errors.exceptions.*;
 import org.vcell.restq.handlers.dto.PublicationInfoRep;
 import org.vcell.restq.handlers.dto.VersionRep;
@@ -50,10 +49,7 @@ public class BioModelResource {
     @Operation(operationId = "getBioModel", summary = "Get BioModel.")
     @Produces(MediaType.APPLICATION_JSON)
     public BioModel getBioModelInfo(@PathParam("bioModelID") String bioModelID) throws DataAccessWebException, NotFoundWebException, PermissionWebException {
-        User vcellUser = userRestService.getUserOrAnonymousFromIdentity(securityIdentity);
-        if (vcellUser == null) {
-            vcellUser = Main.DUMMY_USER;
-        }
+        User vcellUser = userRestService.getReaderFromIdentity(securityIdentity);
         try {
             BioModelRep bioModelRep = bioModelRestService.getBioModelRep(new KeyValue(bioModelID), vcellUser);
             return BioModel.fromBioModelRep(bioModelRep);
@@ -70,10 +66,14 @@ public class BioModelResource {
     @Path("{bioModelID}/summary")
     @Operation(operationId = "getBioModelSummary", summary = "All of the text based information about a BioModel (summary, version, publication status, etc...), but not the actual BioModel itself.")
     @Produces(MediaType.APPLICATION_JSON)
-    public BioModelSummary getBioModelContext(@PathParam("bioModelID") String bioModelID) throws PermissionWebException, DataAccessWebException {
-        User vcellUser = userRestService.getUserOrAnonymousFromIdentity(securityIdentity);
+    public BioModelSummary getBioModelContext(@PathParam("bioModelID") String bioModelID) throws PermissionWebException, DataAccessWebException, NotFoundWebException {
+        User vcellUser = userRestService.getReaderFromIdentity(securityIdentity);
         try{
             BioModelInfo info = bioModelRestService.getBioModelInfo(vcellUser, new KeyValue(bioModelID));
+            if (info == null) {
+                // no such model, or not one the caller can read
+                throw new NotFoundWebException("BioModel with id " + bioModelID + " was not found");
+            }
             return BioModelSummary.fromBioModelInfo(info);
         } catch (PermissionException e){
             throw new PermissionWebException(e.getMessage(), e);
@@ -90,7 +90,7 @@ public class BioModelResource {
             @Parameter(description = "Includes BioModel summaries that are public or shared with requester. Default is true.")
             @QueryParam("includePublicAndShared") Optional<Boolean> includePublicAndShared) throws DataAccessWebException {
         try{
-            User vcellUser = userRestService.getUserOrAnonymousFromIdentity(securityIdentity);
+            User vcellUser = userRestService.getReaderFromIdentity(securityIdentity);
             BioModelInfo[] infos = bioModelRestService.getBioModelInfos(vcellUser, includePublicAndShared.orElse(true));
             BioModelSummary[] contexts = new BioModelSummary[infos.length];
             for (int i = 0; i < infos.length; i ++){
@@ -107,10 +107,7 @@ public class BioModelResource {
     @Operation(operationId = "getBioModelVCML", summary = "Get the BioModel in VCML format.")
     @Produces(MediaType.TEXT_XML)
     public String getBioModelVCML(@PathParam("bioModelID") String bioModelID) throws DataAccessWebException, NotFoundWebException, PermissionWebException {
-        User vcellUser = userRestService.getUserOrAnonymousFromIdentity(securityIdentity);
-        if (vcellUser == null) {
-            vcellUser = Main.DUMMY_USER;
-        }
+        User vcellUser = userRestService.getReaderFromIdentity(securityIdentity);
         try {
             String vcml = bioModelRestService.getBioModel(vcellUser, new KeyValue(bioModelID));
             XmlUtil.vetXMLForMaliciousEntities(vcml);
