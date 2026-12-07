@@ -207,6 +207,10 @@ public abstract class VCellIcons {
     public final static Icon settingsIcon = getScaledIcon(makeIcon("/icons/app_settings.gif"));
     public final static Icon protocolsIcon = getScaledIcon(makeIcon("/icons/app_protocols.png"));
     public final static Icon fittingIcon = getScaledIcon(makeIcon("/icons/app_fitting.gif"));
+    // a parameter estimation task and its sections (from COPASI, see /icons/copasi/README.md)
+    public final static Icon estimationTaskIcon = getScaledIcon(makeIcon("/icons/copasi/bars.png"));
+    public final static Icon experimentalDataIcon = getScaledIcon(makeIcon("/icons/copasi/fileOpen.png"));
+    public final static Icon runTaskIcon = getScaledIcon(makeIcon("/icons/copasi/playerStart.png"));
 
     // model
     public final static Icon tableIcon = getScaledIcon(makeIcon("/icons/table_icon.gif"));

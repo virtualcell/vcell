@@ -10,41 +10,27 @@
 
 package cbit.vcell.client.desktop.biomodel;
 
-import cbit.vcell.client.laf.VCellFonts;
 import java.awt.BorderLayout;
-import java.awt.Dimension;
-import java.awt.FlowLayout;
-import java.awt.Font;
+import java.awt.CardLayout;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseListener;
-import java.beans.PropertyVetoException;
-import java.util.Hashtable;
 
-import javax.swing.DefaultListCellRenderer;
 import javax.swing.JButton;
-import javax.swing.JComboBox;
-import javax.swing.JLabel;
 import javax.swing.JPanel;
 
-import org.vcell.optimization.gui.AnalysisTaskComboBoxModel;
 import org.vcell.optimization.gui.ParameterEstimationRunTaskPanel;
 import org.vcell.optimization.gui.ParameterMappingPanel;
 import org.vcell.optimization.gui.ReferenceDataMappingSpecTableModel;
 import org.vcell.optimization.gui.ReferenceDataPanel;
-import org.vcell.util.TokenMangler;
-import org.vcell.util.UtilCancelException;
 import org.vcell.util.gui.DefaultScrollTableCellRenderer;
 import org.vcell.util.gui.DialogUtils;
 import org.vcell.util.gui.ScrollTable;
 
-import cbit.vcell.client.PopupGenerator;
 import cbit.vcell.client.constants.GuiConstants;
 import cbit.vcell.client.desktop.biomodel.DocumentEditorTreeModel.DocumentEditorTreeFolderClass;
 import cbit.vcell.client.desktop.biomodel.SelectionManager.ActiveView;
 import cbit.vcell.client.desktop.biomodel.SelectionManager.ActiveViewID;
 import cbit.vcell.client.server.UserPreferences;
-import cbit.vcell.client.task.AsynchClientTask;
-import cbit.vcell.client.task.ClientTaskDispatcher;
 import cbit.vcell.mapping.SimulationContext;
 import cbit.vcell.math.ReservedVariable;
 import cbit.vcell.model.Kinetics;
@@ -62,14 +48,15 @@ import cbit.vcell.parser.SymbolTableEntry;
 @SuppressWarnings("serial")
 public class ParameterEstimationPanel extends ApplicationSubPanel {
 
-	private JPanel taskTablePanel;
 	private SimulationContext simulationContext;
-	private JButton deleteTaskButton = null;
-	private JButton newTaskButton = null;
 	private IvjEventHandler eventHandler = new IvjEventHandler();
-	private JButton copyTaskButton;
-	private JComboBox taskComboBox = null;
-	private AnalysisTaskComboBoxModel analysisTaskComboBoxModel;	
+	// Parameter Estimation's own view is the list of tasks; a task's view is the tabs of its sections
+	private static final String TASK_LIST_CARD = "tasks";
+	private static final String TASK_CARD = "task";
+	private final CardLayout cardLayout = new CardLayout();
+	private final JPanel cards = new JPanel(this.cardLayout);
+	private ParameterEstimationTaskListPanel taskListPanel = null;
+	private boolean showingTaskList = true;
 	
 	private ParameterMappingPanel parameterMappingPanel = null;
 	private ParameterEstimationRunTaskPanel runTaskPanel = null;
@@ -99,18 +86,15 @@ public class ParameterEstimationPanel extends ApplicationSubPanel {
 	
 	private class IvjEventHandler implements java.awt.event.ActionListener, java.beans.PropertyChangeListener, javax.swing.event.ListSelectionListener, MouseListener {
 		public void actionPerformed(java.awt.event.ActionEvent e) {
-			if (e.getSource() == getNewAnalysisTaskButton()) 
-				newParameterEstimationTaskButton_ActionPerformed();
-			else if (e.getSource() == getDeleteAnalysisTaskButton()) 
-				deleteAnalysisTaskButton_ActionPerformed();
-			else if (e.getSource() == getCopyButton()) 
-				copyAnalysisTaskButton_ActionPerformed();
-			else if (e.getSource() == getAnalysisTaskComboBox()) 
-				analysisTaskComboBox_ActionPerformed();
-			else if (e.getSource() == getMapButton()) 
+			if (e.getSource() == getMapButton()) 
 				mapButton_ActionPerformed();
 		};
 		public void propertyChange(java.beans.PropertyChangeEvent evt) {
+			if (evt.getSource() == ParameterEstimationPanel.this.simulationContext && SimulationContext.PROPERTY_NAME_ANALYSIS_TASKS.equals(evt.getPropertyName())) {
+				ParameterEstimationTask shown = ParameterEstimationPanel.this.fieldParameterEstimationTask;
+				if (!ParameterEstimationPanel.this.holdsTask(shown)) ParameterEstimationPanel.this.setParameterEstimationTask(null); // deleted
+				return;
+			}
 			if (fieldParameterEstimationTask != null) {
 				if (evt.getSource() == fieldParameterEstimationTask && (evt.getPropertyName().equals(ParameterEstimationTask.PROPERTY_NAME_OPTIMIZATION_RESULT_SET))) { 
 					optimizationResultSet_This(fieldParameterEstimationTask.getOptimizationResultSet());
@@ -148,7 +132,77 @@ public class ParameterEstimationPanel extends ApplicationSubPanel {
 	
 	@Override
 	public ActiveView getActiveView() {
-		return new ActiveView(simulationContext, DocumentEditorTreeFolderClass.PARAMETER_ESTIMATION_NODE, ActiveViewID.parameter_estimation);
+		if (this.showingTaskList) {
+			return new ActiveView(this.simulationContext, DocumentEditorTreeFolderClass.PARAMETER_ESTIMATION_NODE, ActiveViewID.parameter_estimation);
+		}
+		int tab = this.tabbedPane.getSelectedIndex();
+		if (0 > tab) return new ActiveView(this.simulationContext, DocumentEditorTreeFolderClass.PARAMETER_ESTIMATION_TASK_NODE, null);
+		return new ActiveView(this.simulationContext, ParameterEstimationPanel.SECTIONS[tab], ParameterEstimationPanel.SECTION_VIEWS[tab]);
+	}
+
+	// a task's sections in the tree, and their views, in the order of its tabs (ParameterEstimationPanelTabID)
+	private static final DocumentEditorTreeFolderClass[] SECTIONS = {
+		DocumentEditorTreeFolderClass.PARAMETER_ESTIMATION_PARAMETERS_NODE,
+		DocumentEditorTreeFolderClass.PARAMETER_ESTIMATION_EXPERIMENTAL_DATA_NODE,
+		DocumentEditorTreeFolderClass.PARAMETER_ESTIMATION_DATA_MAPPING_NODE,
+		DocumentEditorTreeFolderClass.PARAMETER_ESTIMATION_RUN_NODE,
+	};
+	private static final ActiveViewID[] SECTION_VIEWS = {
+		ActiveViewID.parameter_estimation_parameters,
+		ActiveViewID.parameter_estimation_experimental_data_import,
+		ActiveViewID.parameter_estimation_experimental_data_mapping,
+		ActiveViewID.parameter_estimation_run_task,
+	};
+
+	/** Parameter Estimation's own view: its tasks. */
+	public void showTaskList() {
+		this.showingTaskList = true;
+		this.taskListPanel.showTasks(this.fieldParameterEstimationTask);
+		this.cardLayout.show(this.cards, ParameterEstimationPanel.TASK_LIST_CARD);
+	}
+
+	/** A task's view (the task chosen in the tree), on the tab of <code>section</code>; the tab open now for the task's own node. */
+	public void showTask(DocumentEditorTreeFolderClass section) {
+		this.showingTaskList = false;
+		for (int tab = 0; tab < ParameterEstimationPanel.SECTIONS.length; tab ++) {
+			if (section == ParameterEstimationPanel.SECTIONS[tab]) this.tabbedPane.setSelectedIndex(tab);
+		}
+		this.cardLayout.show(this.cards, ParameterEstimationPanel.TASK_CARD);
+	}
+
+	/** Takes the tree to what this shows (the task's along with its sections), as when its tab is chosen. */
+	public void showInTree() {
+		if (!this.isShowing()) return;
+		ParameterEstimationTask shown = this.showingTaskList ? this.taskListPanel.chosenTask() : this.fieldParameterEstimationTask;
+		this.followHyperlink(this.getActiveView(), null == shown ? new Object[0] : new Object[] { shown });
+	}
+
+	@Override
+	protected void tabbedPaneSelectionChanged() {
+		this.showInTree();
+	}
+
+	// the task chosen in the list: its properties below
+	private void taskChosen(ParameterEstimationTask task) {
+		if (!this.showingTaskList) return;
+		if (null != task) this.setParameterEstimationTask(task);
+		this.setSelectedObjects(null == task ? new Object[0] : new Object[] { task });
+	}
+
+	// a task opened from the list (or just added): its node in the tree, on its parameters
+	private void openTask(ParameterEstimationTask task) {
+		this.setParameterEstimationTask(task);
+		this.followHyperlink(new ActiveView(this.simulationContext, DocumentEditorTreeFolderClass.PARAMETER_ESTIMATION_PARAMETERS_NODE,
+				ActiveViewID.parameter_estimation_parameters), new Object[] { task });
+	}
+
+	private boolean holdsTask(ParameterEstimationTask task) {
+		AnalysisTask[] tasks = null == this.simulationContext ? null : this.simulationContext.getAnalysisTasks();
+		if (null == tasks || null == task) return false;
+		for (AnalysisTask held : tasks) {
+			if (held == task) return true;
+		}
+		return false;
 	}
 
 	@Override
@@ -170,13 +224,13 @@ public class ParameterEstimationPanel extends ApplicationSubPanel {
 		tabbedPane.addTab(ParameterEstimationPanelTabID.experimental_data_mapping.title, getDataMappingPanel());
 		tabbedPane.addTab(ParameterEstimationPanelTabID.run_task.title, runTaskPanel);
 		
-		add(tabbedPane, BorderLayout.CENTER);
-		add(getButtonPanel(), BorderLayout.NORTH);		
-		
-		getNewAnalysisTaskButton().addActionListener(eventHandler);
-		getDeleteAnalysisTaskButton().addActionListener(eventHandler);
-		getCopyButton().addActionListener(eventHandler);
-		getAnalysisTaskComboBox().addActionListener(eventHandler);
+		this.taskListPanel = new ParameterEstimationTaskListPanel(this::taskChosen, this::openTask);
+		this.taskListPanel.setBorder(GuiConstants.TAB_PANEL_BORDER);
+		this.remove(this.tabbedPane);
+		this.cards.setName("ParameterEstimationCards");
+		this.cards.add(this.taskListPanel, ParameterEstimationPanel.TASK_LIST_CARD);
+		this.cards.add(this.tabbedPane, ParameterEstimationPanel.TASK_CARD);
+		this.add(this.cards, BorderLayout.CENTER);
 		
 		getMapButton().addActionListener(eventHandler);
 		getEvaluateConfidenceIntervalButton().addActionListener(eventHandler);
@@ -212,186 +266,16 @@ public class ParameterEstimationPanel extends ApplicationSubPanel {
 		getDataModelMappingTable().createDefaultColumnsFromModel();
 	}
 	
-	private javax.swing.JPanel getButtonPanel() {
-		if (taskTablePanel == null) {
-			taskTablePanel = new javax.swing.JPanel();
-			taskTablePanel.setName("ButtonPanel");
-						
-			taskTablePanel.setLayout(new FlowLayout());
-			JLabel label = new JLabel("Select a Task: ");
-			VCellFonts.setCategory(label, VCellFonts.Category.HEADING);
-			taskTablePanel.add(label);
-			getAnalysisTaskComboBox().setPreferredSize(new Dimension(200, (int)getAnalysisTaskComboBox().getPreferredSize().getHeight()));
-			taskTablePanel.add(getAnalysisTaskComboBox());
-			taskTablePanel.add(getNewAnalysisTaskButton());			
-			taskTablePanel.add(getCopyButton());			
-			taskTablePanel.add(getDeleteAnalysisTaskButton());
-		}
-		return taskTablePanel;
-	}
-	
 	@Override
 	public void setSimulationContext(SimulationContext newValue) {
 		if (simulationContext == newValue) {
 			return;
 		}
+		if (null != this.simulationContext) this.simulationContext.removePropertyChangeListener(this.eventHandler);
 		simulationContext = newValue;
-		
-		analysisTaskComboBoxModel.setSimulationContext(simulationContext);
-		refreshAnalysisTaskEnables();
-	}
-	
-	private AnalysisTask getSelectedAnalysisTask() {
-		return (AnalysisTask)getAnalysisTaskComboBox().getSelectedItem();
-	}
-	
-	private void copyAnalysisTaskButton_ActionPerformed() {
-		try {
-			AnalysisTask taskToCopy = getSelectedAnalysisTask();
-			if (simulationContext != null && taskToCopy != null){
-				AnalysisTask newAnalysisTask = simulationContext.copyAnalysisTask(taskToCopy);
-				getAnalysisTaskComboBox().setSelectedItem(newAnalysisTask);
-			}
-		}catch (Exception e){
-			e.printStackTrace(System.out);
-			DialogUtils.showErrorDialog(this,e.getMessage(), e);
-		}
-	}
-	
-	private javax.swing.JComboBox getAnalysisTaskComboBox() {
-		if (taskComboBox == null) {
-			taskComboBox = new javax.swing.JComboBox();
-			taskComboBox.setRenderer(new DefaultListCellRenderer() {
-				public java.awt.Component getListCellRendererComponent(javax.swing.JList list, Object value, int index, boolean isSelected, boolean cellHasFocus) {
-					super.getListCellRendererComponent(list,value,index,isSelected,cellHasFocus);
-					if (value instanceof AnalysisTask){
-						AnalysisTask analysisTask = (AnalysisTask)value;
-						setText(analysisTask.getName());
-					} else{
-						setText((value == null) ? "" : value.toString());
-					}
-					return this;
-				}
-			});
-			taskComboBox.setEnabled(false);
-			analysisTaskComboBoxModel = new AnalysisTaskComboBoxModel();
-			taskComboBox.setModel(analysisTaskComboBoxModel);
-		}
-		return taskComboBox;
-	}
-		
-	private void deleteAnalysisTaskButton_ActionPerformed() {
-		AnalysisTask taskToDelete = getSelectedAnalysisTask();
-		if (taskToDelete != null && simulationContext != null) {
-			try {
-				simulationContext.removeAnalysisTask(taskToDelete);
-			} catch (PropertyVetoException e) {
-				e.printStackTrace(System.out);
-				DialogUtils.showErrorDialog(this, e.getMessage());
-			}
-		}
-		return;
-	}
-	
-	private javax.swing.JButton getDeleteAnalysisTaskButton() {
-		if (deleteTaskButton == null) {
-			deleteTaskButton = new javax.swing.JButton("Delete");
-			deleteTaskButton.setName("DeleteAnalysisTaskButton");
-			deleteTaskButton.setEnabled(false);
-			deleteTaskButton.setActionCommand("DeleteModelOptSpec");
-		}
-		return deleteTaskButton;
-	}
-	
-	private javax.swing.JButton getCopyButton() {
-		if (copyTaskButton == null) {
-			copyTaskButton = new javax.swing.JButton("Copy...");
-			copyTaskButton.setName("CopyButton");
-		}
-		return copyTaskButton;
-	}
-
-	private void newParameterEstimationTaskButton_ActionPerformed() {
-		try {
-			String parameterEstimationName = "task0";
-			if (simulationContext==null){
-				return;
-			}
-
-			AnalysisTask analysisTasks[] = simulationContext.getAnalysisTasks();
-			boolean found = true;
-			while (found) {
-				found = false;
-				parameterEstimationName = TokenMangler.getNextEnumeratedToken(parameterEstimationName);
-				for (int i = 0;analysisTasks!=null && i < analysisTasks.length; i++){
-					if (analysisTasks[i].getName().equals(parameterEstimationName)){
-						found = true;
-						continue;
-					}
-				}
-			}
-
-			String newParameterEstimationName = null;
-			try {
-				newParameterEstimationName = DialogUtils.showInputDialog0(this,"name for new parameter estimation set",parameterEstimationName);
-			} catch (UtilCancelException ex) {
-				// user canceled; it's ok
-			}
-
-			if (newParameterEstimationName != null) {
-				if (newParameterEstimationName.length() == 0) {
-					PopupGenerator.showErrorDialog(this,"Error:\n name for new parameter estimation can't be empty" );
-				} else {
-					final String finalname = newParameterEstimationName;
-					AsynchClientTask task1 = new AsynchClientTask("init task", AsynchClientTask.TASKTYPE_NONSWING_BLOCKING) {
-						
-						@Override
-						public void run(Hashtable<String, Object> hashTable) throws Exception {
-							ParameterEstimationTask newParameterEstimationTask = new ParameterEstimationTask(simulationContext);
-							newParameterEstimationTask.setName(finalname);
-							hashTable.put("newParameterEstimationTask", newParameterEstimationTask);
-						}
-					};
-					AsynchClientTask task2 = new AsynchClientTask("add task", AsynchClientTask.TASKTYPE_SWING_BLOCKING) {
-						@Override
-						public void run(Hashtable<String, Object> hashTable) throws Exception {
-							ParameterEstimationTask newParameterEstimationTask = (ParameterEstimationTask)hashTable.get("newParameterEstimationTask");
-							simulationContext.addAnalysisTask(newParameterEstimationTask);
-							getAnalysisTaskComboBox().setSelectedItem(newParameterEstimationTask);
-							refreshAnalysisTaskEnables();
-						}
-					};
-					
-					ClientTaskDispatcher.dispatch(this, new Hashtable<String, Object>(), new AsynchClientTask[] {task1, task2});
-				}
-			}
-		}catch (Exception e){
-			e.printStackTrace(System.out);
-			DialogUtils.showErrorDialog(this,e.getMessage(), e);
-		}
-	}
-	
-	private void analysisTaskComboBox_ActionPerformed() {
-		ParameterEstimationTask selectedItem = (ParameterEstimationTask)getAnalysisTaskComboBox().getSelectedItem();
-		setParameterEstimationTask(selectedItem);
-		setSelectedObjects(new Object[] {selectedItem});
-	}
-	
-	private void refreshAnalysisTaskEnables() {
-		boolean bHasTasks = getAnalysisTaskComboBox().getItemCount() > 0;
-		getNewAnalysisTaskButton().setEnabled(simulationContext != null && simulationContext.getGeometry().getDimension() == 0);
-		getAnalysisTaskComboBox().setEnabled(bHasTasks);
-		getDeleteAnalysisTaskButton().setEnabled(bHasTasks);
-		getCopyButton().setEnabled(bHasTasks);
-	}
-	
-	private javax.swing.JButton getNewAnalysisTaskButton() {
-		if (newTaskButton == null) {
-			newTaskButton = new javax.swing.JButton("New...");
-			newTaskButton.setName("NewAnalysisTaskButton");
-			newTaskButton.setActionCommand("NewModelOptSpec");
-		}
-		return newTaskButton;
+		if (null != this.simulationContext) this.simulationContext.addPropertyChangeListener(this.eventHandler);
+		this.taskListPanel.setSimulationContext(this.simulationContext);
+		if (!this.holdsTask(this.fieldParameterEstimationTask)) this.setParameterEstimationTask(null); // another application's
 	}
 	
 	@Override
@@ -655,7 +539,6 @@ public class ParameterEstimationPanel extends ApplicationSubPanel {
 		getreferenceDataMappingSpecTableModel().setModelOptimizationSpec(fieldParameterEstimationTask == null ? null : fieldParameterEstimationTask.getModelOptimizationSpec());
 		referenceDataPanel.setParameterEstimationTask(fieldParameterEstimationTask);		
 		getparameterMappingPanel().setParameterEstimationTask(fieldParameterEstimationTask);
-		getAnalysisTaskComboBox().setSelectedItem(fieldParameterEstimationTask);
 		runTaskPanel.setParameterEstimationTask(fieldParameterEstimationTask);
 	}
 

@@ -160,7 +160,8 @@ public class BioModelEditorApplicationPanel extends DocumentEditorSubPanel {
 		} else if (selectedIndex == ApplicationPanelTabID.simulations.ordinal()) {
 			activeView = applicationSimulationsPanel.getActiveView();
 		} else if (selectedIndex == ApplicationPanelTabID.parameterEstimation.ordinal()) {
-			activeView = parameterEstimationPanel.getActiveView();
+			this.parameterEstimationPanel.showInTree(); // the view of its list, or of its task
+			return;
 		}
 		if (activeView != null) {
 			setActiveView(activeView);
@@ -301,7 +302,17 @@ public class BioModelEditorApplicationPanel extends DocumentEditorSubPanel {
 			break;
 		case PARAMETER_ESTIMATION_NODE:
 			selectTab(ApplicationPanelTabID.parameterEstimation);
-			setSelectedObjects(new Object[] { parameterEstimationPanel.getParameterEstimationTask() });
+			this.parameterEstimationPanel.showTaskList();
+			break;
+		case PARAMETER_ESTIMATION_TASK_NODE:
+		case PARAMETER_ESTIMATION_PARAMETERS_NODE:
+		case PARAMETER_ESTIMATION_EXPERIMENTAL_DATA_NODE:
+		case PARAMETER_ESTIMATION_DATA_MAPPING_NODE:
+		case PARAMETER_ESTIMATION_RUN_NODE:
+			selectTab(ApplicationPanelTabID.parameterEstimation);
+			this.parameterEstimationPanel.showTask(folderClass);
+			break;
+		default:
 			break;
 		}
 	}
