@@ -344,7 +344,7 @@ gzip bytes ≤ 1.1 × RPC, per size class; a miss is brought to the lead archite
 per-request log line (style §7.1) records table, rows, data columns and bytes; the RPC telemetry (Phase 0, #2254)
 counts the four methods by client version, for their retirement (Phase 7).
 
-**Dev soak (2026-12-07, dev 8.3.7.17, before the desktop switch).** Run from a workstation over the VPN, one request at a time, at most about 2 a second. **Identities:** no signed-in token could be had without a person present, so RPC was called as the shared guest account (the legacy token of `POST /api/v1/users/guestBearerToken`, as "Login as Guest" desktops do), and v2 was read anonymously. That limits RPC to its guest allowlist (`RpcRestlet.vcellguestAllowed`): D6 and D25 are on it, **D7 and D8 are not**. **Datasets:** public only, chosen from the 2026-12-05 read-only storage probe of public results (`tools/public-data-storage-tier`): ODE/IDA by `.ode`/`.ida` size (median 38 KB, 90th percentile 2.4 MB, of 10,167), NFSim by `.species` size. **Method:** a throwaway harness modelled on `LiveDesktopDataMeasurementTest` (not committed). Each rep is one RPC read and one v2 read, timed to a usable Java object: RPC is the `POST /api/v0/rpc` round trip plus deserialization; v2 is the GET plus gunzip, `NonSpatialTableMapper.fromArrow` and `toODESimData` (or `NfsimSpeciesMapper.toMolecularConfigurations`), over one kept-alive `HttpClient` built as the desktop builds it. p50/p95 are over reads 2-20 (warm); "first" is read 1. Bytes are the median on the wire (RPC: the reply body; v2: the gzip body). Server time comes from Loki: v2's `RequestLogLine` `event.duration`, and the data service's `rpcServiceTime`.
+**Dev soak (2026-12-07, dev 8.3.7.17, before the desktop switch).** Run from a workstation over the VPN, one request at a time, at most about 2 a second. **Identities:** no signed-in token could be had without a person present, so RPC was called as the shared guest account (the legacy token of `POST /api/v1/users/guestBearerToken`, as "Login as Guest" desktops do), and v2 was read anonymously. That limits RPC to its guest allowlist (`RpcRestlet.vcellguestAllowed`): D6 and D25 are on it, **D7 and D8 are not**. **Datasets:** public only, chosen from the 2026-12-05 read-only storage probe of public results (`tools/public-data-storage-tier`): ODE/IDA by `.ode`/`.ida` size (median 38 KB, 90th percentile 2.4 MB, of 10,167), NFSim by `.species` size. **Method:** `LiveThinV2SoakMeasurementTest` (vcell-apiclient; modelled on `LiveDesktopDataMeasurementTest`). Each rep is one RPC read and one v2 read, timed to a usable Java object: RPC is the `POST /api/v0/rpc` round trip plus deserialization; v2 is the GET plus gunzip, `NonSpatialTableMapper.fromArrow` and `toODESimData` (or `NfsimSpeciesMapper.toMolecularConfigurations`), over one kept-alive `HttpClient` built as the desktop builds it. p50/p95 are over reads 2-20 (warm); "first" is read 1. Bytes are the median on the wire (RPC: the reply body; v2: the gzip body). Server time comes from Loki: v2's `RequestLogLine` `event.duration`, and the data service's `rpcServiceTime`.
 
 | dataset (owner) | class | item | RPC first / p50 / p95 ms | v2 first / p50 / p95 ms | RPC bytes | v2 gzip bytes (×RPC) | server p50 RPC / v2 ms | budget |
 |---|---|---|---|---|---|---|---|---|
@@ -371,6 +371,17 @@ v2 identity (no gzip) bytes, for the record: 37,432; 135,400; 10,874,776; 126,65
 2. **Small and medium tables: v2 within 7-35 ms of RPC.** The same cause at small scale: v2's server takes 10-40 ms to read and encode, and RPC's takes 0 ms (cache hit). This is inside the noise of 20 reads on a shared dev site, the kind FM §7.4's acceptance item 2 allowed.
 
 Bytes are within budget everywhere (0.75-0.98 × RPC).
+
+**To re-run** (for example signed in, for D7/D8): the test is tagged `live-service` and skipped unless `VCELL_LIVE_SOAK_TEST=1` (or `-Dvcell.soak.live=true`) is set, so no CI group runs it. From the repository root, on JDK 17:
+
+```bash
+VCELL_LIVE_SOAK_TEST=1 VCELL_API_BASE_URL=https://vcell-dev.cam.uchc.edu VCELL_SOAK_REPS=20 \
+VCELL_API_TOKEN='<Auth0 access token of a linked user>' \
+VCELL_SOAK_ITEMS='ode:17178819:7:eungdamr:2267588:S,langevin:<simKey>:<job>:<owner>:<ownerKey>:S' \
+mvn test -pl vcell-apiclient -am -Dtest=LiveThinV2SoakMeasurementTest -Dgroups=live-service -Dsurefire.failIfNoSpecifiedTests=false
+```
+
+Without `VCELL_API_TOKEN` it runs as this soak did: guest RPC, fetching the shared guest token at run time, and anonymous v2. With the token it calls every RPC counterpart, D7 and D8 included, as that user. Items are `kind:simulationKey:job:ownerName:ownerKey[:label]`, with kind `ode`, `nfsim`, `langevin`, `chombo` or `mb`. Nothing is stored. Server times are read from Loki afterwards, as above.
 
 ---
 

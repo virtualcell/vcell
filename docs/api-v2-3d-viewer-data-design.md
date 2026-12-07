@@ -372,6 +372,8 @@ Run the same way, the same day, as the non-spatial soak ([`api-v2-nonspatial-res
 3. **Not timing, but found here: `vtu/variables` answers `500 internal-error` on 86 of the 93 public Chombo results.** These are results run with VCell rather than Chombo output: `DataAccessException: Export of Chombo simulations to VTK requires chombo data, select 'Chombo' data format …` from `SimulationStorage.vtuVariables`. RPC fails the same way, so the semantics match, but v2 should answer a 4xx problem (`400 validation-failed`, `unsupported-format` or a new code), not a 500. Worth a server fix before the desktop switch.
 4. **VTU time budget not evaluable**: there is no live RPC baseline without a signed-in token. **Re-run step 9 with a signed-in token** (RPC D21-D23 and D9-D12, on a private FEniCSx bundle and on these four VTU datasets), as the gate requires before step 10.
 
+**To re-run** with the same harness, `LiveThinV2SoakMeasurementTest` (vcell-apiclient; how to run it, and its gate, are in the non-spatial design §7.3): items `chombo:113755016:0:DCResasco:14570623:S`, `chombo:103522094:0:DCResasco:14570623:L`, `mb:165035137:0:ZixiangLuo:160437509:S`, `mb:241783082:0:tutorial:2088465:L`. With `VCELL_API_TOKEN` it also calls RPC D23 and compares it with V1. **RPC D21 and D22 write VTU files into the results' storage directory** (§2), so the harness calls them, and compares them with V2 and V3, only when `VCELL_SOAK_RPC_VTU=1` is also set. Decide on that before running it against shared storage. The harness does not yet cover B1-B4 (FEniCSx); add them when a readable bundle is chosen.
+
 ## 10. The facade's other RPC edges
 
 | Edge (Facade line) | Disposition |
