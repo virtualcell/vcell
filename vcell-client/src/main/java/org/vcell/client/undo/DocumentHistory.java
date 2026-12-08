@@ -6,6 +6,8 @@ import org.apache.logging.log4j.Logger;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BiConsumer;
+import java.util.function.Supplier;
 
 /**
  * The undo/redo history of one open document. Each step is a snapshot of the whole document taken after an edit
@@ -30,9 +32,12 @@ public class DocumentHistory {
 	private int suspendCount = 0;
 	private boolean restoring = false;
 	private long statesByteSize = 0;
+	private int resetVcmlHash = 0;      // the document as the history last started over, to tell whether it was edited since
+	private int resetVcmlLength = -1;
+	private BiConsumer<String, Supplier<String>> overflowListener = (label, vcml) -> {};
 
 	public DocumentHistory(HistoryHost historyHost){
-		this(historyHost, HistoryBudget.SHARED, DocumentHistory.DEFAULT_STEP_LIMIT);
+		this(historyHost, HistoryBudget.SHARED, DEFAULT_STEP_LIMIT);
 	}
 
 	public DocumentHistory(HistoryHost historyHost, HistoryBudget historyBudget, int stepLimit){
@@ -55,7 +60,28 @@ public class DocumentHistory {
 			return;
 		}
 		this.appendState(vcml, null);
+		this.resetVcmlHash = vcml.hashCode();
+		this.resetVcmlLength = vcml.length();
 		this.fireChanged();
+	}
+
+	/** @return whether the document, as last recorded, differs from what it was when the history last started over */
+	public boolean hasEditsSinceReset(){
+		if (null == this.currentVcml) return false;
+		return this.currentVcml.length() != this.resetVcmlLength || this.currentVcml.hashCode() != this.resetVcmlHash;
+	}
+
+	/** @return the document's VCML as last recorded, or null before the history starts */
+	public String currentVcml(){
+		return this.currentVcml;
+	}
+
+	/**
+	 * @param overflowListener told when the oldest step is dropped to keep within the step limit or memory budget, with
+	 *                         that step's label and a supplier of its VCML, which works only during the call
+	 */
+	public void setOverflowListener(BiConsumer<String, Supplier<String>> overflowListener){
+		this.overflowListener = null != overflowListener ? overflowListener : (label, vcml) -> {};
 	}
 
 	/**
@@ -173,7 +199,7 @@ public class DocumentHistory {
 		try {
 			vcml = targetState.vcml(this.imagePool);
 		} catch (RuntimeException unreadable) {
-			DocumentHistory.lg.error("could not read history step " + targetIndex, unreadable);
+			lg.error("could not read history step " + targetIndex, unreadable);
 			return;
 		}
 		this.restoring = true;
@@ -183,13 +209,16 @@ public class DocumentHistory {
 
 	private void finishRestore(int targetIndex, boolean restored){
 		this.restoring = false;
-		if (restored) {
-			this.currentIndex = targetIndex;
-			// the restored document may serialize a little differently from the snapshot; compare later edits with that
-			String vcml = this.historyHost.captureVcml();
-			if (null != vcml) this.currentVcml = vcml;
-		}
+		if (restored) this.moveToRestored(targetIndex);
 		this.fireChanged();
+	}
+
+	private void moveToRestored(int targetIndex){
+		this.currentIndex = targetIndex;
+		// the restored document may serialize a little differently from the snapshot; compare later edits with that
+		String vcml = this.historyHost.captureVcml();
+		if (null == vcml) return;
+		this.currentVcml = vcml;
 	}
 
 	private void appendState(String vcml, String label){
@@ -204,6 +233,7 @@ public class DocumentHistory {
 	private void trimToLimits(){
 		while (this.currentIndex > 0 && this.isOverLimits()) {
 			HistoryState oldestState = this.states.remove(0);
+			this.tellOverflow(oldestState);
 			this.forget(oldestState);
 			this.currentIndex--;
 		}
@@ -212,6 +242,14 @@ public class DocumentHistory {
 	private boolean isOverLimits(){
 		if (this.states.size() > this.stepLimit) return true;
 		return this.historyBudget.isOverLimit();
+	}
+
+	private void tellOverflow(HistoryState droppedState){
+		try {
+			this.overflowListener.accept(droppedState.label(), () -> droppedState.vcml(this.imagePool));
+		} catch (RuntimeException listenerFailed) {
+			lg.warn("an overflow listener failed", listenerFailed);
+		}
 	}
 
 	private void dropRedoStates(){
@@ -224,6 +262,8 @@ public class DocumentHistory {
 		this.statesByteSize = 0;
 		this.currentIndex = -1;
 		this.currentVcml = null;
+		this.resetVcmlHash = 0;
+		this.resetVcmlLength = -1;
 	}
 
 	private void forget(HistoryState historyState){

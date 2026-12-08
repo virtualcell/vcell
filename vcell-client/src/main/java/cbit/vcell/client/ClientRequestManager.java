@@ -67,6 +67,10 @@ import cbit.vcell.xml.ExternalDocInfo;
 import cbit.vcell.xml.XMLSource;
 import cbit.vcell.xml.XMLTags;
 import cbit.vcell.xml.XmlHelper;
+import org.vcell.client.undo.RecoveryStore;
+import org.vcell.client.undo.RecoveryVersion;
+import cbit.vcell.client.desktop.RecoveryPrompt;
+import cbit.vcell.client.desktop.VersionHistoryDialog;
 import cbit.xml.merge.XmlTreeDiff;
 import cbit.xml.merge.XmlTreeDiff.DiffConfiguration;
 import cbit.xml.merge.gui.TMLPanel;
@@ -4039,6 +4043,111 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 			return new GeometryWindowManager(newJPanel, ClientRequestManager.this, (Geometry) doc);
 		}
 		throw new RuntimeException("Unknown VCDocument type " + doc);
+	}
+
+	/**
+	 * After VCell stopped without closing model windows that had unsaved edits (a crash, a forced quit): offers to open
+	 * what it autosaved of them. Looks in the background, and asks only if there is something; also prunes old recovery
+	 * versions.
+	 * @param owner the window to ask over
+	 */
+	public void offerUnclosedWork(TopLevelWindowManager owner) {
+		Thread finder = new Thread(() -> {
+			try {
+				List<RecoveryVersion> unclosed = RecoveryStore.shared().unclosedWork();
+				if (unclosed.isEmpty()) {
+					RecoveryStore.shared().clearStaleMarksAndPrune();
+					return;
+				}
+				SwingUtilities.invokeLater(() -> this.askAboutUnclosedWork(owner, unclosed));
+			} catch (RuntimeException unreadable) {
+				lg.warn("could not look for unsaved work to recover", unreadable);
+			}
+		}, "recovery-check");
+		finder.setDaemon(true);
+		finder.start();
+	}
+
+	private void askAboutUnclosedWork(TopLevelWindowManager owner, List<RecoveryVersion> unclosed) {
+		RecoveryPrompt.Choice choice = RecoveryPrompt.ask(null == owner ? null : owner.getComponent(), unclosed);
+		if (RecoveryPrompt.Action.LATER == choice.action()) return;
+		for (RecoveryVersion version : choice.toOpen()) this.openRecoveryVersion(version, false, owner);
+		RecoveryStore recoveryStore = RecoveryStore.shared();
+		recoveryStore.afterWrites(recoveryStore::clearStaleMarksAndPrune);
+	}
+
+	/**
+	 * Opens a recovery version in a window of its own.
+	 * @param version   which
+	 * @param asCopy    true: as a new, never-saved document (an older version, whose saved version may since have been
+	 *                  replaced); false: as the document it was, carrying on its recovery versions (unsaved work
+	 *                  recovered after a crash)
+	 * @param requester the window it was asked from
+	 */
+	public void openRecoveryVersion(RecoveryVersion version, boolean asCopy, TopLevelWindowManager requester) {
+		final String documentKey = "recoveredDocument";
+		AsynchClientTask readTask = new AsynchClientTask("Reading the recovered model", AsynchClientTask.TASKTYPE_NONSWING_BLOCKING) {
+			@Override
+			public void run(Hashtable<String, Object> hashTable) throws Exception {
+				hashTable.put(documentKey, ClientRequestManager.readRecoveryVersion(version, asCopy));
+			}
+		};
+		AsynchClientTask showTask = new AsynchClientTask("Showing the recovered model", AsynchClientTask.TASKTYPE_SWING_BLOCKING) {
+			@Override
+			public void run(Hashtable<String, Object> hashTable) throws Exception {
+				DocumentWindowManager windowManager = ClientRequestManager.this.createDocumentWindowManager((VCDocument) hashTable.get(documentKey));
+				if (!asCopy) windowManager.continueRecoveryOf(version.documentKey());
+				DocumentWindow documentWindow = ClientRequestManager.this.getMdiManager().createNewDocumentWindow(windowManager);
+				this.setFinalWindow(hashTable, documentWindow);
+			}
+		};
+		Component owner = null == requester ? null : requester.getComponent();
+		ClientTaskDispatcher.dispatch(owner, new Hashtable<>(), new AsynchClientTask[] {readTask, showTask});
+	}
+
+	// reads a recovery version into a document; as a copy, it is a new document, with no saved version of its own
+	private static VCDocument readRecoveryVersion(RecoveryVersion version, boolean asCopy) throws Exception {
+		String vcml = RecoveryStore.shared().read(version);
+		VCDocument document = "MathModel".equals(version.documentType())
+				? XmlHelper.XMLToMathModel(new XMLSource(vcml))
+				: XmlHelper.XMLToBioModel(new XMLSource(vcml));
+		if (asCopy && document instanceof BioModel bioModel) bioModel.clearVersion();
+		if (asCopy && document instanceof MathModel mathModel) mathModel.clearVersion();
+		return document;
+	}
+
+	/** Opens a version from a model's Version History in a window of its own: a recovery version as a new document. */
+	public void openVersion(VersionHistoryDialog.Entry entry, DocumentWindowManager requester) {
+		if (null != entry.recovery()) {
+			this.openRecoveryVersion(entry.recovery(), true, requester);
+			return;
+		}
+		this.openDocument(entry.saved(), requester, true);
+	}
+
+	/** Shows how a version from a model's Version History differs from the model in its window. */
+	public void compareVersionWithWindow(VersionHistoryDialog.Entry entry, DocumentWindowManager windowManager) {
+		final String diffKey = "versionDiff";
+		AsynchClientTask compareTask = new AsynchClientTask("Comparing", AsynchClientTask.TASKTYPE_NONSWING_BLOCKING) {
+			@Override
+			public void run(Hashtable<String, Object> hashTable) throws Exception {
+				VCDocument version;
+				if (null != entry.recovery()) version = ClientRequestManager.readRecoveryVersion(entry.recovery(), false);
+				else if (entry.saved() instanceof BioModelInfo bioModelInfo) version = ClientRequestManager.this.getDocumentManager().getBioModel(bioModelInfo);
+				else version = ClientRequestManager.this.getDocumentManager().getMathModel((MathModelInfo) entry.saved());
+				hashTable.put(diffKey, ClientRequestManager.this.compareDocuments(version, windowManager.getVCDocument(), DiffConfiguration.COMPARE_DOCS_OTHER));
+			}
+		};
+		AsynchClientTask showTask = new AsynchClientTask("Showing the comparison", AsynchClientTask.TASKTYPE_SWING_BLOCKING) {
+			@Override
+			public void run(Hashtable<String, Object> hashTable) {
+				String versionDescription = entry.kind() + ", " + java.time.format.DateTimeFormatter
+						.ofLocalizedDateTime(java.time.format.FormatStyle.MEDIUM, java.time.format.FormatStyle.SHORT)
+						.withZone(java.time.ZoneId.systemDefault()).format(entry.when());
+				ClientRequestManager.this.showComparisonResults(windowManager, (XmlTreeDiff) hashTable.get(diffKey), versionDescription, "In this window");
+			}
+		};
+		ClientTaskDispatcher.dispatch(windowManager.getComponent(), new Hashtable<>(), new AsynchClientTask[] {compareTask, showTask});
 	}
 
 	/** Brings the welcome window to the front, opening it again if it was closed. */
