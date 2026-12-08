@@ -37,7 +37,7 @@ public void run(Hashtable<String, Object> hashTable) throws java.lang.Exception 
 	DocumentWindowManager documentWindowManager = (DocumentWindowManager)hashTable.get(CommonTask.DOCUMENT_WINDOW_MANAGER.name);
 	if (hashTable.containsKey(SaveDocument.DOC_KEY)) {
 		VCDocument savedDocument = (VCDocument)hashTable.get(SaveDocument.DOC_KEY);
-		documentWindowManager.resetDocument(savedDocument);
+		documentWindowManager.resetToSaved(savedDocument);
 	}
 	mdiManager.unBlockWindow(documentWindowManager.getManagerID());
 	mdiManager.showWindow(documentWindowManager.getManagerID());

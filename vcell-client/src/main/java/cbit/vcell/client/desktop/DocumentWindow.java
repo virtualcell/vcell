@@ -115,6 +115,7 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
     private ConnectionBar ivjJProgressBarConnection = null;
     private JMenuItem ivjJMenuItemCompare = null;
     private JMenuItem ivjJMenuItemRevert = null;
+    private JMenuItem versionHistoryMenuItem = null;
     private JMenuItem ivjMathFromBioMenuItem = null;
     private JMenu ivjMathMenu = null;
     private JMenuItem ivjNonSpatialMenuItem = null;
@@ -540,6 +541,7 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
                 this.ivjFileMenu.add(new JSeparator());
                 this.ivjFileMenu.add(this.getJMenuItemRevert());
                 this.ivjFileMenu.add(this.getJMenuItemCompare());
+                this.ivjFileMenu.add(this.getVersionHistoryMenuItem());
                 this.ivjFileMenu.add(new JSeparator());
                 this.ivjFileMenu.add(this.getPermissionsMenuItem());
                 this.ivjFileMenu.add(new JSeparator());
@@ -905,6 +907,17 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
             }
         }
         return this.ivjJMenuItemOpenMathModel;
+    }
+
+    // the model's saved and recovery versions; works offline too, for the recovery versions
+    private JMenuItem getVersionHistoryMenuItem() {
+        if (null != this.versionHistoryMenuItem) return this.versionHistoryMenuItem;
+        this.versionHistoryMenuItem = new JMenuItem("Version History...");
+        this.versionHistoryMenuItem.setName("VersionHistoryMenuItem");
+        this.versionHistoryMenuItem.setToolTipText("The versions saved to the database, and those VCell kept on this computer by itself");
+        this.versionHistoryMenuItem.addActionListener(event -> this.getWindowManager().showVersionHistory());
+        this.versionHistoryMenuItem.setEnabled(false); // until the history starts, and for a geometry, which has none
+        return this.versionHistoryMenuItem;
     }
 
     private javax.swing.JMenuItem getJMenuItemRevert() {
@@ -1632,6 +1645,7 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
     /** Brings Undo and Redo up to date: called once the document's history has started. */
     public void historyStarted() {
         this.undoRedoActions.refresh();
+        this.getVersionHistoryMenuItem().setEnabled(this.getWindowManager().hasVersionHistory());
     }
 
     /**
