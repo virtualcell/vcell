@@ -97,6 +97,7 @@ import javax.swing.undo.CannotRedoException;
 import javax.swing.undo.CannotUndoException;
 import javax.swing.undo.UndoManager;
 
+import org.vcell.util.gui.ShortcutsWizard;
 import org.vcell.util.Commented;
 import org.vcell.util.CountingLineReader;
 
@@ -611,8 +612,9 @@ public class MultiPurposeTextPanel extends JPanel {
 			im.put(KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, 0), GODOWNLIST_ACTION);
 			im.put(KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, Event.CTRL_MASK), SHOWLIST_ACTION);
 			im.put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), DISMISSLIST_ACTION);			
-			im.put(KeyStroke.getKeyStroke(KeyEvent.VK_Z, Event.CTRL_MASK), UNDO_ACTION);
-			im.put(KeyStroke.getKeyStroke(KeyEvent.VK_Y, Event.CTRL_MASK), REDO_ACTION);
+			// the text's own undo, on the platform's keys (Cmd on macOS); while it has focus it comes before the model's
+			im.put(ShortcutsWizard.keyStrokeFor(ShortcutsWizard.Shortcut.UNDO), UNDO_ACTION);
+			for (KeyStroke redoKeyStroke : ShortcutsWizard.keyStrokesFor(ShortcutsWizard.Shortcut.REDO)) im.put(redoKeyStroke, REDO_ACTION);
 			
 			am.put(COMMIT_ACTION, new CommitAction());
 			am.put(GOUPLIST_ACTION, new GoToList(-1));
