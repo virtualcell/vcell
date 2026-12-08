@@ -4,8 +4,9 @@ The **Edit** menu of a BioModel or MathModel window takes back changes to the mo
 back again.
 
 - **Undo** (**Cmd+Z** on macOS, **Ctrl+Z** on Windows and Linux) - takes back the last change to
-  the model. When VCell knows what the change was, the menu says so, such as **Undo Delete
-  Reaction**.
+  the model. When VCell can tell what the change was, the menu says so, such as **Undo Delete
+  Reaction r1**, **Undo Rename s0 to ATP** or **Undo Move in Diagram**; otherwise it reads just
+  **Undo**.
 - **Redo** (**Cmd+Shift+Z** on macOS, **Ctrl+Shift+Z** or **Ctrl+Y** on Windows and Linux) - makes
   a change you undid again. Redo is only possible straight after an undo: making a new change
   instead starts a new line of changes.
