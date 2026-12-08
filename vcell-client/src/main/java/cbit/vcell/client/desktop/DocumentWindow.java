@@ -109,6 +109,7 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
     private JMenuItem ivjJMenuItemOpenMathModel = null;
     private MemoryBar ivjJProgressBarMemory = null;
     private DocumentWindowManager fieldWindowManager = null;
+    private final UndoRedoActions undoRedoActions = new UndoRedoActions(this::getWindowManager);
     private JMenuItem ivjJMenuItemExport = null;
     private JMenuItem menuItemImport = null;
     private ConnectionBar ivjJProgressBarConnection = null;
@@ -493,6 +494,7 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
                 this.ivjDocumentWindowJMenuBar = new javax.swing.JMenuBar();
                 this.ivjDocumentWindowJMenuBar.setName("DocumentWindowJMenuBar");
                 this.ivjDocumentWindowJMenuBar.add(this.getFileMenu());
+                this.ivjDocumentWindowJMenuBar.add(this.undoRedoActions.createEditMenu());
                 this.ivjDocumentWindowJMenuBar.add(this.getServerMenu());
                 // VCell-wide display settings, under the open windows
                 this.ivjDocumentWindowJMenuBar.add(createWindowMenu(true, AppearanceMenus.create(this)));
@@ -1632,6 +1634,20 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
 
     }
 
+
+    /** Brings Undo and Redo up to date: called once the document's history has started. */
+    public void historyStarted() {
+        this.undoRedoActions.refresh();
+    }
+
+    /**
+     * Lets Undo and Redo's shortcuts work while focus is inside the given component of a child window, which has no
+     * menu bar of its own.
+     * @param jComponent a child window's content
+     */
+    public void addUndoRedoShortcuts(javax.swing.JComponent jComponent) {
+        ShortcutsWizard.addUndoRedoShortcuts(jComponent, this.undoRedoActions.undoAction(), this.undoRedoActions.redoAction());
+    }
 
     public void setWorkArea(Component c) {
         this.getContentPane().add(c, BorderLayout.CENTER);

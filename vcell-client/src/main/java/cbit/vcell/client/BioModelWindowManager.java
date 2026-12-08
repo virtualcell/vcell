@@ -18,6 +18,8 @@ import java.beans.PropertyVetoException;
 import java.beans.VetoableChangeListener;
 import java.util.Enumeration;
 import java.util.Hashtable;
+import java.util.Map;
+import java.util.function.Consumer;
 
 import javax.swing.JPanel;
 
@@ -53,7 +55,15 @@ import cbit.vcell.solver.Simulation;
 import cbit.vcell.solver.SimulationInfo;
 import cbit.vcell.solver.VCSimulationDataIdentifier;
 import cbit.vcell.solver.VCSimulationIdentifier;
+import cbit.vcell.xml.XMLSource;
+import cbit.vcell.xml.XmlHelper;
+import cbit.vcell.xml.XmlParseException;
 import cbit.vcell.xml.gui.MIRIAMAnnotationViewer;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.vcell.client.undo.HistoryHost;
+import org.vcell.client.undo.SidecarState;
+import org.vcell.client.undo.SimulationDirtyFlags;
 import org.vcell.client.logicalwindow.LWSize;
 /**
  * Insert the type's description here.
@@ -61,6 +71,7 @@ import org.vcell.client.logicalwindow.LWSize;
  * @author: Ion Moraru
  */
 public class BioModelWindowManager extends DocumentWindowManager implements java.beans.PropertyChangeListener, java.awt.event.ActionListener {	
+	private static final Logger lg = LogManager.getLogger(BioModelWindowManager.class);
 	public static final String FIELD_DATA_FLAG = "FieldData";
 	/**
 	 * context for ChildWindowManager
@@ -430,6 +441,52 @@ public void resetDocument(VCDocument newDocument) {
 	getBioModelEditor().setBioModel(getBioModel());
 	ChildWindowManager.findChildWindowManager(getJPanel()).closeAllChildWindows();
 	getRequestManager().updateStatusNow();
+	this.resetHistory();
+}
+
+@Override
+protected HistoryHost createHistoryHost() {
+	return new BioModelHistoryHost();
+}
+
+/** Undo/redo for a BioModel: the model as VCML, and back into this window without closing its result windows. */
+private final class BioModelHistoryHost implements HistoryHost {
+	@Override
+	public String captureVcml() {
+		try {
+			return XmlHelper.bioModelToXML(BioModelWindowManager.this.getBioModel(), true);
+		} catch (XmlParseException | RuntimeException notWritable) {
+			BioModelWindowManager.lg.warn("undo history could not record the model", notWritable);
+			return null;
+		}
+	}
+
+	@Override
+	public SidecarState captureSidecar() {
+		BioModelWindowManager windowManager = BioModelWindowManager.this;
+		Map<String, Boolean> dirtyFlags = SimulationDirtyFlags.capture(windowManager.getBioModel().getSimulations());
+		return new SidecarState(dirtyFlags, windowManager.getBioModelEditor().treeSelectionKeys());
+	}
+
+	@Override
+	public void restore(String vcml, SidecarState sidecarState, Consumer<Boolean> whenDone) {
+		BioModelWindowManager.this.dispatchHistoryRestore(vcml, restoredVcml -> {
+			BioModel restoredBioModel = XmlHelper.XMLToBioModel(new XMLSource(restoredVcml));
+			SimulationDirtyFlags.apply(restoredBioModel.getSimulations(), sidecarState.simulationDirtyFlags());
+			return restoredBioModel;
+		}, restoredDocument -> BioModelWindowManager.this.installRestoredBioModel((BioModel) restoredDocument, sidecarState), whenDone);
+	}
+}
+
+// as resetDocument, but keeps the result windows (re-pointed to the restored simulations) and the history
+private void installRestoredBioModel(BioModel restoredBioModel, SidecarState sidecarState) {
+	this.setBioModel(restoredBioModel);
+	this.setDocumentID(restoredBioModel);
+	this.updateApplicationHash(true);
+	this.getBioModelEditor().setBioModel(restoredBioModel);
+	ChildWindowManager.findChildWindowManager(this.getJPanel()).closeChildWindowsExcept(DocumentWindowManager::survivesHistoryRestore);
+	this.getBioModelEditor().selectTreeByKeys(sidecarState.treeSelectionKeys());
+	this.getRequestManager().updateStatusNow();
 }
 
 /**
