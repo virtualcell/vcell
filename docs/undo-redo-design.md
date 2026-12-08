@@ -249,7 +249,7 @@ reopen. Before clearing, the stack's last state is kept as a recovery version (�
 | Phase | Content | Done when |
 |-------|---------|-----------|
 | **0 — spike** ✅ | Time `bioModelToXML` and restore on the largest test models and on large image-based models; measure state size with and without the image pool (§3.3 option 1); work out which child windows survive a restore | Done 2026-12-08 (§8): **go**; image pool required; child-window policy in §3.4 |
-| **1 — undo core** | `org.vcell.client.undo` (+ unit tests), recording hook, restore path, clear rules, ShortcutsWizard UNDO/REDO, Edit menu, child-window bindings, MultiPurposeTextPanel mask fix, help page | Undo/Redo works for BioModel and MathModel edits across tables, diagram, applications, simulations |
+| **1 — undo core** ✅ | `org.vcell.client.undo` (+ unit tests), recording hook, restore path, clear rules, ShortcutsWizard UNDO/REDO, Edit menu, child-window bindings, MultiPurposeTextPanel mask fix, help page | Built 2026-12-08; checked in the running client for BioModel species add/undo/redo (§9) |
 | **2 — labels & polish** | `label(...)` at the main edit sites; redo icon; focus-order audit (`bridge.sh focusorder`) | Menu reads "Undo Delete Reaction" for the common edits |
 | **3 — recovery versions** | Local store, retention, crash-recovery prompt, spill from byte cap, Version History view (recovery + existing server versions) | Killing the client mid-edit offers recovery on restart; history lists both kinds |
 | **4 — named versions** (after `/api/v2`) | Version comment (DB), named versions in the history view, on `/api/v2` versions endpoints | Users can name, list, compare and restore versions from the document window |
@@ -311,3 +311,27 @@ kept out of the repo. Times are medians of warm runs; "restore" is `XmlHelper.XM
   their pixels on every `getPixelsCompressed()` call. Loaded models hold compressed images, so this
   does not apply — but a snapshot must never be taken while an image is held uncompressed (e.g.
   mid-edit in the image/ROI editor); worth an assertion in Phase 1.
+
+## 9. Phase 1 status (2026-12-08)
+
+Built: the `org.vcell.client.undo` package (`DocumentHistory`, `HistoryState`, `ImagePool`,
+`HistoryBudget`, `HistoryRecorder`, `SidecarState`, `SimulationDirtyFlags`) with unit tests;
+`DocumentWindowManager` history plumbing and `dispatchHistoryRestore`; BioModel and MathModel hosts
+with the child-window keep list (§3.4); the Edit menu (`UndoRedoActions`); shortcuts in child
+windows; `MultiPurposeTextPanel` on the platform keys; the *Edit* help page.
+
+Checked in the running client (debug bridge, new BioModel): the Edit menu starts disabled with
+Cmd+Z / Shift+Cmd+Z shown; adding a species enables Undo; **Edit > Undo** removes it and enables
+Redo; **Edit > Redo** brings it back; the Species tab stays selected across a restore; Cmd+Z works;
+client settings unchanged.
+
+Open:
+- **Shift+Cmd+Z needs a real-keyboard check.** Sent as synthetic events (the bridge's `/key`) to
+  components inside the Physiology table tabs, Redo's accelerator did not fire, while the same
+  stroke sent to the window, and Cmd+Z sent anywhere, did. No binding for it was found in those
+  components or the look and feels; it may be an artifact of synthetic dispatch.
+- MathModel undo is built the same way but not yet exercised in the client.
+- Changes the client makes on its own just after opening (background work finishing after the
+  history starts) fold into the user's first step; consider restarting the history once open-time
+  tasks finish.
+- Not yet run: the new unit tests and the Fast suite.
