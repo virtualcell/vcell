@@ -110,8 +110,9 @@ There is no edit hub, so steps are recorded **after each finished gesture**:
    table edit stop, schedule a **settle check** (short debounce, ~250 ms idle).
 2. The settle check serializes the document **on the EDT** (the model is not thread-safe), and pushes a
    state only if the VCML differs from the stack top (`String.equals`; no-op gestures cost one serialize).
-3. Edit sites may call `history.label("Delete Reaction r3")` before the gesture ends; the next recorded
-   step takes that label. Unlabeled steps read "Undo Edit". Labels are added incrementally (Phase 2).
+3. Each step is named by comparing its VCML with the step before (`VcmlEditDescriber`, Phase 2, §10):
+   "Add Species s0", "Rename s0 to ATP", "Edit Reaction r0", "Move in Diagram". An edit site may still
+   call `labelNextStep(...)` first to override that name. A step it cannot name reads plain "Undo".
 4. A JTable cell that is still being edited, or a text field with uncommitted text, is not recorded
    until it commits — matching what the model actually holds.
 5. Recording is suspended while a restore, save, open or Revert is running.
@@ -250,7 +251,7 @@ reopen. Before clearing, the stack's last state is kept as a recovery version (�
 |-------|---------|-----------|
 | **0 — spike** ✅ | Time `bioModelToXML` and restore on the largest test models and on large image-based models; measure state size with and without the image pool (§3.3 option 1); work out which child windows survive a restore | Done 2026-12-08 (§8): **go**; image pool required; child-window policy in §3.4 |
 | **1 — undo core** ✅ | `org.vcell.client.undo` (+ unit tests), recording hook, restore path, clear rules, ShortcutsWizard UNDO/REDO, Edit menu, child-window bindings, MultiPurposeTextPanel mask fix, help page | Built 2026-12-08; checked in the running client for BioModel species add/undo/redo (§9) |
-| **2 — labels & polish** | `label(...)` at the main edit sites; redo icon; focus-order audit (`bridge.sh focusorder`) | Menu reads "Undo Delete Reaction" for the common edits |
+| **2 — labels & polish** ✅ | Step names from a VCML diff (`VcmlEditDescriber`) instead of labels at each edit site; focus-order audit (`bridge.sh focusorder`); no redo icon (no toolbar buttons were added) | Built 2026-12-08; menu reads "Undo Add Reaction r0", "Undo Rename s0 to ATP" in the running client (§10) |
 | **3 — recovery versions** | Local store, retention, crash-recovery prompt, spill from byte cap, Version History view (recovery + existing server versions) | Killing the client mid-edit offers recovery on restart; history lists both kinds |
 | **4 — named versions** (after `/api/v2`) | Version comment (DB), named versions in the history view, on `/api/v2` versions endpoints | Users can name, list, compare and restore versions from the document window |
 
@@ -334,4 +335,38 @@ Open:
 - Changes the client makes on its own just after opening (background work finishing after the
   history starts) fold into the user's first step; consider restarting the history once open-time
   tasks finish.
-- Not yet run: the new unit tests and the Fast suite.
+- ~~Not yet run: the new unit tests~~ (passed); the Fast suite has not been run.
+
+## 10. Phase 2 status (2026-12-08)
+
+**Names come from the VCML, not from edit sites.** VCell's edit sites are scattered (tables, diagram
+tools, property panels, dialogs) and its model events are patchy: reaction renames, simulation edits
+and diagram moves are not relayed. Every step, though, already holds the VCML before and after it, so
+`VcmlEditDescriber` compares the two:
+
+1. **Adds, deletes, renames** of named elements: for each kind, outermost first (Application,
+   Simulation, Compartment, Membrane, Reaction, Flux Reaction, Reaction Rule, Molecule, Observable,
+   Species, global Parameter), compare the element names. One gone and one new of a kind is a rename;
+   only new ones an add ("Add 2 Species" for several); only gone ones a delete. The outermost kind
+   wins, so deleting a compartment reads "Delete Compartment c1" rather than naming its species.
+2. **Changes** to an element that kept its name: innermost first (Simulation, global Parameter,
+   reactions, Species, Observable, Molecule, structures, Geometry, Application), so a kinetics edit
+   reads "Edit Reaction r0" even though every application's generated math changed with it.
+   Diagram layout is left out of this comparison.
+3. **Only the diagram differs**: "Move in Diagram".
+4. Otherwise no name, and the menu reads "Undo".
+
+MathModel documents name simulations, the geometry and "Edit Math". Image pixels are replaced by a
+hash before comparing, so a large image is read once per step, not once per kind. `labelNextStep`
+still overrides the name; nothing calls it yet.
+
+Checked in the running client (new BioModel): Add Species, Add Reaction, Undo (label moves to Redo),
+Rename via the Species table, Undo and Redo of the rename (table and both labels follow).
+
+Focus order of the BioModel window: 9 stops, 5 issues, all from earlier code: the split panes' four
+arrow buttons are unreachable, and Tab goes from *Database Explorer* back up to the model tabs.
+
+Open:
+- Edits that reach the model with no mouse or key release (the bridge's `setcell`, timers) are
+  recorded only at the next gesture or Undo, so the menu's name lags until then.
+- Adds and deletes of one kind in one step (a paste that replaces) have no name.
