@@ -553,6 +553,7 @@ public class MultiPurposeTextPanel extends JPanel {
 
 		JPanel panel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
 		JLabel label = new JLabel("Search");
+		label.setLabelFor(this.getSearchTextField()); // read out as the field's name
 		VCellFonts.setCategory(label, VCellFonts.Category.HEADING);
 		panel.add(label);
 		panel.add(getSearchTextField());
@@ -723,6 +724,7 @@ public class MultiPurposeTextPanel extends JPanel {
 					numberPanel.repaint();
 				}
 			};
+			this.textPane.getAccessibleContext().setAccessibleName("Text editor"); // a screen reader's name; setTextName gives a better one
 			textPane.setHighlighter(getHighlighter());
 			textPane.getDocument().addDocumentListener(eventHandler);
 			textPane.getDocument().addUndoableEditListener(undoListener);
@@ -730,6 +732,11 @@ public class MultiPurposeTextPanel extends JPanel {
 		}
 		return textPane;
 	}
+	/** @param name what a screen reader calls the text, such as "Math description (VCML)" */
+	public void setTextName(String name) {
+		this.getTextPane().getAccessibleContext().setAccessibleName(name);
+	}
+
 	public LineNumberPanel getLineNumberPanel() {
 		if(numberPanel == null) {
 			numberPanel = new LineNumberPanel();
