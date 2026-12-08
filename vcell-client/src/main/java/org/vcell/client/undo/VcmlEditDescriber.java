@@ -36,6 +36,15 @@ public final class VcmlEditDescriber {
 		private Pattern startPattern(){
 			return Pattern.compile("<" + this.tag + "\\b[^>]*?\\bName=\"([^\"]*)\"");
 		}
+
+		// any start tag of the kind, named or not: the math of a new math model has no name yet
+		private Pattern anyStartPattern(){
+			return Pattern.compile("<" + this.tag + "(?=[\\s/>])[^>]*>");
+		}
+	}
+
+	// an element's name (null if it has none) and its whole text
+	private record Block(String name, String text) {
 	}
 
 	private static final ElementKind APPLICATION = new ElementKind("SimulationSpec", "Application", "Applications", true, null, true);
@@ -54,17 +63,17 @@ public final class VcmlEditDescriber {
 
 	/** For BioModel documents. */
 	public static final VcmlEditDescriber BIOMODEL = new VcmlEditDescriber(
-			List.of(VcmlEditDescriber.APPLICATION, VcmlEditDescriber.SIMULATION, VcmlEditDescriber.COMPARTMENT,
-					VcmlEditDescriber.MEMBRANE, VcmlEditDescriber.REACTION, VcmlEditDescriber.FLUX, VcmlEditDescriber.RULE,
-					VcmlEditDescriber.MOLECULE, VcmlEditDescriber.OBSERVABLE, VcmlEditDescriber.SPECIES, VcmlEditDescriber.PARAMETER),
-			List.of(VcmlEditDescriber.SIMULATION, VcmlEditDescriber.PARAMETER, VcmlEditDescriber.REACTION, VcmlEditDescriber.FLUX,
-					VcmlEditDescriber.RULE, VcmlEditDescriber.SPECIES, VcmlEditDescriber.OBSERVABLE, VcmlEditDescriber.MOLECULE,
-					VcmlEditDescriber.MEMBRANE, VcmlEditDescriber.COMPARTMENT, VcmlEditDescriber.GEOMETRY, VcmlEditDescriber.APPLICATION));
+			List.of(APPLICATION, SIMULATION, COMPARTMENT,
+					MEMBRANE, REACTION, FLUX, RULE,
+					MOLECULE, OBSERVABLE, SPECIES, PARAMETER),
+			List.of(SIMULATION, PARAMETER, REACTION, FLUX,
+					RULE, SPECIES, OBSERVABLE, MOLECULE,
+					MEMBRANE, COMPARTMENT, GEOMETRY, APPLICATION));
 
 	/** For MathModel documents. */
 	public static final VcmlEditDescriber MATHMODEL = new VcmlEditDescriber(
-			List.of(VcmlEditDescriber.SIMULATION),
-			List.of(VcmlEditDescriber.SIMULATION, VcmlEditDescriber.GEOMETRY, VcmlEditDescriber.MATH));
+			List.of(SIMULATION),
+			List.of(SIMULATION, GEOMETRY, MATH));
 
 	private final List<ElementKind> outermostFirst; // kinds whose adds, deletes and renames are named, containers first
 	private final List<ElementKind> innermostFirst; // kinds whose changes are named, most specific first
@@ -136,19 +145,26 @@ public final class VcmlEditDescriber {
 		String beforeWithoutDiagrams = VcmlEditDescriber.withoutDiagrams(beforeVcml);
 		String afterWithoutDiagrams = VcmlEditDescriber.withoutDiagrams(afterVcml);
 		for (ElementKind kind : this.innermostFirst) {
-			Map<String, String> beforeBlocks = VcmlEditDescriber.blocksOf(kind, beforeWithoutDiagrams);
-			Map<String, String> afterBlocks = VcmlEditDescriber.blocksOf(kind, afterWithoutDiagrams);
-			List<String> changed = new ArrayList<>();
-			for (Map.Entry<String, String> afterBlock : afterBlocks.entrySet()) {
-				String beforeBlock = beforeBlocks.get(afterBlock.getKey());
-				if (null == beforeBlock || beforeBlock.equals(afterBlock.getValue())) continue;
-				changed.add(afterBlock.getKey());
-			}
+			Map<String, Block> beforeBlocks = VcmlEditDescriber.blocksOf(kind, beforeWithoutDiagrams);
+			Map<String, Block> afterBlocks = VcmlEditDescriber.blocksOf(kind, afterWithoutDiagrams);
+			List<String> changed = VcmlEditDescriber.changedNames(kind, beforeBlocks, afterBlocks);
 			if (changed.isEmpty()) continue;
 			if (!kind.showName()) return "Edit " + kind.singular();
 			return VcmlEditDescriber.countedLabel("Edit", kind, changed);
 		}
 		return null;
+	}
+
+	// the names of the elements in both whose text differs (the kind's name for one with no name of its own)
+	private static List<String> changedNames(ElementKind kind, Map<String, Block> beforeBlocks, Map<String, Block> afterBlocks){
+		List<String> changed = new ArrayList<>();
+		for (Map.Entry<String, Block> afterBlock : afterBlocks.entrySet()) {
+			Block beforeBlock = beforeBlocks.get(afterBlock.getKey());
+			if (null == beforeBlock || beforeBlock.text().equals(afterBlock.getValue().text())) continue;
+			String name = afterBlock.getValue().name();
+			changed.add(null != name ? name : kind.singular());
+		}
+		return changed;
 	}
 
 	private static String countedLabel(String verb, ElementKind kind, List<String> names){
@@ -166,20 +182,34 @@ public final class VcmlEditDescriber {
 		return names;
 	}
 
-	// each element's whole text by name; a repeated name keeps its occurrences apart by number
-	private static Map<String, String> blocksOf(ElementKind kind, String vcml){
-		Map<String, String> blocks = new LinkedHashMap<>();
+	// each element's text, keyed so the same element matches before and after: by name (a repeated name numbered) for
+	// kinds with identity; by position for the others, whose names follow other things and may be missing
+	private static Map<String, Block> blocksOf(ElementKind kind, String vcml){
+		Map<String, Block> blocks = new LinkedHashMap<>();
 		Map<String, Integer> occurrences = new HashMap<>();
+		Pattern namePattern = Pattern.compile("\\bName=\"([^\"]*)\"");
 		for (String region : VcmlEditDescriber.regionsFor(kind, vcml)) {
-			Matcher matcher = kind.startPattern().matcher(region);
-			while (matcher.find()) {
-				String name = VcmlEditDescriber.unescaped(matcher.group(1));
-				int occurrence = occurrences.merge(name, 1, Integer::sum);
-				String key = 1 == occurrence ? name : name + "#" + occurrence;
-				blocks.put(key, VcmlEditDescriber.elementText(kind.tag(), region, matcher.start()));
-			}
+			VcmlEditDescriber.addBlocks(kind, region, namePattern, blocks, occurrences);
 		}
 		return blocks;
+	}
+
+	// adds the kind's elements in one region to blocks, keyed as blocksOf says; occurrences counts the names seen so far
+	private static void addBlocks(ElementKind kind, String region, Pattern namePattern, Map<String, Block> blocks,
+			Map<String, Integer> occurrences){
+		Matcher matcher = (kind.hasIdentity() ? kind.startPattern() : kind.anyStartPattern()).matcher(region);
+		while (matcher.find()) {
+			String text = VcmlEditDescriber.elementText(kind.tag(), region, matcher.start());
+			if (!kind.hasIdentity()) {
+				Matcher nameMatcher = namePattern.matcher(matcher.group());
+				String name = nameMatcher.find() ? VcmlEditDescriber.unescaped(nameMatcher.group(1)) : null;
+				blocks.put("#" + blocks.size(), new Block(name, text));
+				continue;
+			}
+			String name = VcmlEditDescriber.unescaped(matcher.group(1));
+			int occurrence = occurrences.merge(name, 1, Integer::sum);
+			blocks.put(1 == occurrence ? name : name + "#" + occurrence, new Block(name, text));
+		}
 	}
 
 	// where a kind's elements are: inside its withinTag elements, or the whole document
@@ -217,7 +247,7 @@ public final class VcmlEditDescriber {
 	}
 
 	private static String withoutDiagrams(String vcml){
-		return VcmlEditDescriber.DIAGRAM_BLOCK.matcher(vcml).replaceAll("");
+		return DIAGRAM_BLOCK.matcher(vcml).replaceAll("");
 	}
 
 	// what is in the first list and not the second, counting repeats
@@ -228,8 +258,8 @@ public final class VcmlEditDescriber {
 	}
 
 	private static String shortened(String name){
-		if (name.length() <= VcmlEditDescriber.MAX_NAME_LENGTH) return name;
-		return name.substring(0, VcmlEditDescriber.MAX_NAME_LENGTH - 1) + "…";
+		if (name.length() <= MAX_NAME_LENGTH) return name;
+		return name.substring(0, MAX_NAME_LENGTH - 1) + "…";
 	}
 
 	private static String unescaped(String attributeValue){
