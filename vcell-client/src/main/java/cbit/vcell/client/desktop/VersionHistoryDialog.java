@@ -1,6 +1,8 @@
 package cbit.vcell.client.desktop;
 
 import org.vcell.client.undo.RecoveryVersion;
+import org.vcell.documentation.HelpContext;
+import org.vcell.documentation.HelpIds;
 import org.vcell.util.document.VCDocumentInfo;
 
 import javax.swing.BorderFactory;
@@ -135,6 +137,7 @@ public final class VersionHistoryDialog extends JDialog {
 		content.add(new JScrollPane(this.table), BorderLayout.CENTER);
 		content.add(bottom, BorderLayout.SOUTH);
 		this.setContentPane(content);
+		HelpContext.setPage(this.getRootPane(), HelpIds.VERSION_HISTORY); // F1
 		this.getRootPane().registerKeyboardAction(event -> this.dispose(), KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0),
 				javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW);
 		this.setDefaultCloseOperation(DISPOSE_ON_CLOSE);
