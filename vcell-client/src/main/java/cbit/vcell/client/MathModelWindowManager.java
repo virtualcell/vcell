@@ -49,6 +49,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.vcell.client.undo.HistoryHost;
 import org.vcell.client.undo.SidecarState;
+import org.vcell.client.undo.VcmlEditDescriber;
 import org.vcell.client.undo.SimulationDirtyFlags;
 /**
  * Insert the type's description here.
@@ -335,11 +336,16 @@ protected HistoryHost createHistoryHost() {
 /** Undo/redo for a MathModel: the model as VCML, and back into this window without closing its result windows. */
 private final class MathModelHistoryHost implements HistoryHost {
 	@Override
+	public String describeEdit(String beforeVcml, String afterVcml) {
+		return VcmlEditDescriber.MATHMODEL.describe(beforeVcml, afterVcml);
+	}
+
+	@Override
 	public String captureVcml() {
 		try {
 			return XmlHelper.mathModelToXML(MathModelWindowManager.this.getMathModel());
 		} catch (XmlParseException | RuntimeException notWritable) {
-			MathModelWindowManager.lg.warn("undo history could not record the model", notWritable);
+			lg.warn("undo history could not record the model", notWritable);
 			return null;
 		}
 	}

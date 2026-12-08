@@ -63,6 +63,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.vcell.client.undo.HistoryHost;
 import org.vcell.client.undo.SidecarState;
+import org.vcell.client.undo.VcmlEditDescriber;
 import org.vcell.client.undo.SimulationDirtyFlags;
 import org.vcell.client.logicalwindow.LWSize;
 /**
@@ -452,11 +453,16 @@ protected HistoryHost createHistoryHost() {
 /** Undo/redo for a BioModel: the model as VCML, and back into this window without closing its result windows. */
 private final class BioModelHistoryHost implements HistoryHost {
 	@Override
+	public String describeEdit(String beforeVcml, String afterVcml) {
+		return VcmlEditDescriber.BIOMODEL.describe(beforeVcml, afterVcml);
+	}
+
+	@Override
 	public String captureVcml() {
 		try {
 			return XmlHelper.bioModelToXML(BioModelWindowManager.this.getBioModel(), true);
 		} catch (XmlParseException | RuntimeException notWritable) {
-			BioModelWindowManager.lg.warn("undo history could not record the model", notWritable);
+			lg.warn("undo history could not record the model", notWritable);
 			return null;
 		}
 	}

@@ -19,6 +19,7 @@ public class DocumentHistoryTest {
 		private boolean restoreLater = false;
 		private Runnable pendingRestore = null;
 		private int restoreCount = 0;
+		private java.util.function.BinaryOperator<String> editDescriber = (beforeVcml, afterVcml) -> null;
 
 		private TextDocumentHost(String text){
 			this.text = text;
@@ -27,6 +28,11 @@ public class DocumentHistoryTest {
 		@Override
 		public String captureVcml(){
 			return this.text;
+		}
+
+		@Override
+		public String describeEdit(String beforeVcml, String afterVcml){
+			return this.editDescriber.apply(beforeVcml, afterVcml);
 		}
 
 		@Override
@@ -136,6 +142,18 @@ public class DocumentHistoryTest {
 		Assertions.assertNull(this.documentHistory.redoLabel());
 		this.documentHistory.undo();
 		Assertions.assertEquals("Delete Reaction", this.documentHistory.redoLabel());
+	}
+
+	@Test
+	public void hostDescribesStepsUnlessLabelled(){
+		this.textDocumentHost.editDescriber = (beforeVcml, afterVcml) -> beforeVcml + " to " + afterVcml;
+		this.edit("<doc>B</doc>");
+		this.documentHistory.labelNextStep("Paste");
+		this.edit("<doc>C</doc>");
+
+		Assertions.assertEquals("Paste", this.documentHistory.undoLabel());
+		this.documentHistory.undo();
+		Assertions.assertEquals("<doc>A</doc> to <doc>B</doc>", this.documentHistory.undoLabel());
 	}
 
 	@Test

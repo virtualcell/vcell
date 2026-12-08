@@ -23,4 +23,12 @@ public interface HistoryHost {
 	 * restored document (true) or the restore failed and the window still shows the document it had (false).
 	 */
 	void restore(String vcml, SidecarState sidecarState, Consumer<Boolean> whenDone);
+
+	/**
+	 * Names an edit for the Edit menu ("Undo Delete Reaction r1") from the document before and after it.
+	 * @return the name, or null for none (the menu then says only "Undo")
+	 */
+	default String describeEdit(String beforeVcml, String afterVcml){
+		return null;
+	}
 }
