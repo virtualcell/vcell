@@ -13,6 +13,8 @@ package cbit.vcell.client;
 import java.awt.BorderLayout;
 import java.util.Collections;
 import java.util.Hashtable;
+import java.util.Map;
+import java.util.function.Consumer;
 
 import javax.swing.JPanel;
 
@@ -40,12 +42,21 @@ import cbit.vcell.solver.Simulation;
 import cbit.vcell.solver.SimulationInfo;
 import cbit.vcell.solver.VCSimulationDataIdentifier;
 import cbit.vcell.solver.VCSimulationIdentifier;
+import cbit.vcell.xml.XMLSource;
+import cbit.vcell.xml.XmlHelper;
+import cbit.vcell.xml.XmlParseException;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.vcell.client.undo.HistoryHost;
+import org.vcell.client.undo.SidecarState;
+import org.vcell.client.undo.SimulationDirtyFlags;
 /**
  * Insert the type's description here.
  * Creation date: (5/14/2004 10:52:17 AM)
  * @author: Anuradha Lakshminarayana
  */
 public class MathModelWindowManager extends DocumentWindowManager implements java.beans.PropertyChangeListener, java.awt.event.ActionListener{
+	private static final Logger lg = LogManager.getLogger(MathModelWindowManager.class);
 	private MathModel mathModel = null;
 	private MathModelEditor mathModelEditor = null;
 	
@@ -313,6 +324,53 @@ public void resetDocument(VCDocument newDocument) {
 	childWindowManager.closeAllChildWindows();
 
 	getRequestManager().updateStatusNow();
+	this.resetHistory();
+}
+
+@Override
+protected HistoryHost createHistoryHost() {
+	return new MathModelHistoryHost();
+}
+
+/** Undo/redo for a MathModel: the model as VCML, and back into this window without closing its result windows. */
+private final class MathModelHistoryHost implements HistoryHost {
+	@Override
+	public String captureVcml() {
+		try {
+			return XmlHelper.mathModelToXML(MathModelWindowManager.this.getMathModel());
+		} catch (XmlParseException | RuntimeException notWritable) {
+			MathModelWindowManager.lg.warn("undo history could not record the model", notWritable);
+			return null;
+		}
+	}
+
+	@Override
+	public SidecarState captureSidecar() {
+		MathModelWindowManager windowManager = MathModelWindowManager.this;
+		Map<String, Boolean> dirtyFlags = SimulationDirtyFlags.capture(windowManager.getMathModel().getSimulations());
+		return new SidecarState(dirtyFlags, windowManager.mathModelEditor.treeSelectionKeys());
+	}
+
+	@Override
+	public void restore(String vcml, SidecarState sidecarState, Consumer<Boolean> whenDone) {
+		MathModelWindowManager.this.dispatchHistoryRestore(vcml, restoredVcml -> {
+			MathModel restoredMathModel = XmlHelper.XMLToMathModel(new XMLSource(restoredVcml));
+			SimulationDirtyFlags.apply(restoredMathModel.getSimulations(), sidecarState.simulationDirtyFlags());
+			return restoredMathModel;
+		}, restoredDocument -> MathModelWindowManager.this.installRestoredMathModel((MathModel) restoredDocument, sidecarState), whenDone);
+	}
+}
+
+// as resetDocument, but keeps the result windows (re-pointed to the restored simulations) and the history
+private void installRestoredMathModel(MathModel restoredMathModel, SidecarState sidecarState) {
+	this.mathModel = restoredMathModel;
+	this.setDocumentID(restoredMathModel);
+	this.simulationWorkspace.setSimulationOwner(restoredMathModel);
+	this.mathModelEditor.setMathModel(restoredMathModel);
+	this.checkValidSimulationDataViewerFrames();
+	ChildWindowManager.findChildWindowManager(this.getJPanel()).closeChildWindowsExcept(DocumentWindowManager::survivesHistoryRestore);
+	this.mathModelEditor.selectTreeByKeys(sidecarState.treeSelectionKeys());
+	this.getRequestManager().updateStatusNow();
 }
 
 //private void setMathModel(MathModel newMathModel) {	
