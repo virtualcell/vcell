@@ -234,6 +234,9 @@ public void startClient(final VCDocument startupDoc, final ClientServerInfo clie
 		    	hashTable.put("currWindowManager", currWindowManager);
 		    }
 
+		    // unsaved work from a VCell that stopped without closing its windows
+		    ((ClientRequestManager) VCellClient.this.getRequestManager()).offerUnclosedWork(currWindowManager);
+
 		    // dev-only introspection surface; no-op unless -Dvcell.debugBridge=true
 		    org.vcell.client.debug.SwingDebugBridge.startIfEnabled();
 
