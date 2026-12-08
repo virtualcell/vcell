@@ -301,6 +301,7 @@ private MultiPurposeTextPanel getVCMLPane() {		// the text editor
 		try {
 			vcmlPane = new MultiPurposeTextPanel();
 			vcmlPane.setName("VCMLPanel");
+			vcmlPane.setTextName("Math description (VCML)");
 			vcmlPane.setAutoCompletionWords(getAutoCompletionWords());
 			vcmlPane.setKeywords(getkeywords());
 		} catch (java.lang.Throwable ivjExc) {
