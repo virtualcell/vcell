@@ -12,6 +12,9 @@ Comparing changes nothing in either model.
 
 - **File > Compare with Saved** compares the model in the window with its latest saved version in
   the VCell database.
+- **File > [Version History...](VersionHistory.md)**: select a version and click **Compare with
+  Current** to compare it with the model in the window. This works for the versions VCell kept on
+  this computer too.
 - In the Welcome window or the [Model Explorer](../DatabaseSources/ModelExplorer.md), right-click a model and choose
   **Compare With** its previous or latest edition, another edition, or another model.
 
