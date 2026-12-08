@@ -10,6 +10,7 @@
 
 package org.vcell.util.gui;
 import java.awt.Container;
+import java.awt.Cursor;
 import java.awt.event.ActionListener;
 
 import javax.swing.JButton;
@@ -24,7 +25,6 @@ import org.vcell.util.ProgressDialogListener;
 
 import cbit.vcell.client.desktop.DocumentWindow;
 /**
- * Insert the type's description here.
  * Creation date: (5/18/2004 1:14:29 AM)
  * @author: Ion Moraru
  */
@@ -80,11 +80,6 @@ public abstract class ProgressDialog extends LWDialog {
 		}
 	}
 	
-/**
- * Insert the method's description here.
- * Creation date: (5/19/2004 6:08:36 PM)
- * @param owner java.awt.Frame
- */
 public ProgressDialog(LWContainerHandle parent) {
 	super(parent);
 	getCancelButton().addActionListener(new ActionListener() {
@@ -106,10 +101,6 @@ public void setToVisible( ) {
 }
 
 
-/**
- * 
- * @param newListener cbit.util.ProgressDialogListener
- */
 public void addProgressDialogListener(ProgressDialogListener newListener) {
 	fieldProgressDialogListenerEventMulticaster = ProgressDialogListenerEventMulticaster.add(fieldProgressDialogListenerEventMulticaster, newListener);
 	return;
@@ -148,21 +139,11 @@ public void setDetail(String detail) {
 }
 
 
-/**
- * Insert the method's description here.
- * Creation date: (5/19/2004 1:06:18 PM)
- * @param progress int
- */
 public void setProgress(int progress) {
 	getProgressBar().setValue(progress);
 }
 
 
-/**
- * Insert the method's description here.
- * Creation date: (5/19/2004 1:06:18 PM)
- * @param progress int
- */
 void setProgressBarString(String progressString) {
 	getProgressBar().setString(progressString);
 }
@@ -186,6 +167,10 @@ protected javax.swing.JButton getCancelButton() {
 	if (cancelButton == null) {
 		cancelButton = new javax.swing.JButton("Cancel");
 		cancelButton.setVisible(true);
+		// the dialog inherits the owner window's WAIT_CURSOR while a task runs;
+		// a cursor set on the button itself wins over the inherited one,
+		// so the clickable Cancel shows the arrow and everything else the hourglass
+		cancelButton.setCursor(Cursor.getDefaultCursor());
 	}
 	return cancelButton;
 }
