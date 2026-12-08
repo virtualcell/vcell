@@ -14,6 +14,7 @@ import java.awt.event.WindowEvent;
 import java.lang.reflect.InvocationTargetException;
 import java.util.EnumMap;
 import java.util.Hashtable;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
@@ -55,7 +56,9 @@ public class ShortcutsWizard {
 		SELECT_ALL(KeyEvent.VK_A),
 		SAVE(KeyEvent.VK_S),
 		SAVE_AS(KeyEvent.VK_S, InputEvent.SHIFT_DOWN_MASK),
-		CLOSE_WINDOW(KeyEvent.VK_W);
+		CLOSE_WINDOW(KeyEvent.VK_W),
+		UNDO(KeyEvent.VK_Z),
+		REDO(KeyEvent.VK_Z, InputEvent.SHIFT_DOWN_MASK); // off macOS, Ctrl+Y works too: see keyStrokesFor
 
 		public final int keyEventCode;
 		@MagicConstant(flagsFromClass = java.awt.event.InputEvent.class)
@@ -76,6 +79,41 @@ public class ShortcutsWizard {
 	 */
 	public static KeyStroke keyStrokeFor(Shortcut shortcut){
 		return KeyStroke.getKeyStroke(shortcut.keyEventCode, ShortcutsWizard.menuKeyMaskCode | shortcut.extraModifiers);
+	}
+
+	/**
+	 * Every key stroke that performs a shortcut: <code>keyStrokeFor</code>'s first, then any the platform adds, such as
+	 * Ctrl+Y for Redo on Windows and Linux. A menu item can show only the first as its accelerator.
+	 * @param shortcut the shortcut wanted
+	 * @return its key strokes, the accelerator first
+	 */
+	public static List<KeyStroke> keyStrokesFor(Shortcut shortcut){
+		KeyStroke accelerator = ShortcutsWizard.keyStrokeFor(shortcut);
+		if (Shortcut.REDO != shortcut || operatingSystemInfo.isMac()) return List.of(accelerator);
+		return List.of(accelerator, KeyStroke.getKeyStroke(KeyEvent.VK_Y, menuKeyMaskCode));
+	}
+
+	/**
+	 * Lets Undo and Redo's shortcuts work while focus is inside the given component, as in a child window, which has no
+	 * menu bar for the document window's Edit menu accelerators to fire from. Keeps the component's other bindings, and
+	 * any binding it already has for one of these key strokes.
+	 * @param jComponent the component, usually a child window's root pane
+	 * @param undoAction what Undo does
+	 * @param redoAction what Redo does
+	 */
+	public static void addUndoRedoShortcuts(JComponent jComponent, javax.swing.Action undoAction, javax.swing.Action redoAction){
+		ShortcutsWizard.addShortcutBinding(jComponent, Shortcut.UNDO, undoAction);
+		ShortcutsWizard.addShortcutBinding(jComponent, Shortcut.REDO, redoAction);
+	}
+
+	private static void addShortcutBinding(JComponent jComponent, Shortcut shortcut, javax.swing.Action action){
+		InputMap inputMap = jComponent.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT);
+		String actionKey = "shortcut" + shortcut.name();
+		for (KeyStroke keyStroke : ShortcutsWizard.keyStrokesFor(shortcut)) {
+			if (null != inputMap.get(keyStroke)) continue;
+			inputMap.put(keyStroke, actionKey);
+		}
+		jComponent.getActionMap().put(actionKey, action);
 	}
 
 	/**
