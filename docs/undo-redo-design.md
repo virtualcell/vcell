@@ -423,13 +423,16 @@ Compare and Open worked on a database version. MathModel windows: an applied mat
 so kinds without identity are now matched by position), Undo and Redo work, autosave and *Closed
 without saving* are written, and a window undone back to blank writes nothing. MathModel window focus
 order: 7 stops, 8 issues, all in the existing editor (unreachable view radio button and split-pane
-arrows; unnamed VCML text pane and search field).
+arrows; unnamed VCML text pane and search field). Since resolved: the VCML text and its search field
+have names, and the focus audit now counts keys Swing gives besides Tab (a button group's arrows, a
+tool bar's arrows, F8 for split-pane arrows) and column order; every Physiology tab of a BioModel
+window and both views of a MathModel window audit at 0 issues.
 
 Open:
-- **Database version times are 5 hours early** (in EST) in Version History, because the cached
-  document infos are: after a save, `ClientDocumentManager.convertVersionToLocalTime` (vcell-core)
-  reads the version's local wall time as UTC. Every view of those infos shows the shift; the
-  document's own version (window title) is right.
+- ~~Database version times 5 hours early~~ (fixed): after a save, `ClientDocumentManager` read the
+  returned VCML's version date (the server's New York wall time) as UTC; it now reads it as
+  `America/New_York`, the zone every VCell server pod runs in. Checked on vcell-dev: a just-saved
+  version shows the save's time; test models deleted afterwards.
 - Edits after the last autosave (up to 5 minutes) are lost in a crash.
 - A never-saved document's versions are reachable only from the window that wrote them, or from the
   crash prompt; once that window closes cleanly they wait out retention unseen.
