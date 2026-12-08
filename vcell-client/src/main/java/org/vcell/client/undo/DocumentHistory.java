@@ -71,8 +71,9 @@ public class DocumentHistory {
 		}
 		String vcml = this.historyHost.captureVcml();
 		if (null == vcml || vcml.equals(this.currentVcml)) return false;
+		String label = null != this.nextStepLabel ? this.nextStepLabel : this.historyHost.describeEdit(this.currentVcml, vcml);
 		this.dropRedoStates();
-		this.appendState(vcml, this.nextStepLabel);
+		this.appendState(vcml, label);
 		this.nextStepLabel = null;
 		this.trimToLimits();
 		this.fireChanged();
@@ -80,7 +81,8 @@ public class DocumentHistory {
 	}
 
 	/**
-	 * Names the edit about to happen, for the Edit menu ("Undo Delete Reaction"); the next recorded step takes it.
+	 * Names the edit about to happen, for the Edit menu ("Undo Delete Reaction"); the next recorded step takes it in place
+	 * of the name the host would give it.
 	 * @param label what the edit does, in the user's words
 	 */
 	public void labelNextStep(String label){
