@@ -19,8 +19,8 @@ import java.util.regex.Pattern;
  * Entries are counted by reference: each snapshot that lifts an image holds one reference to it until it is released.
  */
 final class ImagePool {
-	private static final Pattern IMAGE_DATA = Pattern.compile("(<ImageData\\b[^>]*>)([^<]*)(</ImageData>)");
-	private static final String REFERENCE_PREFIX = "@pool:";
+	static final Pattern IMAGE_DATA = Pattern.compile("(<ImageData\\b[^>]*>)([^<]*)(</ImageData>)");
+	static final String REFERENCE_PREFIX = "@pool:";
 	private static final HexFormat UPPER_CASE_HEX = HexFormat.of().withUpperCase(); // as org.vcell.util.Hex writes pixels
 
 	private final Map<String, Entry> entries = new HashMap<>();
@@ -29,18 +29,18 @@ final class ImagePool {
 	/** A snapshot with its images lifted out: the rest of the text, and the image entries it now refers to. */
 	record Lifted(String residual, List<String> imageHashes) {}
 
-	private static final class Entry {
-		private final byte[] storedBytes;
-		private final boolean storedAsBinary; // true: hex payload decoded to bytes; false: payload text kept as is
+	static final class Entry {
+		final byte[] storedBytes;
+		final boolean storedAsBinary; // true: hex payload decoded to bytes; false: payload text kept as is
 		private int referenceCount = 0;
 
-		private Entry(byte[] storedBytes, boolean storedAsBinary){
+		Entry(byte[] storedBytes, boolean storedAsBinary){
 			this.storedBytes = storedBytes;
 			this.storedAsBinary = storedAsBinary;
 		}
 
-		private String payload(){
-			if (this.storedAsBinary) return ImagePool.UPPER_CASE_HEX.formatHex(this.storedBytes);
+		String payload(){
+			if (this.storedAsBinary) return UPPER_CASE_HEX.formatHex(this.storedBytes);
 			return new String(this.storedBytes, StandardCharsets.ISO_8859_1);
 		}
 	}
@@ -51,13 +51,13 @@ final class ImagePool {
 	 * @return the text with each payload replaced by a reference, and the images it refers to (one per payload)
 	 */
 	Lifted lift(String vcml){
-		Matcher matcher = ImagePool.IMAGE_DATA.matcher(vcml);
+		Matcher matcher = IMAGE_DATA.matcher(vcml);
 		StringBuilder residual = new StringBuilder(vcml.length());
 		List<String> imageHashes = new ArrayList<>();
 		while (matcher.find()) {
 			String imageHash = this.addReference(matcher.group(2));
 			imageHashes.add(imageHash);
-			String reference = matcher.group(1) + ImagePool.REFERENCE_PREFIX + imageHash + matcher.group(3);
+			String reference = matcher.group(1) + REFERENCE_PREFIX + imageHash + matcher.group(3);
 			matcher.appendReplacement(residual, Matcher.quoteReplacement(reference));
 		}
 		matcher.appendTail(residual);
@@ -70,20 +70,22 @@ final class ImagePool {
 	 * @return the snapshot's original text
 	 */
 	String restore(String residual){
-		Matcher matcher = ImagePool.IMAGE_DATA.matcher(residual);
+		Matcher matcher = IMAGE_DATA.matcher(residual);
 		StringBuilder vcml = new StringBuilder(residual.length());
 		while (matcher.find()) {
-			String content = matcher.group(2);
-			String payload = content;
-			if (content.startsWith(ImagePool.REFERENCE_PREFIX)) {
-				Entry entry = this.entries.get(content.substring(ImagePool.REFERENCE_PREFIX.length()));
-				if (null == entry) throw new IllegalStateException("history image " + content + " was released");
-				payload = entry.payload();
-			}
+			String payload = this.payloadFor(matcher.group(2));
 			matcher.appendReplacement(vcml, Matcher.quoteReplacement(matcher.group(1) + payload + matcher.group(3)));
 		}
 		matcher.appendTail(vcml);
 		return vcml.toString();
+	}
+
+	// an image element's content as it was before lifting: a reference resolved to its payload, anything else as is
+	private String payloadFor(String content){
+		if (!content.startsWith(REFERENCE_PREFIX)) return content;
+		Entry entry = this.entries.get(content.substring(REFERENCE_PREFIX.length()));
+		if (null == entry) throw new IllegalStateException("history image " + content + " was released");
+		return entry.payload();
 	}
 
 	/** Drops one reference to each image; an image no snapshot refers to any more is freed. */
@@ -126,17 +128,17 @@ final class ImagePool {
 	}
 
 	// stores a hex payload as its bytes (half the size) when it reads back exactly; anything else as its text
-	private static Entry entryFor(String payload){
+	static Entry entryFor(String payload){
 		try {
-			byte[] decoded = ImagePool.UPPER_CASE_HEX.parseHex(payload);
-			if (payload.equals(ImagePool.UPPER_CASE_HEX.formatHex(decoded))) return new Entry(decoded, true);
+			byte[] decoded = UPPER_CASE_HEX.parseHex(payload);
+			if (payload.equals(UPPER_CASE_HEX.formatHex(decoded))) return new Entry(decoded, true);
 		} catch (IllegalArgumentException notPlainHex) {
 			// falls through: kept as text
 		}
 		return new Entry(payload.getBytes(StandardCharsets.ISO_8859_1), false);
 	}
 
-	private static String hashOf(String payload){
+	static String hashOf(String payload){
 		try {
 			byte[] digest = MessageDigest.getInstance("SHA-256").digest(payload.getBytes(StandardCharsets.ISO_8859_1));
 			return HexFormat.of().formatHex(digest);
