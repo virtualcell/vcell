@@ -414,9 +414,22 @@ open; Version History listed both autosaves (4 stops, 0 issues); Compare with Cu
 difference; Open made a copy; quitting with **No** to saving wrote *Closed without saving* for the
 edited window, nothing for the unedited copy, and cleared both marks. Client settings restored.
 
+Checked on vcell-dev (signed in, test model `UndoRecoveryCheck_2026-12-08`): Save As wrote *Saved*
+under the new `branch-` key and moved the open mark off the `new-` key; Save New Version wrote a
+second *Saved*; Revert wrote *Before replacing* holding the discarded species; Version History listed
+both database versions (the one in the window marked *open here*) beside the recovery versions, and
+Compare and Open worked on a database version. MathModel windows: an applied math edit reads
+**Undo Edit Math** (after a fix: a new math model's `<MathDescription>` has no `Name` until applied,
+so kinds without identity are now matched by position), Undo and Redo work, autosave and *Closed
+without saving* are written, and a window undone back to blank writes nothing. MathModel window focus
+order: 7 stops, 8 issues, all in the existing editor (unreachable view radio button and split-pane
+arrows; unnamed VCML text pane and search field).
+
 Open:
-- Not checked in the client: Saved, Before replacing and the listing of database versions (needs a
-  save to the database), and MathModel windows.
+- **Database version times are 5 hours early** (in EST) in Version History, because the cached
+  document infos are: after a save, `ClientDocumentManager.convertVersionToLocalTime` (vcell-core)
+  reads the version's local wall time as UTC. Every view of those infos shows the shift; the
+  document's own version (window title) is right.
 - Edits after the last autosave (up to 5 minutes) are lost in a crash.
 - A never-saved document's versions are reachable only from the window that wrote them, or from the
   crash prompt; once that window closes cleanly they wait out retention unseen.
