@@ -24,6 +24,9 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   With it off (the default) these calls stay on RPC.
 
 ### Changed
+- `/api/v2`: support read access extends to a shared model's simulations and geometry. For a model a user has shared
+  with VCell support, support staff can now also read its simulations' results and run status and its geometry, as
+  any reader of the model can; still read-only (no save, delete, sharing, curation, start or stop).
 - Desktop installers: prod (`rel`) installers are now built with the browser 3D field viewer and FEniCSx **on**
   (`-Dvcell.fieldViewer.enabled=true`, `-Dvcell.fenics.enabled=true`), like dev and stage; both go live on prod at the
   Jan 5, 2027 cutover (team decision 2026-12-07, superseding #2471's prod default). The per-site gates stay in

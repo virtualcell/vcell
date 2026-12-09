@@ -427,7 +427,8 @@ with `Callers.requireLinkedUser` (style §10.7).
   account (`DatabasePolicySQL.java:306-336`). v2 gets one narrow `AccessPolicy` rule: a `vcellSupport` caller may
   **read, never change,** versions whose group includes the support account. It is built in step 2. It partly
   reverses the 2026-11-30 decision (style §10.4). Reads stay under personal, audited logins, and the desktop's
-  "grant support access" keeps working.
+  "grant support access" keeps working. Extended to reach on 2026-12-09: support staff also read what a reader of
+  such a version reaches (its simulations, their results and run status, its geometries), still read-only (§12.4).
 
 ### 5.4 Errors (problem+json)
 
@@ -586,7 +587,7 @@ anonymous-access design expects of "a v2 listing, when one exists".
 | No index for the branch check; table scans on prod | read-only index check in step 1; DDL only with the lead architect's OK |
 | Large saves exhaust a core pod's heap | 20 MB limit, save concurrency limit, measured in step 7 |
 | Legacy writers (8.1 desktops) still fork branches until the cutover; the cascading FKs stay until after it | accepted; it is today's behaviour. The app check in `DbDriver` covers master's paths; the FK backstop is step 14 |
-| Support read rule (Q-12 (B)) widens read access | read-only, only versions whose group includes the support account, `vcellSupport` callers only; `Oracle_IT` tests in step 2 |
+| Support read rule (Q-12 (B)) widens read access | read-only, only versions whose group includes the support account and what a reader of them reaches (extended 2026-12-09, §12.4), `vcellSupport` callers only; `Oracle_IT` tests in step 2 |
 | A version saved from a published base inherits public access (Q-11) | decided 2026-12-06: today's rule; recorded; release notes |
 | Equal `versionDate`s or out-of-order keys break the "newer" test | key order verified on prod data in step 1 (§4.3) |
 
@@ -727,6 +728,8 @@ support work under personal, audited logins. This reverses part of the 2026-11-3
 architect's call.
 
 _Decided 2026-12-06 (lead architect): (B). Add one narrow `AccessPolicy` rule: a `vcellSupport` caller may READ (never change) versions whose group includes the support account. This partly reverses the 2026-11-30 decision._
+
+_Extended 2026-12-09 (lead architect): to reach. For a BioModel or MathModel version shared with the support account, a `vcellSupport` caller reads whatever an ordinary reader of that version reaches (simulations, results, run status, geometries and images), still never a change (§12.4, ambiguity 1)._
 
 **Q-13. v1 `getBioModel` (JSON `BioModelRep`).**
 - (A) mark it replaced by #2 (webapp-ng needs only summary fields).
@@ -894,18 +897,23 @@ Results: _pending the lead architect's run; recorded here when available._
   adds the filters, keyset paging and plans around it.
 - **`canReadVersion(caller, type, key)`**: the read check for #2, #3, #29 and #4: `canRead{BioModel,MathModel,Geometry,Image}`
   plus Q-12.
-- **Q-12**: `isVCellSupport` reads the `vcellSupport` claim from `vc_specialusers`; such a caller also reads (through
-  `canReadVersion`), and finds in `SHARED_WITH_ME`, versions whose group includes the support account
-  (`vc_userinfo.userid = 'VCellSupport'`).
+- **Q-12**: `isVCellSupport` reads the `vcellSupport` claim from `vc_specialusers`; such a caller also reads, and
+  finds in `SHARED_WITH_ME`, versions whose group includes the support account (`vc_userinfo.userid = 'VCellSupport'`).
+  Since 2026-12-09 this includes reach (ambiguity 1 below): every `canRead…` method applies it.
 
 Choices where the design was not explicit (open to the lead architect):
 
-1. **Q-12 adds no reach.** The rule applies to a version's own row. A geometry or image used by a version that is
-   shared with the support account, but not shared itself, is not readable through the rule; nor are simulation
-   results (`canReadResults`, `canReadSimulation`). The existing `canRead{BioModel,MathModel,Geometry,Image}` therefore
-   leave Q-12 out: Phase 4 and 5 views of what a version links (run statuses, document geometries) take their answer
-   as reach to the linked objects. The documents area's own reads use `canReadVersion`. Support staff open the document's VCML, which holds its geometry,
-   so the desktop's support workflow is unaffected. Extending it to reach is a later, additive change.
+1. **Q-12 adds no reach** (the step-2 default). _Superseded 2026-12-09 (lead architect): extended to reach._ Support
+   read access extends to a shared model's simulations and geometry: for a BioModel or MathModel version shared with
+   the support account, a `vcellSupport` caller reads whatever an ordinary reader of that version reaches: the
+   simulations it links (`canReadSimulation`), their results and run status (`canReadResults`, and the run statuses
+   of the version through `canReadBioModel` / `canReadMathModel`), its geometries and their images (`canReadGeometry`,
+   `canReadImage`). A geometry shared with the support account likewise reaches its image. All of it is read-only:
+   `isOwner` and the run-control owner-or-admin checks never include the rule, so save, delete, sharing, curation,
+   start and stop stay refused (403 where the caller can see the object). A private-group (group 1) row, a share with
+   another user, or a claim on the `User` object grants nothing, and `accessChanged` ends reach at once in the process
+   that made the change. `canReadVersion` now equals the reach-granting `canRead…` method for every caller. Lists are
+   unchanged (ambiguity 2).
 2. **Support staff's lists include what Q-12 lets them read** (`SHARED_WITH_ME`): §3.3 makes a list equal the read rule
    by own access, and the desktop finds a shared document through its list.
 3. **`SHARED_WITH_ME` excludes the caller's own versions** (they are `MINE`), so the scopes are disjoint except that

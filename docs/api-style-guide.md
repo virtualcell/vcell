@@ -945,8 +945,9 @@ document version (BioModel or MathModel) that links that simulation**, judged by
 document links any more is readable only by its owner and admins. The simulation's owner can always read its
 results (decided 2026-11-30), whichever documents link it. Support staff have one read path: a caller with
 the `vcellSupport` claim may read, never change, a document version whose group includes the support account
-(documents design Q-12, decided 2026-12-06, partly reversing the 2026-11-30 decision). It applies to the version's
-own row only and grants no reach to simulation results.
+(documents design Q-12, decided 2026-12-06, partly reversing the 2026-11-30 decision). Since 2026-12-09 it extends
+to reach: such a version counts as a readable document for this rule, so support staff read the results and run status
+of the simulations it links, and its geometries, read-only (documents design §12.4).
 
 - **Implementation:** one indexed query in the `AccessPolicy` (a link row joined to a document version
   the caller can read, for BioModels and MathModels), cached briefly per caller and simulation.
