@@ -444,7 +444,7 @@ Other risks:
 - **B4 bytes.** JSON for located samples could miss the 1.1 × bytes budget on fine 3D moving meshes. If it does, add
   an Arrow form (additive) before step 10.
 
-## 12. Decisions (all decided 2026-12-06)
+## 12. Decisions (VD-1 to VD-6 decided 2026-12-06; amendments 2026-12-09)
 
 **VD-1. Where V2 writes the VTU it generates, with storage mounted read-only.**
 (a) Pod-local scratch through a DSI `vtuOutputRoot` setting (§6). (b) Build the VTU in memory: refactor
@@ -492,3 +492,16 @@ in scope until the minimum version passes the baseline.
 _Recommendation was (a); not taken._
 
 _Decided 2026-12-06 (lead architect): VD-6, **not the recommendation**: option (b), and stronger. KEEP all seven VTU and bundle RPC methods (D9-D12, D21-D23) and Chombo `getMesh` (D5) in the RPC wire-compatibility gate's live scope (`docs/rpc-wire-compatibility.md`, `RpcWireConfig`) after the desktop switch. Jan 5 desktops that have the viewer enabled by hand must keep working. The gate configuration is unchanged._
+
+### 12.1 Amendments (2026-12-09)
+
+_Amended 2026-12-09 (lead architect): the four as-built deviations of #2484 are **accepted**:_
+(a) JSON is offered alongside Arrow on `vtu/field-values` and `samples/query`, as the Spectral rule requires;
+(b) the file-streaming endpoints return a plain `Response`, because the typed `RestResponse<byte[]>` broke streamed
+bodies and error bodies (`ApiV2ArchitectureTest` is amended to allow it);
+(c) `VtuDomainKind.undetermined` carries RPC's unknown domain kind;
+(d) located samples answer `[]` where RPC answered `null`, and the desktop facade maps `[]` back to `null`.
+
+_Amended 2026-12-09 (lead architect): the `info.outputs.vtu` field added in #2491 is **kept**._ It is `true` for
+moving-boundary results and for Chombo results saved in Chombo's format, and `false` for Chombo results saved in
+VCell's format, which the VTU endpoints answer with `400 unsupported-format`.
