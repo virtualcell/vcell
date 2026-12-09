@@ -329,7 +329,9 @@ Server first. Each step is one PR unless noted.
    call both ways, 20 times, cold and warm. Record bytes on the wire, wall time to the usable Java object, and
    server time; assert equality on live data. Then run the desktop path through the debug bridge with
    `vcell.desktop.dataV2` on and off. **Budget:** v2 p50 and p95 ≤ RPC's, and v2 bytes ≤ 1.1 × RPC's, per size
-   class. A miss blocks step 10 and goes to the lead architect with the numbers.
+   class. A miss blocks step 10 and goes to the lead architect with the numbers. _Amended 2026-12-09 (lead
+   architect), as the non-spatial design's NS-8:_ a time excess under about 50 ms absolute at p50 or p95 does not
+   count as a miss. _Exception (2026-12-09, lead architect):_ M1's bytes (§9.1, miss 1) are accepted.
 10. **Desktop switch.** The Facade for the seven methods plus M1, E1, E2. Tests §8 item 4. Ships only after step 9
     meets the budget.
 11. **Wire scope unchanged (VD-6).** `docs/rpc-wire-compatibility.md` and `RpcWireConfig` are **not** edited: D5 (Chombo `getMesh`), D9-D12 and D21-D23 stay in the gate's live scope after the desktop switch. Update plan Phase 6 status. The dated amendment notes on FM-8, FM-9, HV-6, HV-7, DM-5 and the plan's D-7 note (as superseded for the desktop) are already recorded with this design.
@@ -371,6 +373,20 @@ Run the same way, the same day, as the non-spatial soak ([`api-v2-nonspatial-res
 2. **M1 time: p50 17-31 ms over RPC.** The client parses HDF5 through a temporary file. The server takes 4 ms; RPC answers from its cache (0 ms). Inside the noise of a shared site, but consistently over.
 3. **Not timing, but found here: `vtu/variables` answers `500 internal-error` on 86 of the 93 public Chombo results.** These are results run with VCell rather than Chombo output: `DataAccessException: Export of Chombo simulations to VTK requires chombo data, select 'Chombo' data format …` from `SimulationStorage.vtuVariables`. RPC fails the same way, so the semantics match, but v2 should answer a 4xx problem (`400 validation-failed`, `unsupported-format` or a new code), not a 500. Worth a server fix before the desktop switch.
 4. **VTU time budget not evaluable**: there is no live RPC baseline without a signed-in token. **Re-run step 9 with a signed-in token** (RPC D21-D23 and D9-D12, on a private FEniCSx bundle and on these four VTU datasets), as the gate requires before step 10.
+
+**Rulings on the soak (lead architect, 2026-12-09).**
+
+1. **Miss 1, M1 bytes at 2.7-3.0 × RPC: accepted, a recorded exception to the 1.1 × bytes budget.** The Chombo
+   `.mesh.hdf5` goes out as stored (VD-4); it is 28-85 KB and read once per dataset open, for a retired solver. Gzip
+   (1.3-1.4 ×) and a mesh DTO were not taken. This exception covers M1 only; every other item keeps the 1.1 × budget.
+2. **Miss 2, M1 time 17-31 ms over RPC at p50 (p95 +15 ms): within budget**, under the amended wording of step 9
+   (an excess under about 50 ms absolute does not count; non-spatial NS-8).
+3. **The non-spatial ODE re-read miss is fixed by a per-pod table cache** (non-spatial NS-7); it does not touch these
+   endpoints, whose meshes already have their scratch (VD-1).
+4. **Anonymous capacity: leave it and watch.** About 70 deliberate `503`s during parallel signed-out desktop bursts
+   on dev; revisit with real traffic after the Jan 5, 2027 release ([`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md) §4.1.3).
+
+Misses 3 and 4 stand: `vtu/variables` should answer a 4xx, and the signed-in re-run still gates step 10.
 
 **To re-run** with the same harness, `LiveThinV2SoakMeasurementTest` (vcell-apiclient; how to run it, and its gate, are in the non-spatial design §7.3): items `chombo:113755016:0:DCResasco:14570623:S`, `chombo:103522094:0:DCResasco:14570623:L`, `mb:165035137:0:ZixiangLuo:160437509:S`, `mb:241783082:0:tutorial:2088465:L`. With `VCELL_API_TOKEN` it also calls RPC D23 and compares it with V1. **RPC D21 and D22 write VTU files into the results' storage directory** (§2), so the harness calls them, and compares them with V2 and V3, only when `VCELL_SOAK_RPC_VTU=1` is also set. Decide on that before running it against shared storage. The harness does not yet cover B1-B4 (FEniCSx); add them when a readable bundle is chosen.
 

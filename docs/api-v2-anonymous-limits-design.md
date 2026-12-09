@@ -557,6 +557,11 @@ _Recorded 2026-12-05. The D20-12 gate is **closed (lead architect, 2026-12-05)**
 - Dev and prod share storage, so the trial's load hit prod's storage; keep such tests modest.
 - The `observe` mode's capacity refusals are a lower bound.
 
+**Watch item (lead architect, 2026-12-09).** In the thin-v2 dev soak (#2490), parallel signed-out desktop bursts met
+about 70 deliberate `503`s from the anonymous capacity and data shares (D20-4, D20-6, D20-7). Ruling: **leave the numbers as they are
+and watch**; revisit with real traffic after the Jan 5, 2027 release (`vcell_api_anonymous_limited_total`, §5.1, and
+the LogQL of §5.3 on prod), before changing D20-4 or D20-6.
+
 ### 4.2 Layer 3: data-area shares (step 2)
 
 | Property | Environment variable | Default (per pod) |

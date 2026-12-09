@@ -244,7 +244,9 @@ non-spatial form, so there is no `{fd}` variant.
 - **Caching**: the server parses a table on each read, as D7 does today. **The shared `Cachetable` must not hold v2
   table reads**: D6's reader caches there whatever the block flag (DSI:2450-2462), and on `rest-data`'s 500,000-byte
   budget that evicts datasets or skips the cache (the FM-13 finding). Step 3 reads through a v2 path that bypasses it;
-  a repeat is answered by `304`.
+  a repeat is answered by `304`. _Amended 2026-12-09 (lead architect), NS-7:_ the shared `Cachetable` stays bypassed,
+  but `rest-data` keeps a small per-pod cache of parsed tables of its own, keyed by the table's version and charged
+  to the D-20 memory reservation (§7.3, dev soak miss 1).
 - The read and the worker timeout are FM §4.2's (16 workers, 30 s); write deadlines FM §4.3's.
 
 ### 5.3 D-20 weights
@@ -340,7 +342,9 @@ SpringSaLaD batch with a long trajectory), 20 repetitions cold and warm, both wa
 (deserialization and parsing included), and server time from the request log lines; equivalence asserted on the live
 data. For a batch, the RPC call against the facade's parallel GETs. Then the desktop path through the debug bridge
 (`tools/debug-bridge/`): open each result with the facade on and off. **Budget** (FM §7.4's): v2 p50 and p95 ≤ RPC,
-gzip bytes ≤ 1.1 × RPC, per size class; a miss is brought to the lead architect with the numbers. **Telemetry**: the
+gzip bytes ≤ 1.1 × RPC, per size class; a miss is brought to the lead architect with the numbers. _Amended 2026-12-09
+(lead architect), NS-8:_ a time excess **under about 50 ms absolute** at p50 or p95 does not count as a miss: it is
+inside the noise of a shared site. A larger excess, or any ratio-scale miss, still does. **Telemetry**: the
 per-request log line (style §7.1) records table, rows, data columns and bytes; the RPC telemetry (Phase 0, #2254)
 counts the four methods by client version, for their retirement (Phase 7).
 
@@ -371,6 +375,20 @@ v2 identity (no gzip) bytes, for the record: 37,432; 135,400; 10,874,776; 126,65
 2. **Small and medium tables: v2 within 7-35 ms of RPC.** The same cause at small scale: v2's server takes 10-40 ms to read and encode, and RPC's takes 0 ms (cache hit). This is inside the noise of 20 reads on a shared dev site, the kind FM §7.4's acceptance item 2 allowed.
 
 Bytes are within budget everywhere (0.75-0.98 × RPC).
+
+**Rulings on the soak (lead architect, 2026-12-09).**
+
+1. **Miss 1, the ODE re-read: fix it.** Build a per-pod cache of parsed tables in `rest-data`, keyed by the dataset
+   version (the same basis as the endpoints' `tableVersion` / `ETag`, §5.5), so a changed dataset is never answered
+   from it, and bounded by the existing D-20 memory reservation (NS-7). The shared `Cachetable` stays bypassed and RPC
+   is unchanged. Re-measure the 173 MB and 612 MB results on dev once it is released.
+2. **Miss 2, small and medium tables 7-35 ms over RPC: within budget.** The budget no longer counts an excess under
+   about 50 ms absolute (NS-8, above).
+3. **Anonymous capacity: leave it and watch.** Parallel signed-out desktop bursts on dev met about 70 deliberate
+   `503`s (the anonymous capacity and data shares, D20-4 and D20-6, working as designed). No number changes now;
+   revisit with real traffic after the Jan 5, 2027 release ([`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md) §4.1.3).
+
+(The Chombo mesh ruling is in the 3D viewer data design, §9.1.)
 
 **To re-run** (for example signed in, for D7/D8): the test is tagged `live-service` and skipped unless `VCELL_LIVE_SOAK_TEST=1` (or `-Dvcell.soak.live=true`) is set, so no CI group runs it. From the repository root, on JDK 17:
 
@@ -418,7 +436,7 @@ The RPC handlers stay, wire-compatible, until telemetry shows no use (D-24, Phas
 
 ---
 
-## 9. Decisions (all decided 2026-12-06)
+## 9. Decisions (NS-1 to NS-6 decided 2026-12-06; NS-7, NS-8 2026-12-09)
 
 | # | Question | Options | Recommendation (accepted) |
 |---|---|---|---|
@@ -428,6 +446,8 @@ The RPC handlers stay, wire-compatible, until telemetry shows no use (D-24, Phas
 | NS-4 | `hdf5FileBytes` (multi-trial statistics) | (a) drop: the desktop's `ODESimData` has it `null`; (b) carry as a file endpoint `GET {job}/multi-trial-statistics` (`application/x-hdf5`) | **(a)**: its only reader is reached from commented-out code (§1.4), and RPC ships the whole file on every D6. Step 1 counts how many results have one; if a live use turns up, (b) is additive |
 | NS-5 | Hard caps where RPC has none | (a) caps: tables at `field-max-values` (2²⁴ values), files at 256 MB, `413` pointing to the export; (b) no cap (parity) | **(a)**, with the numbers confirmed from step 1's counts before step 3: an uncapped read can exhaust `rest-data`'s memory, which D-20 and stage B exist to prevent. Signed-in users above a cap use the ASCII export; the anonymous gap above the 96 MB share is D20-6's, already accepted for fields |
 | NS-6 | Release | (a) target the master-line release (server and desktop), without gating it; (b) the next release after it | **(a)**: it closes the one remaining gap against 8.1 guests (item 13) and removes the desktop's last RPC on every non-spatial open. If step 6 has not met the budget by the release cut, the release ships with AA-4's "Sign in to view results" for non-spatial results and this follows as a patch |
+| NS-7 | Repeated reads of large ODE tables (dev soak miss 1, §7.3) | (a) a per-pod cache of parsed tables in `rest-data`, keyed by the table's version, inside the D-20 memory reservation; (b) accept: the desktop reads a table once per open | **(a)** (decided 2026-12-09): v2 was 21× RPC's p50 on re-reads of 173 MB and 612 MB `.ida` files; the shared `Cachetable` stays bypassed (§5.2) |
+| NS-8 | Small absolute misses | (a) count every excess over RPC; (b) an excess under about 50 ms absolute at p50/p95 does not count | **(b)** (decided 2026-12-09): 7-35 ms on 100-300 ms reads is inside a shared site's noise; the 3D viewer data design takes the same wording |
 
 _Decided 2026-12-06 (lead architect): NS-1: function columns go out as expressions only, and the client evaluates them, as RPC does (option a)._
 
@@ -440,6 +460,12 @@ _Decided 2026-12-06 (lead architect): NS-4: `hdf5FileBytes` is dropped (option a
 _Decided 2026-12-06 (lead architect): NS-5: caps of 2^24 values per table and 256 MB per file, answering 413 with an export pointer. The numbers are confirmed or adjusted by the step 1 dev counts._
 
 _Decided 2026-12-06 (lead architect): NS-6: aim for the Jan 5, 2027 release without holding it. If the desktop switch meets its dev budget before the release-candidate cut (about Dec 29), it ships; otherwise Jan 5 ships with "sign in to view" for non-spatial results, and a patch follows._
+
+_Decided 2026-12-09 (lead architect): NS-7: build a per-pod cache of parsed tables in rest-data, keyed by the dataset version (the endpoints' version / ETag basis), bounded by the existing D-20 memory reservation. RPC and the shared `Cachetable` are unchanged._
+
+_Decided 2026-12-09 (lead architect): NS-8: small and medium ODE tables 7-35 ms over RPC at p50/p95 are within budget; the budget wording in this design and the 3D viewer data design is amended so that misses under about 50 ms absolute do not count._
+
+_Decided 2026-12-09 (lead architect): anonymous capacity (about 70 deliberate `503`s during parallel signed-out desktop bursts on dev) is left as it is and watched; revisit with real traffic after Jan 5, 2027 (anonymous-limits design §4.1.3)._
 
 Defaults taken without a decision (overturnable): the `tables/{table}` URL and table ids, `not-nonspatial` / `no-output`
 codes, no units, the facade answering `null` without a request from `info.outputs`, and the `500` for unparsable files.
