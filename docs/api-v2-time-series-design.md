@@ -427,11 +427,17 @@ of stored variables; line scans, with and without membrane crossings.
 5. **Chombo, values (FM-8).** The solver's sentinel (1.23456789e300, an element with no value) is NaN, as v2 field
    values and RPC's own D15 (`getSimDataBlock`) make it. RPC's D16 indexed read (`SimulationData.getSimDataTimeSeries0`)
    returns the raw sentinel, so **RPC is inconsistent with its own D15**; v2 is consistent with both D15 and FM-8.
-   Equal to RPC everywhere else (`chomboValuesAreTheFieldsWithTheSentinelNaN`).
+   Equal to RPC everywhere else (`chomboValuesAreTheFieldsWithTheSentinelNaN`). **Functions** of Chombo results are
+   read a whole block at a time (`getSimDataBlock`, D15), whose arguments' sentinel is NaN: RPC's indexed read
+   evaluates them from the raw sentinel and returns a plausible wrong number there (`2*(S-S) = 0`, `S-Inf =
+   -Infinity`); v2 returns D15's NaN (`chomboFunctionsAreTheirFieldValues`, found by the follow-up's review).
 6. **Chombo, region statistics (FM-8).** Sentinel elements are missing: left out and counted in `missingCount`, like
-   elements outside the domain (`TimeSeriesMapper.missingElements`). The server reads each stored variable's sentinel
+   elements outside the domain (`TimeSeriesMapper.missingElements`); for a function, the elements where its field
+   values (D15) are NaN. The server reads each stored variable's sentinel
    elements once, from the stored block (never the cached block, which holds NaN there), at the window's first time;
-   the embedded boundary does not move, and the test checks the sentinel set is the same at every saved time. RPC sums
+   the embedded boundary does not move and VCell's Chombo mesh is one for all times (no regridding of the element
+   set), and the test checks the sentinel set is the same at every saved time. Each variable's mask is read once per
+   request and counted once in the work cap; one array is held at a time. RPC sums
    the sentinel in as a number (indexed path) or skips it as NaN in min/max (whole-block path). v2's statistics equal
    RPC's of the region's held elements (`chomboStatisticsLeaveOutTheSentinel`).
 7. **Moving boundary: RPC's D16 fails for small regions.** Below a fifth of the mesh (and 10,000 indices) RPC reads

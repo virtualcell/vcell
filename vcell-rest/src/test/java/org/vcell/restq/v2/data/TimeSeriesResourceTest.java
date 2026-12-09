@@ -785,6 +785,19 @@ public class TimeSeriesResourceTest {
         assertTrue(region.min().stream().noneMatch(x -> x == null || Double.isNaN(x)), "statistics of the held elements");
         RegionStatistics json = regionStatistics(sim, JSON, regionOf("0", all(info), v, 0, size - 1));
         assertEquals(region.count(), json.regions().get(0).count());
+        // the no-value read is counted once per variable, not per region (review finding 2): 64 whole regions of one
+        // variable need 64 x size x times plus one size; exactly that is served, one less is 413
+        List<RegionStatisticsRequest> many = new ArrayList<>();
+        for (int i = 0; i < TimeSeriesMapper.MAX_SERIES; i++) {
+            many.add(new RegionStatisticsRequest(v, new ElementRanges(ElementRanges.KIND, List.of(List.of(0, size - 1)))));
+        }
+        long need = (long) TimeSeriesMapper.MAX_SERIES * size * info.times().size() + size;
+        RegionStatisticsQuery q = new RegionStatisticsQuery("0", all(info), many, null);
+        store.setTimeSeriesLimitsForTesting(1L << 24, need - 1, 100_000L);
+        FieldValuesResourceTest.assertProblem(post(Caller.BOB, sim, "region-statistics", JSON, q), 413, ProblemType.TOO_LARGE);
+        store.setTimeSeriesLimitsForTesting(1L << 24, need, 100_000L);
+        RegionStatistics all64 = regionStatistics(sim, JSON, q);
+        assertTrue(all64.regions().stream().allMatch(x -> x.count() == region.count()), "every region the same mask");
         assertReservationsReleased();
     }
 

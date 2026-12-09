@@ -3087,6 +3087,15 @@ public boolean isSpecialTimeSeriesPath(OutputContext outputContext, VCDataIdenti
 	if (timeSeriesRule == TimeSeriesRule.V2 && getIsMovingBoundary(vcdID)) {
 		return true;
 	}
+	// V2 on Chombo: a function is evaluated a whole block at a time (getSimDataBlock, D15), from arguments whose sentinel
+	// is NaN; the indexed path evaluates it from the raw sentinel (2*(S-S) = 0, S-Inf = -Infinity), a plausible wrong number
+	if (timeSeriesRule == TimeSeriesRule.V2 && isChomboMesh(vcdID)) {
+		for (String name : timeSeriesJobSpec.getVariableNames()) {
+			if (getFunction(outputContext, vcdID, name) != null) {
+				return true;
+			}
+		}
+	}
 	return isSpecialTimeSeriesPath(outputContext, vcdID, timeSeriesJobSpec);
 }
 

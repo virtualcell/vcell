@@ -216,19 +216,41 @@ public class TimeSeriesEquivalenceTest {
         for (DataIdentifier di : d.identifiers()) {
             if (di.getName().equals(name)) {
                 return TimeSeriesMapper.missingElements(d.mesh(), DatasetVariableMapper.kindOf(di.getVariableType()),
-                        di.getDomain() == null ? null : di.getDomain().getName(),
-                        d.mesh().isChomboMesh() && !di.isFunction() ? stored(d, name, d.times()[0]) : null);
+                        di.getDomain() == null ? null : di.getDomain().getName(), chomboNoValue(d, name, di.isFunction(), context));
             }
         }
         if (context != null) {
             for (AnnotatedFunction f : context.getOutputFunctions()) {
                 if (f.getName().equals(name)) {
-                    return FieldValuesMapper.outsideDomain(d.mesh(), DatasetVariableMapper.kindOf(f.getFunctionType()),
-                            f.getDomain() == null ? null : f.getDomain().getName());
+                    return TimeSeriesMapper.missingElements(d.mesh(), DatasetVariableMapper.kindOf(f.getFunctionType()),
+                            f.getDomain() == null ? null : f.getDomain().getName(), chomboNoValue(d, name, true, context));
                 }
             }
         }
         throw new IllegalArgumentException(name);
+    }
+
+    /** As the server's {@code chomboNoValue}: null off Chombo; a stored variable's sentinel; a function's NaN (D15). */
+    static BitSet chomboNoValue(Dataset d, String name, boolean function, OutputContext context) {
+        if (!d.mesh().isChomboMesh()) {
+            return null;
+        }
+        if (!function) {
+            return FieldValuesMapper.chomboSentinel(stored(d, name, d.times()[0]));
+        }
+        try {
+            double[] v = d.controller().getSimDataBlock(context == null ? new OutputContext(new AnnotatedFunction[0]) : context,
+                    d.server().id(), name, d.times()[0]).getData();
+            BitSet nan = new BitSet(v.length);
+            for (int i = 0; i < v.length; i++) {
+                if (Double.isNaN(v[i])) {
+                    nan.set(i);
+                }
+            }
+            return nan;
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** A stored variable's values as stored (the server's {@code readField} of a non-function): the Chombo sentinel kept. */
@@ -868,5 +890,68 @@ public class TimeSeriesEquivalenceTest {
         for (int i = 0; i < scan.length; i++) {
             assertEquals(Double.doubleToLongBits(field[h.getSampledIndexes()[i]]), Double.doubleToLongBits(scan[i]), "sample " + i);
         }
+    }
+
+    /**
+     * Chombo functions (review of the Chombo/MB follow-up, finding 1): a stored function of the sentinel (J_flux0 =
+     * 2*(RanC_cyt - RanC_nuc), 2*(S-S) = 0 on the indexed path) and a desktop function are their field values (D15),
+     * NaN where their arguments have no value, on a sparse request RPC reads indexed. Negative control: RPC's are not
+     * (a plausible 0.0 or an infinity there). Their region statistics leave the NaN elements out (missing).
+     */
+    @Test
+    public void chomboFunctionsAreTheirFieldValues() throws Exception {
+        Dataset d = open(DataFixtures.CHOMBO);
+        DataIdentifier stored = d.firstStored();
+        String domain = stored.getDomain() == null ? null : stored.getDomain().getName();
+        OutputContext context = new OutputContext(new AnnotatedFunction[]{
+                function("twice", stored.getName() + " * 2", domain, VariableType.VOLUME)});
+        List<String> names = new ArrayList<>();
+        for (DataIdentifier di : d.identifiers()) {
+            if (di.isFunction() && di.getVariableType().equals(VariableType.VOLUME)) {
+                names.add(di.getName());
+            }
+        }
+        names.add("twice");
+        boolean rpcDiffers = false;
+        for (String name : names) {
+            int size = d.mesh().getNumVolumeElements();
+            TimeSeriesJobSpec spec = new TimeSeriesJobSpec(new String[]{name}, new int[][]{every(size, 7, 0)}, null,
+                    d.times()[0], 1, d.times()[d.times().length - 1], JOB);
+            TSJobResultsNoStats v2 = v2Values(d, spec, context, 1000);
+            TSJobResultsNoStats rpc = rpcValues(d, spec, context);
+            int[] list = spec.getIndices()[0];
+            for (int t = 0; t < v2.getTimes().length; t++) {
+                double[] field = d.controller().getSimDataBlock(context, d.server().id(), name, v2.getTimes()[t]).getData();
+                for (int p = 0; p < list.length; p++) {
+                    assertEquals(Double.doubleToLongBits(field[list[p]]), Double.doubleToLongBits(v2.getTimesAndValues(0)[p + 1][t]),
+                            name + " point " + p + " time " + t);
+                    rpcDiffers |= Double.doubleToLongBits(field[list[p]]) != Double.doubleToLongBits(rpc.getTimesAndValues(0)[p + 1][t]);
+                }
+            }
+            // statistics: the elements with a value, as the server masks them
+            BitSet roi = new BitSet();
+            for (int i : list) {
+                roi.set(i);
+            }
+            BitSet held = (BitSet) roi.clone();
+            held.andNot(outside(d, name, context));
+            if (held.isEmpty()) {
+                continue;
+            }
+            TimeSeriesJobSpec stats = new TimeSeriesJobSpec(new String[]{name}, new BitSet[]{roi}, d.times()[0], 1,
+                    d.times()[d.times().length - 1], true, false, JOB);
+            TSJobResultsSpaceStats s = v2Statistics(d, stats, context, 1000);
+            for (int t = 0; t < d.times().length; t++) {
+                double[] field = d.controller().getSimDataBlock(context, d.server().id(), name, d.times()[t]).getData();
+                double min = Double.POSITIVE_INFINITY, max = Double.NEGATIVE_INFINITY;
+                for (int i = held.nextSetBit(0); i >= 0; i = held.nextSetBit(i + 1)) {
+                    min = Math.min(min, field[i]);
+                    max = Math.max(max, field[i]);
+                }
+                assertEquals(min, s.getMinimums()[0][t], 0.0, name + " min at " + t);
+                assertEquals(max, s.getMaximums()[0][t], 0.0, name + " max at " + t);
+            }
+        }
+        assertTrue(rpcDiffers, "negative control: RPC's indexed read of a Chombo function is not its field values");
     }
 }
