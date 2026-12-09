@@ -13,7 +13,9 @@ import cbit.vcell.modeldb.MathModelTable;
 import cbit.vcell.modeldb.SimContextTable;
 import cbit.vcell.modeldb.SimulationTable;
 import cbit.vcell.modeldb.SpecialUsersTable;
+import cbit.vcell.modeldb.UserTable;
 import cbit.vcell.modeldb.VersionTable;
+import cbit.vcell.resource.PropertyLoader;
 import com.google.common.base.Ticker;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
@@ -25,6 +27,7 @@ import org.vcell.util.document.GroupAccess;
 import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.SpecialUser;
 import org.vcell.util.document.User;
+import org.vcell.util.document.VersionableType;
 
 import java.math.BigDecimal;
 import java.sql.Connection;
@@ -32,15 +35,20 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * The object-level authorization policy of {@code /api/v2} (docs/api-style-guide.md §10.2): who may read a
- * simulation's results, a model document, a geometry or an image (§10.3, §10.4), and whether a caller is an admin
- * (§10.7).
+ * simulation's results, a model document, a geometry or an image (§10.3, §10.4), who owns a document version and may
+ * change it, which document versions a caller's lists may contain (docs/api-v2-documents-design.md §3.3, §5.3), and
+ * whether a caller is an admin (§10.7).
  *
  * <p>A shared library, not a service: it queries the database directly, so an area never calls another to decide
  * access (plan §3.5, condition 2). Every value reaches SQL as a bind parameter.
@@ -78,8 +86,22 @@ import java.util.concurrent.atomic.AtomicLong;
  *   <li>The <b>simulation's owner</b> ({@code vc_simulation.ownerRef}) can always read its results, whichever
  *       documents link it (decided 2026-11-30). So a simulation that no document links is readable by its owner
  *       (and admins) only.</li>
- *   <li>No support-staff read path: the legacy {@code vcellSupport} access to documents shared with the VCellSupport
- *       account is not carried over (decided 2026-11-30).</li>
+ *   <li><b>Support staff</b> (documents design Q-12 (B), decided 2026-12-06): a caller holding the {@code vcellSupport}
+ *       claim in the database ({@code vc_specialusers}, never a claim on the {@link User} object) may also <b>read</b>
+ *       a BioModel, MathModel, geometry or image version whose group ({@code privacy}, not public or private) includes
+ *       the support account (the {@code vc_userinfo} row whose {@code userid} is
+ *       {@link PropertyLoader#VCELL_SUPPORT_USERID}): the access a user grants with the desktop's support checkbox.
+ *       Only {@link #canReadVersion} and {@link #listPredicate} apply it. The rule is on the version's own row only:
+ *       it adds no reach, so {@link #canReadBioModel}, {@link #canReadMathModel}, {@link #canReadGeometry} and
+ *       {@link #canReadImage}, whose answer grants reach to the simulations and geometries a version links, do not
+ *       include it; nor do the results checks. It never grants a change ({@link #isOwner}). The 2026-11-30 decision
+ *       stands otherwise: there is no other support-staff path.</li>
+ *   <li><b>Change</b> (save a new version, delete) is for the owner only ({@link #isOwner}): the {@code ownerRef} of
+ *       the version's row. Admins and support staff never change another user's version (Phase 4 P4-24, Q-12).</li>
+ *   <li><b>Lists</b> ({@link #listPredicate}) contain the versions a caller can read by the version's <b>own</b>
+ *       access: their own, public ones, ones shared with them through a group (for support staff also ones whose group
+ *       includes the support account). Reach does not add a geometry or image to a list, and an admin's list is a
+ *       user's list (documents design §3.3, §5.3, DOC-4).</li>
  *   <li><b>Admins</b> read every existing document, simulation, geometry and image. Admin comes from the database's
  *       special users (the {@code admins} claim in {@code vc_specialusers}), never from a claim on the {@link User}
  *       object or in a token (style §10.7; docs/database-design-patterns.md, "Administrative operations").</li>
@@ -104,17 +126,70 @@ public class AccessPolicy {
 	public static final Duration DEFAULT_TTL = Duration.ofSeconds(60);
 	public static final long DEFAULT_MAX_ENTRIES = 10_000;
 
-	private enum Kind { RESULTS, SIMULATION, BIOMODEL, MATHMODEL, GEOMETRY, IMAGE, FIELD_DATA, ADMIN,
+	private enum Kind { RESULTS, SIMULATION, BIOMODEL, MATHMODEL, GEOMETRY, IMAGE, FIELD_DATA, ADMIN, SUPPORT,
+		BIOMODEL_SUPPORT, MATHMODEL_SUPPORT, GEOMETRY_SUPPORT, IMAGE_SUPPORT,
 		SIMULATION_EXISTS, BIOMODEL_EXISTS, MATHMODEL_EXISTS, GEOMETRY_EXISTS, IMAGE_EXISTS, FIELD_DATA_EXISTS;
 
 		/** Decisions that can reach through another object's access: a document version, or a geometry's own. */
 		boolean reachesThroughOthers() {
-			return this == RESULTS || this == SIMULATION || this == GEOMETRY || this == IMAGE;
+			return this == RESULTS || this == SIMULATION || this == GEOMETRY || this == IMAGE
+					|| this == GEOMETRY_SUPPORT || this == IMAGE_SUPPORT;
 		}
 
-		/** Decisions an access change can change: all but admin status and the existence checks of admin reads. */
+		/**
+		 * Decisions an access change can change: all but admin and support status and the existence checks of admin
+		 * reads. The {@code *_SUPPORT} kinds are a support-staff caller's reads (Q-12).
+		 */
 		boolean dependsOnAccess() {
-			return this == RESULTS || this == SIMULATION || this == BIOMODEL || this == MATHMODEL || this == GEOMETRY || this == IMAGE;
+			return this == RESULTS || this == SIMULATION || this == BIOMODEL || this == MATHMODEL || this == GEOMETRY || this == IMAGE
+					|| this == BIOMODEL_SUPPORT || this == MATHMODEL_SUPPORT || this == GEOMETRY_SUPPORT || this == IMAGE_SUPPORT;
+		}
+	}
+
+	/**
+	 * Which part of a caller's own access a list asks for (documents design §3.3 {@code scope}). A list asks for one or
+	 * more; their union is listed.
+	 */
+	public enum ListScope {
+		/** The caller's own versions ({@code ownerRef}). Nothing for an anonymous caller. */
+		MINE,
+		/**
+		 * Other users' versions shared with the caller through a group ({@code privacy} names a group, not public or
+		 * private, with a {@code vc_group} row for the caller); for a support-staff caller also those whose group
+		 * includes the support account (Q-12). Nothing for an anonymous caller.
+		 */
+		SHARED_WITH_ME,
+		/** Public versions ({@code privacy} = {@link GroupAccess#GROUPACCESS_ALL}), the caller's own included. */
+		PUBLIC
+	}
+
+	/**
+	 * A list's access condition: a SQL boolean condition over the version table aliased by the alias given to
+	 * {@link #listPredicate}, and its bind values in order ({@code Long} keys, {@code String} names). Built from
+	 * {@code Table}/{@code Field} definitions only; every value is in {@link #binds}.
+	 */
+	public record ListPredicate(String sql, List<Object> binds) {
+		public ListPredicate {
+			Objects.requireNonNull(sql, "sql");
+			binds = List.copyOf(binds);
+		}
+
+		/**
+		 * Binds {@link #binds} from parameter {@code firstIndex} on: keys with {@code setLong} (see {@link #bindKeys}),
+		 * names with {@code setString}.
+		 *
+		 * @return the index of the next parameter
+		 */
+		public int bind(PreparedStatement ps, int firstIndex) throws SQLException {
+			int i = firstIndex;
+			for (Object value : binds) {
+				if (value instanceof Long l) {
+					ps.setLong(i++, l);
+				} else {
+					ps.setString(i++, (String) value);
+				}
+			}
+			return i;
 		}
 	}
 
@@ -282,6 +357,149 @@ public class AccessPolicy {
 	}
 
 	/**
+	 * May {@code caller} read version {@code key} of document type {@code type} itself: its summary, VCML, preview or
+	 * version history (documents design #2, #3, #29, #4)? As {@link #canReadBioModel}, {@link #canReadMathModel},
+	 * {@link #canReadGeometry} or {@link #canReadImage}, plus, for a caller with the {@code vcellSupport} claim, a
+	 * version whose group includes the support account (Q-12). A {@code true} from the Q-12 rule grants no reach: a
+	 * view of what the version links (its simulations, run statuses, geometries) keeps checking the reach-granting
+	 * {@code canRead…} method.
+	 *
+	 * @return false also when the version does not exist
+	 */
+	public boolean canReadVersion(User caller, VersionableType type, KeyValue key) throws DataAccessException {
+		VersionTable table = documentTable(type);
+		Objects.requireNonNull(key, "key");
+		if (toLong(key) == null) {
+			return false; // not a key any row can have
+		}
+		if (!isAdmin(caller) && isVCellSupport(caller)) {
+			Kind kind = table == bm ? Kind.BIOMODEL_SUPPORT : table == mm ? Kind.MATHMODEL_SUPPORT
+					: table == geom ? Kind.GEOMETRY_SUPPORT : Kind.IMAGE_SUPPORT;
+			return decide(new Key(kind, callerKey(caller), key));
+		}
+		if (table == bm) return canReadBioModel(caller, key);
+		if (table == mm) return canReadMathModel(caller, key);
+		if (table == geom) return canReadGeometry(caller, key);
+		return canReadImage(caller, key);
+	}
+
+	/**
+	 * Does {@code caller} own version {@code key} of document type {@code type}? The {@code ownerRef} of the version's
+	 * row, read from the database: never the owner named in a submitted document (documents design §4.7). This is the
+	 * check for every change of a version (a new version of it, its delete; style §10.2): admins and support staff own
+	 * nothing they did not save (P4-24, Q-12). False for an anonymous caller and for a version that does not exist.
+	 *
+	 * <p>Not cached: a change is rare, and this is one primary-key lookup. A change still decides inside its own
+	 * transaction against the row it locks; this answers "may this caller try".
+	 *
+	 * @param type {@link VersionableType#BioModelMetaData}, {@link VersionableType#MathModelMetaData},
+	 *             {@link VersionableType#Geometry} or {@link VersionableType#VCImage}
+	 */
+	public boolean isOwner(User caller, VersionableType type, KeyValue key) throws DataAccessException {
+		VersionTable table = documentTable(type);
+		Objects.requireNonNull(key, "key");
+		KeyValue callerKey = callerKey(caller);
+		Long k = toLong(key);
+		if (callerKey == null || k == null) {
+			return false; // anonymous callers own nothing; not a key any row can have
+		}
+		Object lock = new Object();
+		Connection con = null;
+		try {
+			con = connectionFactory.getConnection(lock);
+			return exists(con, OWNED.get(table), k, toLong(callerKey));
+		} catch (SQLException e) {
+			lg.error("owner check failed for " + type + " " + key + ": " + e.getMessage(), e);
+			throw new DataAccessException("owner check failed: " + e.getMessage(), e);
+		} finally {
+			if (con != null) {
+				try {
+					connectionFactory.release(con, lock);
+				} catch (SQLException e) {
+					lg.warn("releasing a connection failed: " + e.getMessage(), e);
+				}
+			}
+		}
+	}
+
+	/**
+	 * The condition a list of {@code type}'s versions applies, so the list holds exactly the versions {@code caller}
+	 * can read by the version's own access, limited to {@code scopes} (documents design §3.3, §5.3; DOC-4). The
+	 * condition is over the version table aliased {@code alias} ({@code SELECT … FROM vc_biomodel d WHERE <sql> …}),
+	 * the same SQL on Oracle and PostgreSQL, every value a bind.
+	 *
+	 * <ul>
+	 *   <li>{@link ListScope#MINE}: {@code d.ownerRef = caller}.</li>
+	 *   <li>{@link ListScope#PUBLIC}: {@code d.privacy} public.</li>
+	 *   <li>{@link ListScope#SHARED_WITH_ME}: another owner's version whose {@code privacy} names a group (neither
+	 *       public nor private) with a {@code vc_group} row for the caller, or, for a caller with the
+	 *       {@code vcellSupport} claim, for the support account (Q-12). A {@code vc_group} row for the private group
+	 *       grants nothing, as in {@link #canReadBioModel}.</li>
+	 *   <li>An anonymous caller gets {@link ListScope#PUBLIC} only: the other scopes add nothing (the endpoint refuses
+	 *       to ask for them, design §3.3). No scope that applies gives a condition that matches nothing.</li>
+	 *   <li>An admin gets a user's list: the admin read of every version is for single reads, not lists (§5.3).</li>
+	 * </ul>
+	 *
+	 * <p>With all three scopes, a version is in the list exactly when {@link #canReadVersion} allows it by its own row:
+	 * the two differ only by reach (a geometry or image readable through a document) and by the admin read.
+	 *
+	 * @param alias the version table's alias in the caller's statement: lower-case letters, digits and {@code _}, not
+	 *              starting with {@code ap_} (the condition's own aliases). A reserved word fails in the database.
+	 * @throws DataAccessException if the caller's support claim cannot be read
+	 */
+	public ListPredicate listPredicate(User caller, VersionableType type, String alias, Set<ListScope> scopes)
+			throws DataAccessException {
+		VersionTable t = documentTable(type);
+		Objects.requireNonNull(scopes, "scopes");
+		if (alias == null || !alias.matches("[a-z][a-z0-9_]{0,29}") || alias.startsWith("ap_")) {
+			throw new IllegalArgumentException("not a table alias: " + alias);
+		}
+		KeyValue callerKey = callerKey(caller);
+		String owner = alias + "." + t.ownerRef.getUnqualifiedColName();
+		String privacy = alias + "." + t.privacy.getUnqualifiedColName();
+		List<String> branches = new ArrayList<>();
+		List<Object> binds = new ArrayList<>();
+		if (callerKey != null && scopes.contains(ListScope.MINE)) {
+			branches.add(owner + " = ?");
+			binds.add(toLong(callerKey));
+		}
+		if (callerKey != null && scopes.contains(ListScope.SHARED_WITH_ME)) {
+			long c = toLong(callerKey);
+			String member = "ap_grp." + grp.userRef.getUnqualifiedColName() + " = ?";
+			binds.add(c);
+			binds.add(c);
+			if (isVCellSupport(caller)) {
+				member = "(" + member + " OR " + supportAccountIs("ap_grp." + grp.userRef.getUnqualifiedColName()) + ")";
+				binds.add(PropertyLoader.VCELL_SUPPORT_USERID);
+			}
+			branches.add("(" + owner + " <> ? AND " + privacy + " <> " + PUBLIC + " AND " + privacy + " <> " + PRIVATE
+					+ " AND EXISTS (SELECT 1 FROM " + grp.getTableName() + " ap_grp WHERE ap_grp." + grp.groupid.getUnqualifiedColName()
+					+ " = " + privacy + " AND " + member + "))");
+		}
+		if (scopes.contains(ListScope.PUBLIC)) {
+			branches.add(privacy + " = " + PUBLIC);
+		}
+		if (branches.isEmpty()) {
+			return new ListPredicate("1 = 0", Collections.emptyList());
+		}
+		return new ListPredicate("(" + String.join(" OR ", branches) + ")", binds);
+	}
+
+	/**
+	 * Does {@code caller} hold the {@code vcellSupport} claim in the database's special users
+	 * ({@code vc_specialusers})? Claims on the {@link User} object or in a token are never used. False for anonymous.
+	 * Cached like {@link #isAdmin}. Grants only the read rule of Q-12 ({@link #canReadVersion},
+	 * {@link ListScope#SHARED_WITH_ME}).
+	 */
+	public boolean isVCellSupport(User caller) throws DataAccessException {
+		KeyValue callerKey = callerKey(caller);
+		if (callerKey == null) {
+			return false;
+		}
+		return decide(new Key(Kind.SUPPORT, callerKey, null));
+	}
+
+	/**
 	 * Is {@code caller} an admin? Admin means the caller's VCell user is listed in the database's {@code admins}
 	 * special users ({@code vc_specialusers}; the old value {@code special0} is read as {@code admins}). Claims on
 	 * the {@link User} object or in a token are never used. False for anonymous.
@@ -336,17 +554,30 @@ public class AccessPolicy {
 		try {
 			con = connectionFactory.getConnection(lock);
 			return switch (key.kind()) {
-				case ADMIN -> queryIsAdmin(con, key.caller());
+				case ADMIN -> queryHasClaim(con, key.caller(), SpecialUser.SPECIAL_CLAIM.admins);
+				case SUPPORT -> queryHasClaim(con, key.caller(), SpecialUser.SPECIAL_CLAIM.vcellSupport);
 				case RESULTS -> queryCanReadResults(con, key.caller(), key.object());
 				case SIMULATION -> queryCanReadSimulation(con, key.caller(), key.object());
 				case BIOMODEL -> queryCanReadDocument(con, key.caller(), key.object(), BIOMODEL_READABLE_ANONYMOUS, BIOMODEL_READABLE);
 				case MATHMODEL -> queryCanReadDocument(con, key.caller(), key.object(), MATHMODEL_READABLE_ANONYMOUS, MATHMODEL_READABLE);
+				case BIOMODEL_SUPPORT -> queryCanReadDocument(con, key.caller(), key.object(), BIOMODEL_READABLE_ANONYMOUS, BIOMODEL_READABLE)
+						|| supportCanRead(con, SUPPORT_READABLE.get(bm), key.object());
+				case MATHMODEL_SUPPORT -> queryCanReadDocument(con, key.caller(), key.object(), MATHMODEL_READABLE_ANONYMOUS, MATHMODEL_READABLE)
+						|| supportCanRead(con, SUPPORT_READABLE.get(mm), key.object());
 				case SIMULATION_EXISTS -> exists(con, SIMULATION_EXISTS, key.object());
 				case BIOMODEL_EXISTS -> exists(con, BIOMODEL_EXISTS, key.object());
 				case MATHMODEL_EXISTS -> exists(con, MATHMODEL_EXISTS, key.object());
 				case GEOMETRY -> queryCanReadInnerObject(con, key.caller(), key.object(),
 						GEOMETRY_OWN_ANONYMOUS, GEOMETRY_OWN, GEOMETRY_REACH_ANONYMOUS, GEOMETRY_REACH, GEOMETRY_REACH_BRANCHES);
 				case IMAGE -> queryCanReadInnerObject(con, key.caller(), key.object(),
+						IMAGE_OWN_ANONYMOUS, IMAGE_OWN, IMAGE_REACH_ANONYMOUS, IMAGE_REACH, IMAGE_REACH_BRANCHES);
+				// support's own-row read first (one primary-key lookup), then the ordinary own row and reach; reach
+				// itself is never through support's rule
+				case GEOMETRY_SUPPORT -> supportCanRead(con, SUPPORT_READABLE.get(geom), key.object())
+						|| queryCanReadInnerObject(con, key.caller(), key.object(),
+						GEOMETRY_OWN_ANONYMOUS, GEOMETRY_OWN, GEOMETRY_REACH_ANONYMOUS, GEOMETRY_REACH, GEOMETRY_REACH_BRANCHES);
+				case IMAGE_SUPPORT -> supportCanRead(con, SUPPORT_READABLE.get(img), key.object())
+						|| queryCanReadInnerObject(con, key.caller(), key.object(),
 						IMAGE_OWN_ANONYMOUS, IMAGE_OWN, IMAGE_REACH_ANONYMOUS, IMAGE_REACH, IMAGE_REACH_BRANCHES);
 				case FIELD_DATA -> exists(con, FIELD_DATA_OWNED, toLong(key.object()), toLong(key.caller()));
 				case FIELD_DATA_EXISTS -> exists(con, FIELD_DATA_EXISTS, key.object());
@@ -567,6 +798,65 @@ public class AccessPolicy {
 	private static final String FIELD_DATA_EXISTS =
 			"SELECT 1 FROM " + extData.getTableName() + " WHERE " + extData.id.getUnqualifiedColName() + " = ?";
 
+	// ---- ownership, support staff and lists (documents design §5.3, Q-12) ------------------------------------------
+
+	private static final UserTable userInfo = UserTable.table;
+
+	/** The version table of a document type; anything else is refused. */
+	private static VersionTable documentTable(VersionableType type) {
+		Objects.requireNonNull(type, "type");
+		if (type.equals(VersionableType.BioModelMetaData)) return bm;
+		if (type.equals(VersionableType.MathModelMetaData)) return mm;
+		if (type.equals(VersionableType.Geometry)) return geom;
+		if (type.equals(VersionableType.VCImage)) return img;
+		throw new IllegalArgumentException("not a document type: " + type);
+	}
+
+	/** Version {@code ?} of table {@code t} has owner {@code ?}: one primary-key lookup. */
+	private static String owned(VersionTable t) {
+		return "SELECT 1 FROM " + t.getTableName() + " WHERE " + t.id.getUnqualifiedColName() + " = ?"
+				+ " AND " + t.ownerRef.getUnqualifiedColName() + " = ?";
+	}
+
+	static final java.util.Map<VersionTable, String> OWNED = java.util.Map.of(
+			bm, owned(bm), mm, owned(mm), geom, owned(geom), img, owned(img));
+
+	/**
+	 * {@code userRefColumn} is the support account: the {@code vc_userinfo} row whose {@code userid} (unique) is the
+	 * bound name, {@link PropertyLoader#VCELL_SUPPORT_USERID}. One bind.
+	 */
+	private static String supportAccountIs(String userRefColumn) {
+		return userRefColumn + " IN (SELECT ap_sup." + userInfo.id.getUnqualifiedColName() + " FROM " + userInfo.getTableName()
+				+ " ap_sup WHERE ap_sup." + userInfo.userid.getUnqualifiedColName() + " = ?)";
+	}
+
+	/**
+	 * Version {@code ?} of table {@code t} has a group ({@code privacy} neither public nor private) that includes the
+	 * support account bound as the second parameter (Q-12). Public versions are readable without this rule; a
+	 * {@code vc_group} row for the private group grants nothing.
+	 */
+	private static String supportReadable(VersionTable t) {
+		return "SELECT 1 FROM " + t.getTableName() + " d WHERE d." + t.id.getUnqualifiedColName() + " = ?"
+				+ " AND d." + t.privacy.getUnqualifiedColName() + " <> " + PUBLIC
+				+ " AND d." + t.privacy.getUnqualifiedColName() + " <> " + PRIVATE
+				+ " AND EXISTS (SELECT 1 FROM " + grp.getTableName() + " g WHERE g." + grp.groupid.getUnqualifiedColName()
+				+ " = d." + t.privacy.getUnqualifiedColName() + " AND " + supportAccountIs("g." + grp.userRef.getUnqualifiedColName()) + ")";
+	}
+
+	static final java.util.Map<VersionTable, String> SUPPORT_READABLE = java.util.Map.of(
+			bm, supportReadable(bm), mm, supportReadable(mm), geom, supportReadable(geom), img, supportReadable(img));
+
+	private static boolean supportCanRead(Connection con, String sql, KeyValue objectKey) throws SQLException {
+		try (PreparedStatement ps = con.prepareStatement(sql)) {
+			ps.setLong(1, toLong(objectKey));
+			ps.setString(2, PropertyLoader.VCELL_SUPPORT_USERID);
+			ps.setMaxRows(1);
+			try (ResultSet rs = ps.executeQuery()) {
+				return rs.next();
+			}
+		}
+	}
+
 	private static final String SPECIAL_CLAIMS =
 			"SELECT " + special.special.getUnqualifiedColName() + " FROM " + special.getTableName()
 					+ " WHERE " + special.userRef.getUnqualifiedColName() + " = ?";
@@ -637,15 +927,15 @@ public class AccessPolicy {
 		return binds;
 	}
 
-	/** The admin query; called only for {@link #isAdmin}'s cache entry. */
-	private static boolean queryIsAdmin(Connection con, KeyValue callerKey) throws SQLException {
+	/** The claim query; called only for {@link #isAdmin}'s and {@link #isVCellSupport}'s cache entries. */
+	private static boolean queryHasClaim(Connection con, KeyValue callerKey, SpecialUser.SPECIAL_CLAIM claim) throws SQLException {
 		try (PreparedStatement ps = con.prepareStatement(SPECIAL_CLAIMS)) {
 			bindKeys(ps, toLong(callerKey));
 			try (ResultSet rs = ps.executeQuery()) {
 				while (rs.next()) {
 					String value = rs.getString(1);
 					try {
-						if (value != null && SpecialUser.SPECIAL_CLAIM.fromDatabase(value) == SpecialUser.SPECIAL_CLAIM.admins) {
+						if (value != null && SpecialUser.SPECIAL_CLAIM.fromDatabase(value) == claim) {
 							return true;
 						}
 					} catch (IllegalArgumentException e) {
