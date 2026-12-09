@@ -356,7 +356,7 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
 3. **`VCELL_API_DATA_ANONYMOUS=true` in the cutover change itself** (D-20 decided 2026-12-03, D20-13 in
    [`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md)): the same vcell-fluxcd change as the rollout
    (#75, updated) sets it, with the anonymous limiter in `enforce` (the code default of `VCELL_API_ANONYMOUS_LIMITS`), so
-   desktops that are not signed in keep the result viewing 8.1 guests have from day one. It said before: "`false` until
+   desktops that are not signed in can view public spatial results from day one (not non-spatial ones: see item 13). It said before: "`false` until
    D-20's rate limits exist" (DM-22). Turning it off again alone is always safe (D-20 design §6.2).
 4. **The event-volume measurement:** the event log's rows per minute
    ([`api-v2-run-control-design.md`](api-v2-run-control-design.md) §5.4), recorded in run-control §3.
@@ -389,8 +389,12 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
 12. **The 8.1 cutover** below ("Moving prod to the master line").
 13. **Built: field values steps 7–10 and D-20** (lead architect, 2026-12-03). The desktop's data viewers read over
     `/api/v2` (field values step 9, with dataset-metadata step 7; field data in step 10), and the D-20 limits exist, so
-    prod can set `VCELL_API_DATA_ANONYMOUS=true` and desktops that are not signed in keep viewing public results as 8.1
-    guests do today. D-20 is decided in [`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md) (2026-12-03). Two of its decisions belong
+    prod can set `VCELL_API_DATA_ANONYMOUS=true` and desktops that are not signed in can view public spatial results.
+    _Decided 2026-12-06 (lead architect): signed-out parity with 8.1 guests is **not met** for non-spatial results._
+    Signed-out desktops view public spatial results (v2) but are asked to sign in to view non-spatial (ODE, stochastic,
+    NFSim, SpringSaLaD) results, which have no REST endpoint yet. That stays until the non-spatial results group ships
+    on v2 in a follow-on release (AA-4 in [`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md)).
+    D-20 is decided in [`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md) (2026-12-03). Two of its decisions belong
     to this release:
     - **The dev trial is done; its gate is closed** (D20-12, closed by the lead architect 2026-12-05; the master-line release no longer waits on the trial; results in the D-20 design §4.1.3). Per-address anonymous concurrency is now 64 (was 16). The trial, as run: with field values step 9 deployed on
       dev, scripted anonymous traffic (`tools/d20-trial/`: a 30-desktop classroom from one address must not be refused,
@@ -401,6 +405,11 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
       separate `rest-data` deployment (`VCELL_API_AREAS=data`), on its own Ingress with D-20's per-address limits; the
       `rest` deployment serves the core area only (`VCELL_API_AREAS=core`), so load on the data endpoints cannot take
       down the main ones. The dev vcell-fluxcd PR and the update of #75 are in progress.
+    - _Decided 2026-12-06 (lead architect), G1:_ the nginx per-address guard on the `/api/v2/data/` ingress (D20-10) **is
+      added**, with revised numbers, dev first. `limit-connections` must be at least 64 (the 30-desktop classroom held
+      about 60 requests in flight). _Accepted 2026-12-09 (lead architect), from the dev trial (D-20 design §4.1.4):_
+      40 rps, burst ×5 (200), 96 connections. A class's `429`s from the app's token bucket on dev's single `rest-data`
+      pod are acceptable for this release ("leave it, watch"; prod runs 2 replicas).
 14. **Move the RPC wire-compatibility baseline to the release tag**, once the release is tagged
     ([`rpc-wire-compatibility.md`](rpc-wire-compatibility.md), "Moving the baseline at a release"): set
     `vcell-server/src/test/resources/rpc-wire/baseline-ref` to the tag, rewrite the golden samples from a checkout of
@@ -410,7 +419,11 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
 **Decided for the first master-line release (lead architect, 2026-12-03):**
 
 - **Window:** early to mid January; the date is fixed once item 13 is in sight, and the 8.1 notice (email, broadcast,
-  alert page) starts three weeks before it.
+  alert page) starts three weeks before it. _Decided 2026-12-06 (lead architect):_ **the date is Tuesday 2027-01-05,
+  early morning (about 7:00 ET)**, and the notice plan is replaced (see "Notice plan" below; no 3-week lead).
+- _Decided 2026-12-06 (lead architect):_ **the version is a PATCH cut**, the next PATCH after the 8.3.7.x dev builds
+  (e.g. 8.3.8.01), named "VCell 8.3" in the narrative `release-notes/major/8.3.md`, which absorbs 8.2. That file is
+  still to be written.
 - **Items 4–5 need no prod access:** dev and prod share one Oracle database, and dev's sched already writes the event
   log to it. Item 4 is one read-only count of prod's job status changes per minute in `vc_simulationjob` (prod's
   server ID), run as `vcell_dev`; item 5 is read from dev sched's slow or lost event-insert log lines, with the caveat
@@ -420,7 +433,9 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
   says when the new version will be available.
 - **`VCELL_CLIENT_MINIMUM_VERSION` stays unset** for the first master-line release: no master-line desktop exists on
   prod yet, and 8.1 desktops are handled by the refusal switch.
-- **Stage B (lead architect, 2026-12-03):** `/api/v2/data/` goes to a separate `rest-data` deployment so data load cannot take down the main API (D20-16; dev in vcell-fluxcd #76, prod in #75). Before the cutover, confirm prod's Oracle session limit has room: vcell-rest's ceiling rises from 60 to 80 connections (2×20 `rest`, 2×10 `rest-data`, 20 `export`).
+- **Stage B (lead architect, 2026-12-03):** `/api/v2/data/` goes to a separate `rest-data` deployment so data load cannot take down the main API (D20-16; dev in vcell-fluxcd #76, prod in #75). Before the cutover, confirm prod's Oracle session limit has room: vcell-rest's ceiling rises from 60 to 80 connections (2×20 `rest`, 2×10 `rest-data`, 20 `export`). _Decided 2026-12-06 (lead architect):_ the "80" is
+  wrong: vcell-rest now holds one extra readiness session per pod (#2443), so prod's vcell-rest pods need **84–85**. Dev shares the database
+  (about 53 more), and stage adds its own pools. The session check (Jim, DBA) is still open.
 - **vcell-fluxcd #75's content is approved**; it merges only at the cutover, with the image bump. It also carries
   vcell-fluxcd #52 (`/api/v0/` on its own Ingress, with the crawler refusal), folded in on 2026-12-03.
 - **Prod installers ship with the browser 3D field viewer and FEniCSx turned on** (team decision 2026-12-07,
@@ -462,13 +477,15 @@ server must end in one short message, not a wall of exception text. The mechanis
 - **Each refusal** writes one INFO line from `LegacyClientRefusal` ("refused legacy desktop login", with a running
   count) and the RPC call's telemetry line with `error.type=LegacyClientRefused`.
 
-**Notice plan** (adopted by the lead architect, 2026-12-03, after the dev rehearsal of 2026-12-02/03 with an 8.1.9.03
+**Notice plan** (adopted by the lead architect, 2026-12-03, **replaced 2026-12-06**: VCell users routinely update when
+the server changes, so this is treated as a minor release. One short announcement email, and no reminder email and no
+3-week lead; the alert page, broadcast, updater offer and refusal switch are as in the table. Adopted after the dev rehearsal of 2026-12-02/03 with an 8.1.9.03
 desktop against the master line; evidence kept in the rehearsal worktree `.claude/worktrees/rehearsal-81`, which is
 kept for further rehearsals with 8.1 or older desktops):
 
 | When | Channel | Reaches | How it shows on 8.1 |
 |---|---|---|---|
-| ~3 weeks before, plus a reminder a few days before | Email | registered users | — |
+| 1–2 weeks before (decided 2026-12-06): one email, no reminder, sent by the lead architect | Email | users active in the last 6 months (logged in or ran simulations) | — |
 | Notice period | Broadcast (`tools/release/send-broadcast.sh <ns> "<text>"`, `clear` to remove) | signed-in desktops | a modal info dialog, at once and at every fresh login while set (not on Reconnect); no title on macOS; the URL cannot be clicked. Guests miss it (their `/events` polling fails against master) |
 | Notice period | Alert page `https://vcell.org/webstart/VCell_alert/VCell_Alert.html` | every desktop on every site, guests included | its `<title>` blinks as a red "Administrator Notification" line on the bottom row for about 45 s; clicking it opens the page, which carries the full explanation and the download links. A 404 hides it, so publishing the page reaches prod too: it is an announcement step |
 | Cutover | Updater offer: the new installers published to `webstart/Rel` | everyone who starts the desktop | the standard "New version available" wizard at startup, before login; the user can decline |
@@ -482,8 +499,10 @@ desktops built since, and the refusal keeps 8.1 from reaching those calls.
 
 Steps, each for prod with the lead architect's permission (plan §5.1 rule 1):
 
-1. **Advance notice.** Email (with the date and the download link), the broadcast, and the alert page, as in the
-   table above. Clear the broadcast and take the alert page down after the cutover.
+1. **Advance notice.** The one announcement email (1–2 weeks before; VCell 8.3 on Jan 5, the update is required this
+   time, from now on many server updates will not require a desktop update per
+   [`rpc-wire-compatibility.md`](rpc-wire-compatibility.md), the guest account is gone), the broadcast, and the alert
+   page, as in the table above. Clear the broadcast and take the alert page down after the cutover.
 2. **At the cutover**, with the master-line release: set `VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE` in prod's
    `api.env` in the same change, with the recommended text above. Leave `VCELL_CLIENT_MINIMUM_VERSION` out of this
    change.
