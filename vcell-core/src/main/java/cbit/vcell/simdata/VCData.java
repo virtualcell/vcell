@@ -203,6 +203,7 @@ double[] calcSpaceStats(double[] rawVals,int varIndex,DataSetControllerImpl.Spat
     double val;
     for(int j=0;j<rawVals.length;j+= 1){
 	    val = rawVals[j];
+	    if(spatialStatsInfo.sentinelIsNaN && val == DataSetControllerImpl.CHOMBO_SENTINEL){val = Double.NaN;}
 	    if(val < min || (spatialStatsInfo.propagateNaN && Double.isNaN(val))){min=val;}
 	    if(val > max || (spatialStatsInfo.propagateNaN && Double.isNaN(val))){max=val;}
 	    sum+= val;

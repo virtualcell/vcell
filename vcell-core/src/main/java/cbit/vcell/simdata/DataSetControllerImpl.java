@@ -186,6 +186,13 @@ public class DataSetControllerImpl implements SimDataConstants,DataJobListenerHo
 		public boolean propagateNaN;
 
 		/**
+		 * {@link TimeSeriesRule#V2} on Chombo results (FM-8): the solver's sentinel ({@link #CHOMBO_SENTINEL}, where an
+		 * element holds no value) is NaN in the statistics, as {@code getSimDataBlock} makes it NaN in the values. False
+		 * (RPC's arithmetic, unchanged): the sentinel is summed as a number.
+		 */
+		public boolean sentinelIsNaN;
+
+		/**
 		 * The weights of variable {@code varIndex} alone, as a one-variable {@code SpatialStatsInfo} (its index 0): what a
 		 * per-variable statistics call needs to weigh that variable's own elements (P-4), where RPC's per-variable calls
 		 * pass the whole request's and read index 0 for every variable.
@@ -194,6 +201,7 @@ public class DataSetControllerImpl implements SimDataConstants,DataJobListenerHo
 			SpatialStatsInfo one = new SpatialStatsInfo();
 			one.bWeightsValid = bWeightsValid;
 			one.propagateNaN = propagateNaN;
+			one.sentinelIsNaN = sentinelIsNaN;
 			if (spaceWeight != null) {
 				one.spaceWeight = new double[][] {spaceWeight[varIndex]};
 			}
@@ -543,6 +551,7 @@ static TimeSeriesJobResults calculateStatisticsFromWhole(
 			    double mean = 0;
 			    for(int k=0;k<desiredTimeValues.length;k+= 1){
 				    val = timeSeriesFormatedValuesArr[i][j][k];
+				    if(spatialStatsInfo.sentinelIsNaN && val == CHOMBO_SENTINEL){val = Double.NaN;}
 				    if(val < min){min=val;}
 				    if(val > max){max=val;}
 				    mean+= val;
@@ -609,6 +618,7 @@ static TimeSeriesJobResults calculateStatisticsFromWhole(
 			    double wsum = 0;
 			    for(int j=1;j<timeSeriesFormatedValuesArr[i].length;j+= 1){//index
 				    val = timeSeriesFormatedValuesArr[i][j][k];
+				    if(spatialStatsInfo.sentinelIsNaN && val == CHOMBO_SENTINEL){val = Double.NaN;}
 //			    	if(k == 0 ){
 //System.out.println("varIndex="+i+" pixelIndex="+(j-1)+" pixelIndexVal="+timeSeriesJobSpec.getIndices()[i][j-1]+" timeIndex="+k+" val="+val);
 //			    	}
@@ -3070,6 +3080,17 @@ private boolean hasGradient(Expression exp){
  *
  * @param timeSeriesJobSpec a request whose indices are set ({@link TimeSeriesJobSpec#initIndices})
  */
+public boolean isSpecialTimeSeriesPath(OutputContext outputContext, VCDataIdentifier vcdID, TimeSeriesJobSpec timeSeriesJobSpec,
+		TimeSeriesRule timeSeriesRule) throws DataAccessException, IOException, ExpressionException, MathException {
+	// V2: moving-boundary results are read a whole block at a time (getSimDataBlock, as their field values are): the
+	// indexed read (SimulationData.getSimDataTimeSeries0) opens the results by a bare file name and fails for them
+	if (timeSeriesRule == TimeSeriesRule.V2 && getIsMovingBoundary(vcdID)) {
+		return true;
+	}
+	return isSpecialTimeSeriesPath(outputContext, vcdID, timeSeriesJobSpec);
+}
+
+/** {@link #isSpecialTimeSeriesPath(OutputContext, VCDataIdentifier, TimeSeriesJobSpec, TimeSeriesRule)} as RPC decides. */
 public boolean isSpecialTimeSeriesPath(OutputContext outputContext, VCDataIdentifier vcdID, TimeSeriesJobSpec timeSeriesJobSpec)
 		throws DataAccessException, IOException, ExpressionException, MathException {
 	String[] variableNames = timeSeriesJobSpec.getVariableNames();
@@ -3141,7 +3162,7 @@ private TimeSeriesJobResults getSpecialTimeSeriesValues(OutputContext outputCont
 	
 	String[] variableNames = timeSeriesJobSpec.getVariableNames();
 	CartesianMesh mesh = getMesh(vcdID);
-	if(!isSpecialTimeSeriesPath(outputContext, vcdID, timeSeriesJobSpec)){
+	if(!isSpecialTimeSeriesPath(outputContext, vcdID, timeSeriesJobSpec, timeSeriesRule)){
 		return null;
 	}
 	
@@ -3151,6 +3172,7 @@ private TimeSeriesJobResults getSpecialTimeSeriesValues(OutputContext outputCont
 	}else if(timeSeriesJobSpec.isCalcSpaceStats()){//Get spatial statistics at each time point
 		SpatialStatsInfo ssi = calcSpatialStatsInfo(outputContext,timeSeriesJobSpec, vcdID);
 		ssi.propagateNaN = timeSeriesRule == TimeSeriesRule.V2;
+		ssi.sentinelIsNaN = timeSeriesRule == TimeSeriesRule.V2 && isChomboMesh(vcdID);
 	    double[/*varName*/][/*time*/] argMin = new double[variableNames.length][timeInfo.desiredTimeValues.length];
 	    double[][] argMax = new double[variableNames.length][timeInfo.desiredTimeValues.length];
 	    double[][] argUnweightedMean = new double[variableNames.length][timeInfo.desiredTimeValues.length];
@@ -3309,6 +3331,30 @@ public long timeSeriesMemory(OutputContext outputContext, VCDataIdentifier vcdID
 	return memUsage;
 }
 
+/** The value the Chombo solver stores where an element holds no value; {@code getSimDataBlock} makes it NaN. */
+public static final double CHOMBO_SENTINEL = 1.23456789e300;
+
+private boolean isChomboMesh(VCDataIdentifier vcdID) throws DataAccessException {
+	try {
+		CartesianMesh mesh = getMesh(vcdID);
+		return mesh != null && mesh.isChomboMesh();
+	} catch (IOException | MathException e) {
+		throw new DataAccessException("could not read the mesh of " + vcdID.getID() + ": " + e.getMessage(), e);
+	}
+}
+
+private static void sentinelToNaN(double[][][] values) {
+	for (double[][] perTime : values) {
+		for (double[] row : perTime) {
+			for (int i = 0; i < row.length; i++) {
+				if (row[i] == CHOMBO_SENTINEL) {
+					row[i] = Double.NaN;
+				}
+			}
+		}
+	}
+}
+
 /** RPC's refusal of a time series over {@link #MAX_TIME_SERIES_MEMORY} on the indexed path. */
 public static String timeSeriesTooLargeMessage(boolean bHasFunctionVars, long memUsage) {
 	return "DataSetControllerImpl.getTimeSeriesValues: Job too large"+(bHasFunctionVars?"(has function vars)":"")+", requires approx. "+memUsage+
@@ -3418,6 +3464,7 @@ private TimeSeriesJobResults getTimeSeriesValues_private(OutputContext outputCon
 		if(timeSeriesJobSpec.isCalcSpaceStats()){
 			spatialStatsInfo = calcSpatialStatsInfo(outputContext,timeSeriesJobSpec,vcdID);
 			spatialStatsInfo.propagateNaN = timeSeriesRule == TimeSeriesRule.V2;
+			spatialStatsInfo.sentinelIsNaN = timeSeriesRule == TimeSeriesRule.V2 && isChomboMesh(vcdID);
 		}
 		final EventRateLimiter eventRateLimiter = new EventRateLimiter();
 		for(int k=0;k<timeSeriesJobSpec.getVariableNames().length;k+= 1){
@@ -3479,6 +3526,10 @@ private TimeSeriesJobResults getTimeSeriesValues_private(OutputContext outputCon
 					valuesOverTime = vcData.getSimDataTimeSeries(outputContext,new String[] {varName},new int[][]{indices},wantsTheseTimes,statsOfCall,progressListener);
 				}else{
 					valuesOverTime = vcData.getSimDataTimeSeries(outputContext,new String[] {varName},new int[][]{indices},wantsTheseTimes,progressListener);
+					if(timeSeriesRule == TimeSeriesRule.V2 && isChomboMesh(vcdID)){
+						// FM-8: the sentinel is NaN, as getSimDataBlock (D15) makes it; RPC's point path returns it raw
+						sentinelToNaN(valuesOverTime);
+					}
 				}
 				for (int i=0;i<desiredTimeValues.length;i++){
 					fireDataJobEventIfNecessary(
