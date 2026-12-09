@@ -35,6 +35,7 @@ import org.vcell.restclient.auth.SystemBrowser;
 import org.vcell.restclient.model.AccesTokenRepresentationRecord;
 import org.vcell.restclient.model.UserIdentityJSONSafe;
 import org.vcell.api.types.utils.DTOModelTransformerV0;
+import org.vcell.util.UserCancelException;
 
 import java.io.*;
 import java.net.MalformedURLException;
@@ -321,10 +322,35 @@ public class VCellApiClient implements AutoCloseable {
 	 * session's current client, signed in or not, stays as it is meanwhile, and stays if the sign-in is abandoned.
 	 */
 	public void authenticate(boolean ignoreSSLCertProblems, boolean signUp) throws URISyntaxException, IOException, ParseException, ApiException {
+		long signInsCancelled = this.signInsCancelled;
 		ApiClient signedIn = InteractiveLogin.login(new URI(InteractiveLogin.authDomain + "/authorize"),
 				this.quarkusURL.toURI(), ignoreSSLCertProblems, signUp);
 		signedIn.setScheme(this.quarkusURL.getProtocol());
-		beginSignIn(signedIn);
+		synchronized (this) {
+			// cancelled after the browser came back, but before the sign-in was held: it is not wanted either
+			if (signInsCancelled != this.signInsCancelled) {
+				throw UserCancelException.CANCEL_GENERIC;
+			}
+			beginSignIn(signedIn);
+		}
+	}
+
+	/** How many times a sign-in has been cancelled ({@link #cancelPendingSignIn}): a sign-in begun before one is not wanted. */
+	private volatile long signInsCancelled = 0;
+
+	/**
+	 * Cancels any browser sign-in still under way, from any thread, as the user chooses something else (to continue
+	 * without signing in, to sign in or up again, to log out, to work offline): a sign-in waiting for the browser stops
+	 * waiting and its {@link #authenticate} throws {@link UserCancelException#CANCEL_GENERIC}; one whose VCell identity
+	 * is still being looked up is abandoned ({@link #abandonSignIn}), so it is never committed. The session's client,
+	 * signed in or not, is unchanged.
+	 */
+	public void cancelPendingSignIn() {
+		synchronized (this) {
+			this.signInsCancelled++;
+			abandonSignIn();
+		}
+		InteractiveLogin.cancelPendingLogin();
 	}
 
 	/** A sign-in's client, until its identity mapping is confirmed; the identity mapping is read through it. */
@@ -344,10 +370,10 @@ public class VCellApiClient implements AutoCloseable {
 	 * The sign-in's VCell identity is confirmed: its client becomes the session's, watched for a lost sign-in and for
 	 * a refused version. A sign-in from a session that was not signed in replaces that session's client only now.
 	 */
-	public synchronized void commitSignIn() {
+	public synchronized boolean commitSignIn() {
 		ApiClient signedIn = pendingSignIn;
 		if (signedIn == null) {
-			return;
+			return false;   // abandoned or cancelled: nothing to commit
 		}
 		pendingSignIn = null;
 		apiClient = signedIn;
@@ -359,6 +385,7 @@ public class VCellApiClient implements AutoCloseable {
 		signInWatch.watch(apiClient, true);
 		signInWatch.signedIn();
 		clientTooOldWatch.watch(apiClient);
+		return true;
 	}
 
 	/**
@@ -496,6 +523,26 @@ public class VCellApiClient implements AutoCloseable {
 
 	public boolean isVCellIdentityMapped() throws ApiException {
 		return getVCellUserNameFromAuth0Mapping() != null;
+	}
+
+	/**
+	 * Whether the pending sign-in's VCell identity is found, asked with the sign-in's own client. Throws
+	 * {@link UserCancelException#CANCEL_GENERIC} if there is no sign-in pending any more (cancelled, or abandoned), rather
+	 * than asking with the session's client, which may be one not signed in.
+	 */
+	public boolean isPendingSignInMapped() throws ApiException {
+		ApiClient pending = pendingSignIn;
+		if (pending == null) {
+			throw UserCancelException.CANCEL_GENERIC;
+		}
+		String mapped = mappedUserName(pending);
+		synchronized (this) {
+			if (pendingSignIn != pending) {
+				throw UserCancelException.CANCEL_GENERIC;   // cancelled, or superseded, while it was asked
+			}
+			pendingUserName = mapped;
+		}
+		return mapped != null;
 	}
 
 	public AccesTokenRepresentationRecord getLegacyToken() throws ApiException {

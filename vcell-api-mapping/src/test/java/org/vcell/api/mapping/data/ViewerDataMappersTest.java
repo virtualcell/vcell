@@ -2,6 +2,7 @@ package org.vcell.api.mapping.data;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -143,6 +144,32 @@ public class ViewerDataMappersTest {
                 VtuMapper.validate(DataFixturesInfo.info(ResultsFormat.FINITE_VOLUME, 3), 0, false).get(0).code());
     }
 
+    /** A Chombo run saved only in VCell's format has no VTU meshes: info says so, and every VTU request is refused. */
+    @Test
+    public void chomboResultsSavedInVCellFormatHaveNoVtu() {
+        DatasetInfo chombo = DataFixturesInfo.info(ResultsFormat.CHOMBO, 3, false);
+        assertFalse(VtuMapper.hasVtu(chombo));
+        for (boolean meshes : new boolean[]{true, false}) {
+            List<FieldError> errors = VtuMapper.validate(chombo, 0, meshes);
+            assertEquals(1, errors.size());
+            assertEquals(VtuMapper.UNSUPPORTED_FORMAT, errors.get(0).code());
+            assertTrue(errors.get(0).message().contains("VCell's format"), errors.get(0).message());
+        }
+        assertTrue(VtuMapper.hasVtu(DataFixturesInfo.info(ResultsFormat.CHOMBO, 3)));
+        assertTrue(VtuMapper.hasVtu(DataFixturesInfo.info(ResultsFormat.MOVING_BOUNDARY, 3)));
+        assertFalse(VtuMapper.hasVtu(DataFixturesInfo.info(ResultsFormat.FINITE_VOLUME, 3)));
+        // no outputs: no VTU
+        assertFalse(VtuMapper.hasVtu(new DatasetInfo("1", 0, "1", "rv", true, ResultsFormat.CHOMBO, List.of(0.0),
+                List.of(), null, null, null, null, null, null)));
+        // the server never claims VTU meshes for a format without them
+        assertThrows(IllegalArgumentException.class, () -> DatasetInfoMapper.toDto("1", 0, "1", "rv", true,
+                ResultsFormat.FINITE_VOLUME, new double[]{0}, new cbit.vcell.simdata.DataIdentifier[0],
+                new cbit.vcell.solver.AnnotatedFunction[0], false, false, List.of(), false, false, true));
+        assertFalse(DatasetInfoMapper.toDto("1", 0, "1", "rv", true, ResultsFormat.CHOMBO, new double[]{0},
+                new cbit.vcell.simdata.DataIdentifier[0], new cbit.vcell.solver.AnnotatedFunction[0], false, false,
+                List.of(), false, false, false).outputs().vtu());
+    }
+
     // ------------------------------------------------------------------ FEniCSx bundles
 
     @Test
@@ -225,12 +252,19 @@ public class ViewerDataMappersTest {
 
     /** Minimal {@code DatasetInfo}s for the checks. */
     static final class DataFixturesInfo {
+        /** With VTU meshes whenever the format has them. */
         static DatasetInfo info(ResultsFormat format, int times) {
+            return info(format, times, VtuMapper.VTU_FORMATS.contains(format));
+        }
+
+        static DatasetInfo info(ResultsFormat format, int times, boolean vtu) {
             List<Double> t = new java.util.ArrayList<>();
             for (int i = 0; i < times; i++) {
                 t.add((double) i);
             }
-            return new DatasetInfo("1", 0, "1", "rv", true, format, t, List.of(), null, null, null, null, null, null);
+            return new DatasetInfo("1", 0, "1", "rv", true, format, t, List.of(),
+                    new org.vcell.api.dto.data.DatasetOutputs(false, false, List.of(), false, false, vtu),
+                    null, null, null, null, null);
         }
     }
 }

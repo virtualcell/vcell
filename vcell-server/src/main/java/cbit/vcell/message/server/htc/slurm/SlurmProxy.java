@@ -290,6 +290,12 @@ public class SlurmProxy extends HtcProxy {
 		String partition = PropertyLoader.getRequiredProperty(PropertyLoader.slurm_partition);
 		String[] cmds = {JOB_CMD_SQUEUE,"-p",partition,"-u",getHtcUser(),"-O","jobid:25,name:128,state:13,batchhost"};
 		CommandOutput commandOutput = commandService.command(cmds);
+		// when ssh fails on every host the command service returns a placeholder (exit -200, empty output)
+		// instead of throwing; name that failure here rather than parsing the empty output as a queue
+		Integer exitStatus = commandOutput.getExitStatus();
+		if (exitStatus != null && exitStatus != 0) {
+			throw new ExecutableException("squeue failed (exit " + exitStatus + "): " + commandOutput.getStandardError());
+		}
 
 		String output = commandOutput.getStandardOutput();
 		Map<HtcJobInfo, HtcJobStatus> statusMap = extractJobIdsFromSqueue(output);
@@ -299,6 +305,10 @@ public class SlurmProxy extends HtcProxy {
 	static Map<HtcJobInfo, HtcJobStatus> extractJobIdsFromSqueue(String output) throws IOException {
 		BufferedReader reader = new BufferedReader(new StringReader(output));
 		String line = reader.readLine();
+		if (line == null) {
+			// squeue always prints its header, even for an empty queue; no header means it did not run
+			throw new IOException("squeue returned no output, not even its header");
+		}
 //		JOBID                    NAME                     STATE        EXEC_HOST           
 //		330717                   V_BETA_127025366_0_0     PENDING      n/a         
 //		330701                   V_BETA_127025160_0_0     RUNNING      shangrila14         

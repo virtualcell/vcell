@@ -72,6 +72,7 @@ import cbit.vcell.client.desktop.biomodel.SelectionManager.ActiveView;
 import cbit.vcell.client.desktop.mathmodel.MathModelEditor;
 import cbit.vcell.desktop.BioModelNode;
 import cbit.vcell.mapping.SimulationContext;
+import cbit.vcell.modelopt.ParameterEstimationTask;
 import cbit.vcell.mathmodel.MathModel;
 import cbit.vcell.resource.PropertyLoader;
 import cbit.vcell.xml.gui.MiriamTreeModel.LinkNode;
@@ -619,6 +620,12 @@ private void treeSelectionChanged0(TreeSelectionEvent treeSelectionEvent) {
 				folderClass = ((DocumentEditorTreeFolderNode) selectedObject).getFolderClass();
 			}
 			ActiveView activeView = new ActiveView(getSelectedSimulationContext(), folderClass, null);
+			ParameterEstimationTask task = DocumentEditorTreeModel.taskOf((BioModelNode) selectedNode);
+			if (null != task) {
+				// a parameter estimation task, or one of its sections: the view of that task, which is chosen
+				this.selectionManager.followHyperlink(activeView, task);
+				return;
+			}
 			selectionManager.setActiveView(activeView);
 			if (/*selectedObject instanceof SimulationContext 
 					|| */ selectedObject instanceof BioModel
@@ -704,8 +711,9 @@ private void construcutPopupMenu() {
 			folderClass = ((DocumentEditorTreeFolderNode) userObject).getFolderClass();
 			if (folderClass == DocumentEditorTreeFolderClass.APPLICATIONS_NODE) {
 				bAddNewApp = true;
-				if(selectedNode.getChildCount() > 0){
-					bRemoveApps = true;
+				// any application among its rows (its last row is New Application, not one)
+				for (int index = 0; index < selectedNode.getChildCount(); index++) {
+					if (((BioModelNode) selectedNode.getChildAt(index)).getUserObject() instanceof SimulationContext) bRemoveApps = true;
 				}
 			} else if (folderClass == DocumentEditorTreeFolderClass.REACTIONS_NODE
 					|| folderClass == DocumentEditorTreeFolderClass.STRUCTURES_NODE

@@ -21,6 +21,7 @@ public final class VCellColors {
 	private static final Color LIGHT_ERROR_BACKGROUND = new Color(255, 170, 170);
 	private static final Color SHAPE_CANVAS = Color.white;
 	private static final Color VIEW_ONLY_SHAPE_CANVAS = new Color(0xE0E0E0);
+	private static final Color OTHERS_MODEL_TINT = new Color(0xF2A900); // the version mismatch's caution amber
 
 	private VCellColors() {}
 
@@ -73,6 +74,12 @@ public final class VCellColors {
 
 	/** Pink background of cells flagged as bad or out of range. */
 	public static Color getErrorBackground() { return getThemedBackground(LIGHT_ERROR_BACKGROUND); }
+
+	/**
+	 * The background of a model window's status bar while its model is someone else's: the theme's own background with
+	 * a little amber in it, enough to notice, in light and dark themes alike.
+	 */
+	public static Color getOthersModelBackground() { return themeColor(() -> blend(getThemeBackground(), OTHERS_MODEL_TINT, 0.16f)); }
 
 	/** {@code color} as "#RRGGBB", for HTML text in labels and renderers. A snapshot: HTML text keeps it. */
 	public static String toHtmlColor(Color color) {

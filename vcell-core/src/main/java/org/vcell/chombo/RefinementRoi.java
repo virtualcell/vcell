@@ -25,6 +25,8 @@ public class RefinementRoi implements Serializable, Matchable {
 	private Expression roiExpression = null;
 	private RoiType type = null;
 	private int level = 0;
+	// TagsGrow as stored in this ROI's own block by older writers (see readVCML); null if the block had none
+	private transient Integer legacyTagsGrow = null;
 	
 	public RefinementRoi(RoiType type, int level, String roi) throws ExpressionException {
 		if (roi == null || roi.isEmpty())
@@ -93,7 +95,10 @@ public class RefinementRoi implements Serializable, Matchable {
 					level = Integer.parseInt(token);
 				}
 				else if (token.equalsIgnoreCase(VCML.TagsGrow)) {
-					// backward compatible
+					// backward compatible: from 2015-03 (f585de3fa3) to 2017-03 (f8d2463a64) each ROI was written with
+					// its own "TagsGrow n"; it is now a single ChomboSolverSpec setting, which reads this value
+					token = tokens.nextToken();
+					legacyTagsGrow = Integer.parseInt(token);
 				}
 				else if (token.equalsIgnoreCase(VCML.ROIExpression))
 				{
@@ -152,6 +157,14 @@ public class RefinementRoi implements Serializable, Matchable {
 
 	public int getLevel() {
 		return level;
+	}
+
+	/**
+	 * The {@code TagsGrow} value read from this ROI's own VCML block, which writers from 2015-03 to 2017-03 put there;
+	 * null if the block had none (the current format writes it once, in {@link ChomboSolverSpec}).
+	 */
+	Integer getLegacyTagsGrow() {
+		return legacyTagsGrow;
 	}
 	
 	public static RefinementRoi createNewRoi(RoiType roiType, int nextLevel) throws ExpressionException

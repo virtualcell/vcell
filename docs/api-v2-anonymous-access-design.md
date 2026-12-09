@@ -161,8 +161,8 @@ non-404/405/501 does), and the document-family reads report it as an error.
 ## 3. What anonymous means, per surface
 
 "Anonymous today" is whether an anonymous caller is admitted on that version now (`tools/openapi.yaml` security, and
-the handler's code where the spec declares none). v1 reads resolve the caller with
-`UserRestService.getUserOrAnonymousFromIdentity` (`UserRestService.java:59-71`), which gives `null` (public records
+the handler's code where the spec declares none). v1 document reads resolve the caller with
+`UserRestService.getReaderFromIdentity`, which gives `Main.DUMMY_USER` for an anonymous caller (public records
 only); v2 endpoints that admit anonymous callers are `@PermitAll` with `Callers.optionalLinkedUser` (style §10.7).
 
 | Desktop feature a guest has today | Guest path today | v0 | v1 | v2 | Without sign-in, after this design |
@@ -201,7 +201,9 @@ summaries), `/geometry/{id}` (and summaries), `/image/{id}` (and summaries), `/p
 `/simulations/{id}/runs/{runId}`, `/data/simulations/{id}/jobs/{job}/info`. The v1 `DELETE` routes and `POST /image`
 declare no security in the spec but require a login in code (`getUserFromIdentity`, e.g. `BioModelResource.java:166`,
 `VCImageResource.java:43, 117`). pyvcell reports that an anonymous `GET /api/v1/bioModel/summaries` fails and guards
-its listing (`../pyvcell/pyvcell/vcml/session.py:279-285`); not checked here.
+its listing (`../pyvcell/pyvcell/vcml/session.py:279-285`). It did, with `500`, as did the anonymous geometry and image
+reads: they passed a null user to the database layer. Fixed 2026-12-07: every v1 document read resolves an anonymous
+caller with `UserRestService.getReaderFromIdentity` (public records only).
 
 **What must change on the server for the anonymous desktop:**
 1. Nothing for browsing, opening, publications, status and announcements: these already admit anonymous callers.

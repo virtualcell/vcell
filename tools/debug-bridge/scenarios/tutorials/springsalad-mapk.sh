@@ -214,7 +214,7 @@ step "Drop the auto-generated observables that landed in the wrong compartment"
 navselect 'Observables'; sleep 3
 for o in O0_RK_tot O0_Substrate_tot; do
   must trow name=ObservablesTable "$(row name=ObservablesTable "$o" --exact)" >/dev/null; sleep 2
-  must click name=ModelDeleteButton >/dev/null; sleep 3
+  ("$B" key name=ObservablesTable DELETE >/dev/null 2>&1 &); sleep 3 # Delete has no tool bar button now; the key call waits on the confirmation
   dismiss Yes; dismiss OK; sleep 2
 done
 
