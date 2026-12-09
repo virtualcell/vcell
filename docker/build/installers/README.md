@@ -10,19 +10,24 @@ the values from the site config file that `docker/swarm/serverconfig-uch.sh` wri
 
 ## Client feature gates
 
-Two experimental features are switched on or off in each installer's launcher `vmoptions`:
+Three experimental features are switched on or off in each installer's launcher `vmoptions`:
 
 | Feature | vmoption | install4j compiler variable | site config key |
 |---|---|---|---|
 | Browser 3D field viewer ("View in 3D") | `-Dvcell.fieldViewer.enabled` | `fieldViewerEnabled` | `VCELL_FIELDVIEWER_ENABLED` |
 | FEniCSx solver | `-Dvcell.fenics.enabled` | `fenicsEnabled` | `VCELL_FENICS_ENABLED` |
+| Time series, region statistics and line scans over API v2 | `-Dvcell.desktop.dataV2.timeSeries` | `timeSeriesV2Enabled` | `VCELL_TIMESERIES_V2_ENABLED` |
 
 The values are fixed when the installer is built; they are not server settings.
 
-| Site | Field viewer | FEniCSx |
-|---|---|---|
-| `rel` (prod) | on | on |
-| `alpha` (dev), `test` (stage) | on | on |
+| Site | Field viewer | FEniCSx | Time series over v2 |
+|---|---|---|---|
+| `rel` (prod) | on | on | off |
+| `alpha` (dev) | on | on | **on** |
+| `test` (stage) | on | on | off |
+
+The time-series gate defaults to `false` (above the `case` block, in `build_installers.sh`, the Dockerfile and
+`generate_installers.sh`'s fallback for a config without the key) and only the `ALPHA` case turns it on.
 
 **The per-site rule is in one place: `docker/swarm/serverconfig-uch.sh`.** Both gates default to `true` above its
 `case $VCELL_SITE` block, and the `REL` case sets them explicitly (prod ships both on from the Jan 5, 2027 cutover,

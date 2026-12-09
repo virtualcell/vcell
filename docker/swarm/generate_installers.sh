@@ -70,12 +70,12 @@ VCELL_BIOFORMATS_JAR_URL=$(grep VCELL_BIOFORMATS_JAR_URL "$local_config_file" | 
 VCELL_CLIENT_APPID=$(grep VCELL_CLIENT_APPID "$local_config_file" | cut -d"=" -f2)
 
 # Per-site client feature gates; the per-site values are set in serverconfig-uch.sh. A config file
-# written before the gates existed has no such keys: fall back to true (the behaviour of those
-# releases), never to an empty string, which would ship an empty -Dvcell.*.enabled= in the vmoptions.
+# written before the gates existed has no such keys: fall back to the gate's default ($2, true unless given:
+# the behaviour of those releases), never to an empty string, which would ship an empty -D...= in the vmoptions.
 read_gate() {
   local value
   value=$(grep "^$1=" "$local_config_file" | tail -1 | cut -d"=" -f2 | tr -d '[:space:]')
-  value="${value:-true}"
+  value="${value:-${2:-true}}"
   case "$value" in
     true|false) echo "$value" ;;
     *) printf 'ERROR: %s=%s in %s (expected true or false)\n' "$1" "$value" "$local_config_file" >&2; exit 1 ;;
@@ -83,7 +83,9 @@ read_gate() {
 }
 VCELL_FIELDVIEWER_ENABLED=$(read_gate VCELL_FIELDVIEWER_ENABLED) || exit 1
 VCELL_FENICS_ENABLED=$(read_gate VCELL_FENICS_ENABLED) || exit 1
-echo "client feature gates: VCELL_FIELDVIEWER_ENABLED=$VCELL_FIELDVIEWER_ENABLED VCELL_FENICS_ENABLED=$VCELL_FENICS_ENABLED"
+# new in 8.3 (time series over API v2): off unless the site's config turns it on
+VCELL_TIMESERIES_V2_ENABLED=$(read_gate VCELL_TIMESERIES_V2_ENABLED false) || exit 1
+echo "client feature gates: VCELL_FIELDVIEWER_ENABLED=$VCELL_FIELDVIEWER_ENABLED VCELL_FENICS_ENABLED=$VCELL_FENICS_ENABLED VCELL_TIMESERIES_V2_ENABLED=$VCELL_TIMESERIES_V2_ENABLED"
 
 VCELL_REPO_NAMESPACE=$(grep VCELL_REPO_NAMESPACE "$local_config_file" | cut -d"=" -f2)
 VCELL_TAG=$(grep VCELL_TAG "$local_config_file" | cut -d"=" -f2)
@@ -117,6 +119,7 @@ echo "    -e compiler_bioformatsJarDownloadURL=$VCELL_BIOFORMATS_JAR_URL \\"
 echo "    -e compiler_applicationId=$VCELL_CLIENT_APPID \\"
 echo "    -e compiler_fieldViewerEnabled=$VCELL_FIELDVIEWER_ENABLED \\"
 echo "    -e compiler_fenicsEnabled=$VCELL_FENICS_ENABLED \\"
+echo "    -e compiler_timeSeriesV2Enabled=$VCELL_TIMESERIES_V2_ENABLED \\"
 echo "    -e winCodeSignKeystore_pfx=/buildsecrets/VCELL_UCONN_MS_2017.pfx \\"
 echo "    -e winCodeSignKeystore_pswdfile=/buildsecrets/VCELL_UCONN_MS_2017_pswd.txt \\"
 echo "    -e macCodeSignKeystore_p12=/buildsecrets/Apple_Dev_Id_Certificate_exp_20270924.p12 \\"
@@ -147,6 +150,7 @@ if ! sudo --preserve-env=INSTALL4J_ADD_VM_PARAMS docker run --rm \
     -e compiler_applicationId="$VCELL_CLIENT_APPID" \
     -e compiler_fieldViewerEnabled="$VCELL_FIELDVIEWER_ENABLED" \
     -e compiler_fenicsEnabled="$VCELL_FENICS_ENABLED" \
+    -e compiler_timeSeriesV2Enabled="$VCELL_TIMESERIES_V2_ENABLED" \
     -e winCodeSignKeystore_pfx=/buildsecrets/VCELL_UCONN_MS_2017.pfx \
     -e winCodeSignKeystore_pswdfile=/buildsecrets/VCELL_UCONN_MS_2017_pswd.txt \
     -e macCodeSignKeystore_p12=/buildsecrets/Apple_Dev_Id_Certificate_exp_20270924.p12 \
