@@ -47,6 +47,13 @@ import org.vcell.restq.v2.problems.ServiceUnavailableException;
  *
  * <p><b>The size debit</b> (§3.2, D20-5): once per reservation, when its response starts writing or, if it never does,
  * when it is released, the most bytes it held are charged to its share ({@link DataShare#debitReservedBytes}).
+ *
+ * <p><b>Retained bytes</b> (docs/api-v2-nonspatial-results-design.md §5.2, NS-7): a cache that keeps what reads parsed
+ * ({@link TableCache}) {@linkplain #retain retains} its entries' bytes from the same budget, so reads and the cache
+ * together never hold more than {@code inflight-bytes}. Retained bytes have no deadline and no share, and are not
+ * {@link #reservedBytes}. They give way to reads: when a reservation cannot grow, the {@linkplain #setReclaimer
+ * reclaimer} is asked to release retained bytes (the cache evicts entries) before the read is refused. A retain never
+ * reclaims and never waits: a cache entry the budget cannot take now is not kept.
  */
 public final class ByteReservations {
 
@@ -61,7 +68,14 @@ public final class ByteReservations {
     private final int retryAfterSeconds;
     private final int anonymousRetryAfterSeconds;
     private final long anonymousCapacity;
+    /** Bytes reserved by reads ({@link #reserved}) plus bytes retained by caches ({@link #retained}): what the budget bounds. */
+    private final AtomicLong used = new AtomicLong();
+    /** Bytes reserved by open reservations. */
     private final AtomicLong reserved = new AtomicLong();
+    /** Bytes retained by caches ({@link #retain}), also counted in {@link #used}. */
+    private final AtomicLong retained = new AtomicLong();
+    /** Asked for retained bytes when a reservation cannot grow; null when no cache retains here. */
+    private volatile Reclaimer reclaimer;
     /** Bytes reserved by anonymous reservations, also counted in {@link #reserved}. */
     private final AtomicLong anonymousReserved = new AtomicLong();
     /** The most bytes reserved at once since the last {@link #resetPeak} (tests compare it with what a read held). */
@@ -196,18 +210,96 @@ public final class ByteReservations {
         return n;
     }
 
-    /** Takes {@code bytes} from the budget if it has them, without waiting. */
+    /** Takes {@code bytes} from the budget for a read if it has them, without waiting. */
     private boolean take(long bytes) {
+        if (!takeUsed(bytes)) {
+            return false;
+        }
+        long now = reserved.addAndGet(bytes);
+        peak.accumulateAndGet(now, Math::max);
+        return true;
+    }
+
+    /** Takes {@code bytes} from the budget for a read, asking the reclaimer for retained bytes if it must. */
+    private boolean takeOrReclaim(long bytes) {
+        if (take(bytes)) {
+            return true;
+        }
+        Reclaimer r = reclaimer;
+        if (r == null || retained.get() == 0) {
+            return false;
+        }
+        long missing = used.get() + bytes - capacity;
+        if (missing > 0) {
+            r.reclaim(missing);
+        }
+        return take(bytes);
+    }
+
+    /** Takes {@code bytes} from {@link #used} if the budget has them. */
+    private boolean takeUsed(long bytes) {
         while (true) {
-            long now = reserved.get();
+            long now = used.get();
             if (now + bytes > capacity) {
                 return false;
             }
-            if (reserved.compareAndSet(now, now + bytes)) {
-                peak.accumulateAndGet(now + bytes, Math::max);
+            if (used.compareAndSet(now, now + bytes)) {
                 return true;
             }
         }
+    }
+
+    /** Gives {@code bytes} of a read back to the budget. */
+    private void giveBack(long bytes) {
+        reserved.addAndGet(-bytes);
+        used.addAndGet(-bytes);
+    }
+
+    // ------------------------------------------------------------------ retained bytes (class comment)
+
+    /** Releases retained bytes when reads need the budget: the cache that retains here. */
+    @FunctionalInterface
+    public interface Reclaimer {
+        /**
+         * Releases (through {@link #release}) at least {@code bytes} of what is retained if it can, least valuable
+         * first. Called on a reading thread holding the lock of the reservation being resized: it must not open,
+         * resize or close any reservation (lock order: a reservation, then the reclaimer's own lock).
+         */
+        void reclaim(long bytes);
+    }
+
+    /** Sets the one {@link Reclaimer} (the table cache retaining here); replaces any earlier one. */
+    public void setReclaimer(Reclaimer reclaimer) {
+        this.reclaimer = reclaimer;
+    }
+
+    /**
+     * Retains {@code bytes} of the budget for a cache entry, if the budget has them now; never waits and never reclaims.
+     * The caller {@linkplain #release releases} them when the entry goes.
+     */
+    public boolean retain(long bytes) {
+        if (bytes < 0) {
+            throw new IllegalArgumentException("cannot retain a negative size: " + bytes);
+        }
+        if (!takeUsed(bytes)) {
+            return false;
+        }
+        retained.addAndGet(bytes);
+        return true;
+    }
+
+    /** Releases {@code bytes} {@linkplain #retain retained} earlier. */
+    public void release(long bytes) {
+        if (bytes < 0) {
+            throw new IllegalArgumentException("cannot release a negative size: " + bytes);
+        }
+        retained.addAndGet(-bytes);
+        used.addAndGet(-bytes);
+    }
+
+    /** Bytes retained by caches (not in {@link #reservedBytes}; with it, at most {@link #capacity}). */
+    public long retainedBytes() {
+        return retained.get();
     }
 
     /** Takes {@code bytes} from the anonymous share if it has them, without waiting. */
@@ -277,7 +369,7 @@ public final class ByteReservations {
                     throw new ServiceUnavailableException(DataShare.ANONYMOUS_BUSY_DETAIL,
                             anonymousRetryAfterSeconds, null);
                 }
-                if (!take(delta)) {
+                if (!takeOrReclaim(delta)) {
                     if (anonymous) {
                         anonymousReserved.addAndGet(-delta);
                     }
@@ -286,7 +378,7 @@ public final class ByteReservations {
                             retryAfterSeconds, null);
                 }
             } else if (delta < 0) {
-                reserved.addAndGet(delta);
+                giveBack(-delta);
                 if (anonymous) {
                     anonymousReserved.addAndGet(delta);
                 }
@@ -375,7 +467,7 @@ public final class ByteReservations {
                     return;
                 }
                 closed = true;
-                reserved.addAndGet(-bytes);
+                giveBack(bytes);
                 if (share.anonymous()) {
                     anonymousReserved.addAndGet(-bytes);
                 }
