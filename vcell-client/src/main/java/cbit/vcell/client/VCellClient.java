@@ -283,9 +283,14 @@ public void startClient(final VCDocument startupDoc, final ClientServerInfo clie
 
 	};
 
-	// Started at the welcome window, the user picks how to log in there; still logged in from last time (not having
-	// logged out), they are logged in again without asking. With a model to open, the login dialog asks.
-	AsynchClientTask task3a = startupDoc != null ? ClientLogin.popupLogin() : ClientLogin.loginIfStillLoggedIn();
+	// Started at the welcome window, VCell connects without asking: signed in again if the user didn't log out last
+	// time, otherwise without signing in (or not at all, working offline). With a model to open, the login dialog asks.
+	AsynchClientTask task3a = null != startupDoc ? ClientLogin.popupLogin() : ClientLogin.connectAtStartup();
+
+	// Signing in through the browser waits for it on a thread of its own, with a notice offering to continue without
+	// signing in: a sign-in abandoned in the browser holds no dispatch, so nothing else waits behind it. It then skips
+	// task3b and task4, which connect without signing in (or not at all, offline) as before.
+	AsynchClientTask task3aSignIn = ClientLogin.signInInBackground(auth0ConnectionUtils, clientServerInfo);
 
 	AsynchClientTask task3b = ClientLogin.loginWithAuth0(auth0ConnectionUtils);
 	
@@ -293,7 +298,7 @@ public void startClient(final VCDocument startupDoc, final ClientServerInfo clie
 
 	// task2a (update check) runs before task2 (GUI) so the install4j update alert has the
 	// screen to itself; it blocks, so login only starts once the user has dealt with it.
-	AsynchClientTask[] taskArray = new AsynchClientTask[] { task1, task2a, task2, task3a, task3b, task4};
+	AsynchClientTask[] taskArray = new AsynchClientTask[] { task1, task2a, task2, task3a, task3aSignIn, task3b, task4};
 	ClientTaskDispatcher.dispatch(null, hash, taskArray);
 }
 

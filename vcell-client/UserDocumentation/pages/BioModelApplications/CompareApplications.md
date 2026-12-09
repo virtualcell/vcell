@@ -12,8 +12,9 @@ specifications, protocols, simulations, and the math VCell generates for each.
 
 1. Select **Applications** in the BioModel's navigation tree to show the list of applications.
 2. Select exactly two applications in the list (hold **Ctrl**, or **Cmd** on macOS, and click the
-   second one). The **Compare...** button is available only while two applications are selected.
-3. Click **Compare...**.
+   second one). The **Compare Applications...** button, below the list on the Run Queue's title
+   line, is available only while two applications are selected.
+3. Click **Compare Applications...**.
 
 Before comparing, VCell regenerates the math for both applications, so the comparison reflects
 their current state. For large or rule-based applications this can take a moment.

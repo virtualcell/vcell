@@ -111,6 +111,31 @@ public record Capabilities(
      */
     public static final String FEATURE_DATA_FIELD_DATA = "data.field-data";
 
+    /**
+     * A job's non-spatial results: {@code GET …/jobs/{jobIndex}/tables/{table}} (the results table and the Langevin
+     * batch tables), {@code …/langevin-trajectory} with {@code …/langevin-trajectory/site-ids}, {@code …/nfsim-species},
+     * and {@code info.outputs}' {@code tables}, {@code langevinTrajectory} and {@code langevinSiteIds} (area
+     * {@code data}; docs/api-v2-nonspatial-results-design.md §2). For pyvcell and other clients; the desktop reads none
+     * (D-25).
+     */
+    public static final String FEATURE_DATA_NONSPATIAL = "data.nonspatial";
+
+    /**
+     * {@code GET …/jobs/{jobIndex}/vtu/variables}, {@code …/vtu/meshes} and {@code …/vtu/field-values}: the VTU meshes
+     * of Chombo and moving boundary results and their variables' values, for the desktop's 3D viewer, with the Chombo
+     * mesh file ({@code …/meshes/{meshId}/chombo-file}) (area {@code data}; docs/api-v2-3d-viewer-data-design.md §4
+     * V1-V3, M1).
+     */
+    public static final String FEATURE_DATA_VTU = "data.vtu";
+
+    /**
+     * {@code GET …/jobs/{jobIndex}/fenics-bundle/file} and {@code POST …/fenics-bundle/files/query},
+     * {@code …/samples/query} and {@code …/located-samples/query}: a FEniCSx results bundle's files and samples, as
+     * desktop transport whose layout is the solver's, not a stable contract (area {@code data};
+     * docs/api-v2-3d-viewer-data-design.md §4 B1-B4, VD-2).
+     */
+    public static final String FEATURE_DATA_FENICS_BUNDLE = "data.fenics-bundle";
+
     /** True if this server serves the given area. */
     public boolean servesArea(String area) {
         return areas != null && areas.contains(area);

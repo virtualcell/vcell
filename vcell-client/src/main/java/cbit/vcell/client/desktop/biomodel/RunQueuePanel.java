@@ -11,8 +11,10 @@ import java.awt.event.MouseEvent;
 import java.text.DateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.Collection;
 import java.util.Date;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Consumer;
 
 import javax.swing.AbstractAction;
@@ -55,12 +57,21 @@ public class RunQueuePanel extends JPanel {
 	private final RunsTableModel model = new RunsTableModel();
 	private final JTable table = new JTable(this.model);
 	private final JLabel title = GuiUtils.createBoldJLabel("Run Queue");
-	private final JButton serverJobsButton = new JButton("Open Detailed View..."); // the account's server jobs, every model's
+	private final JButton serverJobsButton = new JButton("Open Detailed Run View..."); // the account's server jobs, every model's; shown by whoever holds this
 	private boolean serverJobsBound = false;
 	private final CardLayout cards = new CardLayout();
 	private final JPanel body = new JPanel(this.cards);
 	private final Runnable onChange = this::refresh;
 	private SimulationRunQueue queue = null;
+	private final JPanel header = new JPanel(new BorderLayout(12, 0)); // the title, then whatever tools its holder adds
+	private final JLabel empty = new JLabel("", SwingConstants.CENTER) {
+		@Override
+		public void updateUI() { // the theme's secondary text color, again whenever the theme changes
+			super.updateUI();
+			this.setForeground(UIManager.getColor("Label.disabledForeground"));
+		}
+	};
+	private Set<Object> owners = Set.of(); // the applications whose runs are shown; none: every run
 
 	/** @param open opens a run's simulation, in its application */
 	public RunQueuePanel(Consumer<Run> open) {
@@ -72,22 +83,13 @@ public class RunQueuePanel extends JPanel {
 		this.serverJobsButton.setName("ViewSimulationJobsButton");
 		this.serverJobsButton.setToolTipText("Your simulation jobs on the server, from every model (as in Account > View Simulation Jobs)");
 		this.serverJobsButton.setEnabled(false); // until it's bound to the window's: while connected
-		JPanel header = new JPanel(new BorderLayout(8, 0));
-		header.add(this.title, BorderLayout.WEST);
-		header.add(this.serverJobsButton, BorderLayout.EAST);
-		this.add(header, BorderLayout.NORTH);
+		this.header.setName("RunQueueHeader");
+		this.header.add(this.title, BorderLayout.WEST);
+		this.add(this.header, BorderLayout.NORTH);
 		this.configureTable();
-		JLabel empty = new JLabel("<html><div style='text-align:center'>No runs yet.<br>Runs started from an application's Simulations,"
-				+ " on the server or on this computer, are listed here, newest first.</div></html>", SwingConstants.CENTER) {
-			@Override
-			public void updateUI() { // the theme's secondary text color, again whenever the theme changes
-				super.updateUI();
-				this.setForeground(UIManager.getColor("Label.disabledForeground"));
-			}
-		};
-		empty.setName("RunQueueEmpty");
+		this.empty.setName("RunQueueEmpty");
 		this.body.add(new JScrollPane(this.table), RunQueuePanel.TABLE);
-		this.body.add(empty, RunQueuePanel.EMPTY);
+		this.body.add(this.empty, RunQueuePanel.EMPTY);
 		this.add(this.body, BorderLayout.CENTER);
 		this.refresh();
 	}
@@ -112,21 +114,66 @@ public class RunQueuePanel extends JPanel {
 		this.refresh();
 	}
 
+	/** Tools for the title's line, after the title. */
+	void setHeaderTools(JComponent tools) {
+		this.header.add(tools, BorderLayout.CENTER);
+	}
+
+	/** Shows only the runs of these applications (simulation owners); with none, every run. */
+	void showOnly(Collection<?> owners) {
+		Set<Object> chosen = Set.copyOf(owners);
+		if (this.owners.equals(chosen)) return;
+		this.owners = chosen;
+		this.refresh();
+	}
+
+	/** Whether a component is in the runs' area: the table, or the message standing in for it. */
+	boolean holdsRunsArea(Component component) {
+		return null != component && SwingUtilities.isDescendingFrom(component, this.body);
+	}
+
+	/** No run chosen. */
+	void clearSelection() {
+		this.table.clearSelection();
+	}
+
+	/** The button showing the account's simulation jobs on the server, for a tool bar to show; enabled while connected. */
+	JButton getDetailedViewButton() {
+		return this.serverJobsButton;
+	}
+
 	JTable getTable() {
 		return this.table;
 	}
 
 	void refresh() {
 		Run chosen = this.chosen();
-		List<Run> runs = this.queue == null ? new ArrayList<>() : this.queue.getRuns();
+		List<Run> runs = new ArrayList<>();
+		if (null != this.queue) {
+			for (Run run : this.queue.getRuns()) {
+				if (this.owners.isEmpty() || this.owners.contains(run.getSimulation().getSimulationOwner())) runs.add(run);
+			}
+		}
 		this.model.setRuns(runs);
 		if (chosen != null && runs.contains(chosen)) {
 			int row = runs.indexOf(chosen);
 			this.table.setRowSelectionInterval(row, row);
 		}
-		long active = runs.stream().filter(Run::isActive).count();
-		this.title.setText("Run Queue" + (runs.isEmpty() ? "" : " (" + runs.size() + (active > 0 ? ", " + active + " active" : "") + ")"));
+		String whose = this.describeOwners();
+		this.title.setText("Run Queue" + (null == whose ? "" : ": " + whose) + (runs.isEmpty() ? "" : " (" + RunQueuePanel.describeQueue(runs) + ")"));
+		this.empty.setText(null == whose
+				? "<html><div style='text-align:center'>No runs yet.<br>Runs started from an application's Simulations,"
+						+ " on the server or on this computer, are listed here, newest first.</div></html>"
+				: "<html><div style='text-align:center'>No runs of " + whose + " yet.<br>Choose no application to see every run.</div></html>");
 		this.cards.show(this.body, runs.isEmpty() ? RunQueuePanel.EMPTY : RunQueuePanel.TABLE);
+	}
+
+	// the applications shown, for the title: one by name, several by number; null while every run shows
+	private String describeOwners() {
+		if (this.owners.isEmpty()) return null;
+		if (1 < this.owners.size()) return this.owners.size() + " applications";
+		Object owner = this.owners.iterator().next();
+		return owner instanceof cbit.vcell.mapping.SimulationContext application ? application.getName() : "the application";
 	}
 
 	private Run chosen() {
@@ -155,6 +202,11 @@ public class RunQueuePanel extends JPanel {
 		this.table.getColumnModel().getColumn(RunsTableModel.STATUS).setCellRenderer(new StatusRenderer());
 		this.table.addMouseListener(new MouseAdapter() {
 			@Override
+			public void mousePressed(MouseEvent event) { // below the last run: none chosen
+				if (0 > RunQueuePanel.this.table.rowAtPoint(event.getPoint())) RunQueuePanel.this.table.clearSelection();
+			}
+
+			@Override
 			public void mouseClicked(MouseEvent e) {
 				if (e.getClickCount() == 2) RunQueuePanel.this.openChosen();
 			}
@@ -166,6 +218,13 @@ public class RunQueuePanel extends JPanel {
 				RunQueuePanel.this.openChosen();
 			}
 		});
+	}
+
+	/** The runs at a glance: "2 Running: 5 Total (40%)", the percent being the share of them running. */
+	static String describeQueue(List<Run> runs) {
+		long running = runs.stream().filter(Run::isActive).count();
+		long percent = runs.isEmpty() ? 0 : Math.round(100.0 * running / runs.size());
+		return running + " Running: " + runs.size() + " Total (" + percent + "%)";
 	}
 
 	/** When a run was dispatched, as it reads best: the time today, else the day and time. */

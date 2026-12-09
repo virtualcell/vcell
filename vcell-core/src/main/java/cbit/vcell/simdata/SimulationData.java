@@ -697,6 +697,30 @@ private synchronized File getMeshFile() throws FileNotFoundException {
 public synchronized ODEDataBlock getODEDataBlock() throws DataAccessException, IOException {
 	File file = getODEDataFile();
 	long lastModified = file.lastModified();
+	ODESimData odeSimData = readODESimData();
+	if (odeSimData == null) {
+		return null;
+	}
+	ODEDataInfo odeDataInfo = new ODEDataInfo(vcDataId.getOwner(), vcDataId.getID(), lastModified);
+	byte[] hdf5FileBytes = null;
+	// try to open non-spatial stochastic MultiTrialStats HDF5 file
+	File hdf5File = new File(file.getParent(),file.getName()+"_hdf5");
+	if(hdf5File.exists()) {
+		hdf5FileBytes = Files.readAllBytes(hdf5File.toPath());
+		odeSimData.setHdf5FileBytes(hdf5FileBytes);
+	}
+	return new ODEDataBlock(odeDataInfo, odeSimData);
+}
+
+/**
+ * The non-spatial results' table as {@link #getODEDataBlock} reads it (the data file the log names, with the
+ * functions of {@code .functions} as expressions of the data columns), without the multi-trial statistics file
+ * ({@code hdf5FileBytes}); null when the reader returns none (an IDA file it cannot parse). Also refreshes the
+ * dataset's times, as {@link #getODEDataBlock} does. The /api/v2 non-spatial table reads this directly, so it never
+ * puts the table in the shared {@code Cachetable} (docs/api-v2-nonspatial-results-design.md §5.2, NS-4).
+ */
+public synchronized ODESimData readODESimData() throws DataAccessException, IOException {
+	getODEDataFile();   // refreshes the log first: it names the data file and its format (odeIdentifier)
 	ODESimData odeSimData = null;
 	try {
 
@@ -731,16 +755,8 @@ public synchronized ODEDataBlock getODEDataBlock() throws DataAccessException, I
 	} catch (FileNotFoundException e) {
 		throw new DataAccessException("error getting dataset times: "+e.getMessage(), e);
 	}
-	ODEDataInfo odeDataInfo = new ODEDataInfo(vcDataId.getOwner(), vcDataId.getID(), lastModified);
 	VCAssert.assertFalse(odeSimData == null, "should have returned null already");
-	byte[] hdf5FileBytes = null;
-	// try to open non-spatial stochastic MultiTrialStats HDF5 file
-	File hdf5File = new File(file.getParent(),file.getName()+"_hdf5");
-	if(hdf5File.exists()) {
-		hdf5FileBytes = Files.readAllBytes(hdf5File.toPath());
-		odeSimData.setHdf5FileBytes(hdf5FileBytes);
-	}
-	return new ODEDataBlock(odeDataInfo, odeSimData);
+	return odeSimData;
 }
 
 	public synchronized File getLangevinFile(LangevinBatchResultSet.LangevinFileType type) throws DataAccessException {
@@ -2110,6 +2126,38 @@ private void findChomboFeatureVolFile(ChomboFiles chomboFiles, VCSimulationDataI
 	}
 }
 
+/**
+ * Whether these Chombo results were saved in Chombo's own HDF5 format, which {@link #getChomboFiles} (and so the VTU
+ * export) reads: false for a Chombo run that saved its results only in VCell's format. Reads the run's
+ * {@code .simtask.xml}, as {@link #getChomboFiles} does.
+ *
+ * @throws RuntimeException if the results are not a simulation's, or have no {@code .simtask.xml}, as
+ *                          {@link #getChomboFiles} does
+ */
+public boolean hasChomboFormatOutput() throws IOException, XmlParseException, ExpressionException {
+	if (!(getVcDataId() instanceof VCSimulationDataIdentifier)){
+		throw new RuntimeException("SimulationData.getVcDataId() is not a VCSimulationDataIdentifier (type is "+getVcDataId().getClass().getName()+"), can't process chombo HDF5 files");
+	}
+	return savedChomboFormat(readChomboSimTask((VCSimulationDataIdentifier)getVcDataId()));
+}
+
+/** The Chombo run's {@code .simtask.xml}. */
+private SimulationTask readChomboSimTask(VCSimulationDataIdentifier vcDataID) throws IOException, XmlParseException, ExpressionException {
+	String simtaskFilePath = vcDataID.getID()+"_0.simtask.xml";
+	File simtaskFile = fileLocator.getFile(simtaskFilePath);
+	if (!simtaskFile.exists()){
+		throw new RuntimeException("Chombo dataset mission .simtask.xml file, please rerun");
+	}
+	String xmlString = FileUtils.readFileToString(simtaskFile);
+	return XmlHelper.XMLToSimTask(xmlString);
+}
+
+/** Whether the Chombo run saved Chombo's HDF5 files: it asked to save Chombo output, or it ran in parallel. */
+private static boolean savedChomboFormat(SimulationTask simTask) {
+	return simTask.getSimulation().getSolverTaskDescription().getChomboSolverSpec().isSaveChomboOutput()
+			|| simTask.getSimulation().getSolverTaskDescription().isParallel();
+}
+
 @Override
 public ChomboFiles getChomboFiles() throws IOException, XmlParseException, ExpressionException {
 	if (chomboFileIterationIndices==null){
@@ -2125,15 +2173,8 @@ public ChomboFiles getChomboFiles() throws IOException, XmlParseException, Expre
 
 	ChomboFiles chomboFiles = new ChomboFiles(vcDataID.getSimulationKey(), vcDataID.getJobIndex(), meshFile);
 
-	String simtaskFilePath = vcDataID.getID()+"_0.simtask.xml";
-	File simtaskFile = fileLocator.getFile(simtaskFilePath);
-	if (!simtaskFile.exists()){
-		throw new RuntimeException("Chombo dataset mission .simtask.xml file, please rerun");
-	}
-	String xmlString = FileUtils.readFileToString(simtaskFile);
-	SimulationTask simTask = XmlHelper.XMLToSimTask(xmlString);
-	if (!simTask.getSimulation().getSolverTaskDescription().getChomboSolverSpec().isSaveChomboOutput()
-			&& !simTask.getSimulation().getSolverTaskDescription().isParallel()){
+	SimulationTask simTask = readChomboSimTask(vcDataID);
+	if (!savedChomboFormat(simTask)){
 		throw new RuntimeException("Export of Chombo simulations to VTK requires chombo data, select 'Chombo' data format in simulation solver options and rerun simulation.");
 	}
 	CartesianMeshChombo chomboMesh = (CartesianMeshChombo) mesh;

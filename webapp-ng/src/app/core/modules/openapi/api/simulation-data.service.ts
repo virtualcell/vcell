@@ -21,6 +21,18 @@ import { Observable }                                        from 'rxjs';
 // @ts-ignore
 import { DatasetInfo } from '../model/dataset-info';
 // @ts-ignore
+import { FenicsBundleFiles } from '../model/fenics-bundle-files';
+// @ts-ignore
+import { FenicsBundleFilesQuery } from '../model/fenics-bundle-files-query';
+// @ts-ignore
+import { FenicsLocatedSamples } from '../model/fenics-located-samples';
+// @ts-ignore
+import { FenicsLocatedSamplesQuery } from '../model/fenics-located-samples-query';
+// @ts-ignore
+import { FenicsSamples } from '../model/fenics-samples';
+// @ts-ignore
+import { FenicsSamplesQuery } from '../model/fenics-samples-query';
+// @ts-ignore
 import { FieldValues } from '../model/field-values';
 // @ts-ignore
 import { FieldValuesQuery } from '../model/field-values-query';
@@ -31,9 +43,19 @@ import { MeshMembraneElements } from '../model/mesh-membrane-elements';
 // @ts-ignore
 import { MeshVolumeElements } from '../model/mesh-volume-elements';
 // @ts-ignore
+import { NfsimSpecies } from '../model/nfsim-species';
+// @ts-ignore
+import { NonSpatialTable } from '../model/non-spatial-table';
+// @ts-ignore
 import { Particles } from '../model/particles';
 // @ts-ignore
 import { Problem } from '../model/problem';
+// @ts-ignore
+import { VtuFieldValues } from '../model/vtu-field-values';
+// @ts-ignore
+import { VtuMeshes } from '../model/vtu-meshes';
+// @ts-ignore
+import { VtuVariables } from '../model/vtu-variables';
 
 // @ts-ignore
 import { BASE_PATH, COLLECTION_FORMATS }                     from '../variables';
@@ -106,6 +128,74 @@ export class SimulationDataService implements SimulationDataServiceInterface {
             throw Error("key may not be null if value is not object or array");
         }
         return httpParams;
+    }
+
+    /**
+     * Get the mesh file of a job\&#39;s Chombo results
+     * Returns the Chombo results\&#39; mesh file (.mesh.hdf5) unchanged, as application/x-hdf5, for the desktop to read with VCell\&#39;s own Chombo mesh reader (docs/api-v2-3d-viewer-data-design.md VD-4): the Chombo mesh getMesh does not serve. The format is the retired Chombo solver\&#39;s. Files over the server\&#39;s size limit are 413. Readable by whoever can read the dataset\&#39;s info. The ETag depends on the file\&#39;s size and modification time; send it back in If-None-Match to get 304 while it has not changed.
+     * @param simulationId The simulation.
+     * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
+     * @param meshId The mesh, as the dataset\&#39;s info lists it (meshes[].meshId); opaque.
+     * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the file has not changed since.
+     * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
+     * @param reportProgress flag to report request and response progress.
+     */
+    public getChomboMeshFile(simulationId: string, jobIndex: string, meshId: string, ifNoneMatch?: string, observe?: 'body', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/x-hdf5' | 'application/problem+json', context?: HttpContext}): Observable<Blob>;
+    public getChomboMeshFile(simulationId: string, jobIndex: string, meshId: string, ifNoneMatch?: string, observe?: 'response', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/x-hdf5' | 'application/problem+json', context?: HttpContext}): Observable<HttpResponse<Blob>>;
+    public getChomboMeshFile(simulationId: string, jobIndex: string, meshId: string, ifNoneMatch?: string, observe?: 'events', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/x-hdf5' | 'application/problem+json', context?: HttpContext}): Observable<HttpEvent<Blob>>;
+    public getChomboMeshFile(simulationId: string, jobIndex: string, meshId: string, ifNoneMatch?: string, observe: any = 'body', reportProgress: boolean = false, options?: {httpHeaderAccept?: 'application/x-hdf5' | 'application/problem+json', context?: HttpContext}): Observable<any> {
+        if (simulationId === null || simulationId === undefined) {
+            throw new Error('Required parameter simulationId was null or undefined when calling getChomboMeshFile.');
+        }
+        if (jobIndex === null || jobIndex === undefined) {
+            throw new Error('Required parameter jobIndex was null or undefined when calling getChomboMeshFile.');
+        }
+        if (meshId === null || meshId === undefined) {
+            throw new Error('Required parameter meshId was null or undefined when calling getChomboMeshFile.');
+        }
+
+        let localVarHeaders = this.defaultHeaders;
+        if (ifNoneMatch !== undefined && ifNoneMatch !== null) {
+            localVarHeaders = localVarHeaders.set('If-None-Match', String(ifNoneMatch));
+        }
+
+        let localVarCredential: string | undefined;
+        // authentication (openId) required
+        localVarCredential = this.configuration.lookupCredential('openId');
+        if (localVarCredential) {
+            localVarHeaders = localVarHeaders.set('Authorization', 'Bearer ' + localVarCredential);
+        }
+
+        let localVarHttpHeaderAcceptSelected: string | undefined = options && options.httpHeaderAccept;
+        if (localVarHttpHeaderAcceptSelected === undefined) {
+            // to determine the Accept header
+            const httpHeaderAccepts: string[] = [
+                'application/x-hdf5',
+                'application/problem+json'
+            ];
+            localVarHttpHeaderAcceptSelected = this.configuration.selectHeaderAccept(httpHeaderAccepts);
+        }
+        if (localVarHttpHeaderAcceptSelected !== undefined) {
+            localVarHeaders = localVarHeaders.set('Accept', localVarHttpHeaderAcceptSelected);
+        }
+
+        let localVarHttpContext: HttpContext | undefined = options && options.context;
+        if (localVarHttpContext === undefined) {
+            localVarHttpContext = new HttpContext();
+        }
+
+
+        let localVarPath = `/api/v2/data/simulations/${this.configuration.encodeParam({name: "simulationId", value: simulationId, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/jobs/${this.configuration.encodeParam({name: "jobIndex", value: jobIndex, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/meshes/${this.configuration.encodeParam({name: "meshId", value: meshId, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/chombo-file`;
+        return this.httpClient.request('get', `${this.configuration.basePath}${localVarPath}`,
+            {
+                context: localVarHttpContext,
+                responseType: "blob",
+                withCredentials: this.configuration.withCredentials,
+                headers: localVarHeaders,
+                observe: observe,
+                reportProgress: reportProgress
+            }
+        );
     }
 
     /**
@@ -184,8 +274,85 @@ export class SimulationDataService implements SimulationDataServiceInterface {
     }
 
     /**
+     * Get one file of a job\&#39;s FEniCSx results bundle
+     * Returns one file of a job\&#39;s FEniCSx results bundle, by its path relative to the bundle, its bytes unchanged: a .vtu mesh as application/xml, the bundle\&#39;s .zattrs, .zarray and .zgroup metadata as application/json, anything else (zlib-compressed array chunks) as application/octet-stream. A file the bundle does not have (yet) is 404 not-found: normal for a chunk a running solver has not written. Files over the server\&#39;s size limit are 413. Readable by whoever can read the dataset\&#39;s info. The ETag depends on the file\&#39;s size and modification time: a written chunk never changes, while the bundle\&#39;s manifest changes as a run writes. Desktop transport: the bundle\&#39;s layout is the FEniCSx solver\&#39;s, not a stable public contract; it may change with the solver.
+     * @param simulationId The simulation.
+     * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
+     * @param path The file\&#39;s path relative to the bundle, such as cyto/u/3.0 or .zattrs.
+     * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the file has not changed since.
+     * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
+     * @param reportProgress flag to report request and response progress.
+     */
+    public getFenicsBundleFile(simulationId: string, jobIndex: string, path: string, ifNoneMatch?: string, observe?: 'body', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/octet-stream' | 'application/xml' | 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<Blob>;
+    public getFenicsBundleFile(simulationId: string, jobIndex: string, path: string, ifNoneMatch?: string, observe?: 'response', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/octet-stream' | 'application/xml' | 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<HttpResponse<Blob>>;
+    public getFenicsBundleFile(simulationId: string, jobIndex: string, path: string, ifNoneMatch?: string, observe?: 'events', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/octet-stream' | 'application/xml' | 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<HttpEvent<Blob>>;
+    public getFenicsBundleFile(simulationId: string, jobIndex: string, path: string, ifNoneMatch?: string, observe: any = 'body', reportProgress: boolean = false, options?: {httpHeaderAccept?: 'application/octet-stream' | 'application/xml' | 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<any> {
+        if (simulationId === null || simulationId === undefined) {
+            throw new Error('Required parameter simulationId was null or undefined when calling getFenicsBundleFile.');
+        }
+        if (jobIndex === null || jobIndex === undefined) {
+            throw new Error('Required parameter jobIndex was null or undefined when calling getFenicsBundleFile.');
+        }
+        if (path === null || path === undefined) {
+            throw new Error('Required parameter path was null or undefined when calling getFenicsBundleFile.');
+        }
+
+        let localVarQueryParameters = new HttpParams({encoder: this.encoder});
+        if (path !== undefined && path !== null) {
+          localVarQueryParameters = this.addToHttpParams(localVarQueryParameters,
+            <any>path, 'path');
+        }
+
+        let localVarHeaders = this.defaultHeaders;
+        if (ifNoneMatch !== undefined && ifNoneMatch !== null) {
+            localVarHeaders = localVarHeaders.set('If-None-Match', String(ifNoneMatch));
+        }
+
+        let localVarCredential: string | undefined;
+        // authentication (openId) required
+        localVarCredential = this.configuration.lookupCredential('openId');
+        if (localVarCredential) {
+            localVarHeaders = localVarHeaders.set('Authorization', 'Bearer ' + localVarCredential);
+        }
+
+        let localVarHttpHeaderAcceptSelected: string | undefined = options && options.httpHeaderAccept;
+        if (localVarHttpHeaderAcceptSelected === undefined) {
+            // to determine the Accept header
+            const httpHeaderAccepts: string[] = [
+                'application/octet-stream',
+                'application/xml',
+                'application/json',
+                'application/problem+json'
+            ];
+            localVarHttpHeaderAcceptSelected = this.configuration.selectHeaderAccept(httpHeaderAccepts);
+        }
+        if (localVarHttpHeaderAcceptSelected !== undefined) {
+            localVarHeaders = localVarHeaders.set('Accept', localVarHttpHeaderAcceptSelected);
+        }
+
+        let localVarHttpContext: HttpContext | undefined = options && options.context;
+        if (localVarHttpContext === undefined) {
+            localVarHttpContext = new HttpContext();
+        }
+
+
+        let localVarPath = `/api/v2/data/simulations/${this.configuration.encodeParam({name: "simulationId", value: simulationId, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/jobs/${this.configuration.encodeParam({name: "jobIndex", value: jobIndex, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/fenics-bundle/file`;
+        return this.httpClient.request('get', `${this.configuration.basePath}${localVarPath}`,
+            {
+                context: localVarHttpContext,
+                params: localVarQueryParameters,
+                responseType: "blob",
+                withCredentials: this.configuration.withCredentials,
+                headers: localVarHeaders,
+                observe: observe,
+                reportProgress: reportProgress
+            }
+        );
+    }
+
+    /**
      * Get the values of one field data variable at one saved time
-     * Returns the values of one variable of a field data set at one saved time, as getFieldValues returns a job\&#39;s: one value per element of the variable\&#39;s kind, in element index order, or, with subdomain, only that compartment\&#39;s or membrane\&#39;s elements. A value is missing (null in JSON, a cleared validity bit in Arrow) outside the variable\&#39;s domain and where no value was stored. As an Arrow IPC stream (one float64 column \&#39;value\&#39;; the schema metadata carries vcell.variable, vcell.kind, vcell.domain, vcell.timeIndex, vcell.time, vcell.meshId, vcell.subdomain, vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). The variable may be a function stored with the field data, evaluated as getFieldValues evaluates a stored function; there is no query form with the caller\&#39;s own functions here. Readable by the field data\&#39;s owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. The ETag is the valuesVersion, which also depends on the subdomain and the representation; send it back in If-None-Match to get 304 while the values have not changed.
+     * Returns the values of one variable of a field data set at one saved time, as getFieldValues returns a job\&#39;s: one value per element of the variable\&#39;s kind, in element index order, or, with subdomain, only that compartment\&#39;s or membrane\&#39;s elements. A value is missing (null in JSON, a cleared validity bit in Arrow) outside the variable\&#39;s domain and where no value was stored. As an Arrow IPC stream (one float64 column \&#39;value\&#39;; the schema metadata carries vcell.variable, vcell.kind, vcell.domain, vcell.timeIndex, vcell.time, vcell.meshId, vcell.subdomain, vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). The variable may be a function stored with the field data, evaluated as getFieldValues evaluates a stored function; queryFieldDataFieldValues takes functions of the caller\&#39;s own. Readable by the field data\&#39;s owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. The ETag is the valuesVersion, which also depends on the subdomain and the representation; send it back in If-None-Match to get 304 while the values have not changed.
      * @param fieldDataId The field data set.
      * @param timeIndex The saved time: an index into the field data\&#39;s info.times, from 0.
      * @param variable The variable, as the field data\&#39;s info lists it (variables[].name).
@@ -590,7 +757,7 @@ export class SimulationDataService implements SimulationDataServiceInterface {
 
     /**
      * Get the values of one variable at one saved time
-     * Returns the values of one variable, or one function stored with the results, at one saved time of a job\&#39;s spatial results: one value per element of the variable\&#39;s kind (volume elements, membrane elements, or regions), in element index order, as the mesh\&#39;s element tables number them; or, with subdomain, only that compartment\&#39;s or membrane\&#39;s elements, in ascending element index. A value is missing (null in JSON, a cleared validity bit in Arrow) outside the variable\&#39;s domain and where the results stored no value. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one float64 column \&#39;value\&#39;; the schema metadata carries vcell.variable, vcell.kind, vcell.domain, vcell.timeIndex, vcell.time, vcell.meshId, vcell.subdomain, vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). Post-processing and contour variables, functions not stored with the results, and non-spatial results have no field values here (400). Readable by whoever can read the dataset\&#39;s info. The ETag is the valuesVersion, which also depends on the subdomain and the representation; send it back in If-None-Match to get 304 while the values have not changed. Saving later times does not change it.
+     * Returns the values of one variable, or one function stored with the results, at one saved time of a job\&#39;s spatial results: one value per element of the variable\&#39;s kind (volume elements, membrane elements, or regions), in element index order, as the mesh\&#39;s element tables number them; or, with subdomain, only that compartment\&#39;s or membrane\&#39;s elements, in ascending element index. A value is missing (null in JSON, a cleared validity bit in Arrow) outside the variable\&#39;s domain and where the results stored no value. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one float64 column \&#39;value\&#39;; the schema metadata carries vcell.variable, vcell.kind, vcell.domain, vcell.timeIndex, vcell.time, vcell.meshId, vcell.subdomain, vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). A post-processing variable\&#39;s values are served as stored, on the variable\&#39;s own grid (meshId \&#39;post-processing\&#39;; no subdomain). Contour variables, functions not stored with the results, and non-spatial results have no field values here (400). Readable by whoever can read the dataset\&#39;s info. The ETag is the valuesVersion, which also depends on the subdomain and the representation; send it back in If-None-Match to get 304 while the values have not changed. Saving later times does not change it.
      * @param simulationId The simulation.
      * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
      * @param timeIndex The saved time: an index into the dataset\&#39;s info.times, from 0.
@@ -689,8 +856,158 @@ export class SimulationDataService implements SimulationDataServiceInterface {
     }
 
     /**
+     * Get the names of a SpringSaLaD trajectory\&#39;s sites
+     * Returns the SiteIDs.csv the solver wrote beside the trajectory of the first run: one line per site, \&#39;&lt;siteId&gt;,&lt;Molecule&gt; Site &lt;n&gt; SiteType &lt;Type&gt;\&#39;. The dataset\&#39;s info.outputs.langevinSiteIds says whether it has one; runs from before the solver saved it have none (404), and a client then shows the sites unnamed. Readable by whoever can read the dataset\&#39;s info. The ETag depends on the file; send it back in If-None-Match to get 304 while it has not changed.
+     * @param simulationId The simulation.
+     * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
+     * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the file has not changed since.
+     * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
+     * @param reportProgress flag to report request and response progress.
+     */
+    public getLangevinSiteIds(simulationId: string, jobIndex: string, ifNoneMatch?: string, observe?: 'body', reportProgress?: boolean, options?: {httpHeaderAccept?: 'text/csv; charset&#x3D;utf-8' | 'application/problem+json', context?: HttpContext}): Observable<string>;
+    public getLangevinSiteIds(simulationId: string, jobIndex: string, ifNoneMatch?: string, observe?: 'response', reportProgress?: boolean, options?: {httpHeaderAccept?: 'text/csv; charset&#x3D;utf-8' | 'application/problem+json', context?: HttpContext}): Observable<HttpResponse<string>>;
+    public getLangevinSiteIds(simulationId: string, jobIndex: string, ifNoneMatch?: string, observe?: 'events', reportProgress?: boolean, options?: {httpHeaderAccept?: 'text/csv; charset&#x3D;utf-8' | 'application/problem+json', context?: HttpContext}): Observable<HttpEvent<string>>;
+    public getLangevinSiteIds(simulationId: string, jobIndex: string, ifNoneMatch?: string, observe: any = 'body', reportProgress: boolean = false, options?: {httpHeaderAccept?: 'text/csv; charset&#x3D;utf-8' | 'application/problem+json', context?: HttpContext}): Observable<any> {
+        if (simulationId === null || simulationId === undefined) {
+            throw new Error('Required parameter simulationId was null or undefined when calling getLangevinSiteIds.');
+        }
+        if (jobIndex === null || jobIndex === undefined) {
+            throw new Error('Required parameter jobIndex was null or undefined when calling getLangevinSiteIds.');
+        }
+
+        let localVarHeaders = this.defaultHeaders;
+        if (ifNoneMatch !== undefined && ifNoneMatch !== null) {
+            localVarHeaders = localVarHeaders.set('If-None-Match', String(ifNoneMatch));
+        }
+
+        let localVarCredential: string | undefined;
+        // authentication (openId) required
+        localVarCredential = this.configuration.lookupCredential('openId');
+        if (localVarCredential) {
+            localVarHeaders = localVarHeaders.set('Authorization', 'Bearer ' + localVarCredential);
+        }
+
+        let localVarHttpHeaderAcceptSelected: string | undefined = options && options.httpHeaderAccept;
+        if (localVarHttpHeaderAcceptSelected === undefined) {
+            // to determine the Accept header
+            const httpHeaderAccepts: string[] = [
+                'text/csv; charset=utf-8',
+                'application/problem+json'
+            ];
+            localVarHttpHeaderAcceptSelected = this.configuration.selectHeaderAccept(httpHeaderAccepts);
+        }
+        if (localVarHttpHeaderAcceptSelected !== undefined) {
+            localVarHeaders = localVarHeaders.set('Accept', localVarHttpHeaderAcceptSelected);
+        }
+
+        let localVarHttpContext: HttpContext | undefined = options && options.context;
+        if (localVarHttpContext === undefined) {
+            localVarHttpContext = new HttpContext();
+        }
+
+
+        let responseType_: 'text' | 'json' | 'blob' = 'json';
+        if (localVarHttpHeaderAcceptSelected) {
+            if (localVarHttpHeaderAcceptSelected.startsWith('text')) {
+                responseType_ = 'text';
+            } else if (this.configuration.isJsonMime(localVarHttpHeaderAcceptSelected)) {
+                responseType_ = 'json';
+            } else {
+                responseType_ = 'blob';
+            }
+        }
+
+        let localVarPath = `/api/v2/data/simulations/${this.configuration.encodeParam({name: "simulationId", value: simulationId, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/jobs/${this.configuration.encodeParam({name: "jobIndex", value: jobIndex, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/langevin-trajectory/site-ids`;
+        return this.httpClient.request<string>('get', `${this.configuration.basePath}${localVarPath}`,
+            {
+                context: localVarHttpContext,
+                responseType: <any>responseType_,
+                withCredentials: this.configuration.withCredentials,
+                headers: localVarHeaders,
+                observe: observe,
+                reportProgress: reportProgress
+            }
+        );
+    }
+
+    /**
+     * Get a SpringSaLaD run\&#39;s trajectory file
+     * Returns the trajectory of the first run of a job\&#39;s SpringSaLaD (Langevin) results as the solver wrote it (the viewer file: per saved frame, every site\&#39;s id, radius, color and position, and the links between sites; docs/salad-3d-renderer-design.md §5 describes the format). The dataset\&#39;s info.outputs.langevinTrajectory says whether it has one. Readable by whoever can read the dataset\&#39;s info. A file longer than one response may carry is 413. The ETag depends on the file; send it back in If-None-Match to get 304 while it has not changed.
+     * @param simulationId The simulation.
+     * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
+     * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the file has not changed since.
+     * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
+     * @param reportProgress flag to report request and response progress.
+     */
+    public getLangevinTrajectory(simulationId: string, jobIndex: string, ifNoneMatch?: string, observe?: 'body', reportProgress?: boolean, options?: {httpHeaderAccept?: 'text/plain; charset&#x3D;utf-8' | 'application/problem+json', context?: HttpContext}): Observable<string>;
+    public getLangevinTrajectory(simulationId: string, jobIndex: string, ifNoneMatch?: string, observe?: 'response', reportProgress?: boolean, options?: {httpHeaderAccept?: 'text/plain; charset&#x3D;utf-8' | 'application/problem+json', context?: HttpContext}): Observable<HttpResponse<string>>;
+    public getLangevinTrajectory(simulationId: string, jobIndex: string, ifNoneMatch?: string, observe?: 'events', reportProgress?: boolean, options?: {httpHeaderAccept?: 'text/plain; charset&#x3D;utf-8' | 'application/problem+json', context?: HttpContext}): Observable<HttpEvent<string>>;
+    public getLangevinTrajectory(simulationId: string, jobIndex: string, ifNoneMatch?: string, observe: any = 'body', reportProgress: boolean = false, options?: {httpHeaderAccept?: 'text/plain; charset&#x3D;utf-8' | 'application/problem+json', context?: HttpContext}): Observable<any> {
+        if (simulationId === null || simulationId === undefined) {
+            throw new Error('Required parameter simulationId was null or undefined when calling getLangevinTrajectory.');
+        }
+        if (jobIndex === null || jobIndex === undefined) {
+            throw new Error('Required parameter jobIndex was null or undefined when calling getLangevinTrajectory.');
+        }
+
+        let localVarHeaders = this.defaultHeaders;
+        if (ifNoneMatch !== undefined && ifNoneMatch !== null) {
+            localVarHeaders = localVarHeaders.set('If-None-Match', String(ifNoneMatch));
+        }
+
+        let localVarCredential: string | undefined;
+        // authentication (openId) required
+        localVarCredential = this.configuration.lookupCredential('openId');
+        if (localVarCredential) {
+            localVarHeaders = localVarHeaders.set('Authorization', 'Bearer ' + localVarCredential);
+        }
+
+        let localVarHttpHeaderAcceptSelected: string | undefined = options && options.httpHeaderAccept;
+        if (localVarHttpHeaderAcceptSelected === undefined) {
+            // to determine the Accept header
+            const httpHeaderAccepts: string[] = [
+                'text/plain; charset=utf-8',
+                'application/problem+json'
+            ];
+            localVarHttpHeaderAcceptSelected = this.configuration.selectHeaderAccept(httpHeaderAccepts);
+        }
+        if (localVarHttpHeaderAcceptSelected !== undefined) {
+            localVarHeaders = localVarHeaders.set('Accept', localVarHttpHeaderAcceptSelected);
+        }
+
+        let localVarHttpContext: HttpContext | undefined = options && options.context;
+        if (localVarHttpContext === undefined) {
+            localVarHttpContext = new HttpContext();
+        }
+
+
+        let responseType_: 'text' | 'json' | 'blob' = 'json';
+        if (localVarHttpHeaderAcceptSelected) {
+            if (localVarHttpHeaderAcceptSelected.startsWith('text')) {
+                responseType_ = 'text';
+            } else if (this.configuration.isJsonMime(localVarHttpHeaderAcceptSelected)) {
+                responseType_ = 'json';
+            } else {
+                responseType_ = 'blob';
+            }
+        }
+
+        let localVarPath = `/api/v2/data/simulations/${this.configuration.encodeParam({name: "simulationId", value: simulationId, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/jobs/${this.configuration.encodeParam({name: "jobIndex", value: jobIndex, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/langevin-trajectory`;
+        return this.httpClient.request<string>('get', `${this.configuration.basePath}${localVarPath}`,
+            {
+                context: localVarHttpContext,
+                responseType: <any>responseType_,
+                withCredentials: this.configuration.withCredentials,
+                headers: localVarHeaders,
+                observe: observe,
+                reportProgress: reportProgress
+            }
+        );
+    }
+
+    /**
      * Get the structure of one mesh of a job\&#39;s results
-     * Returns one mesh of a job\&#39;s results, as the dataset\&#39;s info lists them (meshes): its grid (size, origin, extent, how an element index maps to a position), its volume and membrane regions, and the compartments and membranes they belong to. The per-element tables are separate resources (volume-elements, membrane-elements). Finite volume and moving boundary meshes are served; a Chombo mesh is not (400 unsupported-mesh). Readable by whoever can read the dataset\&#39;s info. The ETag is the meshVersion; send it back in If-None-Match to get 304 while the mesh has not changed.
+     * Returns one mesh of a job\&#39;s results, as the dataset\&#39;s info lists them (meshes): its grid (size, origin, extent, how an element index maps to a position), its volume and membrane regions, and the compartments and membranes they belong to. The per-element tables are separate resources (volume-elements, membrane-elements). Finite volume and moving boundary meshes are served; a Chombo mesh is not (400 unsupported-mesh: its mesh file is chombo-file). Readable by whoever can read the dataset\&#39;s info. The ETag is the meshVersion; send it back in If-None-Match to get 304 while the mesh has not changed.
      * @param simulationId The simulation.
      * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
      * @param meshId The mesh, as the dataset\&#39;s info lists it (meshes[].meshId); opaque.
@@ -939,6 +1256,161 @@ export class SimulationDataService implements SimulationDataServiceInterface {
     }
 
     /**
+     * Get an NFSim run\&#39;s species at its end
+     * Returns the species an NFSim (rule-based) run listed at its end, each with its count, in the order the run listed them. The dataset\&#39;s info.outputs.nfsimMolecularConfigurations says whether it has them. Readable by whoever can read the dataset\&#39;s info. A list whose file is longer than one response may carry is 413. The ETag depends on the file; send it back in If-None-Match to get 304 while it has not changed.
+     * @param simulationId The simulation.
+     * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
+     * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the list has not changed since.
+     * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
+     * @param reportProgress flag to report request and response progress.
+     */
+    public getNfsimSpecies(simulationId: string, jobIndex: string, ifNoneMatch?: string, observe?: 'body', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<NfsimSpecies>;
+    public getNfsimSpecies(simulationId: string, jobIndex: string, ifNoneMatch?: string, observe?: 'response', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<HttpResponse<NfsimSpecies>>;
+    public getNfsimSpecies(simulationId: string, jobIndex: string, ifNoneMatch?: string, observe?: 'events', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<HttpEvent<NfsimSpecies>>;
+    public getNfsimSpecies(simulationId: string, jobIndex: string, ifNoneMatch?: string, observe: any = 'body', reportProgress: boolean = false, options?: {httpHeaderAccept?: 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<any> {
+        if (simulationId === null || simulationId === undefined) {
+            throw new Error('Required parameter simulationId was null or undefined when calling getNfsimSpecies.');
+        }
+        if (jobIndex === null || jobIndex === undefined) {
+            throw new Error('Required parameter jobIndex was null or undefined when calling getNfsimSpecies.');
+        }
+
+        let localVarHeaders = this.defaultHeaders;
+        if (ifNoneMatch !== undefined && ifNoneMatch !== null) {
+            localVarHeaders = localVarHeaders.set('If-None-Match', String(ifNoneMatch));
+        }
+
+        let localVarCredential: string | undefined;
+        // authentication (openId) required
+        localVarCredential = this.configuration.lookupCredential('openId');
+        if (localVarCredential) {
+            localVarHeaders = localVarHeaders.set('Authorization', 'Bearer ' + localVarCredential);
+        }
+
+        let localVarHttpHeaderAcceptSelected: string | undefined = options && options.httpHeaderAccept;
+        if (localVarHttpHeaderAcceptSelected === undefined) {
+            // to determine the Accept header
+            const httpHeaderAccepts: string[] = [
+                'application/json',
+                'application/problem+json'
+            ];
+            localVarHttpHeaderAcceptSelected = this.configuration.selectHeaderAccept(httpHeaderAccepts);
+        }
+        if (localVarHttpHeaderAcceptSelected !== undefined) {
+            localVarHeaders = localVarHeaders.set('Accept', localVarHttpHeaderAcceptSelected);
+        }
+
+        let localVarHttpContext: HttpContext | undefined = options && options.context;
+        if (localVarHttpContext === undefined) {
+            localVarHttpContext = new HttpContext();
+        }
+
+
+        let responseType_: 'text' | 'json' | 'blob' = 'json';
+        if (localVarHttpHeaderAcceptSelected) {
+            if (localVarHttpHeaderAcceptSelected.startsWith('text')) {
+                responseType_ = 'text';
+            } else if (this.configuration.isJsonMime(localVarHttpHeaderAcceptSelected)) {
+                responseType_ = 'json';
+            } else {
+                responseType_ = 'blob';
+            }
+        }
+
+        let localVarPath = `/api/v2/data/simulations/${this.configuration.encodeParam({name: "simulationId", value: simulationId, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/jobs/${this.configuration.encodeParam({name: "jobIndex", value: jobIndex, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/nfsim-species`;
+        return this.httpClient.request<NfsimSpecies>('get', `${this.configuration.basePath}${localVarPath}`,
+            {
+                context: localVarHttpContext,
+                responseType: <any>responseType_,
+                withCredentials: this.configuration.withCredentials,
+                headers: localVarHeaders,
+                observe: observe,
+                reportProgress: reportProgress
+            }
+        );
+    }
+
+    /**
+     * Get a table of a job\&#39;s non-spatial results
+     * Returns one table of a job\&#39;s non-spatial results (ODE, stochastic, rule-based and Langevin results: the dataset\&#39;s info.format is \&#39;nonspatial\&#39;): \&#39;values\&#39;, the results table, or a table of a Langevin batch run (\&#39;mean\&#39;, \&#39;min\&#39;, \&#39;max\&#39;, \&#39;std-dev\&#39;, \&#39;cluster-counts\&#39;, \&#39;cluster-mean\&#39;, \&#39;cluster-overall\&#39;). The dataset\&#39;s info.outputs.tables lists the tables it has. Data columns carry their stored values; function columns carry only their expression (of the data columns), which the client evaluates row by row. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one non-nullable float64 column per data column, in order, with the field metadata vcell.displayName and, for sensitivity columns, vcell.parameterName; the schema metadata carries vcell.table, vcell.tableVersion, vcell.modified, vcell.columns (the JSON list of every column without values) and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). A table with more values than one response may carry is 413: export it instead. Readable by whoever can read the dataset\&#39;s info. The ETag depends on the table\&#39;s files and the representation; send it back in If-None-Match to get 304 while they have not changed.
+     * @param simulationId The simulation.
+     * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
+     * @param table The table: \&#39;values\&#39;, or a Langevin batch table, \&#39;mean\&#39;, \&#39;min\&#39;, \&#39;max\&#39;, \&#39;std-dev\&#39;, \&#39;cluster-counts\&#39;, \&#39;cluster-mean\&#39;, \&#39;cluster-overall\&#39;.
+     * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the table has not changed since.
+     * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
+     * @param reportProgress flag to report request and response progress.
+     */
+    public getNonSpatialTable(simulationId: string, jobIndex: string, table: string, ifNoneMatch?: string, observe?: 'body', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<NonSpatialTable>;
+    public getNonSpatialTable(simulationId: string, jobIndex: string, table: string, ifNoneMatch?: string, observe?: 'response', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<HttpResponse<NonSpatialTable>>;
+    public getNonSpatialTable(simulationId: string, jobIndex: string, table: string, ifNoneMatch?: string, observe?: 'events', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<HttpEvent<NonSpatialTable>>;
+    public getNonSpatialTable(simulationId: string, jobIndex: string, table: string, ifNoneMatch?: string, observe: any = 'body', reportProgress: boolean = false, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<any> {
+        if (simulationId === null || simulationId === undefined) {
+            throw new Error('Required parameter simulationId was null or undefined when calling getNonSpatialTable.');
+        }
+        if (jobIndex === null || jobIndex === undefined) {
+            throw new Error('Required parameter jobIndex was null or undefined when calling getNonSpatialTable.');
+        }
+        if (table === null || table === undefined) {
+            throw new Error('Required parameter table was null or undefined when calling getNonSpatialTable.');
+        }
+
+        let localVarHeaders = this.defaultHeaders;
+        if (ifNoneMatch !== undefined && ifNoneMatch !== null) {
+            localVarHeaders = localVarHeaders.set('If-None-Match', String(ifNoneMatch));
+        }
+
+        let localVarCredential: string | undefined;
+        // authentication (openId) required
+        localVarCredential = this.configuration.lookupCredential('openId');
+        if (localVarCredential) {
+            localVarHeaders = localVarHeaders.set('Authorization', 'Bearer ' + localVarCredential);
+        }
+
+        let localVarHttpHeaderAcceptSelected: string | undefined = options && options.httpHeaderAccept;
+        if (localVarHttpHeaderAcceptSelected === undefined) {
+            // to determine the Accept header
+            const httpHeaderAccepts: string[] = [
+                'application/json',
+                'application/vnd.apache.arrow.stream',
+                'application/problem+json'
+            ];
+            localVarHttpHeaderAcceptSelected = this.configuration.selectHeaderAccept(httpHeaderAccepts);
+        }
+        if (localVarHttpHeaderAcceptSelected !== undefined) {
+            localVarHeaders = localVarHeaders.set('Accept', localVarHttpHeaderAcceptSelected);
+        }
+
+        let localVarHttpContext: HttpContext | undefined = options && options.context;
+        if (localVarHttpContext === undefined) {
+            localVarHttpContext = new HttpContext();
+        }
+
+
+        let responseType_: 'text' | 'json' | 'blob' = 'json';
+        if (localVarHttpHeaderAcceptSelected) {
+            if (localVarHttpHeaderAcceptSelected.startsWith('text')) {
+                responseType_ = 'text';
+            } else if (this.configuration.isJsonMime(localVarHttpHeaderAcceptSelected)) {
+                responseType_ = 'json';
+            } else {
+                responseType_ = 'blob';
+            }
+        }
+
+        let localVarPath = `/api/v2/data/simulations/${this.configuration.encodeParam({name: "simulationId", value: simulationId, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/jobs/${this.configuration.encodeParam({name: "jobIndex", value: jobIndex, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/tables/${this.configuration.encodeParam({name: "table", value: table, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}`;
+        return this.httpClient.request<NonSpatialTable>('get', `${this.configuration.basePath}${localVarPath}`,
+            {
+                context: localVarHttpContext,
+                responseType: <any>responseType_,
+                withCredentials: this.configuration.withCredentials,
+                headers: localVarHeaders,
+                observe: observe,
+                reportProgress: reportProgress
+            }
+        );
+    }
+
+    /**
      * Get the particle positions at one saved time
      * Returns the positions of the particles at one saved time of a job\&#39;s spatial stochastic results (Smoldyn; the dataset\&#39;s info.outputs.particles is true), per species: species sorted by name, each one\&#39;s positions [x, y, z] in micrometres in the order the results store them; or, with species, only that species (no species at all when it has no particles at that time). As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one row per particle in the same order, columns \&#39;species\&#39; (dictionary-encoded string), \&#39;x\&#39;, \&#39;y\&#39;, \&#39;z\&#39; (float64); the schema metadata carries vcell.timeIndex, vcell.time, vcell.species when asked for, and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values, 3 a particle (413 above it). Results without particle positions have none here (400). Readable by whoever can read the dataset\&#39;s info. The ETag depends on that time\&#39;s particle file, the species and the representation; send it back in If-None-Match to get 304 while they have not changed. Saving later times does not change it.
      * @param simulationId The simulation.
@@ -1021,6 +1493,610 @@ export class SimulationDataService implements SimulationDataServiceInterface {
             {
                 context: localVarHttpContext,
                 params: localVarQueryParameters,
+                responseType: <any>responseType_,
+                withCredentials: this.configuration.withCredentials,
+                headers: localVarHeaders,
+                observe: observe,
+                reportProgress: reportProgress
+            }
+        );
+    }
+
+    /**
+     * Get the values of one VTU variable at one saved time
+     * Returns the values of one variable of a job\&#39;s VTU meshes at one saved time, one per cell (or point) of the variable\&#39;s VTU mesh, in the mesh\&#39;s order, as the desktop\&#39;s 3D viewer reads them. The variable is named by its name and domain, as getVtuVariables lists it; functions stored with the results are evaluated on the server. A value is missing (null in JSON, a cleared validity bit in Arrow) where the results stored none. As an Arrow IPC stream (one float64 column \&#39;value\&#39;; the schema metadata carries vcell.variable, vcell.domain, vcell.timeIndex, vcell.time, vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). Only results with VTU meshes, as the dataset\&#39;s info.outputs.vtu says: Chombo results saved in Chombo\&#39;s format, and moving boundary results (finite volume results have the mesh endpoints instead, and Chombo results saved only in VCell\&#39;s format the field values and the Chombo mesh file); others are 400 unsupported-format. Readable by whoever can read the dataset\&#39;s info. The ETag is the valuesVersion, which also depends on the representation; send it back in If-None-Match to get 304 while the values have not changed.
+     * @param simulationId The simulation.
+     * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
+     * @param domain The variable\&#39;s VTU domain, as getVtuVariables lists it.
+     * @param timeIndex The saved time: an index into the dataset\&#39;s info.times, from 0.
+     * @param variable The variable\&#39;s name, as getVtuVariables lists it.
+     * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the values have not changed since.
+     * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
+     * @param reportProgress flag to report request and response progress.
+     */
+    public getVtuFieldValues(simulationId: string, jobIndex: string, domain: string, timeIndex: number, variable: string, ifNoneMatch?: string, observe?: 'body', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<VtuFieldValues>;
+    public getVtuFieldValues(simulationId: string, jobIndex: string, domain: string, timeIndex: number, variable: string, ifNoneMatch?: string, observe?: 'response', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<HttpResponse<VtuFieldValues>>;
+    public getVtuFieldValues(simulationId: string, jobIndex: string, domain: string, timeIndex: number, variable: string, ifNoneMatch?: string, observe?: 'events', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<HttpEvent<VtuFieldValues>>;
+    public getVtuFieldValues(simulationId: string, jobIndex: string, domain: string, timeIndex: number, variable: string, ifNoneMatch?: string, observe: any = 'body', reportProgress: boolean = false, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<any> {
+        if (simulationId === null || simulationId === undefined) {
+            throw new Error('Required parameter simulationId was null or undefined when calling getVtuFieldValues.');
+        }
+        if (jobIndex === null || jobIndex === undefined) {
+            throw new Error('Required parameter jobIndex was null or undefined when calling getVtuFieldValues.');
+        }
+        if (domain === null || domain === undefined) {
+            throw new Error('Required parameter domain was null or undefined when calling getVtuFieldValues.');
+        }
+        if (timeIndex === null || timeIndex === undefined) {
+            throw new Error('Required parameter timeIndex was null or undefined when calling getVtuFieldValues.');
+        }
+        if (variable === null || variable === undefined) {
+            throw new Error('Required parameter variable was null or undefined when calling getVtuFieldValues.');
+        }
+
+        let localVarQueryParameters = new HttpParams({encoder: this.encoder});
+        if (domain !== undefined && domain !== null) {
+          localVarQueryParameters = this.addToHttpParams(localVarQueryParameters,
+            <any>domain, 'domain');
+        }
+        if (timeIndex !== undefined && timeIndex !== null) {
+          localVarQueryParameters = this.addToHttpParams(localVarQueryParameters,
+            <any>timeIndex, 'timeIndex');
+        }
+        if (variable !== undefined && variable !== null) {
+          localVarQueryParameters = this.addToHttpParams(localVarQueryParameters,
+            <any>variable, 'variable');
+        }
+
+        let localVarHeaders = this.defaultHeaders;
+        if (ifNoneMatch !== undefined && ifNoneMatch !== null) {
+            localVarHeaders = localVarHeaders.set('If-None-Match', String(ifNoneMatch));
+        }
+
+        let localVarCredential: string | undefined;
+        // authentication (openId) required
+        localVarCredential = this.configuration.lookupCredential('openId');
+        if (localVarCredential) {
+            localVarHeaders = localVarHeaders.set('Authorization', 'Bearer ' + localVarCredential);
+        }
+
+        let localVarHttpHeaderAcceptSelected: string | undefined = options && options.httpHeaderAccept;
+        if (localVarHttpHeaderAcceptSelected === undefined) {
+            // to determine the Accept header
+            const httpHeaderAccepts: string[] = [
+                'application/json',
+                'application/vnd.apache.arrow.stream',
+                'application/problem+json'
+            ];
+            localVarHttpHeaderAcceptSelected = this.configuration.selectHeaderAccept(httpHeaderAccepts);
+        }
+        if (localVarHttpHeaderAcceptSelected !== undefined) {
+            localVarHeaders = localVarHeaders.set('Accept', localVarHttpHeaderAcceptSelected);
+        }
+
+        let localVarHttpContext: HttpContext | undefined = options && options.context;
+        if (localVarHttpContext === undefined) {
+            localVarHttpContext = new HttpContext();
+        }
+
+
+        let responseType_: 'text' | 'json' | 'blob' = 'json';
+        if (localVarHttpHeaderAcceptSelected) {
+            if (localVarHttpHeaderAcceptSelected.startsWith('text')) {
+                responseType_ = 'text';
+            } else if (this.configuration.isJsonMime(localVarHttpHeaderAcceptSelected)) {
+                responseType_ = 'json';
+            } else {
+                responseType_ = 'blob';
+            }
+        }
+
+        let localVarPath = `/api/v2/data/simulations/${this.configuration.encodeParam({name: "simulationId", value: simulationId, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/jobs/${this.configuration.encodeParam({name: "jobIndex", value: jobIndex, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/vtu/field-values`;
+        return this.httpClient.request<VtuFieldValues>('get', `${this.configuration.basePath}${localVarPath}`,
+            {
+                context: localVarHttpContext,
+                params: localVarQueryParameters,
+                responseType: <any>responseType_,
+                withCredentials: this.configuration.withCredentials,
+                headers: localVarHeaders,
+                observe: observe,
+                reportProgress: reportProgress
+            }
+        );
+    }
+
+    /**
+     * Get a job\&#39;s VTU meshes at one saved time
+     * Returns the VTU meshes of one saved time of a job\&#39;s results, one per VTU domain, as the desktop\&#39;s 3D viewer reads them: as an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one row per domain, with columns \&#39;domain\&#39; (string), \&#39;time\&#39; (float64) and \&#39;content\&#39; (binary, the VTU file\&#39;s bytes unchanged); the schema metadata carries vcell.timeIndex, vcell.meshVersion and vcell.rowCount, which a reader must check) or as JSON (the files in base64), up to the JSON limit of bytes (413 above it). Chombo results have one mesh, at time index 0; moving boundary results one per saved time. The server writes the VTU files on first use, into its own scratch space, never into the results. Only results with VTU meshes, as the dataset\&#39;s info.outputs.vtu says: Chombo results saved in Chombo\&#39;s format, and moving boundary results (finite volume results have the mesh endpoints instead, and Chombo results saved only in VCell\&#39;s format the field values and the Chombo mesh file); others are 400 unsupported-format. Readable by whoever can read the dataset\&#39;s info. The ETag depends on the meshVersion and the representation; send it back in If-None-Match to get 304 while the mesh has not changed.
+     * @param simulationId The simulation.
+     * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
+     * @param timeIndex The saved time: an index into the dataset\&#39;s info.times, from 0 (only 0 for Chombo results).
+     * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the meshes have not changed since.
+     * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
+     * @param reportProgress flag to report request and response progress.
+     */
+    public getVtuMeshes(simulationId: string, jobIndex: string, timeIndex: number, ifNoneMatch?: string, observe?: 'body', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<VtuMeshes>;
+    public getVtuMeshes(simulationId: string, jobIndex: string, timeIndex: number, ifNoneMatch?: string, observe?: 'response', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<HttpResponse<VtuMeshes>>;
+    public getVtuMeshes(simulationId: string, jobIndex: string, timeIndex: number, ifNoneMatch?: string, observe?: 'events', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<HttpEvent<VtuMeshes>>;
+    public getVtuMeshes(simulationId: string, jobIndex: string, timeIndex: number, ifNoneMatch?: string, observe: any = 'body', reportProgress: boolean = false, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<any> {
+        if (simulationId === null || simulationId === undefined) {
+            throw new Error('Required parameter simulationId was null or undefined when calling getVtuMeshes.');
+        }
+        if (jobIndex === null || jobIndex === undefined) {
+            throw new Error('Required parameter jobIndex was null or undefined when calling getVtuMeshes.');
+        }
+        if (timeIndex === null || timeIndex === undefined) {
+            throw new Error('Required parameter timeIndex was null or undefined when calling getVtuMeshes.');
+        }
+
+        let localVarQueryParameters = new HttpParams({encoder: this.encoder});
+        if (timeIndex !== undefined && timeIndex !== null) {
+          localVarQueryParameters = this.addToHttpParams(localVarQueryParameters,
+            <any>timeIndex, 'timeIndex');
+        }
+
+        let localVarHeaders = this.defaultHeaders;
+        if (ifNoneMatch !== undefined && ifNoneMatch !== null) {
+            localVarHeaders = localVarHeaders.set('If-None-Match', String(ifNoneMatch));
+        }
+
+        let localVarCredential: string | undefined;
+        // authentication (openId) required
+        localVarCredential = this.configuration.lookupCredential('openId');
+        if (localVarCredential) {
+            localVarHeaders = localVarHeaders.set('Authorization', 'Bearer ' + localVarCredential);
+        }
+
+        let localVarHttpHeaderAcceptSelected: string | undefined = options && options.httpHeaderAccept;
+        if (localVarHttpHeaderAcceptSelected === undefined) {
+            // to determine the Accept header
+            const httpHeaderAccepts: string[] = [
+                'application/json',
+                'application/vnd.apache.arrow.stream',
+                'application/problem+json'
+            ];
+            localVarHttpHeaderAcceptSelected = this.configuration.selectHeaderAccept(httpHeaderAccepts);
+        }
+        if (localVarHttpHeaderAcceptSelected !== undefined) {
+            localVarHeaders = localVarHeaders.set('Accept', localVarHttpHeaderAcceptSelected);
+        }
+
+        let localVarHttpContext: HttpContext | undefined = options && options.context;
+        if (localVarHttpContext === undefined) {
+            localVarHttpContext = new HttpContext();
+        }
+
+
+        let responseType_: 'text' | 'json' | 'blob' = 'json';
+        if (localVarHttpHeaderAcceptSelected) {
+            if (localVarHttpHeaderAcceptSelected.startsWith('text')) {
+                responseType_ = 'text';
+            } else if (this.configuration.isJsonMime(localVarHttpHeaderAcceptSelected)) {
+                responseType_ = 'json';
+            } else {
+                responseType_ = 'blob';
+            }
+        }
+
+        let localVarPath = `/api/v2/data/simulations/${this.configuration.encodeParam({name: "simulationId", value: simulationId, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/jobs/${this.configuration.encodeParam({name: "jobIndex", value: jobIndex, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/vtu/meshes`;
+        return this.httpClient.request<VtuMeshes>('get', `${this.configuration.basePath}${localVarPath}`,
+            {
+                context: localVarHttpContext,
+                params: localVarQueryParameters,
+                responseType: <any>responseType_,
+                withCredentials: this.configuration.withCredentials,
+                headers: localVarHeaders,
+                observe: observe,
+                reportProgress: reportProgress
+            }
+        );
+    }
+
+    /**
+     * Get the variables of a job\&#39;s VTU meshes
+     * Returns the variables of the VTU meshes of a job\&#39;s results, as the desktop\&#39;s 3D viewer lists them: each named by its name and VTU domain, with the kind of domain, whether its values are on cells or points, and whether it is a quantity of the mesh itself. Only results with VTU meshes, as the dataset\&#39;s info.outputs.vtu says: Chombo results saved in Chombo\&#39;s format, and moving boundary results (finite volume results have the mesh endpoints instead, and Chombo results saved only in VCell\&#39;s format the field values and the Chombo mesh file); others are 400 unsupported-format. Readable by whoever can read the dataset\&#39;s info. The ETag depends on the results\&#39; version; send it back in If-None-Match to get 304 while they have not changed.
+     * @param simulationId The simulation.
+     * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
+     * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the variables have not changed since.
+     * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
+     * @param reportProgress flag to report request and response progress.
+     */
+    public getVtuVariables(simulationId: string, jobIndex: string, ifNoneMatch?: string, observe?: 'body', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<VtuVariables>;
+    public getVtuVariables(simulationId: string, jobIndex: string, ifNoneMatch?: string, observe?: 'response', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<HttpResponse<VtuVariables>>;
+    public getVtuVariables(simulationId: string, jobIndex: string, ifNoneMatch?: string, observe?: 'events', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<HttpEvent<VtuVariables>>;
+    public getVtuVariables(simulationId: string, jobIndex: string, ifNoneMatch?: string, observe: any = 'body', reportProgress: boolean = false, options?: {httpHeaderAccept?: 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<any> {
+        if (simulationId === null || simulationId === undefined) {
+            throw new Error('Required parameter simulationId was null or undefined when calling getVtuVariables.');
+        }
+        if (jobIndex === null || jobIndex === undefined) {
+            throw new Error('Required parameter jobIndex was null or undefined when calling getVtuVariables.');
+        }
+
+        let localVarHeaders = this.defaultHeaders;
+        if (ifNoneMatch !== undefined && ifNoneMatch !== null) {
+            localVarHeaders = localVarHeaders.set('If-None-Match', String(ifNoneMatch));
+        }
+
+        let localVarCredential: string | undefined;
+        // authentication (openId) required
+        localVarCredential = this.configuration.lookupCredential('openId');
+        if (localVarCredential) {
+            localVarHeaders = localVarHeaders.set('Authorization', 'Bearer ' + localVarCredential);
+        }
+
+        let localVarHttpHeaderAcceptSelected: string | undefined = options && options.httpHeaderAccept;
+        if (localVarHttpHeaderAcceptSelected === undefined) {
+            // to determine the Accept header
+            const httpHeaderAccepts: string[] = [
+                'application/json',
+                'application/problem+json'
+            ];
+            localVarHttpHeaderAcceptSelected = this.configuration.selectHeaderAccept(httpHeaderAccepts);
+        }
+        if (localVarHttpHeaderAcceptSelected !== undefined) {
+            localVarHeaders = localVarHeaders.set('Accept', localVarHttpHeaderAcceptSelected);
+        }
+
+        let localVarHttpContext: HttpContext | undefined = options && options.context;
+        if (localVarHttpContext === undefined) {
+            localVarHttpContext = new HttpContext();
+        }
+
+
+        let responseType_: 'text' | 'json' | 'blob' = 'json';
+        if (localVarHttpHeaderAcceptSelected) {
+            if (localVarHttpHeaderAcceptSelected.startsWith('text')) {
+                responseType_ = 'text';
+            } else if (this.configuration.isJsonMime(localVarHttpHeaderAcceptSelected)) {
+                responseType_ = 'json';
+            } else {
+                responseType_ = 'blob';
+            }
+        }
+
+        let localVarPath = `/api/v2/data/simulations/${this.configuration.encodeParam({name: "simulationId", value: simulationId, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/jobs/${this.configuration.encodeParam({name: "jobIndex", value: jobIndex, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/vtu/variables`;
+        return this.httpClient.request<VtuVariables>('get', `${this.configuration.basePath}${localVarPath}`,
+            {
+                context: localVarHttpContext,
+                responseType: <any>responseType_,
+                withCredentials: this.configuration.withCredentials,
+                headers: localVarHeaders,
+                observe: observe,
+                reportProgress: reportProgress
+            }
+        );
+    }
+
+    /**
+     * Get several files of a job\&#39;s FEniCSx results bundle
+     * Returns files of a job\&#39;s FEniCSx results bundle, by their paths relative to the bundle (1 to 256): for the longest prefix of the paths that fits in one reply (8 MB of files, the first file always), one entry per path in request order, without content where the bundle has no such file (yet); the client asks again for the rest. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; columns \&#39;path\&#39; (string) and \&#39;content\&#39; (binary, null when absent); the schema metadata carries vcell.rowCount, which a reader must check) or as JSON (the files in base64, within the JSON limit of bytes). A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset\&#39;s info; not cached. Desktop transport: the bundle\&#39;s layout is the FEniCSx solver\&#39;s, not a stable public contract; it may change with the solver.
+     * @param simulationId The simulation.
+     * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
+     * @param fenicsBundleFilesQuery 
+     * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
+     * @param reportProgress flag to report request and response progress.
+     */
+    public queryFenicsBundleFiles(simulationId: string, jobIndex: string, fenicsBundleFilesQuery: FenicsBundleFilesQuery, observe?: 'body', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<FenicsBundleFiles>;
+    public queryFenicsBundleFiles(simulationId: string, jobIndex: string, fenicsBundleFilesQuery: FenicsBundleFilesQuery, observe?: 'response', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<HttpResponse<FenicsBundleFiles>>;
+    public queryFenicsBundleFiles(simulationId: string, jobIndex: string, fenicsBundleFilesQuery: FenicsBundleFilesQuery, observe?: 'events', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<HttpEvent<FenicsBundleFiles>>;
+    public queryFenicsBundleFiles(simulationId: string, jobIndex: string, fenicsBundleFilesQuery: FenicsBundleFilesQuery, observe: any = 'body', reportProgress: boolean = false, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<any> {
+        if (simulationId === null || simulationId === undefined) {
+            throw new Error('Required parameter simulationId was null or undefined when calling queryFenicsBundleFiles.');
+        }
+        if (jobIndex === null || jobIndex === undefined) {
+            throw new Error('Required parameter jobIndex was null or undefined when calling queryFenicsBundleFiles.');
+        }
+        if (fenicsBundleFilesQuery === null || fenicsBundleFilesQuery === undefined) {
+            throw new Error('Required parameter fenicsBundleFilesQuery was null or undefined when calling queryFenicsBundleFiles.');
+        }
+
+        let localVarHeaders = this.defaultHeaders;
+
+        let localVarCredential: string | undefined;
+        // authentication (openId) required
+        localVarCredential = this.configuration.lookupCredential('openId');
+        if (localVarCredential) {
+            localVarHeaders = localVarHeaders.set('Authorization', 'Bearer ' + localVarCredential);
+        }
+
+        let localVarHttpHeaderAcceptSelected: string | undefined = options && options.httpHeaderAccept;
+        if (localVarHttpHeaderAcceptSelected === undefined) {
+            // to determine the Accept header
+            const httpHeaderAccepts: string[] = [
+                'application/json',
+                'application/vnd.apache.arrow.stream',
+                'application/problem+json'
+            ];
+            localVarHttpHeaderAcceptSelected = this.configuration.selectHeaderAccept(httpHeaderAccepts);
+        }
+        if (localVarHttpHeaderAcceptSelected !== undefined) {
+            localVarHeaders = localVarHeaders.set('Accept', localVarHttpHeaderAcceptSelected);
+        }
+
+        let localVarHttpContext: HttpContext | undefined = options && options.context;
+        if (localVarHttpContext === undefined) {
+            localVarHttpContext = new HttpContext();
+        }
+
+
+        // to determine the Content-Type header
+        const consumes: string[] = [
+            'application/json'
+        ];
+        const httpContentTypeSelected: string | undefined = this.configuration.selectHeaderContentType(consumes);
+        if (httpContentTypeSelected !== undefined) {
+            localVarHeaders = localVarHeaders.set('Content-Type', httpContentTypeSelected);
+        }
+
+        let responseType_: 'text' | 'json' | 'blob' = 'json';
+        if (localVarHttpHeaderAcceptSelected) {
+            if (localVarHttpHeaderAcceptSelected.startsWith('text')) {
+                responseType_ = 'text';
+            } else if (this.configuration.isJsonMime(localVarHttpHeaderAcceptSelected)) {
+                responseType_ = 'json';
+            } else {
+                responseType_ = 'blob';
+            }
+        }
+
+        let localVarPath = `/api/v2/data/simulations/${this.configuration.encodeParam({name: "simulationId", value: simulationId, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/jobs/${this.configuration.encodeParam({name: "jobIndex", value: jobIndex, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/fenics-bundle/files/query`;
+        return this.httpClient.request<FenicsBundleFiles>('post', `${this.configuration.basePath}${localVarPath}`,
+            {
+                context: localVarHttpContext,
+                body: fenicsBundleFilesQuery,
+                responseType: <any>responseType_,
+                withCredentials: this.configuration.withCredentials,
+                headers: localVarHeaders,
+                observe: observe,
+                reportProgress: reportProgress
+            }
+        );
+    }
+
+    /**
+     * Locate points in a job\&#39;s moving FEniCSx mesh row by row
+     * Locates lab-frame points (1 to 4,096, x, y, z) in a moving FEniCSx mesh at each row (1 to 1,000), as the desktop locates them, and returns per answered row the cell each point fell in (its index, VTK type and vertices), the located cells\&#39; vertices with their positions in that row, and the arrays\&#39; values (0 to 16 arrays) at those vertices, for the longest prefix of the rows that fits in one reply\&#39;s values and work; the client asks again for the rest. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset\&#39;s info; not cached. Desktop transport: the bundle\&#39;s layout is the FEniCSx solver\&#39;s, not a stable public contract; it may change with the solver.
+     * @param simulationId The simulation.
+     * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
+     * @param fenicsLocatedSamplesQuery 
+     * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
+     * @param reportProgress flag to report request and response progress.
+     */
+    public queryFenicsBundleLocatedSamples(simulationId: string, jobIndex: string, fenicsLocatedSamplesQuery: FenicsLocatedSamplesQuery, observe?: 'body', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<FenicsLocatedSamples>;
+    public queryFenicsBundleLocatedSamples(simulationId: string, jobIndex: string, fenicsLocatedSamplesQuery: FenicsLocatedSamplesQuery, observe?: 'response', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<HttpResponse<FenicsLocatedSamples>>;
+    public queryFenicsBundleLocatedSamples(simulationId: string, jobIndex: string, fenicsLocatedSamplesQuery: FenicsLocatedSamplesQuery, observe?: 'events', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<HttpEvent<FenicsLocatedSamples>>;
+    public queryFenicsBundleLocatedSamples(simulationId: string, jobIndex: string, fenicsLocatedSamplesQuery: FenicsLocatedSamplesQuery, observe: any = 'body', reportProgress: boolean = false, options?: {httpHeaderAccept?: 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<any> {
+        if (simulationId === null || simulationId === undefined) {
+            throw new Error('Required parameter simulationId was null or undefined when calling queryFenicsBundleLocatedSamples.');
+        }
+        if (jobIndex === null || jobIndex === undefined) {
+            throw new Error('Required parameter jobIndex was null or undefined when calling queryFenicsBundleLocatedSamples.');
+        }
+        if (fenicsLocatedSamplesQuery === null || fenicsLocatedSamplesQuery === undefined) {
+            throw new Error('Required parameter fenicsLocatedSamplesQuery was null or undefined when calling queryFenicsBundleLocatedSamples.');
+        }
+
+        let localVarHeaders = this.defaultHeaders;
+
+        let localVarCredential: string | undefined;
+        // authentication (openId) required
+        localVarCredential = this.configuration.lookupCredential('openId');
+        if (localVarCredential) {
+            localVarHeaders = localVarHeaders.set('Authorization', 'Bearer ' + localVarCredential);
+        }
+
+        let localVarHttpHeaderAcceptSelected: string | undefined = options && options.httpHeaderAccept;
+        if (localVarHttpHeaderAcceptSelected === undefined) {
+            // to determine the Accept header
+            const httpHeaderAccepts: string[] = [
+                'application/json',
+                'application/problem+json'
+            ];
+            localVarHttpHeaderAcceptSelected = this.configuration.selectHeaderAccept(httpHeaderAccepts);
+        }
+        if (localVarHttpHeaderAcceptSelected !== undefined) {
+            localVarHeaders = localVarHeaders.set('Accept', localVarHttpHeaderAcceptSelected);
+        }
+
+        let localVarHttpContext: HttpContext | undefined = options && options.context;
+        if (localVarHttpContext === undefined) {
+            localVarHttpContext = new HttpContext();
+        }
+
+
+        // to determine the Content-Type header
+        const consumes: string[] = [
+            'application/json'
+        ];
+        const httpContentTypeSelected: string | undefined = this.configuration.selectHeaderContentType(consumes);
+        if (httpContentTypeSelected !== undefined) {
+            localVarHeaders = localVarHeaders.set('Content-Type', httpContentTypeSelected);
+        }
+
+        let responseType_: 'text' | 'json' | 'blob' = 'json';
+        if (localVarHttpHeaderAcceptSelected) {
+            if (localVarHttpHeaderAcceptSelected.startsWith('text')) {
+                responseType_ = 'text';
+            } else if (this.configuration.isJsonMime(localVarHttpHeaderAcceptSelected)) {
+                responseType_ = 'json';
+            } else {
+                responseType_ = 'blob';
+            }
+        }
+
+        let localVarPath = `/api/v2/data/simulations/${this.configuration.encodeParam({name: "simulationId", value: simulationId, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/jobs/${this.configuration.encodeParam({name: "jobIndex", value: jobIndex, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/fenics-bundle/located-samples/query`;
+        return this.httpClient.request<FenicsLocatedSamples>('post', `${this.configuration.basePath}${localVarPath}`,
+            {
+                context: localVarHttpContext,
+                body: fenicsLocatedSamplesQuery,
+                responseType: <any>responseType_,
+                withCredentials: this.configuration.withCredentials,
+                headers: localVarHeaders,
+                observe: observe,
+                reportProgress: reportProgress
+            }
+        );
+    }
+
+    /**
+     * Get some values of some arrays of a job\&#39;s FEniCSx results bundle
+     * Returns, for each array (1 to 16, relative to the bundle, all of one row length), at each row (1 to 1,000), its values at the indices (1 to 65,536, strictly increasing), decoded on the server, for the longest prefix of the rows that fits in one reply (2^20 values for Arrow, the JSON limit for JSON); the client asks again for the rest. An unwritten row holds the array\&#39;s fill value and is marked unwritten. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one row per (array, answered row), array-major, with columns \&#39;array\&#39; (int32, an index into arrays), \&#39;row\&#39; (int32), \&#39;written\&#39; (bool) and \&#39;values\&#39; (fixed-size list of float64, one per index); the schema metadata carries vcell.arrays, vcell.indices and vcell.rowCount, which a reader must check) or as JSON. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset\&#39;s info; not cached. Desktop transport: the bundle\&#39;s layout is the FEniCSx solver\&#39;s, not a stable public contract; it may change with the solver.
+     * @param simulationId The simulation.
+     * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
+     * @param fenicsSamplesQuery 
+     * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
+     * @param reportProgress flag to report request and response progress.
+     */
+    public queryFenicsBundleSamples(simulationId: string, jobIndex: string, fenicsSamplesQuery: FenicsSamplesQuery, observe?: 'body', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<FenicsSamples>;
+    public queryFenicsBundleSamples(simulationId: string, jobIndex: string, fenicsSamplesQuery: FenicsSamplesQuery, observe?: 'response', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<HttpResponse<FenicsSamples>>;
+    public queryFenicsBundleSamples(simulationId: string, jobIndex: string, fenicsSamplesQuery: FenicsSamplesQuery, observe?: 'events', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<HttpEvent<FenicsSamples>>;
+    public queryFenicsBundleSamples(simulationId: string, jobIndex: string, fenicsSamplesQuery: FenicsSamplesQuery, observe: any = 'body', reportProgress: boolean = false, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<any> {
+        if (simulationId === null || simulationId === undefined) {
+            throw new Error('Required parameter simulationId was null or undefined when calling queryFenicsBundleSamples.');
+        }
+        if (jobIndex === null || jobIndex === undefined) {
+            throw new Error('Required parameter jobIndex was null or undefined when calling queryFenicsBundleSamples.');
+        }
+        if (fenicsSamplesQuery === null || fenicsSamplesQuery === undefined) {
+            throw new Error('Required parameter fenicsSamplesQuery was null or undefined when calling queryFenicsBundleSamples.');
+        }
+
+        let localVarHeaders = this.defaultHeaders;
+
+        let localVarCredential: string | undefined;
+        // authentication (openId) required
+        localVarCredential = this.configuration.lookupCredential('openId');
+        if (localVarCredential) {
+            localVarHeaders = localVarHeaders.set('Authorization', 'Bearer ' + localVarCredential);
+        }
+
+        let localVarHttpHeaderAcceptSelected: string | undefined = options && options.httpHeaderAccept;
+        if (localVarHttpHeaderAcceptSelected === undefined) {
+            // to determine the Accept header
+            const httpHeaderAccepts: string[] = [
+                'application/json',
+                'application/vnd.apache.arrow.stream',
+                'application/problem+json'
+            ];
+            localVarHttpHeaderAcceptSelected = this.configuration.selectHeaderAccept(httpHeaderAccepts);
+        }
+        if (localVarHttpHeaderAcceptSelected !== undefined) {
+            localVarHeaders = localVarHeaders.set('Accept', localVarHttpHeaderAcceptSelected);
+        }
+
+        let localVarHttpContext: HttpContext | undefined = options && options.context;
+        if (localVarHttpContext === undefined) {
+            localVarHttpContext = new HttpContext();
+        }
+
+
+        // to determine the Content-Type header
+        const consumes: string[] = [
+            'application/json'
+        ];
+        const httpContentTypeSelected: string | undefined = this.configuration.selectHeaderContentType(consumes);
+        if (httpContentTypeSelected !== undefined) {
+            localVarHeaders = localVarHeaders.set('Content-Type', httpContentTypeSelected);
+        }
+
+        let responseType_: 'text' | 'json' | 'blob' = 'json';
+        if (localVarHttpHeaderAcceptSelected) {
+            if (localVarHttpHeaderAcceptSelected.startsWith('text')) {
+                responseType_ = 'text';
+            } else if (this.configuration.isJsonMime(localVarHttpHeaderAcceptSelected)) {
+                responseType_ = 'json';
+            } else {
+                responseType_ = 'blob';
+            }
+        }
+
+        let localVarPath = `/api/v2/data/simulations/${this.configuration.encodeParam({name: "simulationId", value: simulationId, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/jobs/${this.configuration.encodeParam({name: "jobIndex", value: jobIndex, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/fenics-bundle/samples/query`;
+        return this.httpClient.request<FenicsSamples>('post', `${this.configuration.basePath}${localVarPath}`,
+            {
+                context: localVarHttpContext,
+                body: fenicsSamplesQuery,
+                responseType: <any>responseType_,
+                withCredentials: this.configuration.withCredentials,
+                headers: localVarHeaders,
+                observe: observe,
+                reportProgress: reportProgress
+            }
+        );
+    }
+
+    /**
+     * Get the values of one field data variable at one saved time, with functions of the caller\&#39;s own
+     * Returns what getFieldDataFieldValues returns, for a variable that may also be one of the functions the body defines, exactly as queryFieldValues does for a job\&#39;s results (docs/api-v2-3d-viewer-data-design.md §4 E2): the same body, limits and evaluation. Readable by the field data\&#39;s owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. A POST is not cached: the response carries the valuesVersion but no ETag.
+     * @param fieldDataId The field data set.
+     * @param fieldValuesQuery 
+     * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
+     * @param reportProgress flag to report request and response progress.
+     */
+    public queryFieldDataFieldValues(fieldDataId: string, fieldValuesQuery: FieldValuesQuery, observe?: 'body', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<FieldValues>;
+    public queryFieldDataFieldValues(fieldDataId: string, fieldValuesQuery: FieldValuesQuery, observe?: 'response', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<HttpResponse<FieldValues>>;
+    public queryFieldDataFieldValues(fieldDataId: string, fieldValuesQuery: FieldValuesQuery, observe?: 'events', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<HttpEvent<FieldValues>>;
+    public queryFieldDataFieldValues(fieldDataId: string, fieldValuesQuery: FieldValuesQuery, observe: any = 'body', reportProgress: boolean = false, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<any> {
+        if (fieldDataId === null || fieldDataId === undefined) {
+            throw new Error('Required parameter fieldDataId was null or undefined when calling queryFieldDataFieldValues.');
+        }
+        if (fieldValuesQuery === null || fieldValuesQuery === undefined) {
+            throw new Error('Required parameter fieldValuesQuery was null or undefined when calling queryFieldDataFieldValues.');
+        }
+
+        let localVarHeaders = this.defaultHeaders;
+
+        let localVarCredential: string | undefined;
+        // authentication (openId) required
+        localVarCredential = this.configuration.lookupCredential('openId');
+        if (localVarCredential) {
+            localVarHeaders = localVarHeaders.set('Authorization', 'Bearer ' + localVarCredential);
+        }
+
+        let localVarHttpHeaderAcceptSelected: string | undefined = options && options.httpHeaderAccept;
+        if (localVarHttpHeaderAcceptSelected === undefined) {
+            // to determine the Accept header
+            const httpHeaderAccepts: string[] = [
+                'application/json',
+                'application/vnd.apache.arrow.stream',
+                'application/problem+json'
+            ];
+            localVarHttpHeaderAcceptSelected = this.configuration.selectHeaderAccept(httpHeaderAccepts);
+        }
+        if (localVarHttpHeaderAcceptSelected !== undefined) {
+            localVarHeaders = localVarHeaders.set('Accept', localVarHttpHeaderAcceptSelected);
+        }
+
+        let localVarHttpContext: HttpContext | undefined = options && options.context;
+        if (localVarHttpContext === undefined) {
+            localVarHttpContext = new HttpContext();
+        }
+
+
+        // to determine the Content-Type header
+        const consumes: string[] = [
+            'application/json'
+        ];
+        const httpContentTypeSelected: string | undefined = this.configuration.selectHeaderContentType(consumes);
+        if (httpContentTypeSelected !== undefined) {
+            localVarHeaders = localVarHeaders.set('Content-Type', httpContentTypeSelected);
+        }
+
+        let responseType_: 'text' | 'json' | 'blob' = 'json';
+        if (localVarHttpHeaderAcceptSelected) {
+            if (localVarHttpHeaderAcceptSelected.startsWith('text')) {
+                responseType_ = 'text';
+            } else if (this.configuration.isJsonMime(localVarHttpHeaderAcceptSelected)) {
+                responseType_ = 'json';
+            } else {
+                responseType_ = 'blob';
+            }
+        }
+
+        let localVarPath = `/api/v2/data/field-data/${this.configuration.encodeParam({name: "fieldDataId", value: fieldDataId, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/field-values/query`;
+        return this.httpClient.request<FieldValues>('post', `${this.configuration.basePath}${localVarPath}`,
+            {
+                context: localVarHttpContext,
+                body: fieldValuesQuery,
                 responseType: <any>responseType_,
                 withCredentials: this.configuration.withCredentials,
                 headers: localVarHeaders,

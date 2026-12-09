@@ -10,6 +10,8 @@ D3, D14, D19, D23, D24, and the metadata part of D25), and the **area runtime sw
 `vcell-api-dto`, `vcell-api-mapping`, the fallback in `LocalUserMetaDbServerMessaging`) and the structure of
 the Phase 5 design ([`api-v2-run-control-design.md`](api-v2-run-control-design.md)).
 
+> **Amended 2026-12-06:** DM-5 (D23 VTU variable lists: RPC kept) and Q-2's desktop transport (raw bundle file access) are superseded for the desktop by [`api-v2-3d-viewer-data-design.md`](api-v2-3d-viewer-data-design.md) (decided 2026-12-06).
+
 §7 lists every decision with a recommended default, and the two questions that have no defensible default.
 
 Line numbers are from `master` at `053efe04c5`, pyvcell's `main` at `f3e5e3a` and vcell-fluxcd's `main` at
@@ -740,7 +742,7 @@ compared with `info` mapped back by the desktop's mapper:
 | DM-2 | URL | `/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/info`; field data `/api/v2/data/field-data/{fieldDataId}/info` | D-2 and D-22 name these |
 | DM-3 | Path simulation | the requested simulation **or** the one holding its data; reach is judged over it and the simulations that inherit its results and have the same owner (decided 2026-11-30, review round 4). Dev count 1 (2026-12-01, §6.4): 0 of 46,733 parented simulations have a parent of another owner, so the same-owner condition has no live cases today | the desktop only has the second (53 call sites, §1.2); same bytes either way. **Changes style §10.4's wording: open question Q-1** |
 | DM-4 | Functions | stored functions only; no `OutputContext` on `GET`; the desktop appends its own | D-9; one `.functions` file per job is the only per-dataset truth (§2.6) |
-| DM-5 | D23 VTU variable lists | moved to the Mesh group (D-7); RPC kept | computed from the mesh; its extra fields belong to the VTU representation |
+| DM-5 | D23 VTU variable lists | moved to the Mesh group (D-7); RPC kept | computed from the mesh; its extra fields belong to the VTU representation; superseded for the desktop 2026-12-06 (api-v2-3d-viewer-data-design.md). |
 | DM-6 | D25 | existence in `info`; content in Bulk results | content is result data |
 | DM-7 | Before storage | job row with `hasData`, else `404 no-results` | #1967: 904 of 907 crawled simulations had no data. Datasets with files but no row are counted first, and the counts recorded before step 6 exposes the endpoint (§6.4). 2026-12-01: both counts recorded (§6.4). Count 1: no cross-owner parents. Count 2 (23 most recently active user directories): of 631,117 datasets with files, 605,681 are orphaned (no `vc_simulation` row: correctly `404`, removed by `vcell-admin result-set-crawler`, informational); of the indexed ones, 1 has no job row and 334 a latest row without `hasData` (failed 260, stopped 53, stale running/dispatched from 2024 21; none completed), which the desktop already hides (it gates results on `hasData` too). The 23-directory sample was accepted as sufficient by the lead architect (2026-12-01). **Gate satisfied**; the 21 stale rows are a known data-quality item outside step 6 |
 | DM-8 | "Not run yet" | new problem type `no-results` (404) | lets clients tell it from `not-found` |

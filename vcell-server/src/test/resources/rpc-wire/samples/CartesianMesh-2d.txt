@@ -1,0 +1,678 @@
+$	cbit.vcell.solvers.CartesianMesh
+$.subdomainInfo	cbit.vcell.solvers.SubdomainInfo
+$.subdomainInfo.compartmentSubdomainInfos	cbit.vcell.solvers.SubdomainInfo$CompartmentSubdomainInfo[2]
+$.subdomainInfo.compartmentSubdomainInfos[0]	cbit.vcell.solvers.SubdomainInfo$CompartmentSubdomainInfo
+$.subdomainInfo.compartmentSubdomainInfos[0].name	"Cyt"
+$.subdomainInfo.compartmentSubdomainInfos[0].handle	Integer 1
+$.subdomainInfo.compartmentSubdomainInfos[1]	cbit.vcell.solvers.SubdomainInfo$CompartmentSubdomainInfo
+$.subdomainInfo.compartmentSubdomainInfos[1].name	"EC"
+$.subdomainInfo.compartmentSubdomainInfos[1].handle	Integer 0
+$.subdomainInfo.membraneSubdomainInfos	cbit.vcell.solvers.SubdomainInfo$MembraneSubdomainInfo[1]
+$.subdomainInfo.membraneSubdomainInfos[0]	cbit.vcell.solvers.SubdomainInfo$MembraneSubdomainInfo
+$.subdomainInfo.membraneSubdomainInfos[0].name	"Cyt_EC_membrane"
+$.subdomainInfo.membraneSubdomainInfos[0].insideCompartmentSubdomainInfo	cbit.vcell.solvers.SubdomainInfo$CompartmentSubdomainInfo
+$.subdomainInfo.membraneSubdomainInfos[0].insideCompartmentSubdomainInfo.name	"Cyt"
+$.subdomainInfo.membraneSubdomainInfos[0].insideCompartmentSubdomainInfo.handle	Integer 1
+$.subdomainInfo.membraneSubdomainInfos[0].outsideCompartmentSubdomainInfo	cbit.vcell.solvers.SubdomainInfo$CompartmentSubdomainInfo
+$.subdomainInfo.membraneSubdomainInfos[0].outsideCompartmentSubdomainInfo.name	"EC"
+$.subdomainInfo.membraneSubdomainInfos[0].outsideCompartmentSubdomainInfo.handle	Integer 0
+$.membraneElements	cbit.vcell.solvers.MembraneElement[52]
+$.membraneElements[0]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[0].memIndex	Integer 0
+$.membraneElements[0].insideIndex	Integer 20
+$.membraneElements[0].outsideIndex	Integer 5
+$.membraneElements[0].membraneNeighbors	int[2] [1, 5]
+$.membraneElements[0].area	Float 1.2866801
+$.membraneElements[0].normalX	Float 0.38268343
+$.membraneElements[0].normalY	Float 0.9238795
+$.membraneElements[0].normalZ	Float 0.0
+$.membraneElements[0].centroidX	Float -3.142857
+$.membraneElements[0].centroidY	Float -10.214286
+$.membraneElements[0].centroidZ	Float 0.5
+$.membraneElements[1]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[1].memIndex	Integer 1
+$.membraneElements[1].insideIndex	Integer 21
+$.membraneElements[1].outsideIndex	Integer 6
+$.membraneElements[1].membraneNeighbors	int[2] [2, 0]
+$.membraneElements[1].area	Float 1.5259773
+$.membraneElements[1].normalX	Float 0.19794522
+$.membraneElements[1].normalY	Float 0.9802131
+$.membraneElements[1].normalZ	Float 0.0
+$.membraneElements[1].centroidX	Float -1.5714285
+$.membraneElements[1].centroidY	Float -10.214286
+$.membraneElements[1].centroidZ	Float 0.5
+$.membraneElements[2]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[2].memIndex	Integer 2
+$.membraneElements[2].insideIndex	Integer 22
+$.membraneElements[2].outsideIndex	Integer 7
+$.membraneElements[2].membraneNeighbors	int[2] [3, 1]
+$.membraneElements[2].area	Float 1.5558817
+$.membraneElements[2].normalX	Float -2.9256945E-17
+$.membraneElements[2].normalY	Float 1.0
+$.membraneElements[2].normalZ	Float 0.0
+$.membraneElements[2].centroidX	Float 0.0
+$.membraneElements[2].centroidY	Float -10.214286
+$.membraneElements[2].centroidZ	Float 0.5
+$.membraneElements[3]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[3].memIndex	Integer 3
+$.membraneElements[3].insideIndex	Integer 23
+$.membraneElements[3].outsideIndex	Integer 8
+$.membraneElements[3].membraneNeighbors	int[2] [4, 2]
+$.membraneElements[3].area	Float 1.5259773
+$.membraneElements[3].normalX	Float -0.19794522
+$.membraneElements[3].normalY	Float 0.9802131
+$.membraneElements[3].normalZ	Float 0.0
+$.membraneElements[3].centroidX	Float 1.5714285
+$.membraneElements[3].centroidY	Float -10.214286
+$.membraneElements[3].centroidZ	Float 0.5
+$.membraneElements[4]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[4].memIndex	Integer 4
+$.membraneElements[4].insideIndex	Integer 24
+$.membraneElements[4].outsideIndex	Integer 9
+$.membraneElements[4].membraneNeighbors	int[2] [7, 3]
+$.membraneElements[4].area	Float 1.2866801
+$.membraneElements[4].normalX	Float -0.38268343
+$.membraneElements[4].normalY	Float 0.9238795
+$.membraneElements[4].normalZ	Float 0.0
+$.membraneElements[4].centroidX	Float 3.142857
+$.membraneElements[4].centroidY	Float -10.214286
+$.membraneElements[4].centroidZ	Float 0.5
+$.membraneElements[5]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[5].memIndex	Integer 5
+$.membraneElements[5].insideIndex	Integer 20
+$.membraneElements[5].outsideIndex	Integer 19
+$.membraneElements[5].membraneNeighbors	int[2] [6, 0]
+$.membraneElements[5].area	Float 1.0561991
+$.membraneElements[5].normalX	Float -0.4472136
+$.membraneElements[5].normalY	Float -0.8944272
+$.membraneElements[5].normalZ	Float 0.0
+$.membraneElements[5].centroidX	Float -3.9285715
+$.membraneElements[5].centroidY	Float -9.428572
+$.membraneElements[5].centroidZ	Float 0.5
+$.membraneElements[6]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[6].memIndex	Integer 6
+$.membraneElements[6].insideIndex	Integer 34
+$.membraneElements[6].outsideIndex	Integer 19
+$.membraneElements[6].membraneNeighbors	int[2] [5, 9]
+$.membraneElements[6].area	Float 1.0796666
+$.membraneElements[6].normalX	Float 0.49269882
+$.membraneElements[6].normalY	Float 0.8701999
+$.membraneElements[6].normalZ	Float 0.0
+$.membraneElements[6].centroidX	Float -4.714286
+$.membraneElements[6].centroidY	Float -8.642858
+$.membraneElements[6].centroidZ	Float 0.5
+$.membraneElements[7]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[7].memIndex	Integer 7
+$.membraneElements[7].insideIndex	Integer 24
+$.membraneElements[7].outsideIndex	Integer 25
+$.membraneElements[7].membraneNeighbors	int[2] [8, 4]
+$.membraneElements[7].area	Float 1.0561991
+$.membraneElements[7].normalX	Float -0.4472136
+$.membraneElements[7].normalY	Float 0.8944272
+$.membraneElements[7].normalZ	Float 0.0
+$.membraneElements[7].centroidX	Float 3.9285715
+$.membraneElements[7].centroidY	Float -9.428572
+$.membraneElements[7].centroidZ	Float 0.5
+$.membraneElements[8]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[8].memIndex	Integer 8
+$.membraneElements[8].insideIndex	Integer 40
+$.membraneElements[8].outsideIndex	Integer 25
+$.membraneElements[8].membraneNeighbors	int[2] [11, 7]
+$.membraneElements[8].area	Float 1.0796666
+$.membraneElements[8].normalX	Float -0.49269882
+$.membraneElements[8].normalY	Float 0.8701999
+$.membraneElements[8].normalZ	Float 0.0
+$.membraneElements[8].centroidX	Float 4.714286
+$.membraneElements[8].centroidY	Float -8.642858
+$.membraneElements[8].centroidZ	Float 0.5
+$.membraneElements[9]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[9].memIndex	Integer 9
+$.membraneElements[9].insideIndex	Integer 34
+$.membraneElements[9].outsideIndex	Integer 33
+$.membraneElements[9].membraneNeighbors	int[2] [10, 6]
+$.membraneElements[9].area	Float 1.0861713
+$.membraneElements[9].normalX	Float -0.56062883
+$.membraneElements[9].normalY	Float -0.82806724
+$.membraneElements[9].normalZ	Float 0.0
+$.membraneElements[9].centroidX	Float -5.5
+$.membraneElements[9].centroidY	Float -7.857143
+$.membraneElements[9].centroidZ	Float 0.5
+$.membraneElements[10]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[10].memIndex	Integer 10
+$.membraneElements[10].insideIndex	Integer 48
+$.membraneElements[10].outsideIndex	Integer 33
+$.membraneElements[10].membraneNeighbors	int[2] [9, 13]
+$.membraneElements[10].area	Float 1.131686
+$.membraneElements[10].normalX	Float 0.6339889
+$.membraneElements[10].normalY	Float 0.77334213
+$.membraneElements[10].normalZ	Float 0.0
+$.membraneElements[10].centroidX	Float -6.285714
+$.membraneElements[10].centroidY	Float -7.071429
+$.membraneElements[10].centroidZ	Float 0.5
+$.membraneElements[11]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[11].memIndex	Integer 11
+$.membraneElements[11].insideIndex	Integer 40
+$.membraneElements[11].outsideIndex	Integer 41
+$.membraneElements[11].membraneNeighbors	int[2] [12, 8]
+$.membraneElements[11].area	Float 1.0861713
+$.membraneElements[11].normalX	Float -0.56062883
+$.membraneElements[11].normalY	Float 0.82806724
+$.membraneElements[11].normalZ	Float 0.0
+$.membraneElements[11].centroidX	Float 5.5
+$.membraneElements[11].centroidY	Float -7.857143
+$.membraneElements[11].centroidZ	Float 0.5
+$.membraneElements[12]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[12].memIndex	Integer 12
+$.membraneElements[12].insideIndex	Integer 56
+$.membraneElements[12].outsideIndex	Integer 41
+$.membraneElements[12].membraneNeighbors	int[2] [15, 11]
+$.membraneElements[12].area	Float 1.131686
+$.membraneElements[12].normalX	Float -0.6339889
+$.membraneElements[12].normalY	Float 0.77334213
+$.membraneElements[12].normalZ	Float 0.0
+$.membraneElements[12].centroidX	Float 6.285714
+$.membraneElements[12].centroidY	Float -7.071429
+$.membraneElements[12].centroidZ	Float 0.5
+$.membraneElements[13]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[13].memIndex	Integer 13
+$.membraneElements[13].insideIndex	Integer 48
+$.membraneElements[13].outsideIndex	Integer 47
+$.membraneElements[13].membraneNeighbors	int[2] [14, 10]
+$.membraneElements[13].area	Float 1.131686
+$.membraneElements[13].normalX	Float -0.77334213
+$.membraneElements[13].normalY	Float -0.6339889
+$.membraneElements[13].normalZ	Float 0.0
+$.membraneElements[13].centroidX	Float -7.071429
+$.membraneElements[13].centroidY	Float -6.285714
+$.membraneElements[13].centroidZ	Float 0.5
+$.membraneElements[14]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[14].memIndex	Integer 14
+$.membraneElements[14].insideIndex	Integer 62
+$.membraneElements[14].outsideIndex	Integer 47
+$.membraneElements[14].membraneNeighbors	int[2] [13, 17]
+$.membraneElements[14].area	Float 1.0861713
+$.membraneElements[14].normalX	Float 0.82806724
+$.membraneElements[14].normalY	Float 0.56062883
+$.membraneElements[14].normalZ	Float 0.0
+$.membraneElements[14].centroidX	Float -7.857143
+$.membraneElements[14].centroidY	Float -5.5
+$.membraneElements[14].centroidZ	Float 0.5
+$.membraneElements[15]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[15].memIndex	Integer 15
+$.membraneElements[15].insideIndex	Integer 56
+$.membraneElements[15].outsideIndex	Integer 57
+$.membraneElements[15].membraneNeighbors	int[2] [16, 12]
+$.membraneElements[15].area	Float 1.131686
+$.membraneElements[15].normalX	Float -0.77334213
+$.membraneElements[15].normalY	Float 0.6339889
+$.membraneElements[15].normalZ	Float 0.0
+$.membraneElements[15].centroidX	Float 7.071429
+$.membraneElements[15].centroidY	Float -6.285714
+$.membraneElements[15].centroidZ	Float 0.5
+$.membraneElements[16]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[16].memIndex	Integer 16
+$.membraneElements[16].insideIndex	Integer 72
+$.membraneElements[16].outsideIndex	Integer 57
+$.membraneElements[16].membraneNeighbors	int[2] [19, 15]
+$.membraneElements[16].area	Float 1.0861713
+$.membraneElements[16].normalX	Float -0.82806724
+$.membraneElements[16].normalY	Float 0.56062883
+$.membraneElements[16].normalZ	Float 0.0
+$.membraneElements[16].centroidX	Float 7.857143
+$.membraneElements[16].centroidY	Float -5.5
+$.membraneElements[16].centroidZ	Float 0.5
+$.membraneElements[17]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[17].memIndex	Integer 17
+$.membraneElements[17].insideIndex	Integer 62
+$.membraneElements[17].outsideIndex	Integer 61
+$.membraneElements[17].membraneNeighbors	int[2] [18, 14]
+$.membraneElements[17].area	Float 1.0796666
+$.membraneElements[17].normalX	Float -0.8701999
+$.membraneElements[17].normalY	Float -0.49269882
+$.membraneElements[17].normalZ	Float 0.0
+$.membraneElements[17].centroidX	Float -8.642858
+$.membraneElements[17].centroidY	Float -4.714286
+$.membraneElements[17].centroidZ	Float 0.5
+$.membraneElements[18]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[18].memIndex	Integer 18
+$.membraneElements[18].insideIndex	Integer 76
+$.membraneElements[18].outsideIndex	Integer 61
+$.membraneElements[18].membraneNeighbors	int[2] [17, 21]
+$.membraneElements[18].area	Float 1.0561991
+$.membraneElements[18].normalX	Float 0.8944272
+$.membraneElements[18].normalY	Float 0.4472136
+$.membraneElements[18].normalZ	Float 0.0
+$.membraneElements[18].centroidX	Float -9.428572
+$.membraneElements[18].centroidY	Float -3.9285715
+$.membraneElements[18].centroidZ	Float 0.5
+$.membraneElements[19]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[19].memIndex	Integer 19
+$.membraneElements[19].insideIndex	Integer 72
+$.membraneElements[19].outsideIndex	Integer 73
+$.membraneElements[19].membraneNeighbors	int[2] [20, 16]
+$.membraneElements[19].area	Float 1.0796666
+$.membraneElements[19].normalX	Float -0.8701999
+$.membraneElements[19].normalY	Float 0.49269882
+$.membraneElements[19].normalZ	Float 0.0
+$.membraneElements[19].centroidX	Float 8.642858
+$.membraneElements[19].centroidY	Float -4.714286
+$.membraneElements[19].centroidZ	Float 0.5
+$.membraneElements[20]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[20].memIndex	Integer 20
+$.membraneElements[20].insideIndex	Integer 88
+$.membraneElements[20].outsideIndex	Integer 73
+$.membraneElements[20].membraneNeighbors	int[2] [22, 19]
+$.membraneElements[20].area	Float 1.0561991
+$.membraneElements[20].normalX	Float -0.8944272
+$.membraneElements[20].normalY	Float 0.4472136
+$.membraneElements[20].normalZ	Float 0.0
+$.membraneElements[20].centroidX	Float 9.428572
+$.membraneElements[20].centroidY	Float -3.9285715
+$.membraneElements[20].centroidZ	Float 0.5
+$.membraneElements[21]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[21].memIndex	Integer 21
+$.membraneElements[21].insideIndex	Integer 76
+$.membraneElements[21].outsideIndex	Integer 75
+$.membraneElements[21].membraneNeighbors	int[2] [23, 18]
+$.membraneElements[21].area	Float 1.2866801
+$.membraneElements[21].normalX	Float -0.9238795
+$.membraneElements[21].normalY	Float -0.38268343
+$.membraneElements[21].normalZ	Float 0.0
+$.membraneElements[21].centroidX	Float -10.214286
+$.membraneElements[21].centroidY	Float -3.142857
+$.membraneElements[21].centroidZ	Float 0.5
+$.membraneElements[22]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[22].memIndex	Integer 22
+$.membraneElements[22].insideIndex	Integer 88
+$.membraneElements[22].outsideIndex	Integer 89
+$.membraneElements[22].membraneNeighbors	int[2] [24, 20]
+$.membraneElements[22].area	Float 1.2866801
+$.membraneElements[22].normalX	Float -0.9238795
+$.membraneElements[22].normalY	Float 0.38268343
+$.membraneElements[22].normalZ	Float 0.0
+$.membraneElements[22].centroidX	Float 10.214286
+$.membraneElements[22].centroidY	Float -3.142857
+$.membraneElements[22].centroidZ	Float 0.5
+$.membraneElements[23]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[23].memIndex	Integer 23
+$.membraneElements[23].insideIndex	Integer 91
+$.membraneElements[23].outsideIndex	Integer 90
+$.membraneElements[23].membraneNeighbors	int[2] [25, 21]
+$.membraneElements[23].area	Float 1.5259773
+$.membraneElements[23].normalX	Float -0.9802131
+$.membraneElements[23].normalY	Float -0.19794522
+$.membraneElements[23].normalZ	Float 0.0
+$.membraneElements[23].centroidX	Float -10.214286
+$.membraneElements[23].centroidY	Float -1.5714285
+$.membraneElements[23].centroidZ	Float 0.5
+$.membraneElements[24]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[24].memIndex	Integer 24
+$.membraneElements[24].insideIndex	Integer 103
+$.membraneElements[24].outsideIndex	Integer 104
+$.membraneElements[24].membraneNeighbors	int[2] [26, 22]
+$.membraneElements[24].area	Float 1.5259773
+$.membraneElements[24].normalX	Float -0.9802131
+$.membraneElements[24].normalY	Float 0.19794522
+$.membraneElements[24].normalZ	Float 0.0
+$.membraneElements[24].centroidX	Float 10.214286
+$.membraneElements[24].centroidY	Float -1.5714285
+$.membraneElements[24].centroidZ	Float 0.5
+$.membraneElements[25]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[25].memIndex	Integer 25
+$.membraneElements[25].insideIndex	Integer 106
+$.membraneElements[25].outsideIndex	Integer 105
+$.membraneElements[25].membraneNeighbors	int[2] [27, 23]
+$.membraneElements[25].area	Float 1.5558817
+$.membraneElements[25].normalX	Float -1.0
+$.membraneElements[25].normalY	Float 2.9256945E-17
+$.membraneElements[25].normalZ	Float 0.0
+$.membraneElements[25].centroidX	Float -10.214286
+$.membraneElements[25].centroidY	Float 0.0
+$.membraneElements[25].centroidZ	Float 0.5
+$.membraneElements[26]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[26].memIndex	Integer 26
+$.membraneElements[26].insideIndex	Integer 118
+$.membraneElements[26].outsideIndex	Integer 119
+$.membraneElements[26].membraneNeighbors	int[2] [28, 24]
+$.membraneElements[26].area	Float 1.5558817
+$.membraneElements[26].normalX	Float -1.0
+$.membraneElements[26].normalY	Float -2.9256945E-17
+$.membraneElements[26].normalZ	Float 0.0
+$.membraneElements[26].centroidX	Float 10.214286
+$.membraneElements[26].centroidY	Float 0.0
+$.membraneElements[26].centroidZ	Float 0.5
+$.membraneElements[27]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[27].memIndex	Integer 27
+$.membraneElements[27].insideIndex	Integer 121
+$.membraneElements[27].outsideIndex	Integer 120
+$.membraneElements[27].membraneNeighbors	int[2] [29, 25]
+$.membraneElements[27].area	Float 1.5259773
+$.membraneElements[27].normalX	Float -0.9802131
+$.membraneElements[27].normalY	Float 0.19794522
+$.membraneElements[27].normalZ	Float 0.0
+$.membraneElements[27].centroidX	Float -10.214286
+$.membraneElements[27].centroidY	Float 1.5714285
+$.membraneElements[27].centroidZ	Float 0.5
+$.membraneElements[28]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[28].memIndex	Integer 28
+$.membraneElements[28].insideIndex	Integer 133
+$.membraneElements[28].outsideIndex	Integer 134
+$.membraneElements[28].membraneNeighbors	int[2] [31, 26]
+$.membraneElements[28].area	Float 1.5259773
+$.membraneElements[28].normalX	Float -0.9802131
+$.membraneElements[28].normalY	Float -0.19794522
+$.membraneElements[28].normalZ	Float 0.0
+$.membraneElements[28].centroidX	Float 10.214286
+$.membraneElements[28].centroidY	Float 1.5714285
+$.membraneElements[28].centroidZ	Float 0.5
+$.membraneElements[29]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[29].memIndex	Integer 29
+$.membraneElements[29].insideIndex	Integer 136
+$.membraneElements[29].outsideIndex	Integer 135
+$.membraneElements[29].membraneNeighbors	int[2] [30, 27]
+$.membraneElements[29].area	Float 1.2866801
+$.membraneElements[29].normalX	Float -0.9238795
+$.membraneElements[29].normalY	Float 0.38268343
+$.membraneElements[29].normalZ	Float 0.0
+$.membraneElements[29].centroidX	Float -10.214286
+$.membraneElements[29].centroidY	Float 3.142857
+$.membraneElements[29].centroidZ	Float 0.5
+$.membraneElements[30]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[30].memIndex	Integer 30
+$.membraneElements[30].insideIndex	Integer 136
+$.membraneElements[30].outsideIndex	Integer 151
+$.membraneElements[30].membraneNeighbors	int[2] [33, 29]
+$.membraneElements[30].area	Float 1.0561991
+$.membraneElements[30].normalX	Float -0.8944272
+$.membraneElements[30].normalY	Float 0.4472136
+$.membraneElements[30].normalZ	Float 0.0
+$.membraneElements[30].centroidX	Float -9.428572
+$.membraneElements[30].centroidY	Float 3.9285715
+$.membraneElements[30].centroidZ	Float 0.5
+$.membraneElements[31]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[31].memIndex	Integer 31
+$.membraneElements[31].insideIndex	Integer 148
+$.membraneElements[31].outsideIndex	Integer 149
+$.membraneElements[31].membraneNeighbors	int[2] [32, 28]
+$.membraneElements[31].area	Float 1.2866801
+$.membraneElements[31].normalX	Float -0.9238795
+$.membraneElements[31].normalY	Float -0.38268343
+$.membraneElements[31].normalZ	Float 0.0
+$.membraneElements[31].centroidX	Float 10.214286
+$.membraneElements[31].centroidY	Float 3.142857
+$.membraneElements[31].centroidZ	Float 0.5
+$.membraneElements[32]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[32].memIndex	Integer 32
+$.membraneElements[32].insideIndex	Integer 148
+$.membraneElements[32].outsideIndex	Integer 163
+$.membraneElements[32].membraneNeighbors	int[2] [31, 35]
+$.membraneElements[32].area	Float 1.0561991
+$.membraneElements[32].normalX	Float 0.8944272
+$.membraneElements[32].normalY	Float 0.4472136
+$.membraneElements[32].normalZ	Float 0.0
+$.membraneElements[32].centroidX	Float 9.428572
+$.membraneElements[32].centroidY	Float 3.9285715
+$.membraneElements[32].centroidZ	Float 0.5
+$.membraneElements[33]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[33].memIndex	Integer 33
+$.membraneElements[33].insideIndex	Integer 152
+$.membraneElements[33].outsideIndex	Integer 151
+$.membraneElements[33].membraneNeighbors	int[2] [34, 30]
+$.membraneElements[33].area	Float 1.0796666
+$.membraneElements[33].normalX	Float -0.8701999
+$.membraneElements[33].normalY	Float 0.49269882
+$.membraneElements[33].normalZ	Float 0.0
+$.membraneElements[33].centroidX	Float -8.642858
+$.membraneElements[33].centroidY	Float 4.714286
+$.membraneElements[33].centroidZ	Float 0.5
+$.membraneElements[34]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[34].memIndex	Integer 34
+$.membraneElements[34].insideIndex	Integer 152
+$.membraneElements[34].outsideIndex	Integer 167
+$.membraneElements[34].membraneNeighbors	int[2] [37, 33]
+$.membraneElements[34].area	Float 1.0861713
+$.membraneElements[34].normalX	Float -0.82806724
+$.membraneElements[34].normalY	Float 0.56062883
+$.membraneElements[34].normalZ	Float 0.0
+$.membraneElements[34].centroidX	Float -7.857143
+$.membraneElements[34].centroidY	Float 5.5
+$.membraneElements[34].centroidZ	Float 0.5
+$.membraneElements[35]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[35].memIndex	Integer 35
+$.membraneElements[35].insideIndex	Integer 162
+$.membraneElements[35].outsideIndex	Integer 163
+$.membraneElements[35].membraneNeighbors	int[2] [36, 32]
+$.membraneElements[35].area	Float 1.0796666
+$.membraneElements[35].normalX	Float -0.8701999
+$.membraneElements[35].normalY	Float -0.49269882
+$.membraneElements[35].normalZ	Float 0.0
+$.membraneElements[35].centroidX	Float 8.642858
+$.membraneElements[35].centroidY	Float 4.714286
+$.membraneElements[35].centroidZ	Float 0.5
+$.membraneElements[36]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[36].memIndex	Integer 36
+$.membraneElements[36].insideIndex	Integer 162
+$.membraneElements[36].outsideIndex	Integer 177
+$.membraneElements[36].membraneNeighbors	int[2] [35, 39]
+$.membraneElements[36].area	Float 1.0861713
+$.membraneElements[36].normalX	Float 0.82806724
+$.membraneElements[36].normalY	Float 0.56062883
+$.membraneElements[36].normalZ	Float 0.0
+$.membraneElements[36].centroidX	Float 7.857143
+$.membraneElements[36].centroidY	Float 5.5
+$.membraneElements[36].centroidZ	Float 0.5
+$.membraneElements[37]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[37].memIndex	Integer 37
+$.membraneElements[37].insideIndex	Integer 168
+$.membraneElements[37].outsideIndex	Integer 167
+$.membraneElements[37].membraneNeighbors	int[2] [38, 34]
+$.membraneElements[37].area	Float 1.131686
+$.membraneElements[37].normalX	Float -0.77334213
+$.membraneElements[37].normalY	Float 0.6339889
+$.membraneElements[37].normalZ	Float 0.0
+$.membraneElements[37].centroidX	Float -7.071429
+$.membraneElements[37].centroidY	Float 6.285714
+$.membraneElements[37].centroidZ	Float 0.5
+$.membraneElements[38]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[38].memIndex	Integer 38
+$.membraneElements[38].insideIndex	Integer 168
+$.membraneElements[38].outsideIndex	Integer 183
+$.membraneElements[38].membraneNeighbors	int[2] [41, 37]
+$.membraneElements[38].area	Float 1.131686
+$.membraneElements[38].normalX	Float -0.6339889
+$.membraneElements[38].normalY	Float 0.77334213
+$.membraneElements[38].normalZ	Float 0.0
+$.membraneElements[38].centroidX	Float -6.285714
+$.membraneElements[38].centroidY	Float 7.071429
+$.membraneElements[38].centroidZ	Float 0.5
+$.membraneElements[39]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[39].memIndex	Integer 39
+$.membraneElements[39].insideIndex	Integer 176
+$.membraneElements[39].outsideIndex	Integer 177
+$.membraneElements[39].membraneNeighbors	int[2] [40, 36]
+$.membraneElements[39].area	Float 1.131686
+$.membraneElements[39].normalX	Float -0.77334213
+$.membraneElements[39].normalY	Float -0.6339889
+$.membraneElements[39].normalZ	Float 0.0
+$.membraneElements[39].centroidX	Float 7.071429
+$.membraneElements[39].centroidY	Float 6.285714
+$.membraneElements[39].centroidZ	Float 0.5
+$.membraneElements[40]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[40].memIndex	Integer 40
+$.membraneElements[40].insideIndex	Integer 176
+$.membraneElements[40].outsideIndex	Integer 191
+$.membraneElements[40].membraneNeighbors	int[2] [39, 43]
+$.membraneElements[40].area	Float 1.131686
+$.membraneElements[40].normalX	Float 0.6339889
+$.membraneElements[40].normalY	Float 0.77334213
+$.membraneElements[40].normalZ	Float 0.0
+$.membraneElements[40].centroidX	Float 6.285714
+$.membraneElements[40].centroidY	Float 7.071429
+$.membraneElements[40].centroidZ	Float 0.5
+$.membraneElements[41]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[41].memIndex	Integer 41
+$.membraneElements[41].insideIndex	Integer 184
+$.membraneElements[41].outsideIndex	Integer 183
+$.membraneElements[41].membraneNeighbors	int[2] [42, 38]
+$.membraneElements[41].area	Float 1.0861713
+$.membraneElements[41].normalX	Float -0.56062883
+$.membraneElements[41].normalY	Float 0.82806724
+$.membraneElements[41].normalZ	Float 0.0
+$.membraneElements[41].centroidX	Float -5.5
+$.membraneElements[41].centroidY	Float 7.857143
+$.membraneElements[41].centroidZ	Float 0.5
+$.membraneElements[42]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[42].memIndex	Integer 42
+$.membraneElements[42].insideIndex	Integer 184
+$.membraneElements[42].outsideIndex	Integer 199
+$.membraneElements[42].membraneNeighbors	int[2] [45, 41]
+$.membraneElements[42].area	Float 1.0796666
+$.membraneElements[42].normalX	Float -0.49269882
+$.membraneElements[42].normalY	Float 0.8701999
+$.membraneElements[42].normalZ	Float 0.0
+$.membraneElements[42].centroidX	Float -4.714286
+$.membraneElements[42].centroidY	Float 8.642858
+$.membraneElements[42].centroidZ	Float 0.5
+$.membraneElements[43]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[43].memIndex	Integer 43
+$.membraneElements[43].insideIndex	Integer 190
+$.membraneElements[43].outsideIndex	Integer 191
+$.membraneElements[43].membraneNeighbors	int[2] [44, 40]
+$.membraneElements[43].area	Float 1.0861713
+$.membraneElements[43].normalX	Float -0.56062883
+$.membraneElements[43].normalY	Float -0.82806724
+$.membraneElements[43].normalZ	Float 0.0
+$.membraneElements[43].centroidX	Float 5.5
+$.membraneElements[43].centroidY	Float 7.857143
+$.membraneElements[43].centroidZ	Float 0.5
+$.membraneElements[44]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[44].memIndex	Integer 44
+$.membraneElements[44].insideIndex	Integer 190
+$.membraneElements[44].outsideIndex	Integer 205
+$.membraneElements[44].membraneNeighbors	int[2] [43, 50]
+$.membraneElements[44].area	Float 1.0796666
+$.membraneElements[44].normalX	Float 0.49269882
+$.membraneElements[44].normalY	Float 0.8701999
+$.membraneElements[44].normalZ	Float 0.0
+$.membraneElements[44].centroidX	Float 4.714286
+$.membraneElements[44].centroidY	Float 8.642858
+$.membraneElements[44].centroidZ	Float 0.5
+$.membraneElements[45]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[45].memIndex	Integer 45
+$.membraneElements[45].insideIndex	Integer 200
+$.membraneElements[45].outsideIndex	Integer 199
+$.membraneElements[45].membraneNeighbors	int[2] [46, 42]
+$.membraneElements[45].area	Float 1.0561991
+$.membraneElements[45].normalX	Float -0.4472136
+$.membraneElements[45].normalY	Float 0.8944272
+$.membraneElements[45].normalZ	Float 0.0
+$.membraneElements[45].centroidX	Float -3.9285715
+$.membraneElements[45].centroidY	Float 9.428572
+$.membraneElements[45].centroidZ	Float 0.5
+$.membraneElements[46]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[46].memIndex	Integer 46
+$.membraneElements[46].insideIndex	Integer 200
+$.membraneElements[46].outsideIndex	Integer 215
+$.membraneElements[46].membraneNeighbors	int[2] [47, 45]
+$.membraneElements[46].area	Float 1.2866801
+$.membraneElements[46].normalX	Float -0.38268343
+$.membraneElements[46].normalY	Float 0.9238795
+$.membraneElements[46].normalZ	Float 0.0
+$.membraneElements[46].centroidX	Float -3.142857
+$.membraneElements[46].centroidY	Float 10.214286
+$.membraneElements[46].centroidZ	Float 0.5
+$.membraneElements[47]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[47].memIndex	Integer 47
+$.membraneElements[47].insideIndex	Integer 201
+$.membraneElements[47].outsideIndex	Integer 216
+$.membraneElements[47].membraneNeighbors	int[2] [48, 46]
+$.membraneElements[47].area	Float 1.5259773
+$.membraneElements[47].normalX	Float -0.19794522
+$.membraneElements[47].normalY	Float 0.9802131
+$.membraneElements[47].normalZ	Float 0.0
+$.membraneElements[47].centroidX	Float -1.5714285
+$.membraneElements[47].centroidY	Float 10.214286
+$.membraneElements[47].centroidZ	Float 0.5
+$.membraneElements[48]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[48].memIndex	Integer 48
+$.membraneElements[48].insideIndex	Integer 202
+$.membraneElements[48].outsideIndex	Integer 217
+$.membraneElements[48].membraneNeighbors	int[2] [49, 47]
+$.membraneElements[48].area	Float 1.5558817
+$.membraneElements[48].normalX	Float 2.9256945E-17
+$.membraneElements[48].normalY	Float 1.0
+$.membraneElements[48].normalZ	Float 0.0
+$.membraneElements[48].centroidX	Float 0.0
+$.membraneElements[48].centroidY	Float 10.214286
+$.membraneElements[48].centroidZ	Float 0.5
+$.membraneElements[49]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[49].memIndex	Integer 49
+$.membraneElements[49].insideIndex	Integer 203
+$.membraneElements[49].outsideIndex	Integer 218
+$.membraneElements[49].membraneNeighbors	int[2] [51, 48]
+$.membraneElements[49].area	Float 1.5259773
+$.membraneElements[49].normalX	Float 0.19794522
+$.membraneElements[49].normalY	Float 0.9802131
+$.membraneElements[49].normalZ	Float 0.0
+$.membraneElements[49].centroidX	Float 1.5714285
+$.membraneElements[49].centroidY	Float 10.214286
+$.membraneElements[49].centroidZ	Float 0.5
+$.membraneElements[50]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[50].memIndex	Integer 50
+$.membraneElements[50].insideIndex	Integer 204
+$.membraneElements[50].outsideIndex	Integer 205
+$.membraneElements[50].membraneNeighbors	int[2] [51, 44]
+$.membraneElements[50].area	Float 1.0561991
+$.membraneElements[50].normalX	Float -0.4472136
+$.membraneElements[50].normalY	Float -0.8944272
+$.membraneElements[50].normalZ	Float 0.0
+$.membraneElements[50].centroidX	Float 3.9285715
+$.membraneElements[50].centroidY	Float 9.428572
+$.membraneElements[50].centroidZ	Float 0.5
+$.membraneElements[51]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[51].memIndex	Integer 51
+$.membraneElements[51].insideIndex	Integer 204
+$.membraneElements[51].outsideIndex	Integer 219
+$.membraneElements[51].membraneNeighbors	int[2] [50, 49]
+$.membraneElements[51].area	Float 1.2866801
+$.membraneElements[51].normalX	Float 0.38268343
+$.membraneElements[51].normalY	Float 0.9238795
+$.membraneElements[51].normalZ	Float 0.0
+$.membraneElements[51].centroidX	Float 3.142857
+$.membraneElements[51].centroidY	Float 10.214286
+$.membraneElements[51].centroidZ	Float 0.5
+$.contourElements	null
+$.meshRegionInfo	cbit.vcell.solvers.MeshRegionInfo
+$.meshRegionInfo.volumeRegionMapSubvolume	java.util.Vector size 2
+$.meshRegionInfo.volumeRegionMapSubvolume[0]	cbit.vcell.solvers.MeshRegionInfo$VolumeRegionMapSubvolume
+$.meshRegionInfo.volumeRegionMapSubvolume[0].volumeRegionID	Integer 0
+$.meshRegionInfo.volumeRegionMapSubvolume[0].subvolumeID	Integer 0
+$.meshRegionInfo.volumeRegionMapSubvolume[0].volumeRegionVolume	Double 165.44897959183703
+$.meshRegionInfo.volumeRegionMapSubvolume[0].subdomain	"EC"
+$.meshRegionInfo.volumeRegionMapSubvolume[1]	cbit.vcell.solvers.MeshRegionInfo$VolumeRegionMapSubvolume
+$.meshRegionInfo.volumeRegionMapSubvolume[1].volumeRegionID	Integer 1
+$.meshRegionInfo.volumeRegionMapSubvolume[1].subvolumeID	Integer 1
+$.meshRegionInfo.volumeRegionMapSubvolume[1].volumeRegionVolume	Double 318.55102040816394
+$.meshRegionInfo.volumeRegionMapSubvolume[1].subdomain	"Cyt"
+$.meshRegionInfo.membraneRegionMapVolumeRegion	java.util.Vector size 1
+$.meshRegionInfo.membraneRegionMapVolumeRegion[0]	cbit.vcell.solvers.MeshRegionInfo$MembraneRegionMapVolumeRegion
+$.meshRegionInfo.membraneRegionMapVolumeRegion[0].membraneRegionID	Integer 0
+$.meshRegionInfo.membraneRegionMapVolumeRegion[0].volumeRegionInsideID	Integer 1
+$.meshRegionInfo.membraneRegionMapVolumeRegion[0].volumeRegionOutsideID	Integer 0
+$.meshRegionInfo.membraneRegionMapVolumeRegion[0].membraneRegionSurface	Double 63.55456885667924
+$.meshRegionInfo.fieldCompressedVolumeElementMapVolumeRegion	byte[43] sha256=17dfbcc33e8f637f0174e0b179d8e8445c1a075e1ebb30bce34d3d6212599c76
+$.meshRegionInfo.fieldMembraneElementMapMembraneRegion	int[52] [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+$.meshRegionInfo.numVolumeElements	Integer 225
+$.size	org.vcell.util.ISize
+$.size.x	Integer 15
+$.size.y	Integer 15
+$.size.z	Integer 1
+$.origin	org.vcell.util.Origin
+$.origin.x	Double -11.0
+$.origin.y	Double -11.0
+$.origin.z	Double 0.0
+$.extent	org.vcell.util.Extent
+$.extent.x	Double 22.0
+$.extent.y	Double 22.0
+$.extent.z	Double 1.0
+$.version	"1.2"

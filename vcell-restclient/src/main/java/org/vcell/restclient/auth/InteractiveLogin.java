@@ -33,6 +33,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 public class InteractiveLogin {
     public final static String authClientID = "cjoWhd7W8A8znf7Z7vizyvKJCiqTgRtf";
@@ -47,6 +48,84 @@ public class InteractiveLogin {
     /** Set by the desktop client, so the login window can offer to contact VCell. */
     public static void setContactVCellAction(Consumer<Component> action) {
         InteractiveLogin.contactVCellAction = action;
+    }
+
+    /** Opens the login page in a browser; false if it could not. */
+    private static volatile Predicate<URI> browserOpener = SystemBrowser::open;
+
+    /**
+     * Replaces how the login page is opened (tests, and the debug bridge's stand-in for a browser); null restores the
+     * system browser. The opener answers whether it opened the page: false shows the login address instead.
+     */
+    public static void setBrowserOpener(Predicate<URI> opener) {
+        InteractiveLogin.browserOpener = opener == null ? SystemBrowser::open : opener;
+    }
+
+    /**
+     * A login in progress, from its start until it returns: the browser's redirect reaches it through its queue, and
+     * cancelling it ends its wait at once with {@link UserCancelException#CANCEL_GENERIC}, before or during the wait.
+     */
+    static final class PendingLogin {
+        private final BlockingQueue<String> redirects = new LinkedBlockingQueue<>();  // unbounded: a cancel is never refused
+        private volatile boolean cancelled = false;
+
+        void cancel() {
+            this.cancelled = true;
+            this.redirects.offer(LOGIN_CANCELLED);
+        }
+
+        void redirected(String redirectURI) {
+            this.redirects.offer(redirectURI);
+        }
+
+        /** The browser's redirect, or null if none came in time; throws if the login was cancelled. */
+        String awaitRedirect(long timeout, TimeUnit unit) throws InterruptedException {
+            this.throwIfCancelled();
+            String redirectURI = this.redirects.poll(timeout, unit);
+            this.throwIfCancelled();
+            return redirectURI;
+        }
+
+        void throwIfCancelled() {
+            if (this.cancelled) throw UserCancelException.CANCEL_GENERIC;
+        }
+
+        boolean isCancelled() {
+            return this.cancelled;
+        }
+    }
+
+    /** The login in progress, if any: at most one, since a new login supersedes the one before it. */
+    private static final AtomicReference<PendingLogin> pendingLogin = new AtomicReference<>();
+
+    /** Starts a login, cancelling any login still in progress: the newest sign-in is the one the user wants. */
+    static PendingLogin beginLogin() {
+        PendingLogin login = new PendingLogin();
+        PendingLogin superseded = pendingLogin.getAndSet(login);
+        if (superseded != null) superseded.cancel();
+        return login;
+    }
+
+    /** The login has returned, one way or another: nothing is left to cancel. */
+    static void endLogin(PendingLogin login) {
+        pendingLogin.compareAndSet(login, null);
+    }
+
+    /**
+     * Cancels the login in progress, if any, from any thread: a login waiting for the browser stops waiting, closes its
+     * callback server and throws {@link UserCancelException#CANCEL_GENERIC}; one not yet waiting throws as soon as it
+     * gets there, and one past the browser throws before it returns. True if there was one to cancel.
+     */
+    public static boolean cancelPendingLogin() {
+        PendingLogin login = pendingLogin.getAndSet(null);
+        if (login == null) return false;
+        login.cancel();
+        return true;
+    }
+
+    /** Whether a login is in progress (waiting for the browser, typically). */
+    public static boolean isLoginPending() {
+        return pendingLogin.get() != null;
     }
 
 
@@ -92,6 +171,17 @@ public class InteractiveLogin {
 
     /** As {@link #login(URI, URI, boolean)}, but opening the authorization server's sign-up screen if {@code signUp}. */
     public static AuthApiClient login(URI authServerUri, URI apiBaseUri, boolean ignoreSSLCertProblems, boolean signUp) throws URISyntaxException, IOException, ParseException {
+        PendingLogin login = beginLogin();
+        try {
+            AuthApiClient signedIn = login(login, authServerUri, apiBaseUri, ignoreSSLCertProblems, signUp);
+            login.throwIfCancelled();   // cancelled while the code was exchanged for tokens: the sign-in is not wanted
+            return signedIn;
+        } finally {
+            endLogin(login);
+        }
+    }
+
+    private static AuthApiClient login(PendingLogin login, URI authServerUri, URI apiBaseUri, boolean ignoreSSLCertProblems, boolean signUp) throws URISyntaxException, IOException, ParseException {
         URI successRedirectURI = new URI(apiBaseUri+( apiBaseUri.getHost().equals("localhost")?  "" : "/login_success"));
 
         // Retrieve OpenID Provider Metadata
@@ -138,7 +228,7 @@ public class InteractiveLogin {
             authorizationResponse = getAuthorizationResponseManual(authRequestURI);
         } else {
             // the browser is redirected back to the local web server, however the login page was opened
-            authorizationResponse = getAuthorizationResponseAutomated(callbackServer, callback_endpoint_path, authRequestURI, successRedirectURI);
+            authorizationResponse = getAuthorizationResponseAutomated(login, callbackServer, callback_endpoint_path, authRequestURI, successRedirectURI);
             SystemBrowser.requestForeground();
         }
 
@@ -214,9 +304,8 @@ public class InteractiveLogin {
      * @throws ParseException
      */
 
-    private static AuthorizationResponse getAuthorizationResponseAutomated(HttpServer httpServer, String callback_endpoint_path, URI authRequestURI, URI successRedirectURI) throws IOException, ParseException {
+    static AuthorizationResponse getAuthorizationResponseAutomated(PendingLogin login, HttpServer httpServer, String callback_endpoint_path, URI authRequestURI, URI successRedirectURI) throws IOException, ParseException {
         AuthorizationResponse authorizationResponse;
-        final BlockingQueue<String> authorizationCodeURIQueue = new LinkedBlockingQueue<>(1);
         JDialog loginAddressWindow = null;
 
         InetSocketAddress addr = httpServer.getAddress();
@@ -230,7 +319,7 @@ public class InteractiveLogin {
             });
             httpServer.createContext(callback_endpoint_path, exchange -> {
                 System.out.println("received redirect URI with authorization code from web server");
-                authorizationCodeURIQueue.offer(exchange.getRequestURI().toString());
+                login.redirected(exchange.getRequestURI().toString());
                 System.out.println("added redirect URI to queue");
                 // redirect the user to https://vcellapi-test.cam.uchc.edu with a 303 status
                 exchange.getResponseHeaders().add("Location", String.valueOf(successRedirectURI));
@@ -252,18 +341,16 @@ public class InteractiveLogin {
 
             // open browser to authRequestURI
             System.out.println("opening browser to "+authRequestURI);
-            if (!SystemBrowser.open(authRequestURI)) {
+            login.throwIfCancelled();   // cancelled before the browser was asked: don't open it
+            if (!InteractiveLogin.browserOpener.test(authRequestURI)) {
                 System.out.println("no browser could be opened, showing the login address instead");
-                loginAddressWindow = InteractiveLogin.showLoginAddress(authRequestURI,
-                        () -> authorizationCodeURIQueue.offer(InteractiveLogin.LOGIN_CANCELLED));
+                loginAddressWindow = InteractiveLogin.showLoginAddress(authRequestURI, login::cancel);
             }
 
             System.out.println("waiting up to 10 minutes for authorization code from web server via queue");
-            // wait for authorization response from web server
-            String authorizationCodeURI = authorizationCodeURIQueue.poll(600, TimeUnit.SECONDS); // wait for server to process the request
-            if (InteractiveLogin.LOGIN_CANCELLED.equals(authorizationCodeURI)) {
-                throw UserCancelException.CANCEL_GENERIC;
-            }
+            // wait for authorization response from web server; a cancel (the login address window's, or the user
+            // choosing something else in VCell: cancelPendingLogin) ends the wait at once
+            String authorizationCodeURI = login.awaitRedirect(600, TimeUnit.SECONDS);
             System.out.println("authorization code " + authorizationCodeURI + " received from web server via queue");
             if (authorizationCodeURI == null) {
                 String message = "If you desire to login, please click Account -> Login, for the login window has expired.";

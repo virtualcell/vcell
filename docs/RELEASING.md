@@ -409,6 +409,11 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
       added**, with revised numbers, dev first (a trial re-run is in progress in a separate PR). `limit-connections` must
       be at least 64 (the 30-desktop classroom held about 60 requests in flight); the other values stay as D20-10
       decided unless the dev trial says otherwise.
+14. **Move the RPC wire-compatibility baseline to the release tag**, once the release is tagged
+    ([`rpc-wire-compatibility.md`](rpc-wire-compatibility.md), "Moving the baseline at a release"): set
+    `vcell-server/src/test/resources/rpc-wire/baseline-ref` to the tag, rewrite the golden samples from a checkout of
+    the tag with `-Drpc.wire.rebaseline=true`, and commit both to master. Until then the reverse check compares against
+    master, not against the desktops prod users will run. No prod access needed.
 
 **Decided for the first master-line release (lead architect, 2026-12-03):**
 
@@ -432,18 +437,19 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
   (about 53 more), and stage adds its own pools. The session check (Jim, DBA) is still open.
 - **vcell-fluxcd #75's content is approved**; it merges only at the cutover, with the image bump. It also carries
   vcell-fluxcd #52 (`/api/v0/` on its own Ingress, with the crawler refusal), folded in on 2026-12-03.
-- **Prod installers ship with the browser 3D field viewer and FEniCSx turned off** (lead architect, 2026-12-05); both
-  are rolled out on prod later. The gates are baked into each installer's vmoptions (`-Dvcell.fieldViewer.enabled`,
-  `-Dvcell.fenics.enabled`) when it is built, from `VCELL_FIELDVIEWER_ENABLED` / `VCELL_FENICS_ENABLED` in the site
-  config, which `docker/swarm/serverconfig-uch.sh` writes: `false` in its `REL` case, `true` for every other site. So
-  turning either on for prod is not a server setting: change the `REL` line in `serverconfig-uch.sh` (merge it, cut a
-  release), then run CD-sites for `rel` with that release to build the installers and publish them to `webstart/Rel`
-  (the usual two runs: build, then `publish_installers_only`). Only installers built after the change carry it; that an
-  in-place update rewrites an existing install's `vmoptions` file is install4j's behaviour and has not been checked
-  here. A user can turn one on for themselves by editing their installed `vmoptions` file. Turning them on adds
-  capabilities only, so it needs no advance notice to users (lead architect, 2026-12-05), only the usual permission for
-  a prod change (plan §5.1 rule 1). See
-  [`docker/build/installers/README.md`](../docker/build/installers/README.md).
+- **Prod installers ship with the browser 3D field viewer and FEniCSx turned on** (team decision 2026-12-07,
+  relayed by the lead architect; supersedes the 2026-12-05 decision to ship them off): both go live on prod at the
+  Jan 5, 2027 cutover, not behind feature flags. The gates stay as a kill switch. They are baked into each installer's
+  vmoptions (`-Dvcell.fieldViewer.enabled`, `-Dvcell.fenics.enabled`) when it is built, from
+  `VCELL_FIELDVIEWER_ENABLED` / `VCELL_FENICS_ENABLED` in the site config, which `docker/swarm/serverconfig-uch.sh`
+  writes: `true` for every site, set explicitly in its `REL` case. So turning either off for prod is not a server
+  setting: set the `REL` line in `serverconfig-uch.sh` to `false` (merge it, cut a release), then run CD-sites for
+  `rel` with that release to build the installers and publish them to `webstart/Rel` (the usual two runs: build, then
+  `publish_installers_only`). Only installers built after the change carry it; that an in-place update rewrites an
+  existing install's `vmoptions` file is install4j's behaviour and has not been checked here. A user can turn one off
+  for themselves by editing their installed `vmoptions` file. Because both are on, the cutover's stage rehearsal and
+  prod verification include a FEniCSx run and opening its results, and a finite-volume run, in the 3D field viewer.
+  See [`docker/build/installers/README.md`](../docker/build/installers/README.md).
 
 ## Moving prod to the master line: retiring 8.1 desktops
 

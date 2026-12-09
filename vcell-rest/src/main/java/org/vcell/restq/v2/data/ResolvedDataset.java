@@ -31,8 +31,10 @@ public final class ResolvedDataset {
      * that changes the JSON changes every {@code resultsVersion} too (design §4.2). {@code /2}: the spatial fields of
      * field-values design step 5 ({@code dimension}, {@code origin}, {@code extent}, {@code lengthUnit}, {@code meshes}).
      * {@code /3}: NFSim results are {@code nonspatial}, no longer {@code finite-volume} (decision 2026-12-03).
+     * {@code /4}: {@code outputs.tables}, {@code outputs.langevinTrajectory} and {@code outputs.langevinSiteIds}
+     * (docs/api-v2-nonspatial-results-design.md §3.4).
      */
-    static final String REPRESENTATION_VERSION = "dataset-info/3";
+    static final String REPRESENTATION_VERSION = "dataset-info/4";
 
     /** {@link #REPRESENTATION_VERSION} of a field data set's {@code info}: the same record, without functions (DM §2.2). */
     static final String FIELD_DATA_REPRESENTATION_VERSION = "field-data/" + REPRESENTATION_VERSION;

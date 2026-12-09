@@ -223,6 +223,26 @@ public class DatasetInfoAnonymousOffTest {
     }
 
     /**
+     * The non-spatial endpoints (non-spatial results design §5.1) follow the same switch, before validation or storage.
+     */
+    @Test
+    public void theNonSpatialEndpointsAre401ForAnAnonymousCaller() throws Exception {
+        for (String path : List.of(NonSpatialResourceTest.table(publicSim, 0, "values"),
+                NonSpatialResourceTest.table(publicSim, 0, "not-a-table"),
+                NonSpatialResourceTest.table("abc", 0, "mean"),
+                NonSpatialResourceTest.jobPath(publicSim, 0) + "/langevin-trajectory",
+                NonSpatialResourceTest.jobPath(publicSim, 0) + "/langevin-trajectory/site-ids",
+                NonSpatialResourceTest.jobPath(publicSim, 0) + "/nfsim-species")) {
+            Response response = spec().get(path);
+            DatasetInfoResourceTest.assertProblem(response, 401, ProblemType.NOT_AUTHENTICATED);
+            response.then().header("WWW-Authenticate", equalTo("Bearer"));
+            Response unlinked = spec().auth().oauth2(keycloakClient.getAccessToken(TestOIDCUsers.bob.name())).get(path);
+            DatasetInfoResourceTest.assertProblem(unlinked, 401, ProblemType.NOT_AUTHENTICATED);
+        }
+        assertEquals(0, storage.touched.get(), "refused before storage");
+    }
+
+    /**
      * The query endpoint (field-values design step 7) follows the same switch, before its body is validated or storage
      * read: a POST is held to the same read access as the GET.
      */

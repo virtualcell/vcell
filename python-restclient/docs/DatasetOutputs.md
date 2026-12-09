@@ -6,7 +6,11 @@ Which outputs of the dataset exist besides its variables. Their content is read 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
 **particles** | **bool** | True when particle positions were saved (spatial stochastic results). | 
-**nfsim_molecular_configurations** | **bool** | True when NFSim molecular configurations were saved. | 
+**nfsim_molecular_configurations** | **bool** | True when NFSim molecular configurations were saved (read them at …/nfsim-species). | 
+**tables** | [**List[NonSpatialTableId]**](NonSpatialTableId.md) | The non-spatial tables the dataset has (read each at …/tables/{table}): &#39;values&#39; for every non-spatial result, and the Langevin batch tables whose files exist. Empty for spatial results. | 
+**langevin_trajectory** | **bool** | True when a SpringSaLaD (Langevin) trajectory of the first run was saved (read it at …/langevin-trajectory). | 
+**langevin_site_ids** | **bool** | True when the names of the trajectory&#39;s sites were saved (read them at …/langevin-trajectory/site-ids). | 
+**vtu** | **bool** | True when the dataset has VTU meshes (read them at …/vtu/variables, …/vtu/meshes and …/vtu/field-values): Chombo results saved in Chombo&#39;s format, and moving boundary results. False for every other result, including Chombo results saved only in VCell&#39;s format. | 
 
 ## Example
 

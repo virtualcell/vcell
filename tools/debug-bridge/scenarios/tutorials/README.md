@@ -303,7 +303,8 @@ the ten shape fields in `AddShapeJPanel`, `EventsTable`, `EventActionsTable`,
 `EventSingleTimeTextField`, `OutputFunctionsTable`, `FunctionDomainComboBox`,
 `PreviousButton`, `FinishButton`, `DomainRegionsList`, `AutoMergeButton`,
 `HistogramPanel`, `HistogramApplyButton`, `ParameterEstimationParametersTable`,
-`AddEstimationParameterButton`, `ParameterEstimationResultsTable`, `SolveByCopasiButton`,
+`AddEstimationParameterButton`, `AddEstimationTaskButton`, `ParameterEstimationTaskTable`,
+`ParameterEstimationResultsTable`, `SolveByCopasiButton`,
 `ExperimentalDataMappingTable`, `NumberOfParticlesRadioButton`, `PathwayPreviewTable`,
 `PathwayPreviewImportButton`, `PathwayObjectsTable`, `PhysiologyLinksButton` and
 `ReactionReversibleCheckBox` (a bare checkbox whose label is a separate JLabel, so it had

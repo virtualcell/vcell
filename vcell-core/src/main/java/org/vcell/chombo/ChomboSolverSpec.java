@@ -12,6 +12,8 @@ import java.util.Iterator;
 import java.util.List;
 
 import org.apache.commons.lang3.builder.EqualsBuilder;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.vcell.chombo.RefinementRoi.RoiType;
 import org.vcell.util.CommentStringTokenizer;
 import org.vcell.util.Compare;
@@ -27,6 +29,7 @@ import cbit.vcell.solver.SolverUtilities;
 
 @SuppressWarnings("serial")
 public class ChomboSolverSpec implements Matchable, Serializable, VetoableChangeListener {
+	private static final Logger lg = LogManager.getLogger(ChomboSolverSpec.class);
 	
 	public static final int defaultRefineRatio = 2;
 	
@@ -292,6 +295,10 @@ public class ChomboSolverSpec implements Matchable, Serializable, VetoableChange
 
 	public void readVCML(CommentStringTokenizer tokens) throws DataAccessException {
 		viewLevel = null;
+		boolean bTagsGrowRead = false;
+		// values older writers stored per refinement level or ROI (see readVCMLRefinementRois)
+		List<Integer> legacyTagsGrows = new ArrayList<>();
+		List<Integer> legacyRefineRatios = new ArrayList<>();
 		
 		String token = tokens.nextToken();
 		if (token.equalsIgnoreCase(VCML.ChomboSolverSpec)) {
@@ -342,7 +349,7 @@ public class ChomboSolverSpec implements Matchable, Serializable, VetoableChange
 			}
 			else if (token.equalsIgnoreCase(VCML.MeshRefinement))
 			{
-				readVCMLRefinementRois(tokens);
+				readVCMLRefinementRois(tokens, legacyTagsGrows, legacyRefineRatios);
 			}
 			else if (token.equalsIgnoreCase(VCML.TimeBounds))
 			{
@@ -356,15 +363,38 @@ public class ChomboSolverSpec implements Matchable, Serializable, VetoableChange
 			else if (token.equalsIgnoreCase(VCML.TagsGrow)) {
 				token = tokens.nextToken();
 				tagsGrow = Integer.parseInt(token);
+				bTagsGrowRead = true;
 			}
 			else
 			{
 				throw new DataAccessException("unexpected token " + token);
 			}
 		}
+		// Older writers stored TagsGrow per level or per ROI; the solver now takes one value. The spec's own value,
+		// if written, wins; otherwise the largest legacy value (they agree in every description seen).
+		if (!bTagsGrowRead && !legacyTagsGrows.isEmpty())
+		{
+			tagsGrow = legacyTagsGrows.stream().max(Integer::compare).get();
+		}
+		// a legacy refine ratio other than the default is kept for the solver input (the ratios are not written back)
+		if (legacyRefineRatios.stream().anyMatch(r -> r != defaultRefineRatio))
+		{
+			refineRatioList = legacyRefineRatios;
+		}
 	}
 	
-	private void readVCMLRefinementRois(CommentStringTokenizer tokens) throws DataAccessException {
+	/**
+	 * Reads the {@code MeshRefinement} block. Two forms are stored in the database:
+	 * <ul>
+	 * <li>{@code RefinementRoi} blocks (2015-03 on; written by {@link RefinementRoi#getVCML()}). Until 2017-03 each
+	 * carried its own {@code TagsGrow}, collected into {@code legacyTagsGrows}.</li>
+	 * <li>{@code RefinementLevel} blocks (2012-11 to 2015-03), one per level, finest last:
+	 * {@code RefinementLevel { RefineRatio r [TagsGrow t] [ROIExpression e;] }}. Each becomes a membrane ROI at that
+	 * level, as the 2015 XML reader converted them; see {@link #readVCMLLegacyRefinementLevel}.</li>
+	 * </ul>
+	 */
+	private void readVCMLRefinementRois(CommentStringTokenizer tokens, List<Integer> legacyTagsGrows,
+			List<Integer> legacyRefineRatios) throws DataAccessException {
 		// BeginToken
 		String token = tokens.nextToken();
 		if (!token.equalsIgnoreCase(VCML.BeginBlock)) {
@@ -375,7 +405,16 @@ public class ChomboSolverSpec implements Matchable, Serializable, VetoableChange
 			if (token.equalsIgnoreCase(VCML.RefinementRoi)) 
 			{
 				RefinementRoi roi = new RefinementRoi(tokens);
+				if (roi.getLegacyTagsGrow() != null)
+				{
+					legacyTagsGrows.add(roi.getLegacyTagsGrow());
+				}
 				addRefinementRoi(roi);			
+			}
+			else if (token.equalsIgnoreCase(VCML.RefinementLevel))
+			{
+				int level = legacyRefineRatios.size() + 1;
+				addRefinementRoi(readVCMLLegacyRefinementLevel(tokens, level, legacyTagsGrows, legacyRefineRatios));
 			}
 			else if (token.equalsIgnoreCase(VCML.EndBlock)) {
 				return;
@@ -385,6 +424,56 @@ public class ChomboSolverSpec implements Matchable, Serializable, VetoableChange
 			}
 		}
 		throw new DataAccessException("unclosed refinement level block");
+	}
+
+	/**
+	 * One {@code RefinementLevel} block of the 2012-11 to 2015-03 format (the {@code RefinementLevel} class removed in
+	 * f585de3fa3). The writer then sent each level's ratio, and its ROI expression if it had one, to the solver; a
+	 * level with no ROI refined every irregular (membrane) cell. So the level becomes a membrane ROI with its
+	 * expression, or {@code 1.0} (all membrane cells, as {@link RefinementRoi#createNewRoi} makes) without one. An
+	 * expression that does not parse is dropped, as that reader did, which leaves the level without an ROI.
+	 */
+	private RefinementRoi readVCMLLegacyRefinementLevel(CommentStringTokenizer tokens, int level,
+			List<Integer> legacyTagsGrows, List<Integer> legacyRefineRatios) throws DataAccessException {
+		String token = tokens.nextToken();
+		if (!token.equalsIgnoreCase(VCML.BeginBlock)) {
+			throw new DataAccessException("unexpected token " + token + " expecting " + VCML.BeginBlock);
+		}
+		int refineRatio = defaultRefineRatio;
+		String roiExpression = null;
+		while (tokens.hasMoreTokens()) {
+			token = tokens.nextToken();
+			if (token.equalsIgnoreCase(VCML.EndBlock)) {
+				legacyRefineRatios.add(refineRatio);
+				final String membraneDefault = "1.0";
+				if (roiExpression != null && !roiExpression.trim().isEmpty()) {
+					try {
+						return new RefinementRoi(RoiType.Membrane, level, roiExpression);
+					} catch (ExpressionException e) {
+						lg.warn("invalid " + VCML.ROIExpression + " '" + roiExpression + "' in " + VCML.RefinementLevel
+								+ " " + level + ", ignored: " + e.getMessage());
+					}
+				}
+				try {
+					return new RefinementRoi(RoiType.Membrane, level, membraneDefault);
+				} catch (ExpressionException e) {
+					throw new DataAccessException(e.getMessage(), e);
+				}
+			}
+			else if (token.equalsIgnoreCase(VCML.RefineRatio)) {
+				refineRatio = Integer.parseInt(tokens.nextToken());
+			}
+			else if (token.equalsIgnoreCase(VCML.TagsGrow)) {
+				legacyTagsGrows.add(Integer.parseInt(tokens.nextToken()));
+			}
+			else if (token.equalsIgnoreCase(VCML.ROIExpression)) {
+				roiExpression = tokens.readToSemicolon();
+			}
+			else {
+				throw new DataAccessException("unexpected token in " + VCML.RefinementLevel + " " + token);
+			}
+		}
+		throw new DataAccessException("unclosed " + VCML.RefinementLevel + " block");
 	}
 
 	public void setMaxBoxSize(int newValue) throws PropertyVetoException {

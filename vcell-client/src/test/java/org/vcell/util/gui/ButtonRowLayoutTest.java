@@ -43,7 +43,7 @@ public class ButtonRowLayoutTest {
 			JPanel row = ButtonRowLayoutTest.row();
 			ButtonRowLayout layout = (ButtonRowLayout) row.getLayout();
 			assertEquals(1, layout.lines(row, 2000).size(), "everything fits");
-			assertEquals(2, layout.lines(row, 220 + 8 + 150 + 8 + 200 + 8 + 50).size(), "the search leads; the last button wraps");
+			assertEquals(2, layout.lines(row, 150 + 8 + 200 + 8 + 100 + 8 + 220 - 1).size(), "the buttons fit; the search, last, wraps");
 			assertEquals(4, layout.lines(row, 230).size(), "the search, then each button alone");
 		});
 	}
@@ -54,13 +54,12 @@ public class ButtonRowLayoutTest {
 			JPanel row = ButtonRowLayoutTest.row();
 			row.setSize(1000, 40);
 			row.doLayout();
-			java.awt.Component search = row.getComponent(0);
-			assertEquals("SearchGroup", search.getName(), "the search comes first");
-			java.awt.Component lastButton = row.getComponent(3);
-			assertEquals(1000 - 4, lastButton.getX() + lastButton.getWidth(), "the search takes the spare width: the buttons end at the right edge");
+			java.awt.Component search = row.getComponent(3);
+			assertEquals("SearchGroup", search.getName(), "the buttons come first, the search last");
+			assertEquals(1000 - 4, search.getX() + search.getWidth(), "the search takes the spare width, to the right edge");
 			row.setSize(300, 200);
 			row.doLayout();
-			assertTrue(row.getComponent(1).getY() > row.getComponent(0).getY(), "narrow: the buttons wrap under the search");
+			assertTrue(row.getComponent(3).getY() > row.getComponent(0).getY(), "narrow: the search wraps under the buttons");
 		});
 	}
 }

@@ -1,0 +1,50 @@
+SolverTaskDescription {
+TaskType Unsteady
+SolverDescription "Chombo Standalone"
+UseSymbolicJacobian false
+TimeBounds {
+   StartingTime 0.0
+   EndingTime 1.0
+}
+
+TimeStep {
+   DefaultTimeStep 1.0E-4
+   MinimumTimeStep 1.0E-4
+   MaximumTimeStep 1.0E-4
+}
+
+ErrorTolerance {
+   AbsoluteErrorTol 1.0E-9
+   RelativeErrorTol 1.0E-8
+}
+
+OutputOptions {
+    OutputTimeStep 1.0
+}
+
+	SundialsSolverOptions {
+		MaxOrderAdvection 2
+	}
+ChomboSolverSpec {
+	MaxBoxSize 64
+	FillRatio 0.9
+	SaveVCellOutput true
+	SaveChomboOutput false
+	MeshRefinement {
+RefinementRoi {
+RoiType Membrane
+Level 1
+TagsGrow 2
+	ROIExpression 1.0;
+}
+RefinementRoi {
+RoiType Volume
+Level 4
+TagsGrow 2
+	ROIExpression (y > 0.0);
+}
+	}
+}
+
+	NumProcessors 1
+}

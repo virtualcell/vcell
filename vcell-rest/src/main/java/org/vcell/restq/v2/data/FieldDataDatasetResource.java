@@ -8,7 +8,9 @@ import io.quarkus.security.identity.SecurityIdentity;
 import io.vertx.ext.web.RoutingContext;
 import jakarta.annotation.security.PermitAll;
 import jakarta.inject.Inject;
+import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.GET;
+import jakarta.ws.rs.POST;
 import jakarta.ws.rs.HeaderParam;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
@@ -387,8 +389,8 @@ public class FieldDataDatasetResource {
                     + "vcell.kind, vcell.domain, vcell.timeIndex, vcell.time, vcell.meshId, vcell.subdomain, "
                     + "vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON "
                     + "limit of values (413 above it). The variable may be a function stored with the field data, evaluated "
-                    + "as getFieldValues evaluates a stored function; there is no query form with the caller's own "
-                    + "functions here. " + ACCESS + " The ETag is the "
+                    + "as getFieldValues evaluates a stored function; queryFieldDataFieldValues takes functions of the "
+                    + "caller's own. " + ACCESS + " The ETag is the "
                     + "valuesVersion, which also depends on the subdomain and the representation; send it back in "
                     + "If-None-Match to get 304 while the values have not changed.")
     @Parameter(name = FIELD_DATA_ID, description = "The field data set.",
@@ -462,6 +464,76 @@ public class FieldDataDatasetResource {
                         routingContext.queryParam(FieldValuesMapper.SUBDOMAIN_PARAM)));
         return FieldValuesResource.values(store, routingContext, dataset, variable, FieldValuesMapper.timeIndexOf(timeIndex),
                 subdomain, form, headers);
+    }
+
+    // ------------------------------------------------------------------ E2: the caller's own functions (3D viewer data)
+
+    @POST
+    @Path("/field-values/query")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces({MediaType.APPLICATION_JSON, ArrowStream.MEDIA_TYPE})
+    @SecurityRequirementsSet(@SecurityRequirement(name = "openId"))
+    @SecurityRequirementsSet
+    @Operation(operationId = "queryFieldDataFieldValues", summary = "Get the values of one field data variable at one "
+            + "saved time, with functions of the caller's own",
+            description = "Returns what getFieldDataFieldValues returns, for a variable that may also be one of the "
+                    + "functions the body defines, exactly as queryFieldValues does for a job's results "
+                    + "(docs/api-v2-3d-viewer-data-design.md §4 E2): the same body, limits and evaluation. " + ACCESS
+                    + " A POST is not cached: the response carries the valuesVersion but no ETag.")
+    @Parameter(name = FIELD_DATA_ID, description = "The field data set.",
+            schema = @Schema(type = SchemaType.STRING, example = "301234568"))
+    @org.eclipse.microprofile.openapi.annotations.parameters.RequestBody(required = true,
+            content = @Content(mediaType = MediaType.APPLICATION_JSON,
+                    schema = @Schema(implementation = org.vcell.api.dto.data.FieldValuesQuery.class)))
+    @APIResponse(responseCode = "200", description = "The values.",
+            headers = @Header(name = HttpHeaders.CACHE_CONTROL, description = "private, no-cache.",
+                    schema = @Schema(type = SchemaType.STRING)),
+            content = {
+                    @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = FieldValues.class)),
+                    @Content(mediaType = ArrowStream.MEDIA_TYPE, schema = @Schema(type = SchemaType.STRING, format = "binary"))})
+    @APIResponse(responseCode = "400", description = "Problem bad-request: the body is not JSON of this shape. Problem "
+            + "validation-failed: as for queryFieldValues; and the field data id is not a number (code invalid-id).",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "401", description = "Problem not-authenticated: as for the field data's info.",
+            headers = @Header(name = "WWW-Authenticate", description = "Bearer", schema = @Schema(type = SchemaType.STRING)),
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "403", description = "Problem forbidden: as for the field data's info.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "404", description = "Problem not-found: no such field data, or not field data the "
+            + "caller can read. Problem no-results: the field data's files are missing.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "406", description = "Problem about:blank: neither JSON nor the Arrow stream is acceptable.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "411", description = "Problem about:blank: the request has no Content-Length (a chunked "
+            + "body); send the body with its length.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "413", description = "Problem too-large: the JSON form would have more values than its "
+            + "limit (ask for application/vnd.apache.arrow.stream, or for one subdomain), or the field more values "
+            + "than one response may carry.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "415", description = "Problem about:blank: the body is not application/json.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "500", description = "Problem internal-error: unexpected server error, such as stored "
+            + "values that cannot be read.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "503", description = "Problem service-unavailable: simulation storage did not answer "
+            + "in time or is busy, or the server is reading too much data now. Retry after the Retry-After header's "
+            + "seconds.",
+            headers = @Header(name = "Retry-After", description = "Seconds to wait before retrying.",
+                    schema = @Schema(type = SchemaType.INTEGER)),
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    public RestResponse<FieldValues> queryFieldDataFieldValues(
+            @PathParam(FIELD_DATA_ID) String fieldDataId,
+            org.vcell.api.dto.data.FieldValuesQuery query,
+            @Context HttpHeaders headers) throws DataAccessException {
+        BulkRepresentations.Form form = representations.negotiate(headers);
+        long bodyBytes = routingContext.request().bytesRead();
+        List<FieldError> errors = bodyBytes > org.vcell.api.mapping.data.ClientFunctions.MAX_BODY_BYTES
+                ? List.of(org.vcell.api.mapping.data.ClientFunctions.bodyTooLarge(bodyBytes))
+                : org.vcell.api.mapping.data.ClientFunctions.validateQuery(query);
+        ResolvedDataset dataset = resolve(fieldDataId, errors);
+        FieldRead read = FieldValuesResource.held(routingContext, () -> store.fieldValuesQuery(dataset, query, form));
+        return FieldValuesResource.answer(routingContext, read, form, false);
     }
 
     // ------------------------------------------------------------------ shared

@@ -282,6 +282,14 @@ public class FieldDataDatasetResourceTest {
             }
             return real.readField(id, variable, time, function);
         }
+
+        @Override
+        public StoredField readField(SimResampleInfoProvider id, String variable, double time,
+                                     cbit.vcell.solver.AnnotatedFunction[] clientFunctions) throws DataAccessException {
+            touched.incrementAndGet();
+            fieldReads.incrementAndGet();
+            return real.readField(id, variable, time, clientFunctions);
+        }
     }
 
     // ------------------------------------------------------------------ callers and paths
@@ -732,6 +740,67 @@ public class FieldDataDatasetResourceTest {
                 }
             }
         }
+        assertReservationsReleased();
+    }
+
+    // ------------------------------------------------------------------ E2: the caller's own functions (3D viewer data)
+
+    private Response query(Caller caller, ExternalDataIdentifier edi, org.vcell.api.dto.data.FieldValuesQuery q,
+                           String accept) throws Exception {
+        return as(caller, !ARROW.equals(accept)).contentType("application/json").accept(accept)
+                .body(objectMapper.writeValueAsString(q)).post(fd(edi.getKey()) + "/field-values/query");
+    }
+
+    /**
+     * {@code POST …/field-data/{id}/field-values/query} (docs/api-v2-3d-viewer-data-design.md §4 E2): a function of the
+     * caller's own is evaluated over the field data's values, in both representations; a variable of the field data is
+     * what the GET answers; it is not cached (no ETag).
+     */
+    @Test
+    public void aQueryEvaluatesTheCallersFunctionOverTheFieldData() throws Exception {
+        ExternalDataIdentifier edi = image(NAGIOS);
+        String c0 = CHANNELS.get(0), c1 = CHANNELS.get(1);
+        org.vcell.api.dto.data.FieldValuesQuery q = new org.vcell.api.dto.data.FieldValuesQuery("twice", 1, null,
+                List.of(new org.vcell.api.dto.data.FunctionDefinition("twice", "2 * " + c0 + " + " + c1, null, null)));
+        for (String accept : new String[]{"application/json", ARROW}) {
+            Response r = query(Caller.BOB, edi, q, accept);
+            assertEquals(200, r.statusCode(), r.asString());
+            assertEquals(null, r.header("ETag"), "a POST is not cached");
+            FieldValues served = ARROW.equals(accept) ? FieldValuesMapper.fromArrow(new ByteArrayInputStream(r.asByteArray()))
+                    : objectMapper.readValue(r.asString(), FieldValues.class);
+            assertEquals(IMAGE_SIZE.getXYZ(), served.values().size());
+            for (int i = 0; i < served.values().size(); i++) {
+                double expected = 2 * imageValue(1, 0, i) + imageValue(1, 1, i);
+                Double got = served.values().get(i);
+                if (Double.isNaN(expected)) {
+                    assertTrue(got == null || Double.isNaN(got), accept + " i" + i);
+                } else {
+                    assertEquals(expected, got, 0.0, accept + " i" + i);
+                }
+            }
+        }
+        // a variable of the field data: the GET's values
+        org.vcell.api.dto.data.FieldValuesQuery plain = new org.vcell.api.dto.data.FieldValuesQuery(c1, 2, null, null);
+        assertEquals(valuesOf(edi, c1, 2, null, "application/json").values(),
+                objectMapper.readValue(query(Caller.BOB, edi, plain, "application/json").asString(), FieldValues.class).values());
+        assertReservationsReleased();
+    }
+
+    /** E2's access is the field data's (DM-17): its owner and administrators only; a bad body is 400 before any read. */
+    @Test
+    public void aQueryIsReadByWhoeverReadsTheFieldDataOnly() throws Exception {
+        ExternalDataIdentifier bobs = image(NAGIOS);
+        ExternalDataIdentifier others = image(OTHER_OWNER);
+        org.vcell.api.dto.data.FieldValuesQuery q = new org.vcell.api.dto.data.FieldValuesQuery(CHANNELS.get(0), 0, null, null);
+        assertEquals(200, query(Caller.BOB, bobs, q, "application/json").statusCode());
+        assertEquals(200, query(Caller.ALICE, others, q, "application/json").statusCode(), "an administrator");
+        DatasetInfoResourceTest.assertProblem(query(Caller.BOB, others, q, "application/json"), 404, ProblemType.NOT_FOUND);
+        DatasetInfoResourceTest.assertProblem(query(Caller.ANONYMOUS, bobs, q, "application/json"), 404, ProblemType.NOT_FOUND);
+        int touched = storage.touched.get();
+        Response bad = query(Caller.BOB, bobs, new org.vcell.api.dto.data.FieldValuesQuery("f", 0, null,
+                List.of(new org.vcell.api.dto.data.FunctionDefinition("f", "exec(1)", null, null))), "application/json");
+        DatasetInfoResourceTest.assertProblem(bad, 400, ProblemType.VALIDATION_FAILED);
+        assertEquals(touched, storage.touched.get(), "refused before any storage read");
         assertReservationsReleased();
     }
 
