@@ -1,9 +1,14 @@
 package org.vcell.restq.v2.data;
 
+import java.io.File;
+import java.util.Set;
+
+import cbit.vcell.math.RowColumnResultSet;
 import cbit.vcell.simdata.DataIdentifier;
 import cbit.vcell.solver.AnnotatedFunction;
 import org.vcell.util.document.SimResampleInfoProvider;
 import cbit.vcell.solvers.CartesianMesh;
+import org.vcell.api.dto.data.NonSpatialTableId;
 import org.vcell.api.dto.data.ResultsFormat;
 import org.vcell.api.dto.data.VariableKind;
 import org.vcell.util.DataAccessException;
@@ -33,7 +38,10 @@ public interface DatasetStorage {
      */
     String fingerprint(SimResampleInfoProvider id) throws DataAccessException;
 
-    /** The metadata of the dataset's stored results, as D1, D2 (D24), D3, D14 and D25's existence answer it. */
+    /**
+     * The metadata of the dataset's stored results, as D1, D2 (D24), D3, D14 and D25's existence answer it, and which
+     * non-spatial tables and Langevin files exist (D7, D8; docs/api-v2-nonspatial-results-design.md §3.4).
+     */
     StoredMetadata read(SimResampleInfoProvider id) throws DataAccessException;
 
     // ------------------------------------------------------------------ fields (docs/api-v2-field-values-mesh-design.md, step 4)
@@ -165,6 +173,88 @@ public interface DatasetStorage {
         throw new UnsupportedOperationException(getClass().getSimpleName() + " has no particles");
     }
 
+    // ------------------------------------------------------------------ the 3D viewer's data (docs/api-v2-3d-viewer-data-design.md)
+
+    /**
+     * The variables of the dataset's VTU meshes, as RPC {@code getVtuVarInfos} answers them with an empty
+     * {@code OutputContext} (design §4 V1), for Chombo and moving boundary results.
+     */
+    default org.vcell.vis.io.VtuVarInfo[] vtuVariables(SimResampleInfoProvider id, ResultsFormat format)
+            throws DataAccessException {
+        throw new UnsupportedOperationException(getClass().getSimpleName() + " has no VTU meshes");
+    }
+
+    /**
+     * The VTU meshes of saved time {@code timeIndex}, as RPC {@code getEmptyVtuMeshFiles} answers them (design §4 V2),
+     * written into and read from {@code directory}, never into storage (VD-1). The caller makes the directory and keeps
+     * concurrent writers of it apart.
+     */
+    default org.vcell.vis.io.VtuFileContainer vtuMeshes(SimResampleInfoProvider id, ResultsFormat format, int timeIndex,
+                                                        java.io.File directory) throws DataAccessException {
+        throw new UnsupportedOperationException(getClass().getSimpleName() + " has no VTU meshes");
+    }
+
+    /**
+     * The values of {@code variable} at {@code time}, as RPC {@code getVtuMeshData} answers them with an empty
+     * {@code OutputContext} (design §4 V3), reading the index files of {@link #vtuMeshes} in {@code directory} (the
+     * caller has written them there first). Null where RPC answers null (a kind the writer has no values of).
+     */
+    default double[] vtuFieldValues(SimResampleInfoProvider id, ResultsFormat format, org.vcell.vis.io.VtuVarInfo variable,
+                                    double time, java.io.File directory) throws DataAccessException {
+        throw new UnsupportedOperationException(getClass().getSimpleName() + " has no VTU meshes");
+    }
+
+    /** The Chombo results' {@code .mesh.hdf5} (design §4 M1); null when there is none. */
+    default java.io.File chomboMeshFile(SimResampleInfoProvider id) throws DataAccessException {
+        throw new UnsupportedOperationException(getClass().getSimpleName() + " has no Chombo meshes");
+    }
+
+    /**
+     * Whether the dataset has a FEniCSx results bundle ({@code SimID_<key>_<job>_.fenics}) on primary or secondary
+     * storage; {@link #onPrimary} answers for the bundle when there is one.
+     */
+    default boolean hasFenicsBundle(SimResampleInfoProvider id) {
+        return false;
+    }
+
+    /** Whether the dataset's FEniCSx bundle is on primary storage. */
+    default boolean fenicsBundleOnPrimary(SimResampleInfoProvider id) {
+        return true;
+    }
+
+    /**
+     * One file of the dataset's FEniCSx bundle, found as RPC {@code getFenicsBundleFile} finds it (design §4 B1,
+     * {@code DataSetControllerImpl.resolveFenicsBundleFile}); null when it does not exist (yet).
+     *
+     * @throws IllegalArgumentException the path is not a plain relative path
+     * @throws DataAccessException      it escapes the bundle or is not a regular file of it, or storage failed
+     */
+    default java.nio.file.Path fenicsBundleFile(SimResampleInfoProvider id, String relativePath) throws DataAccessException {
+        throw new UnsupportedOperationException(getClass().getSimpleName() + " has no FEniCSx bundles");
+    }
+
+    /** RPC {@code getFenicsBundleSamples} with a budget of {@code maxValues} (design §4 B3). */
+    default org.vcell.solver.fenics.FenicsSamples fenicsBundleSamples(SimResampleInfoProvider id, String[] arrays,
+                                                                      int[] indices, int[] rows, long maxValues)
+            throws DataAccessException {
+        throw new UnsupportedOperationException(getClass().getSimpleName() + " has no FEniCSx bundles");
+    }
+
+    /** RPC {@code getFenicsBundleLocatedSamples} with budgets (design §4 B4). */
+    default org.vcell.solver.fenics.FenicsLocatedSamples fenicsBundleLocatedSamples(SimResampleInfoProvider id,
+            String meshPath, String coordsPath, String[] arrays, double[] points, boolean snap, int[] rows, long maxValues,
+            long maxWork) throws DataAccessException {
+        throw new UnsupportedOperationException(getClass().getSimpleName() + " has no FEniCSx bundles");
+    }
+
+    /**
+     * The storage part of a post-processing variable's version (design VD-5): the {@code stat}s of the results'
+     * post-processing file, which holds every post-processing variable at every time.
+     */
+    default String postProcessingFingerprint(SimResampleInfoProvider id) throws DataAccessException {
+        throw new UnsupportedOperationException(getClass().getSimpleName() + " has no post-processing data");
+    }
+
     /** {@link #particleFile}'s answer (a class, not a record: no records in v2 code outside the DTOs). */
     final class ParticleFile {
         private final String fingerprint;
@@ -186,6 +276,106 @@ public interface DatasetStorage {
         }
     }
 
+    // ------------------------------------------------------------------ non-spatial results (docs/api-v2-nonspatial-results-design.md)
+
+    /**
+     * A non-spatial table's file, from {@code stat}s only (§5.5): the storage part of its version (the length and
+     * modification time of its file, of {@code .functions}, and of the results' data file, whose modification time the
+     * table reports) and its file's length (the bound of its size, §5.2).
+     *
+     * @return null when the dataset has no file for the table
+     */
+    default TableFile tableFile(SimResampleInfoProvider id, NonSpatialTableId table) throws DataAccessException {
+        throw new UnsupportedOperationException(getClass().getSimpleName() + " has no non-spatial tables");
+    }
+
+    /**
+     * A non-spatial table read as RPC reads it, never through the shared {@code Cachetable} (§5.2): {@code values} as
+     * {@code getODEData} reads the results' data file (without the multi-trial statistics file, NS-4), a batch table
+     * as {@code getLangevinBatchResultSet} reads its file. Into objects of the caller's own.
+     *
+     * @return null when the dataset has no file for the table
+     * @throws DataAccessException the file cannot be read or parsed
+     */
+    default RowColumnResultSet readTable(SimResampleInfoProvider id, NonSpatialTableId table) throws DataAccessException {
+        throw new UnsupportedOperationException(getClass().getSimpleName() + " has no non-spatial tables");
+    }
+
+    /**
+     * A file a non-spatial result serves as stored (§3.2, §3.3), found as RPC finds it, from {@code stat}s only.
+     *
+     * @return null when the dataset has no such file
+     */
+    default StoredFile outputFile(SimResampleInfoProvider id, OutputFile which) throws DataAccessException {
+        throw new UnsupportedOperationException(getClass().getSimpleName() + " has no output files");
+    }
+
+    /** The files of {@link #outputFile}. */
+    enum OutputFile {
+        /** A SpringSaLaD run's trajectory of its first run, the viewer file (D8). */
+        LANGEVIN_TRAJECTORY,
+        /** The names of the trajectory's sites, {@code SiteIDs.csv} (D8). */
+        LANGEVIN_SITE_IDS,
+        /** An NFSim run's species list at its end, {@code .species} (D25). */
+        NFSIM_SPECIES
+    }
+
+    /** {@link #tableFile}'s answer (a class, not a record: no records in v2 code outside the DTOs). */
+    final class TableFile {
+        private final String fingerprint;
+        private final long length;
+        private final long modified;
+
+        public TableFile(String fingerprint, long length, long modified) {
+            this.fingerprint = fingerprint;
+            this.length = length;
+            this.modified = modified;
+        }
+
+        /** The table file's, {@code .functions}' and the data file's names, lengths and modification times. */
+        public String fingerprint() {
+            return fingerprint;
+        }
+
+        /** The table file's length in bytes. */
+        public long length() {
+            return length;
+        }
+
+        /** The results' data file's modification time (RPC's {@code ODEDataInfo}), in ms since the epoch. */
+        public long modified() {
+            return modified;
+        }
+    }
+
+    /** {@link #outputFile}'s answer (a class, not a record: no records in v2 code outside the DTOs). */
+    final class StoredFile {
+        private final File file;
+        private final String fingerprint;
+        private final long length;
+
+        public StoredFile(File file, String fingerprint, long length) {
+            this.file = file;
+            this.fingerprint = fingerprint;
+            this.length = length;
+        }
+
+        /** The file, to be read only on a storage worker or by the response that streams it. */
+        public File file() {
+            return file;
+        }
+
+        /** The file's name, length and modification time. */
+        public String fingerprint() {
+            return fingerprint;
+        }
+
+        /** The file's length in bytes. */
+        public long length() {
+            return length;
+        }
+    }
+
     /** What {@link #read} found, in domain types; mapped to the wire by {@code DatasetInfoMapper}. */
     final class StoredMetadata {
         final ResultsFormat format;
@@ -194,15 +384,42 @@ public interface DatasetStorage {
         final AnnotatedFunction[] functions;
         final boolean particles;
         final boolean nfsimMolecularConfigurations;
+        /** The Langevin batch tables whose files exist (non-spatial IDA results only). */
+        final Set<NonSpatialTableId> batchTables;
+        final boolean langevinTrajectory;
+        final boolean langevinSiteIds;
+        /**
+         * Whether the results have VTU meshes (3D viewer design §7): Chombo results saved in Chombo's format, and moving
+         * boundary results.
+         */
+        final boolean vtu;
 
         public StoredMetadata(ResultsFormat format, double[] times, DataIdentifier[] identifiers, AnnotatedFunction[] functions,
                               boolean particles, boolean nfsimMolecularConfigurations) {
+            this(format, times, identifiers, functions, particles, nfsimMolecularConfigurations, Set.of(), false, false);
+        }
+
+        /** Without VTU meshes. */
+        public StoredMetadata(ResultsFormat format, double[] times, DataIdentifier[] identifiers, AnnotatedFunction[] functions,
+                              boolean particles, boolean nfsimMolecularConfigurations, Set<NonSpatialTableId> batchTables,
+                              boolean langevinTrajectory, boolean langevinSiteIds) {
+            this(format, times, identifiers, functions, particles, nfsimMolecularConfigurations, batchTables,
+                    langevinTrajectory, langevinSiteIds, false);
+        }
+
+        public StoredMetadata(ResultsFormat format, double[] times, DataIdentifier[] identifiers, AnnotatedFunction[] functions,
+                              boolean particles, boolean nfsimMolecularConfigurations, Set<NonSpatialTableId> batchTables,
+                              boolean langevinTrajectory, boolean langevinSiteIds, boolean vtu) {
             this.format = format;
             this.times = times;
             this.identifiers = identifiers;
             this.functions = functions;
             this.particles = particles;
             this.nfsimMolecularConfigurations = nfsimMolecularConfigurations;
+            this.batchTables = Set.copyOf(batchTables);
+            this.langevinTrajectory = langevinTrajectory;
+            this.langevinSiteIds = langevinSiteIds;
+            this.vtu = vtu;
         }
     }
 }

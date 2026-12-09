@@ -329,6 +329,7 @@ public class AccessPolicySqlTest {
 		List<String> failures = new ArrayList<>();
 		AccessPolicy policy = new AccessPolicy(db);
 		checkResultsMatrix(policy, failures);
+		checkSimulationMatrix(policy, failures);
 		checkDocuments(policy, failures);
 		checkGeometryMatrix(policy, failures);
 		checkImageMatrix(policy, failures);
@@ -346,6 +347,47 @@ public class AccessPolicySqlTest {
 	// ------------------------------------------------------------------------------------------------------
 	// matrix
 	// ------------------------------------------------------------------------------------------------------
+
+	/**
+	 * {@link AccessPolicy#canReadSimulation}: the results rules without the parent branch. Every case of the results
+	 * matrix that does not go through a child gives the same answer; reaching a parent through its child does not.
+	 */
+	private static void checkSimulationMatrix(AccessPolicy p, List<String> f) throws DataAccessException {
+		simulation(p, f, "owner, own private model", OWNER, S_PRIVATE, true);
+		simulation(p, f, "owner, simulation linked by no document", OWNER, S_UNLINKED, true);
+		simulation(p, f, "group member, BioModel shared with the group", MEMBER, S_SHARED, true);
+		simulation(p, f, "group member, MathModel shared with the group", MEMBER, S_MATH_SHARED, true);
+		simulation(p, f, "group member, owner's private model", MEMBER, S_PRIVATE, false);
+		simulation(p, f, "other user, simulation linked by public v1 and private v2", OTHER, S_BOTH_VERSIONS, true);
+		simulation(p, f, "anonymous, simulation linked by public v1 and private v2", ANONYMOUS, S_BOTH_VERSIONS, true);
+		simulation(p, f, "other user, simulation linked by private v2 only", OTHER, S_V2_ONLY, false);
+		simulation(p, f, "other user, simulation linked by no document", OTHER, S_UNLINKED, false);
+		simulation(p, f, "simulation's owner, linked only by another user's private document", OTHER, S_OTHERS_LINKED, true);
+		simulation(p, f, "neither the simulation's owner nor able to read the linking document", MEMBER, S_OTHERS_LINKED, false);
+		simulation(p, f, "anonymous, simulation linked by another user's public BioModel", ANONYMOUS, S_IN_OTHERS_PUBLIC, true);
+		simulation(p, f, "anonymous, public MathModel", ANONYMOUS, S_MATH_PUBLIC, true);
+		simulation(p, f, "other user, MathModel shared with a group they are not in", OTHER, S_MATH_SHARED, false);
+		simulation(p, f, "anonymous, model shared with a group", ANONYMOUS, S_SHARED, false);
+		simulation(p, f, "user with a vc_group row for group 1 (private)", STRAY, S_PRIVATE_GROUP_ROW, false);
+		// children: decided on the child's own documents; a parent is not reached through its child
+		simulation(p, f, "anonymous, the public child itself", ANONYMOUS, S_CHILD, true);
+		simulation(p, f, "other user, parent only reachable through a public child's document", OTHER, S_PARENT, false);
+		simulation(p, f, "anonymous, parent only reachable through a public child's document", ANONYMOUS, S_PARENT, false);
+		simulation(p, f, "group member, parent only reachable through a child shared with them", MEMBER, S_PARENT_VIA_SHARED, false);
+		simulation(p, f, "other user, MathModel parent only reachable through a public child's MathModel", OTHER, S_MATH_PARENT, false);
+		simulation(p, f, "other user, MathModel child linked by a public MathModel", OTHER, S_MATH_CHILD, true);
+		simulation(p, f, "anonymous, the public parent itself", ANONYMOUS, S_PUBLIC_PARENT, true);
+		simulation(p, f, "other user, private child of a public parent", OTHER, S_CHILD_OF_PUBLIC, false);
+		// admin
+		simulation(p, f, "admin, another user's private model", ADMIN, S_PRIVATE, true);
+		simulation(p, f, "admin, parent only reachable through a child", ADMIN, S_PARENT, true);
+		simulation(p, f, "admin, simulation that does not exist", ADMIN, S_UNKNOWN, false);
+		simulation(p, f, "owner, simulation that does not exist", OWNER, S_UNKNOWN, false);
+	}
+
+	private static void simulation(AccessPolicy p, List<String> f, String row, User caller, int sim, boolean expected) throws DataAccessException {
+		check(f, "simulation: " + row, p.canReadSimulation(caller, new KeyValue(Integer.toString(sim))), expected);
+	}
 
 	private static void checkResultsMatrix(AccessPolicy p, List<String> f) throws DataAccessException {
 		// owner
@@ -783,6 +825,7 @@ public class AccessPolicySqlTest {
 		KeyValue shared = new KeyValue(Integer.toString(S_SHARED));
 		String label = db.syntax + ": ";
 		assertFalse(policy.isAdmin(MEMBER), label + "the caller's admin decision is cached first, so the blocked query is the access one");
+		assertFalse(policy.isVCellSupport(MEMBER), label + "and its support-staff decision (documents design Q-12)");
 		try {
 			for (boolean results : new boolean[]{false, true}) {   // the object's own decision, then one reaching through it
 				CountDownLatch queried = new CountDownLatch(1);

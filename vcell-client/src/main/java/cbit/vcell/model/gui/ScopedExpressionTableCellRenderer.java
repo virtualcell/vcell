@@ -12,16 +12,19 @@ package cbit.vcell.model.gui;
 
 import cbit.vcell.client.laf.VCellFonts;
 import java.awt.Color;
+import java.awt.Component;
 import java.awt.Dimension;
+import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Insets;
+import java.awt.RenderingHints;
+import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.Hashtable;
 import java.util.List;
 
 import javax.swing.BorderFactory;
 import javax.swing.Icon;
-import javax.swing.ImageIcon;
 import javax.swing.JLabel;
 import javax.swing.JTable;
 import javax.swing.border.MatteBorder;
@@ -47,16 +50,32 @@ import cbit.vcell.parser.ExpressionPrintFormatter;
  */
 @SuppressWarnings("serial")
 public class ScopedExpressionTableCellRenderer implements javax.swing.table.TableCellRenderer {
-	private class ReusableExpressionIcon {
-		ImageIcon imageIcon;
-		Color background;
-		Color foreground;
-		private ReusableExpressionIcon(ImageIcon imageIcon, Color background,
-				Color foreground) {
-			super();
-			this.imageIcon = imageIcon;
-			this.background = background;
-			this.foreground = foreground;
+	// a drawn expression, kept while its colours, font and the screen's scale stay the same
+	private record ReusableExpressionIcon(Icon imageIcon, Color background, Color foreground, Font font, double scale) {
+		boolean fits(Color background, Color foreground, Font font, double scale) {
+			return this.background.equals(background) && this.foreground.equals(foreground) && this.font.equals(font)
+					&& this.scale == scale;
+		}
+	}
+
+	/**
+	 * An expression drawn at the screen's resolution (twice as many pixels each way on a Retina screen), shown at its
+	 * size in points: on such a screen its pixels land one for one, so it is as sharp as the text beside it.
+	 */
+	private record SharpImageIcon(BufferedImage image, int width, int height) implements Icon {
+		@Override
+		public void paintIcon(Component component, Graphics graphics, int x, int y) {
+			graphics.drawImage(this.image, x, y, this.width, this.height, null);
+		}
+
+		@Override
+		public int getIconWidth() {
+			return this.width;
+		}
+
+		@Override
+		public int getIconHeight() {
+			return this.height;
 		}
 	}
 	private Hashtable<String, ReusableExpressionIcon> scopedExpressionImageIconHash = new Hashtable<String, ReusableExpressionIcon>();//Cache ScopedExpression ImageIcons
@@ -110,6 +129,20 @@ public ScopedExpressionTableCellRenderer() {
 	stringRenderer.setBorder(BORDER);
 }
 
+
+	// How many device pixels the table's screen has to a point: 2 on a Retina screen, 1 on most others
+	private static double screenScale(JTable table) {
+		if (null == table || null == table.getGraphicsConfiguration()) return 1.0;
+		double scale = table.getGraphicsConfiguration().getDefaultTransform().getScaleX();
+		return scale > 0 ? scale : 1.0;
+	}
+
+	// Smooth text and lines, as Swing draws its own text
+	private static void smoothText(java.awt.Graphics2D graphics) {
+		graphics.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+		graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+		graphics.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+	}
 
 	/**
 	 * This fine grain notification tells listeners the exact range
@@ -264,8 +297,9 @@ public java.awt.Component getTableCellRendererComponent(javax.swing.JTable table
 		ScopedExpression scopedExpression = (ScopedExpression)value;
 		String scopedExpressInfix = scopedExpression.infix();
 		ReusableExpressionIcon rei = scopedExpressionImageIconHash.get(scopedExpressInfix);
-		if (rei != null && rei.background.equals(imageRenderer.getBackground())
-			&& rei.foreground.equals(imageRenderer.getForeground())) {
+		java.awt.Font italicFont = VCellFonts.getFont(VCellFonts.Category.BODY, java.awt.Font.ITALIC);
+		double scale = ScopedExpressionTableCellRenderer.screenScale(table);
+		if (null != rei && rei.fits(imageRenderer.getBackground(), imageRenderer.getForeground(), italicFont, scale)) {
 			//Re-use existing ImageIcon is it exists and is same state
 			imageRenderer.setIcon(rei.imageIcon);
 		} else {
@@ -277,13 +311,15 @@ public java.awt.Component getTableCellRendererComponent(javax.swing.JTable table
 				//theTable may have a null GC and epf needs a non-null GC
 				//
 				java.awt.Graphics2D tempG2D = (java.awt.Graphics2D)graphicsContextProvider.getGraphics();
-				java.awt.Font italicFont = VCellFonts.getFont(VCellFonts.Category.BODY, java.awt.Font.ITALIC);
+				ScopedExpressionTableCellRenderer.smoothText(tempG2D); // measured as it will be drawn
 				tempG2D.setFont(italicFont);//Must set here before epf.getSize is called
 				//Determine how big the expression image will be
 				java.awt.Dimension dim = epf.getSize(tempG2D);
-				//Create and render the expression image
-				java.awt.image.BufferedImage bi = new java.awt.image.BufferedImage(dim.width,dim.height,java.awt.image.BufferedImage.TYPE_INT_RGB);
+				//Create and render the expression image, at the screen's resolution so it is as sharp as text
+				BufferedImage bi = new BufferedImage((int) Math.ceil(dim.width * scale), (int) Math.ceil(dim.height * scale), BufferedImage.TYPE_INT_RGB);
 				java.awt.Graphics2D g2d = bi.createGraphics();
+				g2d.scale(scale, scale);
+				ScopedExpressionTableCellRenderer.smoothText(g2d);
 				g2d.setClip(0,0,dim.width,dim.height);//epf.paint needs a non-null clipBounds
 				g2d.setFont(italicFont);//set the SAME font used in epf.getSize
 				if(table != null && imageRenderer != null){
@@ -294,14 +330,15 @@ public java.awt.Component getTableCellRendererComponent(javax.swing.JTable table
 				epf.paint(g2d);//paint expression into image
 				//
 				//Limit cacheing in case a large number of DIFFERENT expressions are being serviced by this TableCellRenderer.
-				if((scopedExpressionCacheSize+(dim.width*dim.height)) >= CACHE_SIZE_LIMIT){
+				int pixels = bi.getWidth() * bi.getHeight();
+				if((scopedExpressionCacheSize+pixels) >= CACHE_SIZE_LIMIT){
 					scopedExpressionImageIconHash.clear();
 					scopedExpressionCacheSize = 0;
 				}
-				javax.swing.ImageIcon newImageIcon = new javax.swing.ImageIcon(bi);
-				rei = new ReusableExpressionIcon(newImageIcon, imageRenderer.getBackground(), imageRenderer.getForeground());
+				Icon newImageIcon = new SharpImageIcon(bi, dim.width, dim.height);
+				rei = new ReusableExpressionIcon(newImageIcon, imageRenderer.getBackground(), imageRenderer.getForeground(), italicFont, scale);
 				if (scopedExpressionImageIconHash.put(scopedExpressInfix, rei) == null){
-					scopedExpressionCacheSize += dim.width * dim.height;
+					scopedExpressionCacheSize += pixels;
 				}
 				imageRenderer.setIcon(newImageIcon);		
 				

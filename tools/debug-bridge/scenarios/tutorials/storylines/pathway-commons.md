@@ -65,7 +65,8 @@ Everything else is tables and menus:
 - the `Link` column in *Edit Pathway Links…* is a checkbox column, which `setCell` can now
   tick.
 - the species the PDF adds with the species tool comes from the Species table's
-  `(add new here)` row instead — offered because this model has exactly one structure.
+  **Add Species** row instead, which adds it at once because this model has exactly one
+  structure.
 
 The one choice the script has to make is the search term: the PDF is all screenshots and
 never names one. It uses `insulin` (the example in the client's own code) and the pathway

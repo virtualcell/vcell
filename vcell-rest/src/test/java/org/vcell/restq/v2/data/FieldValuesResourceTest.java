@@ -879,16 +879,21 @@ public class FieldValuesResourceTest {
             assertFieldError(r, (String) c[1], (String) c[2]);
         }
         assertEquals(0, storage.fieldReads.get(), "refused before any block is read");
-        // a post-processing variable: not in this group (§2.6, until its group)
+        // a contour variable: no field values here (§2.6); a post-processing variable is served since VD-5
+        // (docs/api-v2-3d-viewer-data-design.md §4 E1, ViewerDataResourceTest), but never with a subdomain
         storage.metadataEdit = m -> {
-            DataIdentifier[] ids = java.util.Arrays.copyOf(m.identifiers, m.identifiers.length + 1);
+            DataIdentifier[] ids = java.util.Arrays.copyOf(m.identifiers, m.identifiers.length + 2);
+            ids[ids.length - 2] = new DataIdentifier("contour1", VariableType.CONTOUR, null, false, "contour1");
             ids[ids.length - 1] = new DataIdentifier("projectionZ", VariableType.POSTPROCESSING, null, false, "projectionZ");
             return new DatasetStorage.StoredMetadata(m.format, m.times, ids, m.functions, m.particles, m.nfsimMolecularConfigurations);
         };
         store.clearCachesForTesting();
-        Response post = as(Caller.BOB).get(fieldValues(sim, 0, "projectionZ", "0", null));
+        Response contour = as(Caller.BOB).get(fieldValues(sim, 0, "contour1", "0", null));
+        assertProblem(contour, 400, ProblemType.VALIDATION_FAILED);
+        assertFieldError(contour, FieldValuesMapper.VARIABLE_PARAM, FieldValuesMapper.UNSUPPORTED_VARIABLE);
+        Response post = as(Caller.BOB).get(fieldValues(sim, 0, "projectionZ", "0", "cyt"));
         assertProblem(post, 400, ProblemType.VALIDATION_FAILED);
-        assertFieldError(post, FieldValuesMapper.VARIABLE_PARAM, FieldValuesMapper.UNSUPPORTED_VARIABLE);
+        assertFieldError(post, FieldValuesMapper.SUBDOMAIN_PARAM, FieldError.INVALID_VALUE);
         // non-spatial results
         store.setStorageForTesting(new DatasetInfoResourceTest.FixedStorage());
         store.clearCachesForTesting();

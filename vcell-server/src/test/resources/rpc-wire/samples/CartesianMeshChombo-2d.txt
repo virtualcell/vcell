@@ -1,0 +1,606 @@
+$	cbit.vcell.solvers.CartesianMeshChombo
+$.dimension	Integer 2
+$.viewLevel	Integer 0
+$.numLevels	Integer 1
+$.refineRatios	int[1] [2]
+$.dx	null
+$.membraneElementMetrics	cbit.vcell.solvers.CartesianMeshChombo$MembraneElementMetricsEntry[20]
+$.membraneElementMetrics[0]	cbit.vcell.solvers.CartesianMeshChombo$MembraneElementMetricsEntry
+$.membraneElementMetrics[0].index	Integer 0
+$.membraneElementMetrics[0].level	Integer 0
+$.membraneElementMetrics[0].i	Integer 2
+$.membraneElementMetrics[0].j	Integer 1
+$.membraneElementMetrics[0].k	Integer 0
+$.membraneElementMetrics[1]	cbit.vcell.solvers.CartesianMeshChombo$MembraneElementMetricsEntry
+$.membraneElementMetrics[1].index	Integer 1
+$.membraneElementMetrics[1].level	Integer 0
+$.membraneElementMetrics[1].i	Integer 3
+$.membraneElementMetrics[1].j	Integer 1
+$.membraneElementMetrics[1].k	Integer 0
+$.membraneElementMetrics[2]	cbit.vcell.solvers.CartesianMeshChombo$MembraneElementMetricsEntry
+$.membraneElementMetrics[2].index	Integer 2
+$.membraneElementMetrics[2].level	Integer 0
+$.membraneElementMetrics[2].i	Integer 4
+$.membraneElementMetrics[2].j	Integer 1
+$.membraneElementMetrics[2].k	Integer 0
+$.membraneElementMetrics[3]	cbit.vcell.solvers.CartesianMeshChombo$MembraneElementMetricsEntry
+$.membraneElementMetrics[3].index	Integer 3
+$.membraneElementMetrics[3].level	Integer 0
+$.membraneElementMetrics[3].i	Integer 5
+$.membraneElementMetrics[3].j	Integer 1
+$.membraneElementMetrics[3].k	Integer 0
+$.membraneElementMetrics[4]	cbit.vcell.solvers.CartesianMeshChombo$MembraneElementMetricsEntry
+$.membraneElementMetrics[4].index	Integer 4
+$.membraneElementMetrics[4].level	Integer 0
+$.membraneElementMetrics[4].i	Integer 1
+$.membraneElementMetrics[4].j	Integer 2
+$.membraneElementMetrics[4].k	Integer 0
+$.membraneElementMetrics[5]	cbit.vcell.solvers.CartesianMeshChombo$MembraneElementMetricsEntry
+$.membraneElementMetrics[5].index	Integer 5
+$.membraneElementMetrics[5].level	Integer 0
+$.membraneElementMetrics[5].i	Integer 2
+$.membraneElementMetrics[5].j	Integer 2
+$.membraneElementMetrics[5].k	Integer 0
+$.membraneElementMetrics[6]	cbit.vcell.solvers.CartesianMeshChombo$MembraneElementMetricsEntry
+$.membraneElementMetrics[6].index	Integer 6
+$.membraneElementMetrics[6].level	Integer 0
+$.membraneElementMetrics[6].i	Integer 5
+$.membraneElementMetrics[6].j	Integer 2
+$.membraneElementMetrics[6].k	Integer 0
+$.membraneElementMetrics[7]	cbit.vcell.solvers.CartesianMeshChombo$MembraneElementMetricsEntry
+$.membraneElementMetrics[7].index	Integer 7
+$.membraneElementMetrics[7].level	Integer 0
+$.membraneElementMetrics[7].i	Integer 6
+$.membraneElementMetrics[7].j	Integer 2
+$.membraneElementMetrics[7].k	Integer 0
+$.membraneElementMetrics[8]	cbit.vcell.solvers.CartesianMeshChombo$MembraneElementMetricsEntry
+$.membraneElementMetrics[8].index	Integer 8
+$.membraneElementMetrics[8].level	Integer 0
+$.membraneElementMetrics[8].i	Integer 1
+$.membraneElementMetrics[8].j	Integer 3
+$.membraneElementMetrics[8].k	Integer 0
+$.membraneElementMetrics[9]	cbit.vcell.solvers.CartesianMeshChombo$MembraneElementMetricsEntry
+$.membraneElementMetrics[9].index	Integer 9
+$.membraneElementMetrics[9].level	Integer 0
+$.membraneElementMetrics[9].i	Integer 6
+$.membraneElementMetrics[9].j	Integer 3
+$.membraneElementMetrics[9].k	Integer 0
+$.membraneElementMetrics[10]	cbit.vcell.solvers.CartesianMeshChombo$MembraneElementMetricsEntry
+$.membraneElementMetrics[10].index	Integer 10
+$.membraneElementMetrics[10].level	Integer 0
+$.membraneElementMetrics[10].i	Integer 1
+$.membraneElementMetrics[10].j	Integer 4
+$.membraneElementMetrics[10].k	Integer 0
+$.membraneElementMetrics[11]	cbit.vcell.solvers.CartesianMeshChombo$MembraneElementMetricsEntry
+$.membraneElementMetrics[11].index	Integer 11
+$.membraneElementMetrics[11].level	Integer 0
+$.membraneElementMetrics[11].i	Integer 6
+$.membraneElementMetrics[11].j	Integer 4
+$.membraneElementMetrics[11].k	Integer 0
+$.membraneElementMetrics[12]	cbit.vcell.solvers.CartesianMeshChombo$MembraneElementMetricsEntry
+$.membraneElementMetrics[12].index	Integer 12
+$.membraneElementMetrics[12].level	Integer 0
+$.membraneElementMetrics[12].i	Integer 1
+$.membraneElementMetrics[12].j	Integer 5
+$.membraneElementMetrics[12].k	Integer 0
+$.membraneElementMetrics[13]	cbit.vcell.solvers.CartesianMeshChombo$MembraneElementMetricsEntry
+$.membraneElementMetrics[13].index	Integer 13
+$.membraneElementMetrics[13].level	Integer 0
+$.membraneElementMetrics[13].i	Integer 2
+$.membraneElementMetrics[13].j	Integer 5
+$.membraneElementMetrics[13].k	Integer 0
+$.membraneElementMetrics[14]	cbit.vcell.solvers.CartesianMeshChombo$MembraneElementMetricsEntry
+$.membraneElementMetrics[14].index	Integer 14
+$.membraneElementMetrics[14].level	Integer 0
+$.membraneElementMetrics[14].i	Integer 5
+$.membraneElementMetrics[14].j	Integer 5
+$.membraneElementMetrics[14].k	Integer 0
+$.membraneElementMetrics[15]	cbit.vcell.solvers.CartesianMeshChombo$MembraneElementMetricsEntry
+$.membraneElementMetrics[15].index	Integer 15
+$.membraneElementMetrics[15].level	Integer 0
+$.membraneElementMetrics[15].i	Integer 6
+$.membraneElementMetrics[15].j	Integer 5
+$.membraneElementMetrics[15].k	Integer 0
+$.membraneElementMetrics[16]	cbit.vcell.solvers.CartesianMeshChombo$MembraneElementMetricsEntry
+$.membraneElementMetrics[16].index	Integer 16
+$.membraneElementMetrics[16].level	Integer 0
+$.membraneElementMetrics[16].i	Integer 2
+$.membraneElementMetrics[16].j	Integer 6
+$.membraneElementMetrics[16].k	Integer 0
+$.membraneElementMetrics[17]	cbit.vcell.solvers.CartesianMeshChombo$MembraneElementMetricsEntry
+$.membraneElementMetrics[17].index	Integer 17
+$.membraneElementMetrics[17].level	Integer 0
+$.membraneElementMetrics[17].i	Integer 3
+$.membraneElementMetrics[17].j	Integer 6
+$.membraneElementMetrics[17].k	Integer 0
+$.membraneElementMetrics[18]	cbit.vcell.solvers.CartesianMeshChombo$MembraneElementMetricsEntry
+$.membraneElementMetrics[18].index	Integer 18
+$.membraneElementMetrics[18].level	Integer 0
+$.membraneElementMetrics[18].i	Integer 4
+$.membraneElementMetrics[18].j	Integer 6
+$.membraneElementMetrics[18].k	Integer 0
+$.membraneElementMetrics[19]	cbit.vcell.solvers.CartesianMeshChombo$MembraneElementMetricsEntry
+$.membraneElementMetrics[19].index	Integer 19
+$.membraneElementMetrics[19].level	Integer 0
+$.membraneElementMetrics[19].i	Integer 5
+$.membraneElementMetrics[19].j	Integer 6
+$.membraneElementMetrics[19].k	Integer 0
+$.structureMetrics	cbit.vcell.solvers.CartesianMeshChombo$StructureMetricsEntry[3]
+$.structureMetrics[0]	cbit.vcell.solvers.CartesianMeshChombo$StructureMetricsEntry
+$.structureMetrics[0].name	"subdomain1"
+$.structureMetrics[0].type	enum cbit.vcell.solvers.CartesianMeshChombo$StructureType.feature
+$.structureMetrics[0].size	Double 27.590052515125667
+$.structureMetrics[0].numPoints	Integer 32
+$.structureMetrics[1]	cbit.vcell.solvers.CartesianMeshChombo$StructureMetricsEntry
+$.structureMetrics[1].name	"subdomain0"
+$.structureMetrics[1].type	enum cbit.vcell.solvers.CartesianMeshChombo$StructureType.feature
+$.structureMetrics[1].size	Double 72.40994748487431
+$.structureMetrics[1].numPoints	Integer 52
+$.structureMetrics[2]	cbit.vcell.solvers.CartesianMeshChombo$StructureMetricsEntry
+$.structureMetrics[2].name	"subdomain0_subdomain1_membrane"
+$.structureMetrics[2].type	enum cbit.vcell.solvers.CartesianMeshChombo$StructureType.membrane
+$.structureMetrics[2].size	Double 18.734769024226228
+$.structureMetrics[2].numPoints	Integer 20
+$.featurePhaseVols	null
+$.membraneIds	null
+$.surfaceTriangleMap	null
+$.sliceViewList	null
+$.vertices	org.vcell.util.Coordinate[20]
+$.vertices[0]	org.vcell.util.Coordinate
+$.vertices[0].x	Double 3.75
+$.vertices[0].y	Double 2.2728219713410716
+$.vertices[0].z	Double 0.0
+$.vertices[1]	org.vcell.util.Coordinate
+$.vertices[1].x	Double 3.34168760482227
+$.vertices[1].y	Double 2.5
+$.vertices[1].z	Double 0.0
+$.vertices[2]	org.vcell.util.Coordinate
+$.vertices[2].x	Double 5.0
+$.vertices[2].y	Double 2.0
+$.vertices[2].z	Double 0.0
+$.vertices[3]	org.vcell.util.Coordinate
+$.vertices[3].x	Double 6.25
+$.vertices[3].y	Double 2.2728219713410716
+$.vertices[3].z	Double 0.0
+$.vertices[4]	org.vcell.util.Coordinate
+$.vertices[4].x	Double 6.65831239517773
+$.vertices[4].y	Double 2.5
+$.vertices[4].z	Double 0.0
+$.vertices[5]	org.vcell.util.Coordinate
+$.vertices[5].x	Double 2.5
+$.vertices[5].y	Double 3.34168760482227
+$.vertices[5].z	Double 0.0
+$.vertices[6]	org.vcell.util.Coordinate
+$.vertices[6].x	Double 2.2728219713410716
+$.vertices[6].y	Double 3.75
+$.vertices[6].z	Double 0.0
+$.vertices[7]	org.vcell.util.Coordinate
+$.vertices[7].x	Double 7.5
+$.vertices[7].y	Double 3.34168760482227
+$.vertices[7].z	Double 0.0
+$.vertices[8]	org.vcell.util.Coordinate
+$.vertices[8].x	Double 7.727178028658929
+$.vertices[8].y	Double 3.75
+$.vertices[8].z	Double 0.0
+$.vertices[9]	org.vcell.util.Coordinate
+$.vertices[9].x	Double 2.0
+$.vertices[9].y	Double 5.0
+$.vertices[9].z	Double 0.0
+$.vertices[10]	org.vcell.util.Coordinate
+$.vertices[10].x	Double 8.0
+$.vertices[10].y	Double 5.0
+$.vertices[10].z	Double 0.0
+$.vertices[11]	org.vcell.util.Coordinate
+$.vertices[11].x	Double 2.2728219713410716
+$.vertices[11].y	Double 6.25
+$.vertices[11].z	Double 0.0
+$.vertices[12]	org.vcell.util.Coordinate
+$.vertices[12].x	Double 7.727178028658929
+$.vertices[12].y	Double 6.25
+$.vertices[12].z	Double 0.0
+$.vertices[13]	org.vcell.util.Coordinate
+$.vertices[13].x	Double 2.5
+$.vertices[13].y	Double 6.65831239517773
+$.vertices[13].z	Double 0.0
+$.vertices[14]	org.vcell.util.Coordinate
+$.vertices[14].x	Double 3.34168760482227
+$.vertices[14].y	Double 7.5
+$.vertices[14].z	Double 0.0
+$.vertices[15]	org.vcell.util.Coordinate
+$.vertices[15].x	Double 7.5
+$.vertices[15].y	Double 6.65831239517773
+$.vertices[15].z	Double 0.0
+$.vertices[16]	org.vcell.util.Coordinate
+$.vertices[16].x	Double 6.65831239517773
+$.vertices[16].y	Double 7.5
+$.vertices[16].z	Double 0.0
+$.vertices[17]	org.vcell.util.Coordinate
+$.vertices[17].x	Double 3.75
+$.vertices[17].y	Double 7.727178028658929
+$.vertices[17].z	Double 0.0
+$.vertices[18]	org.vcell.util.Coordinate
+$.vertices[18].x	Double 5.0
+$.vertices[18].y	Double 8.0
+$.vertices[18].z	Double 0.0
+$.vertices[19]	org.vcell.util.Coordinate
+$.vertices[19].x	Double 6.25
+$.vertices[19].y	Double 7.727178028658929
+$.vertices[19].z	Double 0.0
+$.segments	cbit.vcell.solvers.CartesianMeshChombo$Segment2D[20]
+$.segments[0]	cbit.vcell.solvers.CartesianMeshChombo$Segment2D
+$.segments[0].memIndex	Integer 0
+$.segments[0].prevVertex	Integer 1
+$.segments[0].nextVertex	Integer 0
+$.segments[0].prevNeigbhor	Integer 5
+$.segments[0].nextNeigbhor	Integer 1
+$.segments[1]	cbit.vcell.solvers.CartesianMeshChombo$Segment2D
+$.segments[1].memIndex	Integer 1
+$.segments[1].prevVertex	Integer 0
+$.segments[1].nextVertex	Integer 2
+$.segments[1].prevNeigbhor	Integer 0
+$.segments[1].nextNeigbhor	Integer 2
+$.segments[2]	cbit.vcell.solvers.CartesianMeshChombo$Segment2D
+$.segments[2].memIndex	Integer 2
+$.segments[2].prevVertex	Integer 2
+$.segments[2].nextVertex	Integer 3
+$.segments[2].prevNeigbhor	Integer 1
+$.segments[2].nextNeigbhor	Integer 3
+$.segments[3]	cbit.vcell.solvers.CartesianMeshChombo$Segment2D
+$.segments[3].memIndex	Integer 3
+$.segments[3].prevVertex	Integer 3
+$.segments[3].nextVertex	Integer 4
+$.segments[3].prevNeigbhor	Integer 2
+$.segments[3].nextNeigbhor	Integer 6
+$.segments[4]	cbit.vcell.solvers.CartesianMeshChombo$Segment2D
+$.segments[4].memIndex	Integer 4
+$.segments[4].prevVertex	Integer 6
+$.segments[4].nextVertex	Integer 5
+$.segments[4].prevNeigbhor	Integer 8
+$.segments[4].nextNeigbhor	Integer 5
+$.segments[5]	cbit.vcell.solvers.CartesianMeshChombo$Segment2D
+$.segments[5].memIndex	Integer 5
+$.segments[5].prevVertex	Integer 5
+$.segments[5].nextVertex	Integer 1
+$.segments[5].prevNeigbhor	Integer 4
+$.segments[5].nextNeigbhor	Integer 0
+$.segments[6]	cbit.vcell.solvers.CartesianMeshChombo$Segment2D
+$.segments[6].memIndex	Integer 6
+$.segments[6].prevVertex	Integer 4
+$.segments[6].nextVertex	Integer 7
+$.segments[6].prevNeigbhor	Integer 3
+$.segments[6].nextNeigbhor	Integer 7
+$.segments[7]	cbit.vcell.solvers.CartesianMeshChombo$Segment2D
+$.segments[7].memIndex	Integer 7
+$.segments[7].prevVertex	Integer 7
+$.segments[7].nextVertex	Integer 8
+$.segments[7].prevNeigbhor	Integer 6
+$.segments[7].nextNeigbhor	Integer 9
+$.segments[8]	cbit.vcell.solvers.CartesianMeshChombo$Segment2D
+$.segments[8].memIndex	Integer 8
+$.segments[8].prevVertex	Integer 9
+$.segments[8].nextVertex	Integer 6
+$.segments[8].prevNeigbhor	Integer 10
+$.segments[8].nextNeigbhor	Integer 4
+$.segments[9]	cbit.vcell.solvers.CartesianMeshChombo$Segment2D
+$.segments[9].memIndex	Integer 9
+$.segments[9].prevVertex	Integer 8
+$.segments[9].nextVertex	Integer 10
+$.segments[9].prevNeigbhor	Integer 7
+$.segments[9].nextNeigbhor	Integer 11
+$.segments[10]	cbit.vcell.solvers.CartesianMeshChombo$Segment2D
+$.segments[10].memIndex	Integer 10
+$.segments[10].prevVertex	Integer 11
+$.segments[10].nextVertex	Integer 9
+$.segments[10].prevNeigbhor	Integer 12
+$.segments[10].nextNeigbhor	Integer 8
+$.segments[11]	cbit.vcell.solvers.CartesianMeshChombo$Segment2D
+$.segments[11].memIndex	Integer 11
+$.segments[11].prevVertex	Integer 10
+$.segments[11].nextVertex	Integer 12
+$.segments[11].prevNeigbhor	Integer 9
+$.segments[11].nextNeigbhor	Integer 15
+$.segments[12]	cbit.vcell.solvers.CartesianMeshChombo$Segment2D
+$.segments[12].memIndex	Integer 12
+$.segments[12].prevVertex	Integer 13
+$.segments[12].nextVertex	Integer 11
+$.segments[12].prevNeigbhor	Integer 13
+$.segments[12].nextNeigbhor	Integer 10
+$.segments[13]	cbit.vcell.solvers.CartesianMeshChombo$Segment2D
+$.segments[13].memIndex	Integer 13
+$.segments[13].prevVertex	Integer 14
+$.segments[13].nextVertex	Integer 13
+$.segments[13].prevNeigbhor	Integer 16
+$.segments[13].nextNeigbhor	Integer 12
+$.segments[14]	cbit.vcell.solvers.CartesianMeshChombo$Segment2D
+$.segments[14].memIndex	Integer 14
+$.segments[14].prevVertex	Integer 15
+$.segments[14].nextVertex	Integer 16
+$.segments[14].prevNeigbhor	Integer 15
+$.segments[14].nextNeigbhor	Integer 19
+$.segments[15]	cbit.vcell.solvers.CartesianMeshChombo$Segment2D
+$.segments[15].memIndex	Integer 15
+$.segments[15].prevVertex	Integer 12
+$.segments[15].nextVertex	Integer 15
+$.segments[15].prevNeigbhor	Integer 11
+$.segments[15].nextNeigbhor	Integer 14
+$.segments[16]	cbit.vcell.solvers.CartesianMeshChombo$Segment2D
+$.segments[16].memIndex	Integer 16
+$.segments[16].prevVertex	Integer 17
+$.segments[16].nextVertex	Integer 14
+$.segments[16].prevNeigbhor	Integer 17
+$.segments[16].nextNeigbhor	Integer 13
+$.segments[17]	cbit.vcell.solvers.CartesianMeshChombo$Segment2D
+$.segments[17].memIndex	Integer 17
+$.segments[17].prevVertex	Integer 18
+$.segments[17].nextVertex	Integer 17
+$.segments[17].prevNeigbhor	Integer 18
+$.segments[17].nextNeigbhor	Integer 16
+$.segments[18]	cbit.vcell.solvers.CartesianMeshChombo$Segment2D
+$.segments[18].memIndex	Integer 18
+$.segments[18].prevVertex	Integer 19
+$.segments[18].nextVertex	Integer 18
+$.segments[18].prevNeigbhor	Integer 19
+$.segments[18].nextNeigbhor	Integer 17
+$.segments[19]	cbit.vcell.solvers.CartesianMeshChombo$Segment2D
+$.segments[19].memIndex	Integer 19
+$.segments[19].prevVertex	Integer 16
+$.segments[19].nextVertex	Integer 19
+$.segments[19].prevNeigbhor	Integer 14
+$.segments[19].nextNeigbhor	Integer 18
+$.subdomainInfo	null
+$.membraneElements	cbit.vcell.solvers.MembraneElement[20]
+$.membraneElements[0]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[0].memIndex	Integer 0
+$.membraneElements[0].insideIndex	Integer 10
+$.membraneElements[0].outsideIndex	Integer 10
+$.membraneElements[0].membraneNeighbors	int[2] [5, 1]
+$.membraneElements[0].area	Float 0.0
+$.membraneElements[0].normalX	Float -0.4861953
+$.membraneElements[0].normalY	Float -0.87385017
+$.membraneElements[0].normalZ	Float 0.0
+$.membraneElements[0].centroidX	Float 3.5458438
+$.membraneElements[0].centroidY	Float 2.386411
+$.membraneElements[0].centroidZ	Float 0.0
+$.membraneElements[1]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[1].memIndex	Integer 1
+$.membraneElements[1].insideIndex	Integer 11
+$.membraneElements[1].outsideIndex	Integer 11
+$.membraneElements[1].membraneNeighbors	int[2] [0, 2]
+$.membraneElements[1].area	Float 0.0
+$.membraneElements[1].normalX	Float -0.21323773
+$.membraneElements[1].normalY	Float -0.97700036
+$.membraneElements[1].normalZ	Float 0.0
+$.membraneElements[1].centroidX	Float 4.375
+$.membraneElements[1].centroidY	Float 2.136411
+$.membraneElements[1].centroidZ	Float 0.0
+$.membraneElements[2]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[2].memIndex	Integer 2
+$.membraneElements[2].insideIndex	Integer 12
+$.membraneElements[2].outsideIndex	Integer 12
+$.membraneElements[2].membraneNeighbors	int[2] [1, 3]
+$.membraneElements[2].area	Float 0.0
+$.membraneElements[2].normalX	Float 0.21323773
+$.membraneElements[2].normalY	Float -0.97700036
+$.membraneElements[2].normalZ	Float 0.0
+$.membraneElements[2].centroidX	Float 5.625
+$.membraneElements[2].centroidY	Float 2.136411
+$.membraneElements[2].centroidZ	Float 0.0
+$.membraneElements[3]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[3].memIndex	Integer 3
+$.membraneElements[3].insideIndex	Integer 13
+$.membraneElements[3].outsideIndex	Integer 13
+$.membraneElements[3].membraneNeighbors	int[2] [2, 6]
+$.membraneElements[3].area	Float 0.0
+$.membraneElements[3].normalX	Float 0.4861953
+$.membraneElements[3].normalY	Float -0.87385017
+$.membraneElements[3].normalZ	Float 0.0
+$.membraneElements[3].centroidX	Float 6.4541564
+$.membraneElements[3].centroidY	Float 2.386411
+$.membraneElements[3].centroidZ	Float 0.0
+$.membraneElements[4]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[4].memIndex	Integer 4
+$.membraneElements[4].insideIndex	Integer 17
+$.membraneElements[4].outsideIndex	Integer 17
+$.membraneElements[4].membraneNeighbors	int[2] [8, 5]
+$.membraneElements[4].area	Float 0.0
+$.membraneElements[4].normalX	Float -0.87385017
+$.membraneElements[4].normalY	Float -0.4861953
+$.membraneElements[4].normalZ	Float 0.0
+$.membraneElements[4].centroidX	Float 2.386411
+$.membraneElements[4].centroidY	Float 3.5458438
+$.membraneElements[4].centroidZ	Float 0.0
+$.membraneElements[5]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[5].memIndex	Integer 5
+$.membraneElements[5].insideIndex	Integer 18
+$.membraneElements[5].outsideIndex	Integer 18
+$.membraneElements[5].membraneNeighbors	int[2] [4, 0]
+$.membraneElements[5].area	Float 0.0
+$.membraneElements[5].normalX	Float -0.70710677
+$.membraneElements[5].normalY	Float -0.70710677
+$.membraneElements[5].normalZ	Float 0.0
+$.membraneElements[5].centroidX	Float 2.9208438
+$.membraneElements[5].centroidY	Float 2.9208438
+$.membraneElements[5].centroidZ	Float 0.0
+$.membraneElements[6]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[6].memIndex	Integer 6
+$.membraneElements[6].insideIndex	Integer 21
+$.membraneElements[6].outsideIndex	Integer 21
+$.membraneElements[6].membraneNeighbors	int[2] [3, 7]
+$.membraneElements[6].area	Float 0.0
+$.membraneElements[6].normalX	Float 0.70710677
+$.membraneElements[6].normalY	Float -0.70710677
+$.membraneElements[6].normalZ	Float 0.0
+$.membraneElements[6].centroidX	Float 7.0791564
+$.membraneElements[6].centroidY	Float 2.9208438
+$.membraneElements[6].centroidZ	Float 0.0
+$.membraneElements[7]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[7].memIndex	Integer 7
+$.membraneElements[7].insideIndex	Integer 22
+$.membraneElements[7].outsideIndex	Integer 22
+$.membraneElements[7].membraneNeighbors	int[2] [6, 9]
+$.membraneElements[7].area	Float 0.0
+$.membraneElements[7].normalX	Float 0.87385017
+$.membraneElements[7].normalY	Float -0.4861953
+$.membraneElements[7].normalZ	Float 0.0
+$.membraneElements[7].centroidX	Float 7.613589
+$.membraneElements[7].centroidY	Float 3.5458438
+$.membraneElements[7].centroidZ	Float 0.0
+$.membraneElements[8]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[8].memIndex	Integer 8
+$.membraneElements[8].insideIndex	Integer 25
+$.membraneElements[8].outsideIndex	Integer 25
+$.membraneElements[8].membraneNeighbors	int[2] [10, 4]
+$.membraneElements[8].area	Float 0.0
+$.membraneElements[8].normalX	Float -0.97700036
+$.membraneElements[8].normalY	Float -0.21323773
+$.membraneElements[8].normalZ	Float 0.0
+$.membraneElements[8].centroidX	Float 2.136411
+$.membraneElements[8].centroidY	Float 4.375
+$.membraneElements[8].centroidZ	Float 0.0
+$.membraneElements[9]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[9].memIndex	Integer 9
+$.membraneElements[9].insideIndex	Integer 30
+$.membraneElements[9].outsideIndex	Integer 30
+$.membraneElements[9].membraneNeighbors	int[2] [7, 11]
+$.membraneElements[9].area	Float 0.0
+$.membraneElements[9].normalX	Float 0.97700036
+$.membraneElements[9].normalY	Float -0.21323773
+$.membraneElements[9].normalZ	Float 0.0
+$.membraneElements[9].centroidX	Float 7.863589
+$.membraneElements[9].centroidY	Float 4.375
+$.membraneElements[9].centroidZ	Float 0.0
+$.membraneElements[10]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[10].memIndex	Integer 10
+$.membraneElements[10].insideIndex	Integer 33
+$.membraneElements[10].outsideIndex	Integer 33
+$.membraneElements[10].membraneNeighbors	int[2] [12, 8]
+$.membraneElements[10].area	Float 0.0
+$.membraneElements[10].normalX	Float -0.97700036
+$.membraneElements[10].normalY	Float 0.21323773
+$.membraneElements[10].normalZ	Float 0.0
+$.membraneElements[10].centroidX	Float 2.136411
+$.membraneElements[10].centroidY	Float 5.625
+$.membraneElements[10].centroidZ	Float 0.0
+$.membraneElements[11]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[11].memIndex	Integer 11
+$.membraneElements[11].insideIndex	Integer 38
+$.membraneElements[11].outsideIndex	Integer 38
+$.membraneElements[11].membraneNeighbors	int[2] [9, 15]
+$.membraneElements[11].area	Float 0.0
+$.membraneElements[11].normalX	Float 0.97700036
+$.membraneElements[11].normalY	Float 0.21323773
+$.membraneElements[11].normalZ	Float 0.0
+$.membraneElements[11].centroidX	Float 7.863589
+$.membraneElements[11].centroidY	Float 5.625
+$.membraneElements[11].centroidZ	Float 0.0
+$.membraneElements[12]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[12].memIndex	Integer 12
+$.membraneElements[12].insideIndex	Integer 41
+$.membraneElements[12].outsideIndex	Integer 41
+$.membraneElements[12].membraneNeighbors	int[2] [13, 10]
+$.membraneElements[12].area	Float 0.0
+$.membraneElements[12].normalX	Float -0.87385017
+$.membraneElements[12].normalY	Float 0.4861953
+$.membraneElements[12].normalZ	Float 0.0
+$.membraneElements[12].centroidX	Float 2.386411
+$.membraneElements[12].centroidY	Float 6.4541564
+$.membraneElements[12].centroidZ	Float 0.0
+$.membraneElements[13]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[13].memIndex	Integer 13
+$.membraneElements[13].insideIndex	Integer 42
+$.membraneElements[13].outsideIndex	Integer 42
+$.membraneElements[13].membraneNeighbors	int[2] [16, 12]
+$.membraneElements[13].area	Float 0.0
+$.membraneElements[13].normalX	Float -0.70710677
+$.membraneElements[13].normalY	Float 0.70710677
+$.membraneElements[13].normalZ	Float 0.0
+$.membraneElements[13].centroidX	Float 2.9208438
+$.membraneElements[13].centroidY	Float 7.0791564
+$.membraneElements[13].centroidZ	Float 0.0
+$.membraneElements[14]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[14].memIndex	Integer 14
+$.membraneElements[14].insideIndex	Integer 45
+$.membraneElements[14].outsideIndex	Integer 45
+$.membraneElements[14].membraneNeighbors	int[2] [15, 19]
+$.membraneElements[14].area	Float 0.0
+$.membraneElements[14].normalX	Float 0.70710677
+$.membraneElements[14].normalY	Float 0.70710677
+$.membraneElements[14].normalZ	Float 0.0
+$.membraneElements[14].centroidX	Float 7.0791564
+$.membraneElements[14].centroidY	Float 7.0791564
+$.membraneElements[14].centroidZ	Float 0.0
+$.membraneElements[15]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[15].memIndex	Integer 15
+$.membraneElements[15].insideIndex	Integer 46
+$.membraneElements[15].outsideIndex	Integer 46
+$.membraneElements[15].membraneNeighbors	int[2] [11, 14]
+$.membraneElements[15].area	Float 0.0
+$.membraneElements[15].normalX	Float 0.87385017
+$.membraneElements[15].normalY	Float 0.4861953
+$.membraneElements[15].normalZ	Float 0.0
+$.membraneElements[15].centroidX	Float 7.613589
+$.membraneElements[15].centroidY	Float 6.4541564
+$.membraneElements[15].centroidZ	Float 0.0
+$.membraneElements[16]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[16].memIndex	Integer 16
+$.membraneElements[16].insideIndex	Integer 50
+$.membraneElements[16].outsideIndex	Integer 50
+$.membraneElements[16].membraneNeighbors	int[2] [17, 13]
+$.membraneElements[16].area	Float 0.0
+$.membraneElements[16].normalX	Float -0.4861953
+$.membraneElements[16].normalY	Float 0.87385017
+$.membraneElements[16].normalZ	Float 0.0
+$.membraneElements[16].centroidX	Float 3.5458438
+$.membraneElements[16].centroidY	Float 7.613589
+$.membraneElements[16].centroidZ	Float 0.0
+$.membraneElements[17]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[17].memIndex	Integer 17
+$.membraneElements[17].insideIndex	Integer 51
+$.membraneElements[17].outsideIndex	Integer 51
+$.membraneElements[17].membraneNeighbors	int[2] [18, 16]
+$.membraneElements[17].area	Float 0.0
+$.membraneElements[17].normalX	Float -0.21323773
+$.membraneElements[17].normalY	Float 0.97700036
+$.membraneElements[17].normalZ	Float 0.0
+$.membraneElements[17].centroidX	Float 4.375
+$.membraneElements[17].centroidY	Float 7.863589
+$.membraneElements[17].centroidZ	Float 0.0
+$.membraneElements[18]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[18].memIndex	Integer 18
+$.membraneElements[18].insideIndex	Integer 52
+$.membraneElements[18].outsideIndex	Integer 52
+$.membraneElements[18].membraneNeighbors	int[2] [19, 17]
+$.membraneElements[18].area	Float 0.0
+$.membraneElements[18].normalX	Float 0.21323773
+$.membraneElements[18].normalY	Float 0.97700036
+$.membraneElements[18].normalZ	Float 0.0
+$.membraneElements[18].centroidX	Float 5.625
+$.membraneElements[18].centroidY	Float 7.863589
+$.membraneElements[18].centroidZ	Float 0.0
+$.membraneElements[19]	cbit.vcell.solvers.MembraneElement
+$.membraneElements[19].memIndex	Integer 19
+$.membraneElements[19].insideIndex	Integer 53
+$.membraneElements[19].outsideIndex	Integer 53
+$.membraneElements[19].membraneNeighbors	int[2] [14, 18]
+$.membraneElements[19].area	Float 0.0
+$.membraneElements[19].normalX	Float 0.4861953
+$.membraneElements[19].normalY	Float 0.87385017
+$.membraneElements[19].normalZ	Float 0.0
+$.membraneElements[19].centroidX	Float 6.4541564
+$.membraneElements[19].centroidY	Float 7.613589
+$.membraneElements[19].centroidZ	Float 0.0
+$.contourElements	null
+$.meshRegionInfo	null
+$.size	org.vcell.util.ISize
+$.size.x	Integer 8
+$.size.y	Integer 8
+$.size.z	Integer 1
+$.origin	org.vcell.util.Origin
+$.origin.x	Double 0.0
+$.origin.y	Double 0.0
+$.origin.z	Double 0.0
+$.extent	org.vcell.util.Extent
+$.extent.x	Double 10.0
+$.extent.y	Double 10.0
+$.extent.z	Double 1.0
+$.version	null

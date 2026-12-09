@@ -43,6 +43,11 @@ Status:
 | `docs/api-v2-hosted-viewer-design.md` | design | authoritative | plan §7 hosted 3D field viewer: option C, one protocol on vcell-rest and the desktop's loopback server; decided 2026-12-01 (HV-1 to HV-17) |
 | `docs/api-v2-anonymous-access-design.md` | design | authoritative | retire the desktop's guest account and guest token; a desktop not signed in sends no token and uses only anonymous endpoints (D-18, #2220); decided 2026-12-02, all defaults (PR #2387): AA-1 to AA-12, AA-2 revised (not sticky), AA-9 prod pending, AA-13 superseded by D-25; the hold until review round 9 ended 2026-12-03; steps 3–6 are prerequisites of the master-line release (decision E, §5.3); AA-3 superseded for the master-line release 2026-12-03 (`RELEASING.md` item 13: anonymous result viewing at parity with 8.1 guests) |
 | `docs/api-v2-anonymous-limits-design.md` | design | authoritative | D-20: limits for anonymous callers; decided 2026-12-03 (lead architect, PR #2419), D20-1 to D20-16: dedicated `rest-data` pods for `/api/v2/data/` (stage B), an ingress guard on that route, a per-pod limiter for anonymous callers (no token, or no linked VCell account), anonymous shares of the data budgets, `429 too-many-requests`; the dev trial gates the master-line release; prod's `VCELL_API_DATA_ANONYMOUS=true` in the cutover change |
+| `docs/api-v2-3d-viewer-data-design.md` | design | authoritative | Phase 6: thin v2 for the 3D viewer's remaining RPC data paths (VTU D21-D23, FEniCSx bundles D9-D12, the facade's Chombo mesh and D15/D13 edges); decided 2026-12-06 (lead architect, PR #2481), VD-1 to VD-5 as recommended, VD-6 keeps all seven VTU/bundle RPC methods and Chombo `getMesh` in the wire gate (gate config unchanged); revisits FM-8, FM-9, HV-6, HV-7 for the desktop |
+| `docs/api-v2-documents-design.md` | design | authoritative | Phase 6b area 1, documents: BioModel/MathModel/geometry/image list, summary, VCML, save (new document, new version), delete; replaces 22 v1 operations incl. `vcInfoContainer`; proposed 2026-12-05, decided 2026-12-06 (Q-1 to Q-13); step 1 in progress, step 2 (`AccessPolicy`: owner check, list predicates, Q-12 support read) built (§12.4) |
+| `docs/api-v2-nonspatial-results-design.md` | design | authoritative | Phase 3 Bulk results, non-spatial part, thin v2: D6 `getODEData`, D7 `getLangevinBatchResultSet`, D8 `getLangevinTrajectory`, D25 `getNFSimMolecularConfigurations` → `/api/v2/data/…/tables/{table}`, `langevin-trajectory`, `nfsim-species`; closes AA-4 for non-spatial results; decided 2026-12-06 (lead architect, PR #2480), NS-1 to NS-6 accepted as recommended |
+| `docs/api-v2-exports-postprocessing-design.md` | design | authoritative | thin v2 for D17 `makeRemoteFile` (every export format incl. N5: `POST /api/v2/data/exports/{format}`, the export-status read `GET …/exports/{id}`, the download through the API, `vc_exportjob`, access checked on every simulation an export reads) and D18 `doDataOperation` (`{job}/post-processing` info, images, time series); proposed 2026-12-07, all decided 2026-12-09 (EX-1: one endpoint per format, `POST …/exports/{format}`; EX-8: pyvcell reads remote spatial results from v2 data endpoints, new N5 under random keys served at `/n5Data` so vcell-fiji keeps working, old per-user N5 paths close on a date set when the new N5 ships; the rest as recommended) |
+| `docs/api-v2-time-series-design.md` | design | authoritative | Phase 3 time series and derived data, thin v2: D16 `getTimeSeriesValues` (foreground and "background") and D4 `getLineScan` → `/api/v2/data/…/time-series/query`, `region-statistics/query`, `line-scan/query`; a strict subset of the time-series plan's P-1..P-5 (indices and element ranges now, coordinates and named regions deferred); proposed 2026-12-07, decided 2026-12-09 (lead architect, PR #2488): TS-1..TS-6 and TS-8 as recommended, **TS-7 (b): P-4 as written for element-range statistics** (domain rule, NaN-propagating min/max; v2 differs from RPC there), TS-9 server and desktop before 2027-01-05; TS-5 amends TSP §3's job bullet and P5-18's `data-job` events |
 | `docs/sched-run-request-proposal.md` | decisions | authoritative | Phase 5 step 2: request table, sched processor, v1 cut-over, shared-database rule §3.5 |
 | `docs/sched-stop-robustness-proposal.md` | decisions | authoritative | round-2 sched findings: stop regression from A, dispatch race, B1 limits, cross-site kill; D/E/F/G (decided and merged: #2294, #2295, #2296) |
 | `docs/sched-event-log-proposal.md` | decisions | authoritative | Phase 5 step 3: `vc_eventlog`, sched writing events; Q1–Q8 decided 2026-12-01 |
@@ -57,6 +62,7 @@ Status:
 | `tools/api-spikes/` | evidence | authoritative | Java client on shared DTOs, Python/TS client handling, Arrow round trip |
 | `docs/rpc-wire-compatibility.md` | rules | authoritative | what a server release may change in the classes the remaining RPC carries without forcing a desktop update, and how `RpcWireCompatibilityTest` gates it (approved 2026-12-06; interim until Phase 6 moves those paths to v2) |
 | `docs/MESSAGING.md` | context | authoritative | brokers and RPC transport; Artemis is the destination |
+| `docs/geometry-memory.md` | context | authoritative | geometry and image memory plan (the 62 MP OOM, `vc_image` duplicates and their cleanup); cited by the documents design for save memory and #2212 |
 | `docs/chombo-solver-notes.md` | context | authoritative | Chombo's file formats and retired status; cited by the field values and mesh design (FM-8) |
 | `tools/debug-bridge/` | context | authoritative | drives the running desktop client; used to verify desktop facades against dev |
 | `tools/geometry-server/` | context | authoritative | geometry-server spike, option D of plan §7 |
@@ -108,7 +114,8 @@ How callers were found: by grepping for the generated client's method names and 
 `vcell-admin/src/main`, `vcell-server/src/main`, `vcell-api/src/main`, `webapp-ng/src` (outside the generated
 `core/modules/openapi`), `python-restclient` (generated, with no in-repo consumer), `docker/`, `tools/` scripts and
 `.github`. pyvcell was read at `origin/main` (`316f9a1`, 2026-12-01, after #76) with `git grep`; its local checkout is
-on an older branch. vcell-ai was read at its local `main` (`28a07df`, 2026-10-20), not fetched. Not searched: other
+on an older branch. vcell-ai was read at its local `main` (`28a07df`, 2026-10-20), not fetched. vcell-fiji (the Fiji/ImageJ plugin) was
+read at `main` (`3155970`) on 2026-12-09: it calls no v0, v1 or v2 operation and reads N5 exports through `/n5Data`. Not searched: other
 sibling repositories, external scripts, and the admin-report and support-triage tooling. Test code is not counted as a
 caller. A "none found" is not proof that nobody calls an operation: v1 is public, so only
 telemetry (§6.3 of the style guide) says that.
@@ -144,8 +151,8 @@ telemetry (§6.3 of the style guide) says that.
 
 | v1 operation | v2 equivalent | Status | Where planned (`not yet`) | Known callers |
 |---|---|---|---|---|
-| `POST /api/v1/export/N5` `exportN5` | — | not yet | plan §4 groups "Export" and "Bulk results", Phase 3 (D-12; `/api/v2/data/exports` in the D-22 area table) | desktop (`LocalDataSetControllerMessaging`); pyvcell (`vcml_remote.py`); webapp-ng, vcell-ai: none found |
-| `GET /api/v1/export/status` `exportStatus` | `listMyEvents` `GET /api/v2/users/me/events` (`export-job` events) | partial: events announce progress and completion, but v2 has no read of an export job by id; plan §4 says a dropped event means no download prompt (#2390) and lists a v2 export-status read, which is not built | plan §4 groups "Export" and "Bulk results" (the export-status read) | desktop: none (no longer reads it); pyvcell (`vcml_remote.py`); webapp-ng, vcell-ai: none found |
+| `POST /api/v1/export/N5` `exportN5` | — | not yet | plan §4 groups "Export" and "Bulk results", Phase 3 (D-12; `/api/v2/data/exports` in the D-22 area table); design: `api-v2-exports-postprocessing-design.md` X1, `createN5Export` (decided 2026-12-09, #2489; not built) | desktop (`LocalDataSetControllerMessaging`); pyvcell (`vcml_remote.py`); webapp-ng, vcell-ai, vcell-fiji: none found (vcell-fiji reads the N5 output through `/n5Data`, outside v1; design §2.6) |
+| `GET /api/v1/export/status` `exportStatus` | `listMyEvents` `GET /api/v2/users/me/events` (`export-job` events) | partial: events announce progress and completion, but v2 has no read of an export job by id; plan §4 says a dropped event means no download prompt (#2390) and lists a v2 export-status read, which is not built | plan §4 groups "Export" and "Bulk results" (the export-status read); design: `api-v2-exports-postprocessing-design.md` X2 (decided 2026-12-09, #2489; not built) | desktop: none (no longer reads it); pyvcell (`vcml_remote.py`); webapp-ng, vcell-ai: none found |
 
 #### Field data
 
@@ -263,8 +270,11 @@ ids from `api-v0-rpc-inventory.md`), or that had no v1 equivalent at all:
 | `listGeometryReferencingDocuments`, `listFieldDataReferencingDocuments` | RPC B6 |
 | `listBioModelGeometries`, `listMathModelGeometries` | RPC `ModelGeometryOP` (the geometry lookup inside B5) |
 | `getDatasetInfo`, `getFieldDataInfo` | RPC D1, D2, D3, D14, D19, D23, D24, and the metadata part of D25 |
-| `getMesh`, `getMeshVolumeElements`, `getMeshMembraneElements`, and the `getFieldDataMesh…` three | RPC D5 (D21-D23, the VTU calls, are not replaced) |
-| `getFieldValues`, `queryFieldValues`, `getFieldDataFieldValues` | RPC D15 (`queryFieldValues` with the client's own functions) |
+| `getMesh`, `getMeshVolumeElements`, `getMeshMembraneElements`, and the `getFieldDataMesh…` three | RPC D5 (finite volume and moving boundary meshes) |
+| `getChomboMeshFile` | RPC D5 for Chombo meshes (3D viewer data design VD-4) |
+| `getVtuVariables`, `getVtuMeshes`, `getVtuFieldValues` | RPC D23, D21, D22 (Chombo and moving boundary VTU; 3D viewer data design) |
+| `getFenicsBundleFile`, `queryFenicsBundleFiles`, `queryFenicsBundleSamples`, `queryFenicsBundleLocatedSamples` | RPC D9, D12, D11, D10 (desktop transport, VD-2) |
+| `getFieldValues`, `queryFieldValues`, `getFieldDataFieldValues`, `queryFieldDataFieldValues` | RPC D15 (`query…` with the client's own functions; post-processing variables since VD-5) |
 | `getParticles` | RPC D13 (Smoldyn results) |
 | `getVersion` | v0 `/swversion` (which stays on the server for older clients) |
 

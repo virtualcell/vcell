@@ -40,17 +40,22 @@ The bottom pane of the window displays a
 [Reaction Rules Properties pane](../PropertiesPanes/PP_ReactionRulesEditor.md), depending on the
 current selection.
 
-Buttons below the table are used to create or delete reactions or rules Buttons related to Reaction
-Rules only appear if [Molecules](../Appendix/Definitions.md#molecule) have been created in the
-model. **New Reaction** calls a popup menu to add a new reaction or flux. Select the structure where
-the reaction occurs from the Structure drop-down menu, define a name for the reaction and type the
-reaction using the format "a+b->c" where a and b, etc. are reactants and c, etc are products.
-Numbers before a species name are used to indicate stoichiometry. If a, b, etc have not been
-previously created, they are created automatically within the structure where the reaction occurs.
+**Add Reaction**, the table's last row, adds a reaction: in a model with one structure, straight
+away; otherwise its menu lists the structures, and adding one there makes an empty reaction to fill
+in below. Rules are offered only once [Molecules](../Appendix/Definitions.md#molecule) have been
+created in the model: the row then reads **Add Reaction or Rule...** and offers **Reaction** and
+**Rule**, each in a structure of your choosing.
+
+**From an Equation...**, in that menu when the model has more than one structure, adds a
+reaction or flux from what you type. Select the structure where the reaction occurs from the
+Structure drop-down menu, define a name for the reaction and type the reaction using the format
+"a+b->c" where a and b, etc. are reactants and c, etc are products. Numbers before a species name
+are used to indicate stoichiometry. If a, b, etc have not been previously created, they are created
+automatically within the structure where the reaction occurs.
 
 ![](../../images/RxnAdd2.png)
 
-**New Rule** opens the [reaction rule editor](../PropertiesPanes/PP_ReactionRulesEditor.md) in the
+A new **Rule** opens the [reaction rule editor](../PropertiesPanes/PP_ReactionRulesEditor.md) in the
 properties pane below, where rules must be created and edited.
 
 **Edit** kinetic laws by selecting a row in the table and editing the
@@ -61,13 +66,16 @@ properties pane below, where rules must be created and edited.
 **Add or Edit Annotations** using the [Annotations](../PropertiesPanes/PP_Annotations.md) tab in the
 Properties Pane.
 
-**Delete** a reaction, flux or rule after selecting a row or rows.
+**Delete** a reaction, flux or rule with the trash can at the right of its row, or select rows and
+press **Delete**; VCell asks before deleting.
 
-**Duplicate** creates an exact copy of highlighted rule with the new name "oldname_0".
+**Duplicate** a rule with the copy button at the right of its row: an exact copy with the new name
+"oldname_0", in a structure of the same kind that you choose.
 
-The [Pathway Links](PathLink.md) button is used to identify reactions within
+The [Pathway Links](PathLink.md) button (the chain) is used to identify reactions within
 [Pathway Commons](../Appendix/Definitions.md#pathway-commons) Database to link to the reaction.
 Pathway Links are not available for reaction rules at this time.
 
-**Search** the list of reactions and reaction rules using the Search Box to enter reaction name,
-structure, or any part of a BNGL string.
+**Search** the list of reactions and reaction rules using the search field that the search button
+(the magnifier, or ⌘F / Ctrl+F) at the right of the toolbar above the table shows to enter reaction
+name, structure, or any part of a BNGL string.

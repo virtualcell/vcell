@@ -39,8 +39,9 @@ vcell_slurm_qos_pu=vcellpu
 # install4j compiler variables fieldViewerEnabled / fenicsEnabled):
 #   VCELL_FIELDVIEWER_ENABLED -> -Dvcell.fieldViewer.enabled  (browser 3D field viewer, "View in 3D")
 #   VCELL_FENICS_ENABLED      -> -Dvcell.fenics.enabled       (FEniCSx solver in the solver list)
-# On for every site except REL (prod), set below in the REL case. To turn them on for prod, delete
-# (or set to true) the _client_*_enabled line in the REL case, then build and publish rel installers.
+# On for every site, prod included (team decision 2026-12-07: both go live on prod at the Jan 5, 2027
+# cutover). The REL case sets them explicitly so prod's values stay visible and act as a kill switch: to
+# turn one off for prod, set it to false there, then build and publish rel installers.
 #
 _client_fieldviewer_enabled=true
 _client_fenics_enabled=true
@@ -48,8 +49,8 @@ _client_fenics_enabled=true
 case $VCELL_SITE in
 	REL)
 		_site_port_offset=0
-		# prod installers ship with the 3D field viewer and FEniCSx off until they are rolled out on prod
-		_client_fieldviewer_enabled=false; _client_fenics_enabled=false
+		# prod installers ship with the 3D field viewer and FEniCSx on (2026-12-07); set false to turn one off
+		_client_fieldviewer_enabled=true; _client_fenics_enabled=true
 		VCELL_API_HOST_EXTERNAL=vcell.cam.uchc.edu
 		VCELL_S3_EXPORT_BASEURL=https://vcell.cam.uchc.edu
 		VCELL_API_PORT_EXTERNAL=443

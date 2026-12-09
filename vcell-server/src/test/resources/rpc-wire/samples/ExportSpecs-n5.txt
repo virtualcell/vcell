@@ -1,0 +1,53 @@
+$	cbit.vcell.export.server.ExportSpecs
+$.vcDataIdentifier	cbit.vcell.solver.VCSimulationDataIdentifier
+$.vcDataIdentifier.vcSimID	cbit.vcell.solver.VCSimulationIdentifier
+$.vcDataIdentifier.vcSimID.simulationKey	org.vcell.util.document.KeyValue
+$.vcDataIdentifier.vcSimID.simulationKey.value	BigDecimal 2026120601
+$.vcDataIdentifier.vcSimID.owner	org.vcell.util.document.User
+$.vcDataIdentifier.vcSimID.owner.userName	"rpcwire-sample"
+$.vcDataIdentifier.vcSimID.owner.key	org.vcell.util.document.KeyValue
+$.vcDataIdentifier.vcSimID.owner.key.value	BigDecimal 1001
+$.vcDataIdentifier.vcSimID.owner.mySpecials	null
+$.vcDataIdentifier.jobIndex	Integer 0
+$.vcDataIdentifier.type	"VCSimulationDataIdentifier"
+$.format	enum cbit.vcell.export.server.ExportFormat.N5
+$.timeSpecs	cbit.vcell.export.server.TimeSpecs
+$.timeSpecs.beginTimeIndex	Integer 1
+$.timeSpecs.endTimeIndex	Integer 3
+$.timeSpecs.allTimes	double[5] [0.0, 2.5, 5.0, 7.5, 10.0]
+$.timeSpecs.modeID	enum cbit.vcell.export.server.ExportEnums$TimeMode.TIME_RANGE
+$.variableSpecs	cbit.vcell.export.server.VariableSpecs
+$.variableSpecs.variableNames	java.lang.String[2]
+$.variableSpecs.variableNames[0]	"Ca"
+$.variableSpecs.variableNames[1]	"IP3"
+$.variableSpecs.modeID	enum cbit.vcell.export.server.ExportEnums$VariableMode.VARIABLE_MULTI
+$.geometrySpecs	cbit.vcell.export.server.GeometrySpecs
+$.geometrySpecs.getSelections()	null
+$.geometrySpecs.axis	Integer 2
+$.geometrySpecs.sliceNumber	Integer 0
+$.geometrySpecs.modeID	enum cbit.vcell.export.server.ExportEnums$GeometryMode.GEOMETRY_FULL
+$.formatSpecificSpecs	cbit.vcell.export.server.N5Specs
+$.formatSpecificSpecs.formatType	enum cbit.vcell.export.server.ExportFormat.N5
+$.formatSpecificSpecs.dataType	enum cbit.vcell.export.server.ExportEnums$ExportableDataType.PDE_VARIABLE_DATA
+$.formatSpecificSpecs.subVolumeMapping	null
+$.formatSpecificSpecs.compression	enum cbit.vcell.export.server.N5Specs$CompressionLevel.GZIP
+$.formatSpecificSpecs.dataSetName	"rpcwire-dataset"
+$.formatSpecificSpecs.specClass	"N5"
+$.simulatioName	"sim one"
+$.contextName	"app one"
+$.humanReadableExportData	cbit.vcell.export.server.HumanReadableExportData
+$.humanReadableExportData.simulationName	"sim one"
+$.humanReadableExportData.biomodelName	"model one"
+$.humanReadableExportData.applicationName	"app one"
+$.humanReadableExportData.differentParameterValues	java.util.ArrayList size 2
+$.humanReadableExportData.differentParameterValues[0]	"k1=2.0"
+$.humanReadableExportData.differentParameterValues[1]	"k2=0.5"
+$.humanReadableExportData.applicationType	"Spatial"
+$.humanReadableExportData.serverSavedFileName	"rpcwire-dataset"
+$.humanReadableExportData.nonSpatial	Boolean false
+$.humanReadableExportData.subVolume	java.util.TreeMap size 2
+$.humanReadableExportData.subVolume{Integer 0}	"EC"
+$.humanReadableExportData.subVolume{Integer 1}	"Cyt"
+$.humanReadableExportData.zSlices	Integer 0
+$.humanReadableExportData.tSlices	Integer 0
+$.humanReadableExportData.numChannels	Integer 0

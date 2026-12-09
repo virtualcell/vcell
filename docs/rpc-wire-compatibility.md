@@ -1,6 +1,7 @@
 # RPC wire compatibility
 
-_Approved 2026-12-06 (lead architect). Core tier, enforced by `RpcWireCompatibilityTest` (vcell-server, Fast group)._
+_Approved 2026-12-06 (lead architect). Core tier, enforced by `RpcWireCompatibilityTest` (vcell-server, Fast group);
+strong tier (golden samples), enforced by `RpcWireSamplesTest` (Fast group) and the `rpc-wire-reverse` workflow._
 
 ## Why
 
@@ -94,7 +95,119 @@ must be listed in `RpcWireConfig.UNBOUNDED_SITES` with what a live call puts the
 When a desktop code path starts or stops calling an RPC method, move it between `LIVE_METHODS` and
 `PROXY_METHODS_NOT_LIVE` in `RpcWireConfig` and regenerate; the closure follows.
 
+## Strong tier: golden samples
+
+The core tier compares descriptors. It cannot see a change that keeps a class's UID, field list and hooks but changes
+what the bytes mean: a reordered `writeObject`, a different layout inside one of the compressed `Object[]` formats, or
+a getter that decodes or evaluates the data differently (function columns, expressions). The strong tier reads real
+bytes, in both directions.
+
+**The samples.** `RpcWireSamples` (vcell-server tests) builds 26 deterministic cases (fixed values, no clock or random
+data) of the classes where that matters:
+
+| Area | Cases |
+|---|---|
+| custom stream formats | `BigString-multiline`; `SimDataBlock-volume`, `-membrane`; `CartesianMesh-2d` (read from mesh files); `CartesianMeshChombo-2d`, `-3d` (both branches of its format); `CartesianMeshMovingBoundary-2d` |
+| non-spatial results | `ODESimData-functions` (data and function columns, one built on another, one user-defined); `ODESimData-domain-errors` (function columns that evaluate to NaN); `LangevinBatchResultSet-batch`; `SpringSaladTrajectory-frames` |
+| time series | `TimeSeriesJobSpec-roi-stats`, `-indices`; `TSJobResultsNoStats-points`, `TSJobResultsSpaceStats-roi`, `TSJobResultsTimeStats-roi` |
+| particles | `ParticleDataBlock-positions` |
+| output functions | `OutputContext-functions`: functions, relational and logical operators, powers, unary minus, division |
+| export | one `ExportSpecs` per `FormatSpecificSpecs` subclass: `-ascii` (with two spatial selections, Java-serialized inside `GeometrySpecs`), `-image`, `-movie`, `-n5`, `-ply`, `-raster` |
+| request envelope | `VCellApiRpcBody-getTimeSeriesValues`, `-getSimDataBlock`: the body the desktop posts, with a typical `Object[] args` |
+
+Under `vcell-server/src/test/resources/rpc-wire/samples/`, each case has `<Class>-<case>.ser`, the case serialized by
+the **baseline** code, and `<Class>-<case>.txt`, what the baseline read back from those bytes. `manifest.tsv` lists each
+case's class, the commit that wrote it, whether writing it twice gives identical bytes (all do today), and a
+description. The mesh files the mesh cases are read from are in `rpc-wire/sample-inputs/`.
+
+**Descriptions, not bytes.** `RpcWireDescriber` turns what a reader got into `path<TAB>value` lines: the values of the
+probes that decode a custom format or evaluate data (`SimDataBlock.getData()`, the inflated `CartesianMesh` state,
+`RowColumnResultSet.extractColumn(i)` for every column, `Expression.infix()`, `GeometrySpecs.getSelections()`), then
+the fields. Maps and sets are sorted, so hash order does not matter; a container of more than 128 elements gets one
+digest line per relative path (`$.vertices[*].x`) instead of a line per element. Two descriptions agree when every path
+of the expected one has the same value; extra paths are fields the expected side did not have, which the policy allows.
+The describer uses the JDK only, because the reverse check runs it against released jars.
+
+**What each test guards:**
+
+1. **Forward: old bytes, new code** (`RpcWireSamplesTest`, Fast). The current code reads every baseline `.ser` and must
+   see what the baseline saw. Catches a reader-side change: a reordered or reinterpreted custom format, a changed
+   decoding or evaluation.
+2. **Current writer** (`RpcWireSamplesTest`, Fast). The current code builds each case, writes it, reads it back, and
+   must see the same as the baseline did, or the accepted drift (below). Catches a writer-side change in the Fast
+   group, before the reverse check runs; also fails when someone edits a case instead of adding one.
+3. **Reverse: new bytes, released desktop** (`tools/rpc-wire-reverse-check.sh`, workflow `rpc-wire-reverse`). The
+   direction that breaks deployed desktops. The script has the current code write the samples, builds the baseline's
+   `vcell-util`, `vcell-math`, `vcell-core` and `vcell-api-types` jars from the ref in `rpc-wire/baseline-ref`
+   (`mvn package`, never `install`), compiles the JDK-only reader against them, and runs it in a JVM with only those
+   jars on its classpath. Each case must deserialize (a new class or subclass fails with `ClassNotFoundException`, an
+   unknown enum constant with `InvalidObjectException`) and read as the committed description says. The workflow runs
+   on pull requests that touch those modules' main code or the gate, and on demand; it caches the baseline jars per
+   baseline commit, and is not a required check. Locally: `tools/rpc-wire-reverse-check.sh` (set `JAVA_HOME` to a
+   JDK 17; `MVN="mvn -o"` works offline).
+
+**Negative controls** (2026-12-06, in a scratch worktree, not committed): swapping two elements of `SimDataBlock`'s
+`writeObject` array (and the matching `inflate`) left the UID and field list alone, so the core tier passed; the
+forward test failed (and so did the reverse check, run on the same change). Putting function columns before data
+columns in `RowColumnResultSet.getColumnDescriptions()` failed the forward and current-writer tests; dropping the
+`flatten()` of a function column's expression on the server failed the current-writer test only (the old bytes still
+read the same). Writing `0` instead of `NaN` for a function column that divides by zero passed everything until the
+`ODESimData-domain-errors` case was added; the gate only sees the paths its cases exercise. A new `ExportEnums.TimeMode`
+constant used in the export cases, and a new `TimeSeriesJobResults` subclass, each failed the reverse check against the
+baseline jars.
+
+**Not covered:** `ODESimData.hdf5FileBytes` (the multi-trial statistics file, written by the solver and passed through
+as opaque bytes, so its format is the solver's); classes with no case (the rest of the closure has only the core tier);
+and paths a case does not exercise, as the `NaN` control showed. Add a case to cover more.
+
+### Regenerating the samples
+
+A committed fixture is **never** rewritten to make a test pass: it records what the baseline wrote. So:
+
+- **A new case**: add it to `RpcWireSamples` (never edit an existing one) and run
+
+  ```bash
+  mvn test -pl vcell-server -am -Dgroups=Fast -Dtest=RpcWireSamplesTest \
+      -Dsurefire.failIfNoSpecifiedTests=false -Drpc.wire.update=true
+  ```
+
+  which writes only the new case's fixture (with this checkout's commit in the manifest) and drops the fixtures of cases
+  that were removed. Write new cases on a commit whose wire code is still the baseline's, if you can.
+- **A deliberate change in what the current code writes**: classify it as above, then run the same command. It leaves
+  the baseline `.ser` and `.txt` alone and records what the current writer's bytes read as in
+  `<Class>-<case>.current.txt` ("accepted drift"), which the current-writer test and the reverse check then expect.
+  Commit the file with the change and name its category in the PR; a forced-update change still fails the reverse check,
+  as it should, until the baseline moves.
+- **Moving the baseline** (at the release; next section) is the only time every fixture is rewritten.
+
+### Moving the baseline at a release
+
+The baseline is **one value**, the git ref in `vcell-server/src/test/resources/rpc-wire/baseline-ref`. Until the
+2027-01-05 master-line release is cut it is `master`, and the fixtures were written by master `ccba6ec943`. When the
+release is tagged:
+
+1. Set `baseline-ref` to the release tag.
+2. Rewrite the fixtures with the tag's code:
+
+   ```bash
+   git worktree add ../vcell-baseline <tag>
+   cd ../vcell-baseline
+   mvn test -pl vcell-server -am -Dgroups=Fast -Dtest=RpcWireSamplesTest \
+       -Dsurefire.failIfNoSpecifiedTests=false -Drpc.wire.rebaseline=true
+   ```
+
+   then copy `vcell-server/src/test/resources/rpc-wire/samples/` from that worktree over master's (this also removes the
+   `.current.txt` files: the drift they recorded is part of the new baseline). Every manifest row now names the tag's
+   commit.
+3. On master, run the Fast tests: if master's writer has changed since the tag, the current-writer test says so, and
+   cases added on master after the tag have no fixture; `-Drpc.wire.update=true` records the drift and writes those.
+
+4. Commit `baseline-ref` and the samples together. The next `rpc-wire-reverse` run builds the tag's jars.
+
+This step is in [`RELEASING.md`](RELEASING.md), in the checklist before the first prod release from the master line.
+
 ## Accepted changes
+
 
 | Date | Change | Category |
 |---|---|---|

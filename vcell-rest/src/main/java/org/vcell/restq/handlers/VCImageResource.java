@@ -56,7 +56,7 @@ public class VCImageResource {
     @GET
     @Operation(operationId = "getImageVCML", description = "Get specific image VCML.")
     public String getVCImage(@PathParam("id") String id) throws DataAccessWebException, NotFoundWebException, PermissionWebException, UnprocessableContentWebException {
-        User user = userRestService.getUserOrAnonymousFromIdentity(securityIdentity);
+        User user = userRestService.getReaderFromIdentity(securityIdentity);
         try{
             String result = vcImageService.getVCImageXML(user, new KeyValue(id));
             XmlUtil.vetXMLForMaliciousEntities(result);
@@ -75,7 +75,7 @@ public class VCImageResource {
     @GET
     @Operation(operationId = "getImageSummary", description = "All of the miscellaneous information about an Image (Extent, ISize, preview, etc...), but not the actual Image itself.")
     public VCImageSummary getSummary(@PathParam("id") String id) throws DataAccessWebException, NotFoundWebException, PermissionWebException {
-        User user = userRestService.getUserOrAnonymousFromIdentity(securityIdentity);
+        User user = userRestService.getReaderFromIdentity(securityIdentity);
         try{
             VCImageInfo info = vcImageService.getVCImageInfo(user, new KeyValue(id));
             return VCImageSummary.fromVCImageInfo(info);
@@ -94,7 +94,7 @@ public class VCImageResource {
     @Operation(operationId = "getImageSummaries", description = "Return Image summaries.")
     public ArrayList<VCImageSummary> getSummaries(@Parameter(required = false, description = "Include Image summaries that are public and shared with the requester. Default is true.")
                                            @QueryParam("includePublicAndShared") Optional<Boolean> includePublicAndShared) throws DataAccessWebException {
-        User user = userRestService.getUserOrAnonymousFromIdentity(securityIdentity);
+        User user = userRestService.getReaderFromIdentity(securityIdentity);
         try{
             VCImageInfo[] infos = vcImageService.getVCImageInfos(user, includePublicAndShared.orElse(true));
             ArrayList<VCImageSummary> summaries = new ArrayList<VCImageSummary>();

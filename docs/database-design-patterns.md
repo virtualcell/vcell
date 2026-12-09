@@ -550,6 +550,44 @@ owner's `userid`, a bound key, no CLOB read, the same SQL on Oracle and PostgreS
 about access. Tests: `FieldDataDbDriverSqlTest` (Oracle_IT, Oracle and PostgreSQL, with the PostgreSQL plan on both
 primary keys) and vcell-rest's field data endpoint tests (PostgreSQL, `init.sql`).
 
+**Documents: owner, lists and support staff** (`AccessPolicy`; documents design §5.3, Q-12, build step 2). The four
+document types are BioModel, MathModel, geometry and image versions (`vc_biomodel`, `vc_mathmodel`, `vc_geometry`,
+`vc_image`). Everything below reads only the version row and `vc_group`, `vc_specialusers` and `vc_userinfo`, with bind
+parameters, the same SQL on Oracle and PostgreSQL:
+
+- **`isOwner(caller, type, key)`** is the one owner check for a change of a version (a new version of it, its delete):
+  `SELECT 1 FROM <table> WHERE id = ? AND ownerRef = ?`, a primary-key lookup. Ownership is the row's `ownerRef`, never
+  the owner named in a submitted document. Admins and support staff own only what they saved. Not cached; a change
+  still re-checks against the row it locks in its own transaction.
+- **`listPredicate(caller, type, alias, scopes)`** returns a boolean condition and its binds (`ListPredicate`: `Long`
+  keys bound with `setLong`, `String` names with `setString`) for `SELECT … FROM <table> <alias> WHERE <condition> …`.
+  It selects the versions the caller can read by the version's **own** access, as a union of the scopes asked for:
+  `MINE` (`ownerRef = ?`), `PUBLIC` (`privacy = 0`), and `SHARED_WITH_ME` (another owner's version whose `privacy` is
+  neither 0 nor 1, with an `EXISTS` on `vc_group` by `groupid` for a row of the caller). An anonymous caller gets
+  `PUBLIC` only, and a set with no scope that applies is `1 = 0`. An admin gets a user's list (the admin read of every
+  version is for single reads). Reach does not add a geometry or image to a list. With all three scopes the list equals
+  `canReadVersion` on the version's own row; `DocumentAccessSqlTest` checks this for every caller and fixture version.
+  The alias is checked to be a plain lower-case identifier not starting with `ap_` (the condition's own aliases);
+  nothing else in the condition comes from the caller.
+- **Support staff (Q-12).** A caller whose key has the `vcellSupport` claim in `vc_specialusers`
+  (`AccessPolicy.isVCellSupport`, cached like `isAdmin`; never a claim on the `User` object) may also **read** a version
+  whose group includes the support account, the `vc_userinfo` row whose `userid` is `VCellSupport` (bound by name;
+  `userid` is unique): `privacy` neither 0 nor 1 and `EXISTS (… vc_group g WHERE g.groupid = d.privacy AND g.userRef IN
+  (SELECT id FROM vc_userinfo WHERE userid = ?))`. Only `canReadVersion(caller, type, key)` (the documents area's
+  single-version read) and the support-staff caller's `SHARED_WITH_ME` apply it. It is a rule on the version's own row
+  only and grants no reach: `canReadBioModel`, `canReadMathModel`, `canReadGeometry` and `canReadImage`, whose answer
+  opens what a version links (its simulations' run statuses, its geometries), leave it out, as do the results checks,
+  and `isOwner` never includes it. A `vc_group` row for group 1 (private) grants nothing here either. The legacy
+  equivalent is `DatabasePolicySQL.getVTableDirectSelectClause`.
+
+The list condition is one `OR` over `ownerRef` and `privacy`, so a full list reads the whole version table. The
+declared schema has no index on `ownerRef` or `privacy` of the four version tables (documents design §12, finding 5);
+the `SHARED_WITH_ME` probe uses `grp_grpid`, and the support account's lookup the unique index on `userid`. Whether a
+list needs an index is decided with step 1's measurement of prod's indexes and step 5's keyset query; no DDL here.
+Tests: `DocumentAccessSqlTest` (Oracle_IT, Oracle and PostgreSQL: the four types, owner, public, shared through a
+group, not shared, admin, support staff and anonymous, each list scope), `DocumentAccessPolicyTest` (vcell-rest,
+`init.sql`: a BioModel saved and shared with the support account through `DatabaseServerImpl`).
+
 ### Curation Status (VersionFlag)
 
 Indicates model maturity, **not** access control:
@@ -566,6 +604,10 @@ special-users table (`DbDriver.getSpecialUsers`), matched by user key. The claim
 arrived with a request are the caller's own statement and are never trusted for this. `DBTopLevel.mayRunTestSuiteOP` is
 the pattern: test-suite operations (other than the geometry lookup any user may run) are allowed for the VCell test
 account, which the desktop's testing framework uses, and for listed administrators.
+The RPC method `getSimulationXML`, which the testing framework and admin tools call, is limited the same way
+(`DatabaseServerImpl.requireSimulationXmlAccess`, admin from `AccessPolicy.isAdmin`), and returns only a simulation the
+caller can read (`AccessPolicy.canReadSimulation`: its owner, or a reader of a BioModel or MathModel version that links
+it). In-process services load a simulation without that check (`DatabaseServerImpl.loadSimulationXML`).
 
 For `/api/v2`, the check is `AccessPolicy.isAdmin` (`org.vcell.access.AccessPolicy`, vcell-server): all `/api/v2` admin
 checks go through it. Admin status is cached for 60 s, so granting or revoking admin takes effect within a minute

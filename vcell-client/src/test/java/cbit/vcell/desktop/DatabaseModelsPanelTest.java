@@ -47,9 +47,10 @@ public class DatabaseModelsPanelTest {
 		BioModelInfo tutorial = this.bioModel("Tutorial", TUTORIAL, new GroupAccessAll(), VersionFlag.Current, false);
 		BioModelInfo brick = this.bioModel("Brick", MODEL_BRICKS, new GroupAccessAll(), VersionFlag.Current, false);
 
-		assertEquals(EnumSet.of(ModelList.MINE), DatabaseModelsPanel.listsFor(mine, ME));
-		assertEquals(EnumSet.of(ModelList.MINE, ModelList.UNCURATED), DatabaseModelsPanel.listsFor(minePublic, ME)); // the user's public models are the community's too
-		assertEquals(EnumSet.of(ModelList.MINE), DatabaseModelsPanel.listsFor(shared, ME)); // the user's list has what is shared with them
+		assertEquals(EnumSet.of(ModelList.PRIVATE), DatabaseModelsPanel.listsFor(mine, ME));
+		assertEquals(EnumSet.of(ModelList.PUBLIC, ModelList.UNCURATED), DatabaseModelsPanel.listsFor(minePublic, ME)); // the user's own, public, among everyone's
+		assertEquals(EnumSet.of(ModelList.SHARED_WITH_ME), DatabaseModelsPanel.listsFor(shared, ME));
+		assertEquals(EnumSet.of(ModelList.SHARED_BY_ME), DatabaseModelsPanel.listsFor(this.bioModel("Mine, shared", ME, this.sharedWith(SOMEONE_ELSE), VersionFlag.Current, false), ME));
 		assertEquals(EnumSet.noneOf(ModelList.class), DatabaseModelsPanel.listsFor(theirsPrivate, ME));
 		assertEquals(EnumSet.of(ModelList.UNCURATED), DatabaseModelsPanel.listsFor(uncurated, ME));
 		assertEquals(EnumSet.of(ModelList.PUBLISHED), DatabaseModelsPanel.listsFor(published, ME));
@@ -67,7 +68,7 @@ public class DatabaseModelsPanelTest {
 
 		Map<ModelList, List<VCDocumentInfo>> lists = DatabaseModelsPanel.sortIntoLists(List.of(zebraOld, zebraNew, apple, mango), ME);
 		assertEquals(List.of(apple, mango, zebraNew), lists.get(ModelList.UNCURATED)); // by name, whatever the case
-		assertNull(lists.get(ModelList.MINE));
+		assertNull(lists.get(ModelList.PRIVATE));
 	}
 
 	@Test
@@ -79,13 +80,15 @@ public class DatabaseModelsPanelTest {
 
 		DatabaseModelsPanel panel = this.get(DatabaseModelsPanel::new);
 		this.onEdt(() -> panel.setDocumentManager(this.documentManager(ME)));
-		assertEquals(List.of(mine, shared), this.get(() -> panel.getShown(ModelList.MINE))); // the user's own, and shared with them
+		assertEquals(List.of(mine), this.get(() -> panel.getShown(ModelList.PRIVATE)));
+		assertEquals(List.of(shared), this.get(() -> panel.getShown(ModelList.SHARED_WITH_ME)));
 		assertEquals(List.of(), this.get(() -> panel.getShown(ModelList.PUBLISHED)));
-		assertEquals(List.of("Personal (2)", "Published (0)", "Curated (0)", "Uncurated (0)", "Tutorials (0)"),
-				this.get(panel::getTabTitles));
+		assertEquals(List.of("Personal", "Published (0)", "Curated (0)", "Uncurated (0)", "Tutorials"),
+				this.get(panel::getTabTitles), "no counts on Personal and Tutorials");
+		assertEquals(List.of("Private", "Shared With Others", "Shared With Me", "Public"), this.get(panel::getPersonalTabTitles), "Public last");
 
 		this.onEdt(() -> panel.setDocumentManager(null)); // logged out: nothing listed, and no counts
-		assertEquals(List.of(), this.get(() -> panel.getShown(ModelList.MINE)));
+		assertEquals(List.of(), this.get(() -> panel.getShown(ModelList.PRIVATE)));
 		assertEquals(List.of("Personal", "Published", "Curated", "Uncurated", "Tutorials"), this.get(panel::getTabTitles));
 	}
 
@@ -101,12 +104,12 @@ public class DatabaseModelsPanelTest {
 		this.onEdt(() -> panel.setDocumentManager(this.documentManager(ME)));
 		this.onEdt(() -> panel.setSearchText("calcium"));
 		assertEquals(List.of(calcium), this.get(() -> panel.getShown(ModelList.UNCURATED)));
-		assertEquals(List.of(), this.get(() -> panel.getShown(ModelList.MINE)));
-		assertEquals(List.of("Personal (0)", "Published (0)", "Curated (0)", "Uncurated (1)", "Tutorials (0)"),
+		assertEquals(List.of(), this.get(() -> panel.getShown(ModelList.PRIVATE)));
+		assertEquals(List.of("Personal", "Published (0)", "Curated (0)", "Uncurated (1)", "Tutorials"),
 				this.get(panel::getTabTitles)); // the counts are of the matches
 
 		this.onEdt(() -> panel.setSearchText("ME")); // an owner's name, ignoring case
-		assertEquals(List.of(mine), this.get(() -> panel.getShown(ModelList.MINE)));
+		assertEquals(List.of(mine), this.get(() -> panel.getShown(ModelList.PRIVATE)));
 		this.onEdt(() -> panel.setSearchText(""));
 		assertEquals(2, this.get(() -> panel.getShown(ModelList.UNCURATED)).size());
 	}
@@ -118,10 +121,10 @@ public class DatabaseModelsPanelTest {
 		// the session's state decides, never a user's name
 		DatabaseModelsPanel panel = this.get(DatabaseModelsPanel::new);
 		this.onEdt(() -> panel.setDocumentManager(this.documentManager(ME, false)));
-		assertEquals(List.of("Published (0)", "Curated (0)", "Uncurated (0)", "Tutorials (1)"), this.get(panel::getTabTitles));
+		assertEquals(List.of("Published (0)", "Curated (0)", "Uncurated (0)", "Tutorials"), this.get(panel::getTabTitles));
 
 		this.onEdt(() -> panel.setDocumentManager(this.documentManager(ME))); // signed in: it's back, first
-		assertEquals(List.of("Personal (0)", "Published (0)", "Curated (0)", "Uncurated (0)", "Tutorials (1)"),
+		assertEquals(List.of("Personal", "Published (0)", "Curated (0)", "Uncurated (0)", "Tutorials"),
 				this.get(panel::getTabTitles));
 	}
 
@@ -133,7 +136,7 @@ public class DatabaseModelsPanelTest {
 
 		DatabaseModelsPanel panel = this.get(DatabaseModelsPanel::new);
 		this.onEdt(() -> panel.setDocumentManager(this.documentManager(null, false)));
-		assertEquals(List.of("Published (0)", "Curated (0)", "Uncurated (1)", "Tutorials (1)"), this.get(panel::getTabTitles));
+		assertEquals(List.of("Published (0)", "Curated (0)", "Uncurated (1)", "Tutorials"), this.get(panel::getTabTitles));
 		assertEquals(EnumSet.noneOf(ModelList.class),
 				DatabaseModelsPanel.listsFor(this.bioModel("Shared", SOMEONE_ELSE, this.sharedWithMe(), VersionFlag.Current, false), null),
 				"nothing is anyone's own, or shared, with no user");
@@ -143,21 +146,61 @@ public class DatabaseModelsPanelTest {
 	}
 
 	@Test
-	public void tutorialsCanBeShownElsewhereStillCounted() throws Exception {
+	public void tutorialsAndPersonalCanBeShownElsewhereStillSearched() throws Exception {
+		BioModelInfo mine = this.bioModel("Mine", ME, new GroupAccessNone(), VersionFlag.Current, false);
+		this.bioModels.add(mine);
 		this.bioModels.add(this.bioModel("Tutorial", TUTORIAL, new GroupAccessAll(), VersionFlag.Current, false));
 		this.bioModels.add(this.bioModel("Other", SOMEONE_ELSE, new GroupAccessAll(), VersionFlag.Current, false));
-		List<String> tutorialsTitles = new java.util.ArrayList<>();
 
 		DatabaseModelsPanel panel = this.get(DatabaseModelsPanel::new);
-		javax.swing.JComponent tutorials = this.get(() -> panel.detachTutorials(tutorialsTitles::add));
+		javax.swing.JComponent tutorials = this.get(panel::detachTutorials);
+		javax.swing.JComponent personal = this.get(panel::detachPersonal);
 		this.onEdt(() -> panel.setDocumentManager(this.documentManager(ME)));
 
-		assertEquals(List.of("Personal (0)", "Published (0)", "Curated (0)", "Uncurated (1)"), this.get(panel::getTabTitles)); // no Tutorials tab
-		assertEquals("Tutorials (1)", tutorialsTitles.get(tutorialsTitles.size() - 1));
+		assertEquals(List.of("Published (0)", "Curated (0)", "Uncurated (1)"), this.get(panel::getTabTitles)); // no Personal, no Tutorials
+		assertEquals(1, this.get(() -> panel.getShown(ModelList.TUTORIAL)).size());
+		assertEquals(List.of(mine), this.get(() -> panel.getShown(ModelList.PRIVATE)));
 		this.onEdt(() -> panel.setSearchText("other")); // still searched
-		assertEquals("Tutorials (0)", tutorialsTitles.get(tutorialsTitles.size() - 1));
 		assertEquals(List.of(), this.get(() -> panel.getShown(ModelList.TUTORIAL)));
+		assertEquals(List.of(), this.get(() -> panel.getShown(ModelList.PRIVATE)));
 		assertNull(tutorials.getParent()); // the caller's to place
+		assertNull(personal.getParent());
+	}
+
+	@Test
+	public void sharedListsFilterByUser() throws Exception {
+		User ann = new User("ann", new KeyValue("5"));
+		User bob = new User("Bob", new KeyValue("6"));
+		BioModelInfo withAnn = this.bioModel("With Ann", ME, this.sharedWith(ann), VersionFlag.Current, false);
+		BioModelInfo withBoth = this.bioModel("With both", ME, this.sharedWith(ann, bob), VersionFlag.Current, false);
+		BioModelInfo fromBob = this.bioModel("From Bob", bob, this.sharedWithMe(), VersionFlag.Current, false);
+		BioModelInfo fromAnn = this.bioModel("From Ann", ann, this.sharedWithMe(), VersionFlag.Current, false);
+		this.bioModels.addAll(List.of(withAnn, withBoth, fromBob, fromAnn));
+
+		DatabaseModelsPanel panel = this.get(DatabaseModelsPanel::new);
+		this.onEdt(() -> panel.setDocumentManager(this.documentManager(ME)));
+		assertEquals(List.of("ann", "Bob"), this.get(() -> panel.getUserChoices(ModelList.SHARED_BY_ME)), "whom they're shared with, by name");
+		assertEquals(List.of("ann", "Bob"), this.get(() -> panel.getUserChoices(ModelList.SHARED_WITH_ME)), "who shared them");
+		assertEquals(List.of(withAnn, withBoth), this.get(() -> panel.getShown(ModelList.SHARED_BY_ME)), "all users, at first");
+
+		this.onEdt(() -> panel.chooseUser(ModelList.SHARED_BY_ME, "Bob"));
+		assertEquals(List.of(withBoth), this.get(() -> panel.getShown(ModelList.SHARED_BY_ME)));
+		this.onEdt(() -> panel.chooseUser(ModelList.SHARED_WITH_ME, "ann"));
+		assertEquals(List.of(fromAnn), this.get(() -> panel.getShown(ModelList.SHARED_WITH_ME)));
+
+		this.onEdt(() -> panel.setSearchText("both")); // with the search: a choice stays, and narrows the matches
+		assertEquals(List.of(withBoth), this.get(() -> panel.getShown(ModelList.SHARED_BY_ME)));
+		assertEquals(List.of(), this.get(() -> panel.getShown(ModelList.SHARED_WITH_ME)));
+		this.onEdt(() -> panel.setSearchText(""));
+		this.onEdt(() -> panel.chooseUser(ModelList.SHARED_BY_ME, null));
+		assertEquals(List.of(withAnn, withBoth), this.get(() -> panel.getShown(ModelList.SHARED_BY_ME)));
+	}
+
+	// shared with these users, none hidden
+	private GroupAccessSome sharedWith(User... users) {
+		boolean[] hidden = new boolean[users.length];
+		KeyValue[] keys = Arrays.stream(users).map(User::getID).toArray(KeyValue[]::new);
+		return new GroupAccessSome(BigDecimal.valueOf(43 + users.length), GroupAccess.calculateHash(keys, hidden), users, hidden);
 	}
 
 	private GroupAccessSome sharedWithMe() {

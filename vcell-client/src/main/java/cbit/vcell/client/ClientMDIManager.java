@@ -328,6 +328,7 @@ private void hideWelcomeWindowWhenTasksAreDone() {
  * @return the Model Explorer's manager
  */
 public ModelExplorerWindowManager showModelExplorer(org.vcell.util.document.VCDocumentInfo model) {
+	boolean wasShowing = null != modelExplorerWindow && modelExplorerWindow.isShowing();
 	if (modelExplorerWindow == null) {
 		ModelExplorerWindowManager manager = new ModelExplorerWindowManager(getRequestManager());
 		modelExplorerWindow = new cbit.vcell.client.desktop.ModelExplorerWindow(manager);
@@ -336,7 +337,9 @@ public ModelExplorerWindowManager showModelExplorer(org.vcell.util.document.VCDo
 	modelExplorerWindow.setState(Frame.NORMAL);
 	modelExplorerWindow.setVisible(true);
 	modelExplorerWindow.toFront();
-	modelExplorerWindow.getManager().showModel(model);
+	// open, it keeps what's expanded; shown again, it starts over, as shallow as it can be
+	if (wasShowing) modelExplorerWindow.getManager().showModel(model);
+	else modelExplorerWindow.getManager().startOver(model);
 	return modelExplorerWindow.getManager();
 }
 
@@ -628,6 +631,8 @@ public void setCanonicalTitle(java.lang.String windowID) {
 		windowTitle = "Field Data Manager";
 	}
 	((JFrame)getWindowsHash().get(windowID)).setTitle(windowTitle);
+	// the model opened, replaced or saved: whose it is, in its status bar
+	if (getWindowsHash().get(windowID) instanceof DocumentWindow documentWindow) documentWindow.showOwnership();
 }
 
 /**

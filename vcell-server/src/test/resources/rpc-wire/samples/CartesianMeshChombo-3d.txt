@@ -1,0 +1,147 @@
+$	cbit.vcell.solvers.CartesianMeshChombo
+$.dimension	Integer 3
+$.viewLevel	Integer 0
+$.numLevels	Integer 1
+$.refineRatios	int[1] [2]
+$.dx	null
+$.membraneElementMetrics	cbit.vcell.solvers.CartesianMeshChombo$MembraneElementMetricsEntry[224]
+$.membraneElementMetrics[*]	digest of 224 values sha256=15ac414adfccba2333d7f13d5282a0a96c471f7f800ac9947c70401e97b64be0
+$.membraneElementMetrics[*].i	digest of 224 values sha256=2a14abbe19c826217fe425cb2280c80a7c3e1ac19906a133326679faa7a62952
+$.membraneElementMetrics[*].index	digest of 224 values sha256=7c65d61fa8ccab90c3de9392df9cbbfd70f6aebdd72ef199bec36555ffd51431
+$.membraneElementMetrics[*].j	digest of 224 values sha256=feea9ff36479923eb635ae3eb533ba529281d1e77be181b87ece26b4aeff2868
+$.membraneElementMetrics[*].k	digest of 224 values sha256=186006c7dfc4a0939d5aa0479b1d5aebbc09ef9febe65a386b697e44ba71deb8
+$.membraneElementMetrics[*].level	digest of 224 values sha256=1b833f8aba23db41b9c23c75252199791a5fa36016cca6b3602d5ce53f559c20
+$.structureMetrics	cbit.vcell.solvers.CartesianMeshChombo$StructureMetricsEntry[3]
+$.structureMetrics[0]	cbit.vcell.solvers.CartesianMeshChombo$StructureMetricsEntry
+$.structureMetrics[0].name	"subdomain1"
+$.structureMetrics[0].type	enum cbit.vcell.solvers.CartesianMeshChombo$StructureType.feature
+$.structureMetrics[0].size	Double 256.40679947052865
+$.structureMetrics[0].numPoints	Integer 280
+$.structureMetrics[1]	cbit.vcell.solvers.CartesianMeshChombo$StructureMetricsEntry
+$.structureMetrics[1].name	"subdomain0"
+$.structureMetrics[1].type	enum cbit.vcell.solvers.CartesianMeshChombo$StructureType.feature
+$.structureMetrics[1].size	Double 743.5932005294713
+$.structureMetrics[1].numPoints	Integer 456
+$.structureMetrics[2]	cbit.vcell.solvers.CartesianMeshChombo$StructureMetricsEntry
+$.structureMetrics[2].name	"subdomain0_subdomain1_membrane"
+$.structureMetrics[2].type	enum cbit.vcell.solvers.CartesianMeshChombo$StructureType.membrane
+$.structureMetrics[2].size	Double 199.43213604706418
+$.structureMetrics[2].numPoints	Integer 224
+$.featurePhaseVols	null
+$.membraneIds	null
+$.surfaceTriangleMap	java.util.HashMap size 224
+$.surfaceTriangleMap{*}	digest of 224 values sha256=45b4e6a92de0cecffa1f00dd182f9e5e535ee9f6577b0ff12979c369a9d752db
+$.surfaceTriangleMap{*}[0]	digest of 224 values sha256=456f88c691854190ac269219b01d31af775128cdfb3cc3fff37883227a8d4369
+$.surfaceTriangleMap{*}[0].faceIndex	digest of 224 values sha256=3f7c758b8e0a8d9c7b0bbb60ab98d5b4b83e62e885a87616abf281dac95dfbaf
+$.surfaceTriangleMap{*}[0].memIndex	digest of 224 values sha256=a726102fb13ec8437b9c2d39c8b6a3b614556eda6947a1e1d728208c5efeb498
+$.surfaceTriangleMap{*}[0].p0	digest of 224 values sha256=9549026f1b1ac95ab81018e8729f61018c347d0f5fc9b11c6381da1ea435f005
+$.surfaceTriangleMap{*}[0].p0.x	digest of 224 values sha256=d8776268db0e058fb24f227e075cb369def942bad6314e6679055f4ef8630304
+$.surfaceTriangleMap{*}[0].p0.y	digest of 224 values sha256=978b67c2527f80177c6c60bfa6c2a058fc344c90b21ff2d0aec128c773842abb
+$.surfaceTriangleMap{*}[0].p0.z	digest of 224 values sha256=a7bf6ead8118ee8e22b255c06c7e7df9da148b832c9d249622b3b96e3a5bf602
+$.surfaceTriangleMap{*}[0].p1	digest of 224 values sha256=9549026f1b1ac95ab81018e8729f61018c347d0f5fc9b11c6381da1ea435f005
+$.surfaceTriangleMap{*}[0].p1.x	digest of 224 values sha256=36be1b2989b510f82e6656b2bb98f33695f153c2f2fca52deca99f1c8977d41d
+$.surfaceTriangleMap{*}[0].p1.y	digest of 224 values sha256=699d7ba633b43c4bbff30d652d82166705872c0fc968ef7737c61fe2ee120b11
+$.surfaceTriangleMap{*}[0].p1.z	digest of 224 values sha256=95cfb5bea3e41dc1fc043495de4824fc2d6a1f0f5d30eb6d7951cb77758a08ae
+$.surfaceTriangleMap{*}[0].p2	digest of 224 values sha256=9549026f1b1ac95ab81018e8729f61018c347d0f5fc9b11c6381da1ea435f005
+$.surfaceTriangleMap{*}[0].p2.x	digest of 224 values sha256=36be1b2989b510f82e6656b2bb98f33695f153c2f2fca52deca99f1c8977d41d
+$.surfaceTriangleMap{*}[0].p2.y	digest of 224 values sha256=6ffa00715385f0d8448eff1ae86ca058edcd20a0ab0a3350a1fb9e53249c91de
+$.surfaceTriangleMap{*}[0].p2.z	digest of 224 values sha256=88c3e4f38ef65d9f2155eab11a9e08d365e52a770bfeefb0858ec7f08b240377
+$.surfaceTriangleMap{*}[1]	digest of 224 values sha256=456f88c691854190ac269219b01d31af775128cdfb3cc3fff37883227a8d4369
+$.surfaceTriangleMap{*}[1].faceIndex	digest of 224 values sha256=815fb3c6a67969f08b10b7a7588f448a066819cf747eb5a87aa7ee6ad63e015d
+$.surfaceTriangleMap{*}[1].memIndex	digest of 224 values sha256=a726102fb13ec8437b9c2d39c8b6a3b614556eda6947a1e1d728208c5efeb498
+$.surfaceTriangleMap{*}[1].p0	digest of 224 values sha256=9549026f1b1ac95ab81018e8729f61018c347d0f5fc9b11c6381da1ea435f005
+$.surfaceTriangleMap{*}[1].p0.x	digest of 224 values sha256=d8776268db0e058fb24f227e075cb369def942bad6314e6679055f4ef8630304
+$.surfaceTriangleMap{*}[1].p0.y	digest of 224 values sha256=978b67c2527f80177c6c60bfa6c2a058fc344c90b21ff2d0aec128c773842abb
+$.surfaceTriangleMap{*}[1].p0.z	digest of 224 values sha256=a7bf6ead8118ee8e22b255c06c7e7df9da148b832c9d249622b3b96e3a5bf602
+$.surfaceTriangleMap{*}[1].p1	digest of 224 values sha256=9549026f1b1ac95ab81018e8729f61018c347d0f5fc9b11c6381da1ea435f005
+$.surfaceTriangleMap{*}[1].p1.x	digest of 224 values sha256=0bad35567c7a9782f8d1a2e3d2ccb879c80b39626d9a4fe5af40c4e1e9f902c4
+$.surfaceTriangleMap{*}[1].p1.y	digest of 224 values sha256=6f6aa381bbd6a7c9ad1050e06cebc92081f81e6426256bfab1bdb864fdf725b1
+$.surfaceTriangleMap{*}[1].p1.z	digest of 224 values sha256=6e229072042c6992e21170e896f509e6f7654cb255e8b401562bc6b9492fee91
+$.surfaceTriangleMap{*}[1].p2	digest of 224 values sha256=9549026f1b1ac95ab81018e8729f61018c347d0f5fc9b11c6381da1ea435f005
+$.surfaceTriangleMap{*}[1].p2.x	digest of 224 values sha256=b2632b4f656a1ffc163e8e9bbf06b61a6fdbfecb112557697ca4cf2524ea335f
+$.surfaceTriangleMap{*}[1].p2.y	digest of 224 values sha256=e7b57d241f10cf64dd664431cf12823d1e68ef18d6bed48c2bc5a7e864160733
+$.surfaceTriangleMap{*}[1].p2.z	digest of 224 values sha256=6b0457fbe63319f3539466b26f4359dcade31fcaadd7d456d010461916309711
+$.surfaceTriangleMap{*}[2]	digest of 224 values sha256=456f88c691854190ac269219b01d31af775128cdfb3cc3fff37883227a8d4369
+$.surfaceTriangleMap{*}[2].faceIndex	digest of 224 values sha256=ff6db0c8c8ed75ed18438ff3f37779d134b8c4acefa4d75a2724402b0d6bcdda
+$.surfaceTriangleMap{*}[2].memIndex	digest of 224 values sha256=a726102fb13ec8437b9c2d39c8b6a3b614556eda6947a1e1d728208c5efeb498
+$.surfaceTriangleMap{*}[2].p0	digest of 224 values sha256=9549026f1b1ac95ab81018e8729f61018c347d0f5fc9b11c6381da1ea435f005
+$.surfaceTriangleMap{*}[2].p0.x	digest of 224 values sha256=d8776268db0e058fb24f227e075cb369def942bad6314e6679055f4ef8630304
+$.surfaceTriangleMap{*}[2].p0.y	digest of 224 values sha256=978b67c2527f80177c6c60bfa6c2a058fc344c90b21ff2d0aec128c773842abb
+$.surfaceTriangleMap{*}[2].p0.z	digest of 224 values sha256=a7bf6ead8118ee8e22b255c06c7e7df9da148b832c9d249622b3b96e3a5bf602
+$.surfaceTriangleMap{*}[2].p1	digest of 224 values sha256=9549026f1b1ac95ab81018e8729f61018c347d0f5fc9b11c6381da1ea435f005
+$.surfaceTriangleMap{*}[2].p1.x	digest of 224 values sha256=6cc32ae16086dc5c14b3f4f88308f8adc4b4bf46ddfe5fc3de15fd9e35ee6dbf
+$.surfaceTriangleMap{*}[2].p1.y	digest of 224 values sha256=4a0c9f06354d6ea86d70f129fbd57d3686c4bb5b982535bef1075d365d2e47bf
+$.surfaceTriangleMap{*}[2].p1.z	digest of 224 values sha256=1a7463079093465908bfa5eb9e609020c66b347a34d41855b5319f7908498cfe
+$.surfaceTriangleMap{*}[2].p2	digest of 224 values sha256=9549026f1b1ac95ab81018e8729f61018c347d0f5fc9b11c6381da1ea435f005
+$.surfaceTriangleMap{*}[2].p2.x	digest of 224 values sha256=6926716f1fa7d744bd9a4a7c5a4bb52b54c5048af389a57d7bebb6389b995f43
+$.surfaceTriangleMap{*}[2].p2.y	digest of 224 values sha256=1ed30e6746064011219e3769b52dde2aeb81ca34394c84f159ffac99bc4d76f1
+$.surfaceTriangleMap{*}[2].p2.z	digest of 224 values sha256=f63890959b91dd5f5751120c844c95910315daa9d074d6166a50e07f6a248190
+$.surfaceTriangleMap{*}[3]	digest of 120 values sha256=070690f95cb60b5b7d5cd3e9b82abf7c2462aad4a1bf03ba8f3894951840abe0
+$.surfaceTriangleMap{*}[3].faceIndex	digest of 120 values sha256=10d0fe72093772c55424680bb4655d5286927fec87c2d5bb3839d3ea589b8ad4
+$.surfaceTriangleMap{*}[3].memIndex	digest of 120 values sha256=3c12f9aae7240e1d878b00f2941e45c994d574f70f4a1be9fca3ba58d4988538
+$.surfaceTriangleMap{*}[3].p0	digest of 120 values sha256=5ab5fb5645e818ea8c5ca1595b6d5e7192464b9f1de0329c3697b21865c6cf9b
+$.surfaceTriangleMap{*}[3].p0.x	digest of 120 values sha256=fbe32346302e3320817036838b5abfffe27f5b8ab4d22a16d1ab58d3e8c956f9
+$.surfaceTriangleMap{*}[3].p0.y	digest of 120 values sha256=6cfa80f4e5cacc13771b2f18fa4cef36dea0ccf4cfe68cf99c5de4ca3c6db027
+$.surfaceTriangleMap{*}[3].p0.z	digest of 120 values sha256=58427d9815887c5c8254a7a66db53c0ab14cb211909a5de75d5a7e747427bb50
+$.surfaceTriangleMap{*}[3].p1	digest of 120 values sha256=5ab5fb5645e818ea8c5ca1595b6d5e7192464b9f1de0329c3697b21865c6cf9b
+$.surfaceTriangleMap{*}[3].p1.x	digest of 120 values sha256=ee2c776431b67be31af5aac1825ec9ce2238c6fedd2ea6da5af5388dd868d9a4
+$.surfaceTriangleMap{*}[3].p1.y	digest of 120 values sha256=893a6a453c3e39bc8ae2c99731597f89b355a7619f5c523e7bf9e40477606700
+$.surfaceTriangleMap{*}[3].p1.z	digest of 120 values sha256=4b0e73269eeaf8bdba53d145597c3d7c64482b617a813e12b53ebf5cc0488bd1
+$.surfaceTriangleMap{*}[3].p2	digest of 120 values sha256=5ab5fb5645e818ea8c5ca1595b6d5e7192464b9f1de0329c3697b21865c6cf9b
+$.surfaceTriangleMap{*}[3].p2.x	digest of 120 values sha256=0571321c9564263cfe4cbfae130669cae1bca1086c36181f95150e9457ed8aba
+$.surfaceTriangleMap{*}[3].p2.y	digest of 120 values sha256=a572d0532aaa05e2e795dcd7ffdaa1141a577a5da885dafbf29b10a9288b5b7f
+$.surfaceTriangleMap{*}[3].p2.z	digest of 120 values sha256=503e454283b86de6cba42abc4d7903370f1161d656aea53739ce8074c059fcd0
+$.surfaceTriangleMap{*}[4]	digest of 96 values sha256=95a39f97b0899d6410de2c0aac91e8d95c5b340a47af4fee4e4f0f32ea041093
+$.surfaceTriangleMap{*}[4].faceIndex	digest of 96 values sha256=4cacdcd727ef8692575033914fcdac41fb44b26ca8274aefeae8241127d18974
+$.surfaceTriangleMap{*}[4].memIndex	digest of 96 values sha256=9f6799b49828c899eb34c1f44d730b227f389f6d20806a411f6a7c94a538ee3f
+$.surfaceTriangleMap{*}[4].p0	digest of 96 values sha256=3ffefc590be01e420b9e290d96c24e42293c5883c12ac8a4269b9b2b136b5cb5
+$.surfaceTriangleMap{*}[4].p0.x	digest of 96 values sha256=36bda14ae5943f4e33672c36dc0f2a9e884b362ba9dbfaa3d139c627989a7ba7
+$.surfaceTriangleMap{*}[4].p0.y	digest of 96 values sha256=ff71bc4a3ac6059344b84be2b4a05645f5f36bcf19db73313d6f77060467db61
+$.surfaceTriangleMap{*}[4].p0.z	digest of 96 values sha256=10e403ddb4a3bc687218cc0140d22e2e9f88e014a54eac9e021bc4b1a83c36ed
+$.surfaceTriangleMap{*}[4].p1	digest of 96 values sha256=3ffefc590be01e420b9e290d96c24e42293c5883c12ac8a4269b9b2b136b5cb5
+$.surfaceTriangleMap{*}[4].p1.x	digest of 96 values sha256=8f295e1021fd23f2d3c5a414459816aaa5a2a27408892b119f155f05c78d59e0
+$.surfaceTriangleMap{*}[4].p1.y	digest of 96 values sha256=e5465e47e0b70f1b5a60f75d90a6214fd411c459069faca2a645ef3be571f4f5
+$.surfaceTriangleMap{*}[4].p1.z	digest of 96 values sha256=06fd29d46d792d7ee4d7d8f4436a7a645712eec253b3791ea940750de5cb494a
+$.surfaceTriangleMap{*}[4].p2	digest of 96 values sha256=3ffefc590be01e420b9e290d96c24e42293c5883c12ac8a4269b9b2b136b5cb5
+$.surfaceTriangleMap{*}[4].p2.x	digest of 96 values sha256=63d6cd7ea74cbdd8c176311110cc3ccb8cd1ce03da0336f8face226291742a58
+$.surfaceTriangleMap{*}[4].p2.y	digest of 96 values sha256=662f8aab37bede513b4ed6f5a9f27899a5925d7318e79531155992666c26c101
+$.surfaceTriangleMap{*}[4].p2.z	digest of 96 values sha256=06fd29d46d792d7ee4d7d8f4436a7a645712eec253b3791ea940750de5cb494a
+$.sliceViewList	java.util.ArrayList size 224
+$.sliceViewList[*]	digest of 224 values sha256=e0839006feedd6a1fb89c490151a2b6a84722f5b9d43e94afcd9c40974269272
+$.sliceViewList[*].crossPoints	digest of 224 values sha256=c043362b07d32c2e400576633215d83430480b7afa5ff1cf42beaf56e3f2e914
+$.sliceViewList[*].memIndex	digest of 224 values sha256=7c65d61fa8ccab90c3de9392df9cbbfd70f6aebdd72ef199bec36555ffd51431
+$.vertices	org.vcell.util.Coordinate[890]
+$.vertices[*]	digest of 890 values sha256=85beabd88eae338f011c33f98a4ff3653a624980d74a4c08aefe918a8acee289
+$.vertices[*].x	digest of 890 values sha256=438ea23be134a647600f9c846cfbf55059e3d42aea1a22fb04d722a1ce37a24e
+$.vertices[*].y	digest of 890 values sha256=873eb2f22bca56c3100a02bda3e285302324c162bff23c68b1d73294ea5ebb04
+$.vertices[*].z	digest of 890 values sha256=5737dfca5d5d87fa6617483f716444feda449cd5fa52ff5598621f772b6c7de2
+$.segments	null
+$.subdomainInfo	null
+$.membraneElements	cbit.vcell.solvers.MembraneElement[224]
+$.membraneElements[*]	digest of 224 values sha256=5194ca8917d945568a8b25be328b1372366dc4adadfb566ab06ff1cf020ac1c9
+$.membraneElements[*].area	digest of 224 values sha256=b81c0b1ee4ecebe6fa086d534456c1794c16381fbf8e35eb3c0b5faf3d39f824
+$.membraneElements[*].centroidX	digest of 224 values sha256=f3d6a4b7549ceaa2f57e5a4f633ff3748b2f7a261e9b65a1179ba63890231286
+$.membraneElements[*].centroidY	digest of 224 values sha256=d29897e52250fa2be29e95b49f4e10d8cfe93de7cb925b6d3215ae238af71f32
+$.membraneElements[*].centroidZ	digest of 224 values sha256=c335ee723241526638c0d5a26147bde1cb5ecf6f32ae1471cdde4a9bf40278cb
+$.membraneElements[*].insideIndex	digest of 224 values sha256=149721b4b517d34d92d4d1157772f53d05e25b68fe991e8d92cee16934c5bd64
+$.membraneElements[*].memIndex	digest of 224 values sha256=7c65d61fa8ccab90c3de9392df9cbbfd70f6aebdd72ef199bec36555ffd51431
+$.membraneElements[*].membraneNeighbors	digest of 224 values sha256=165d2cb83523fd536e9098a07fe9c94ac4f534e3acab1866f8f8d0cac6feeaf1
+$.membraneElements[*].normalX	digest of 224 values sha256=0327d14027ab397019337f8133bf2320650ffcee2787b27f10c1c516ab16514a
+$.membraneElements[*].normalY	digest of 224 values sha256=0bcf301dc85910ea404e319947afd279ad9ea5fa42df40856bb9e6b147bf8d5e
+$.membraneElements[*].normalZ	digest of 224 values sha256=9823340b5db50fdef4c39dba6ea8e383e5c3ee914037496fcc565c1590a35c59
+$.membraneElements[*].outsideIndex	digest of 224 values sha256=149721b4b517d34d92d4d1157772f53d05e25b68fe991e8d92cee16934c5bd64
+$.contourElements	null
+$.meshRegionInfo	null
+$.size	org.vcell.util.ISize
+$.size.x	Integer 8
+$.size.y	Integer 8
+$.size.z	Integer 8
+$.origin	org.vcell.util.Origin
+$.origin.x	Double 0.0
+$.origin.y	Double 0.0
+$.origin.z	Double 0.0
+$.extent	org.vcell.util.Extent
+$.extent.x	Double 10.0
+$.extent.y	Double 10.0
+$.extent.z	Double 10.0
+$.version	null

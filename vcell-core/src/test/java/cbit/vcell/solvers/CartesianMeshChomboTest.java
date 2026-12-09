@@ -22,9 +22,13 @@ import org.vcell.util.Coordinate;
 public class CartesianMeshChomboTest {
 
 	private static File meshFile() throws Exception {
-		try (InputStream in = CartesianMeshChomboTest.class.getResourceAsStream("chombo/chombo3d-sphere.mesh.hdf5")) {
-			Assertions.assertNotNull(in, "test resource chombo3d-sphere.mesh.hdf5 missing");
-			Path temp = Files.createTempFile("chombo3d-sphere", ".mesh.hdf5");
+		return meshFile("chombo3d-sphere.mesh.hdf5");
+	}
+
+	private static File meshFile(String name) throws Exception {
+		try (InputStream in = CartesianMeshChomboTest.class.getResourceAsStream("chombo/" + name)) {
+			Assertions.assertNotNull(in, "test resource " + name + " missing");
+			Path temp = Files.createTempFile(name, ".mesh.hdf5");
 			Files.copy(in, temp, StandardCopyOption.REPLACE_EXISTING);
 			temp.toFile().deleteOnExit();
 			return temp.toFile();
@@ -76,5 +80,26 @@ public class CartesianMeshChomboTest {
 			membraneCount++;
 		}
 		Assertions.assertEquals(224, membraneCount, "one membrane element per cut cell");
+	}
+
+	/**
+	 * A single-compartment 2D run (SimID_85998195, Feb 2014) has no membrane, so the solver wrote
+	 * {@code vertices}, {@code segments} and {@code membrane elements} with zero rows. jhdf returns null
+	 * for an empty dataset, which was read as a table of one null column, and
+	 * {@code collectVertices} failed with "ArrayIndexOutOfBoundsException: 1" — so the run's mesh,
+	 * and with it all of its data, could not be read.
+	 */
+	@Test
+	public void readsMeshWithoutMembrane() throws Exception {
+		CartesianMeshChombo mesh = CartesianMeshChombo.readMeshFile(meshFile("chombo2d-no-membrane-2014.mesh.hdf5"));
+
+		Assertions.assertEquals(2, mesh.getDimension());
+		Assertions.assertEquals(256, mesh.getSizeX());
+		Assertions.assertEquals(256, mesh.getSizeY());
+		Assertions.assertEquals(0, mesh.getVertices().length);
+		Assertions.assertEquals(0, mesh.get2DSegments().length);
+		Assertions.assertEquals(0, mesh.getMembraneElements().length);
+		// this 2014 mesh predates the "featurephasevols" dataset
+		Assertions.assertNull(mesh.getFeaturePhaseVols());
 	}
 }

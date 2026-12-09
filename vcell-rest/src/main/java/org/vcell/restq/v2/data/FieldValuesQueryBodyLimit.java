@@ -27,7 +27,9 @@ import org.vcell.restq.v2.problems.SignInRequiredException;
  *   <li>a {@code Content-Length} over {@value ClientFunctions#MAX_BODY_BYTES} bytes is {@code 400 validation-failed}
  *       (code {@code too-many}, design §2.6).</li>
  * </ol>
- * The read access (resolution) is checked after the body is read, which is then at most 64 KB.
+ * The read access (resolution) is checked after the body is read, which is then at most 64 KB. The same applies to
+ * field data's query ({@code /data/field-data/{fieldDataId}/field-values/query}, docs/api-v2-3d-viewer-data-design.md
+ * §4 E2), and, with a limit of {@value FenicsBundleResource#MAX_BODY_BYTES} bytes, to the FEniCSx bundle queries (B2-B4).
  */
 public class FieldValuesQueryBodyLimit {
 
@@ -56,7 +58,22 @@ public class FieldValuesQueryBodyLimit {
         while (normalized.endsWith("/") && normalized.length() > 1) {
             normalized = normalized.substring(0, normalized.length() - 1);
         }
-        return normalized.endsWith(SUFFIX) && normalized.contains("/data/simulations/");
+        return normalized.endsWith(SUFFIX) && (normalized.contains("/data/simulations/")
+                || normalized.contains("/data/field-data/"));
+    }
+
+    /** The FEniCSx bundle queries (docs/api-v2-3d-viewer-data-design.md §4 B2-B4), in any form routing may match. */
+    static boolean isBundleQueryPath(String path) {
+        if (path == null) {
+            return false;
+        }
+        String normalized = path.replaceAll(";[^/]*", "");
+        while (normalized.endsWith("/") && normalized.length() > 1) {
+            normalized = normalized.substring(0, normalized.length() - 1);
+        }
+        return normalized.contains("/data/simulations/") && (normalized.endsWith("/fenics-bundle/files/query")
+                || normalized.endsWith("/fenics-bundle/samples/query")
+                || normalized.endsWith("/fenics-bundle/located-samples/query"));
     }
 
     @ServerRequestFilter(preMatching = true)
@@ -64,9 +81,12 @@ public class FieldValuesQueryBodyLimit {
         if (!HttpMethod.POST.equals(request.getMethod())) {
             return null;
         }
-        if (!isQueryPath(request.getUriInfo().getPath())) {
+        String path = request.getUriInfo().getPath();
+        boolean bundle = isBundleQueryPath(path);
+        if (!bundle && !isQueryPath(path)) {
             return null;
         }
+        long limit = bundle ? FenicsBundleResource.MAX_BODY_BYTES : ClientFunctions.MAX_BODY_BYTES;
         // without a token, from the identity alone: whether a login is linked to a VCell account needs the database,
         // which this filter (on the event loop) does not call; the endpoint checks that once the body is read
         if (!anonymousReads && (securityIdentity == null || securityIdentity.isAnonymous())) {
@@ -83,8 +103,12 @@ public class FieldValuesQueryBodyLimit {
         } catch (NumberFormatException e) {
             return problemResponses.aboutBlank(411, "Length Required");
         }
-        if (bytes <= ClientFunctions.MAX_BODY_BYTES) {
+        if (bytes <= limit) {
             return null;
+        }
+        if (bundle) {
+            return problemResponses.of(ProblemType.VALIDATION_FAILED, "The query body is over its limit of " + limit
+                    + " bytes.", List.of(org.vcell.api.mapping.data.FenicsBundleMapper.bodyTooLarge(bytes, limit)), null);
         }
         return problemResponses.of(ProblemType.VALIDATION_FAILED, "The query body is over its limit of "
                 + ClientFunctions.MAX_BODY_BYTES + " bytes.", List.of(ClientFunctions.bodyTooLarge(bytes)), null);

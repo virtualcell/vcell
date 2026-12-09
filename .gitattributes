@@ -4,3 +4,6 @@
 
 # Vendored Maven artifacts must stay byte-exact so they match their .sha1/.md5 files.
 lib/maven-repo/** -text
+
+# RPC wire golden samples: serialized Java objects, byte-exact
+vcell-server/src/test/resources/rpc-wire/samples/*.ser binary

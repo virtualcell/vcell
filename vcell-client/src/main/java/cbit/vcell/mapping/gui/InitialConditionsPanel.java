@@ -535,7 +535,7 @@ public class InitialConditionsPanel extends DocumentEditorSubPanel implements Ap
         public void paintComponent(Graphics g) {
             super.paintComponent(g);
             if (this.spss != null) {
-                this.spss.paintSelf(g);
+                this.spss.paintCentered(g, this);
             }
         }
     }

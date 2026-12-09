@@ -200,7 +200,7 @@ private FormatSize getSize(SimpleNode node) throws ExpressionException {
 		
 	}else if (node instanceof ASTFloatNode){
 		FormatSize size = new FormatSize();
-		size.width = fm.stringWidth(node.infixString(SimpleNode.LANGUAGE_DEFAULT));
+		size.width = fm.stringWidth(ExpressionPrintFormatter.numberText((ASTFloatNode)node));
 		size.high = fontMaxAscent;
 		size.low = fontMaxDescent;
 		return size;
@@ -236,19 +236,11 @@ private FormatSize getSize(SimpleNode node) throws ExpressionException {
 		Vector<FormatSize> sumSizes = new Vector<FormatSize>();
 		FormatSize sumBound = getSizeHorizontalList(terms,sumSizes,sumStringWidth);		
 		String functionName = ((ASTFuncNode)node).getName();
-		if (functionName.equalsIgnoreCase("pow")){
-			FormatSize mantissaSize = (FormatSize)sumSizes.elementAt(0);
-			FormatSize exponentSize = (FormatSize)sumSizes.elementAt(1);
-			sumBound.width = parenStringWidth*2 + mantissaSize.width + exponentSize.width;
-			sumBound.high = mantissaSize.high + exponentSize.high + exponentSize.low;
-			sumBound.low = mantissaSize.low;
-			return sumBound;
-		}else if (functionName.equalsIgnoreCase("exp")){
-			FormatSize exponentSize = (FormatSize)sumSizes.elementAt(0);
-			sumBound.width = exponentSize.width + eStringWidth;
-			sumBound.high = exponentSize.low + exponentSize.high + fontMaxAscent;
-			sumBound.low = fontMaxDescent;
-			return sumBound;
+		if (functionName.equalsIgnoreCase("pow") && 2 == terms.size()){
+			return this.powerSize(terms.elementAt(0), terms.elementAt(1));
+		}else if (functionName.equalsIgnoreCase("exp") && 1 == terms.size()){
+			FormatSize eSize = this.eSize();
+			return this.superscriptSize(eSize, eSize.width + EXPONENT_GAP, terms.elementAt(0));
 		}else{	
 			sumBound.width += parenStringWidth*2 + fm.stringWidth(((ASTFuncNode)node).getName());		
 			return sumBound;
@@ -263,17 +255,7 @@ private FormatSize getSize(SimpleNode node) throws ExpressionException {
 		if (terms.size() != 2){
 			throw new ExpressionException("ASTPowerNode must have two nodes");
 		}	
-		//
-		// calculate sizes for string
-		//
-		Vector<FormatSize> sumSizes = new Vector<FormatSize>();
-		FormatSize sumBound = getSizeHorizontalList(terms,sumSizes,sumStringWidth);		
-		FormatSize mantissaSize = (FormatSize)sumSizes.elementAt(0);
-		FormatSize exponentSize = (FormatSize)sumSizes.elementAt(1);
-		sumBound.width = parenStringWidth*2 + mantissaSize.width + exponentSize.width;
-		sumBound.high = mantissaSize.high + exponentSize.high + exponentSize.low;
-		sumBound.low = mantissaSize.low;
-		return sumBound;
+		return this.powerSize(terms.elementAt(0), terms.elementAt(1));
 	}else if (node instanceof ASTIdNode || node instanceof ASTLiteralNode){
 		FormatSize size = new FormatSize();
 		size.width = fm.stringWidth(node.infixString(SimpleNode.LANGUAGE_DEFAULT));
@@ -344,6 +326,109 @@ private FormatSize getSize(SimpleNode node) throws ExpressionException {
  * @return java.awt.Dimension
  * @param g java.awt.Graphics
  */
+// ---- powers: the exponent smaller, raised beside its base, as a superscript
+
+private static final double EXPONENT_SCALE = 0.7; // an exponent's size, relative to its base's
+private static final int EXPONENT_GAP = 1; // pixels between a bare base and its exponent
+
+/** A power's size: its base (in parentheses unless it is a single name or number), then its exponent, raised. */
+private FormatSize powerSize(SimpleNode base, SimpleNode exponent) throws ExpressionException {
+	FormatSize baseSize = this.getSize(base);
+	return this.superscriptSize(baseSize, this.powerBaseWidth(base, baseSize), exponent);
+}
+
+/**
+ * The size of a base <code>baseWidth</code> wide (with what follows it before the exponent) and the exponent beside
+ * it, raised and smaller.
+ */
+private FormatSize superscriptSize(FormatSize baseSize, int baseWidth, SimpleNode exponent) throws ExpressionException {
+	FormatSize exponentSize = this.getSize(exponent);
+	int exponentHigh = ExpressionPrintFormatter.exponentLength(exponentSize.high);
+	int raise = this.exponentRaise(baseSize, exponentHigh);
+	FormatSize size = new FormatSize();
+	size.width = baseWidth + ExpressionPrintFormatter.exponentLength(exponentSize.width);
+	size.high = Math.max(baseSize.high, raise + exponentHigh);
+	size.low = Math.max(baseSize.low, ExpressionPrintFormatter.exponentLength(exponentSize.low) - raise);
+	return size;
+}
+
+/** Draws a power with its base's baseline at y, laid out as {@link #powerSize} measures it. */
+private void paintPower(Graphics2D g, SimpleNode base, SimpleNode exponent, int x, int y) throws ExpressionException {
+	FormatSize baseSize = this.getSize(base);
+	boolean parenthesized = !ExpressionPrintFormatter.delimitsItself(base);
+	int posX = x;
+	if (parenthesized) {
+		g.drawString(leftParenString, posX, y);
+		posX += this.parenStringWidth;
+	}
+	this.paint(g, base, posX, y);
+	posX += baseSize.width;
+	if (parenthesized) {
+		g.drawString(rightParenString, posX, y);
+		posX += this.parenStringWidth;
+	} else {
+		posX += EXPONENT_GAP;
+	}
+	this.paintSuperscript(g, baseSize, exponent, posX, y);
+}
+
+/** Draws the exponent of a base of <code>baseSize</code> whose baseline is at y, starting at x, raised and smaller. */
+private void paintSuperscript(Graphics2D g, FormatSize baseSize, SimpleNode exponent, int x, int y) throws ExpressionException {
+	FormatSize exponentSize = this.getSize(exponent);
+	int raise = this.exponentRaise(baseSize, ExpressionPrintFormatter.exponentLength(exponentSize.high));
+	Graphics2D exponentGraphics = (Graphics2D) g.create();
+	try {
+		exponentGraphics.translate(x, y - raise);
+		exponentGraphics.scale(EXPONENT_SCALE, EXPONENT_SCALE);
+		this.paint(exponentGraphics, exponent, 0, 0);
+	} finally {
+		exponentGraphics.dispose();
+	}
+}
+
+// the size of the "e" that exp(x) is drawn as
+private FormatSize eSize() {
+	FormatSize size = new FormatSize();
+	size.width = this.eStringWidth;
+	size.high = this.fontMaxAscent;
+	size.low = this.fontMaxDescent;
+	return size;
+}
+
+// the base's width with what follows it before the exponent: its parentheses, or a small gap
+private int powerBaseWidth(SimpleNode base, FormatSize baseSize) {
+	if (ExpressionPrintFormatter.delimitsItself(base)) return baseSize.width + EXPONENT_GAP;
+	return baseSize.width + 2 * this.parenStringWidth;
+}
+
+// how far the exponent's baseline sits above its base's: its top a little above the base's, as a superscript
+private int exponentRaise(FormatSize baseSize, int exponentHigh) {
+	return Math.max(this.fontMaxAscent * 2 / 5, baseSize.high - exponentHigh * 3 / 4);
+}
+
+private static int exponentLength(int length) {
+	return (int) Math.ceil(length * EXPONENT_SCALE);
+}
+
+// whether a base reads as one piece without parentheses of its own: a name, a number, or something drawn in its own
+// parentheses already (a sum, a comparison, a function call); a product, a fraction or a power needs them
+private static boolean delimitsItself(SimpleNode node) {
+	if (node instanceof ASTIdNode || node instanceof ASTFloatNode || node instanceof ASTLiteralNode) return true;
+	if (node instanceof ASTAddNode || node instanceof ASTRelationalNode || node instanceof ASTAndNode
+			|| node instanceof ASTOrNode || node instanceof ASTNotNode) return true;
+	if (!(node instanceof ASTFuncNode function)) return false;
+	return !function.getName().equalsIgnoreCase("pow") && !function.getName().equalsIgnoreCase("exp");
+}
+
+/** A number as shown: a whole number without its ".0" (2, not 2.0); any other as the expression writes it. */
+static String numberText(ASTFloatNode node) {
+	Double value = node.value;
+	if (null == value || value.isInfinite() || value != Math.rint(value) || Math.abs(value) >= 1e15) {
+		return node.infixString(SimpleNode.LANGUAGE_DEFAULT);
+	}
+	return Long.toString(value.longValue());
+}
+
 public Dimension getSize(Graphics2D g) throws ExpressionException {
 	if (g==null){
 		throw new ExpressionException("graphics is null");
@@ -624,7 +709,7 @@ private void paint(java.awt.Graphics2D g, SimpleNode node, int x, int y) throws 
 		}	
 		g.drawString(rightParenString,x+posX,y+posY);
 	}else if (node instanceof ASTFloatNode){
-		g.drawString(node.infixString(SimpleNode.LANGUAGE_DEFAULT),x,y);
+		g.drawString(ExpressionPrintFormatter.numberText((ASTFloatNode)node),x,y);
 	}else if (node instanceof ASTNotNode){
 		Vector<SimpleNode> terms = new Vector<SimpleNode>();
 		for (int i=0;i<node.jjtGetNumChildren();i++){
@@ -686,47 +771,12 @@ private void paint(java.awt.Graphics2D g, SimpleNode node, int x, int y) throws 
 		argBound.width += parenStringWidth*2;		
 				
 		String functionName = ((ASTFuncNode)node).getName();
-		if (functionName.equalsIgnoreCase("pow")){
-			int posX = 0;
-			//
-			// draw base argument
-			//
-			SimpleNode termNode = (SimpleNode)terms.elementAt(0);
-			FormatSize size0 = (FormatSize)argSizes.elementAt(0);
-			FormatSize size1 = (FormatSize)argSizes.elementAt(1);
+		if (functionName.equalsIgnoreCase("pow") && 2 == terms.size()){
+			this.paintPower(g, terms.elementAt(0), terms.elementAt(1), x, y);
+		}else if (functionName.equalsIgnoreCase("exp") && 1 == terms.size()){
+			g.drawString(eString, x, y);
+			this.paintSuperscript(g, this.eSize(), terms.elementAt(0), x + this.eStringWidth + EXPONENT_GAP, y);
 
-			int posY = 0;
-			g.drawString(leftParenString,x+posX,y+posY);
-			posX += parenStringWidth;
-			paint(g,termNode,x+posX,y+posY);
-			posX += size0.width;
-			g.drawString(rightParenString,x+posX,y+posY);
-			posX += parenStringWidth;
-			
-			//
-			// draw exponent argument
-			//
-			termNode = (SimpleNode)terms.elementAt(1);
-			posY = - size1.low - size0.high;
-			paint(g,termNode,x+posX,y+posY);
-			
-		}else if (functionName.equalsIgnoreCase("exp")){
-			int posX = 0;
-			//
-			// draw base argument
-			//
-			FormatSize sizeExponent = (FormatSize)argSizes.elementAt(0);
-			int posY = 0;
-			g.drawString(eString,x+posX,y+posY);
-			posX += eStringWidth;
-			
-			//
-			// draw exponent argument
-			//
-			SimpleNode termNode = (SimpleNode)terms.elementAt(0);
-			posY = - sizeExponent.low - fontMaxAscent;
-			paint(g,termNode,x+posX,y+posY);
-			
 		}else{		
 			//
 			// draw function
@@ -766,35 +816,7 @@ private void paint(java.awt.Graphics2D g, SimpleNode node, int x, int y) throws 
 		if (terms.size() != 2){
 			throw new ExpressionException("ASTPowerNode must have two nodes");
 		}	
-		//
-		// calculate sizes for string
-		//
-		Vector<FormatSize> argSizes = new Vector<FormatSize>();
-		FormatSize argBound = getSizeHorizontalList(terms,argSizes,commaStringWidth);		
-		argBound.width += parenStringWidth*2;		
-				
-		int posX = 0;
-		//
-		// draw base argument
-		//
-		SimpleNode termNode = (SimpleNode)terms.elementAt(0);
-		FormatSize size0 = (FormatSize)argSizes.elementAt(0);
-		FormatSize size1 = (FormatSize)argSizes.elementAt(1);
-
-		int posY = 0;
-		g.drawString(leftParenString,x+posX,y+posY);
-		posX += parenStringWidth;
-		paint(g,termNode,x+posX,y+posY);
-		posX += size0.width;
-		g.drawString(rightParenString,x+posX,y+posY);
-		posX += parenStringWidth;
-		
-		//
-		// draw exponent argument
-		//
-		termNode = (SimpleNode)terms.elementAt(1);
-		posY = - size1.low - size0.high;
-		paint(g,termNode,x+posX,y+posY);
+		this.paintPower(g, terms.elementAt(0), terms.elementAt(1), x, y);
 
 	}else if (node instanceof ASTIdNode || node instanceof ASTLiteralNode){
 		g.drawString(node.infixString(SimpleNode.LANGUAGE_DEFAULT),x,y);

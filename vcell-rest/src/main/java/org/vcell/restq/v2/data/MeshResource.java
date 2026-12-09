@@ -121,7 +121,7 @@ public class MeshResource {
                     + "(size, origin, extent, how an element index maps to a position), its volume and membrane "
                     + "regions, and the compartments and membranes they belong to. The per-element tables are "
                     + "separate resources (volume-elements, membrane-elements). Finite volume and moving boundary "
-                    + "meshes are served; a Chombo mesh is not (400 unsupported-mesh). Readable by whoever can read "
+                    + "meshes are served; a Chombo mesh is not (400 unsupported-mesh: its mesh file is chombo-file). Readable by whoever can read "
                     + "the dataset's info. The ETag is the meshVersion; send it back in If-None-Match to get 304 "
                     + "while the mesh has not changed.")
     @Parameter(name = "simulationId", description = "The simulation.",
@@ -196,6 +196,81 @@ public class MeshResource {
         }
         return RestResponse.ResponseBuilder.ok(mesh, MediaType.APPLICATION_JSON_TYPE).tag(new EntityTag(mesh.meshVersion()))
                 .header(HttpHeaders.CACHE_CONTROL, DatasetInfoResource.CACHE_CONTROL).header(HttpHeaders.VARY, VARY).build();
+    }
+
+    // ------------------------------------------------------------------ M1 the Chombo mesh file (3D viewer data)
+
+    @GET
+    @Path("/chombo-file")
+    @Produces(SimulationDataStore.CHOMBO_MESH_MEDIA_TYPE)
+    @SecurityRequirementsSet(@SecurityRequirement(name = "openId"))
+    @SecurityRequirementsSet
+    @Operation(operationId = "getChomboMeshFile", summary = "Get the mesh file of a job's Chombo results",
+            description = "Returns the Chombo results' mesh file (.mesh.hdf5) unchanged, as application/x-hdf5, for the "
+                    + "desktop to read with VCell's own Chombo mesh reader (docs/api-v2-3d-viewer-data-design.md VD-4): "
+                    + "the Chombo mesh getMesh does not serve. The format is the retired Chombo solver's. Files over the "
+                    + "server's size limit are 413. Readable by whoever can read the dataset's info. The ETag depends on "
+                    + "the file's size and modification time; send it back in If-None-Match to get 304 while it has not "
+                    + "changed.")
+    @Parameter(name = "simulationId", description = "The simulation.",
+            schema = @Schema(type = SchemaType.STRING, example = "301234567"))
+    @Parameter(name = SimulationIds.JOB_INDEX, description = "The job's index, from 0: its parameter scan point.",
+            schema = @Schema(type = SchemaType.STRING, example = "0"))
+    @Parameter(name = "meshId", description = "The mesh, as the dataset's info lists it (meshes[].meshId); opaque.",
+            schema = @Schema(type = SchemaType.STRING, example = "0"))
+    @APIResponse(responseCode = "200", description = "The mesh file's bytes.",
+            headers = {
+                    @Header(name = HttpHeaders.ETAG, description = "The file's version, quoted.",
+                            schema = @Schema(type = SchemaType.STRING)),
+                    @Header(name = HttpHeaders.CACHE_CONTROL, description = "private, no-cache: revalidate before reuse.",
+                            schema = @Schema(type = SchemaType.STRING))},
+            content = @Content(mediaType = SimulationDataStore.CHOMBO_MESH_MEDIA_TYPE,
+                    schema = @Schema(type = SchemaType.STRING, format = "binary")))
+    @APIResponse(responseCode = "304", description = "Not modified: If-None-Match names the file's current version.",
+            headers = {
+                    @Header(name = HttpHeaders.ETAG, description = "The file's version, quoted.",
+                            schema = @Schema(type = SchemaType.STRING)),
+                    @Header(name = HttpHeaders.CACHE_CONTROL, description = "private, no-cache: revalidate before reuse.",
+                            schema = @Schema(type = SchemaType.STRING))})
+    @APIResponse(responseCode = "400", description = "Problem validation-failed: the simulation id is not a number, or "
+            + "the job index not a non-negative whole number (errors[] code invalid-id); the results are not Chombo "
+            + "results (code unsupported-format).",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "401", description = VtuResource.UNAUTHENTICATED,
+            headers = @Header(name = "WWW-Authenticate", description = "Bearer", schema = @Schema(type = SchemaType.STRING)),
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "403", description = VtuResource.FORBIDDEN,
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "404", description = "Problem not-found: no such simulation, not one the caller can "
+            + "read, no such job index, no such mesh, or no mesh file. Problem no-results: the simulation has no "
+            + "results for this job.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "413", description = "Problem too-large: the file is larger than one response may carry."
+            + DataShare.ANONYMOUS_TOO_LARGE_DESCRIPTION,
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "500", description = "Problem internal-error: unexpected server error.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "503", description = VtuResource.UNAVAILABLE,
+            headers = @Header(name = "Retry-After", description = "Seconds to wait before retrying.",
+                    schema = @Schema(type = SchemaType.INTEGER)),
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    public jakarta.ws.rs.core.Response getChomboMeshFile(@PathParam("simulationId") String simulationId,
+                                                  @PathParam(SimulationIds.JOB_INDEX) String jobIndex,
+                                                  @PathParam("meshId") String meshId,
+                                                  @Parameter(description = "The ETag of a copy the caller already has; "
+                                                          + "304 if the file has not changed since.",
+                                                          example = "\"9a1c44e0b7d2f315\"")
+                                                  @HeaderParam(HttpHeaders.IF_NONE_MATCH) String ifNoneMatch,
+                                                  @Context HttpHeaders headers) throws DataAccessException, SQLException {
+        ResolvedDataset dataset = resolve(simulationId, jobIndex);
+        if (hasConditions(headers) && !hasStar(headers)) {
+            String version = store.chomboMeshFileVersion(dataset, meshId);
+            if (conditionsMatch(headers, version)) {
+                return notModified(version).toResponse();
+            }
+        }
+        return FenicsBundleResource.streamed(routingContext, () -> store.chomboMeshFile(dataset, meshId), hasStar(headers))
+                .toResponse();
     }
 
     // ------------------------------------------------------------------ #5 volume elements
