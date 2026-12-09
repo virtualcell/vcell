@@ -26,5 +26,6 @@ ExportSpecs-movie	cbit.vcell.export.server.ExportSpecs	ccba6ec943	yes	makeRemote
 ExportSpecs-n5	cbit.vcell.export.server.ExportSpecs	ccba6ec943	yes	makeRemoteFile argument: N5 export (N5Specs) of the full geometry, with HumanReadableExportData
 ExportSpecs-ply	cbit.vcell.export.server.ExportSpecs	ccba6ec943	yes	makeRemoteFile argument: PLY export (PLYSpecs) with textures
 ExportSpecs-raster	cbit.vcell.export.server.ExportSpecs	ccba6ec943	yes	makeRemoteFile argument: NRRD raster export (RasterSpecs), one file per variable
+SimpleJobStatus-running	cbit.vcell.server.SimpleJobStatus	ddcc4f9097	yes	getSimpleJobStatus reply element: a running job, with the RunningStateInfo sched keeps in its cache, its SolverTaskDescription parsed from VCML (as the database query does) and a BioModel link
 VCellApiRpcBody-getTimeSeriesValues	org.vcell.api.types.rpc.VCellApiRpcBody	ccba6ec943	yes	the request the desktop posts for getTimeSeriesValues: Object[] args {OutputContext, User, VCSimulationDataIdentifier, TimeSeriesJobSpec}
 VCellApiRpcBody-getSimDataBlock	org.vcell.api.types.rpc.VCellApiRpcBody	ccba6ec943	yes	the request the desktop posts for getSimDataBlock: Object[] args {OutputContext, User, VCSimulationDataIdentifier, String, Double}

@@ -19,6 +19,7 @@ import org.vcell.util.document.User;
  * @author: Fei Gao
  */
 public class SimulationMetadata implements Serializable {
+	private static final long serialVersionUID = 9101224731624838808L;
 	public final VCSimulationIdentifier vcSimID;
 	public final String simname;
 	public final User owner;

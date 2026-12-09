@@ -18,6 +18,7 @@ import org.vcell.util.Matchable;
 import cbit.vcell.math.VCML;
 
 public class MovingBoundarySolverOptions implements Matchable, Serializable {
+	private static final long serialVersionUID = -8128705877746417158L;
 	public static final double DEFAULT_FRONT_TO_NODE_RATIO = 1;
 	public static final int DEFAULT_REDISTRIBUTION_FREQUENCY = 5;
 

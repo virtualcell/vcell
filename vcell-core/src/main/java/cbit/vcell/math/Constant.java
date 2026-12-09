@@ -21,6 +21,7 @@ import cbit.vcell.parser.SymbolTable;
  * 
  */
 public class Constant extends Variable {
+	private static final long serialVersionUID = 7594589229836939671L;
 	private Expression exp = null;
 	private Boolean bConstant = null;
 

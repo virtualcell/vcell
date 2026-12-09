@@ -117,6 +117,14 @@ redesigned welcome window and New Application form, and a sign-in left waiting i
   are updated to match.
 
 ### Fixed
+- RPC wire compatibility: the desktop's job list (`getSimpleJobStatus`, still sent over RPC for queries `/api/v2`
+  cannot answer) works again for desktops 8.2.0.09 to 8.3.7.13 when a listed job is running (earlier builds, 8.1 included, have a
+  different `SimulationMessage` UID and are refused at the prod cutover). #2451 had changed the computed
+  `serialVersionUID` of `RunningStateInfo`, so those desktops failed with `InvalidClassException`; it is pinned back to
+  its earlier value (the added `estimatedDurationSec` reads as `null` on either side). `RefinementRoi`, whose UID #2496
+  changed the same way, is pinned back too. `getSimpleJobStatus` now belongs to the wire gate's live scope, which pins
+  the 32 other classes it carries at their current values (wire unchanged). Desktops 8.3.7.14 to 8.3.9.01 (dev and
+  stage builds only) have the changed values and fail on such a job list until they update.
 - Desktop: a sign-in left waiting in the browser no longer blocks the client. Started with a saved sign-in whose
   browser session had expired, VCell waited up to 10 minutes for the browser while holding its task dispatcher, so a
   results viewer opened meanwhile stalled behind a modal "PDEDataViewer Setup..." progress dialog, again at every
