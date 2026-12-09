@@ -6,7 +6,7 @@
 > All of this initiative's documents are listed in [`api-v2-migration-manifest.md`](api-v2-migration-manifest.md). The style guide is
 > [`api-style-guide.md`](api-style-guide.md).
 
-Status: **in progress**, updated 2026-12-03. Decisions are recorded where they are made: their status in §3.0,
+Status: **in progress**, updated 2026-12-09. Decisions are recorded where they are made: their status in §3.0,
 the rules in the style guide, the release plan in §5.1. Anything marked **PROPOSED** is still open.
 Inventory and evidence:
 [`api-v0-rpc-inventory.md`](api-v0-rpc-inventory.md) (section numbers below like "inv §3.1" refer
@@ -59,9 +59,13 @@ before any is built. So this plan:
   B23; the pilot, #2275; a guest's preferences are local), simulation dispatch and status (Phase 5, desktop 8a/8b,
   with v2 events and the announcement), document sharing, curation, references and document geometries (Phase 4,
   desktop step 7), and dataset metadata (Phase 3, `data.dataset-info`; no desktop switch yet).
-- Still RPC-only: the other simulation-data reads (field values, mesh, particles, time series and the
-  rest of the 23), the species/reaction dictionary, the testing framework and the simulation document
-  (B15), the last three deferred (Phase 4).
+- Also on `/api/v2` for the desktop since 2026-12-04: field values, the mesh and particles, with dataset metadata
+  (#2428: field values step 9 and dataset-metadata step 7; D1, D2, D3, D5, D13, D14, D15, D24), and field data
+  (#2439, step 10). The 3D viewer's data (VTU, FEniCSx bundles, Chombo meshes) has its v2 endpoints (#2484) and a
+  desktop switch that merged off by default (#2504, `vcell.desktop.dataV2.viewerData`).
+- Still RPC-only: the other simulation-data reads (time series, exports, post-processing, non-spatial results and the
+  rest of the 23; their designs are decided, §5 Phase 3), the species/reaction dictionary, the testing framework and
+  the simulation document (B15), the last three deferred (Phase 4).
 - Still v0-only and used by the desktop: `/events`, `/contactus` (error reports, `ErrorUtils`). `/swversion` left the
   desktop with `GET /api/v2/version` (D-16, decision C; #2402); it stays on the server for older clients.
 - v0-only and used by the public / monitoring: model pages and downloads (SBML/OMEX/BNGL/diagram
@@ -78,7 +82,7 @@ the trade-offs visible, not to recommend; where an option is marked "(today)" it
 v1 endpoints do (inv §5.1). The intent is that the agreed answers become a short API style guide
 (Phase 1 deliverable) that every new endpoint is reviewed against.
 
-### 3.0 Decision status (2026-12-03)
+### 3.0 Decision status (2026-12-09)
 
 | D | Status | Where |
 |---|---|---|
@@ -89,11 +93,11 @@ v1 endpoints do (inv §5.1). The intent is that the agreed answers become a shor
 | D-5 | decided | style §2.1 |
 | D-6 | decided: bulk data is binary. The wire format is an API-layer choice and can be renegotiated; solver output formats do not change, except behind a server-side translation layer. Format decided 2026-12-01 with the first numeric endpoint: **Arrow IPC stream** (`application/vnd.apache.arrow.stream`, HTTP `gzip`) | style §2.3–2.5; field values and mesh design FM-1 |
 | D-7 | decided 2026-12-01: a **VCell mesh record**, `Mesh` JSON (structure, regions) plus per-element tables in Arrow or JSON, keyed by `meshId`; body-fitted meshes add an `unstructured` kind (hosted viewer design HV-5) | field values and mesh design FM-3 |
-| D-8 | open | |
+| D-8 | decided for documents 2026-12-06 (lead architect): VCML is `application/xml`, also accepting `text/xml`, gzip both ways | documents design §4.2, Q-9 |
 | D-9 | decided: saved functions by name; unsaved expressions only in the `POST` form | time-series plan §4 |
 | D-10 | open; JSON over a threshold gets 413 | style §2.4 |
 | D-11 | decided 2026-11-30: `limit` + opaque keyset `cursor`, answering `{items, nextCursor}`; the event log polls with `after` | style §1.2, §8.3; run-control design §2.6 |
-| D-12 | partly: background work is a job resource; generic vs per-feature is open | style §1.3 |
+| D-12 | partly: background work is a job resource. _2026-12-09:_ per feature for exports (a `vc_exportjob` record and the export-status read, exports design EX-3); time series are synchronous within per-request caps, with no job and no `data-job` events (time-series design TS-5). Whether a generic job resource is wanted is still open | style §1.3; exports design §4.4; time-series design §0 |
 | D-13 | decided 2026-11-28: cursor polling over a persisted event log | §3.3 below |
 | D-14 | decided (RFC 9457) | style §9 |
 | D-15 | decided (additive within a version; `/api/v2` is the break) | style §6 |
@@ -101,7 +105,7 @@ v1 endpoints do (inv §5.1). The intent is that the agreed answers become a shor
 | D-17 | decided | style §1.4, §5 |
 | D-18 | partly decided 2026-12-02: anonymous access for public data; the guest account `vcellguest` and its guest token retired, through [`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md) (all defaults accepted, PR #2387); _decided 2026-12-05 (lead architect):_ the signed-in legacy token (`/users/bearerToken`) gets no v2 equivalent; it retires with v0 in Phase 8 (#1979), after vcell-ai moves to v2. D-18 is fully decided | style §10.3; anonymous-access design |
 | D-19 | decided; roles come from VCell's database | style §10 |
-| D-20 | **decided 2026-12-03 (lead architect):** [`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md) D20-1 to D20-16: dedicated data pods (stage B), an ingress guard on the data route, a per-pod limiter for anonymous callers (no token, or no linked VCell account), anonymous shares of the data budgets; the dev trial gates the release; prod's `VCELL_API_DATA_ANONYMOUS=true` in the cutover change. _Before:_ a Phase 3 build step (limits and quotas for anonymous reads), ahead of the hosted viewer's anonymous-read step; a prerequisite for anonymous data reads on prod. _2026-12-03 (lead architect, `RELEASING.md` item 13):_ D-20 and field values steps 7–10 are prerequisites of the master-line release, for anonymous result viewing at parity with 8.1 guests. | style §8.3–8.4; Phase 3 below; anonymous limits design |
+| D-20 | **decided 2026-12-03 (lead architect):** [`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md) D20-1 to D20-16: dedicated data pods (stage B), an ingress guard on the data route, a per-pod limiter for anonymous callers (no token, or no linked VCell account), anonymous shares of the data budgets; the dev trial gates the release (_that gate closed 2026-12-05, lead architect; D-20 design §4.1.3_); prod's `VCELL_API_DATA_ANONYMOUS=true` in the cutover change. _Before:_ a Phase 3 build step (limits and quotas for anonymous reads), ahead of the hosted viewer's anonymous-read step; a prerequisite for anonymous data reads on prod. _2026-12-03 (lead architect, `RELEASING.md` item 13):_ D-20 and field values steps 7–10 are prerequisites of the master-line release, for anonymous result viewing at parity with 8.1 guests. | style §8.3–8.4; Phase 3 below; anonymous limits design |
 | D-21 | decided 2026-11-28 | §3.5 below |
 | D-22 | decided 2026-11-28: API areas, one image configured at run time | §3.5 below |
 | D-23 | decided | style §3 |
@@ -124,12 +128,21 @@ v1 endpoints do (inv §5.1). The intent is that the agreed answers become a shor
 5. **pyvcell** releases independently of the server, so it keeps its own capability check. This decision concerns
    the desktop only.
 6. **The capabilities endpoint stays on the server** (D-16), for other clients such as pyvcell and the hosted viewer.
+7. _Added 2026-12-09 (lead architect):_ a group's desktop switch may merge default-off and be enabled per site by an
+   installer gate; prod's setting is decided by the lead architect at each release candidate.
 
 It supersedes the RPC-fallback and capability-check rules written in the designs (preferences pilot, Phase 2;
 run-control §4.1, steps 8a and 8b; database families §4.1; dataset metadata §5.1; field values and mesh §6.1) and in
 §3.6 (D-24), §5.1 rule 3, §6 and §9 below. The desktop code built to those rules is changed in #2390. It also
 supersedes AA-13 of the anonymous-access design (decided 2026-12-02), which asked for the same rule for sessions not
 signed in only, and leaves the desktop no use for that proposal's AA-8 (`anonymousReads`); the manifest records both.
+
+**Thin v2.** _Decided 2026-12-06 (lead architect)._ The remaining RPC groups move to `/api/v2` as **thin v2** ports:
+one endpoint per RPC method (or small family of methods), with the same semantics; Java serialization replaced by
+explicit DTOs; v2 conventions (`AccessPolicy`, problem+json, the D-20 limits, size caps, gzip); the desktop switched
+behind its existing interfaces by a facade, behind flags; **no redesign** of the resource model and no new features.
+The designs written to it are the 3D viewer data, non-spatial results, time series, exports and post-processing, and
+identity and events designs (§4, Phase 3).
 
 ### 3.1 Resource modelling and URLs
 
@@ -466,20 +479,20 @@ would replace and the design questions it depends on.
 |---|---|---|---|
 | **Simulation run control** | S1 start, S2 stop | D-1, D-2, D-14 | Designed in [`api-v2-run-control-design.md`](api-v2-run-control-design.md): v2 start and stop are requests in `vc_simrunrequest` that sched carries out; v1 start and stop move onto the same path and vcell-rest's duplicate state machine goes (#2288) |
 | **Simulation status and jobs** | S3 status (single + batch), S4 job query; v0 `/simstatus`, `/simtask`, `/admin/jobs` | D-3, D-11, D-19 | Status by sim id alone (pyvcell need); batch form for the desktop's model-open poll |
-| **Events** | `/api/v0/events`; result delivery for D16 background and D17 | D-13, D-12 | Prerequisite for moving the desktop off v0 entirely |
+| **Events** | `/api/v0/events`; result delivery for D16 background and D17 | D-13, D-12 | Prerequisite for moving the desktop off v0 entirely. _2026-12-09:_ D16 needs no result delivery (time-series design TS-5: synchronous windows, no job, no `data-job` events); the signed-in desktop's v0 poll ends when exports move ([`api-v2-identity-events-design.md`](api-v2-identity-events-design.md) EV-1 to EV-4) |
 | **Dataset metadata** | D1, D2, D3, D14, D19, D23, D24, D25 (metadata parts) | D-2, D-9 | Small, read-only; good pilot candidate |
 | **Field values** | D15, D22, D13 | D-6, D-10, D-20 | Hot path; binary format decision |
 | **Mesh / grid** | D5, D21; FEniCSx mesh files | D-7 | Shared with the field viewer |
-| **Time series and derived data** | D16, D4, D18, D11, D10 | D-4, D-9, D-12 | Server-side compute; sync vs job |
+| **Time series and derived data** | D16, D4, D18, D11, D10 | D-4, D-9, D-12 | Server-side compute. D16 and D4: [`api-v2-time-series-design.md`](api-v2-time-series-design.md) (decided 2026-12-09): synchronous within per-request caps, no job (TS-5). D18: [`api-v2-exports-postprocessing-design.md`](api-v2-exports-postprocessing-design.md) (PP-1 to PP-7). D10, D11 (FEniCSx): 3D viewer data design, VD-2 |
 | **Bulk results** | D6, D7, D8, D25, D9, D12 | D-6, D-10 | Whole-result downloads; may overlap with export. Non-spatial results (D6, D7, D8, D25): [`api-v2-nonspatial-results-design.md`](api-v2-nonspatial-results-design.md) (decided 2026-12-06); D9, D12 decided by HV-6. Includes a v2 export-status read (closes #2390's export-completion gap: a dropped v2 export event means no download prompt) |
-| **Export** | D17 (non-N5 formats) | D-12 | Extend existing `/export` (N5 already there). Includes a v2 export-status read (closes #2390's export-completion gap: a dropped v2 export event means no download prompt) |
+| **Export** | D17 (every format; N5 included since EX-8) | D-12 | Designed in [`api-v2-exports-postprocessing-design.md`](api-v2-exports-postprocessing-design.md) (decided 2026-12-09): one endpoint per format, `POST /api/v2/data/exports/{format}` (EX-1), a job record and the export-status read X2 (EX-3), which closes #2390's export-completion gap (a dropped v2 export event means no download prompt; identity-events design EV-4). Not built |
 | **Document sharing** | B19–B22 | D-19, D-5 | Applies to biomodel, mathmodel, geometry, image alike |
 | **Curation** | B2 | D-19 | Relation to `publications/{id}/publish` |
 | **Preferences** | B11, B23 | D-18 (anonymous → local only, per #2220) | Small, low-risk; good pilot candidate |
 | **Simulation document** | B15 | D-8 | VCML of one simulation; **deferred 2026-12-01 (Phase 4 design §2.9, Q-3–Q-5)** |
 | **References** | B6 | D-2 | "What uses this", before delete |
 | **Species and reaction dictionary** | B8, B9, B10, B12, B13, B18 | D-11, D-5 | Search endpoints; **deferred 2026-12-01 (Phase 4 design §2.9, Q-3–Q-5)** |
-| **Identity and roles** | B1; `/api/v0/swversion` | D-16, D-19 | Possibly folded into `/users/me` and a version endpoint; the capabilities endpoint `GET /api/v2/capabilities` (D-16) is built (#2297) |
+| **Identity and roles** | B1; `/api/v0/swversion` | D-16, D-19 | Designed in [`api-v2-identity-events-design.md`](api-v2-identity-events-design.md) (decided 2026-12-09, ID-1 to ID-9): `GET /api/v2/users/me` with the caller's own roles; B1 not ported; ID-3 narrows it now to the caller's own entries (build step 2). `/swversion` is replaced for current desktops by `GET /api/v2/version` (#2402); the capabilities endpoint `GET /api/v2/capabilities` (D-16) is built (#2297) |
 | **Testing framework** | B5, B16, B17 | D-21 | Drop, admin-only, or keep on a non-public path; **deferred 2026-12-01 (Phase 4 design §2.9, Q-3–Q-5)** (the geometry lookup inside B5 is ported, Phase 4 #15/#16) |
 | **Public model pages and downloads** | v0 `/biomodel…`, `/publication…`, `/modelbrick` | D-8, D-20 | Finish the 501 stubs; decide on redirects for ~850 external links per URL pattern |
 | **Health** | v0 `/health` | — | Rehome `HealthService` (into vcell-rest or a small service); keep the monitor URL stable or move monitors |
@@ -599,6 +612,10 @@ Thin v2 for the 3D viewer's remaining data paths (VTU D21-D23, FEniCSx bundles D
 
 Design of the non-spatial part of Bulk results (D6, D7, D8, D25; thin v2, closing AA-4 for non-spatial results): [`api-v2-nonspatial-results-design.md`](api-v2-nonspatial-results-design.md) (decided 2026-12-06).
 
+Design of time series and line scans (D16, D4; thin v2): [`api-v2-time-series-design.md`](api-v2-time-series-design.md) (decided 2026-12-09, TS-1 to TS-9).
+
+Design of exports and post-processing (D17, D18; thin v2): [`api-v2-exports-postprocessing-design.md`](api-v2-exports-postprocessing-design.md) (decided 2026-12-09, EX-1 to EX-11, PP-1 to PP-7).
+
 _Status 2026-12-01:_ steps 1 (#2343), 2 (#2344), 3 (#2315), 4 (#2342), 5 (#2345) and 6 (#2352: the dataset-info
 endpoint) built; step 6's dev counts (design §6.4) were recorded 2026-12-01.
 Field values and mesh: steps 1 (#2374; dev counts not yet run), 2 (#2379), 3 (#2380), 4 (#2386) built; step 5
@@ -609,7 +626,7 @@ the same `OutputContext` on every fixture family) built, its defaults (design §
 architect to confirm; step 8 (#2421: the particles endpoint, `data.particles`, replacing D13 for Smoldyn results) built; step 10's
 server side (#2434: field data as a dataset under `/api/v2/data/field-data/{fieldDataId}`, with dataset-metadata
 step 8's `info`; feature group `data.field-data`) built, its defaults (design §9 row 10) for the lead architect to
-confirm; its desktop part is the next PR, on #2428's facade.
+confirm; its desktop part merged in #2439 (2026-12-04), on #2428's facade.
 
 _Decided 2026-12-03 (lead architect):_
 
@@ -671,6 +688,10 @@ Phase 6 is the desktop's RPC paths for features whose v2 group ships last, which
 Lockstep with the server version is what makes the switch without a fallback safe ([`RELEASING.md`](RELEASING.md)).
 Until those RPC paths are gone, server releases keep them wire-compatible with desktops from the master-line release on ([`rpc-wire-compatibility.md`](rpc-wire-compatibility.md), approved 2026-12-06).
 The 3D viewer's paths (VTU, FEniCSx bundles, Chombo meshes) move as thin v2 endpoints: [`api-v2-3d-viewer-data-design.md`](api-v2-3d-viewer-data-design.md) (decided 2026-12-06).
+
+_Status 2026-12-09 (3D viewer data design step 11):_ the endpoints are built (#2484) and the desktop switch merged off
+by default (#2504, `vcell.desktop.dataV2.viewerData`). The RPC wire scope is unchanged (VD-6): D5 (Chombo `getMesh`),
+D9–D12 and D21–D23 stay in the gate's live scope after the switch.
 
 ### Phase 6b — v1 parity
 
@@ -823,6 +844,23 @@ _Decided 2026-12-05 (lead architect): accepted, on the terms in rule 2._
   are not signed in keep viewing public results as 8.1 guests do. 8.1 desktops are refused at this cutover (decision C; `RELEASING.md`, "Moving prod to the
   master line"). Phase 7 deprecation signals start after it, and the cadence can loosen.
 
+**Jan 5 scope (recorded 2026-12-09).** The master-line release is set for 2027-01-05 ([`RELEASING.md`](RELEASING.md)),
+with a release-candidate (RC) cut about Dec 29. What it holds for, what it aims at, and what comes after it:
+
+| Group | Item | Owner / state |
+|---|---|---|
+| (a) prerequisites held for the release | `RELEASING.md` item 4, the event-volume measurement | the main session |
+| | Oracle session headroom (prod's vcell-rest about 84–85 sessions, plus dev's about 53) | Jim / DBA |
+| | Stage rehearsal, about Dec 30 | the main session, with Jim's OK |
+| | The 3D viewer data B4 located-samples p95 fix (§9.1 of the 3D viewer data design) | in progress |
+| | The signed-in FEniCSx re-measurement after the next dev release | the main session, with a token from Jim |
+| | The NS-7 re-measurement of the 173 MB and 612 MB `.ida` reads, after #2505 is released | the main session |
+| | The RC cut, about Dec 29 | the main session, with Jim's OK for prod |
+| | Prod's `viewerData` setting, decided at the RC (D-25 point 7) | Jim |
+| | The time-series desktop switch's default | Jim |
+| (b) aimed at Jan 5, not held | the non-spatial desktop switch (NS-6), starting now; the time-series desktop switch (TS-9), after #2511; the post-processing switch (PP-7) | |
+| (c) after Jan 5 | exports; documents steps 3 and later; the identity desktop (ID-6, EV-1); pyvcell's v2 reads; N5 under random keys; vcell-fiji follow-ups; Phase 6b beyond Q-12 | |
+
 
 ### 5.2 Independent reviews
 
@@ -900,9 +938,11 @@ included); rounds run on the triggers below.
 | 7 | 2026-12-01 | catch-up | #2340, #2341, #2345, #2347–#2360 (except #2346 and #2306), and #2352 | Done. Docs corrections #2362, decisions #2363, fixes #2367 and #2370; 1 refuted (event-insert cancel), re-checked in round 8 and still refuted. Evidence for the refutation: #2358's analysis of ojdbc's `CancelLock` and pgjdbc's `killTimerTask`, and 300-write race tests on both databases |
 | 8 | 2026-12-02 | catch-up | #2365–#2378, plus #2377 | **Done.** Conformance: on plan. Correctness: 0 confirmed bugs, 3 risks. Docs corrections #2381, fixes #2384. 1 refuted: the Swagger UI audience claim (the reviewer's vcell-fluxcd checkout was stale; `origin/main` sets it for dev, and dev serves it) |
 | 9 | 2026-12-02 | full reassessment after D-25 | #2374 and #2379–#2392 | **Done** (2026-12-03). Fix PR #2394; docs #2393 and decisions #2398; JSON compression #2395. Correctness: 0 confirmed bugs, 4 risks fixed, 2 deferred and documented (sched's event-log-off limitation; v0 writes answer `503` on a database blip). Refuted: "#2388 merged without review", partly (the review was done but not logged). Round 7's refuted finding re-checked, still refuted. Decisions A–J of 2026-12-03 recorded: the master-line release (A), order and rollback (B), the version endpoint and forced update (C), vcell-rest availability (D), the scope of "no RPC for guests" (E), a D-20 step (F), D-25 point 2 (G), dataset-metadata steps 7–9 (H), Phase 0 items 3–4 (I), neutral CHANGELOG wording for #2388 (J). Next round: the master-line release, or about 10 PRs |
+| 10 | 2026-12-09 | request; full reassessment after the 2026-12-07 to 12-09 decisions | 134 merges since 2026-12-03, plus open #2505 and #2508–#2511 | **In progress.** Correctness: 0 bugs in merged work; 1 bug fixed before merge in #2511 (region-statistics memory); 1 risk being fixed (`RunningStateInfo`'s UID and the RPC wire scope); 1 refuted (the anonymous limiter failing open is the D-20 design's §3.2). Conformance: 21 findings, decisions pending; docs corrections in this round's corrections PR. Next round: against the RC commit, before Dec 29 |
 
 Pre-merge correctness reviews of risky-area PRs are not rounds and are not logged here; each is listed in
-its PR's body or comments. #2294, #2295, #2296, #2298, #2302, #2303, #2309, #2315, #2316, #2317, #2319, #2326, #2328, #2330, #2334, #2338, #2339, #2340, #2345, #2350, #2351, #2352, #2353, #2356, #2357, #2358, #2365, #2366, #2367, #2375 and #2377 had one. #2382, #2384, #2386, #2388 and #2390 had one in the main session (#2390 had five passes).
+its PR's body or comments. #2294, #2295, #2296, #2298, #2302, #2303, #2309, #2315, #2316, #2317, #2319, #2326, #2328, #2330, #2334, #2338, #2339, #2340, #2345, #2350, #2351, #2352, #2353, #2356, #2357, #2358, #2365, #2366, #2367, #2375 and #2377 had one. #2382, #2384, #2386, #2388 and #2390 had one in the main session (#2390 had five passes). Since round 9 (checked
+in round 10, 2026-12-09): #2428, #2436, #2484, #2504 and #2505 (open) had one.
 
 ---
 
