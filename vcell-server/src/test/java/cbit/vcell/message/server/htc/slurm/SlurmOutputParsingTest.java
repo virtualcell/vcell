@@ -3,6 +3,7 @@ package cbit.vcell.message.server.htc.slurm;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -192,6 +193,13 @@ public class SlurmOutputParsingTest {
 	@Test
 	public void anEmptyQueueYieldsAnEmptyMap() throws IOException {
 		assertTrue(SlurmProxy.extractJobIdsFromSqueue(fixture("squeue-empty.txt")).isEmpty());
+	}
+
+	/** A failed ssh call leaves empty output; that must not read as an empty queue, nor as an NPE. */
+	@Test
+	public void noOutputAtAllIsAnErrorNotAnEmptyQueue() {
+		IOException e = assertThrows(IOException.class, () -> SlurmProxy.extractJobIdsFromSqueue(""));
+		assertTrue(e.getMessage().contains("squeue"), e.getMessage());
 	}
 
 	// ----------------------------------------------------------------- json

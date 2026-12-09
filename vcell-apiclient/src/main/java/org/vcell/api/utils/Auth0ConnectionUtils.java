@@ -58,9 +58,28 @@ public final class Auth0ConnectionUtils {
         }
     }
 
-    /** The browser sign-in's VCell identity is confirmed: it becomes the session's ({@link VCellApiClient#commitSignIn}). */
-    public void commitSignIn() {
-        vcellApiClient.commitSignIn();
+    /**
+     * Whether the pending browser sign-in's VCell identity is found ({@link VCellApiClient#isPendingSignInMapped}); throws
+     * {@link org.vcell.util.UserCancelException} if the sign-in was cancelled meanwhile.
+     */
+    public boolean isSignInIdentityMapped() throws ApiException {
+        return vcellApiClient.isPendingSignInMapped();
+    }
+
+    /**
+     * The browser sign-in's VCell identity is confirmed: it becomes the session's ({@link VCellApiClient#commitSignIn}).
+     * False if there was none to commit, because it was cancelled.
+     */
+    public boolean commitSignIn() {
+        return vcellApiClient.commitSignIn();
+    }
+
+    /**
+     * Cancels any browser sign-in still under way ({@link VCellApiClient#cancelPendingSignIn}): the user chose something
+     * else. Safe from any thread, and when there is none.
+     */
+    public void cancelPendingSignIn() {
+        vcellApiClient.cancelPendingSignIn();
     }
 
     /** The sign-in did not complete: the session's client stays as it was ({@link VCellApiClient#abandonSignIn}). */

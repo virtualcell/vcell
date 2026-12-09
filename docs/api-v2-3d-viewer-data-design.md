@@ -152,6 +152,13 @@ Notes:
 - **Finite volume and COMSOL VTU are refused** with `400 validation-failed`, code `unsupported-format`. Finite volume
   VTU needs Python, and no live caller reads it: FVS builds finite-volume grids from #4-#6. COMSOL is dead
   (FM §1.3).
+- **Chombo results saved only in VCell's format have no VTU meshes** (added 2026-12-07). The VTU paths read Chombo's
+  own per-time HDF5 files, which a run writes only when its solver options select the 'Chombo' data format (or it
+  runs in parallel); otherwise RPC's `SimulationData.getChomboFiles` throws a `RuntimeException`, which v2 answered as
+  `500` (86 of 93 public Chombo results on dev, 8.3.7.17). `info.outputs.vtu` says whether a dataset has VTU meshes
+  (read from the run's `.simtask.xml`, the same test `getChomboFiles` applies), and every VTU endpoint refuses a
+  dataset without them with `400 unsupported-format` before any VTU read. Their field values and Chombo mesh file (M1) are
+  still served. RPC is unchanged.
 - **POST is justified by style §1.2 condition 1.** B2 takes up to 256 paths, B3 up to 65,536 indices, B4 up to
   4,096 points. All three are safe and side-effect free, and each spec description says so.
 - **Bundle paths are a query parameter** (`?path=cyto/u/3.0`), not a path segment. That keeps `/`, `.zattrs` and
@@ -241,7 +248,7 @@ first rows). A MovingBoundary scrub costs 2 requests per time (mesh and field).
 | missing or empty `timeIndex`, `variable`, `domain`, `path`; a repeated parameter | `400 validation-failed`, `required` / `invalid-value` (FM §2.6 rules) |
 | `timeIndex` not in `info.times`; Chombo `timeIndex` > 0 | `400`, `out-of-range` |
 | `(variable, domain)` not in V1's answer | `400`, `unknown-name` |
-| VTU on finite volume, COMSOL, non-spatial or FEniCSx results; bundle endpoints on results without a bundle directory | `400`, **`unsupported-format`** (new code) |
+| VTU on finite volume, COMSOL, non-spatial or FEniCSx results, or on Chombo results saved only in VCell's format (`info.outputs.vtu` false); bundle endpoints on results without a bundle directory | `400`, **`unsupported-format`** (new code) |
 | a bundle path that fails `checkRelativePath`, escapes the bundle, or is not a regular file | `400`, `invalid-value` (RPC: `DataAccessException`) |
 | over FB's or B2's count limits; a non-finite number in `points` (style §2.3 rule 5) | `400`, `too-many` / `invalid-value` |
 | an absent bundle file (a chunk not yet written) | `404 not-found`, logged at debug; the client reads it as `null` |
@@ -366,9 +373,9 @@ Other risks:
 - **Additive-only (style §6.1).** Once B1-B4 ship, removing them needs expand, migrate, contract. Another client may
   adopt the bundle layout as a contract. Mitigated by VD-2's labelling and by telemetry by client.
 - **Wire compatibility after the switch (VD-6, decided).** Desktops of the master-line baseline keep calling the old RPC. Prod's
-  baseline installers ship with the field viewer and FEniCSx **off** (`RELEASING.md`, 2026-12-05), so they call
-  D9-D12 and D21-D23 only if a user turns the flag on by hand. D5 (Chombo) is called by the Swing viewer whatever
-  the flag. Jan 5 desktops that have the viewer enabled by hand must keep working, so all seven methods and Chombo `getMesh` **stay in the gate's live scope**; the gate configuration is unchanged.
+  baseline installers ship with the field viewer and FEniCSx **on** (`RELEASING.md`; team decision 2026-12-07,
+  superseding the 2026-12-05 decision to ship them off), so Jan 5 desktops call D9-D12 and D21-D23 in normal use. D5 (Chombo) is called by the Swing viewer whatever
+  the flag. Jan 5 desktops must keep working, so all seven methods and Chombo `getMesh` **stay in the gate's live scope**; the gate configuration is unchanged.
 - **Scratch cost.** Every `rest-data` pod regenerates a Chombo or MovingBoundary mesh on its first request (57 ms for
   8³; seconds for large meshes). This is bounded by the worker timeout and the cache. The Chombo VTU already in
   storage is not reused (thinnest choice). Reusing it is a later optimization.
@@ -428,4 +435,4 @@ a flag turned on by hand), and keep D5 until `VCELL_CLIENT_MINIMUM_VERSION` pass
 in scope until the minimum version passes the baseline.
 _Recommendation was (a); not taken._
 
-_Decided 2026-12-06 (lead architect): VD-6, **not the recommendation**: option (b), and stronger. KEEP all seven VTU and bundle RPC methods (D9-D12, D21-D23) and Chombo `getMesh` (D5) in the RPC wire-compatibility gate's live scope (`docs/rpc-wire-compatibility.md`, `RpcWireConfig`) after the desktop switch. Jan 5 desktops that have the viewer enabled by hand must keep working. The gate configuration is unchanged._
+_Decided 2026-12-06 (lead architect): VD-6, **not the recommendation**: option (b), and stronger. KEEP all seven VTU and bundle RPC methods (D9-D12, D21-D23) and Chombo `getMesh` (D5) in the RPC wire-compatibility gate's live scope (`docs/rpc-wire-compatibility.md`, `RpcWireConfig`) after the desktop switch. Jan 5 desktops must keep working. The gate configuration is unchanged._

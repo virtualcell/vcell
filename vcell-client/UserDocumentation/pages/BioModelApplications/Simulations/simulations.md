@@ -60,19 +60,24 @@ Most parameters can be changed by editing the simulation.
 
 ![](../../../images/simulations_toolbar.jpg)
 
-On the left are the controls that create/edit/delete the simulations. on the right are the controls
+Each simulation's row ends with its copy and delete buttons, and the table's last row adds one. On
+the tool bar's left are the controls that edit simulations; on the right are the controls
 that run/stop simulations and view the results. Note most of buttons are only enabled when one or
 more simulations are selected. One can edit the name of a simulation by double-clicking on the Name
 field to select for editing. Pressing enter commits any edits to the simulation name.
 
+In the table:
+
+- **Add Simulation**, its last row, creates a new simulation.
+- **Copy** ![](../../../images/sim_copy.png), at the right of a simulation's row, makes a copy of it.
+- **Delete** (the trash can), beside it, deletes the simulation once you confirm; it isn't offered
+  while the simulation runs. Pressing **Delete** deletes the selected simulations the same way.
+
 On the left:
 
-- **New** ![](../../../images/sim_new.png) Creates a new simulation.
-- **Copy** ![](../../../images/sim_copy.png) Makes a copy of selected simulation.
 - **Edit** ![](../../../images/sim_edit.png) Opens the [Simulation Editor](simulationEditor.md) with
   additional runtime features required to complete a simulation: Parameters, Mesh, and Advanced
   tabs.
-- **Delete** ![](../../../images/sim_del.png) Deletes a selected simulation.
 
 On the Right:
 

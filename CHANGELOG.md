@@ -14,6 +14,86 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+### Changed
+- Desktop installers: prod (`rel`) installers are now built with the browser 3D field viewer and FEniCSx **on**
+  (`-Dvcell.fieldViewer.enabled=true`, `-Dvcell.fenics.enabled=true`), like dev and stage; both go live on prod at the
+  Jan 5, 2027 cutover (team decision 2026-12-07, superseding #2471's prod default). The per-site gates stay in
+  `docker/swarm/serverconfig-uch.sh` as a kill switch. Affects only prod installer builds.
+
+## [8.3.7.19] - 2026-12-07
+
+**Highlights.** Anonymous callers of `/api/v1` read public documents again instead of getting `500`, and Chombo
+simulations saved before 2017 load their task description. The desktop client opens straight into anonymous mode with a
+redesigned welcome window and New Application form, and a sign-in left waiting in the browser no longer blocks it.
+
+### Changed
+- Desktop (#2453): the welcome window opens straight into anonymous mode and signs in again if you did not log out last
+  time; Personal is split into Private, Shared With Others, Shared With Me and Public, with an option to list each model
+  on one line. The model window shows who owns the model (status bar and title bar) and no longer saves on closing when
+  you cancel saving someone else's model; *Open Model Database Explorer* is split into **Welcome Window** and
+  **Database Explorer**, and the Model Explorer opens shallow. In the BioModel editor the navigator has its own icons
+  and a **New Application** row in place of the [+] buttons; New Application is a three-column form (name, kind,
+  starting point and geometry; description, spatial or not, and a first simulation with its solver; warnings and
+  errors), available on your own models only (on someone else's, Save As... is offered). The reaction diagram folds its
+  tools into groups, physiology tables get a tool bar, expressions in tables are drawn sharp with superscript
+  exponents, rule-based depictions scale with the text, and files open in the system's own file dialog. The help pages
+  are updated to match.
+
+### Fixed
+- Desktop: a sign-in left waiting in the browser no longer blocks the client. Started with a saved sign-in whose
+  browser session had expired, VCell waited up to 10 minutes for the browser while holding its task dispatcher, so a
+  results viewer opened meanwhile stalled behind a modal "PDEDataViewer Setup..." progress dialog, again at every
+  parameter-scan job change, even after the user continued without signing in. Signing in again at VCell's start now
+  waits for the browser on a thread of its own, with a small non-modal *Signing in to VCell* notice whose
+  **Continue without signing in** cancels the wait and connects without signing in. Continuing without signing in,
+  signing in or up again, logging out and working offline each cancel any browser sign-in still waiting, which ends
+  quietly (no error dialog, and it never replaces the connection the user chose).
+- Chombo simulations saved before 2017 have a task description the reader refused, so the simulation loaded without
+  one (logged at `ERROR` with the whole text): a `MeshRefinement` of `RefinementLevel` blocks (written 2012-2015), or
+  `RefinementRoi` blocks that carry their own `TagsGrow` (2015-2017; "unexpected identifier 2"). Both now read into
+  the current form: each legacy level becomes a membrane ROI at that level (its ROI expression, or `1.0` without one),
+  and a legacy `TagsGrow` becomes the spec's `TagsGrow` unless the spec sets its own. The written format is unchanged.
+- `/api/v1`: anonymous reads of public documents answered `500` ("Improper parameters for getVersionables"):
+  `GET /bioModel/summaries`, `/bioModel/{id}/summary`, `/geometry/summaries`, `/geometry/{id}`, `/image/summaries`
+  and `/image/{id}`. Every v1 document read now resolves an anonymous caller the same way
+  (`UserRestService.getReaderFromIdentity`). `GET /bioModel/{id}/summary` answers `404` for a model the caller cannot
+  read (it answered `500`). `GET /geometry/summary/{id}` and `/image/summary/{id}` still read the caller's own
+  geometries and images only, so an anonymous caller gets `404` there (it got `500`).
+
+## [8.3.7.18] - 2026-12-07
+
+**Highlights.** Public Chombo results that answered `500` on `/api/v2` (and most likely through RPC, which shares the
+readers) now read: the post-processing statistics of runs with an exact solution, meshes with empty tables, and 2014-era
+meshes without `featurephasevols`. The VTU endpoints answer `400 unsupported-format` for Chombo results saved only in
+VCell's format, and a failed `squeue` is named in the sched log instead of an NPE.
+
+### Added
+- `/api/v2` `info.outputs.vtu` (additive): true for moving boundary results and for Chombo results saved in Chombo's
+  format; false for Chombo results saved in VCell's format (`SaveChomboOutput=false`). If the `.simtask.xml` cannot be
+  read the flag stays true (logged at warn).
+
+### Fixed
+- `/api/v2` VTU (`vtu/variables`, `vtu/meshes`, `vtu/field-values`, #2491): a Chombo result saved in VCell's format has no
+  Chombo HDF5 files to build VTU from; the three endpoints now answer `400 validation-failed`, code
+  `unsupported-format`, before any VTU read, instead of `500` (53 of 93 public Chombo results on dev). The Chombo mesh
+  file and the field values still serve these results. RPC is unchanged (`SimulationData.hasChomboFormatOutput()` is the
+  extracted check `getChomboFiles` already made).
+- Chombo readers (#2492), three failures on public results, each an `info` `500` (30 of 33 runs) or a VTU `500`:
+  `Hdf5PostProcessor.StatisticType` knew neither `l2Error` nor `L2Error` nor `maxError` (post-processing files of runs with
+  an `EXACT` solution), and variables are now numbered in the order their names appear instead of by `channel / 4`
+  (Chombo writes 2, 4 or 6 statistics per variable, Smoldyn 2); `CartesianMeshChombo` and `ChomboFileReader` read a
+  mesh table with zero rows as an empty table (`ArrayIndexOutOfBoundsException: 1` after the HDF5 library switch);
+  `ChomboFileReader.readMesh` no longer throws an NPE on meshes written before `featurephasevols`. RPC goes through the
+  same readers, so it most likely failed the same way.
+- sched (#2486): a failed `squeue` (ssh failing on every host) is reported as `squeue failed (exit N): stderr`, and empty
+  `squeue` output as an `IOException`, instead of an NPE on the missing header. Log message only: every caller takes
+  the same catch path as before; the state machine, dispatch and kill decisions are unchanged.
+
+### Notes for API consumers
+- `/api/v2`: `info.outputs` gains `vtu` (additive). The VTU endpoints answer `400` `unsupported-format` where they
+  answered `500` for Chombo results saved in VCell's format; check `info.outputs.vtu` first.
+- Desktop RPC wire is unchanged.
+
 ## [8.3.7.17] - 2026-12-06
 
 **Highlights.** The `/api/v2` data area gains the non-spatial results (ODE, stochastic, NFSim and Langevin tables and

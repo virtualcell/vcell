@@ -100,6 +100,27 @@ public final class DatasetInfoMapper {
                                     DataIdentifier[] identifiers, AnnotatedFunction[] functions, boolean particles,
                                     boolean nfsimMolecularConfigurations, java.util.Collection<NonSpatialTableId> batchTables,
                                     boolean langevinTrajectory, boolean langevinSiteIds) {
+        return toDto(simulationId, jobIndex, dataSimulationId, resultsVersion, resultsFinal, format, times, identifiers,
+                functions, particles, nfsimMolecularConfigurations, batchTables, langevinTrajectory, langevinSiteIds, false);
+    }
+
+    /**
+     * {@link #toDto(String, int, String, String, boolean, ResultsFormat, double[], DataIdentifier[], AnnotatedFunction[],
+     * boolean, boolean, java.util.Collection, boolean, boolean)} (which says there are none) with whether the results have VTU meshes
+     * (docs/api-v2-3d-viewer-data-design.md §7): a Chombo run that saved its results only in VCell's format has none.
+     *
+     * @param vtu true when the VTU endpoints serve the results
+     * @throws IllegalArgumentException also if {@code vtu} is true for a format without VTU meshes here
+     *                                  ({@link VtuMapper#VTU_FORMATS})
+     */
+    public static DatasetInfo toDto(String simulationId, int jobIndex, String dataSimulationId, String resultsVersion,
+                                    boolean resultsFinal, ResultsFormat format, double[] times,
+                                    DataIdentifier[] identifiers, AnnotatedFunction[] functions, boolean particles,
+                                    boolean nfsimMolecularConfigurations, java.util.Collection<NonSpatialTableId> batchTables,
+                                    boolean langevinTrajectory, boolean langevinSiteIds, boolean vtu) {
+        if (vtu && !VtuMapper.VTU_FORMATS.contains(format)) {
+            throw new IllegalArgumentException("no VTU meshes of " + format + " results");
+        }
         if (format == null || format == ResultsFormat.UNKNOWN) {
             throw new IllegalArgumentException("the server always names the results' format");
         }
@@ -115,7 +136,7 @@ public final class DatasetInfoMapper {
         return new DatasetInfo(simulationId, jobIndex, dataSimulationId, resultsVersion, resultsFinal, format,
                 timesToDto(times), variablesToDto(identifiers, functions),
                 new DatasetOutputs(particles, nfsimMolecularConfigurations, List.copyOf(tables), langevinTrajectory,
-                        langevinSiteIds), null, null, null, null, null);
+                        langevinSiteIds, vtu), null, null, null, null, null);
     }
 
     /**

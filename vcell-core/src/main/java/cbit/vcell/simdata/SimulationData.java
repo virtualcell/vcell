@@ -2126,6 +2126,38 @@ private void findChomboFeatureVolFile(ChomboFiles chomboFiles, VCSimulationDataI
 	}
 }
 
+/**
+ * Whether these Chombo results were saved in Chombo's own HDF5 format, which {@link #getChomboFiles} (and so the VTU
+ * export) reads: false for a Chombo run that saved its results only in VCell's format. Reads the run's
+ * {@code .simtask.xml}, as {@link #getChomboFiles} does.
+ *
+ * @throws RuntimeException if the results are not a simulation's, or have no {@code .simtask.xml}, as
+ *                          {@link #getChomboFiles} does
+ */
+public boolean hasChomboFormatOutput() throws IOException, XmlParseException, ExpressionException {
+	if (!(getVcDataId() instanceof VCSimulationDataIdentifier)){
+		throw new RuntimeException("SimulationData.getVcDataId() is not a VCSimulationDataIdentifier (type is "+getVcDataId().getClass().getName()+"), can't process chombo HDF5 files");
+	}
+	return savedChomboFormat(readChomboSimTask((VCSimulationDataIdentifier)getVcDataId()));
+}
+
+/** The Chombo run's {@code .simtask.xml}. */
+private SimulationTask readChomboSimTask(VCSimulationDataIdentifier vcDataID) throws IOException, XmlParseException, ExpressionException {
+	String simtaskFilePath = vcDataID.getID()+"_0.simtask.xml";
+	File simtaskFile = fileLocator.getFile(simtaskFilePath);
+	if (!simtaskFile.exists()){
+		throw new RuntimeException("Chombo dataset mission .simtask.xml file, please rerun");
+	}
+	String xmlString = FileUtils.readFileToString(simtaskFile);
+	return XmlHelper.XMLToSimTask(xmlString);
+}
+
+/** Whether the Chombo run saved Chombo's HDF5 files: it asked to save Chombo output, or it ran in parallel. */
+private static boolean savedChomboFormat(SimulationTask simTask) {
+	return simTask.getSimulation().getSolverTaskDescription().getChomboSolverSpec().isSaveChomboOutput()
+			|| simTask.getSimulation().getSolverTaskDescription().isParallel();
+}
+
 @Override
 public ChomboFiles getChomboFiles() throws IOException, XmlParseException, ExpressionException {
 	if (chomboFileIterationIndices==null){
@@ -2141,15 +2173,8 @@ public ChomboFiles getChomboFiles() throws IOException, XmlParseException, Expre
 
 	ChomboFiles chomboFiles = new ChomboFiles(vcDataID.getSimulationKey(), vcDataID.getJobIndex(), meshFile);
 
-	String simtaskFilePath = vcDataID.getID()+"_0.simtask.xml";
-	File simtaskFile = fileLocator.getFile(simtaskFilePath);
-	if (!simtaskFile.exists()){
-		throw new RuntimeException("Chombo dataset mission .simtask.xml file, please rerun");
-	}
-	String xmlString = FileUtils.readFileToString(simtaskFile);
-	SimulationTask simTask = XmlHelper.XMLToSimTask(xmlString);
-	if (!simTask.getSimulation().getSolverTaskDescription().getChomboSolverSpec().isSaveChomboOutput()
-			&& !simTask.getSimulation().getSolverTaskDescription().isParallel()){
+	SimulationTask simTask = readChomboSimTask(vcDataID);
+	if (!savedChomboFormat(simTask)){
 		throw new RuntimeException("Export of Chombo simulations to VTK requires chombo data, select 'Chombo' data format in simulation solver options and rerun simulation.");
 	}
 	CartesianMeshChombo chomboMesh = (CartesianMeshChombo) mesh;

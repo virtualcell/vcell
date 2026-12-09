@@ -361,11 +361,15 @@ public final class VtuReader {
 
     // ------------------------------------------------------------------ shared
 
-    /** The dataset's info, if its results have VTU meshes here ({@code unsupported-format} otherwise). */
+    /**
+     * The dataset's info, if its results have VTU meshes here ({@code info.outputs.vtu}); {@code unsupported-format}
+     * otherwise, before any VTU read: a Chombo run saved only in VCell's format included, which RPC's VTU paths fail on
+     * with a {@code RuntimeException}.
+     */
     private DatasetInfo served(ResolvedDataset dataset) throws DataAccessException {
         DatasetInfo info = infos.info(dataset);
-        if (!VtuMapper.VTU_FORMATS.contains(info.format())) {
-            requireValid(List.of(VtuMapper.unsupportedFormat(info.format())));
+        if (!VtuMapper.hasVtu(info)) {
+            requireValid(List.of(VtuMapper.noVtu(info)));
         }
         return info;
     }

@@ -1,0 +1,682 @@
+# API v2 Phase 3: time series and line scans, thin v2 (design)
+
+Status: **decided 2026-12-09** (lead architect's rulings on TS-1 to TS-9, recorded in §0 below; §10 keeps the
+questions as asked). Proposed 2026-12-07. Where §0 and the body disagree, §0 rules (TS-5's progress and TS-7's
+statistics change the body's text).
+
+It designs the plan's **Time series and derived data** group ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md)
+§4, Phase 3) for two RPC methods ([`api-v0-rpc-inventory.md`](api-v0-rpc-inventory.md) §3): **D16
+`getTimeSeriesValues`**, in both its foreground and its "background" (`DataJobEvent`) form, and **D4 `getLineScan`**.
+The rest of that group is not here: D18 `doDataOperation` (post-processing, derived data) and D10/D11 (FEniCSx,
+decided by VD-2).
+
+It is a **thin v2** port (lead architect, 2026-12-06): one endpoint per RPC method or family, the same semantics, the
+same server code (`DataSetControllerImpl`) called in-process in the `rest-data` deployment, Java serialization
+replaced by explicit DTOs (JSON, Arrow), v2 conventions (`AccessPolicy`, problem+json, D-20, caps with `413`, gzip),
+the desktop switched behind `DataSetController` by the facade, **no redesign of the resource model and no new
+features**. There is no RPC fallback (D-25).
+
+**The tension this design resolves.** [`api-v1-plan-timeseries.md`](api-v1-plan-timeseries.md) (the "time-series
+plan", TSP below) is an earlier, richer redesign of the same RPC: §3 (two endpoints, time statistics dropped, the
+movie maker off time series, no background flag) decided 2026-11-27, and P-1 to P-5 (points by coordinates first,
+regions by name, kymographs as lines, a statistics contract, functions) decided 2026-11-28. Its DTO sketches (§5) stay
+PROPOSED. This design is a **strict subset** of P-1 to P-5 wherever it can be: it builds the variants of their unions
+that the desktop's `TimeSeriesJobSpec` callers need (mesh-qualified indices, element ranges) and defers the others
+(coordinates, server-generated lines, named regions), which stay additive. §8 lists, per decision, what is honoured,
+what is deferred, and the two places where RPC's arithmetic and P-4's text disagree (TS-7).
+
+It reuses, and does not restate, the decided designs: dataset metadata
+([`api-v2-dataset-metadata-design.md`](api-v2-dataset-metadata-design.md), DM-n: resolution, `canReadResults`,
+`no-results`, anonymous reads), field values and the mesh ([`api-v2-field-values-mesh-design.md`](api-v2-field-values-mesh-design.md),
+FM-n: Arrow IPC, the JSON cap, `413`, byte reservations, the storage workers, the `query` POST with the desktop's
+functions, the facade), non-spatial results ([`api-v2-nonspatial-results-design.md`](api-v2-nonspatial-results-design.md),
+NS-n) and the 3D viewer's data ([`api-v2-3d-viewer-data-design.md`](api-v2-3d-viewer-data-design.md), VD-n), and the
+D-20 limits ([`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md)).
+
+Line numbers are from `master` at `d1a005bd80`. DSI = `vcell-core/.../cbit/vcell/simdata/DataSetControllerImpl.java`,
+LDSCM = `vcell-apiclient/.../org/vcell/api/messaging/LocalDataSetControllerMessaging.java`, PDV =
+`vcell-client/.../cbit/vcell/client/data/PDEDataViewer.java`, FVS = `vcell-client/.../org/vcell/client/viz/FieldViewerServer.java`,
+TSJS = `vcell-core/.../org/vcell/util/document/TimeSeriesJobSpec.java`, `{job}` =
+`/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}`, `{fd}` = `/api/v2/data/field-data/{fieldDataId}`.
+
+---
+
+## 0. Rulings (lead architect, 2026-12-09)
+
+- **TS-1: (a).** Two endpoints, `POST {job}/time-series/query` (values) and `POST {job}/region-statistics/query`
+  (statistics); the facade picks by `calcSpaceStats`. The same pair under field data `{fd}`.
+- **TS-2: (a).** Time statistics (`calcTimeStats`) are not served; the facade refuses them locally with a clear error.
+- **TS-3: (a).** RPC's request structure: one `{variable, points}` or `{variable, region}` entry per variable, all in one
+  request. TSP §5's sketch is superseded.
+- **TS-4: (b).** A dedicated `POST {job}/line-scan/query` (D4). The client converts the drawn curve to sample indices on
+  the v2 mesh; the server runs the rest of `getLineScan`, extracted into one method shared by RPC and v2.
+- **TS-5: (b).** Synchronous requests within per-request caps. The facade splits long jobs into time windows, reports
+  progress locally as `DataJobEvent`s and cancels by not sending the next window. No server job resource, no data-job
+  events. **Amends** TSP §3 ("a larger one is a job (D-12)": a larger one is `413`, and the desktop windows by time) and
+  **P5-18** (run-control §2.3's `data-job` event type is not built in Phase 3; the `Event` union stays open for it).
+- **TS-6: (a)**, the caps as proposed: body 1 MB, 64 series, 65,536 points; result 2²⁴ values; work 2²⁷ values read, a
+  quarter for signed-out callers; RPC's 20 MB rule stays; D-20 charges one token per 8 MB read; the facade refuses a
+  whole job above about RPC's 120 s of work; every cap is checked before reading and answers `413`. Build step 1
+  measures real distributions; the caps change only if they show real jobs above them.
+- **TS-7: (b), P-4 as written, not RPC's arithmetic.** For element-range regions v2 applies P-4's domain rule (only
+  elements in the variable's own domain count) and its non-finite rule (a non-finite input makes the statistic
+  non-finite, so `min`/`max` propagate NaN). v2 and RPC therefore **differ** for element-range regions where RPC counts
+  out-of-domain indices or skips NaN in `min`/`max`. The equivalence tests assert equality where the two agree and the
+  documented P-4 result where they do not; the cases are listed in §4.2 as built. The desktop's statistics change once
+  it is switched (a release-notes item). **RPC's arithmetic is not changed.** This reverses §4.2's "kept from RPC on
+  purpose" for regions and §3.3's "the values are exactly RPC's".
+- **TS-8: (a).** The surface movie reads one frame at a time through the existing v2 field values (`getSimDataBlock`
+  through the facade).
+- **TS-9: server and desktop before 2027-01-05** (a variant of (b): the desktop switch aims at the master-line
+  release candidate, behind its own data-v2 group flag).
+
+---
+
+## 1. Today's behaviour
+
+### 1.1 The two calls
+
+Both are `DataServerImpl` methods (`DataServerImpl.java:144`, `:358`) served over JMS RPC by the `data` deployment
+through the api pod, each a plain pass-through in LDSCM (229-240, 441-452, **not** in `SimulationDataV2Facade`) and
+`VCDataManager` (227, 487), reached through `PDEDataManager` (107, 201), which appends the viewer's `OutputContext`.
+
+| # | Request | Reply | Server code |
+|---|---|---|---|
+| D16 | `OutputContext`, id, `TimeSeriesJobSpec`: variable names; per variable an `int[]` of indices **or** a `BitSet` ROI; per variable optional crossing-membrane indices; `startTime`, `step`, `endTime`; `calcSpaceStats`, `calcTimeStats`; a `VCDataJobID` (owner, id, `isBackgroundTask`) | one of `TSJobResultsNoStats` (`values[var][1 + index][time]`, row 0 the times), `TSJobResultsSpaceStats` (per var and time: min, max, mean, weighted mean, sum, weighted sum; per var: total space), `TSJobResultsTimeStats` | DSI:3410 → `getTimeSeriesValues_private` (3151) |
+| D4 | `OutputContext`, id, variable, `double time`, a `SpatialSelection` (a curve with its `CurveSelectionInfo` and variable type; its mesh is `transient`) | `PlotData` (distances along the curve, values) | DSI:2259 |
+
+**D16 inside** (DSI:3151-3407):
+
+- **Time window.** `startTime` must equal a saved time exactly ("Couldn't find startTime", 3205); every `step`-th saved
+  time follows while `≤ endTime`; `step == 0` means the start time alone. Post-processing variables use the
+  post-processing times (3155-3160).
+- **ROI.** A `BitSet` becomes the ascending list of its set bits (`initIndices`, TSJS); after that only `int[]` exist.
+- **Two paths.** The "special" path (`getSpecialTimeSeriesValues`, 2955) reads **one whole block per variable and
+  time** (`getSimDataBlock`) and picks the indices; it is taken when an index list exceeds 20 % of the mesh's elements
+  of that kind (2971) or 10,000 indices (2972), or a function has a gradient or field data, or (functions) arguments ×
+  indices exceed 10,000. Otherwise the indexed path reads only the indices per time (`VCData.getSimDataTimeSeries`),
+  functions through `MultiFunctionIndexes` (point-wise evaluation, 183-285).
+- **Its own cap, on the indexed path only:** `MAX_MEM_USAGE` 20,000,000 bytes, computed as Σ indices (or 6 with space
+  statistics) × times × 16 (3239-3254); over it is "Job too large … Choose fewer datapoints or times". The special path
+  has **no cap**.
+- **Statistics.** Weights are element volumes (volume and volume-region variables) or membrane-element areas
+  (`calcSpatialStatsInfo`, 415-468); one undefined area makes **all** weighted results of the request `null`. Space
+  statistics are computed per time by `VCData.calcSpaceStats` (`VCData.java:195-214`) or, with function variables, by
+  `calculateStatisticsFromWhole` (472-596), with the same arithmetic: `min`/`max` by `<`/`>` (so **NaN is skipped by
+  min and max**, while sum and means become NaN), `mean = sum / n`, `wmean = wsum / totalSpace`. Whether any variable of
+  the request is a function decides which of the two runs, for the **whole request** (3241-3244).
+- **Membrane crossings** (`adjustMembraneAdjacentVolumeValues`, 3520): a volume value at a sample whose voxel touches
+  a membrane is replaced by the inside or outside membrane-side value (`X_INSIDE`/`X_OUTSIDE`, or the function's
+  expression with its arguments so substituted). On the indexed path only for **variable 0** (3386-3398); on the
+  special path for every variable.
+- **Time statistics** throw on the special path ("not yet implemented", 3025) and are computed otherwise only when
+  space statistics are also asked for with function variables (the result's `mean` there divides by indices + 1, 528).
+- **Events.** With `isBackgroundTask` the server fires `DataJobEvent`s (START, PROGRESS rate-limited, COMPLETE,
+  FAILURE; 2040-2059). They carry **no results** (the results argument is never used, 2045-2058).
+- **Caching.** It turns the controller's block caching off for its duration and restores it (3415, 3432); the v2
+  controller has it off anyway (FM-13).
+
+**D4 inside** (DSI:2259-2394): sets the server's mesh on the selection, reads the block at `time` (`getSimDataBlock`,
+functions evaluated over the whole field), samples it through the selection (`getIndexSamples`): a **volume**
+selection (volume or volume-region variable) takes the sampled indices and adjusts membrane crossings with the block
+at hand; a **membrane** selection takes the membrane indices; a **contour** selection reads contour elements. For a
+Chombo mesh NaN becomes 0 (2324-2332). Distances are the selection's world-coordinate lengths. `null` when there are no
+saved times or no data.
+
+### 1.2 How the "background" variant reaches the client today
+
+**It is not asynchronous.** The desktop's sender (`vcell-core/.../RpcDataServerProxy.java:108-122`) always waits
+for the reply, which carries the results. "Background" only makes the server emit `DataJobEvent`s, which travel
+`SimDataServer.dataJobMessage` (`vcell-server/.../SimDataServer.java:128`) → the client JMS topic →
+`ClientTopicMessageCollector` (vcell-api) → the in-memory queue behind **`/api/v0/events`** → the desktop's 3-second
+poll (`RemoteProxyVCellConnectionFactory.java:153`, `AsynchMessageManager.java:274, 333-352`) → `DataJobListener`s.
+The one listener that uses them, `PDEDataViewer.TimeSeriesDataJobListener` (PDV:205-240), moves the progress dialog
+on `DATA_PROGRESS`; it ignores `DATA_COMPLETE` and `DATA_FAILURE` (their result lines are commented out). It is
+registered **before** the blocking call (PDV:278-284, fixing a lost-progress bug).
+
+The fire-and-forget branch (`returnRequired=false`) exists only in vcell-api's internal proxy
+(`vcell-api/.../rpc/RpcDataServerProxy.java:82-92`), which nothing calls for D16. **The inventory's "background variant
+returns nothing and delivers a `DataJobEvent`" is wrong; TSP §1 already corrected it.** `GET /api/v2/users/me/events`
+carries no data-job events: the run-control design left the `data-job` type "with Phase 3" (P5-18, run-control §2.3,
+row `DataJob`), and v0 `/events` is today their only carrier (run-control §4.1 as built in 8b).
+
+The RPC timeout is 120 s (`vcellClientTimeoutMS`, `AbstractRpcServerProxy.java:67`); the data service keeps working
+after the client gives up.
+
+### 1.3 Callers
+
+Every RPC caller sets `isBackgroundTask = true`; none sets `calcTimeStats = true`.
+
+| # | Caller (line of the `TimeSeriesJobSpec`) | Variables × points | Crossings | Statistics | Times | Result read |
+|---|---|---|---|---|---|---|
+| C1 | PDV `showTimePlot` (2671); `PdeTimePlotMultipleVariablesPanel` (191) | 1..n variables, **one index list per variable** (volume points for volume variables, membrane points for membrane ones), user-picked points | no | none | all, step 1 | `TSJobResultsNoStats` |
+| C2 | FVS `/timeseries`: one cell (1437), point probes (1499), snapped points (1571) | 1 variable, 1..n indices | no | none | all, step 1 | values |
+| C3 | `KymographPanel` (2027); FVS `/kymograph` through `kymographSeries` (322) | 1 variable, samples along a line or membrane curve (`FvLineSampler`) | yes (volume) | none | from a resample start, resample step | values |
+| C4 | PDV ROI statistics (1206) | 1 variable, a `BitSet` (drawn ROI, regions, or a selection) | no | space | user range, step 1 | `TSJobResultsSpaceStats` |
+| C5 | FVS `/stats` (2091) | n variables, **each its domain's every cell** (special path) | no | space | all, step 1 | weighted (else unweighted) means |
+| C7 | PDV surface viewer `plotTimeSeriesData` (3064), from `DataValueSurfaceViewer.java:1112` | the **same variable repeated** once per selected surface, each with its membrane indices | no | space (`bTimeStats` is always `false`) | all or one | `TSJobResultsSpaceStats` |
+| C8 | PDV `makeSurfaceMovie` (3122) | 1 variable, **every element** 0..n-1 (special path) | no | none | chosen range and skip | values, rendered per frame |
+| L1 | PDV `showSpatialPlot` (2581), **the only D4 caller** | one call per drawn selection (volume curve or membrane curve) | volume curves | — | one | `PlotData` |
+
+(C-numbers follow TSP §2. TSP's C6, FRAP and virtual microscopy, and C9, the ASCII exporter, call `DataSetControllerImpl`
+**in-process**, not over RPC; so do the post-processing viewer, which routes time series through D18 instead
+(`PDEDataViewerPostProcess.java:73-80`), local runs (`LocalDataSetControllerProvider`) and vmicro's display
+operations. The inventory's D4 caller `ImageContainerPanelTool` is a local image line scan (`ImageContainer.getLineScan`),
+not D4.)
+
+**Signed out**, the desktop's RPC sender refuses both calls locally (and neither is in the 8.1 guest allowlist,
+inventory §2.3), so no time plot, kymograph, statistics or spatial plot works without sign-in today.
+
+### 1.4 Sizes
+
+Fixture data is small; real distributions come from build step 1 (§9), recorded here before step 3, as FM and NS did.
+"Values" are float64 numbers in the result.
+
+| Caller | Request (estimate) | Result values | Server work (values read) | Source |
+|---|---|---|---|---|
+| C1 | ≤ 20 points × ≤ 10 variables | ≤ 200 × 3,001 = 6·10⁵; typically 10²-10⁴ | the same, indexed path | largest `times` on dev: 3,001 (FM §7.4, sim 22402940) |
+| C2 | 1-200 indices | ≤ 6·10⁵ | the same | FVS |
+| C3 | ≤ ~1,000 samples + crossings (a 254×254×156 diagonal is ~400 voxels) | ≤ 1.25·10⁶ (RPC's own 20 MB rule); FVS's test run 101×101×36, 101 times: ~1.5·10⁴, about 1 s read locally (FVS:303-306) | twice the result with crossings | FVS; dev mesh 260475134 |
+| C4 | a ROI up to the whole mesh, 10⁷ elements: as a `BitSet` 1.25 MB; as ranges (§3.2) one per run of a row, ~10³-10⁵ | 6 × times ≤ 1.8·10⁴ | special path above 20 %: elements × times, up to 10⁷ × 3,001 | FM's largest dev mesh ~10⁷ voxels |
+| C5 | n domains' cell lists (n ≤ 59 variables) | 6 × n × times ≤ 1.06·10⁶ | elements × n × times | largest `variables` on dev: 59 (sim 148580126) |
+| C7 | k membrane index lists (10³-10⁵ each) | 6 × k × times | special path likely | |
+| C8 | all n elements | n × frames, up to 10⁵ × 3,001 = 3·10⁸ (the desktop warns above 50 MB) | n × frames | |
+| L1 | ≤ ~1,000 samples | ≤ 1,000 | one block (whole field) | |
+| RPC samples | `VCellApiRpcBody-getTimeSeriesValues` 6,680 B; `TSJobResultsNoStats-points` 602 B; `TSJobResultsSpaceStats-roi` 999 B | | | `rpc-wire/samples` |
+
+So **results are small to moderate** (all but C8 under 1.3·10⁶ values, most under 10⁵), while **server work can be
+enormous** (the special path reads one whole field per variable and time, with no cap and RPC's 120 s timeout as the
+only limit, after which the data service keeps reading). The caps of §5 are sized on work, not on result size.
+
+---
+
+## 2. Endpoints
+
+All in the data area (`rest-data`), tag **Simulation data**, DTOs in `org.vcell.api.dto.data`, mappers in
+`org.vcell.api.mapping.data`, feature group `data.time-series` (for pyvcell; the desktop checks none, D-25).
+
+| RPC | Method and path | operationId | Request | Response |
+|---|---|---|---|---|
+| D16, no statistics | `POST {job}/time-series/query` | `queryTimeSeries` | JSON `TimeSeriesQuery` | Arrow `TimeSeries`; JSON under the cap |
+| D16, space statistics | `POST {job}/region-statistics/query` | `queryRegionStatistics` | JSON `RegionStatisticsQuery` | Arrow `RegionStatistics`; JSON under the cap |
+| D4 | `POST {job}/line-scan/query` | `queryLineScan` | JSON `LineScanQuery` | JSON `LineScan` |
+| the same on field data | `POST {fd}/time-series/query`, `…/region-statistics/query`, `…/line-scan/query` | `queryFieldData…` | | |
+
+- **Two endpoints for D16** (TS-1): the decomposition TSP §3 decided and style §1.3 requires (the style guide names
+  `getTimeSeriesValues` as its example of a response that changes shape with the request). The facade picks by
+  `calcSpaceStats`.
+- **Time statistics are not served** (TS-2): no caller asks for them; TSP §3 dropped them.
+- **Only the `POST` query forms** (style §1.2 condition 1: index lists and element ranges run to thousands; the body
+  also carries the desktop's functions, P-5.2). The `GET` forms TSP §3 sketched for cacheable reads by coordinate are
+  deferred with the coordinate variant (§8); they are additive. Each operation's description says it is safe.
+- **No background flag, no job resource, no events** (TS-5): every request answers synchronously within the per-request
+  caps; the facade splits a long desktop job into time windows and reports progress itself (§6.2).
+- **Field data** gets the same three under `{fd}` (owner and admin only, DM-17): the field data viewer is a
+  `PDEDataViewer`, so it makes the same calls. Same code, no extra decision.
+- **Not here:** merged (comparison) datasets and `…OldStyle` identifiers stay on RPC (DM-16, VD §10); post-processing
+  variables follow VD-5 (refused cleanly with `unsupported-variable` unless VD-5's step 1 finds any; if served, the
+  window indexes the post-processing times DSI uses, 3155-3160); contour variables and contour selections are refused
+  cleanly (no live solver writes them, FM §3).
+
+---
+
+## 3. DTOs and media types
+
+### 3.1 Common parts
+
+```java
+// time window over info.times (FM-4: time is an index, never a double)
+record TimeWindow(Integer fromTimeIndex,   // required
+                  Integer toTimeIndex,     // required, ≥ fromTimeIndex; inclusive bound (RPC's endTime)
+                  Integer every)           // ≥ 1, default 1; the times from, from+every, … ≤ to (RPC's step)
+
+// P-1 PointSpec, the "indices" variant only (thin v2). Discriminator "kind"; "coordinate" and "line" are additive later.
+sealed interface PointSpec permits IndexPoints { String kind(); }
+record IndexPoints(String kind,            // "indices"
+                   List<Integer> indices,  // positions in the variable's field-values array (#7): volume or membrane
+                                           // elements, or volume / membrane regions for region variables; order kept
+                   List<Integer> crossingMembraneIndices) // null, or one per index: the membrane element crossed, -1 none
+        implements PointSpec {}
+
+// P-2 RegionSpec, the "elements" variant only. "subdomain" and "meshRegion" are additive later.
+sealed interface RegionSpec permits ElementRanges { String kind(); }
+record ElementRanges(String kind,          // "elements"
+                     List<List<Integer>> ranges)  // [[start, end], …] inclusive, IN THE CALLER'S ORDER (a run-length
+        implements RegionSpec {}                  // encoding of its index sequence: sums are order-dependent, §4.2)
+
+// FM #8's FunctionDefinition as built in #2422 (name, expression, domain, kind): the desktop's OutputContext functions
+```
+
+- **`meshId`** is on every query (P-2: every numbered reference names its mesh). A finite volume dataset has one mesh,
+  `0`; a `meshId` that `info.meshes` does not list is `404 not-found`, one whose time range does not cover the window
+  `409 mesh-changed` (P-2; unreachable on a fixed mesh).
+- **The element kind is the variable's**, as in RPC: there is no `element` field to disagree with it. An index is
+  checked against the size of the variable's array (`400 out-of-range`); RPC failed later with an index exception.
+- **Crossings** are an attribute of the point (P-1); allowed only for a volume or volume-region variable, and only in a
+  query with **one** series (RPC applies them to variable 0 alone on its indexed path, 3386, and to every variable on
+  the special path; no caller sends crossings with more than one variable, so v2 refuses the ambiguous case with `400
+  invalid-value` instead of copying it).
+
+### 3.2 Time series (D16 without statistics)
+
+```java
+record TimeSeriesQuery(String meshId, TimeWindow window,
+                       List<TimeSeriesRequest> series,        // 1..64, answered in order
+                       List<FunctionDefinition> functions)    // the OutputContext functions the series use (FM §6.1 queryOf)
+record TimeSeriesRequest(String variable, PointSpec points)
+
+record TimeSeries(String meshId, List<Integer> timeIndexes, @Float64 List<Double> times,
+                  List<TimeSeriesValues> series)
+record TimeSeriesValues(String variable, VariableKind kind,
+                        @Float64 List<List<Double>> values)   // [point][time], RPC's values[var][1 + index][time]
+```
+
+- **One series per RPC variable, each with its own points** (TS-3): RPC's request has a list per variable, and the
+  callers use it (C1 sends volume points for volume variables and membrane points for membrane ones). TSP §5's sketch
+  (one point list shared by all variables) cannot express C1 or C5 and, split per variable, would change which DSI path
+  runs (§1.1, "for the whole request").
+- **Arrow** (`application/vnd.apache.arrow.stream`): one non-nullable `float64` column `value`, in `[series][point][time]`
+  order (RPC's own nesting), batches of at most 1 M values; schema metadata `vcell.meshId`, `vcell.timeIndexes` and
+  `vcell.times` (JSON arrays; Java's `Double.toString` round-trips exactly), `vcell.series` (JSON array of
+  `{variable, kind, pointCount}`), `vcell.rowCount`, `vcell.batchRows` (every reader checks the row count, FM §2.3).
+  No values are missing (RPC returns what storage holds, NaN included), so no validity bitmap.
+- **JSON** above 100,000 values (FM-2) is `413 too-large` naming the Arrow type.
+
+### 3.3 Region statistics (D16 with space statistics)
+
+```java
+record RegionStatisticsQuery(String meshId, TimeWindow window,
+                             List<RegionStatisticsRequest> regions,   // 1..64, answered in order
+                             List<FunctionDefinition> functions)
+record RegionStatisticsRequest(String variable, RegionSpec region)
+
+record RegionStatistics(String meshId, List<Integer> timeIndexes, @Float64 List<Double> times,
+                        List<RegionStatisticsValues> regions)
+record RegionStatisticsValues(String variable, VariableKind kind,
+        @Float64OrNull Double regionSize,                        // RPC totalSpace[var]; null when weights are invalid
+        @Float64 List<Double> min, @Float64 List<Double> max,    // per time
+        @Float64 List<Double> mean,                              // unweighted
+        @Float64OrNull List<Double> weightedMean,                // null when weights are invalid (request-wide, as RPC)
+        @Float64 List<Double> sum,
+        @Float64OrNull List<Double> integral)                    // RPC's weighted sum (P-4's name); null as weightedMean
+```
+
+- Names are P-4's (`weightedMean`, `integral`, `regionSize`); the values are exactly RPC's (§4.2, TS-7). P-4's `count`,
+  `missingCount` and `unit` are not here (nothing computes them; additive later). `regionSize` is per region, not per
+  time as P-4 has it: RPC computes one per variable on the fixed mesh (a per-time `regionSizes` is additive).
+- **Arrow**: one row per (region, time): `region` int32 (index into the request), `min`, `max`, `mean`, `sum`
+  (float64), `weightedMean`, `integral` (nullable float64); metadata as §3.2 plus `vcell.regions` (`{variable, kind,
+  regionSize}`). **JSON** under the same 100,000-value cap (6 × regions × times; C5's worst, 1.06·10⁶, is Arrow).
+
+### 3.4 Line scan (D4)
+
+```java
+record LineScanQuery(String meshId, Integer timeIndex, String variable,
+                     SelectionKind selection,                    // VOLUME | MEMBRANE (CONTOUR refused, §2)
+                     IndexPoints samples,                        // the selection's sampled indices and crossings
+                     List<FunctionDefinition> functions)
+record LineScan(String variable, VariableKind kind, int timeIndex, @Float64 double time,
+                @Float64 List<Double> values)                    // one per sample
+```
+
+- **The client resolves the selection into samples** (TS-4): `SpatialSelection.getIndexSamples` is client code already;
+  the server today only re-runs it on its own copy of the mesh (DSI:2273-2274). The desktop runs it on its mesh, which
+  since #2428 is the v2 mesh rebuilt to `describe`-equality (FM §2.2), and builds `PlotData` from its own
+  world-coordinate lengths and the server's values. The server keeps everything after the sampling: the block read with
+  functions evaluated over the whole field, the per-kind value pick, the crossing adjustment **with the block**, and
+  Chombo's NaN → 0, extracted from `getLineScan` into one method both call (step 2), so RPC and v2 run the same code.
+- **JSON only**: at most `json-max-values` samples (a curve has hundreds), `400 too-many` above, checked before reading.
+
+---
+
+## 4. Semantics, functions, equivalence
+
+### 4.1 From each RPC request to v2 and back
+
+The server mapper (`TimeSeriesMapper`, vcell-api-mapping) rebuilds a `TimeSeriesJobSpec` and calls
+`DataSetControllerImpl.getTimeSeriesValues` unchanged, with `VCDataJobID.createVCDataJobID(owner, false)` (no events):
+
+| RPC field | v2 | Back on the desktop (facade mapper) |
+|---|---|---|
+| `variableNames[i]`, `indices[i]` | `series[i].variable`, `points.indices` | `TSJobResults.indices` = the spec's indices after `initIndices`, computed on a **copy** (RPC never mutated the caller's spec) |
+| `roi[i]` (`BitSet`) | `regions[i].region.ranges`: its set bits, ascending, as runs | ditto |
+| `crossingMembraneIndices[i]` | `points.crossingMembraneIndices` | — |
+| `startTime`, `endTime`, `step` | `fromTimeIndex`, `toTimeIndex`, `every`: the facade maps `startTime` by `Double.equals` against the cached `info.times` (revalidated once on a miss, then RPC's "Couldn't find startTime …" message); `toTimeIndex` is the last saved time `≤ endTime`; `step` 0 is `to = from` | the server rebuilds `startTime = times[from]`, `endTime = times[to]`, `step = every`, so DSI's `TimeInfo` and `wantsTheseTimes` are RPC's (equal when every selected time is aligned to `from`, which the mapping guarantees) |
+| `calcSpaceStats` | which endpoint | which `TSJobResults` subclass is built |
+| `calcTimeStats` | not served (TS-2) | the facade throws `DataAccessException("time statistics are not served")` before any request |
+| `vcDataJobID` | none | progress is the facade's (§6.2) |
+| `OutputContext` | `functions` (FM §6.1's `queryOf`: the functions the request's variables use, transitively, with domain and kind; the same clash rules as D15) | |
+| result `times`, `values` | `times`, `values` | `TSJobResultsNoStats(names, indices, times, values[v][0] = times, values[v][1 + p] = values[p])`; `TSJobResultsSpaceStats(…, weightedMean or null, …, totalSpace or null)`; an answer whose `times` differ from the cached ones revalidates `info` and reads once more, then fails (FM §6.1 "Time") |
+
+**No saved times**: RPC answers `null` (DSI:3173); the facade answers `null` from an empty `info.times` without a
+request. D4: `null` likewise (no times; no data, which is `404 no-results`, mapped to RPC's `null`).
+
+### 4.2 Bit-equal statistics and regions
+
+Equality holds **by construction** where the same DSI code runs on the same inputs, and the tests of §7.2 prove it:
+
+- the index **order** is the caller's (ranges are a run-length encoding of the given sequence, not a set), because
+  sums, means and weighted sums are order-dependent in floating point;
+- **all series or regions of one RPC call stay one request** (TS-3): the function-variable switch between
+  `calcSpaceStats` and `calculateStatisticsFromWhole`, the indexed/special path choice and the request-wide `null`
+  weights all span the request;
+- the time window maps to the identical `TimeInfo` (§4.1);
+- the desktop's `OutputContext` functions reach DSI as the same `AnnotatedFunction`s (FM #8's mapping, already proven
+  equal to RPC D15);
+- the server's controller is configured as the data service's for this path: `bAllowOptimizedTimeDataRetrieval` true
+  (DSI:78), block caching off (it is turned off by the call anyway);
+- the facade's time-window slicing (§6.2) is exact: every statistic and value of a time depends only on that time
+  (the spatial weights are time-independent), and slices are aligned on `every`.
+
+**Kept from RPC on purpose, documented in the spec:** `min`/`max` skip NaN while sums and means propagate it; an index
+outside the variable's compartment contributes its stored value (no FM-5 masking); weighted results are `null` for the
+whole request when one membrane area is undefined; an empty region gives `min = +∞`, `max = −∞`, `mean = NaN`. TS-7
+asks whether P-4's text is amended to match.
+
+**Not equal, deliberately:** errors. RPC's exceptions become problem+json (§5.3); a request RPC would answer is never
+refused by v2 except by the caps of §5 (which bound only work RPC could not finish in its 120 s) and the two cleaned-up
+ambiguities (crossings with several series; out-of-range indices).
+
+### 4.3 Functions (P-5)
+
+Exactly FM's rule, "v2 evaluates functions where RPC evaluates them", which for D16 and D4 is the server:
+
+- **Stored functions** (the simulation's output functions) are requested by name like variables (P-5.1).
+- **The desktop's `OutputContext` functions** travel in the body as `FunctionDefinition`s (P-5.2), validated before
+  the dataset is read with FM §2.6's codes and limits (50 functions, 64 KB of functions, 10,000 operations and 250
+  levels per expression, `expression-rejected`); field data written in the request (`vcField`) is refused, a stored
+  function that reads field data is allowed (FM Decision A, 2026-12-03).
+- **Work.** `function-max-work` (FM §4.3) is counted per request as operations × points × times on the indexed path
+  (`MultiFunctionIndexes`), and as operations × elements × times on the special path; it is part of §5's work cap.
+- FVS sends an empty `OutputContext` (C2, C3, C5), so its requests carry no functions.
+
+---
+
+## 5. Access, limits, errors
+
+### 5.1 Access
+
+The dataset-metadata matrix (DM §2.5) and resolution (DM §2.7) for every endpoint: `AccessPolicy.canReadResults`,
+same-owner parent (DM-3), admin (DM-14), unlinked login as anonymous (DM-15), `404 no-results` before any storage read
+(DM-7); field data owner and admin (DM-17). **Public results become readable signed out** under
+`vcell.api.data.anonymous` (DM-22): this widens access (8.1 guests had neither call), as VD §6 did for the VTU and
+bundle reads. All validation of the body (structure, counts, function syntax) runs before resolution; checks against
+the dataset (names, sizes, mesh, window) before any block is read.
+
+### 5.2 Caps and memory (D-10; TS-6)
+
+| Setting | Default (step 1 confirms) | Applies to | Effect |
+|---|---|---|---|
+| `vcell.api.data.timeseries-body-max-bytes` (new) | 1 MB, by `Content-Length` before reading (`411` without it, as #8) | all three | `400 too-many`. 1 MB holds ~10⁵ indices or ranges, enough for every caller of §1.3 once ROIs travel as ranges |
+| series / regions per request | 64 | D16 | `400 too-many` |
+| points per series | 65,536 (FB's index limit) | time series | `400 too-many` |
+| `vcell.api.data.field-max-values` (FM, reused) | 2²⁴ | result values (points × times, summed) | `413 too-large`, pointing to the ASCII export; checked from the request before reading |
+| `vcell.api.data.timeseries-max-work` (new) | 2²⁷ values read (1 GB of float64; ~10 s on dev storage at FM §7.4's rates, to be measured) | work: Σ over series of times × (points on the indexed path, elements of the kind on the special path) × (1 + function arguments) | `413 too-large` with "ask for fewer times or a smaller region": **checked before reading**, using DSI's own path predicate (made callable, step 2) |
+| RPC's `MAX_MEM_USAGE` (20 MB rule) | unchanged, same code | indexed path | `413 too-large` with RPC's text |
+| `vcell.api.data.json-max-values` (FM-2) | 100,000 | JSON forms | `413` naming Arrow; line scan `400 too-many` |
+| `vcell.api.data.inflight-bytes` (FM §4.3) | as `rest-data` | reservation | 16 × result values (RPC's own estimate: result array and the per-time buffer) × (1 + function arguments), plus one block (8 × elements × (1 + arguments)) on the special path and for D4, plus one Arrow batch; `503` when none free |
+
+- **Workers and timeout.** The reads run on the data storage workers (DM-9: 16 workers, 30 s, secondary permits) with
+  the request's share. The work cap keeps one request well inside the 30 s timeout, so no setting changes; a read the
+  request gave up on is not interrupted, which is exactly why the cap is checked before reading.
+- **Anonymous callers** take the D-20 shares (4 workers, 96 MB) and a quarter of `timeseries-max-work`; above it `413`
+  with "sign in to read results this large" (D20-6's pattern).
+- **D-20 weights:** 1 token per request (D20-5), and 1 more per 8 MB **read** (not only reserved): a time series'
+  cost is its reads, which its reservation does not reflect. TS-6 asks for this measure.
+- **No server cache and no `ETag`**: `POST` responses are not HTTP-cacheable (FM §5.2 for #8); each carries
+  `Cache-Control: private, no-cache` and `Vary`. FVS keeps its own per-dataset kymograph cache (FVS:300-333).
+
+### 5.3 Errors (problem+json, style §9)
+
+- `validation-failed` 400: `required`, `invalid-value` (an unknown `kind`, a range with `start > end`, crossings with
+  several series or a wrong length, `every < 1`), `out-of-range` (time index outside `info.times`, `to < from`, an
+  index outside the variable's array), `unknown-name` (variable), `wrong-domain` (crossings on a membrane variable; a
+  `VOLUME` selection with a membrane variable or the reverse), `not-spatial`, `unsupported-variable` (post-processing
+  per VD-5, contour), `too-many`, `expression-rejected`, `duplicate` (FM §2.6 for functions).
+- `not-found` 404 (no such simulation or not readable, job index, `meshId`); `no-results` 404 (DM-7); `mesh-changed`
+  409 (P-2); `too-large` 413 (§5.2); `not-authenticated` 401 where anonymous reads are off; `too-many-requests` 429;
+  `service-unavailable` 503 + `Retry-After`; `406`; `411` / `415` as #8.
+- `internal-error` 500: a stored block or function that fails to read or evaluate (FM-19's rule: a stored function's
+  failure is the server's), logged with the dataset; never a partial body.
+
+---
+
+## 6. The desktop switch
+
+### 6.1 Facade
+
+LDSCM's `getTimeSeriesValues` and `getLineScan` go to `SimulationDataV2Facade` for a `VCSimulationDataIdentifier` and
+an `ExternalDataIdentifier` (exact classes), like the eight methods already there (#2428): no RPC fallback, no
+capability check (D-25), the same failure mapping (`404 not-found` an `ObjectNotFoundException`, every other failure
+a `DataAccessException` with the problem's text, `401` not retried), the cached `DatasetInfo` and mesh, Arrow through
+`ArrowStream.read`. Merged and OldStyle identifiers stay on RPC (DM-16). `VCDataManager`, `PDEDataManager`, PDV,
+`KymographPanel`, `PdeTimePlotMultipleVariablesPanel` and FVS are unchanged except C8 (TS-8).
+
+- **D16**: `calcTimeStats` → refused locally (TS-2); `calcSpaceStats` → `region-statistics/query`, else
+  `time-series/query`; Arrow both; mapped back per §4.1.
+- **D4**: the facade sets the dataset's mesh on the selection (as the server did), takes `getIndexSamples(0, 1)` for a
+  volume selection or `getIndexSamples()` for a membrane one, sends the indices and crossings, and returns
+  `new PlotData(worldCoordinateLengths, values)`; a contour selection fails with RPC's message for an unsupported
+  selection, before any request.
+- `vcell.desktop.dataV2=false` sends both to RPC, for the measurement only (as today for the others).
+
+### 6.2 Long jobs and progress (TS-5)
+
+The facade **splits a job into time windows** (aligned on `every`) so that each request stays under
+`timeseries-max-work` and the per-request caps, sends them one after another, and concatenates the answers (exact,
+§4.2). After each window it delivers a `DataJobEvent(DATA_PROGRESS, percent of windows done)` for the job's
+`VCDataJobID` **locally**, through the session's `AsynchMessageManager`, so `TimeSeriesDataJobListener` moves the
+dialog as it does today, with no server events. Cancelling the dialog stops the loop between windows (today the data
+service keeps working after the RPC gives up).
+
+- Window size from the facade's estimate of work (it has the mesh, the indices and the function arguments from `info`),
+  targeting about one second of server time per window: one window for nearly every C1-C3 request, several for large
+  C4/C5/C7 statistics.
+- **A whole job above about what RPC could finish in its 120 s** (initially 2³⁰ values read, from step 1's measured
+  read rate) is refused before the first request with RPC's own text ("Job too large … Choose fewer datapoints or
+  times"), so the desktop never loops for an hour where RPC would have timed out.
+- Jobs RPC refused under its 20 MB rule (indexed path) may now succeed, since each window is checked alone; within the
+  caps that is a gain, not a risk.
+
+### 6.3 The surface movie (C8, TS-8)
+
+`makeSurfaceMovie` (PDV:3086-3200) reads each frame with `getSimDataBlock` (D15, on v2 since #2428) instead of one
+whole-mesh time series. This is TSP §3's decision ("whole-field reads over time are not a time series"), and it is
+equal by construction: with every element requested, DSI always takes the special path (all indices > 20 %), which
+is a `getSimDataBlock` per time followed by `data[i]` for i = 0..n-1. Memory drops from n × frames held at once to one
+frame.
+
+### 6.4 Gate
+
+As NS-6 / FM §7.4: the switch ships only after §7.3's dev measurement meets the budget (v2 p50 and p95 ≤ RPC, gzip
+bytes ≤ 1.1 × RPC, per size class) and a dev soak. Release timing is TS-9.
+
+---
+
+## 7. Tests and measurement
+
+### 7.1 Every endpoint (style §3.1)
+
+The access matrix on each endpoint and on `{fd}` (owner, group, public, other, admin, anonymous on and off, unlinked
+login); every problem code of §5.3, including caps checked **without reading** (a storage stand-in that fails if a
+data file is opened, as FM §7.2); JSON and Arrow carry the same data; the row-count check against a truncated stream;
+responses validated against `tools/openapi.yaml`; Spectral and oasdiff (additive).
+
+### 7.2 Equivalence with RPC (style §3.2.6)
+
+For each fixture and request pattern, `DataServerImpl` is called as the data service calls it (with the RPC's
+`TimeSeriesJobSpec` or `SpatialSelection`) and the v2 endpoint is called through the facade's mapper; the results must
+be **bit-equal** (`doubleToRawLongBits`, so NaN, ±∞ and −0.0 count), and an RPC failure must be a v2 failure:
+
+- **fixtures**: `fv/597714292` 2D, `fv/1771409053` 2D 101×101, `fv/956955326` 3D 21³ with membranes (crossings),
+  `fv3d_1003` (126,025 elements, two membranes), `fv/1000`, `chombo/104116603` (NaN sentinel), `mb/1737498523`, a
+  field data set, and new ones from step 1: a mesh without `.meshmetrics` (null weights), a run with a gradient
+  function (special path through a function);
+- **patterns**: C1 (several variables, volume and membrane lists in one request), C2, C3 with crossings (volume
+  variable and a function, so `X_INSIDE`/`X_OUTSIDE` and the function's substituted expression), C4 as a `BitSet` (a
+  small ROI on the indexed path and one above 20 % on the special path), C5 (several variables over whole domains, in
+  `FieldViewerServer`'s non-ascending cell order), C7 (one variable repeated with several membrane lists), steps > 1,
+  `step` 0, a window not starting at time 0, each with and without an `OutputContext` function, and one stored and one
+  `OutputContext` function in the same request (the request-wide function switch);
+- **D4**: on each finite volume fixture, a line, a polyline, a spline and a sampled curve as volume selections
+  (crossing membranes in 3D), a membrane curve, volume and volume-region variables, a function; the `PlotData` equal
+  (distances from the client's sampling, values from the server), which also proves the client mesh samples like the
+  server's;
+- **slicing**: each pattern in one window and in several, equal;
+- **refusals equal**: time statistics, the special path's errors, RPC's 20 MB rule at the same request.
+
+The recorded answers of FM step 1 (`DataServerAnswers`) are extended to D4 and D16.
+
+### 7.3 Dev measurement (plan Phase 3, style §3.2.7)
+
+FM §7.4's method: a gated live test (`VCELL_LIVE_DATA_TEST`) from a workstation against dev, on public results chosen
+from step 1's sizes (largest mesh, most times, most variables), each caller pattern both ways, 20 repetitions cold and
+warm: bytes on the wire, wall time to a usable `TimeSeriesJobResults` / `PlotData`, server time; equivalence on live
+data. Then the desktop through the debug bridge (`tools/debug-bridge/`): a time plot, a kymograph, ROI statistics, a
+spatial plot, with `vcell.desktop.dataV2` on and off; FVS `/timeseries`, `/kymograph`, `/stats` through
+`FieldViewerFixtureServer`. Budget as §6.4; a miss goes to the lead architect with the numbers. Telemetry: the
+per-request log line records route, series, points, times, path (indexed or special), values read, windows per job
+(facade), bytes, ms.
+
+---
+
+## 8. Reconciliation with the time-series plan (P-1 to P-5, §3)
+
+| Earlier decision | This design | Status |
+|---|---|---|
+| **P-1** points: coordinates first, indices as alternative; crossing an attribute of the point; per-point status; echo of resolution; `GET` with `point=x,y` | builds the **index** variant only (`indices`, a batched form of P-1's `index` point, mesh-qualified by the query's `meshId`); crossings are a per-point attribute as P-1 says | **honoured** for indices; **deferred**: `coordinate`, `snap`, per-point status and the resolved-point echo, the `GET` form. No desktop caller has coordinates; all are additive union variants and fields (style §6.1) |
+| **P-1** detail: "a mesh element (volume or membrane)" | an index is a position in the variable's own array, so a **region** number for region variables (as RPC and FM's #7 arrays) | **compatible clarification**, not a conflict |
+| **P-2** regions: `subdomain`, `meshRegion`, `elements(meshId, kind, ranges)`; numbered references name their mesh; `409 mesh-changed` | builds `elements` (ranges, order-preserving); `meshId` on every query; `409` | **honoured** for `elements`; **deferred**: `subdomain`, `meshRegion`, per-time region size. The element kind is the variable's (no separate field, so mixing kinds cannot happen) |
+| **P-3** kymographs are time series along a line, no separate endpoint | kymographs (C3) are index points along the line on `time-series/query` | **honoured**; the `line` variant (server-generated samples) **deferred**. D4 gets its own endpoint (TS-4): a line scan is one time over a drawn curve, which P-3 does not address; reusing `time-series/query` would not be bit-equal for functions (§10, TS-4) |
+| **P-4** statistics contract | `min`, `max`, `mean`, `weightedMean`, `sum`, `integral` (= RPC's weighted sum), `regionSize` (= RPC's total space), volume or area weights, `meshId` | **honoured** for names and definitions; **deferred**: `count`, `missingCount`, `unit`, per-time `regionSize`. **Conflicts** (TS-7): P-4 says a non-finite input makes the statistic non-finite (RPC's min/max skip NaN) and that a region applies only to its variable's domain (RPC uses every index given) |
+| **P-5** functions: saved by name; unsaved only in `POST`, limited; client-side where cheap | both, with FM's as-built `FunctionDefinition` and limits | **honoured** |
+| **TSP §3** two endpoints; time statistics dropped; C8 not a time series; no background flag, "a larger one is a job (D-12)" | two endpoints (TS-1), time statistics refused (TS-2), C8 per frame (TS-8), no flag | **honoured**, except the job: a larger request is `413` and the desktop splits by time window (D-10's option (c), TS-5). **Amends** "a larger one is a job" |
+| **TSP §5** DTO sketches (PROPOSED) | per-variable series and regions (TS-3), batched indices, column-major results | **refines** an undecided sketch |
+| **P5-18** / run-control §2.3: a `data-job` event type "with Phase 3" | no data-job events (TS-5) | **amends** (the `Event` union stays open; a job resource could add it later) |
+| **Inventory D16/D4 rows** | background variant corrected (§1.2); D4's `ImageContainerPanelTool` caller is local | **corrects** (step 7) |
+
+---
+
+## 9. Build steps
+
+Each is one PR; server first, desktop after a dev soak.
+
+1. **Characterize.** Extend `DataServerAnswers` to D4 and D16 with §7.2's fixtures and patterns (record RPC failures
+   too). Gated dev counts: saved times, variables and mesh sizes of public spatial results (FM's harness); from Loki,
+   the distribution of the data service's own per-job line `DataSetControllerImpl.getTimeSeriesValues: job memory=`
+   and RPC durations for D16/D4 (the RPC telemetry of #2254 counts calls by client version); the storage read rate
+   that sizes `timeseries-max-work` and the facade's whole-job limit. Recorded in §1.4 before step 4.
+2. **DSI seams** (vcell-core, no wire change): extract `getLineScan`'s post-sampling half into one method both call;
+   make the indexed/special path predicate and RPC's 20 MB estimate callable without reading, for the caps; a
+   negative control that a request over the cap opens no data file.
+3. **DTOs and mappers** (vcell-api-dto, vcell-api-mapping): §3's records, `TimeSeriesMapper` (to and from
+   `TimeSeriesJobSpec` / `TSJobResults*`, ranges, windows), `LineScanMapper`, Arrow writers and readers; round-trip
+   tests, including `BitSet` → ranges → indices order.
+4. **Endpoints** in `rest-data` and under `{fd}`: resolution, validation, caps before reading, reservations, the
+   storage workers, `data.time-series`; §7.1 and §7.2 at the endpoint; spec and the three clients regenerated,
+   `mvn compile test-compile -pl vcell-rest -am`.
+5. **Dev deploy and soak**; §7.3's measurement recorded here.
+6. **Desktop**: the facade for D16 and D4 (§6.1), window slicing and local progress (§6.2), the movie maker (§6.3);
+   facade unit tests (mapping, refusals, slicing equality, progress events, cancel between windows), PDV- and
+   FVS-level equivalence through `FieldViewerFixtureServer`; the debug-bridge check. Ships only within budget (§6.4).
+   Desktop help: time plots, kymographs, statistics and spatial plots of public results work signed out.
+7. **Documents**: inventory D4/D16 rows (callers, background variant, destination); TSP amendment notes (P-4 per TS-7,
+   §3's job bullet per TS-5, §5's sketch per TS-3); run-control P5-18 note (TS-5); manifest coverage. The wire gate is
+   unchanged (below).
+8. **pyvcell** (its repository), if wanted: `get_time_series`, `get_region_statistics` with pyarrow, slicing on `413`.
+
+**The RPC wire gate** ([`rpc-wire-compatibility.md`](rpc-wire-compatibility.md)): `getTimeSeriesValues` and
+`getLineScan` **stay in `RpcWireConfig.LIVE_METHODS`**, with their closure (`TimeSeriesJobSpec`, `TSJobResults*`,
+`VCDataJobID`, `BitSet`, `SpatialSelection*`, `CurveSelectionInfo` and the `Curve` hierarchy, `PlotData`) and the five
+time-series golden samples, until `VCELL_CLIENT_MINIMUM_VERSION` passes the master-line baseline: every baseline
+desktop calls both whenever it shows spatial results (not behind a flag), which is a stronger case than VD-6's. This
+design changes no wire class (step 2's DSI refactor is method bodies only); the gate configuration is unchanged. The
+RPC handlers stay until telemetry shows no use (D-24, Phase 7).
+
+---
+
+## 10. Questions (as asked 2026-12-07; decided 2026-12-09, see §0)
+
+**TS-1. Endpoint shape for D16.**
+(a) Two endpoints, `time-series/query` (values) and `region-statistics/query` (space statistics); the facade picks by
+`calcSpaceStats`. (b) One `time-series/query` whose response is values or statistics by a flag (RPC's shape). (c) (a)
+plus the `GET` forms of TSP §3 now.
+_Recommendation: (a)._ It is TSP §3's decided decomposition and style §1.3's rule (which names `getTimeSeriesValues`
+as its bad example); (b) cannot be typed by the generated clients; (c) needs the coordinate variant to be useful (an
+index `GET` is a long URL), so it waits for it.
+
+**TS-2. Time statistics (`calcTimeStats`).**
+(a) Not served: the facade refuses them locally. (b) Served as RPC (a third endpoint).
+_Recommendation: (a)._ No caller sets the flag (the one that could, the surface viewer, passes `false`), RPC's own
+implementation is partial (throws on the special path; divides by n + 1 in one branch), and TSP §3 moved them to the
+client.
+
+**TS-3. Request shape: one point list per variable (RPC's) or one shared list (TSP §5's sketch).**
+(a) A list of `{variable, points}` series and `{variable, region}` regions in one request, answered in order. (b)
+TSP §5's `variables × points`, the facade making one request per distinct list.
+_Recommendation: (a)._ C1, C5 and C7 send different lists per variable, and DSI decides its statistics path and the
+weighted results' nullness over the whole request, so (b) is not bit-equal. The sketch was PROPOSED; (a) amends it.
+
+**TS-4. Line scans (D4).**
+(a) No new endpoint: the facade asks `time-series/query` for the selection's samples at one time. (b) `line-scan/query`
+with the samples resolved on the client; the server runs the rest of `getLineScan` (block read, value pick, crossing
+adjustment with the block, Chombo's NaN → 0), extracted so RPC and v2 share it. (c) An endpoint that takes the drawn
+curve (a DTO of `CurveSelectionInfo` and the `Curve` hierarchy, as v1's export leaked into the spec) and samples on the
+server.
+_Recommendation: (b)._ (a) reads functions point-wise (`MultiFunctionIndexes`) where D4 evaluates them over the whole
+field, and adjusts crossings without the block, so equality with RPC is not guaranteed for functions; (c) puts a
+domain class hierarchy on the wire for a computation the client already does (the server only re-runs
+`getIndexSamples`, and the desktop's time plots already send client-sampled indices). (b) is bit-equal by
+construction, given the client and server meshes sample alike, which §7.2 tests.
+
+**TS-5. The background variant: synchronous or asynchronous, and progress.**
+(a) One synchronous request per RPC call, no progress, and a longer timeout for this route (RPC's 120 s). (b)
+Synchronous requests within per-request caps; the facade splits a long job into time windows and reports progress
+locally as `DataJobEvent`s; no server events, no job resource. (c) The server writes `data-job` progress events to
+`vc_eventlog` (P5-18's plan), read through `GET /api/v2/users/me/events`. (d) A job resource (D-12): `202`, poll,
+fetch the result.
+_Recommendation: (b)._ RPC is already synchronous (§1.2) and its events carry no results; results are small (§1.4)
+while work is large, so the issue is long work, not large answers. (b) keeps every request inside DM-9's 30 s and the
+caps, gives the dialog real progress and a cancel that stops work, needs no new server mechanism and is exact (§4.2).
+(a) holds a storage worker up to 120 s and gives no progress; (c) adds database writes from `rest-data` per job and
+progress that a 3-second poll shows late, for signed-in users only; (d) needs job storage and result retention across
+stateless pods for answers that fit in one response. **Amends** TSP §3 ("a larger one is a job") and P5-18 (no
+`data-job` event type in Phase 3).
+
+**TS-6. Caps (D-10).**
+(a) §5.2: body 1 MB, 64 series, 65,536 points, results ≤ `field-max-values` (2²⁴), work ≤ `timeseries-max-work` (2²⁷
+values read; a quarter for anonymous callers), all checked before reading, `413` with an export or "fewer times"
+pointer; RPC's 20 MB rule kept; D-20 charging 1 token per 8 MB read; the facade's whole-job limit at about RPC's
+120 s of work. Numbers confirmed or adjusted by step 1. (b) Parity: RPC's 20 MB rule only, no work cap.
+_Recommendation: (a)._ RPC's special path has no cap and keeps the data service reading after its client gave up;
+on `rest-data`, an uncapped whole-domain series over thousands of times would hold a worker for minutes and cannot be
+interrupted (DM-9). The cost is a refusal only for jobs RPC could not finish either. The D-20 measure (bytes read
+rather than reserved) is new for this route and needs the ruling.
+
+**TS-7. Statistics where RPC's arithmetic and P-4's text disagree.**
+(a) Keep RPC's arithmetic for `elements` regions (min/max skip NaN; every given index counts, no domain masking), and
+amend P-4's text: its NaN sentence becomes RPC's rule, and its domain sentence applies to the named regions
+(`subdomain`, `meshRegion`), which select only the variable's elements by construction. (b) Apply P-4 as written now:
+NaN-propagating min/max and domain masking for `elements` too. (c) RPC's arithmetic now, P-4 later as a new
+representation (a versioned statistics field).
+_Recommendation: (a)._ Bit-equality with RPC is the thin-v2 contract; (b) changes the numbers the desktop shows for
+Chombo (NaN sentinel) and for ROIs drawn across compartments; (c) leaves two meanings of `min` to explain. P-4's intent
+(statistics over a variable's own domain) is kept for named regions, where it is natural.
+
+**TS-8. The surface movie (C8).**
+(a) The movie maker reads one frame at a time through `getSimDataBlock` (D15, already on v2), as TSP §3 decided. (b)
+It keeps one whole-mesh time series, sent through `time-series/query` within the caps.
+_Recommendation: (a)._ Bit-equal by construction (DSI's special path is that same per-time read), no special case in
+the API, one frame in memory instead of all; (b) needs results above 2²⁴ values for long movies and holds them whole.
+A one-method desktop change.
+
+**TS-9. Release.**
+(a) Server endpoints when built; the desktop switch in a patch after the master-line release (2027-01-05), after its
+dev soak and measurement. (b) Aim the desktop switch at the master-line release, as NS-6 did, without holding it.
+_Recommendation: (a)._ Unlike NS-6 there is no 8.1-guest parity at stake (8.1 guests had neither call, §1.3), the
+baseline desktops keep both RPCs under the wire gate in any case (§9), and the facade, slicing and movie change are
+more than the time left before the release-candidate cut (about 2026-12-29).
+
+Defaults taken without a question (overturnable): the paths and operationIds; `{fd}` variants; batched `indices` points
+instead of one object per point; crossings refused with several series; out-of-range indices as `400`; post-processing
+and contour as VD-5 and FM; `411` without `Content-Length`; no `ETag` on the `POST`s; JSON only for line scans.

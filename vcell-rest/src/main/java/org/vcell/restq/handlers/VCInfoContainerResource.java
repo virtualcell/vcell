@@ -9,7 +9,6 @@ import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
 import org.eclipse.microprofile.openapi.annotations.Operation;
-import org.vcell.restq.Main;
 import org.vcell.restq.errors.exceptions.DataAccessWebException;
 import org.vcell.restq.services.UserRestService;
 import org.vcell.restq.services.VCInfoContainerService;
@@ -38,10 +37,7 @@ public class VCInfoContainerResource {
                     "visible to the requester. Anonymous requests return public records only; an authenticated request " +
                     "additionally includes the requester's own and shared records.")
     public VCInfoContainerSummary getVCInfoContainer() throws DataAccessWebException {
-        User user = userRestService.getUserOrAnonymousFromIdentity(securityIdentity);
-        if (user == null) {
-            user = Main.DUMMY_USER; // anonymous request -> public records only
-        }
+        User user = userRestService.getReaderFromIdentity(securityIdentity);
         try {
             VCInfoContainer vcInfoContainer = vcInfoContainerService.getVCInfoContainer(user);
 

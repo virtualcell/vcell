@@ -116,6 +116,41 @@ Config: `vcell-rest/src/main/resources/application.properties`
 - **OpenAPI:** SmallRye OpenAPI at `/openapi`, Swagger UI at `/q/swagger-ui/`
 - **Tests:** `@QuarkusTest` with Keycloak + PostgreSQL testcontainers
 
+## Help documentation review branch
+
+The help writers review the help that AI agents write on the branch **`DOCUMENTATION-TO-REVIEW`**.
+It starts at `deb4facaa2` (the conversion of the help to Markdown) and holds only changes under
+`vcell-client/UserDocumentation/`, one commit per source commit. Help changes people make themselves
+are not mirrored: they come up in meetings.
+
+**When a PR merges into `master`, mirror onto `DOCUMENTATION-TO-REVIEW` each of its commits that an AI
+agent wrote (a `Co-Authored-By:` trailer naming Claude or another agent) and that changes anything
+under `vcell-client/UserDocumentation/`.** Do it right after the merge, in commit order. A mirror
+holds only that commit's help changes (no code), keeps the original author and message, and ends
+with `Help changes only, mirrored from <short sha>.` Use a temporary worktree so the working branch
+is untouched:
+
+```bash
+git fetch origin master DOCUMENTATION-TO-REVIEW
+WT=$(mktemp -d)/dtr; git worktree add "$WT" DOCUMENTATION-TO-REVIEW
+for SRC in <the PR's help commits, oldest first>; do
+  git diff --binary "$SRC^" "$SRC" -- vcell-client/UserDocumentation | git -C "$WT" apply --binary --3way --index
+  GIT_AUTHOR_NAME="$(git log -1 --format=%an $SRC)" GIT_AUTHOR_EMAIL="$(git log -1 --format=%ae $SRC)" \
+    git -C "$WT" commit -m "$(git log -1 --format=%B $SRC)" -m "Help changes only, mirrored from $(git rev-parse --short=10 $SRC)."
+done
+git -C "$WT" push origin DOCUMENTATION-TO-REVIEW; git worktree remove "$WT"
+```
+
+The PR's help commits: `git log --reverse --no-merges --format='%h %(trailers:key=Co-Authored-By,valueonly,separator=; ) %s' <merge>^1..<merge>^2 -- vcell-client/UserDocumentation`.
+
+- A conflict usually means a human help change sits between: apply that file's state by hand only
+  as far as needed to land the AI change, and say so in the mirror's message.
+- If the merge commit itself changed help (a conflict resolution, a port), mirror its own changes:
+  `git diff <merge>^2 <merge>`, limited to the help folder.
+- Never rewrite `DOCUMENTATION-TO-REVIEW`'s history.
+- Catching up: a merged AI help commit whose short sha appears in no `mirrored from` line on the
+  branch still needs its mirror.
+
 ## Issues
 
 **Filing a GitHub issue? Read [docs/ISSUES.md](docs/ISSUES.md) first.** Every issue must be added to the
@@ -192,7 +227,7 @@ Release rules: [docs/RELEASING.md](docs/RELEASING.md) and [tools/release/README.
 
 After major changes (especially removing/renaming user-facing features):
 
-- [ ] Check `vcell-client/UserDocumentation/` for references to changed features. The help is Markdown (see its `README.md`), shown in-app by `org.vcell.documentation.HelpViewer` and exported as HTML to https://vcell.org/webstart/VCell_Tutorials/VCell_Help/index.html. Update documentation to stay consistent with code; `HelpBookTest` (Fast) checks links, images and `HelpIds`.
+- [ ] Check `vcell-client/UserDocumentation/` for references to changed features. The help is Markdown (see its `README.md`), shown in-app by `org.vcell.documentation.HelpViewer` and exported as HTML to https://vcell.org/webstart/VCell_Tutorials/VCell_Help/index.html. Update documentation to stay consistent with code; `HelpBookTest` (Fast) checks links, images and `HelpIds`. After merging AI-written help changes, mirror them to `DOCUMENTATION-TO-REVIEW` (see "Help documentation review branch").
 - [ ] After regenerating OpenAPI clients (`tools/openapi-clients.sh`), compile downstream: `mvn compile test-compile -pl vcell-rest -am`
 - [ ] After changing a desktop client screen, audit its keyboard use in each of its states: `tools/debug-bridge/bridge.sh focusorder <window>` should report `0 issues` (tab order, unreachable or nameless controls). See the `swing-debug` skill.
 
