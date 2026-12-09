@@ -1111,26 +1111,49 @@ public final class SimulationDataV2Facade {
         requireArrow();
         Trace trace = new Trace("getVtuMeshData " + variable.name + "@" + variable.domainName + " t=" + time, key);
         DatasetInfo info = info(key, Revalidate.NEVER, trace);
-        int timeIndex = timeIndex(info, time);
-        if (timeIndex < 0) {
+        for (int attempt = 0; ; attempt++) {
+            int timeIndex = vtuTimeIndex(info, time);
+            if (timeIndex < 0 && attempt == 0) {
+                info = info(key, Revalidate.ALWAYS, trace);
+                attempt++;
+                timeIndex = vtuTimeIndex(info, time);
+            }
+            if (timeIndex < 0) {
+                // RPC's own text (DataSetControllerImpl.getVtuMeshData)
+                throw new DataAccessException("data for dataset " + id + " not found at time " + time);
+            }
+            double fill = VtuMapper.fillFor(info.format());
+            SimulationDataClient.Answer<VtuMapper.TimedField> answer;
+            try {
+                answer = v2.getVtuFieldValues(key.id(), key.jobIndex(), variable.name, variable.domainName, timeIndex,
+                        in -> VtuMapper.timedFieldFromArrow(in, fill));
+            } catch (ApiException e) {
+                throw failure("Reading " + variable.name + " of " + describe(key) + " at t=" + time + " failed", e);
+            }
+            trace.request(answer.wireBytes());
+            if (answer.body().time() == time) {
+                trace.done(answer.body().values().length + " values");
+                return answer.body().values();
+            }
+            // the index came from a stale info (the results changed since): look the time up again, once
+            if (attempt > 0) {
+                throw new DataAccessException("Reading " + variable.name + " of " + describe(key) + " at t=" + time
+                        + " failed: the server answered t=" + answer.body().time() + " for its index (the results changed"
+                        + " while reading)");
+            }
             info = info(key, Revalidate.ALWAYS, trace);
-            timeIndex = timeIndex(info, time);
         }
-        if (timeIndex < 0) {
-            // RPC's own text (DataSetControllerImpl.getVtuMeshData)
-            throw new DataAccessException("data for dataset " + id + " not found at time " + time);
+    }
+
+    /** The index of {@code time} by {@code ==}, as RPC's VTU reads match it (DataSetControllerImpl); -1 if none. */
+    static int vtuTimeIndex(DatasetInfo info, double time) {
+        List<Double> times = info.times();
+        for (int i = 0; times != null && i < times.size(); i++) {
+            if (times.get(i) == time) {
+                return i;
+            }
         }
-        double fill = VtuMapper.fillFor(info.format());
-        SimulationDataClient.Answer<double[]> answer;
-        try {
-            answer = v2.getVtuFieldValues(key.id(), key.jobIndex(), variable.name, variable.domainName, timeIndex,
-                    in -> VtuMapper.fieldFromArrow(in, fill));
-        } catch (ApiException e) {
-            throw failure("Reading " + variable.name + " of " + describe(key) + " at t=" + time + " failed", e);
-        }
-        trace.request(answer.wireBytes());
-        trace.done(answer.body().length + " values");
-        return answer.body();
+        return -1;
     }
 
     /**
@@ -1186,7 +1209,10 @@ public final class SimulationDataV2Facade {
                 trace.done("no bundle");
                 return null;
             }
-            if (notFound(e) && arrowAvailable.getAsBoolean()) {
+            if (notFound(e)) {
+                // an absent file and an unreadable simulation are both B1's 404: only B2 tells them apart, and B2
+                // is Arrow (B1 itself is not), so without Arrow this fails as every other Arrow read does
+                requireArrow();
                 byte[][] confirmed;
                 try {
                     SimulationDataClient.Answer<byte[][]> again = v2.queryFenicsBundleFiles(key.id(), key.jobIndex(),
@@ -1194,8 +1220,13 @@ public final class SimulationDataV2Facade {
                     trace.request(again.wireBytes());
                     confirmed = again.body();
                 } catch (ApiException notReadable) {
+                    if (noBundle(notReadable)) {
+                        // the bundle went away between the two requests (a re-run): RPC's null for no bundle
+                        trace.done("no bundle");
+                        return null;
+                    }
                     throw failure("Reading " + relativePath + " of the FEniCSx results of " + describe(key) + " failed",
-                            noBundle(notReadable) ? e : notReadable);
+                            notReadable);
                 }
                 if (confirmed.length != 1) {
                     throw new DataAccessException("Reading " + relativePath + " of the FEniCSx results of " + describe(key)
@@ -1341,7 +1372,13 @@ public final class SimulationDataV2Facade {
         } catch (Exception e) {
             throw new java.io.IOException("the Chombo mesh file could not be read: " + e.getMessage(), e);
         } finally {
-            java.nio.file.Files.deleteIfExists(file);
+            try {
+                java.nio.file.Files.deleteIfExists(file);
+            } catch (java.io.IOException e) {
+                // Windows refuses to delete a file a reader still has mapped (jhdf maps contiguous datasets) until the
+                // mapping is collected: never let that discard a mesh already read
+                file.toFile().deleteOnExit();
+            }
         }
     }
 

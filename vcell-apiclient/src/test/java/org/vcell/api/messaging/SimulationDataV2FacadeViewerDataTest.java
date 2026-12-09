@@ -321,6 +321,26 @@ public class SimulationDataV2FacadeViewerDataTest {
     }
 
     @Test
+    public void aVtuAnswerOfAnotherTimeIsLookedUpAgainOnceThenAFailure() throws Exception {
+        SimulationDataV2Facade f = facade();
+        v2.info = req -> SimulationDataV2FacadeTest.Reply.ok(info(ResultsFormat.CHOMBO), "\"i\"");
+        double[] stored = {1, 2};
+        java.util.concurrent.atomic.AtomicInteger asked = new java.util.concurrent.atomic.AtomicInteger();
+        // the results changed under a cached info: the first answer is of another time, the second of the right one
+        v2.vtu = r -> SimulationDataV2FacadeTest.Reply.ok(bytes(VtuMapper.fieldToArrow("C", "subdomain1", 1,
+                asked.getAndIncrement() == 0 ? 0.75 : 0.5, "vv", stored, new java.util.BitSet(), 1 << 20)), null);
+        assertArrayEquals(stored, f.getVtuMeshData(NONE, ID, VAR, 0.5));
+        assertEquals(2, asked.get(), "asked again after the wrong time");
+        assertEquals(2, v2.requests.stream().filter(r -> r.startsWith("info")).count(), "info read, then read again");
+        // never the right time: a failure, not values of another time (negative control of the check)
+        v2.vtu = r -> SimulationDataV2FacadeTest.Reply.ok(bytes(VtuMapper.fieldToArrow("C", "subdomain1", 1, 0.75, "vv",
+                stored, new java.util.BitSet(), 1 << 20)), null);
+        DataAccessException e = assertThrows(DataAccessException.class, () -> f.getVtuMeshData(NONE, ID, VAR, 0.5));
+        assertTrue(e.getMessage().contains("changed while reading"), e.getMessage());
+        assertEquals(List.of(), rpc.calls3d);
+    }
+
+    @Test
     public void vtuFailuresAreDataAccessExceptionsAndNeverRpc() {
         SimulationDataV2Facade f = facade();
         for (ApiException failure : List.of(unsupportedFormat(), SimulationDataV2FacadeTest.problem(413, "too-large"),
@@ -356,6 +376,24 @@ public class SimulationDataV2FacadeViewerDataTest {
         assertNull(f.getFenicsBundleFile(ID, ".zattrs"));
         v2.bundle = r -> SimulationDataV2FacadeTest.Reply.fail(unsupportedFormat());
         assertNull(f.getFenicsBundleFile(ID, ".zattrs"));
+        assertEquals(List.of(), rpc.calls3d);
+    }
+
+    @Test
+    public void aBundleGoneBetweenB1AndB2IsNullAndWithoutArrowAMissingFileIsAFailure() throws Exception {
+        SimulationDataV2Facade f = facade();
+        v2.bundle = r -> r.startsWith("bundle/file ") ? SimulationDataV2FacadeTest.Reply.fail(SimulationDataV2FacadeTest.problem(404, "not-found"))
+                : SimulationDataV2FacadeTest.Reply.fail(unsupportedFormat());
+        assertNull(f.getFenicsBundleFile(ID, "cyto/u/4.0"), "no bundle by the time B2 asked: RPC's null");
+        // without Arrow, B1 still reads a file; a 404 cannot be confirmed, so it fails as the other Arrow reads do
+        SimulationDataV2Facade noArrow = new SimulationDataV2Facade(rpc, v2, () -> false, () -> true, () -> true, now::get);
+        v2.bundle = r -> SimulationDataV2FacadeTest.Reply.ok(new byte[]{4}, null);
+        assertArrayEquals(new byte[]{4}, noArrow.getFenicsBundleFile(ID, ".zattrs"));
+        v2.bundle = r -> SimulationDataV2FacadeTest.Reply.fail(SimulationDataV2FacadeTest.problem(404, "not-found"));
+        v2.requests3d.clear();
+        DataAccessException e = assertThrows(DataAccessException.class, () -> noArrow.getFenicsBundleFile(ID, "cyto/u/4.0"));
+        assertFalse(e instanceof ObjectNotFoundException, "not the simulation's not-found: " + e.getMessage());
+        assertEquals(List.of("bundle/file 123/2 cyto/u/4.0"), v2.requests3d);
         assertEquals(List.of(), rpc.calls3d);
     }
 
