@@ -239,6 +239,20 @@ reserved (D20-5). For B3 and B4 the reservation counts the values **decoded** (r
 only the values sent, so heavy samples cost more. A FEniCSx open costs about 5-10 requests (manifest, meshes,
 first rows). A MovingBoundary scrub costs 2 requests per time (mesh and field).
 
+**B4's mesh cache** (added 2026-12-09 after the FEniCSx dev soak). The soak (3D moving run 326268289:0, 23,205
+tetrahedra, 64 points × 2 rows, 20 reps) found B4 at p50 96 / p95 185 ms against RPC D10's 56 / 92 ms, the one
+FEniCSx read slower on v2. Both run the same `FenicsBundle.locate`; measured in the pods with the same JVM and files,
+it takes 26-29 ms in each, 11 ms of it the DOM parse of the segment's 1.4 MB VTU mesh, which also makes about 10 MB
+of the request's 18 MB of garbage. rest-data's JVM runs ParallelGC with `MaxHeapFreeRatio=20` (the image's
+`run-java` defaults), so its heap stays near its live set (50 MB committed on dev) and that garbage is collected
+during the request, full collections included (43 of them, 39 ms on average, in its first 21 hours); the data
+service's JVM has none of those flags and an 8 GB limit. So B4 keeps parsed meshes for re-reads
+(`vcell.api.data.mesh-cache-bytes`, 64 MB, `FenicsBundleReader`), keyed by the mesh file's version (path and `stat`,
+read before and after the parse), least recently used evicted, its bytes retained from `inflight-bytes` and given
+back to reads like the non-spatial table cache's (one reclaimer per cache). A missing or unreadable mesh is not
+cached and fails as before; the answer is the grid RPC parses from the same bytes. RPC is unchanged. What remains
+per request is the per-row work (positions decoded, a cell locator built on each row's moved mesh).
+
 ## 7. Errors and caching
 
 **Problems** (catalogue unchanged except one new `validation-failed` code):

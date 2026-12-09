@@ -647,6 +647,43 @@ public final class FenicsBundle {
 	 */
 	public static FenicsLocatedSamples locate(BundleStore store, String meshPath, String coordsPath, String[] arrayPaths,
 			double[] points, boolean snap, int[] rows, long maxValues, long maxWork) throws IOException {
+		return locate(store, FenicsBundle::readMesh, meshPath, coordsPath, arrayPaths, points, snap, rows, maxValues, maxWork);
+	}
+
+	/**
+	 * Where {@link #locate} gets a segment's mesh: {@link #readMesh} reads and parses it on each call; the /api/v2 data
+	 * area keeps parsed meshes for re-reads (one per file version). The answer must be the grid {@link #readMesh} would
+	 * answer for the same file, and the caller must never change it: {@link #locate} shares its cells' vertex arrays
+	 * with the reply.
+	 */
+	@FunctionalInterface
+	public interface MeshLoader {
+		/**
+		 * @param meshPath the mesh's plain relative path in the bundle (already checked)
+		 * @return the mesh, its points those the VTU file holds
+		 * @throws FileNotFoundException the bundle has no such file
+		 * @throws IOException           it could not be read or parsed
+		 */
+		VtuGridParser.VtuGrid load(BundleStore store, String meshPath) throws IOException;
+	}
+
+	/** A bundle's VTU mesh read and parsed, as {@link #locate} reads it: absent is a {@link FileNotFoundException}. */
+	public static VtuGridParser.VtuGrid readMesh(BundleStore store, String meshPath) throws IOException {
+		String root = store.describe();
+		byte[] meshBytes = store.read(BundleStore.checkRelativePath(meshPath));
+		if (meshBytes == null) {
+			throw new FileNotFoundException(root + ": no mesh " + meshPath);
+		}
+		try {
+			return VtuGridParser.parse(meshBytes);
+		} catch (Exception e) {
+			throw new IOException(root + "/" + meshPath + ": " + e.getMessage(), e);
+		}
+	}
+
+	/** {@link #locate(BundleStore, String, String, String[], double[], boolean, int[], long, long)}, its mesh from {@code meshes}. */
+	public static FenicsLocatedSamples locate(BundleStore store, MeshLoader meshes, String meshPath, String coordsPath,
+			String[] arrayPaths, double[] points, boolean snap, int[] rows, long maxValues, long maxWork) throws IOException {
 		String root = store.describe();
 		if (meshPath == null || coordsPath == null || arrayPaths == null || points == null || rows == null) {
 			throw new IllegalArgumentException("a locate request needs a mesh, point positions, arrays, points and rows");
@@ -659,16 +696,7 @@ public final class FenicsBundle {
 			throw new IllegalArgumentException("at most " + MAX_SAMPLE_ARRAYS + " arrays, " + MAX_LOCATE_POINTS + " points and "
 					+ MAX_SAMPLE_ROWS + " rows per locate request; got " + arrayPaths.length + ", " + nPoints + " and " + rows.length);
 		}
-		VtuGridParser.VtuGrid mesh;
-		byte[] meshBytes = store.read(BundleStore.checkRelativePath(meshPath));
-		if (meshBytes == null) {
-			throw new FileNotFoundException(root + ": no mesh " + meshPath);
-		}
-		try {
-			mesh = VtuGridParser.parse(meshBytes);
-		} catch (Exception e) {
-			throw new IOException(root + "/" + meshPath + ": " + e.getMessage(), e);
-		}
+		VtuGridParser.VtuGrid mesh = meshes.load(store, BundleStore.checkRelativePath(meshPath));
 		int n = mesh.numPoints();
 		BundleStore.checkRelativePath(coordsPath);
 		JsonObject coordsMeta = arrayMeta(store, root, coordsPath);

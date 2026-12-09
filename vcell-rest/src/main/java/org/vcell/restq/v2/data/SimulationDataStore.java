@@ -184,6 +184,13 @@ public class SimulationDataStore {
     long tableCacheBytes;
 
     /**
+     * The most bytes of parsed FEniCSx segment meshes B4 keeps for re-reads ({@link FenicsBundleReader}): 64 MB, retained
+     * from {@code inflight-bytes} like the table cache, and given back to reads that need it. 0 keeps none.
+     */
+    @ConfigProperty(name = "vcell.api.data.mesh-cache-bytes", defaultValue = "67108864")
+    long meshCacheBytes;
+
+    /**
      * The most work, operations × values, the client's functions of one {@code field-values/query} may take to evaluate
      * (build step 7; {@link FieldReader#DEFAULT_FUNCTION_MAX_WORK}).
      */
@@ -1005,7 +1012,7 @@ public class SimulationDataStore {
             synchronized (this) {
                 if (bundleReader == null) {
                     bundleReader = new FenicsBundleReader(this::storage, this::workers, () -> fieldReader().reservations(),
-                            bundleFileMaxBytes, jsonMaxValues);
+                            bundleFileMaxBytes, jsonMaxValues, meshCacheBytes);
                 }
                 r = bundleReader;
             }
@@ -1090,6 +1097,10 @@ public class SimulationDataStore {
                         .withDescription("Bytes held by the non-spatial table cache (vcell.api.data.table-cache-bytes), "
                                 + "retained from vcell.api.data.inflight-bytes.").build(),
                 () -> nonSpatialReader == null ? 0 : nonSpatialReader.tableCacheBytes());
+        metrics.gauge(Metadata.builder().withName("vcell_api_data_mesh_cache_bytes")
+                        .withDescription("Bytes held by the FEniCSx mesh cache of located samples "
+                                + "(vcell.api.data.mesh-cache-bytes), retained from vcell.api.data.inflight-bytes.").build(),
+                () -> bundleReader == null ? 0 : bundleReader.meshCacheBytes());
     }
 
     private DatasetStorage storage() {
@@ -1214,6 +1225,10 @@ public class SimulationDataStore {
         if (n != null) {
             n.clearTableCache();
         }
+        FenicsBundleReader b = bundleReader;
+        if (b != null) {
+            b.clearMeshCache();
+        }
     }
 
     /**
@@ -1237,6 +1252,10 @@ public class SimulationDataStore {
             NonSpatialReader tables = nonSpatialReader;
             if (tables != null) {
                 tables.clearTableCache();   // its entries are retained from the reservations being replaced
+            }
+            FenicsBundleReader bundles = bundleReader;
+            if (bundles != null) {
+                bundles.clearMeshCache();   // so are its
             }
             fieldReader = inflight == null ? null
                     : newFieldReader(inflight, cacheBytes, maxValues, jsonMax, batchValues, maxWork);
@@ -1307,10 +1326,27 @@ public class SimulationDataStore {
      * use): the largest file, B2's byte budget and B3's Arrow values budget.
      */
     public void setBundleLimitsForTesting(Long fileMaxBytes, Long filesMaxBytes, Long sampleMaxValues) {
+        setBundleLimitsForTesting(fileMaxBytes, filesMaxBytes, sampleMaxValues, meshCacheBytes);
+    }
+
+    /** {@link #setBundleLimitsForTesting(Long, Long, Long)} with a {@code mesh-cache-bytes} of its own; the new reader. */
+    public FenicsBundleReader setBundleLimitsForTesting(Long fileMaxBytes, Long filesMaxBytes, Long sampleMaxValues,
+                                                        long meshCache) {
         synchronized (this) {
+            FenicsBundleReader previous = bundleReader;
+            if (previous != null) {
+                previous.clearMeshCache();   // gives its retained bytes back before a replacement keeps its own
+            }
             bundleReader = fileMaxBytes == null ? null : new FenicsBundleReader(this::storage, this::workers,
-                    () -> fieldReader().reservations(), fileMaxBytes, jsonMaxValues, filesMaxBytes, sampleMaxValues);
+                    () -> fieldReader().reservations(), fileMaxBytes, jsonMaxValues, filesMaxBytes, sampleMaxValues,
+                    meshCache);
+            return bundleReader;
         }
+    }
+
+    /** The bundle reader in use (built on first use; tests). */
+    FenicsBundleReader bundleReaderForTesting() {
+        return bundleReader();
     }
 
     /** Sets {@code bundle-file-max-bytes} of the Chombo mesh file (null: the configured one). */
