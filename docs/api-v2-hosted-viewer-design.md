@@ -4,6 +4,8 @@ Status: **decided 2026-12-01** (lead architect: the §9.1 defaults HV-1 to HV-17
 ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md)): option C). Built so far (§8): L1 (#2375) and V1 (#2378); the rest is not. It designs
 the viewer's data layer. §9 lists every decision.
 
+> **Amended 2026-12-06:** HV-7 (wording: VTU "built in memory, never via D21's file writes") and HV-6 / dataset-metadata Q-2 ("no raw bundle file access in v2") are superseded for the desktop transport by [`api-v2-3d-viewer-data-design.md`](api-v2-3d-viewer-data-design.md) (decided 2026-12-06): VTU is generated into pod scratch, and raw bundle file access is allowed as labelled desktop transport. The hosted viewer keeps its semantic redesign (R4, R5) for later.
+
 **The recommendation: one viewer, one protocol, two servers.**
 
 - **One protocol.** The viewer (`webapp-viewer/`) speaks only `/api/v2/data/...`: the general data groups (dataset
@@ -274,8 +276,8 @@ ahead of R3's anonymous reads; it is a prerequisite for turning anonymous data r
 | HV-3 | Values outside the domain in series | missing, with per-point status; `raw` dropped | style §2.3, FM-5; the raw view only served a desktop cross-check, now a Java test | decided (default) |
 | HV-4 | Grid construction | in the browser: a JS port of `CartesianMeshMapping`, golden-tested exactly; not `vtkThreshold` on labels | exact parity with today's grids and the smoothing golden; threshold cells differ at domain edges and would need a new golden | decided (default) |
 | HV-5 | Body-fitted meshes | an additive `unstructured` `MeshKind` (#2371 FM-3): `points` (float64 x,y,z) and `cells` (VTK connectivity, offsets, types) tables; `location` (`cell`/`point`) on field values; ALE coordinates per time | one representation for FEniCSx, MovingBoundary, Chombo; it is what the viewer already draws | decided (default) |
-| HV-6 | FEniCSx (DM Q-2) | `info` describes bundles (meshes per segment, `location: point`); no raw bundle file access in v2; saved functions evaluated server-side from the stored MathDescription, cached per simulation | one `info` for every dataset; the bundle layout stays a writer detail; TS P-5.1 | decided (default) |
-| HV-7 | VTU families remotely | deferred to R5, built in memory, never via D21's file writes; the hosted viewer says "open in VCell" until then | FM-8, FM-9; read-only data pods (DM-18 stage B) | decided (default) |
+| HV-6 | FEniCSx (DM Q-2) | `info` describes bundles (meshes per segment, `location: point`); no raw bundle file access in v2; saved functions evaluated server-side from the stored MathDescription, cached per simulation | one `info` for every dataset; the bundle layout stays a writer detail; TS P-5.1 | decided (default); superseded for the desktop 2026-12-06 (api-v2-3d-viewer-data-design.md). |
+| HV-7 | VTU families remotely | deferred to R5, built in memory, never via D21's file writes; the hosted viewer says "open in VCell" until then | FM-8, FM-9; read-only data pods (DM-18 stage B) | decided (default); superseded for the desktop 2026-12-06 (api-v2-3d-viewer-data-design.md). |
 | HV-8 | Local credential | per-start random token in the URL fragment, `Bearer` header, loopback `Host` check (`403` for a non-loopback `Host` on all routes, v2 included; decided 2026-12-02), no wildcard CORS on v2 routes | the v2 routes carry the user's data; a credential costs one header | decided (default) |
 | HV-9 | Old local routes | kept until V2, removed one release later | page and server ship together | decided (default) |
 | HV-10 | Hosting | webapp nginx, `/viewer/`, same origin; wasm immutable-cached | no CORS; no Angular build cost | decided (default) |

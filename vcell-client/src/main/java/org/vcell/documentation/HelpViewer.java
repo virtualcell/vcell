@@ -1,6 +1,7 @@
 package org.vcell.documentation;
 
 import cbit.vcell.client.laf.AppearanceMenus;
+import org.vcell.util.gui.VCFileChooser;
 import cbit.vcell.client.laf.VCellColors;
 import cbit.vcell.client.laf.VCellFonts;
 import org.vcell.util.gui.VCellIcons;
@@ -976,7 +977,7 @@ public final class HelpViewer extends JPanel {
 	}
 
 	private void chooseSourceFolder() {
-		JFileChooser chooser = new JFileChooser();
+		JFileChooser chooser = new VCFileChooser();
 		chooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
 		chooser.setAcceptAllFileFilterUsed(false);
 		chooser.setDialogTitle("Choose a Help Source Folder");

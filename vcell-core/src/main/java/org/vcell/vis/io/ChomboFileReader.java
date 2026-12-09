@@ -1,6 +1,7 @@
 package org.vcell.vis.io;
 
 import java.io.*;
+import java.lang.reflect.Array;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.StringTokenizer;
@@ -31,6 +32,7 @@ import io.jhdf.HdfFile;
 import io.jhdf.api.Dataset;
 import io.jhdf.api.Group;
 import io.jhdf.api.Node;
+import io.jhdf.object.datatype.CompoundDataType;
 
 public class ChomboFileReader {
 	//private static final String METRICS_DATASET = "metrics";
@@ -190,10 +192,19 @@ public class ChomboFileReader {
 	}
 
 	private static ChomboMeshData readMesh(String meshFileName, String vol0FileName) throws Exception{
+		ChomboMesh chomboMesh = readChomboMesh(new File(meshFileName));
+		return readMeshData(chomboMesh, vol0FileName);
+	}
+
+	/**
+	 * The mesh of a Chombo run, from its {@code .mesh.hdf5}: geometry, feature phases and the
+	 * membrane boundary. The levels and boxes come from each domain's data file, in {@link #readMeshData}.
+	 */
+	static ChomboMesh readChomboMesh(File chomboMeshFile) throws Exception{
 		
 		ChomboMesh chomboMesh = new ChomboMesh();
 		
-		try (HdfFile meshFile = new HdfFile(new File(meshFileName).toPath())) {
+		try (HdfFile meshFile = new HdfFile(chomboMeshFile.toPath())) {
 			Group meshGroup = getChildGroup(meshFile, "mesh");
 			
 			chomboMesh.setDimension(getIntAttribute(meshGroup,MESH_ATTR_DIMENSION));
@@ -201,10 +212,16 @@ public class ChomboFileReader {
 			chomboMesh.setOrigin(getVect3DAttribute(meshGroup,MESH_ATTR_ORIGIN,0.0));
 			
 			// it's very wasteful here, but what can I do?
-			CartesianMeshChombo cartesianMeshChombo = CartesianMeshChombo.readMeshFile(new File(meshFileName));
-			for (FeaturePhaseVol fpv : cartesianMeshChombo.getFeaturePhaseVols())
+			CartesianMeshChombo cartesianMeshChombo = CartesianMeshChombo.readMeshFile(chomboMeshFile);
+			// Mesh files written before the solver added the "featurephasevols" dataset (e.g. 2014) have none;
+			// ChomboMesh.getPhase() then answers null, as SimulationData.getChomboFiles() expects for that format.
+			FeaturePhaseVol[] featurePhaseVols = cartesianMeshChombo.getFeaturePhaseVols();
+			if (featurePhaseVols != null)
 			{
-				chomboMesh.addFeaturePhase(fpv.feature, fpv.iphase);
+				for (FeaturePhaseVol fpv : featurePhaseVols)
+				{
+					chomboMesh.addFeaturePhase(fpv.feature, fpv.iphase);
+				}
 			}
 			
 			//DataColumn[] metricsColumns = getDataTable(meshGroup,METRICS_DATASET);
@@ -278,6 +295,10 @@ public class ChomboFileReader {
 				throw new Exception("failed to read chombo file, unexpected mesh dimension "+chomboMesh.getDimension());
 			}
 		}
+		return chomboMesh;
+	}
+
+	private static ChomboMeshData readMeshData(ChomboMesh chomboMesh, String vol0FileName) throws Exception{
 		try (HdfFile vol0File = new HdfFile(new File(vol0FileName).toPath())) {
 			Group rootGroup = vol0File;
 			Group level0Group = getChildGroup(rootGroup, "level_0");
@@ -492,7 +513,20 @@ public class ChomboFileReader {
 		if (!(child instanceof Dataset)) {
 			throw new RuntimeException("expecting a dataset for group member '"+name+"', found "+child.getClass().getName());
 		}
-		Object data = ((Dataset) child).getData();
+		Dataset dataset = (Dataset) child;
+		Object data = dataset.getData();
+		if (data == null) {
+			// jhdf returns null for a dataset with no rows, which the solver writes for a mesh without membrane
+			// (vertices, segments, membrane elements); keep it a table with empty columns of the members' types
+			if (dataset.isEmpty() && dataset.getDataType() instanceof CompoundDataType compound) {
+				ArrayList<DataColumn> emptyColumns = new ArrayList<DataColumn>();
+				for (CompoundDataType.CompoundDataMember member : compound.getMembers()) {
+					emptyColumns.add(toColumn(member.getName(), Array.newInstance(member.getDataType().getJavaType(), 0), name));
+				}
+				return emptyColumns.toArray(new DataColumn[0]);
+			}
+			throw new RuntimeException("dataset '"+name+"' has no data");
+		}
 		if (data instanceof java.util.Map) {
 			@SuppressWarnings("unchecked")
 			java.util.Map<String, Object> columns = (java.util.Map<String, Object>) data;

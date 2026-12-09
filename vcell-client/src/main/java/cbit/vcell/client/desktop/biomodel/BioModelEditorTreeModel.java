@@ -31,6 +31,8 @@ import cbit.vcell.biomodel.meta.MiriamManager.MiriamResource;
 import cbit.vcell.desktop.BioModelNode;
 import cbit.vcell.geometry.GeometryOwner;
 import cbit.vcell.mapping.SimulationContext;
+import cbit.vcell.modelopt.AnalysisTask;
+import cbit.vcell.modelopt.ParameterEstimationTask;
 import cbit.vcell.xml.gui.MiriamTreeModel;
 
 @SuppressWarnings("serial")
@@ -53,6 +55,8 @@ public class BioModelEditorTreeModel extends DocumentEditorTreeModel implements 
 		};
 	private BioModelNode modelNode = new BioModelNode(bioModelChildFolderNodes[0], true);
 	private BioModelNode applicationsNode = new BioModelNode(bioModelChildFolderNodes[1], true);	
+	// after the applications, always last: the form that adds one
+	private final BioModelNode newApplicationNode = new BioModelNode(new DocumentEditorTreeFolderNode(DocumentEditorTreeFolderClass.NEW_APPLICATION_NODE, true), false);
 	private BioModelNode bioModelParametersNode = new BioModelNode(bioModelChildFolderNodes[2], false); // one panel: no children, so no chevron
 //	private BioModelNode dataNode = new BioModelNode(bioModelChildFolderNodes[4], false);
 	// the model's own node is the root; under it, Mathematics & Units (model-wide: its parameters span the Physiology and
@@ -162,8 +166,8 @@ public class BioModelEditorTreeModel extends DocumentEditorTreeModel implements 
 	}
 
 	public void selectSimulationNode() {
-		if (applicationsNode.getChildCount() > 0) {
-			selectedBioModelNode = (BioModelNode) applicationsNode.getChildAt(0).getChildAt(3);
+		if (!childApplicationsNodeList.isEmpty()) {
+			selectedBioModelNode = (BioModelNode) childApplicationsNodeList.get(0).getChildAt(3);
 			ownerTree.setSelectionPath(new TreePath(selectedBioModelNode.getPath()));
 		}
 	}
@@ -201,9 +205,7 @@ public class BioModelEditorTreeModel extends DocumentEditorTreeModel implements 
 	}
 	
 	private void populateApplicationsNode(boolean bFromRoot) {
-		if (bioModel.getNumSimulationContexts() == 0 && childApplicationsNodeList.size() == 0) {
-			return;
-		}
+		boolean newApplicationSelected = selectedBioModelNode == newApplicationNode;
 		boolean bSelected = false;
 		boolean bFoundSelected = false;
 		Map<String, Boolean> selectedInSimulationContextMap = new HashMap<String, Boolean>();
@@ -252,11 +254,12 @@ public class BioModelEditorTreeModel extends DocumentEditorTreeModel implements 
 				BioModelNode settingsNode = new BioModelNode(new DocumentEditorTreeFolderNode(DocumentEditorTreeFolderClass.SPECIFICATIONS_NODE, true), false);
 				BioModelNode protocolsNode = new BioModelNode(new DocumentEditorTreeFolderNode(DocumentEditorTreeFolderClass.PROTOCOLS_NODE, true), false); 
 				BioModelNode simulationsNode = new BioModelNode(new DocumentEditorTreeFolderNode(DocumentEditorTreeFolderClass.SIMULATIONS_NODE, true), false);
-				BioModelNode fittingNode = new BioModelNode(new DocumentEditorTreeFolderNode(DocumentEditorTreeFolderClass.PARAMETER_ESTIMATION_NODE, true), false);
+				BioModelNode fittingNode = new BioModelNode(new DocumentEditorTreeFolderNode(DocumentEditorTreeFolderClass.PARAMETER_ESTIMATION_NODE, true), true);
 				
 				BioModelNode[] applicationChildNodes = null;
 				if (simulationContext.isValidForFitting()) {
 					simulationContext.createDefaultParameterEstimationTask();
+					this.addTaskNodes(fittingNode, simulationContext);
 					applicationChildNodes = new BioModelNode[] {
 							geometryNode,
 							settingsNode,
@@ -280,12 +283,22 @@ public class BioModelEditorTreeModel extends DocumentEditorTreeModel implements 
 						selectedBioModelNode = node;
 					}
 				}
+				if (bSelectedInSimulationContext && !bFoundSelected) {
+					BioModelNode again = BioModelEditorTreeModel.sameTaskView(fittingNode, this.selectedBioModelNode);
+					if (null != again) {
+						bFoundSelected = true;
+						this.selectedBioModelNode = again;
+					}
+				}
 			}
 		}
+		applicationsNode.add(newApplicationNode);
 		nodeStructureChanged(applicationsNode);
 		ownerTree.expandPath(new TreePath(applicationsNode.getPath()));
 		if (bSelected) {
-			if (!bFoundSelected) {
+			if (newApplicationSelected) {
+				selectedBioModelNode = newApplicationNode;
+			} else if (!bFoundSelected) {
 				selectedBioModelNode = applicationsNode;
 			}
 			if (!bFromRoot) {
@@ -294,12 +307,89 @@ public class BioModelEditorTreeModel extends DocumentEditorTreeModel implements 
 		}
 	}
 	
+	/** A node for each of the application's parameter estimation tasks, under Parameter Estimation, with the task's sections. */
+	private void addTaskNodes(BioModelNode fittingNode, SimulationContext simulationContext) {
+		AnalysisTask[] tasks = simulationContext.getAnalysisTasks();
+		if (null == tasks) return;
+		for (AnalysisTask task : tasks) {
+			if (!(task instanceof ParameterEstimationTask estimationTask)) continue;
+			task.removePropertyChangeListener(this);
+			task.addPropertyChangeListener(this); // for its name
+			BioModelNode taskNode = new BioModelNode(new ParameterEstimationTaskNode(estimationTask), true);
+			for (DocumentEditorTreeFolderClass section : BioModelEditorTreeModel.TASK_SECTIONS) {
+				taskNode.add(new BioModelNode(new DocumentEditorTreeFolderNode(section, false), false));
+			}
+			fittingNode.add(taskNode);
+		}
+	}
+
+	private static final DocumentEditorTreeFolderClass[] TASK_SECTIONS = {
+		DocumentEditorTreeFolderClass.PARAMETER_ESTIMATION_PARAMETERS_NODE,
+		DocumentEditorTreeFolderClass.PARAMETER_ESTIMATION_EXPERIMENTAL_DATA_NODE,
+		DocumentEditorTreeFolderClass.PARAMETER_ESTIMATION_DATA_MAPPING_NODE,
+		DocumentEditorTreeFolderClass.PARAMETER_ESTIMATION_RUN_NODE,
+	};
+
+	/** The node under <code>fittingNode</code> that shows what <code>shown</code> (from before a rebuild) did: the same task, and section. */
+	private static BioModelNode sameTaskView(BioModelNode fittingNode, BioModelNode shown) {
+		if (null == shown || !(shown.getUserObject() instanceof DocumentEditorTreeFolderNode shownFolder)) return null;
+		ParameterEstimationTask task = DocumentEditorTreeModel.taskOf(shown);
+		if (null == task) return null;
+		for (int taskIndex = 0; taskIndex < fittingNode.getChildCount(); taskIndex ++) {
+			BioModelNode taskNode = (BioModelNode) fittingNode.getChildAt(taskIndex);
+			if (task != DocumentEditorTreeModel.taskOf(taskNode)) continue;
+			if (DocumentEditorTreeFolderClass.PARAMETER_ESTIMATION_TASK_NODE == shownFolder.getFolderClass()) return taskNode;
+			for (int sectionIndex = 0; sectionIndex < taskNode.getChildCount(); sectionIndex ++) {
+				BioModelNode section = (BioModelNode) taskNode.getChildAt(sectionIndex);
+				if (((DocumentEditorTreeFolderNode) section.getUserObject()).getFolderClass() == shownFolder.getFolderClass()) return section;
+			}
+		}
+		return null;
+	}
+
+	/** The application's tasks changed: its Parameter Estimation node's children again, the selection kept where it can be. */
+	private void refreshTaskNodes(SimulationContext simulationContext) {
+		BioModelNode appNode = this.applicationsNode.findNodeByUserObject(simulationContext);
+		if (null == appNode) return;
+		BioModelNode fittingNode = null;
+		for (int childIndex = 0; childIndex < appNode.getChildCount(); childIndex ++) {
+			BioModelNode child = (BioModelNode) appNode.getChildAt(childIndex);
+			if (child.getUserObject() instanceof DocumentEditorTreeFolderNode folder
+					&& DocumentEditorTreeFolderClass.PARAMETER_ESTIMATION_NODE == folder.getFolderClass()) {
+				fittingNode = child;
+			}
+		}
+		if (null == fittingNode) return;
+		boolean wasInside = null != this.selectedBioModelNode && fittingNode.isNodeDescendant(this.selectedBioModelNode);
+		BioModelNode shown = this.selectedBioModelNode;
+		fittingNode.removeAllChildren();
+		this.addTaskNodes(fittingNode, simulationContext);
+		this.nodeStructureChanged(fittingNode);
+		this.ownerTree.expandPath(new TreePath(fittingNode.getPath()));
+		if (!wasInside) return;
+		BioModelNode again = BioModelEditorTreeModel.sameTaskView(fittingNode, shown);
+		this.selectedBioModelNode = null == again ? fittingNode : again;
+		this.restoreTreeSelection();
+	}
+
 	public void propertyChange(java.beans.PropertyChangeEvent evt) {
 		try {
 			super.propertyChange(evt);
 			
 			Object source = evt.getSource();
 			String propertyName = evt.getPropertyName();
+			if (source instanceof ParameterEstimationTask task) {
+				if (!"name".equals(propertyName)) return;
+				for (java.util.Enumeration<?> nodes = this.applicationsNode.breadthFirstEnumeration(); nodes.hasMoreElements(); ) {
+					BioModelNode node = (BioModelNode) nodes.nextElement();
+					if (node.getUserObject() instanceof ParameterEstimationTaskNode taskNode && task == taskNode.getTask()) this.nodeChanged(node);
+				}
+				return;
+			}
+			if (source instanceof SimulationContext changed && SimulationContext.PROPERTY_NAME_ANALYSIS_TASKS.equals(propertyName)) {
+				this.refreshTaskNodes(changed);
+				return;
+			}
 			if (propertyName.equals("name")){
 				nodeChanged(rootNode);
 			} else if (source == bioModel) {

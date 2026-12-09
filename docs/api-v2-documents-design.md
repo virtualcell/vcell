@@ -1,6 +1,6 @@
 # API v2 Phase 6b area 1: documents (design)
 
-Status: **proposed 2026-12-05, decided 2026-12-06.** The lead architect ruled on Q-1 to Q-13 on 2026-12-06 (§10). Nothing here is built yet. It designs area 1 of plan Phase 6b
+Status: **proposed 2026-12-05, decided 2026-12-06.** The lead architect ruled on Q-1 to Q-13 on 2026-12-06 (§10). Build step 1 is in progress and step 2 is built (§11). It designs area 1 of plan Phase 6b
 ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5, "Phase 6b — v1 parity", accepted 2026-12-05):
 the v2 equivalents of the `/api/v1` document operations. These are BioModel and MathModel save, load, delete,
 summaries and VCML; geometry and image CRUD; and `vcInfoContainer`. It follows the style guide
@@ -10,8 +10,8 @@ design ([`api-v2-database-families-design.md`](api-v2-database-families-design.m
 takes. §10 records the lead architect's rulings on Q-1 to Q-13.
 
 Line numbers are from `master` at `72cc044415`, pyvcell `origin/main` at `9783ca9` and vcell-ai local `main` at
-`28a07df` (not fetched). Where a behaviour was read from code and not run, the text says so. Nothing here has been
-measured yet: build step 1 does the measuring.
+`28a07df` (not fetched). Where a behaviour was read from code and not run, the text says so. Build step 1's
+characterization tests and measurements are in §12; its database measurements wait on the read-only script there.
 
 **In short.**
 
@@ -746,8 +746,8 @@ Each is one PR unless noted. Sizes are rough hand-written lines.
 
 | # | PR | Contents | Size |
 |---|---|---|---|
-| 1 | Characterize and measure | Tests pinning today's save and delete (§7, characterization list; §4.7 properties). Read-only measurements, recorded in this document: the largest stored VCML per type and image size; the count and bytes of `scope=public` and of a heavy user's full list; v1 `vcInfoContainer` time and bytes on dev; prod's indexes on the four version tables; the key-versus-date order of versions in a branch (§4.3) | ~500 |
-| 2 | AccessPolicy | `isOwner`; list predicates for the four types (own access); Q-12's rule (a `vcellSupport` caller reads, never changes, versions whose group includes the support account). `Oracle_IT` tests; `database-design-patterns.md` updated | ~400 |
+| 1 | Characterize and measure | Tests pinning today's save and delete (§7, characterization list; §4.7 properties). Read-only measurements, recorded in this document: the largest stored VCML per type and image size; the count and bytes of `scope=public` and of a heavy user's full list; v1 `vcInfoContainer` time and bytes on dev; prod's indexes on the four version tables; the key-versus-date order of versions in a branch (§4.3). **In progress (§12):** characterization tests merged; HTTP measurements on dev recorded; the database measurements wait on one run of `tools/devdb/run-documents-measurements.sh` by the lead architect | ~500 |
+| 2 | AccessPolicy | `isOwner`; list predicates for the four types (own access); Q-12's rule (a `vcellSupport` caller reads, never changes, versions whose group includes the support account). `Oracle_IT` tests; `database-design-patterns.md` updated. **Built (§12.4):** `AccessPolicy.isOwner`, `canReadVersion`, `listPredicate` (scopes `MINE`, `SHARED_WITH_ME`, `PUBLIC`), `isVCellSupport` and the Q-12 read; `DocumentAccessSqlTest` (Oracle_IT, both databases), `DocumentAccessPolicyTest` (`init.sql`) | ~400 |
 | 3 | DTOs, mappers, problem types | §4.1 records and `vcell-api-mapping` round trips; the five new `ProblemType`s and `ProblemMapper` cases (desktop exceptions, §6.1); no endpoint | ~600 |
 | 4 | Reads | #2, #3, #29 for four types; `ETag`/`304`; `application/xml` in `compress-media-types`; D-20 weights for the anonymous routes | ~700 |
 | 5 | Lists | #1, #4 with filters and cursors; capabilities `documents.library` | ~600 |
@@ -762,3 +762,153 @@ Each is one PR unless noted. Sizes are rough hand-written lines.
 | 14 | Publication-link FKs (later) | **After the Jan 5, 2027 prod cutover**, once prod no longer runs 8.1: replace the `ON DELETE CASCADE` FKs `vc_publicationmodellink.biomodelRef` / `mathmodelRef` (`PublicationModelLinkTable.java:36-37`) with non-cascading ones, as a backstop to step 6's app check. DDL: needs the lead architect's explicit OK, rehearsed on dev first; `database-design-patterns.md` updated when it lands | small |
 
 Steps 2–3 can run in parallel; 4–6 need 2–3; 7 needs 3 and 1's measurements; 9 needs 4–8.
+
+---
+
+## 12. Measurements (2026-12-06)
+
+Build step 1. Three sources: characterization tests on today's code (§12.1), anonymous HTTP reads of dev (§12.2),
+and a read-only script for the shared database that the lead architect runs (§12.3). Nothing here wrote to a shared
+database; no Oracle connection was made from this work.
+
+### 12.1 Characterization tests (today's save and delete)
+
+On the real schema (`init.sql`, PostgreSQL testcontainer, the Quarkus CI lane), through `DatabaseServerImpl`, the
+path RPC and v1 share and v2 #5–#7 will call. Step 7 reruns them against v2 as equivalence tests.
+
+- **`DocumentSaveCharacterizationTest`** (16 tests). A new document is one `Current`, private row on its own branch,
+  with its cached VCML, child summary, software-version row and link rows. A new version is a new key on the base's
+  branch with the base's name, and the base row is unchanged. Its access comes from the base's **database row** for
+  BioModel, MathModel and geometry, also from a published base, and the new version is `Current` (Q-11). Unchanged
+  children keep their keys, and a changed simulation alone gets a new row. Save As starts a new private branch and
+  shares the unchanged children; Save As under the current name is a plain save. An unchanged save is refused
+  (`ServerRejectedSaveException`) and writes nothing. A name the owner already uses is refused, for a new document
+  and for Save As; another user may use it. Saving another user's document saves the caller's own private copy on a
+  new branch, every child cloned. Along a branch, keys increase with each save and dates never decrease (§4.3).
+  This path accepts a base that is no longer the newest of its branch (§4.3: #6 adds the check; RPC and v1 keep this).
+- **`DocumentDeleteCharacterizationTest`** (13 tests). The owner's delete removes the version row with its link rows,
+  cached VCML, metadata and software-version row; its simulations, applications and model stay for the sweep.
+  Versions of one branch are deleted independently. **A publication's link to the deleted version is removed with it**
+  (`ON DELETE CASCADE`) and the publication stays, for BioModels and MathModels: step 6 replaces this with
+  `document-in-publication` and changes these two tests. A running job does not block the delete (Q-7 (b)). Refused:
+  published, archived, another user's readable version, a version the caller cannot read (not found), a geometry an
+  application uses, an image a geometry uses, a version already deleted.
+- **`vc_image` rows of one save (#2212)** stay pinned by `SaveBioModelImageRowsTest`.
+- **Negative controls, run once:** reading the access from the submitted document instead of the base's row fails
+  the four access tests; a non-cascading `biomodelRef` foreign key fails the publication-link test (with the foreign
+  key violation step 14's backstop would raise).
+- The remaining §4.7 properties and `simsRequiringUpdates` are pinned in step 7, with the code that provides them.
+
+**What the tests found that the design should know:**
+
+1. **A BioModel whose math carries older physical constants is never "unchanged".** `saveBioModel` rewrites the
+   stored math's reserved symbols to the model's current values before comparing (`MathDescription.updateReservedSymbols`,
+   `ServerDocumentManager.java:1104-1113`). The submitted math keeps the values it was generated with (for example
+   `_F_` 96480.0 against 96485.3321, `_R_` 8314.0 against 8314.46261815, `KMOLE` 1/602 against 0.001660538783162726).
+   So every save of such a document writes new math, application and simulation rows, and an unchanged save is
+   accepted as a new version. Seen with both real fixtures (`TestVCML.vcml`, and published BioModel 31584491); a
+   model built in code is stable, which is why the tests use one. Effects on this design: Q-4's `200` does not happen
+   for these documents (they get `201`, a new version each time); "children reused when unchanged" (§3.2, §4.8)
+   holds only for math generated with the current constants; step 7's equivalence tests must use a stable fixture.
+   How many stored documents carry the old constants was not measured; how simulation results follow the re-keyed
+   simulations was not checked. A decision for the lead architect, not changed here (the save path is a plan §5.2
+   risky area).
+2. **No document version records a branch point.** A new document's `versionPRef` is null, and a new version copies
+   its base's (null) value, not the base's key (`DbDriver.java` `insertVersionableInit`, `updateVersionableInit`).
+   So §5.1's "a later row's `versionPRef` points at it" refusal, and the matching part of `document-in-use` (§5.2),
+   cannot trigger for documents saved on this path; it is live for simulations (`parentSimRef`). It also means a past
+   fork cannot be told from sequential saves in the rows. The script counts prod's rows with a branch point.
+3. **v1 reports a not-owner delete as `500`, not `403`** (§5.1's table). `DatabaseServerImpl.delete` rethrows every
+   refusal except "not found" as a plain `DataAccessException` carrying the message, so the v1 resources'
+   `PermissionException` catch blocks never fire; a geometry or image still in use is a `500` too. #7 has to decide its
+   refusals before this call (or below it) to give distinct problem types.
+4. **Names and descriptions are stored escaped**: a `'` is stored as `&apos;` (`TokenMangler.getSQLEscapedString`),
+   restored on read by `VersionTable`. Step 5's list SQL must restore them, and must escape `nameContains` the same way.
+5. **The declared schema has no index on `versionBranchID`, on `(ownerRef, name)`, or on
+   `vc_publicationmodellink.biomodelRef`/`mathmodelRef`** (`SQLCreateAllTables`; checked on the Oracle container by
+   `DocumentsMeasurementsTest`). The last two serve step 6's check, and an unindexed foreign key makes a parent delete
+   lock the child table (shared-database rule 3), which matters for step 14. Prod's actual indexes come from the script.
+
+### 12.2 Dev over HTTP, anonymous (2026-12-06, dev `Alpha_Version_8.3.7_build_16`)
+
+**v1 `GET /api/v1/vcInfoContainer`, anonymous (the public part only):**
+
+| | Versions | Branches | Owners | JSON bytes (compact) |
+|---|---|---|---|---|
+| BioModel | 1,264 (1,029 `Current`, 228 `Published`, 7 `Archived`) | 1,059 | 326 | 1,942,140 |
+| MathModel | 195 | 186 | 45 | 220,713 |
+| Geometry | 146 | 91 | 32 | 63,604 |
+| Image | 13 | 10 | 6 | 13,861 (8,516 of it GIF previews) |
+| **Total** | 1,618 | | | **2,239,617** |
+
+- Time: 1.16 to 2.0 s for the 2.24 MB uncompressed (first byte 0.73 to 1.24 s, three runs); 0.87 s with gzip, which
+  sends 254,592 bytes (8.8 times smaller). Most of it is server time before the first byte.
+- The largest BioModel summary is 46,647 bytes (81 applications, 107 simulations); the median is 1,049.
+- So an anonymous `scope=public` walk of #1 is about 1,600 versions: 3 pages at the default limit of 500 for
+  BioModels, one page each for the others. A signed-in desktop's list adds its own and shared versions (§12.3).
+- **Key-versus-date order (§4.3), public versions only:** no branch has a later key with an earlier date (205
+  BioModel pairs, 9 MathModel, 55 geometry, 3 image). Geometries have 8 consecutive versions with an **equal**
+  `versionDate`, which confirms that the stale-base check must compare keys, not dates.
+
+**Public VCML, sampled.** The 12 public BioModels with the largest summaries, through v1 `vcml_download`
+(anonymous): 0.38 to 2.0 MB each, except BioModel 101963252 at **7,180,439 bytes** (1,529,916 gzipped), 0.27 to 1.4 s
+each. All are under the 20 MB limit (§4.6); the largest over all documents comes from the script.
+
+**v1 anonymous reads mostly fail with `500`.** Only `vcInfoContainer`, `bioModel/{id}` (JSON) and
+`bioModel/{id}/vcml_download` answer an anonymous caller. Every `…/summaries` and `…/summary/{id}`, and the
+MathModel, geometry and image VCML reads, return `500` ("Improper parameters for getVersionables", or a null user).
+Two consequences: §7's live check "#3 equals v1 VCML for a sample" can compare only BioModels anonymously, and v2's
+anonymous #1–#3 replace reads that v1 does not really offer.
+
+### 12.3 The shared database: script for the lead architect
+
+`tools/devdb/run-documents-measurements.sh` runs `tools/devdb/documents-measurements.sql` through
+`DocumentsMeasurementsTest#measureOnTheSharedDatabase`, as `vcell_dev`: it prompts once for the password, makes one
+connection attempt, refuses the `vcell` and `vcell_service` accounts, checks before connecting that every statement is
+a single `SELECT`, and uses a read-only connection and transaction with query timeouts, rolled back at the end. The
+output names owners by numeric key only. Every statement runs in CI's regression group on an Oracle container holding
+the full schema (`DocumentsMeasurementsTest#theQueriesRunOnOracle`).
+
+| Measurement | For |
+|---|---|
+| `version-tables`, `version-flags` | rows, branches, public versions and branches, rows with a branch point (finding 2), longest branch |
+| `branch-order` | §4.3: date inversions and equal dates along branches in key order; owner and name changes within a branch |
+| `vcml-size`, `vcml-largest` | §4.6: the largest and the 99th-percentile cached VCML per type, and counts over 10 and 20 MB |
+| `image-size`, `image-largest` | §4.6: voxels and stored pixel bytes |
+| `public-vcml-bytes` | §3.3: the VCML a walk of every public document would read |
+| `heavy-owners` | Q-8: the ten largest own lists; with §12.2's public count, a heavy user's full list |
+| `indexes` | §4.3, §5.6: prod's indexes on the four version tables, the cached-VCML tables and the publication links |
+| `publication-links` | Q-7: links by the linked version's flag |
+
+Results: _pending the lead architect's run; recorded here when available._
+
+### 12.4 Build step 2: what was built, and the choices it made
+
+`AccessPolicy` (vcell-server) gained the document rules of §5.3. The text of the rules is in its class comment and in
+`database-design-patterns.md` ("Documents: owner, lists and support staff").
+
+- **`isOwner(caller, type, key)`**: the version row's `ownerRef`, one primary-key lookup, not cached. False for
+  admins and support staff on another user's version, for anonymous callers and for unknown keys.
+- **`listPredicate(caller, type, alias, scopes)`**: a bind-parameter condition for #1 and #4, one per §3.3 `scope`:
+  `MINE` (own), `SHARED_WITH_ME` (another owner's version shared with the caller through a group) and `PUBLIC`. Step 5
+  adds the filters, keyset paging and plans around it.
+- **`canReadVersion(caller, type, key)`**: the read check for #2, #3, #29 and #4: `canRead{BioModel,MathModel,Geometry,Image}`
+  plus Q-12.
+- **Q-12**: `isVCellSupport` reads the `vcellSupport` claim from `vc_specialusers`; such a caller also reads (through
+  `canReadVersion`), and finds in `SHARED_WITH_ME`, versions whose group includes the support account
+  (`vc_userinfo.userid = 'VCellSupport'`).
+
+Choices where the design was not explicit (open to the lead architect):
+
+1. **Q-12 adds no reach.** The rule applies to a version's own row. A geometry or image used by a version that is
+   shared with the support account, but not shared itself, is not readable through the rule; nor are simulation
+   results (`canReadResults`, `canReadSimulation`). The existing `canRead{BioModel,MathModel,Geometry,Image}` therefore
+   leave Q-12 out: Phase 4 and 5 views of what a version links (run statuses, document geometries) take their answer
+   as reach to the linked objects. The documents area's own reads use `canReadVersion`. Support staff open the document's VCML, which holds its geometry,
+   so the desktop's support workflow is unaffected. Extending it to reach is a later, additive change.
+2. **Support staff's lists include what Q-12 lets them read** (`SHARED_WITH_ME`): §3.3 makes a list equal the read rule
+   by own access, and the desktop finds a shared document through its list.
+3. **`SHARED_WITH_ME` excludes the caller's own versions** (they are `MINE`), so the scopes are disjoint except that
+   `PUBLIC` includes the caller's own public versions.
+4. **An admin's list is a user's list** (§5.3's table). The admin read of every version applies to single reads only.
+

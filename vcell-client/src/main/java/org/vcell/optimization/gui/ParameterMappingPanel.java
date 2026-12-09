@@ -10,6 +10,10 @@
 
 package org.vcell.optimization.gui;
 
+import org.vcell.util.gui.TableRowActions;
+import org.vcell.util.gui.TrashIcon;
+import java.awt.event.ActionEvent;
+import java.awt.event.KeyEvent;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dimension;
@@ -348,15 +352,25 @@ public class ParameterMappingPanel extends javax.swing.JPanel {
 			this.setName("ModelParameterPanel");
 			this.setLayout(new BorderLayout());
 			this.setSize(655, 226);
-			this.addButton = new JButton(VCellIcons.addIcon);
+			// Add Parameters... is the table's last row, and each parameter's trash at the right of its row takes it
+			// out of the estimation (as the keyboard's Delete does the selected ones); the deleteButton is kept, unshown,
+			// for the selection's enabling
+			this.addButton = new JButton("Add Parameters...");
+			this.addButton.setName("AddEstimationParameterButton");
+			this.addButton.setToolTipText("Choose model parameters to estimate");
 			this.deleteButton = new JButton(VCellIcons.deleteIcon);
 			this.deleteButton.setEnabled(false);
-			JToolBar toolBar = new JToolBar();
-			toolBar.setFloatable(false);
-			toolBar.add(this.addButton);
-			toolBar.add(this.deleteButton);
 			this.add(this.getScrollPaneTable().getEnclosingScrollPane(), BorderLayout.CENTER);
-			this.add(toolBar, BorderLayout.NORTH);
+			TableRowActions.install(this.getScrollPaneTable(), java.util.List.of(TableRowActions.Action.always(new TrashIcon(),
+					"Remove this parameter from the estimation", (row, invoker, button) -> this.deleteParameter())), this.addButton);
+			this.getScrollPaneTable().getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_DELETE, 0), "removeParameters");
+			this.getScrollPaneTable().getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_BACK_SPACE, 0), "removeParameters");
+			this.getScrollPaneTable().getActionMap().put("removeParameters", new AbstractAction() {
+				@Override
+				public void actionPerformed(ActionEvent event) {
+					ParameterMappingPanel.this.deleteParameter();
+				}
+			});
 
 			this.addButton.addActionListener(this.eventHandler);
 			this.deleteButton.addActionListener(this.eventHandler);

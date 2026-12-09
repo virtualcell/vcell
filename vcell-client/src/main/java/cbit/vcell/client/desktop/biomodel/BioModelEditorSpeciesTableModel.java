@@ -474,9 +474,6 @@ public class BioModelEditorSpeciesTableModel extends BioModelEditorRightSideTabl
 	
 	@Override
 	public int getRowCount() {
-		if (bioModel == null || bioModel.getModel().getNumStructures() == 1) {
-			return getRowCountWithAddNew();
-		}
-		return super.getRowCount();
+		return super.getRowCount(); // no "(add new here)" row: the table's Add Species row adds one
 	}
 }

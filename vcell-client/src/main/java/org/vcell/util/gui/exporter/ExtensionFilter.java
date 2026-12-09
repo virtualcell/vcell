@@ -54,6 +54,13 @@ public class ExtensionFilter extends FileFilter implements Comparable<ExtensionF
 	}
 	
 	/**
+	 * @return the extensions it accepts, as given (".xml", or "ssld" without its dot)
+	 */
+	public String[] getExtensions() {
+		return this.extensions.clone();
+	}
+
+	/**
 	 * see if extension is valid for this Filter
 	 * @param ext
 	 * @return true if is

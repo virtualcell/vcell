@@ -28,8 +28,8 @@ The Molecules Table displays:
 **Select** a molecule to view the [Molecule Properties Pane](../PropertiesPanes/PP_Molecules.md) to
 the bottom right of the workspace to edit the molecule.
 
-**New Molecule** creates a new molecule with a default name **MT'number'**, and also creates a new
-[observable](Observables.md) with the default name **O'number'\_MT'number'\_tot.** The Observable
+**Add Molecule**, the table's last row, creates a new molecule with a default name **MT'number'**, and also
+creates a new [observable](Observables.md) with the default name **O'number'\_MT'number'\_tot.** The Observable
 tracks the amounts of all instances of the molecule in all species. (Note that if the Molecule is
 conserved (i.e. not synthesized or degraded), then the observable **Molecule_tot** will be
 conserved, which is one possible verification of model consistency.)
@@ -38,15 +38,17 @@ conserved, which is one possible verification of model consistency.)
 in the bottom right of the work space for a selected Molecule. The molecule name can be edited
 directly in the Molecules table.
 
-**Delete** molecules by selecting the row and using the Delete button below the table. A molecule
-will not be deleted if it is used elsewhere in the model. Because a molecule_tot observable is
-automatically created for each molecule, you must first delete the observable before you can delete
-the molecule.
+**Delete** a molecule with the trash can at the right of its row, or select molecules and press
+**Delete**; VCell asks before deleting. A molecule will not be deleted if it is used elsewhere in the model.
+Because a molecule_tot observable is automatically created for each molecule, you must first delete
+the observable before you can delete the molecule.
 
-**Pathway Links** opens a table to [Edit Pathway Links](PathLink.md).
+**Pathway Links** (the chain, at the right of the toolbar) opens a table to [Edit Pathway
+Links](PathLink.md).
 
 **Search** the list of molecules by entering a name or an element of molecular structure in the
-Search box below the table.
+search field that the search button (the magnifier, or ⌘F / Ctrl+F) at the right of the toolbar
+above the table shows; **Done** (or Escape) closes it.
 
 **Add or Edit Annotations** using the [Annotations](../PropertiesPanes/PP_Annotations.md) tab in the
 Properties Pane.

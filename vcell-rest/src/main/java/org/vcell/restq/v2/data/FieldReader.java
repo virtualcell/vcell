@@ -253,8 +253,10 @@ public final class FieldReader {
             DatasetInfo info = infos.info(dataset);
             DatasetVariable v = validated(info, variable, timeIndex);
             double time = info.times().get(timeIndex);
-            String block = blockVersion(dataset, variable, timeIndex, time,
-                    store.timeFingerprint(dataset.dataIdentifier(), time, v.function()));
+            String fingerprint = v.kind() == VariableKind.POSTPROCESSING
+                    ? POST_PROCESSING_FINGERPRINT + store.postProcessingFingerprint(dataset.dataIdentifier())
+                    : store.timeFingerprint(dataset.dataIdentifier(), time, v.function());
+            String block = blockVersion(dataset, variable, timeIndex, time, fingerprint);
             return valuesVersion(block, subdomain, form);
         });
     }
@@ -278,6 +280,10 @@ public final class FieldReader {
         }
         DatasetVariable v = validated(info, variable, timeIndex);
         double time = info.times().get(timeIndex);
+        if (v.kind() == VariableKind.POSTPROCESSING) {
+            // VD-5: served as stored, on the variable's own grid, not on the dataset's mesh
+            return readPostProcessing(dataset, store, id, info, v, timeIndex, time, subdomain, form, reservation);
+        }
         // 2. the mesh, shared and never changed; the field's size before any block is read
         CartesianMesh mesh = store.mesh(id);
         if (functions != null) {
@@ -389,6 +395,60 @@ public final class FieldReader {
         BitSet missing = elements == null ? field.missing : FieldValuesMapper.select(field.missing, elements);
         return new FieldRead(variable, kind, v.domain(), timeIndex, time, MeshMapper.MESH_ID, subdomain,
                 valuesVersion, info.format(), values, missing, fromCache, reservation, batchValues);
+    }
+
+    /**
+     * The {@code meshId} of a post-processing variable's values (VD-5): they are indexed by the variable's own image
+     * grid ({@code SimulationData.getPostProcessingMesh}), not by a mesh of the dataset's {@code info}.
+     */
+    public static final String POST_PROCESSING_MESH_ID = "post-processing";
+
+    /** Prefixes a post-processing variable's storage fingerprint, so it never equals a block's. */
+    static final String POST_PROCESSING_FINGERPRINT = "post-processing|";
+
+    /**
+     * A post-processing variable's values at one saved time (docs/api-v2-3d-viewer-data-design.md §4 E1, VD-5): the
+     * block {@code DataSetControllerImpl} answers for it, as stored, on the variable's own grid. Its size is not known
+     * before the read, so it is reserved as a field of unknown size (at most a quarter of the budget) and checked
+     * against {@code field-max-values} and the JSON cap after; nothing is masked; a subdomain is refused (the grid has
+     * none). Its version is the post-processing file's {@code stat}s; cached as any field.
+     */
+    private FieldRead readPostProcessing(ResolvedDataset dataset, DatasetStorage store, SimResampleInfoProvider id,
+                                         DatasetInfo info, DatasetVariable v, int timeIndex, double time, String subdomain,
+                                         BulkRepresentations.Form form, ByteReservations.Reservation reservation)
+            throws DataAccessException {
+        if (subdomain != null) {
+            throw invalid(List.of(FieldValuesMapper.postProcessingSubdomain(v.name())));
+        }
+        String fingerprint = POST_PROCESSING_FINGERPRINT + store.postProcessingFingerprint(id);
+        String block = blockVersion(dataset, v.name(), timeIndex, time, fingerprint);
+        String valuesVersion = valuesVersion(block, null, form);
+        String key = dataset.storageKey() + "/" + dataset.jobIndex() + "/" + v.name() + "/" + timeIndex + "/" + block;
+        CachedField field = cache.getIfPresent(key);
+        boolean fromCache = field != null;
+        if (!fromCache) {
+            int bound = (int) Math.min(fieldMaxValues, Integer.MAX_VALUE);
+            int selectedBound = form == BulkRepresentations.Form.JSON ? (int) Math.min(bound, jsonMaxValues) : bound;
+            reservation.resize(Math.min(unknownSizeReservationCap(reservation),
+                    reservedBytes(bound, selectedBound, false, form)));
+            field = call(() -> {
+                storageReads.incrementAndGet();
+                DatasetStorage.StoredField stored = store.readField(id, v.name(), time, v.function());
+                if (stored.kind() != VariableKind.POSTPROCESSING) {
+                    throw new DataAccessException("the stored values of post-processing variable " + v.name()
+                            + " at time " + time + " are of kind " + stored.kind().value());
+                }
+                return new CachedField(stored.values(), new BitSet(stored.values().length), VariableKind.POSTPROCESSING);
+            });
+            if (fits(field.values.length)) {
+                cache.put(key, field);
+            }
+        }
+        requireWithinFieldMax(field.values.length);
+        requireWithinJsonCap(form, field.values.length);
+        reservation.resize(reservedBytes(field.values.length, field.values.length, false, form));
+        return new FieldRead(v.name(), VariableKind.POSTPROCESSING, v.domain(), timeIndex, time, POST_PROCESSING_MESH_ID,
+                null, valuesVersion, info.format(), field.values, field.missing, fromCache, reservation, batchValues);
     }
 
     /** Reads and masks a whole field. */

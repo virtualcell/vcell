@@ -69,7 +69,8 @@ public class FieldRequestsTest {
         assertEquals(FieldValuesMapper.UNKNOWN_NAME, code(FieldValuesMapper.validate(info, "nope", 0)));
         assertEquals(FieldError.OUT_OF_RANGE, code(FieldValuesMapper.validate(info, "C", 3)));
         assertEquals(FieldError.OUT_OF_RANGE, code(FieldValuesMapper.validate(info, "C", -1)));
-        assertEquals(FieldValuesMapper.UNSUPPORTED_VARIABLE, code(FieldValuesMapper.validate(info, "pp", 0)));
+        // post-processing variables are served since VD-5 (docs/api-v2-3d-viewer-data-design.md §4 E1); contour ones are not
+        assertTrue(FieldValuesMapper.validate(info, "pp", 0).isEmpty());
         assertEquals(FieldValuesMapper.UNSUPPORTED_VARIABLE, code(FieldValuesMapper.validate(info, "ct", 0)));
         assertEquals(FieldValuesMapper.NOT_SPATIAL,
                 code(FieldValuesMapper.validate(info(ResultsFormat.NONSPATIAL, variable("C", VariableKind.NONSPATIAL)), "C", 0)));

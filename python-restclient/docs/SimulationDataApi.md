@@ -4,19 +4,121 @@ All URIs are relative to *https://vcell.cam.uchc.edu*
 
 Method | HTTP request | Description
 ------------- | ------------- | -------------
+[**get_chombo_mesh_file**](SimulationDataApi.md#get_chombo_mesh_file) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId}/chombo-file | Get the mesh file of a job&#39;s Chombo results
 [**get_dataset_info**](SimulationDataApi.md#get_dataset_info) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/info | Get the metadata of one job&#39;s results
+[**get_fenics_bundle_file**](SimulationDataApi.md#get_fenics_bundle_file) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/fenics-bundle/file | Get one file of a job&#39;s FEniCSx results bundle
 [**get_field_data_field_values**](SimulationDataApi.md#get_field_data_field_values) | **GET** /api/v2/data/field-data/{fieldDataId}/field-values | Get the values of one field data variable at one saved time
 [**get_field_data_info**](SimulationDataApi.md#get_field_data_info) | **GET** /api/v2/data/field-data/{fieldDataId}/info | Get the metadata of one field data set
 [**get_field_data_mesh**](SimulationDataApi.md#get_field_data_mesh) | **GET** /api/v2/data/field-data/{fieldDataId}/meshes/{meshId} | Get the structure of one mesh of a field data set
 [**get_field_data_mesh_membrane_elements**](SimulationDataApi.md#get_field_data_mesh_membrane_elements) | **GET** /api/v2/data/field-data/{fieldDataId}/meshes/{meshId}/membrane-elements | Get the membrane element table of a field data mesh
 [**get_field_data_mesh_volume_elements**](SimulationDataApi.md#get_field_data_mesh_volume_elements) | **GET** /api/v2/data/field-data/{fieldDataId}/meshes/{meshId}/volume-elements | Get the volume element table of a field data mesh
 [**get_field_values**](SimulationDataApi.md#get_field_values) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/field-values | Get the values of one variable at one saved time
+[**get_langevin_site_ids**](SimulationDataApi.md#get_langevin_site_ids) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/langevin-trajectory/site-ids | Get the names of a SpringSaLaD trajectory&#39;s sites
+[**get_langevin_trajectory**](SimulationDataApi.md#get_langevin_trajectory) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/langevin-trajectory | Get a SpringSaLaD run&#39;s trajectory file
 [**get_mesh**](SimulationDataApi.md#get_mesh) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId} | Get the structure of one mesh of a job&#39;s results
 [**get_mesh_membrane_elements**](SimulationDataApi.md#get_mesh_membrane_elements) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId}/membrane-elements | Get the membrane element table of a mesh
 [**get_mesh_volume_elements**](SimulationDataApi.md#get_mesh_volume_elements) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId}/volume-elements | Get the volume element table of a mesh
+[**get_nfsim_species**](SimulationDataApi.md#get_nfsim_species) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/nfsim-species | Get an NFSim run&#39;s species at its end
+[**get_non_spatial_table**](SimulationDataApi.md#get_non_spatial_table) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/tables/{table} | Get a table of a job&#39;s non-spatial results
 [**get_particles**](SimulationDataApi.md#get_particles) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/particles | Get the particle positions at one saved time
+[**get_vtu_field_values**](SimulationDataApi.md#get_vtu_field_values) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/vtu/field-values | Get the values of one VTU variable at one saved time
+[**get_vtu_meshes**](SimulationDataApi.md#get_vtu_meshes) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/vtu/meshes | Get a job&#39;s VTU meshes at one saved time
+[**get_vtu_variables**](SimulationDataApi.md#get_vtu_variables) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/vtu/variables | Get the variables of a job&#39;s VTU meshes
+[**query_fenics_bundle_files**](SimulationDataApi.md#query_fenics_bundle_files) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/fenics-bundle/files/query | Get several files of a job&#39;s FEniCSx results bundle
+[**query_fenics_bundle_located_samples**](SimulationDataApi.md#query_fenics_bundle_located_samples) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/fenics-bundle/located-samples/query | Locate points in a job&#39;s moving FEniCSx mesh row by row
+[**query_fenics_bundle_samples**](SimulationDataApi.md#query_fenics_bundle_samples) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/fenics-bundle/samples/query | Get some values of some arrays of a job&#39;s FEniCSx results bundle
+[**query_field_data_field_values**](SimulationDataApi.md#query_field_data_field_values) | **POST** /api/v2/data/field-data/{fieldDataId}/field-values/query | Get the values of one field data variable at one saved time, with functions of the caller&#39;s own
 [**query_field_values**](SimulationDataApi.md#query_field_values) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/field-values/query | Get the values of one variable at one saved time, with functions of the caller&#39;s own
 
+
+# **get_chombo_mesh_file**
+> bytearray get_chombo_mesh_file(simulation_id, job_index, mesh_id, if_none_match=if_none_match)
+
+Get the mesh file of a job's Chombo results
+
+Returns the Chombo results' mesh file (.mesh.hdf5) unchanged, as application/x-hdf5, for the desktop to read with VCell's own Chombo mesh reader (docs/api-v2-3d-viewer-data-design.md VD-4): the Chombo mesh getMesh does not serve. The format is the retired Chombo solver's. Files over the server's size limit are 413. Readable by whoever can read the dataset's info. The ETag depends on the file's size and modification time; send it back in If-None-Match to get 304 while it has not changed.
+
+### Example
+
+* OAuth Authentication (openId):
+```python
+import time
+import os
+import vcell_client
+from vcell_client.rest import ApiException
+from pprint import pprint
+
+# Defining the host is optional and defaults to https://vcell.cam.uchc.edu
+# See configuration.py for a list of all supported configuration parameters.
+configuration = vcell_client.Configuration(
+    host = "https://vcell.cam.uchc.edu"
+)
+
+# The client must configure the authentication and authorization parameters
+# in accordance with the API server security policy.
+# Examples for each auth method are provided below, use the example that
+# satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
+
+# Enter a context with an instance of the API client
+with vcell_client.ApiClient(configuration) as api_client:
+    # Create an instance of the API class
+    api_instance = vcell_client.SimulationDataApi(api_client)
+    simulation_id = '301234567' # str | The simulation.
+    job_index = '0' # str | The job's index, from 0: its parameter scan point.
+    mesh_id = '0' # str | The mesh, as the dataset's info lists it (meshes[].meshId); opaque.
+    if_none_match = '\"9a1c44e0b7d2f315\"' # str | The ETag of a copy the caller already has; 304 if the file has not changed since. (optional)
+
+    try:
+        # Get the mesh file of a job's Chombo results
+        api_response = api_instance.get_chombo_mesh_file(simulation_id, job_index, mesh_id, if_none_match=if_none_match)
+        print("The response of SimulationDataApi->get_chombo_mesh_file:\n")
+        pprint(api_response)
+    except Exception as e:
+        print("Exception when calling SimulationDataApi->get_chombo_mesh_file: %s\n" % e)
+```
+
+
+
+### Parameters
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+ **simulation_id** | **str**| The simulation. | 
+ **job_index** | **str**| The job&#39;s index, from 0: its parameter scan point. | 
+ **mesh_id** | **str**| The mesh, as the dataset&#39;s info lists it (meshes[].meshId); opaque. | 
+ **if_none_match** | **str**| The ETag of a copy the caller already has; 304 if the file has not changed since. | [optional] 
+
+### Return type
+
+**bytearray**
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+ - **Content-Type**: Not defined
+ - **Accept**: application/x-hdf5, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+**200** | The mesh file&#39;s bytes. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+**304** | Not modified: If-None-Match names the file&#39;s current version. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+**400** | Problem validation-failed: the simulation id is not a number, or the job index not a non-negative whole number (errors[] code invalid-id); the results are not Chombo results (code unsupported-format). |  -  |
+**401** | Problem not-authenticated: a token was sent but is invalid or expired, or this server does not allow anonymous data reads and the caller is anonymous or its login has no linked VCell account. |  * WWW-Authenticate - Bearer <br>  |
+**403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. |  -  |
+**404** | Problem not-found: no such simulation, not one the caller can read, no such job index, no such mesh, or no mesh file. Problem no-results: the simulation has no results for this job. |  -  |
+**413** | Problem too-large: the file is larger than one response may carry. Also when a caller who is not signed in (no token, or a login with no linked VCell account) asks for more than this server reads for such callers at once: sign in. |  -  |
+**426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+**429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+**500** | Problem internal-error: unexpected server error. |  -  |
+**503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
 
 # **get_dataset_info**
 > DatasetInfo get_dataset_info(simulation_id, job_index, if_none_match=if_none_match)
@@ -105,12 +207,101 @@ Name | Type | Description  | Notes
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
 
+# **get_fenics_bundle_file**
+> bytearray get_fenics_bundle_file(simulation_id, job_index, path, if_none_match=if_none_match)
+
+Get one file of a job's FEniCSx results bundle
+
+Returns one file of a job's FEniCSx results bundle, by its path relative to the bundle, its bytes unchanged: a .vtu mesh as application/xml, the bundle's .zattrs, .zarray and .zgroup metadata as application/json, anything else (zlib-compressed array chunks) as application/octet-stream. A file the bundle does not have (yet) is 404 not-found: normal for a chunk a running solver has not written. Files over the server's size limit are 413. Readable by whoever can read the dataset's info. The ETag depends on the file's size and modification time: a written chunk never changes, while the bundle's manifest changes as a run writes. Desktop transport: the bundle's layout is the FEniCSx solver's, not a stable public contract; it may change with the solver.
+
+### Example
+
+* OAuth Authentication (openId):
+```python
+import time
+import os
+import vcell_client
+from vcell_client.rest import ApiException
+from pprint import pprint
+
+# Defining the host is optional and defaults to https://vcell.cam.uchc.edu
+# See configuration.py for a list of all supported configuration parameters.
+configuration = vcell_client.Configuration(
+    host = "https://vcell.cam.uchc.edu"
+)
+
+# The client must configure the authentication and authorization parameters
+# in accordance with the API server security policy.
+# Examples for each auth method are provided below, use the example that
+# satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
+
+# Enter a context with an instance of the API client
+with vcell_client.ApiClient(configuration) as api_client:
+    # Create an instance of the API class
+    api_instance = vcell_client.SimulationDataApi(api_client)
+    simulation_id = '301234567' # str | The simulation.
+    job_index = '0' # str | The job's index, from 0: its parameter scan point.
+    path = 'cyto/u/3.0' # str | The file's path relative to the bundle, such as cyto/u/3.0 or .zattrs.
+    if_none_match = '\"51be0f9a2c7d4e18\"' # str | The ETag of a copy the caller already has; 304 if the file has not changed since. (optional)
+
+    try:
+        # Get one file of a job's FEniCSx results bundle
+        api_response = api_instance.get_fenics_bundle_file(simulation_id, job_index, path, if_none_match=if_none_match)
+        print("The response of SimulationDataApi->get_fenics_bundle_file:\n")
+        pprint(api_response)
+    except Exception as e:
+        print("Exception when calling SimulationDataApi->get_fenics_bundle_file: %s\n" % e)
+```
+
+
+
+### Parameters
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+ **simulation_id** | **str**| The simulation. | 
+ **job_index** | **str**| The job&#39;s index, from 0: its parameter scan point. | 
+ **path** | **str**| The file&#39;s path relative to the bundle, such as cyto/u/3.0 or .zattrs. | 
+ **if_none_match** | **str**| The ETag of a copy the caller already has; 304 if the file has not changed since. | [optional] 
+
+### Return type
+
+**bytearray**
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+ - **Content-Type**: Not defined
+ - **Accept**: application/octet-stream, application/xml, application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+**200** | The file&#39;s bytes. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+**304** | Not modified: If-None-Match names the file&#39;s current version. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+**400** | Problem validation-failed: an id in the path is not valid (code invalid-id); path is missing (code required); path is sent more than once, is not a plain path relative to the bundle, escapes it or is not a regular file of it (code invalid-value); the results are not FEniCSx results (code unsupported-format). |  -  |
+**401** | Problem not-authenticated: a token was sent but is invalid or expired, or this server does not allow anonymous data reads and the caller is anonymous or its login has no linked VCell account. |  * WWW-Authenticate - Bearer <br>  |
+**403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. |  -  |
+**404** | Problem not-found: no such simulation, not one the caller can read, or no such job index. Problem no-results: the simulation has no results for this job. Problem not-found also when the bundle has no such file (yet). |  -  |
+**413** | Problem too-large: the file is larger than one response may carry. Also when a caller who is not signed in (no token, or a login with no linked VCell account) asks for more than this server reads for such callers at once: sign in. |  -  |
+**426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+**429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+**500** | Problem internal-error: unexpected server error, such as a file that cannot be read. |  -  |
+**503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
+
 # **get_field_data_field_values**
 > FieldValues get_field_data_field_values(field_data_id, time_index, variable, subdomain=subdomain, if_none_match=if_none_match)
 
 Get the values of one field data variable at one saved time
 
-Returns the values of one variable of a field data set at one saved time, as getFieldValues returns a job's: one value per element of the variable's kind, in element index order, or, with subdomain, only that compartment's or membrane's elements. A value is missing (null in JSON, a cleared validity bit in Arrow) outside the variable's domain and where no value was stored. As an Arrow IPC stream (one float64 column 'value'; the schema metadata carries vcell.variable, vcell.kind, vcell.domain, vcell.timeIndex, vcell.time, vcell.meshId, vcell.subdomain, vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). The variable may be a function stored with the field data, evaluated as getFieldValues evaluates a stored function; there is no query form with the caller's own functions here. Readable by the field data's owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. The ETag is the valuesVersion, which also depends on the subdomain and the representation; send it back in If-None-Match to get 304 while the values have not changed.
+Returns the values of one variable of a field data set at one saved time, as getFieldValues returns a job's: one value per element of the variable's kind, in element index order, or, with subdomain, only that compartment's or membrane's elements. A value is missing (null in JSON, a cleared validity bit in Arrow) outside the variable's domain and where no value was stored. As an Arrow IPC stream (one float64 column 'value'; the schema metadata carries vcell.variable, vcell.kind, vcell.domain, vcell.timeIndex, vcell.time, vcell.meshId, vcell.subdomain, vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). The variable may be a function stored with the field data, evaluated as getFieldValues evaluates a stored function; queryFieldDataFieldValues takes functions of the caller's own. Readable by the field data's owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. The ETag is the valuesVersion, which also depends on the subdomain and the representation; send it back in If-None-Match to get 304 while the values have not changed.
 
 ### Example
 
@@ -555,7 +746,7 @@ Name | Type | Description  | Notes
 
 Get the values of one variable at one saved time
 
-Returns the values of one variable, or one function stored with the results, at one saved time of a job's spatial results: one value per element of the variable's kind (volume elements, membrane elements, or regions), in element index order, as the mesh's element tables number them; or, with subdomain, only that compartment's or membrane's elements, in ascending element index. A value is missing (null in JSON, a cleared validity bit in Arrow) outside the variable's domain and where the results stored no value. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one float64 column 'value'; the schema metadata carries vcell.variable, vcell.kind, vcell.domain, vcell.timeIndex, vcell.time, vcell.meshId, vcell.subdomain, vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). Post-processing and contour variables, functions not stored with the results, and non-spatial results have no field values here (400). Readable by whoever can read the dataset's info. The ETag is the valuesVersion, which also depends on the subdomain and the representation; send it back in If-None-Match to get 304 while the values have not changed. Saving later times does not change it.
+Returns the values of one variable, or one function stored with the results, at one saved time of a job's spatial results: one value per element of the variable's kind (volume elements, membrane elements, or regions), in element index order, as the mesh's element tables number them; or, with subdomain, only that compartment's or membrane's elements, in ascending element index. A value is missing (null in JSON, a cleared validity bit in Arrow) outside the variable's domain and where the results stored no value. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one float64 column 'value'; the schema metadata carries vcell.variable, vcell.kind, vcell.domain, vcell.timeIndex, vcell.time, vcell.meshId, vcell.subdomain, vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). A post-processing variable's values are served as stored, on the variable's own grid (meshId 'post-processing'; no subdomain). Contour variables, functions not stored with the results, and non-spatial results have no field values here (400). Readable by whoever can read the dataset's info. The ETag is the valuesVersion, which also depends on the subdomain and the representation; send it back in If-None-Match to get 304 while the values have not changed. Saving later times does not change it.
 
 ### Example
 
@@ -632,7 +823,7 @@ Name | Type | Description  | Notes
 |-------------|-------------|------------------|
 **200** | The values. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
 **304** | Not modified: If-None-Match names the values&#39; current version. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
-**400** | Problem validation-failed: an id in the path is not valid (code invalid-id); variable or timeIndex is missing (code required); timeIndex is not a whole number, subdomain is empty, or a parameter is sent more than once (code invalid-value); timeIndex is not an index into the dataset&#39;s times (code out-of-range); the results have no such variable or stored function, or no such subdomain (code unknown-name); the subdomain is a membrane for a volume variable or a compartment for a membrane variable (code wrong-domain); the variable is a post-processing or contour variable, or the results&#39; format has no field values here (code unsupported-variable); the results are not spatial (code not-spatial). |  -  |
+**400** | Problem validation-failed: an id in the path is not valid (code invalid-id); variable or timeIndex is missing (code required); timeIndex is not a whole number, subdomain is empty, or a parameter is sent more than once (code invalid-value); timeIndex is not an index into the dataset&#39;s times (code out-of-range); the results have no such variable or stored function, or no such subdomain (code unknown-name); the subdomain is a membrane for a volume variable or a compartment for a membrane variable (code wrong-domain); a subdomain for a post-processing variable (code invalid-value); the variable is a contour variable, or the results&#39; format has no field values here (code unsupported-variable); the results are not spatial (code not-spatial). |  -  |
 **401** | Problem not-authenticated: a token was sent but is invalid or expired, or this server does not allow anonymous data reads and the caller is anonymous or its login has no linked VCell account. |  * WWW-Authenticate - Bearer <br>  |
 **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. |  -  |
 **404** | Problem not-found: no such simulation, not one the caller can read, or no such job index. Problem no-results: the simulation has no results for this job. |  -  |
@@ -645,12 +836,188 @@ Name | Type | Description  | Notes
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
 
+# **get_langevin_site_ids**
+> str get_langevin_site_ids(simulation_id, job_index, if_none_match=if_none_match)
+
+Get the names of a SpringSaLaD trajectory's sites
+
+Returns the SiteIDs.csv the solver wrote beside the trajectory of the first run: one line per site, '<siteId>,<Molecule> Site <n> SiteType <Type>'. The dataset's info.outputs.langevinSiteIds says whether it has one; runs from before the solver saved it have none (404), and a client then shows the sites unnamed. Readable by whoever can read the dataset's info. The ETag depends on the file; send it back in If-None-Match to get 304 while it has not changed.
+
+### Example
+
+* OAuth Authentication (openId):
+```python
+import time
+import os
+import vcell_client
+from vcell_client.rest import ApiException
+from pprint import pprint
+
+# Defining the host is optional and defaults to https://vcell.cam.uchc.edu
+# See configuration.py for a list of all supported configuration parameters.
+configuration = vcell_client.Configuration(
+    host = "https://vcell.cam.uchc.edu"
+)
+
+# The client must configure the authentication and authorization parameters
+# in accordance with the API server security policy.
+# Examples for each auth method are provided below, use the example that
+# satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
+
+# Enter a context with an instance of the API client
+with vcell_client.ApiClient(configuration) as api_client:
+    # Create an instance of the API class
+    api_instance = vcell_client.SimulationDataApi(api_client)
+    simulation_id = '301234567' # str | The simulation.
+    job_index = '0' # str | The job's index, from 0: its parameter scan point.
+    if_none_match = '\"51be0f9a2c7d4e18\"' # str | The ETag of a copy the caller already has; 304 if the file has not changed since. (optional)
+
+    try:
+        # Get the names of a SpringSaLaD trajectory's sites
+        api_response = api_instance.get_langevin_site_ids(simulation_id, job_index, if_none_match=if_none_match)
+        print("The response of SimulationDataApi->get_langevin_site_ids:\n")
+        pprint(api_response)
+    except Exception as e:
+        print("Exception when calling SimulationDataApi->get_langevin_site_ids: %s\n" % e)
+```
+
+
+
+### Parameters
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+ **simulation_id** | **str**| The simulation. | 
+ **job_index** | **str**| The job&#39;s index, from 0: its parameter scan point. | 
+ **if_none_match** | **str**| The ETag of a copy the caller already has; 304 if the file has not changed since. | [optional] 
+
+### Return type
+
+**str**
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+ - **Content-Type**: Not defined
+ - **Accept**: text/csv; charset=utf-8, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+**200** | The site names. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+**304** | Not modified: If-None-Match names the file&#39;s current version. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+**400** | Problem validation-failed: an id in the path is not valid (code invalid-id); the results saved no trajectory (code no-output). |  -  |
+**401** | Problem not-authenticated: a token was sent but is invalid or expired, or this server does not allow anonymous data reads and the caller is anonymous or its login has no linked VCell account. |  * WWW-Authenticate - Bearer <br>  |
+**403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. |  -  |
+**404** | Problem not-found: no such simulation, not one the caller can read, no such job index, or the run saved no site names. Problem no-results: the simulation has no results for this job. |  -  |
+**406** | Problem about:blank: text/csv is not acceptable. |  -  |
+**413** | Problem too-large: the file is longer than one response may carry. Also when a caller who is not signed in (no token, or a login with no linked VCell account) asks for more than this server reads for such callers at once: sign in. |  -  |
+**426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+**429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+**500** | Problem internal-error: unexpected server error. |  -  |
+**503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
+
+# **get_langevin_trajectory**
+> str get_langevin_trajectory(simulation_id, job_index, if_none_match=if_none_match)
+
+Get a SpringSaLaD run's trajectory file
+
+Returns the trajectory of the first run of a job's SpringSaLaD (Langevin) results as the solver wrote it (the viewer file: per saved frame, every site's id, radius, color and position, and the links between sites; docs/salad-3d-renderer-design.md §5 describes the format). The dataset's info.outputs.langevinTrajectory says whether it has one. Readable by whoever can read the dataset's info. A file longer than one response may carry is 413. The ETag depends on the file; send it back in If-None-Match to get 304 while it has not changed.
+
+### Example
+
+* OAuth Authentication (openId):
+```python
+import time
+import os
+import vcell_client
+from vcell_client.rest import ApiException
+from pprint import pprint
+
+# Defining the host is optional and defaults to https://vcell.cam.uchc.edu
+# See configuration.py for a list of all supported configuration parameters.
+configuration = vcell_client.Configuration(
+    host = "https://vcell.cam.uchc.edu"
+)
+
+# The client must configure the authentication and authorization parameters
+# in accordance with the API server security policy.
+# Examples for each auth method are provided below, use the example that
+# satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
+
+# Enter a context with an instance of the API client
+with vcell_client.ApiClient(configuration) as api_client:
+    # Create an instance of the API class
+    api_instance = vcell_client.SimulationDataApi(api_client)
+    simulation_id = '301234567' # str | The simulation.
+    job_index = '0' # str | The job's index, from 0: its parameter scan point.
+    if_none_match = '\"51be0f9a2c7d4e18\"' # str | The ETag of a copy the caller already has; 304 if the file has not changed since. (optional)
+
+    try:
+        # Get a SpringSaLaD run's trajectory file
+        api_response = api_instance.get_langevin_trajectory(simulation_id, job_index, if_none_match=if_none_match)
+        print("The response of SimulationDataApi->get_langevin_trajectory:\n")
+        pprint(api_response)
+    except Exception as e:
+        print("Exception when calling SimulationDataApi->get_langevin_trajectory: %s\n" % e)
+```
+
+
+
+### Parameters
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+ **simulation_id** | **str**| The simulation. | 
+ **job_index** | **str**| The job&#39;s index, from 0: its parameter scan point. | 
+ **if_none_match** | **str**| The ETag of a copy the caller already has; 304 if the file has not changed since. | [optional] 
+
+### Return type
+
+**str**
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+ - **Content-Type**: Not defined
+ - **Accept**: text/plain; charset=utf-8, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+**200** | The trajectory file. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+**304** | Not modified: If-None-Match names the file&#39;s current version. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+**400** | Problem validation-failed: an id in the path is not valid (code invalid-id); the results saved no trajectory (code no-output). |  -  |
+**401** | Problem not-authenticated: a token was sent but is invalid or expired, or this server does not allow anonymous data reads and the caller is anonymous or its login has no linked VCell account. |  * WWW-Authenticate - Bearer <br>  |
+**403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. |  -  |
+**404** | Problem not-found: no such simulation, not one the caller can read, or no such job index. Problem no-results: the simulation has no results for this job. |  -  |
+**406** | Problem about:blank: text/plain is not acceptable. |  -  |
+**413** | Problem too-large: the file is longer than one response may carry (export the results instead). Also when a caller who is not signed in (no token, or a login with no linked VCell account) asks for more than this server reads for such callers at once: sign in. |  -  |
+**426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+**429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+**500** | Problem internal-error: unexpected server error. |  -  |
+**503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
+
 # **get_mesh**
 > Mesh get_mesh(simulation_id, job_index, mesh_id, if_none_match=if_none_match)
 
 Get the structure of one mesh of a job's results
 
-Returns one mesh of a job's results, as the dataset's info lists them (meshes): its grid (size, origin, extent, how an element index maps to a position), its volume and membrane regions, and the compartments and membranes they belong to. The per-element tables are separate resources (volume-elements, membrane-elements). Finite volume and moving boundary meshes are served; a Chombo mesh is not (400 unsupported-mesh). Readable by whoever can read the dataset's info. The ETag is the meshVersion; send it back in If-None-Match to get 304 while the mesh has not changed.
+Returns one mesh of a job's results, as the dataset's info lists them (meshes): its grid (size, origin, extent, how an element index maps to a position), its volume and membrane regions, and the compartments and membranes they belong to. The per-element tables are separate resources (volume-elements, membrane-elements). Finite volume and moving boundary meshes are served; a Chombo mesh is not (400 unsupported-mesh: its mesh file is chombo-file). Readable by whoever can read the dataset's info. The ETag is the meshVersion; send it back in If-None-Match to get 304 while the mesh has not changed.
 
 ### Example
 
@@ -918,6 +1285,186 @@ Name | Type | Description  | Notes
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
 
+# **get_nfsim_species**
+> NfsimSpecies get_nfsim_species(simulation_id, job_index, if_none_match=if_none_match)
+
+Get an NFSim run's species at its end
+
+Returns the species an NFSim (rule-based) run listed at its end, each with its count, in the order the run listed them. The dataset's info.outputs.nfsimMolecularConfigurations says whether it has them. Readable by whoever can read the dataset's info. A list whose file is longer than one response may carry is 413. The ETag depends on the file; send it back in If-None-Match to get 304 while it has not changed.
+
+### Example
+
+* OAuth Authentication (openId):
+```python
+import time
+import os
+import vcell_client
+from vcell_client.models.nfsim_species import NfsimSpecies
+from vcell_client.rest import ApiException
+from pprint import pprint
+
+# Defining the host is optional and defaults to https://vcell.cam.uchc.edu
+# See configuration.py for a list of all supported configuration parameters.
+configuration = vcell_client.Configuration(
+    host = "https://vcell.cam.uchc.edu"
+)
+
+# The client must configure the authentication and authorization parameters
+# in accordance with the API server security policy.
+# Examples for each auth method are provided below, use the example that
+# satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
+
+# Enter a context with an instance of the API client
+with vcell_client.ApiClient(configuration) as api_client:
+    # Create an instance of the API class
+    api_instance = vcell_client.SimulationDataApi(api_client)
+    simulation_id = '301234567' # str | The simulation.
+    job_index = '0' # str | The job's index, from 0: its parameter scan point.
+    if_none_match = '\"51be0f9a2c7d4e18\"' # str | The ETag of a copy the caller already has; 304 if the list has not changed since. (optional)
+
+    try:
+        # Get an NFSim run's species at its end
+        api_response = api_instance.get_nfsim_species(simulation_id, job_index, if_none_match=if_none_match)
+        print("The response of SimulationDataApi->get_nfsim_species:\n")
+        pprint(api_response)
+    except Exception as e:
+        print("Exception when calling SimulationDataApi->get_nfsim_species: %s\n" % e)
+```
+
+
+
+### Parameters
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+ **simulation_id** | **str**| The simulation. | 
+ **job_index** | **str**| The job&#39;s index, from 0: its parameter scan point. | 
+ **if_none_match** | **str**| The ETag of a copy the caller already has; 304 if the list has not changed since. | [optional] 
+
+### Return type
+
+[**NfsimSpecies**](NfsimSpecies.md)
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+ - **Content-Type**: Not defined
+ - **Accept**: application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+**200** | The species. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+**304** | Not modified: If-None-Match names the list&#39;s current version. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+**400** | Problem validation-failed: an id in the path is not valid (code invalid-id); the results saved no NFSim species (code no-output). |  -  |
+**401** | Problem not-authenticated: a token was sent but is invalid or expired, or this server does not allow anonymous data reads and the caller is anonymous or its login has no linked VCell account. |  * WWW-Authenticate - Bearer <br>  |
+**403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. |  -  |
+**404** | Problem not-found: no such simulation, not one the caller can read, or no such job index. Problem no-results: the simulation has no results for this job. |  -  |
+**406** | Problem about:blank: JSON is not acceptable. |  -  |
+**413** | Problem too-large: the species file is longer than one response may carry. Also when a caller who is not signed in (no token, or a login with no linked VCell account) asks for more than this server reads for such callers at once: sign in. |  -  |
+**426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+**429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+**500** | Problem internal-error: unexpected server error, such as a species file that cannot be parsed. |  -  |
+**503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
+
+# **get_non_spatial_table**
+> NonSpatialTable get_non_spatial_table(simulation_id, job_index, table, if_none_match=if_none_match)
+
+Get a table of a job's non-spatial results
+
+Returns one table of a job's non-spatial results (ODE, stochastic, rule-based and Langevin results: the dataset's info.format is 'nonspatial'): 'values', the results table, or a table of a Langevin batch run ('mean', 'min', 'max', 'std-dev', 'cluster-counts', 'cluster-mean', 'cluster-overall'). The dataset's info.outputs.tables lists the tables it has. Data columns carry their stored values; function columns carry only their expression (of the data columns), which the client evaluates row by row. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one non-nullable float64 column per data column, in order, with the field metadata vcell.displayName and, for sensitivity columns, vcell.parameterName; the schema metadata carries vcell.table, vcell.tableVersion, vcell.modified, vcell.columns (the JSON list of every column without values) and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). A table with more values than one response may carry is 413: export it instead. Readable by whoever can read the dataset's info. The ETag depends on the table's files and the representation; send it back in If-None-Match to get 304 while they have not changed.
+
+### Example
+
+* OAuth Authentication (openId):
+```python
+import time
+import os
+import vcell_client
+from vcell_client.models.non_spatial_table import NonSpatialTable
+from vcell_client.rest import ApiException
+from pprint import pprint
+
+# Defining the host is optional and defaults to https://vcell.cam.uchc.edu
+# See configuration.py for a list of all supported configuration parameters.
+configuration = vcell_client.Configuration(
+    host = "https://vcell.cam.uchc.edu"
+)
+
+# The client must configure the authentication and authorization parameters
+# in accordance with the API server security policy.
+# Examples for each auth method are provided below, use the example that
+# satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
+
+# Enter a context with an instance of the API client
+with vcell_client.ApiClient(configuration) as api_client:
+    # Create an instance of the API class
+    api_instance = vcell_client.SimulationDataApi(api_client)
+    simulation_id = '301234567' # str | The simulation.
+    job_index = '0' # str | The job's index, from 0: its parameter scan point.
+    table = 'values' # str | The table: 'values', or a Langevin batch table, 'mean', 'min', 'max', 'std-dev', 'cluster-counts', 'cluster-mean', 'cluster-overall'.
+    if_none_match = '\"51be0f9a2c7d4e18\"' # str | The ETag of a copy the caller already has; 304 if the table has not changed since. (optional)
+
+    try:
+        # Get a table of a job's non-spatial results
+        api_response = api_instance.get_non_spatial_table(simulation_id, job_index, table, if_none_match=if_none_match)
+        print("The response of SimulationDataApi->get_non_spatial_table:\n")
+        pprint(api_response)
+    except Exception as e:
+        print("Exception when calling SimulationDataApi->get_non_spatial_table: %s\n" % e)
+```
+
+
+
+### Parameters
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+ **simulation_id** | **str**| The simulation. | 
+ **job_index** | **str**| The job&#39;s index, from 0: its parameter scan point. | 
+ **table** | **str**| The table: &#39;values&#39;, or a Langevin batch table, &#39;mean&#39;, &#39;min&#39;, &#39;max&#39;, &#39;std-dev&#39;, &#39;cluster-counts&#39;, &#39;cluster-mean&#39;, &#39;cluster-overall&#39;. | 
+ **if_none_match** | **str**| The ETag of a copy the caller already has; 304 if the table has not changed since. | [optional] 
+
+### Return type
+
+[**NonSpatialTable**](NonSpatialTable.md)
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+ - **Content-Type**: Not defined
+ - **Accept**: application/json, application/vnd.apache.arrow.stream, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+**200** | The table. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+**304** | Not modified: If-None-Match names the table&#39;s current version. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+**400** | Problem validation-failed: an id in the path is not valid (code invalid-id); the table is not one of the tables named above (code invalid-value); the results are not non-spatial (code not-nonspatial). |  -  |
+**401** | Problem not-authenticated: a token was sent but is invalid or expired, or this server does not allow anonymous data reads and the caller is anonymous or its login has no linked VCell account. |  * WWW-Authenticate - Bearer <br>  |
+**403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. |  -  |
+**404** | Problem not-found: no such simulation, not one the caller can read, no such job index, or a table the dataset does not have (info.outputs.tables lists those it has). Problem no-results: the simulation has no results for this job. |  -  |
+**406** | Problem about:blank: neither JSON nor the Arrow stream is acceptable. |  -  |
+**413** | Problem too-large: the JSON form would have more values than its limit (ask for application/vnd.apache.arrow.stream), or the table has more values than one response may carry (export the results instead). Also when a caller who is not signed in (no token, or a login with no linked VCell account) asks for more than this server reads for such callers at once: sign in. |  -  |
+**426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+**429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+**500** | Problem internal-error: unexpected server error, such as a results file that cannot be read or parsed. |  -  |
+**503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
+
 # **get_particles**
 > Particles get_particles(simulation_id, job_index, time_index, species=species, if_none_match=if_none_match)
 
@@ -1007,6 +1554,640 @@ Name | Type | Description  | Notes
 **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
 **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
 **500** | Problem internal-error: unexpected server error, such as a particle file that cannot be read. |  -  |
+**503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
+
+# **get_vtu_field_values**
+> VtuFieldValues get_vtu_field_values(simulation_id, job_index, domain, time_index, variable, if_none_match=if_none_match)
+
+Get the values of one VTU variable at one saved time
+
+Returns the values of one variable of a job's VTU meshes at one saved time, one per cell (or point) of the variable's VTU mesh, in the mesh's order, as the desktop's 3D viewer reads them. The variable is named by its name and domain, as getVtuVariables lists it; functions stored with the results are evaluated on the server. A value is missing (null in JSON, a cleared validity bit in Arrow) where the results stored none. As an Arrow IPC stream (one float64 column 'value'; the schema metadata carries vcell.variable, vcell.domain, vcell.timeIndex, vcell.time, vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). Only results with VTU meshes, as the dataset's info.outputs.vtu says: Chombo results saved in Chombo's format, and moving boundary results (finite volume results have the mesh endpoints instead, and Chombo results saved only in VCell's format the field values and the Chombo mesh file); others are 400 unsupported-format. Readable by whoever can read the dataset's info. The ETag is the valuesVersion, which also depends on the representation; send it back in If-None-Match to get 304 while the values have not changed.
+
+### Example
+
+* OAuth Authentication (openId):
+```python
+import time
+import os
+import vcell_client
+from vcell_client.models.vtu_field_values import VtuFieldValues
+from vcell_client.rest import ApiException
+from pprint import pprint
+
+# Defining the host is optional and defaults to https://vcell.cam.uchc.edu
+# See configuration.py for a list of all supported configuration parameters.
+configuration = vcell_client.Configuration(
+    host = "https://vcell.cam.uchc.edu"
+)
+
+# The client must configure the authentication and authorization parameters
+# in accordance with the API server security policy.
+# Examples for each auth method are provided below, use the example that
+# satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
+
+# Enter a context with an instance of the API client
+with vcell_client.ApiClient(configuration) as api_client:
+    # Create an instance of the API class
+    api_instance = vcell_client.SimulationDataApi(api_client)
+    simulation_id = '301234567' # str | The simulation.
+    job_index = '0' # str | The job's index, from 0: its parameter scan point.
+    domain = 'subdomain1' # str | The variable's VTU domain, as getVtuVariables lists it.
+    time_index = 0 # int | The saved time: an index into the dataset's info.times, from 0.
+    variable = 'C_cyt' # str | The variable's name, as getVtuVariables lists it.
+    if_none_match = '\"51be0f9a2c7d4e18\"' # str | The ETag of a copy the caller already has; 304 if the values have not changed since. (optional)
+
+    try:
+        # Get the values of one VTU variable at one saved time
+        api_response = api_instance.get_vtu_field_values(simulation_id, job_index, domain, time_index, variable, if_none_match=if_none_match)
+        print("The response of SimulationDataApi->get_vtu_field_values:\n")
+        pprint(api_response)
+    except Exception as e:
+        print("Exception when calling SimulationDataApi->get_vtu_field_values: %s\n" % e)
+```
+
+
+
+### Parameters
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+ **simulation_id** | **str**| The simulation. | 
+ **job_index** | **str**| The job&#39;s index, from 0: its parameter scan point. | 
+ **domain** | **str**| The variable&#39;s VTU domain, as getVtuVariables lists it. | 
+ **time_index** | **int**| The saved time: an index into the dataset&#39;s info.times, from 0. | 
+ **variable** | **str**| The variable&#39;s name, as getVtuVariables lists it. | 
+ **if_none_match** | **str**| The ETag of a copy the caller already has; 304 if the values have not changed since. | [optional] 
+
+### Return type
+
+[**VtuFieldValues**](VtuFieldValues.md)
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+ - **Content-Type**: Not defined
+ - **Accept**: application/json, application/vnd.apache.arrow.stream, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+**200** | The values. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+**304** | Not modified: If-None-Match names the values&#39; current version. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+**400** | Problem validation-failed: an id in the path is not valid (code invalid-id); variable, domain or timeIndex is missing (code required); timeIndex is not a whole number, or a parameter is sent more than once (code invalid-value); timeIndex is not an index into the dataset&#39;s times (code out-of-range); getVtuVariables lists no such variable in that domain (code unknown-name); the results have no VTU values of the variable (code unsupported-variable); the results have no VTU meshes (info.outputs.vtu is false; code unsupported-format). |  -  |
+**401** | Problem not-authenticated: a token was sent but is invalid or expired, or this server does not allow anonymous data reads and the caller is anonymous or its login has no linked VCell account. |  * WWW-Authenticate - Bearer <br>  |
+**403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. |  -  |
+**404** | Problem not-found: no such simulation, not one the caller can read, or no such job index. Problem no-results: the simulation has no results for this job. |  -  |
+**406** | Problem about:blank: neither JSON nor the Arrow stream is acceptable. |  -  |
+**413** | Problem too-large: the JSON form would have more values than its limit (ask for application/vnd.apache.arrow.stream), or the variable more values than one response may carry. Also when a caller who is not signed in (no token, or a login with no linked VCell account) asks for more than this server reads for such callers at once: sign in. |  -  |
+**426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+**429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+**500** | Problem internal-error: unexpected server error, such as values that cannot be read or a stored function that cannot be evaluated. |  -  |
+**503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
+
+# **get_vtu_meshes**
+> VtuMeshes get_vtu_meshes(simulation_id, job_index, time_index, if_none_match=if_none_match)
+
+Get a job's VTU meshes at one saved time
+
+Returns the VTU meshes of one saved time of a job's results, one per VTU domain, as the desktop's 3D viewer reads them: as an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one row per domain, with columns 'domain' (string), 'time' (float64) and 'content' (binary, the VTU file's bytes unchanged); the schema metadata carries vcell.timeIndex, vcell.meshVersion and vcell.rowCount, which a reader must check) or as JSON (the files in base64), up to the JSON limit of bytes (413 above it). Chombo results have one mesh, at time index 0; moving boundary results one per saved time. The server writes the VTU files on first use, into its own scratch space, never into the results. Only results with VTU meshes, as the dataset's info.outputs.vtu says: Chombo results saved in Chombo's format, and moving boundary results (finite volume results have the mesh endpoints instead, and Chombo results saved only in VCell's format the field values and the Chombo mesh file); others are 400 unsupported-format. Readable by whoever can read the dataset's info. The ETag depends on the meshVersion and the representation; send it back in If-None-Match to get 304 while the mesh has not changed.
+
+### Example
+
+* OAuth Authentication (openId):
+```python
+import time
+import os
+import vcell_client
+from vcell_client.models.vtu_meshes import VtuMeshes
+from vcell_client.rest import ApiException
+from pprint import pprint
+
+# Defining the host is optional and defaults to https://vcell.cam.uchc.edu
+# See configuration.py for a list of all supported configuration parameters.
+configuration = vcell_client.Configuration(
+    host = "https://vcell.cam.uchc.edu"
+)
+
+# The client must configure the authentication and authorization parameters
+# in accordance with the API server security policy.
+# Examples for each auth method are provided below, use the example that
+# satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
+
+# Enter a context with an instance of the API client
+with vcell_client.ApiClient(configuration) as api_client:
+    # Create an instance of the API class
+    api_instance = vcell_client.SimulationDataApi(api_client)
+    simulation_id = '301234567' # str | The simulation.
+    job_index = '0' # str | The job's index, from 0: its parameter scan point.
+    time_index = 0 # int | The saved time: an index into the dataset's info.times, from 0 (only 0 for Chombo results).
+    if_none_match = '\"51be0f9a2c7d4e18\"' # str | The ETag of a copy the caller already has; 304 if the meshes have not changed since. (optional)
+
+    try:
+        # Get a job's VTU meshes at one saved time
+        api_response = api_instance.get_vtu_meshes(simulation_id, job_index, time_index, if_none_match=if_none_match)
+        print("The response of SimulationDataApi->get_vtu_meshes:\n")
+        pprint(api_response)
+    except Exception as e:
+        print("Exception when calling SimulationDataApi->get_vtu_meshes: %s\n" % e)
+```
+
+
+
+### Parameters
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+ **simulation_id** | **str**| The simulation. | 
+ **job_index** | **str**| The job&#39;s index, from 0: its parameter scan point. | 
+ **time_index** | **int**| The saved time: an index into the dataset&#39;s info.times, from 0 (only 0 for Chombo results). | 
+ **if_none_match** | **str**| The ETag of a copy the caller already has; 304 if the meshes have not changed since. | [optional] 
+
+### Return type
+
+[**VtuMeshes**](VtuMeshes.md)
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+ - **Content-Type**: Not defined
+ - **Accept**: application/json, application/vnd.apache.arrow.stream, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+**200** | The meshes. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+**304** | Not modified: If-None-Match names the meshes&#39; current version. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+**400** | Problem validation-failed: an id in the path is not valid (code invalid-id); timeIndex is missing (code required); timeIndex is not a whole number, or is sent more than once (code invalid-value); timeIndex is not an index into the dataset&#39;s times, or is not 0 for Chombo results (code out-of-range); the results have no VTU meshes (info.outputs.vtu is false; code unsupported-format). |  -  |
+**401** | Problem not-authenticated: a token was sent but is invalid or expired, or this server does not allow anonymous data reads and the caller is anonymous or its login has no linked VCell account. |  * WWW-Authenticate - Bearer <br>  |
+**403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. |  -  |
+**404** | Problem not-found: no such simulation, not one the caller can read, or no such job index. Problem no-results: the simulation has no results for this job. |  -  |
+**406** | Problem about:blank: neither JSON nor the Arrow stream is acceptable. |  -  |
+**413** | Problem too-large: the JSON form would carry more bytes than its limit (ask for application/vnd.apache.arrow.stream), or the meshes are larger than one response may carry. Also when a caller who is not signed in (no token, or a login with no linked VCell account) asks for more than this server reads for such callers at once: sign in. |  -  |
+**426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+**429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+**500** | Problem internal-error: unexpected server error, such as results whose VTU meshes cannot be written. |  -  |
+**503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
+
+# **get_vtu_variables**
+> VtuVariables get_vtu_variables(simulation_id, job_index, if_none_match=if_none_match)
+
+Get the variables of a job's VTU meshes
+
+Returns the variables of the VTU meshes of a job's results, as the desktop's 3D viewer lists them: each named by its name and VTU domain, with the kind of domain, whether its values are on cells or points, and whether it is a quantity of the mesh itself. Only results with VTU meshes, as the dataset's info.outputs.vtu says: Chombo results saved in Chombo's format, and moving boundary results (finite volume results have the mesh endpoints instead, and Chombo results saved only in VCell's format the field values and the Chombo mesh file); others are 400 unsupported-format. Readable by whoever can read the dataset's info. The ETag depends on the results' version; send it back in If-None-Match to get 304 while they have not changed.
+
+### Example
+
+* OAuth Authentication (openId):
+```python
+import time
+import os
+import vcell_client
+from vcell_client.models.vtu_variables import VtuVariables
+from vcell_client.rest import ApiException
+from pprint import pprint
+
+# Defining the host is optional and defaults to https://vcell.cam.uchc.edu
+# See configuration.py for a list of all supported configuration parameters.
+configuration = vcell_client.Configuration(
+    host = "https://vcell.cam.uchc.edu"
+)
+
+# The client must configure the authentication and authorization parameters
+# in accordance with the API server security policy.
+# Examples for each auth method are provided below, use the example that
+# satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
+
+# Enter a context with an instance of the API client
+with vcell_client.ApiClient(configuration) as api_client:
+    # Create an instance of the API class
+    api_instance = vcell_client.SimulationDataApi(api_client)
+    simulation_id = '301234567' # str | The simulation.
+    job_index = '0' # str | The job's index, from 0: its parameter scan point.
+    if_none_match = '\"51be0f9a2c7d4e18\"' # str | The ETag of a copy the caller already has; 304 if the variables have not changed since. (optional)
+
+    try:
+        # Get the variables of a job's VTU meshes
+        api_response = api_instance.get_vtu_variables(simulation_id, job_index, if_none_match=if_none_match)
+        print("The response of SimulationDataApi->get_vtu_variables:\n")
+        pprint(api_response)
+    except Exception as e:
+        print("Exception when calling SimulationDataApi->get_vtu_variables: %s\n" % e)
+```
+
+
+
+### Parameters
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+ **simulation_id** | **str**| The simulation. | 
+ **job_index** | **str**| The job&#39;s index, from 0: its parameter scan point. | 
+ **if_none_match** | **str**| The ETag of a copy the caller already has; 304 if the variables have not changed since. | [optional] 
+
+### Return type
+
+[**VtuVariables**](VtuVariables.md)
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+ - **Content-Type**: Not defined
+ - **Accept**: application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+**200** | The variables. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+**304** | Not modified: If-None-Match names the variables&#39; current version. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+**400** | Problem validation-failed: an id in the path is not valid (code invalid-id); the results have no VTU meshes (info.outputs.vtu is false; code unsupported-format). |  -  |
+**401** | Problem not-authenticated: a token was sent but is invalid or expired, or this server does not allow anonymous data reads and the caller is anonymous or its login has no linked VCell account. |  * WWW-Authenticate - Bearer <br>  |
+**403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. |  -  |
+**404** | Problem not-found: no such simulation, not one the caller can read, or no such job index. Problem no-results: the simulation has no results for this job. |  -  |
+**426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+**429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+**500** | Problem internal-error: unexpected server error, such as results that cannot be read. |  -  |
+**503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
+
+# **query_fenics_bundle_files**
+> FenicsBundleFiles query_fenics_bundle_files(simulation_id, job_index, fenics_bundle_files_query)
+
+Get several files of a job's FEniCSx results bundle
+
+Returns files of a job's FEniCSx results bundle, by their paths relative to the bundle (1 to 256): for the longest prefix of the paths that fits in one reply (8 MB of files, the first file always), one entry per path in request order, without content where the bundle has no such file (yet); the client asks again for the rest. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; columns 'path' (string) and 'content' (binary, null when absent); the schema metadata carries vcell.rowCount, which a reader must check) or as JSON (the files in base64, within the JSON limit of bytes). A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset's info; not cached. Desktop transport: the bundle's layout is the FEniCSx solver's, not a stable public contract; it may change with the solver.
+
+### Example
+
+* OAuth Authentication (openId):
+```python
+import time
+import os
+import vcell_client
+from vcell_client.models.fenics_bundle_files import FenicsBundleFiles
+from vcell_client.models.fenics_bundle_files_query import FenicsBundleFilesQuery
+from vcell_client.rest import ApiException
+from pprint import pprint
+
+# Defining the host is optional and defaults to https://vcell.cam.uchc.edu
+# See configuration.py for a list of all supported configuration parameters.
+configuration = vcell_client.Configuration(
+    host = "https://vcell.cam.uchc.edu"
+)
+
+# The client must configure the authentication and authorization parameters
+# in accordance with the API server security policy.
+# Examples for each auth method are provided below, use the example that
+# satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
+
+# Enter a context with an instance of the API client
+with vcell_client.ApiClient(configuration) as api_client:
+    # Create an instance of the API class
+    api_instance = vcell_client.SimulationDataApi(api_client)
+    simulation_id = '301234567' # str | The simulation.
+    job_index = '0' # str | The job's index, from 0: its parameter scan point.
+    fenics_bundle_files_query = vcell_client.FenicsBundleFilesQuery() # FenicsBundleFilesQuery | 
+
+    try:
+        # Get several files of a job's FEniCSx results bundle
+        api_response = api_instance.query_fenics_bundle_files(simulation_id, job_index, fenics_bundle_files_query)
+        print("The response of SimulationDataApi->query_fenics_bundle_files:\n")
+        pprint(api_response)
+    except Exception as e:
+        print("Exception when calling SimulationDataApi->query_fenics_bundle_files: %s\n" % e)
+```
+
+
+
+### Parameters
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+ **simulation_id** | **str**| The simulation. | 
+ **job_index** | **str**| The job&#39;s index, from 0: its parameter scan point. | 
+ **fenics_bundle_files_query** | [**FenicsBundleFilesQuery**](FenicsBundleFilesQuery.md)|  | 
+
+### Return type
+
+[**FenicsBundleFiles**](FenicsBundleFiles.md)
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+ - **Content-Type**: application/json
+ - **Accept**: application/json, application/vnd.apache.arrow.stream, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+**200** | The files of a prefix of the paths. |  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+**400** | Problem bad-request: the body is not JSON of this shape. Problem validation-failed: an id in the path is not valid (code invalid-id); paths is missing or empty (code required); more than 256 paths or a body over 1 MB (code too-many); a path is not a plain path relative to the bundle, escapes it or is not a regular file of it (code invalid-value); the results are not FEniCSx results (code unsupported-format). |  -  |
+**401** | Problem not-authenticated: a token was sent but is invalid or expired, or this server does not allow anonymous data reads and the caller is anonymous or its login has no linked VCell account. |  * WWW-Authenticate - Bearer <br>  |
+**403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. |  -  |
+**404** | Problem not-found: no such simulation, not one the caller can read, or no such job index. Problem no-results: the simulation has no results for this job. |  -  |
+**406** | Problem about:blank: neither JSON nor the Arrow stream is acceptable. |  -  |
+**411** | Problem about:blank: the request has no Content-Length (a chunked body); send the body with its length. |  -  |
+**413** | Problem too-large: a file is larger than one response may carry, or than the JSON limit (ask for application/vnd.apache.arrow.stream). Also when a caller who is not signed in (no token, or a login with no linked VCell account) asks for more than this server reads for such callers at once: sign in. |  -  |
+**415** | Problem about:blank: the body is not application/json. |  -  |
+**426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+**429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+**500** | Problem internal-error: unexpected server error, such as a file that cannot be read. |  -  |
+**503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
+
+# **query_fenics_bundle_located_samples**
+> FenicsLocatedSamples query_fenics_bundle_located_samples(simulation_id, job_index, fenics_located_samples_query)
+
+Locate points in a job's moving FEniCSx mesh row by row
+
+Locates lab-frame points (1 to 4,096, x, y, z) in a moving FEniCSx mesh at each row (1 to 1,000), as the desktop locates them, and returns per answered row the cell each point fell in (its index, VTK type and vertices), the located cells' vertices with their positions in that row, and the arrays' values (0 to 16 arrays) at those vertices, for the longest prefix of the rows that fits in one reply's values and work; the client asks again for the rest. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset's info; not cached. Desktop transport: the bundle's layout is the FEniCSx solver's, not a stable public contract; it may change with the solver.
+
+### Example
+
+* OAuth Authentication (openId):
+```python
+import time
+import os
+import vcell_client
+from vcell_client.models.fenics_located_samples import FenicsLocatedSamples
+from vcell_client.models.fenics_located_samples_query import FenicsLocatedSamplesQuery
+from vcell_client.rest import ApiException
+from pprint import pprint
+
+# Defining the host is optional and defaults to https://vcell.cam.uchc.edu
+# See configuration.py for a list of all supported configuration parameters.
+configuration = vcell_client.Configuration(
+    host = "https://vcell.cam.uchc.edu"
+)
+
+# The client must configure the authentication and authorization parameters
+# in accordance with the API server security policy.
+# Examples for each auth method are provided below, use the example that
+# satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
+
+# Enter a context with an instance of the API client
+with vcell_client.ApiClient(configuration) as api_client:
+    # Create an instance of the API class
+    api_instance = vcell_client.SimulationDataApi(api_client)
+    simulation_id = '301234567' # str | The simulation.
+    job_index = '0' # str | The job's index, from 0: its parameter scan point.
+    fenics_located_samples_query = vcell_client.FenicsLocatedSamplesQuery() # FenicsLocatedSamplesQuery | 
+
+    try:
+        # Locate points in a job's moving FEniCSx mesh row by row
+        api_response = api_instance.query_fenics_bundle_located_samples(simulation_id, job_index, fenics_located_samples_query)
+        print("The response of SimulationDataApi->query_fenics_bundle_located_samples:\n")
+        pprint(api_response)
+    except Exception as e:
+        print("Exception when calling SimulationDataApi->query_fenics_bundle_located_samples: %s\n" % e)
+```
+
+
+
+### Parameters
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+ **simulation_id** | **str**| The simulation. | 
+ **job_index** | **str**| The job&#39;s index, from 0: its parameter scan point. | 
+ **fenics_located_samples_query** | [**FenicsLocatedSamplesQuery**](FenicsLocatedSamplesQuery.md)|  | 
+
+### Return type
+
+[**FenicsLocatedSamples**](FenicsLocatedSamples.md)
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+ - **Content-Type**: application/json
+ - **Accept**: application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+**200** | The located samples of a prefix of the rows. |  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+**400** | Problem bad-request: the body is not JSON of this shape. Problem validation-failed: an id in the path is not valid (code invalid-id); meshPath, coordsPath, arrays, points or rows is missing (code required); more than 16 arrays, 4,096 points or 1,000 rows, or a body over 1 MB (code too-many); a path is not a plain relative path or names no file of the bundle, points are not finite x, y, z triples, the arrays do not fit the mesh, or a row is negative (code invalid-value); a row is past the arrays&#39; rows (code out-of-range); the results are not FEniCSx results (code unsupported-format). |  -  |
+**401** | Problem not-authenticated: a token was sent but is invalid or expired, or this server does not allow anonymous data reads and the caller is anonymous or its login has no linked VCell account. |  * WWW-Authenticate - Bearer <br>  |
+**403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. |  -  |
+**404** | Problem not-found: no such simulation, not one the caller can read, or no such job index. Problem no-results: the simulation has no results for this job. |  -  |
+**411** | Problem about:blank: the request has no Content-Length (a chunked body); send the body with its length. |  -  |
+**413** | Problem too-large: the reply needs more server memory than one read may hold. Also when a caller who is not signed in (no token, or a login with no linked VCell account) asks for more than this server reads for such callers at once: sign in. |  -  |
+**415** | Problem about:blank: the body is not application/json. |  -  |
+**426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+**429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+**500** | Problem internal-error: unexpected server error, such as a mesh that cannot be parsed. |  -  |
+**503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
+
+# **query_fenics_bundle_samples**
+> FenicsSamples query_fenics_bundle_samples(simulation_id, job_index, fenics_samples_query)
+
+Get some values of some arrays of a job's FEniCSx results bundle
+
+Returns, for each array (1 to 16, relative to the bundle, all of one row length), at each row (1 to 1,000), its values at the indices (1 to 65,536, strictly increasing), decoded on the server, for the longest prefix of the rows that fits in one reply (2^20 values for Arrow, the JSON limit for JSON); the client asks again for the rest. An unwritten row holds the array's fill value and is marked unwritten. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one row per (array, answered row), array-major, with columns 'array' (int32, an index into arrays), 'row' (int32), 'written' (bool) and 'values' (fixed-size list of float64, one per index); the schema metadata carries vcell.arrays, vcell.indices and vcell.rowCount, which a reader must check) or as JSON. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset's info; not cached. Desktop transport: the bundle's layout is the FEniCSx solver's, not a stable public contract; it may change with the solver.
+
+### Example
+
+* OAuth Authentication (openId):
+```python
+import time
+import os
+import vcell_client
+from vcell_client.models.fenics_samples import FenicsSamples
+from vcell_client.models.fenics_samples_query import FenicsSamplesQuery
+from vcell_client.rest import ApiException
+from pprint import pprint
+
+# Defining the host is optional and defaults to https://vcell.cam.uchc.edu
+# See configuration.py for a list of all supported configuration parameters.
+configuration = vcell_client.Configuration(
+    host = "https://vcell.cam.uchc.edu"
+)
+
+# The client must configure the authentication and authorization parameters
+# in accordance with the API server security policy.
+# Examples for each auth method are provided below, use the example that
+# satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
+
+# Enter a context with an instance of the API client
+with vcell_client.ApiClient(configuration) as api_client:
+    # Create an instance of the API class
+    api_instance = vcell_client.SimulationDataApi(api_client)
+    simulation_id = '301234567' # str | The simulation.
+    job_index = '0' # str | The job's index, from 0: its parameter scan point.
+    fenics_samples_query = vcell_client.FenicsSamplesQuery() # FenicsSamplesQuery | 
+
+    try:
+        # Get some values of some arrays of a job's FEniCSx results bundle
+        api_response = api_instance.query_fenics_bundle_samples(simulation_id, job_index, fenics_samples_query)
+        print("The response of SimulationDataApi->query_fenics_bundle_samples:\n")
+        pprint(api_response)
+    except Exception as e:
+        print("Exception when calling SimulationDataApi->query_fenics_bundle_samples: %s\n" % e)
+```
+
+
+
+### Parameters
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+ **simulation_id** | **str**| The simulation. | 
+ **job_index** | **str**| The job&#39;s index, from 0: its parameter scan point. | 
+ **fenics_samples_query** | [**FenicsSamplesQuery**](FenicsSamplesQuery.md)|  | 
+
+### Return type
+
+[**FenicsSamples**](FenicsSamples.md)
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+ - **Content-Type**: application/json
+ - **Accept**: application/json, application/vnd.apache.arrow.stream, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+**200** | The samples of a prefix of the rows. |  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+**400** | Problem bad-request: the body is not JSON of this shape. Problem validation-failed: an id in the path is not valid (code invalid-id); arrays, indices or rows is missing or empty (code required); more than 16 arrays, 65,536 indices or 1,000 rows, or a body over 1 MB (code too-many); an array path is not a plain relative path or names no array of the bundle, indices are not strictly increasing from 0 or lie outside a row, the arrays&#39; rows differ in length, a row is negative, or one row is more values than one reply (code invalid-value); a row is past the arrays&#39; rows (code out-of-range); the results are not FEniCSx results (code unsupported-format). |  -  |
+**401** | Problem not-authenticated: a token was sent but is invalid or expired, or this server does not allow anonymous data reads and the caller is anonymous or its login has no linked VCell account. |  * WWW-Authenticate - Bearer <br>  |
+**403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. |  -  |
+**404** | Problem not-found: no such simulation, not one the caller can read, or no such job index. Problem no-results: the simulation has no results for this job. |  -  |
+**406** | Problem about:blank: neither JSON nor the Arrow stream is acceptable. |  -  |
+**411** | Problem about:blank: the request has no Content-Length (a chunked body); send the body with its length. |  -  |
+**413** | Problem too-large: the samples need more server memory than one read may hold. Also when a caller who is not signed in (no token, or a login with no linked VCell account) asks for more than this server reads for such callers at once: sign in. |  -  |
+**415** | Problem about:blank: the body is not application/json. |  -  |
+**426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+**429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+**500** | Problem internal-error: unexpected server error, such as an array that cannot be decoded. |  -  |
+**503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
+
+# **query_field_data_field_values**
+> FieldValues query_field_data_field_values(field_data_id, field_values_query)
+
+Get the values of one field data variable at one saved time, with functions of the caller's own
+
+Returns what getFieldDataFieldValues returns, for a variable that may also be one of the functions the body defines, exactly as queryFieldValues does for a job's results (docs/api-v2-3d-viewer-data-design.md §4 E2): the same body, limits and evaluation. Readable by the field data's owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. A POST is not cached: the response carries the valuesVersion but no ETag.
+
+### Example
+
+* OAuth Authentication (openId):
+```python
+import time
+import os
+import vcell_client
+from vcell_client.models.field_values import FieldValues
+from vcell_client.models.field_values_query import FieldValuesQuery
+from vcell_client.rest import ApiException
+from pprint import pprint
+
+# Defining the host is optional and defaults to https://vcell.cam.uchc.edu
+# See configuration.py for a list of all supported configuration parameters.
+configuration = vcell_client.Configuration(
+    host = "https://vcell.cam.uchc.edu"
+)
+
+# The client must configure the authentication and authorization parameters
+# in accordance with the API server security policy.
+# Examples for each auth method are provided below, use the example that
+# satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
+
+# Enter a context with an instance of the API client
+with vcell_client.ApiClient(configuration) as api_client:
+    # Create an instance of the API class
+    api_instance = vcell_client.SimulationDataApi(api_client)
+    field_data_id = '301234568' # str | The field data set.
+    field_values_query = vcell_client.FieldValuesQuery() # FieldValuesQuery | 
+
+    try:
+        # Get the values of one field data variable at one saved time, with functions of the caller's own
+        api_response = api_instance.query_field_data_field_values(field_data_id, field_values_query)
+        print("The response of SimulationDataApi->query_field_data_field_values:\n")
+        pprint(api_response)
+    except Exception as e:
+        print("Exception when calling SimulationDataApi->query_field_data_field_values: %s\n" % e)
+```
+
+
+
+### Parameters
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+ **field_data_id** | **str**| The field data set. | 
+ **field_values_query** | [**FieldValuesQuery**](FieldValuesQuery.md)|  | 
+
+### Return type
+
+[**FieldValues**](FieldValues.md)
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+ - **Content-Type**: application/json
+ - **Accept**: application/json, application/vnd.apache.arrow.stream, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+**200** | The values. |  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+**400** | Problem bad-request: the body is not JSON of this shape. Problem validation-failed: as for queryFieldValues; and the field data id is not a number (code invalid-id). |  -  |
+**401** | Problem not-authenticated: as for the field data&#39;s info. |  * WWW-Authenticate - Bearer <br>  |
+**403** | Problem forbidden: as for the field data&#39;s info. |  -  |
+**404** | Problem not-found: no such field data, or not field data the caller can read. Problem no-results: the field data&#39;s files are missing. |  -  |
+**406** | Problem about:blank: neither JSON nor the Arrow stream is acceptable. |  -  |
+**411** | Problem about:blank: the request has no Content-Length (a chunked body); send the body with its length. |  -  |
+**413** | Problem too-large: the JSON form would have more values than its limit (ask for application/vnd.apache.arrow.stream, or for one subdomain), or the field more values than one response may carry. |  -  |
+**415** | Problem about:blank: the body is not application/json. |  -  |
+**426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+**429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+**500** | Problem internal-error: unexpected server error, such as stored values that cannot be read. |  -  |
 **503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)

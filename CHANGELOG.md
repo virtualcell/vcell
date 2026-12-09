@@ -15,6 +15,103 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 ## [Unreleased]
 
 ### Added
+- Desktop: the 3D viewer's data can be read over `/api/v2` (thin v2 step 10,
+  `docs/api-v2-3d-viewer-data-design.md`), behind a new switch that is **off by default**:
+  `-Dvcell.desktop.dataV2.viewerData=true`. With it on, the FEniCSx bundle reads (file, files, samples, located
+  samples), the VTU reads of Chombo and moving-boundary results (variables, meshes, field values) and Chombo meshes go to
+  the v2 endpoints instead of RPC, with RPC's answers unchanged (an absent bundle file is still `null`, batched reads
+  still answer a prefix). A signed-out user can then view public Chombo and moving-boundary results in the 3D viewer.
+  With it off (the default) these calls stay on RPC.
+
+### Changed
+- Desktop installers: prod (`rel`) installers are now built with the browser 3D field viewer and FEniCSx **on**
+  (`-Dvcell.fieldViewer.enabled=true`, `-Dvcell.fenics.enabled=true`), like dev and stage; both go live on prod at the
+  Jan 5, 2027 cutover (team decision 2026-12-07, superseding #2471's prod default). The per-site gates stay in
+  `docker/swarm/serverconfig-uch.sh` as a kill switch. Affects only prod installer builds.
+
+## [8.3.7.19] - 2026-12-07
+
+**Highlights.** Anonymous callers of `/api/v1` read public documents again instead of getting `500`, and Chombo
+simulations saved before 2017 load their task description. The desktop client opens straight into anonymous mode with a
+redesigned welcome window and New Application form, and a sign-in left waiting in the browser no longer blocks it.
+
+### Changed
+- Desktop (#2453): the welcome window opens straight into anonymous mode and signs in again if you did not log out last
+  time; Personal is split into Private, Shared With Others, Shared With Me and Public, with an option to list each model
+  on one line. The model window shows who owns the model (status bar and title bar) and no longer saves on closing when
+  you cancel saving someone else's model; *Open Model Database Explorer* is split into **Welcome Window** and
+  **Database Explorer**, and the Model Explorer opens shallow. In the BioModel editor the navigator has its own icons
+  and a **New Application** row in place of the [+] buttons; New Application is a three-column form (name, kind,
+  starting point and geometry; description, spatial or not, and a first simulation with its solver; warnings and
+  errors), available on your own models only (on someone else's, Save As... is offered). The reaction diagram folds its
+  tools into groups, physiology tables get a tool bar, expressions in tables are drawn sharp with superscript
+  exponents, rule-based depictions scale with the text, and files open in the system's own file dialog. The help pages
+  are updated to match.
+
+### Fixed
+- Desktop: a sign-in left waiting in the browser no longer blocks the client. Started with a saved sign-in whose
+  browser session had expired, VCell waited up to 10 minutes for the browser while holding its task dispatcher, so a
+  results viewer opened meanwhile stalled behind a modal "PDEDataViewer Setup..." progress dialog, again at every
+  parameter-scan job change, even after the user continued without signing in. Signing in again at VCell's start now
+  waits for the browser on a thread of its own, with a small non-modal *Signing in to VCell* notice whose
+  **Continue without signing in** cancels the wait and connects without signing in. Continuing without signing in,
+  signing in or up again, logging out and working offline each cancel any browser sign-in still waiting, which ends
+  quietly (no error dialog, and it never replaces the connection the user chose).
+- Chombo simulations saved before 2017 have a task description the reader refused, so the simulation loaded without
+  one (logged at `ERROR` with the whole text): a `MeshRefinement` of `RefinementLevel` blocks (written 2012-2015), or
+  `RefinementRoi` blocks that carry their own `TagsGrow` (2015-2017; "unexpected identifier 2"). Both now read into
+  the current form: each legacy level becomes a membrane ROI at that level (its ROI expression, or `1.0` without one),
+  and a legacy `TagsGrow` becomes the spec's `TagsGrow` unless the spec sets its own. The written format is unchanged.
+- `/api/v1`: anonymous reads of public documents answered `500` ("Improper parameters for getVersionables"):
+  `GET /bioModel/summaries`, `/bioModel/{id}/summary`, `/geometry/summaries`, `/geometry/{id}`, `/image/summaries`
+  and `/image/{id}`. Every v1 document read now resolves an anonymous caller the same way
+  (`UserRestService.getReaderFromIdentity`). `GET /bioModel/{id}/summary` answers `404` for a model the caller cannot
+  read (it answered `500`). `GET /geometry/summary/{id}` and `/image/summary/{id}` still read the caller's own
+  geometries and images only, so an anonymous caller gets `404` there (it got `500`).
+
+## [8.3.7.18] - 2026-12-07
+
+**Highlights.** Public Chombo results that answered `500` on `/api/v2` (and most likely through RPC, which shares the
+readers) now read: the post-processing statistics of runs with an exact solution, meshes with empty tables, and 2014-era
+meshes without `featurephasevols`. The VTU endpoints answer `400 unsupported-format` for Chombo results saved only in
+VCell's format, and a failed `squeue` is named in the sched log instead of an NPE.
+
+### Added
+- `/api/v2` `info.outputs.vtu` (additive): true for moving boundary results and for Chombo results saved in Chombo's
+  format; false for Chombo results saved in VCell's format (`SaveChomboOutput=false`). If the `.simtask.xml` cannot be
+  read the flag stays true (logged at warn).
+
+### Fixed
+- `/api/v2` VTU (`vtu/variables`, `vtu/meshes`, `vtu/field-values`, #2491): a Chombo result saved in VCell's format has no
+  Chombo HDF5 files to build VTU from; the three endpoints now answer `400 validation-failed`, code
+  `unsupported-format`, before any VTU read, instead of `500` (53 of 93 public Chombo results on dev). The Chombo mesh
+  file and the field values still serve these results. RPC is unchanged (`SimulationData.hasChomboFormatOutput()` is the
+  extracted check `getChomboFiles` already made).
+- Chombo readers (#2492), three failures on public results, each an `info` `500` (30 of 33 runs) or a VTU `500`:
+  `Hdf5PostProcessor.StatisticType` knew neither `l2Error` nor `L2Error` nor `maxError` (post-processing files of runs with
+  an `EXACT` solution), and variables are now numbered in the order their names appear instead of by `channel / 4`
+  (Chombo writes 2, 4 or 6 statistics per variable, Smoldyn 2); `CartesianMeshChombo` and `ChomboFileReader` read a
+  mesh table with zero rows as an empty table (`ArrayIndexOutOfBoundsException: 1` after the HDF5 library switch);
+  `ChomboFileReader.readMesh` no longer throws an NPE on meshes written before `featurephasevols`. RPC goes through the
+  same readers, so it most likely failed the same way.
+- sched (#2486): a failed `squeue` (ssh failing on every host) is reported as `squeue failed (exit N): stderr`, and empty
+  `squeue` output as an `IOException`, instead of an NPE on the missing header. Log message only: every caller takes
+  the same catch path as before; the state machine, dispatch and kill decisions are unchanged.
+
+### Notes for API consumers
+- `/api/v2`: `info.outputs` gains `vtu` (additive). The VTU endpoints answer `400` `unsupported-format` where they
+  answered `500` for Chombo results saved in VCell's format; check `info.outputs.vtu` first.
+- Desktop RPC wire is unchanged.
+
+## [8.3.7.17] - 2026-12-06
+
+**Highlights.** The `/api/v2` data area gains the non-spatial results (ODE, stochastic, NFSim and Langevin tables and
+files) and the 3D viewer's remaining data (VTU, FEniCSx bundles, Chombo mesh), server side only: the desktop still uses
+RPC for them until a later switch after a dev soak. The v1 MathModel endpoints no longer answer `500` to anonymous
+callers, and an unsupported `Accept` header answers `406` instead of `500`. The RPC wire-compatibility gates (core and
+strong tier) land, and the Database service checks read access when returning a simulation.
+
+### Added
 - RPC wire compatibility, core tier (docs/rpc-wire-compatibility.md): server releases must stay wire-compatible with
   desktops from the 2027-01-05 master-line release on, as long as the desktop still uses RPC. The 186 unpinned classes
   that the live RPC calls can carry now declare `serialVersionUID`, each pinned to the value it already computed, so
@@ -30,14 +127,63 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   them with the current code and checks the current writer; a new workflow, `rpc-wire-reverse`
   (`tools/rpc-wire-reverse-check.sh`), checks that the baseline release's jars read what the current code writes. The
   baseline is one value, `rpc-wire/baseline-ref`: `master` until the 2027-01-05 release tag exists.
-
+- `/api/v2` non-spatial results, server side (docs/api-v2-nonspatial-results-design.md, thin v2; NS-1 to NS-6 decided
+  2026-12-06): `GET /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/tables/{table}` (`getNonSpatialTable`;
+  `values`, the results table of ODE, stochastic, NFSim and Langevin results, replacing RPC `getODEData`, and the seven
+  Langevin batch tables `mean`, `min`, `max`, `std-dev`, `cluster-counts`, `cluster-mean`, `cluster-overall`, replacing
+  `getLangevinBatchResultSet`), as Arrow or JSON, function columns as expressions only (the client evaluates them, as
+  today); `…/langevin-trajectory` and `…/langevin-trajectory/site-ids` (`getLangevinTrajectory`, `getLangevinSiteIds`:
+  the SpringSaLaD viewer file and `SiteIDs.csv`, streamed as stored, replacing `getLangevinTrajectory`);
+  `…/nfsim-species` (`getNfsimSpecies`, replacing `getNFSimMolecularConfigurations`). `info.outputs` gains `tables`,
+  `langevinTrajectory` and `langevinSiteIds` (its `resultsVersion` representation is now `dataset-info/4`, and covers
+  the batch files). Public results are readable signed out, as every data endpoint. Limits: tables at
+  `vcell.api.data.field-max-values` (2^24 values) and the JSON cap, files at the new `vcell.api.data.file-max-bytes`
+  (256 MB), `413` pointing to the export; reads take the data area's byte reservations and D-20 size debits (a file its
+  length). Table reads never enter the shared `Cachetable`; the multi-trial statistics file (`hdf5FileBytes`) is not
+  served (NS-4). Feature group `data.nonspatial`. The desktop keeps RPC for these until a later PR switches it after a
+  dev soak; the RPC handlers are unchanged on the wire.
+- `/api/v2` data area: the 3D viewer's remaining data as thin v2 (docs/api-v2-3d-viewer-data-design.md, decisions
+  VD-1 to VD-6), server side only; the desktop still uses RPC for these until its switch, after a dev soak and
+  measurement. Under `/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}`: `vtu/variables`, `vtu/meshes` (Arrow
+  table of domain, time, VTU bytes, or JSON) and `vtu/field-values` for Chombo and moving boundary results (RPC
+  `getVtuVarInfos`, `getEmptyVtuMeshFiles`, `getVtuMeshData`), the VTU written into a pod-local scratch directory, never
+  into storage (`vcell.api.data.vtu-scratch-dir`, `vtu-scratch-bytes`, default 2 GiB, swept least recently used first;
+  `vtu-max-bytes`, 128 MB); `fenics-bundle/file` (streamed, `bundle-file-max-bytes`, 128 MB), `fenics-bundle/files/query`,
+  `samples/query` and `located-samples/query` for FEniCSx bundles (RPC `getFenicsBundleFile(s)`,
+  `getFenicsBundleSamples`, `getFenicsBundleLocatedSamples`), documented as desktop transport, not a stable contract;
+  `meshes/{meshId}/chombo-file`, the Chombo `.mesh.hdf5` as stored. And `POST /api/v2/data/field-data/{fieldDataId}/field-values/query`,
+  the caller's own functions over field data. Capabilities feature groups `data.vtu` and `data.fenics-bundle`. The same
+  access, D-20 anonymous shares and memory reservations as the other data endpoints. The RPC methods stay in the RPC
+  wire gate's live scope (VD-6).
 
 ### Changed
+- `/api/v2` `field-values`: post-processing variables are served as stored, on their own grid (`kind`
+  `postprocessing`, `meshId` `post-processing`, no subdomain), instead of `400 unsupported-variable`
+  (docs/api-v2-3d-viewer-data-design.md VD-5). Contour variables are still refused.
+- vcell-rest gzips `application/xml` responses (a FEniCSx bundle's VTU meshes).
 - `DerivativeNode.symbolTableEntryVariable` is `transient`, like `ASTIdNode`'s binding, so a derivative expression no
   longer serializes its symbol table. Compatible both ways with desktops that still send the field.
 
+### Fixed
+- `/api/v1`: an anonymous `GET /api/v1/mathModel/{id}` (and `/summary/{id}`, `/summaries`) answered `500` ("Improper parameters
+  for getVersionables"); it now behaves like the BioModel endpoints (public models readable, others refused). An
+  unsupported `Accept` header (e.g. `application/xml` on bioModel `vcml_download`) answered `500`; the catch-all mapper
+  now keeps the status of a 4xx `WebApplicationException` (`406`, `405`, `415`, ...). #2458, #2459
+
 ### Security
-- Database service: access checks for the `getSimulationXML` RPC method.
+- Database service: `getSimulationXML` checks read access when returning a simulation.
+
+### Changed (docs)
+- Characterization tests and measurement scripts for the `/api/v2` documents design (#2482); tests and docs only, no
+  behaviour change.
+
+### Notes for API consumers
+- `/api/v1`: `vcml_download` (and other endpoints) called with an unsupported `Accept`, e.g. `Accept: application/xml` on
+  bioModel `vcml_download`, now answers `406` instead of `500`. Anonymous `GET /api/v1/mathModel/...` follows the
+  BioModel rules instead of answering `500`.
+- `/api/v2`: new data endpoints (feature groups `data.nonspatial`, `data.vtu`, `data.fenics-bundle` in capabilities).
+  `dataset-info/4` replaces the previous representation, so a dataset's info ETag changes once after this release.
+- Desktop RPC wire is unchanged.
 
 ## [8.3.7.16] - 2026-12-06
 

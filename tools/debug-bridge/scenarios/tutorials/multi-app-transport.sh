@@ -299,8 +299,9 @@ fi
 step "Non-spatial deterministic copy, and a parameter fit against that run"
 copy_app "Non-Spatial>Deterministic" "Non-Spatial Deterministic"
 
+# Parameter Estimation lists the tasks; Add Task names one and opens it on its Parameters
 must tab name=ApplicationTabbedPane "Parameter Estimation" >/dev/null; sleep 4
-must click name=NewAnalysisTaskButton >/dev/null; sleep 5
+must click name=AddEstimationTaskButton >/dev/null; sleep 5
 must settext name=OptionPane.textField "Fit Kf" >/dev/null; sleep 1
 answer OK; sleep 6
 
