@@ -1234,6 +1234,10 @@ public class SimulationDataStore {
     public FieldReader setFieldLimitsForTesting(Long inflight, Long cacheBytes, Long maxValues, long jsonMax,
                                                 Integer batchValues, long maxWork) {
         synchronized (this) {
+            NonSpatialReader tables = nonSpatialReader;
+            if (tables != null) {
+                tables.clearTableCache();   // its entries are retained from the reservations being replaced
+            }
             fieldReader = inflight == null ? null
                     : newFieldReader(inflight, cacheBytes, maxValues, jsonMax, batchValues, maxWork);
             return fieldReader;

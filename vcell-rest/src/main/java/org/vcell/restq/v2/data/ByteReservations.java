@@ -220,20 +220,26 @@ public final class ByteReservations {
         return true;
     }
 
-    /** Takes {@code bytes} from the budget for a read, asking the reclaimer for retained bytes if it must. */
+    /** Attempts of {@link #takeOrReclaim} that reclaim only what is missing, before it reclaims everything retained. */
+    static final int RECLAIM_ATTEMPTS = 3;
+
+    /**
+     * Takes {@code bytes} from the budget for a read, asking the reclaimer for retained bytes if it must. A cache may
+     * retain bytes a reclaim just freed, and other reads take bytes concurrently, so it asks again, and at last for
+     * everything retained: a read is refused only when the cache holds nothing it could give up (#review of NS-7).
+     */
     private boolean takeOrReclaim(long bytes) {
-        if (take(bytes)) {
-            return true;
-        }
-        Reclaimer r = reclaimer;
-        if (r == null || retained.get() == 0) {
-            return false;
-        }
-        long missing = used.get() + bytes - capacity;
-        if (missing > 0) {
+        for (int attempt = 0; ; attempt++) {
+            if (take(bytes)) {
+                return true;
+            }
+            Reclaimer r = reclaimer;
+            if (r == null || retained.get() == 0 || attempt > RECLAIM_ATTEMPTS) {
+                return false;
+            }
+            long missing = attempt < RECLAIM_ATTEMPTS ? Math.max(1, used.get() + bytes - capacity) : Long.MAX_VALUE;
             r.reclaim(missing);
         }
-        return take(bytes);
     }
 
     /** Takes {@code bytes} from {@link #used} if the budget has them. */
@@ -373,7 +379,8 @@ public final class ByteReservations {
                     if (anonymous) {
                         anonymousReserved.addAndGet(-delta);
                     }
-                    lg.debug("field reads: {} bytes reserved of {}, refusing {} more for {}", reserved.get(), capacity, delta, what);
+                    lg.debug("field reads: {} bytes reserved and {} retained of {}, refusing {} more for {}", reserved.get(),
+                            retained.get(), capacity, delta, what);
                     throw new ServiceUnavailableException("The server is reading too much data now. Try again later.",
                             retryAfterSeconds, null);
                 }

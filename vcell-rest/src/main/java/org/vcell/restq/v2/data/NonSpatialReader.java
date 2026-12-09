@@ -155,9 +155,10 @@ public final class NonSpatialReader {
     public NonSpatialTableRead table(ResolvedDataset dataset, NonSpatialTableId table, BulkRepresentations.Form form)
             throws DataAccessException {
         String what = "table " + table.value() + " of " + dataset;
-        ByteReservations.Reservation reservation = reservations.get().open(what, dataset.share());
+        ByteReservations budget = reservations.get();
+        ByteReservations.Reservation reservation = budget.open(what, dataset.share());
         try {
-            return onStorage(dataset, what, () -> tableOnWorker(dataset, table, form, reservation));
+            return onStorage(dataset, what, () -> tableOnWorker(dataset, table, form, budget, reservation));
         } catch (RuntimeException | Error | DataAccessException e) {
             reservation.close();
             throw e;
@@ -177,7 +178,8 @@ public final class NonSpatialReader {
     }
 
     private NonSpatialTableRead tableOnWorker(ResolvedDataset dataset, NonSpatialTableId table,
-                                              BulkRepresentations.Form form, ByteReservations.Reservation reservation)
+                                              BulkRepresentations.Form form, ByteReservations budget,
+                                              ByteReservations.Reservation reservation)
             throws DataAccessException {
         long started = System.nanoTime();
         DatasetStorage store = storage.get();
@@ -192,7 +194,7 @@ public final class NonSpatialReader {
             long boundBytes = READ_BYTES_PER_VALUE * bound + responseBoundBytes(bound, form);
             reservation.resize(Math.min(boundBytes, Math.max(1, reservation.capacity() / 4)));
             return store.readTable(id, table);
-        }, reservations.get());
+        }, budget);
         RowColumnResultSet data = found.data;
         if (data == null) {
             throw noSuchTable(dataset, table);   // its file went away since it was listed

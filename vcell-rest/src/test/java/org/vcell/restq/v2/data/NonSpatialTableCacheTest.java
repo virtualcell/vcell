@@ -439,8 +439,7 @@ public class NonSpatialTableCacheTest {
         // a read needing half the budget while the cache holds most of it: the cache gives way, the read is not refused
         ByteReservations.Reservation big = rig.reservations.open("a large field");
         big.resize(MB);
-        assertTrue(rig.cache().evictions() > 0, "reads evicted entries rather than being refused");
-        assertTrue(rig.reservations.retainedBytes() < retained);
+        assertTrue(rig.reservations.retainedBytes() < retained, "the large read evicted entries rather than being refused");
         assertTrue(rig.reservations.reservedBytes() + rig.reservations.retainedBytes() <= 2 * MB);
         big.close();
         // what was evicted is parsed again, and still RPC's answer
@@ -476,6 +475,38 @@ public class NonSpatialTableCacheTest {
         assertEquals(0, budget.reservedBytes());
         budget.release(700);
         assertEquals(0, budget.retainedBytes());
+    }
+
+    /**
+     * A cache that retains the bytes a reclaim just freed (a concurrent parse being kept) does not get the read refused:
+     * the read asks again (review of NS-7, finding 1). Negative control: a reclaimer whose freed bytes are always taken
+     * back, with nothing left to give, refuses the read.
+     */
+    @Test
+    public void aReadAsksAgainWhenAConcurrentRetainTakesWhatItFreed() {
+        ByteReservations budget = new ByteReservations(1_000, Duration.ofMinutes(5), 10);
+        long[] held = {900};
+        assertTrue(budget.retain(900));
+        AtomicInteger asked = new AtomicInteger();
+        budget.setReclaimer(bytes -> {
+            long give = Math.min(held[0], Math.max(bytes, 100));
+            held[0] -= give;
+            budget.release(give);
+            if (asked.incrementAndGet() == 1) {
+                assertTrue(budget.retain(give), "another worker keeps a table with the freed bytes");
+                held[0] += give;
+            }
+        });
+        ByteReservations.Reservation read = budget.open("read");
+        read.resize(300);
+        assertTrue(asked.get() >= 2, "asked again after the race");
+        assertTrue(budget.reservedBytes() + budget.retainedBytes() <= 1_000);
+        read.close();
+
+        ByteReservations greedy = new ByteReservations(1_000, Duration.ofMinutes(5), 10);
+        assertTrue(greedy.retain(1_000));
+        greedy.setReclaimer(bytes -> { });   // frees nothing
+        assertThrows(ServiceUnavailableException.class, () -> greedy.open("read").resize(300));
     }
 
     /**
@@ -584,7 +615,11 @@ public class NonSpatialTableCacheTest {
                 loads.incrementAndGet();
                 return table(3);
             }, budget));
-            Thread.sleep(200);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (cache.waiting() == 0 && System.nanoTime() < deadline) {
+                Thread.sleep(5);
+            }
+            assertEquals(1, cache.waiting(), "the second caller waits on the first one's parse");
             release.countDown();
             assertThrows(java.util.concurrent.ExecutionException.class, refused::get);
             TableCache.Lookup found = waiter.get(10, TimeUnit.SECONDS);

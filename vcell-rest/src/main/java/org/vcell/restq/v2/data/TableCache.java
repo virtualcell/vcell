@@ -87,6 +87,8 @@ final class TableCache implements ByteReservations.Reclaimer {
     private final AtomicLong parses = new AtomicLong();
     private final AtomicLong evictions = new AtomicLong();
     private final AtomicLong notKept = new AtomicLong();
+    /** Callers waiting on another caller's parse now (tests). */
+    private final AtomicLong waiting = new AtomicLong();
 
     /**
      * @param maxBytes {@code vcell.api.data.table-cache-bytes}; 0: nothing is kept (every read parses, single flight
@@ -121,6 +123,7 @@ final class TableCache implements ByteReservations.Reclaimer {
         CompletableFuture<RowColumnResultSet> mine = new CompletableFuture<>();
         CompletableFuture<RowColumnResultSet> theirs = loads.putIfAbsent(key, mine);
         if (theirs != null) {
+            waiting.incrementAndGet();
             try {
                 RowColumnResultSet data = await(theirs);
                 hits.incrementAndGet();
@@ -131,6 +134,8 @@ final class TableCache implements ByteReservations.Reclaimer {
                     return getOrLoad(key, loader, budget, false);
                 }
                 throw e;
+            } finally {
+                waiting.decrementAndGet();
             }
         }
         try {
@@ -201,13 +206,15 @@ final class TableCache implements ByteReservations.Reclaimer {
                 evicted.add(old);
             }
             evictUntil(maxBytes - weight, evicted);
+            // the evicted entries' bytes go back before the retain (release touches only the budget's counters), so a
+            // nearly full budget does not drop old entries and then refuse the new one for their bytes
+            release(evicted);
             kept = budget.retain(weight);
             if (kept) {
                 entries.put(key, new Entry(data, weight, budget));
                 bytes += weight;
             }
         }
-        release(evicted);
         if (!kept) {
             notKept.incrementAndGet();
             lg.debug("table cache: {} bytes not kept for {}, the read budget is full", weight, key);
@@ -275,6 +282,11 @@ final class TableCache implements ByteReservations.Reclaimer {
     /** Parses run. */
     long parses() {
         return parses.get();
+    }
+
+    /** Callers waiting on another caller's parse now. */
+    long waiting() {
+        return waiting.get();
     }
 
     long evictions() {
