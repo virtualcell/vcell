@@ -93,7 +93,8 @@ import org.vcell.vis.io.VtuVarInfo;
  *   <li>failures: Chombo results saved only in VCell's format fail on both (v2's {@code 400 unsupported-format} is the
  *       {@link DataAccessException} RPC throws), and a non-empty {@code OutputContext} is refused;</li>
  *   <li>a signed-out caller reads a public dataset; with the group switch off (negative control) nothing reaches the
- *       3D viewer endpoints and every call is RPC's.</li>
+ *       3D viewer endpoints and every call is RPC's, except the Chombo mesh, which is M1 whatever the group switch says
+ *       (lead architect, 2026-12-09).</li>
  * </ul>
  */
 @QuarkusTest
@@ -555,7 +556,7 @@ public class DesktopViewerDataFacadeEquivalenceTest {
         }
     }
 
-    /** Negative control: with the group switch off, every call is RPC's and nothing reaches the 3D viewer endpoints. */
+    /** Negative control: with the group switch off, every 3D viewer call is RPC's; only the Chombo mesh is still M1. */
     @Test
     public void withTheGroupSwitchOffEveryCallIsRpc() throws Exception {
         use(install(ViewerDataResourceTest.CHOMBO, false));
@@ -568,8 +569,9 @@ public class DesktopViewerDataFacadeEquivalenceTest {
             w.facade().getEmptyVtuMeshFiles(w.id(), 0);
             w.facade().getVtuMeshData(NONE, w.id(), vars[0], times[0]);
             assertNull(w.facade().getFenicsBundleFile(w.id(), ".zattrs"), "no bundle: RPC's null");
-            assertEquals(List.of(), w.v2().viewer, "no 3D viewer data request");
-            assertEquals(List.of("getMesh", "getVtuVarInfos", "getEmptyVtuMeshFiles", "getVtuMeshData", "getFenicsBundleFile"),
+            // the Chombo mesh is not in the group (lead architect, 2026-12-09): M1 with the group switch off too
+            assertEquals(List.of("chombo-file 200"), w.v2().viewer, "no 3D viewer data request, only M1");
+            assertEquals(List.of("getVtuVarInfos", "getEmptyVtuMeshFiles", "getVtuMeshData", "getFenicsBundleFile"),
                     w.rpc().calls);
         } finally {
             storage.restoreRpcPrimary();

@@ -9,6 +9,7 @@ import org.vcell.util.Matchable;
 import cbit.vcell.math.VCML;
 
 public class TimeInterval implements Matchable, Serializable {
+	private static final long serialVersionUID = -8555768835080081481L;
 
 	private double startingTime;
 	private double endingTime;

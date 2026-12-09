@@ -18,10 +18,13 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 - Desktop: the 3D viewer's data can be read over `/api/v2` (thin v2 step 10,
   `docs/api-v2-3d-viewer-data-design.md`), behind a new switch that is **off by default**:
   `-Dvcell.desktop.dataV2.viewerData=true`. With it on, the FEniCSx bundle reads (file, files, samples, located
-  samples), the VTU reads of Chombo and moving-boundary results (variables, meshes, field values) and Chombo meshes go to
-  the v2 endpoints instead of RPC, with RPC's answers unchanged (an absent bundle file is still `null`, batched reads
-  still answer a prefix). A signed-out user can then view public Chombo and moving-boundary results in the 3D viewer.
-  With it off (the default) these calls stay on RPC.
+  samples) and the VTU reads of Chombo and moving-boundary results (variables, meshes, field values) go to the v2
+  endpoints instead of RPC, with RPC's answers unchanged (an absent bundle file is still `null`, batched reads still
+  answer a prefix). A signed-out user can then view public Chombo and moving-boundary results in the 3D viewer. With it
+  off (the default) these calls stay on RPC.
+- Desktop: a Chombo result's mesh is read over `/api/v2` (`meshes/{meshId}/chombo-file`) whatever the 3D viewer switch
+  says (lead architect, 2026-12-09); only `-Dvcell.desktop.dataV2=false` sends it to RPC. A signed-out user can open
+  public Chombo results in the 2D viewer with the 3D viewer switch off, as 8.1's guests could.
 - Data service: an optional daily retention sweep for the legacy export directory, **off by default**
   (`VCELL_EXPORT_LEGACY_RETENTION_ENABLED`). When on, it removes export files (`<id>.<ext>` directly in the directory)
   older than `VCELL_EXPORT_LEGACY_RETENTION_DAYS` (default 30) by modification time, and is a dry run that only logs
@@ -32,6 +35,11 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 - Exports (RPC and `/api/v1/export`): export job ids, which also name the export files, are now random positive
   63-bit values from `SecureRandom`, as decided for v2 exports (EX-4). They stay numeric (`long`), so desktops,
   the event mapper and the desktop's export history are unchanged; ids are now up to 19 digits long.
+- rest-data: `located-samples/query` (B4, the 3D viewer's located FEniCSx samples) keeps parsed segment meshes for
+  re-reads instead of re-parsing the VTU mesh on every request (new `vcell.api.data.mesh-cache-bytes`, 64 MB, retained
+  from `inflight-bytes` like the non-spatial table cache; `vcell_api_data_mesh_cache_bytes` gauge). The dev soak found
+  it slower than RPC D10 (p50 96 vs 56 ms) on a 23,205-tetrahedron moving mesh; on a mesh of that size a re-read now
+  takes about half the time and allocates 10 MB less. Answers are unchanged.
 - API v2 (`rest-data`, NS-7): re-reads of a non-spatial table (`GET .../jobs/{job}/tables/{table}`, ODE `values` and
   the SpringSaLaD batch tables) are answered from a per-pod cache of parsed tables instead of re-parsing the results
   file. The dev soak found re-reads of 173 MB and 612 MB `.ida` results 21x slower than RPC, whose data service caches
@@ -117,6 +125,14 @@ redesigned welcome window and New Application form, and a sign-in left waiting i
   are updated to match.
 
 ### Fixed
+- RPC wire compatibility: the desktop's job list (`getSimpleJobStatus`, still sent over RPC for queries `/api/v2`
+  cannot answer) works again for desktops 8.2.0.09 to 8.3.7.13 when a listed job is running (earlier builds, 8.1 included, have a
+  different `SimulationMessage` UID and are refused at the prod cutover). #2451 had changed the computed
+  `serialVersionUID` of `RunningStateInfo`, so those desktops failed with `InvalidClassException`; it is pinned back to
+  its earlier value (the added `estimatedDurationSec` reads as `null` on either side). `RefinementRoi`, whose UID #2496
+  changed the same way, is pinned back too. `getSimpleJobStatus` now belongs to the wire gate's live scope, which pins
+  the 32 other classes it carries at their current values (wire unchanged). Desktops 8.3.7.14 to 8.3.9.01 (dev and
+  stage builds only) have the changed values and fail on such a job list until they update.
 - Desktop: a sign-in left waiting in the browser no longer blocks the client. Started with a saved sign-in whose
   browser session had expired, VCell waited up to 10 minutes for the browser while holding its task dispatcher, so a
   results viewer opened meanwhile stalled behind a modal "PDEDataViewer Setup..." progress dialog, again at every
