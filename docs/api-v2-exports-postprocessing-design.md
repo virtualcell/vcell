@@ -1,8 +1,9 @@
 # API v2: thin v2 for exports (D17) and post-processing data (D18) (design)
 
 Status: **proposed 2026-12-07, decided 2026-12-09** (lead architect; every question in §10, EX-1 to EX-11 and PP-1
-to PP-7, is decided): EX-1 **against the recommendation** (one endpoint per format), EX-8 **against the
-recommendation** (new N5 under random keys at `/n5Data`, no token), the rest as recommended. Nothing here is built.
+to PP-7, is decided): EX-1 **against the recommendation** (one endpoint per format; request bodies grouped in five
+families, amended 2026-12-09), EX-8 **against the recommendation** (new N5 under random keys at `/n5Data`, no
+token), the rest as recommended. Nothing here is built.
 
 It moves the last two data RPC families the desktop calls, apart from the time-series group, to `/api/v2` as
 **thin v2** (lead architect, 2026-12-06):
@@ -864,6 +865,8 @@ type, one lifecycle; (c) puts domain classes on the wire, which NS §3 and the w
 
 _Decided 2026-12-09 (lead architect): EX-1, **not the recommendation**: option (b), and per format rather than per family: one endpoint per format, `POST /api/v2/data/exports/{format}` (twelve, §4.1). This changes the proposal: §4.1's endpoint list and §4.2's request types are adjusted; X2-X4 are unchanged._
 
+_2026-12-09: request bodies grouped by family (lead architect: break apart the RPC request where easy). The twelve paths and operationIds stay; the request bodies no longer each carry the whole RPC `ExportSpecs` (one shared `ExportData` with every format's geometry and selections, and per-format options records such as an `ImageExportOptions` mixing still-image and animation fields). They fall into five families, each carrying only what its exporter reads (§4.1, §4.2): tables (`csv`, `hdf5`: a `simulations` list replacing the single simulation and `ASCIISpecs`' extra ones; geometry selections, slice or full), images (`gif`, `jpeg`), animations (`animated-gif` on `ImageSpecs`, `quicktime` on `MovieSpecs`), volumes and meshes (`nrrd`, `ucd`, `vtk-image`, `vtk-unstructured`, `ply`: geometry for NRRD only) and N5 (no geometry). No client time array; selections as DTOs; labels optional display data; fields no exporter reads dropped (§4.2's table); the format only from the path. Still thin v2: the export pod maps each family request back to the same `ExportSpecs`. A body that does not fit its path is `400 invalid-options` (§4.8)._
+
 **EX-2. Where the export runs and how the request reaches it.**
 (a) rest-data validates, checks access and records the job, then publishes to Artemis `export-request`; the export pod
 runs it (§4.3). (b) rest-data runs exports in-process. (c) Keep the data pod's JMS path, called from rest-data.
@@ -999,6 +1002,6 @@ _Decided 2026-12-09 (lead architect): PP-7: option (a). Aim at the Jan 5, 2027 r
 
 **Defaults proposed without a question** (overturnable): the paths and operationIds; X3's file name in the path; no
 list endpoint; `assembling` as the initial state; the limits of §4.8 and §5.3; 4 h timeout; contour selections
-refused; the facade's 30 s status read; streaming downloads to a temporary file; `no-output` and `format-mismatch`
+refused; the facade's 30 s status read; streaming downloads to a temporary file; `no-output` and `invalid-options`
 codes; P3's column naming; every export format kept (step 1's counts may show some unused; dropping one is a
 separate decision).
