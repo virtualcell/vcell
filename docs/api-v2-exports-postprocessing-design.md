@@ -1,7 +1,8 @@
 # API v2: thin v2 for exports (D17) and post-processing data (D18) (design)
 
-Status: **proposed 2026-12-07**. Nothing here is decided or built. Every question in §10 (EX-1 to EX-11, PP-1 to
-PP-7) is **PROPOSED** and waits for the lead architect.
+Status: **proposed 2026-12-07; partly decided 2026-12-09** (lead architect, §10): EX-1 **against the
+recommendation** (one endpoint per format), EX-2 to EX-7 as recommended, EX-8's direction decided with two parts still
+open. EX-9 to EX-11 and PP-1 to PP-7 are still **PROPOSED**. Nothing here is built.
 
 It moves the last two data RPC families the desktop calls, apart from the time-series group, to `/api/v2` as
 **thin v2** (lead architect, 2026-12-06):
@@ -92,11 +93,11 @@ The export job id is a `long` minted per request (`JobRequest.java`); it is also
 | Part | Content | Note for a DTO |
 |---|---|---|
 | `VCDataIdentifier` | owner, simulation key, job index | becomes `simulationId` + `jobIndex`; the server resolves the data simulation (§2.9 of run control) |
-| `ExportFormat` | 12 constants: `CSV`, `HDF5`, `QUICKTIME`, `GIF`, `ANIMATED_GIF`, `FORMAT_JPEG`, `NRRD`, `UCD`, `VTK_UNSTRUCT`, `VTK_IMAGE`, `PLY`, `N5` | the discriminator |
+| `ExportFormat` | 12 constants: `CSV`, `HDF5`, `QUICKTIME`, `GIF`, `ANIMATED_GIF`, `FORMAT_JPEG`, `NRRD`, `UCD`, `VTK_UNSTRUCT`, `VTK_IMAGE`, `PLY`, `N5` | the path segment of X1, one endpoint each (EX-1) |
 | `VariableSpecs` | names, mode (`one`, `multi`, `all`) | |
 | `TimeSpecs` | begin and end index, **and the client's copy of all times** | v2 takes the indices only; the server's `info.times` replace the client's array |
 | `GeometrySpecs` | mode (`selections`, `slice`, `full`), axis, slice; **`SpatialSelection[]` stored as Java-serialized `byte[][]`** (`GeometrySpecs.java:34-50`) | selections need their own DTO (§4.2) |
-| `FormatSpecificSpecs` | one of `ASCIISpecs` (CSV and HDF5), `ImageSpecs`, `MovieSpecs`, `RasterSpecs`, `PLYSpecs`, `N5Specs` | a `oneOf` variant per format family |
+| `FormatSpecificSpecs` | one of `ASCIISpecs` (CSV and HDF5), `ImageSpecs`, `MovieSpecs`, `RasterSpecs`, `PLYSpecs`, `N5Specs` | an options record per format family (EX-1) |
 | `ASCIISpecs.simNameSimDataIDs` | **several simulations** in one CSV (the panel's "Choose Sims to export together", `PDEExportDataPanel.java:740-760`), each with its scan constants; `exportMultipleParamScans` selects **several scan jobs** (`ASCIIExporter.java:655-680`) | every simulation and job named is read, so each is access-checked (§4.6) |
 | `OutputContext` | the user's functions, evaluated on the server by the exporters | sent as #8's `FunctionDefinition`s, validated by `ClientFunctions` as #8 does (FM-10) |
 | `HumanReadableExportData`, simulation and context names | labels: model, application, simulation, scan values; copied into the completion event and the desktop's local export history (`CRM.java:2740-2770`) | carried through as labels, never interpreted |
@@ -106,8 +107,8 @@ The export job id is a `long` minted per request (`JobRequest.java`); it is also
 - **Desktop**: on `EXPORT_COMPLETE`, `CRM.exportMessage` (:2883-2892) calls `downloadExportedData` unless the format
   is N5. It fetches `location` with Apache `HttpClient` into a `ByteArrayOutputStream` (whole body in memory, capped
   by Java at 2 GB), picks the file type from the URL suffix (`.mov`, `.gif`, `.jpeg`, `.hdf5`, else zip,
-  :2608-2632), asks for a file name and writes it. N5 completions are only recorded in the history: pyvcell, not the
-  desktop, reads N5.
+  :2608-2632), asks for a file name and writes it. N5 completions are only recorded in the history: pyvcell and vcell-fiji
+  (§2.6), not the desktop, read N5.
 - **Storage**: the export directory is an NFS share (`/exportdir` on `api`, `data` and `export`, from the same
   `vcell/export` volume on every site). No cleanup of it was found in this repository or in vcell-fluxcd.
 - **Desktop de-duplication**: one download prompt per export job id, whichever feed brings the completion
@@ -145,6 +146,37 @@ Read-only listing of the shared export directory from the dev `export` pod (top 
 - **Downloads are large**: an HDF5 export over 2 GB cannot be downloaded by today's desktop at all (the in-memory
   buffer), and 1 % of them are.
 - N5 containers were not measured (a per-user tree on the same volume); step 1 does it, read-only.
+
+### 2.6 Clients of export output
+
+| Client | Creates exports | Reads the output |
+|---|---|---|
+| Desktop (`vcell-client`, `vcell-apiclient`) | RPC `makeRemoteFile` (every format but N5), v1 `POST /export/N5` | downloads non-N5 files from the event's `location` (§2.3); never reads N5. It records every completion, N5 included, in `~/.vcell/exportMetaData.json` (`CRM.updateExportMetaData`, :2721-2790) |
+| pyvcell | v1 `POST /export/N5`, polls v1 `/export/status` (`vcml_remote.py:118-160`) | N5 through `/n5Data` with TensorStore |
+| **vcell-fiji** (`virtualcell/vcell-fiji`, module `view-simulation-results`, the Fiji/ImageJ plugin) | none: it calls no `/api/v0`, `/api/v1` or `/api/v2` operation | N5 through `/n5Data` (below) |
+| webapp-ng | none found | none found |
+
+vcell-fiji, read at `main` `3155970` (release 2.0.1, the version its Fiji update site serves). It is not being
+archived and must stay compatible.
+
+- **How a user gets an export into it**: (1) the desktop's local history file `~/.vcell/exportMetaData.json` on the
+  same machine (the plugin reads its `N5` entries and refreshes when the file changes); (2) a URL pasted into "Open
+  N5 URL"; (3) an example list fetched from `https://vcell.org/export/n5examples.json` (9 entries, on the prod and dev
+  hosts). It never lists exports from the server.
+- **Reader**: `n5` 3.5.0, `n5-imglib2` 7.0.0 and `n5-aws-s3` 4.3.0 over the AWS SDK for Java v1 (`AmazonS3`), not an
+  HTTP reader. The endpoint is the URL's scheme and host only, the bucket is the **first path segment**, path-style
+  access, region `site2-low`, anonymous credentials (`SimResultsLoader.createS3ClientAndReader`). The dataset is the
+  `dataSetName` query parameter, which is then dropped. So a URL it can open has the form
+  `https://<host>/<bucket>/<key>.n5?dataSetName=<id>`, served by an S3-compatible server at the host root.
+- **Metadata**: the export labels come from the local history file (or the example list); units, channels and masks
+  from the dataset's N5 `attributes.json`.
+- **Hosts**: no data host is hard-coded; the host is whatever the URL names. The example list's URL is fixed.
+- **Authentication**: none. The credential fields in the "Open N5 URL" dialog are never passed to the S3 client, and
+  the reader cannot send an `Authorization` header without a code change.
+- **Distribution**: the Fiji update site `VCell-Simulations-Result-Viewer` (`sites.imagej.net`), uploaded by a
+  manual GitHub workflow; Java 8, parent `pom-scijava` 36.0.0. A clean build on 2026-12-09 failed resolving a
+  transitive runtime dependency (`org.apache-extras.beanshell:bsh:2.1.0`, whose jar is no longer published), so a
+  new release needs a dependency fix first.
 
 ## 3. Post-processing today (D18)
 
@@ -221,13 +253,28 @@ In the data area (`rest-data`), tag **Exports**, DTOs in `org.vcell.api.dto.expo
 
 | # | Replaces | Method and path | operationId | Request | Response |
 |---|---|---|---|---|---|
-| X1 | D17 `makeRemoteFile`; v1 `exportN5` | `POST /api/v2/data/exports` | `createExport` | JSON `ExportRequest`; optional `Idempotency-Key` header | `202` `ExportJob`, `Location: /api/v2/data/exports/{exportJobId}` |
+| X1 | D17 `makeRemoteFile`; v1 `exportN5` | `POST /api/v2/data/exports/{format}`, one endpoint per format (below) | `create<Format>Export` (`createCsvExport`, …, `createN5Export`) | JSON `<Format>ExportRequest`; optional `Idempotency-Key` header | `202` `ExportJob`, `Location: /api/v2/data/exports/{exportJobId}` |
 | X2 | v1 `exportStatus` (the missing export-status read) | `GET /api/v2/data/exports/{exportJobId}` | `getExport` | none | `200` `ExportJob` |
 | X3 | the event's web-server URL | `GET /api/v2/data/exports/{exportJobId}/file/{fileName}` | `getExportFile` | optional `Range` (one range) | the file's bytes, its media type, `Content-Disposition: attachment` |
 | X4 | N5 reads (only if EX-8 (b)) | `GET /api/v2/data/exports/{exportJobId}/n5/{key}` | `getExportN5Object` | none | the stored N5 object (`attributes.json` or a chunk) |
 
-- **One endpoint for every format** (EX-1), following style §1.3: one concept with variants that share a lifecycle
-  and a response, its variant options a discriminated union. N5 is one variant, not a second path.
+- **One endpoint per format** (EX-1, decided 2026-12-09 against the first proposal of a single `oneOf` endpoint).
+  X1 is twelve operations, one per `ExportFormat` constant:
+
+  | Path (`POST /api/v2/data/exports/…`) | operationId | Request body | Options record |
+  |---|---|---|---|
+  | `csv` | `createCsvExport` | `CsvExportRequest` | `CsvExportOptions` |
+  | `hdf5` | `createHdf5Export` | `Hdf5ExportRequest` | `Hdf5ExportOptions` |
+  | `gif`, `animated-gif`, `jpeg` | `createGifExport`, `createAnimatedGifExport`, `createJpegExport` | `ImageExportRequest` | `ImageExportOptions` |
+  | `quicktime` | `createQuicktimeExport` | `MovieExportRequest` | `MovieExportOptions` |
+  | `nrrd`, `ucd`, `vtk-image`, `vtk-unstructured` | `createNrrdExport`, `createUcdExport`, `createVtkImageExport`, `createVtkUnstructuredExport` | `RasterExportRequest` | `RasterExportOptions` |
+  | `ply` | `createPlyExport` | `PlyExportRequest` | `PlyExportOptions` |
+  | `n5` | `createN5Export` | `N5ExportRequest` | `N5ExportOptions` |
+
+  The path names the format, so no body carries a format discriminator. Formats that share an options record share
+  the request type (the image and raster families). All twelve share the response (`ExportJob`), the job
+  lifecycle, X2 and X3. The literal format segments and `GET …/exports/{exportJobId}` do not collide: they differ in
+  method, and an id is a decimal string. A new format is a new endpoint.
 - **X3 ends in the file name**, which must equal the job's (`404` otherwise): the desktop's type detection reads the
   URL suffix (§2.3) and is kept unchanged; browsers save under the right name.
 - **No list** of a user's exports (`GET /api/v2/data/exports`) in this thin port: the desktop needs only X2 by id.
@@ -238,36 +285,36 @@ In the data area (`rest-data`), tag **Exports**, DTOs in `org.vcell.api.dto.expo
 
 ```java
 // org.vcell.api.dto.exports
-record ExportRequest(String simulationId, int jobIndex,
+// EX-1: one request type per options record; the path names the format (§4.1)
+record CsvExportRequest(ExportData data, CsvExportOptions options)   // likewise Hdf5…, Image…, Movie…, Raster…,
+                                                                    // Ply…, N5ExportRequest
+record ExportData(String simulationId, int jobIndex,                // the part every format shares
         List<String> variables, ExportVariableMode variableMode,   // VariableSpecs
         int beginTimeIndex, int endTimeIndex,                     // indices into info.times (TimeSpecs without allTimes)
         ExportGeometry geometry,
         List<FunctionDefinition> functions,                       // the OutputContext, as #8 (FM-10)
-        String simulationName, String contextName, ExportLabels labels,
-        ExportFormatOptions format)                               // oneOf, discriminator "format"
+        String simulationName, String contextName, ExportLabels labels)
 record ExportGeometry(ExportGeometryMode mode, int axis, int sliceIndex, List<ExportSelection> selections)
 sealed interface ExportSelection permits VolumePointSelection, VolumeCurveSelection,
         MembranePointSelection, MembraneCurveSelection             // discriminator "kind"
 record ExportLabels(String bioModelName, String applicationName, String simulationName, String applicationType,
         List<String> scanParameterValues, boolean nonSpatial)     // HumanReadableExportData, display only
 
-sealed interface ExportFormatOptions permits CsvExportOptions, Hdf5ExportOptions, ImageExportOptions,
-        MovieExportOptions, RasterExportOptions, PlyExportOptions, N5ExportOptions
-record CsvExportOptions(String format /*"csv"*/, ExportDataType dataType, CsvLayout layout, boolean switchRowsColumns,
+record CsvExportOptions(ExportDataType dataType, CsvLayout layout, boolean switchRowsColumns,
         List<ExportSimulation> simulations, List<Integer> scanJobs)      // ASCIISpecs
-record Hdf5ExportOptions(String format /*"hdf5"*/, ExportDataType dataType,
+record Hdf5ExportOptions(ExportDataType dataType,
         List<ExportSimulation> simulations, List<Integer> scanJobs)      // ASCIISpecs with isHDF5
 record ExportSimulation(String simulationId, String name, List<Integer> scanJobIndexes,
         List<String> scanConstantNames, List<List<String>> scanConstantValues)   // SimNameSimDataID
-record ImageExportOptions(String format /*"gif" | "animated-gif" | "jpeg"*/, List<ExportDisplay> displays,
+record ImageExportOptions(List<ExportDisplay> displays,
         ImageCompression compression, ExportMirroring mirroring, double durationSeconds, int looping,
         int outlineThickness, int imageScale, int membraneScale, int meshMode, float quality, boolean overlay,
         int particleMode)                                                // ImageSpecs
-record MovieExportOptions(String format /*"quicktime"*/, …)             // MovieSpecs, field for field
-record RasterExportOptions(String format /*"nrrd" | "ucd" | "vtk-image" | "vtk-unstructured"*/,
+record MovieExportOptions(…)             // MovieSpecs, field for field
+record RasterExportOptions(
         RasterLayout layout, boolean separateHeader)                     // RasterSpecs
-record PlyExportOptions(String format /*"ply"*/, List<ExportDisplay> displays)
-record N5ExportOptions(String format /*"n5"*/, ExportDataType dataType, N5Compression compression,
+record PlyExportOptions(List<ExportDisplay> displays)
+record N5ExportOptions(ExportDataType dataType, N5Compression compression,
         String datasetName, Map<Integer, String> subVolume)              // N5Specs
 record ExportDisplay(String colorMode, Double scaleMin, Double scaleMax, List<Integer> specialColors,
         boolean auto, boolean allTimes)                                  // DisplayPreferences
@@ -292,14 +339,14 @@ record ExportN5Location(String containerUrl, String datasetName)
   The mapper rebuilds `SpatialSelection{Volume,Membrane}` against the dataset's mesh on the server. Contour
   selections are refused (`400 unsupported-selection`; no live solver writes contours, FM §3). Step 1 checks which
   curve classes the desktop sends.
-- **Mapper equality** is tested on the six rpc-wire `ExportSpecs` samples: `ExportSpecs` → `ExportRequest` →
+- **Mapper equality** is tested on the six rpc-wire `ExportSpecs` samples: `ExportSpecs` → the format's request (§4.1) →
   `ExportSpecs` reads the same through `RpcWireDescriber` (time arrays from the fixture's `info`).
 
 ### 4.3 How a request reaches the export service, and how completion reaches the desktop (EX-2)
 
 ```
 desktop ──POST X1──▶ rest-data: validate, AccessPolicy (§4.6), insert vc_exportjob row (state assembling)
-                       │ publish {exportJobId, owner, data simulation, ExportRequest} to AMQP export-request (Artemis)
+                       │ publish {exportJobId, owner, data simulation, format, request} to AMQP export-request (Artemis)
                        ▼
                      export pod: consume → register the job's owner with SEEC → map to ExportSpecs (with the mesh)
                        → ExportServiceImpl.makeRemoteFile(…, exportJobId) → output in the v2 export directory
@@ -308,6 +355,9 @@ desktop ──POST X1──▶ rest-data: validate, AccessPolicy (§4.6), insert
 desktop ◀─listMyEvents── export-job events      desktop ◀─GET X2── row      desktop ◀─GET X3── file (rest-data)
 ```
 
+- **Decided 2026-12-09 (EX-2):** rest-data validates the request and checks read access on **every** simulation and
+  job it names (§4.6), records the job, then publishes to Artemis `export-request`; the export pod runs **all**
+  formats.
 - **rest-data accepts; the export pod executes.** rest-data has the database, `AccessPolicy` and the dataset
   resolution already (DM §3), and its storage is read-only (DM-18), so it does not write exports. The export pod
   keeps running ESI, with the storage it already mounts, and stays the only writer of export events.
@@ -328,16 +378,17 @@ desktop ◀─listMyEvents── export-job events      desktop ◀─GET X2─�
 
 ### 4.4 Job record, ids, idempotency (EX-3, EX-4, EX-5)
 
-- **`vc_exportjob`** (new table; additive DDL under the shared-schema rule, the lead architect's OK, and
-  `database-design-patterns.md` updated in the same change): `id` (number(19), PK), `site`, `owner_ref`,
+- **`vc_exportjob`** (new table, EX-3 decided 2026-12-09; additive DDL under the shared-schema rule, **approved** by
+  the lead architect 2026-12-09, rehearsed on dev before prod, `database-design-patterns.md` updated in the same
+  change): `id` (number(19), PK), `site`, `owner_ref`,
   `simulation_ref` (as named), `data_simulation_ref`, `job_index`, `format`, `state`, `progress`, `file_name`,
-  `file_bytes`, `problem`, `request` (CLOB, the `ExportRequest` JSON), `request_hash`, `idempotency_key`,
+  `file_bytes`, `problem`, `request` (CLOB, the request body's JSON), `request_hash`, `idempotency_key`,
   `created_at`, `updated_at`, `expires_at`; unique (`owner_ref`, `idempotency_key`). `site` keeps dev's rows out of
   prod's reads, as `vc_eventlog` does.
-- **Ids** (EX-4): 63-bit positive values from `SecureRandom`, retried on a key collision, sent as decimal strings
+- **Ids** (EX-4, decided 2026-12-09): 63-bit positive values from `SecureRandom`, retried on a key collision, sent as decimal strings
   (style §2.1). They stay numeric, so `ExportEvent.jobID`, the desktop's mapper and its de-duplication are unchanged,
   and the file names in the v2 directory never collide. Clients treat them as opaque.
-- **Idempotency** (EX-5, style §8.4, the store P5-8 waited for): a `POST` with an `Idempotency-Key` that the same
+- **Idempotency** (EX-5, decided 2026-12-09: now, 24 h; style §8.4, the store P5-8 waited for): a `POST` with an `Idempotency-Key` that the same
   caller used in the last 24 h answers the **same job** (`200`, not a second `202`) when the body hashes the same,
   and `422 idempotency-key-reused` when it does not. The facade sends one key per user action and reuses it on its
   one retry after a transport failure. Today's RPC call is fire-and-forget and never retried, so this adds no
@@ -347,6 +398,8 @@ desktop ◀─listMyEvents── export-job events      desktop ◀─GET X2─�
 
 ### 4.5 Download and storage (EX-6, EX-9)
 
+- **Decided 2026-12-09 (EX-6):** downloads only through the API (X3), from the v2 directory, creator only, with
+  `Range`.
 - **v2 outputs go to their own directory**, `vcell.export.v2-dir` (a new mount of a new share, `/exportdir-v2`,
   written by the export pod and mounted **read-only** on `rest-data`), laid out `<exportJobId>/<fileName>`, and are
   **served only through the API** (X3). The legacy export directory and its web-server URL are untouched; the RPC
@@ -368,7 +421,7 @@ desktop ◀─listMyEvents── export-job events      desktop ◀─GET X2─�
   job count. Any failure answers `404 not-found` naming the field, before anything is queued (an unreadable
   simulation is indistinguishable from a missing one, DM §2.5). This is the access lock-down the lead architect asked
   for: the v2 export reads only what the caller may read.
-- **Status and download** (X2, X3): the creator only (style §10.3, "Exports, jobs: their creator"); anyone else,
+- **Status and download** (X2, X3; EX-7 decided 2026-12-09): the creator only (style §10.3, "Exports, jobs: their creator"); anyone else,
   admin included, gets `404`. Download also re-checks `canReadResults` on the job's simulations (EX-7), so results
   that stop being readable (unshared, made private) stop being downloadable.
 - The legacy RPC path and v1 `POST /export/N5` keep their behaviour until they retire (EX-10, step 11).
@@ -380,15 +433,34 @@ N5 differs from every other format in output, not in request:
 - the output is a **dataset** (`<exportJobId>`) inside a per-user, per-simulation **container**
   (`n5Data/<user>/<hash>.n5`, `N5Exporter.java:222-228`), not a file; several exports of a simulation share the
   container;
-- it is read **in place** by S3 clients (pyvcell's TensorStore, ImageJ's N5 viewer) through `/n5Data`, never
-  downloaded by the desktop (`CRM.java:2497-2499`);
+- it is read **in place** by S3 clients (pyvcell's TensorStore, vcell-fiji's `n5-aws-s3` reader, §2.6) through
+  `/n5Data`, never downloaded by the desktop (`CRM.java:2497-2499`);
 - v1 creates it at `POST /api/v1/export/N5` and pyvcell polls v1 `/export/status`.
 
-So N5 is one `format` variant of X1, its job reports `n5` instead of `file`, and X3 answers `404` for it. Where N5 is
-**read** from is EX-8: (a) the `/n5Data` S3-compatible endpoint, as today; (b) X4, through the API, under the same
-access rule as every other export output (creator, and `canReadResults`). (b) needs TensorStore's `http` key-value
-store with an `Authorization` header in pyvcell (its repository), and writes v2 N5 containers into the v2 directory
-(per export job, not shared), so a container's reads follow one job's rule.
+So N5 is X1's `n5` endpoint, its job reports `n5` instead of `file`, and X3 answers `404` for it.
+
+**Direction (EX-8, decided 2026-12-09).**
+
+- pyvcell's N5 round trip (export, poll, then read the container) was a workaround: pyvcell could never call the v0
+  RPC data methods. pyvcell will read remote spatial results **directly from the v2 data endpoints** (dataset info,
+  mesh, field values, time series), and its `export_n5` stays only as an explicit export (build step 13).
+- N5 remains for vcell-fiji and for deliberate exports. vcell-fiji is a client to keep compatible.
+
+**Still open (EX-8):** how the remaining N5 is read, and when the old `/n5Data` path closes. The options:
+(a) the `/n5Data` S3-compatible endpoint, as today; (b) X4, through the API, under the same access rule as every
+other export output (creator, and `canReadResults`), with v2 N5 containers written per export job into the v2
+directory, so a container's reads follow one job's rule; (c) an unguessable URL per container, no token.
+
+Input from the vcell-fiji audit (§2.6), for that decision:
+
+| | vcell-fiji 2.0.1 as released |
+|---|---|
+| Jan 5, 2027 release (prod 8.1 → 8.3) | unchanged: the prod `/n5Data` route to s3proxy is the same in the prod configuration draft, and 8.3 desktops still create N5 through v1 with the same `location` form, which they record in the history file the plugin reads |
+| (b) reads through X4 with a token | the released plugin cannot read them: it sends no `Authorization` header, and it takes only the scheme and host from a URL and the first path segment as the S3 bucket, so `/api/v2/data/exports/…` is not an address it can use. It needs a plugin release: an HTTP or custom key-value reader, a token, a sign-in in Fiji |
+| (c) unguessable URLs | the released plugin reads them **unchanged** if they keep its form, `https://<host>/<bucket>/<key>.n5?dataSetName=<id>` on an S3-compatible server at the host root (for example under the existing `/n5Data` route). An unguessable path under `/api/v2/…` would not work without a release |
+| the old `/n5Data` path closes | every entry the plugin can open today (the desktop's history file and the example list) is an `/n5Data` URL; those stop opening, unless the replacement keeps their form or the plugin is released |
+
+Under (b), existing containers stay readable at `/n5Data` until the lead architect sets a date.
 
 ### 4.8 Limits, D-20, errors, caching
 
@@ -483,7 +555,7 @@ record PostProcessingTimeSeriesQuery(List<String> variables, List<List<Integer>>
 **Exports.** LDSCM `makeRemoteFile` goes to an export facade in vcell-apiclient for an exact
 `VCSimulationDataIdentifier`, every format (N5 included, replacing the v1 call at :465-473):
 
-- map `ExportSpecs` + `OutputContext` to `ExportRequest` (only the functions the export uses and their
+- map `ExportSpecs` + `OutputContext` to the format's request (only the functions the export uses and their
   dependencies, as step 9 of the field-values design sends for #8), `POST` X1 with a fresh `Idempotency-Key`, and
   return `ExportEvent(EXPORT_START, jobId)` as the N5 branch does today; `ClientExportController` fires it locally;
 - remember the started job ids for the session; read X2 for a job with no event in 30 s, and for all of them after
@@ -561,29 +633,35 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
    sizes, times, and where post-processing times differ from `info.times`); the `SpatialSelection` curve classes the
    desktop sends. Fix the TimeSeries window bug (§3.4) with a failing-first test. Add PP-5's strong-tier cases.
    Recorded in §2.5 and §3.5.
-2. **Job table.** `vc_exportjob` DDL (lead architect's OK; dev first; `database-design-patterns.md` DDL log),
+2. **Job table.** `vc_exportjob` DDL (approved 2026-12-09, EX-3; rehearsed on dev first, prod only with the lead
+   architect's permission for the release; `database-design-patterns.md` DDL log),
    `ExportJobDbDriver`, the `site` filter, cleanup of rows after 90 days (core pods, as `EventLogCleanup`).
-3. **DTOs and mappers** (vcell-api-dto, vcell-api-mapping): §4.2 and §5.2, `ExportRequest` ↔ `ExportSpecs` (selections
-   against a mesh), `ExportJob`, the post-processing records; round-trip tests incl. the six rpc-wire samples.
+3. **DTOs and mappers** (vcell-api-dto, vcell-api-mapping): §4.2 and §5.2, each format's request ↔ `ExportSpecs`
+   (selections against a mesh), `ExportJob`, the post-processing records; round-trip tests incl. the six rpc-wire samples.
 4. **Export pod.** The v2 consumer on `export-request` (message `version`), owner registration with SEEC, the v2
    directory, the row updates on the writer thread, `vcell.export.timeout`, the retention sweeper. Tests with the
    embedded broker (`ExportRequestTest`'s setup).
-5. **X1-X3 in rest-data.** The publisher channel, `AccessPolicy` on every simulation, idempotency, limits, X2, X3
+5. **X1-X3 in rest-data.** The twelve per-format X1 endpoints (EX-1), the publisher channel, `AccessPolicy` on every simulation, idempotency, limits, X2, X3
    (streaming, `Range`), `data.exports`. §7.1 and §7.2 for exports.
 6. **P1-P3.** `info.outputs.postProcessing`, `data.post-processing`, §7.1 and §7.2 for post-processing.
 7. **Clients and contract.** `tools/openapi-clients.sh --update-spec`, the three clients, `mvn compile test-compile
-   -pl vcell-rest -am`; manifest: v1 `exportN5` → `replaced` by `createExport`, `exportStatus` → `replaced` by
+   -pl vcell-rest -am`; manifest: v1 `exportN5` → `replaced` by `createN5Export`, `exportStatus` → `replaced` by
    `getExport` (with `listMyEvents`); the "v2 operations that replace v0 or RPC" rows for D17 and D18.
 8. **vcell-fluxcd (dev overlay).** The `exportdir-v2` share: read-write on `export`, read-only on `rest-data`;
    rest-data's AMQP publisher settings; the export pod's resources sized from step 1 (today 1 GiB against the data
    pod's 8 GiB, which runs these exports now); release to dev. Prod only with the lead architect's permission.
-9. **X4** (only if EX-8 is (b)), with pyvcell's TensorStore change in its repository.
+9. **N5 reads** (EX-8's open part): X4 if (b), which needs a vcell-fiji release (its reader, §4.7); nothing if (a);
+   unguessable container keys if (c).
 10. **Measure on dev** (§7.4) after a soak.
 11. **Desktop facade** (§6), within budget. Desktop help (`UserDocumentation/`): exports download through VCell;
     post-processing results viewable signed out.
 12. **Retirement** (later, by telemetry, D-24): v1 `exportN5` and `exportStatus`, the in-memory export status queue
     and the SSE stream, `vcell.exporter` as a build property (plan §3.5: one image, runtime configuration), and the
-    RPC export path once `VCELL_CLIENT_MINIMUM_VERSION` passes the baseline.
+    RPC export path once `VCELL_CLIENT_MINIMUM_VERSION` passes the baseline. Closing `/n5Data` is EX-8's open part,
+    not this step: it waits on vcell-fiji (§4.7).
+13. **pyvcell follow-up** (its repository, after the v2 data endpoints it needs are on prod): remote spatial results
+    via v2 data endpoints (dataset info, mesh, field values, time series); retire the N5 round trip. `export_n5`
+    stays only as an explicit export, moving to `createN5Export` and X2 when v1 `exportN5` retires.
 
 ## 9. Risks
 
@@ -603,9 +681,12 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
   mapper must rebuild it bit-for-bit. The six samples and step 1's inventory bound the risk; an unmappable selection
   is `400 unsupported-selection`, never a different export.
 - **pyvcell** uses v1 `exportN5` and `/export/status` (`vcml_remote.py:118-160`); both keep working until step 12.
-  EX-8 (b) needs a pyvcell release before s3proxy reads could ever be retired.
+  Step 13 moves its remote results off N5 (EX-8 direction).
+- **vcell-fiji** reads N5 only through `/n5Data` with an S3 reader and no credentials (§2.6). Any change to where or
+  how N5 is read, other than EX-8 (a) or a (c) that keeps its URL form, needs a plugin release, and its build
+  currently fails on a missing transitive dependency, so that release starts with a build fix.
 
-## 10. Questions (all PROPOSED)
+## 10. Questions (EX-1 to EX-7 decided 2026-12-09, EX-8 partly; EX-9 to EX-11 and PP-1 to PP-7 PROPOSED)
 
 **EX-1. Endpoint shape for exports.**
 (a) One `POST /api/v2/data/exports` whose `format` options are a discriminated `oneOf`, N5 included (§4.1-4.2).
@@ -615,6 +696,8 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
 _Recommendation: (a)._ Style §1.3 names export formats as its example of one resource with variants; one response
 type, one lifecycle; (c) puts domain classes on the wire, which NS §3 and the wire policy exist to prevent.
 
+_Decided 2026-12-09 (lead architect): EX-1, **not the recommendation**: option (b), and per format rather than per family: one endpoint per format, `POST /api/v2/data/exports/{format}` (twelve, §4.1). This changes the proposal: §4.1's endpoint list and §4.2's request types are adjusted; X2-X4 are unchanged._
+
 **EX-2. Where the export runs and how the request reaches it.**
 (a) rest-data validates, checks access and records the job, then publishes to Artemis `export-request`; the export pod
 runs it (§4.3). (b) rest-data runs exports in-process. (c) Keep the data pod's JMS path, called from rest-data.
@@ -623,6 +706,8 @@ _Recommendation: (a)._ (b) needs writable storage and memory rest-data does not 
 ActiveMQ Classic (MESSAGING.md); (d) puts multi-GB downloads and access checks on a one-replica worker and adds an
 ingress rule inside the data prefix.
 
+_Decided 2026-12-09 (lead architect): EX-2: option (a). rest-data validates and checks read access on every simulation and job named, records the job, then publishes to Artemis `export-request`; the export pod runs all formats._
+
 **EX-3. Job record and the export-status read (D-12).**
 (a) A `vc_exportjob` table (§4.4); X2 reads it. (b) Derive X2 from `vc_eventlog` (no DDL; 24 h retention, no
 request, no idempotency key). (c) Keep state in the export pod's memory, as v1.
@@ -630,16 +715,22 @@ _Recommendation: (a)._ Per feature, as thin v2 asks; D-12's generic-versus-per-f
 table can become the generic store's first kind. (b) loses the job after a day and cannot hold a download's access
 rule or an idempotency key; (c) is today's gap.
 
+_Decided 2026-12-09 (lead architect): EX-3: option (a), a new table `vc_exportjob`. The additive DDL is **approved**, rehearsed on dev first._
+
 **EX-4. Export job ids.**
 (a) Keep today's ids (`JobRequest`). (b) 63-bit positive `SecureRandom` values as decimal strings, retried on
 collision (§4.4). (c) UUID strings; the desktop's `long` job id becomes a hash of them.
 _Recommendation: (b)._ Collision-free across pods and sites, fits `ExportEvent.jobID` and the event log's string
 field, no desktop change; (c) changes the mapper and de-duplication for no gain.
 
+_Decided 2026-12-09 (lead architect): EX-4: option (b), 63-bit `SecureRandom` ids sent as decimal strings._
+
 **EX-5. `Idempotency-Key` on X1.**
 (a) Implement now, stored on the job row for 24 h (§4.4). (b) Defer; clients do not retry.
 _Recommendation: (a)._ Style §8.4 requires it for `POST`s that create work; P5-8 deferred it to the first job store,
 which EX-3 (a) builds. A retried export can be minutes of server work and a GB of disk.
+
+_Decided 2026-12-09 (lead architect): EX-5: option (a), `Idempotency-Key` now, kept 24 h._
 
 **EX-6. Download and storage.**
 (a) X3 through the API (creator only, streamed, `Range`), v2 outputs in their own directory served only through the
@@ -648,9 +739,13 @@ links that need no bearer token (for browsers and scripts).
 _Recommendation: (a)._ One access rule for every export output, the style guide's; (c) is additive later if a client
 needs it.
 
+_Decided 2026-12-09 (lead architect): EX-6: option (a). Downloads only through the API, from their own v2 directory, creator only, with `Range` support._
+
 **EX-7. Access re-check after creation.**
 (a) Creator only at X2 and X3. (b) Creator, and `canReadResults` on the job's simulations again at X3 (§4.6).
 _Recommendation: (b)._ A database query per download; results that stop being readable stop being downloadable.
+
+_Decided 2026-12-09 (lead architect): EX-7: option (b), creator only, plus read access re-checked at download._
 
 **EX-8. Where N5 output is read from.**
 (a) The `/n5Data` S3-compatible endpoint, as today. (b) X4, through the API under the export rule, v2 containers per
@@ -658,6 +753,8 @@ export job in the v2 directory (§4.7), with pyvcell moving to TensorStore's `ht
 _Recommendation: (b), built in step 9 with pyvcell._ Every export output then has one access rule, the API's
 `AccessPolicy`; `/n5Data` is outside it. Existing containers stay readable at `/n5Data` until the lead architect sets a
 date.
+
+_Decided 2026-12-09 (lead architect), direction only: pyvcell's N5 round trip was a workaround for having no access to the v0 RPC data methods. pyvcell will read remote spatial results directly from the v2 data endpoints (dataset info, mesh, field values, time series), and `export_n5` stays only as an explicit export (step 13). N5 remains for vcell-fiji and deliberate exports; vcell-fiji is a client to keep compatible. **Still open:** how the remaining N5 is read (through the API with a token, (b), or an unguessable URL) and when the old `/n5Data` path closes. The vcell-fiji audit's facts are in §2.6 and §4.7. The recommendation above predates both the direction and the audit._
 
 **EX-9. Retention.**
 (a) Keep files indefinitely, as today. (b) v2 files 30 days after completion, rows 90 days, `410` after (§4.5).
