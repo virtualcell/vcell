@@ -3190,7 +3190,8 @@ private TimeSeriesJobResults getSpecialTimeSeriesValues(OutputContext outputCont
 						vcdID,
 						variableNames[varNameIndex],
 						mesh,
-						timeInfo);
+						timeInfo,
+						timeSeriesRule == TimeSeriesRule.V2);
 				}
 				if(timeSeriesRule == TimeSeriesRule.V2){
 					// this variable's own element count, weights and region size (RPC's call below reads variable 0's)
@@ -3264,7 +3265,8 @@ private TimeSeriesJobResults getSpecialTimeSeriesValues(OutputContext outputCont
 						vcdID,
 						variableNames[varNameIndex],
 						mesh,
-						timeInfo);
+						timeInfo,
+						timeSeriesRule == TimeSeriesRule.V2);
 				}
 			}
 		}

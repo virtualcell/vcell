@@ -106,14 +106,11 @@ public final class LineScanMapper {
             }
         }
         List<Integer> crossings = query.samples().crossingMembraneIndices();
-        if (crossings != null) {
-            int membranes = mesh.getNumMembraneElements();
-            for (int j = 0; j < crossings.size(); j++) {
-                if (crossings.get(j) >= membranes) {
-                    errors.add(new FieldError(SAMPLES + ".crossingMembraneIndices[" + j + "]", FieldError.OUT_OF_RANGE,
-                            "A membrane element index is from 0 to " + (membranes - 1) + ", or -1."));
-                    break;
-                }
+        if (crossings != null && errors.isEmpty()) {
+            FieldError c = TimeSeriesMapper.crossingsError(mesh, kind, query.variable(), indices, crossings,
+                    SAMPLES + ".crossingMembraneIndices");
+            if (c != null) {
+                errors.add(c);
             }
         }
         return errors;
@@ -129,10 +126,9 @@ public final class LineScanMapper {
         return TimeSeriesMapper.ints(query.samples().indices());
     }
 
-    /** The samples' crossings, or null for none. */
+    /** The samples' crossings, or null for none (none sent, or all -1). */
     public static int[] crossings(LineScanQuery query) {
-        List<Integer> c = query.samples().crossingMembraneIndices();
-        return c == null ? null : TimeSeriesMapper.ints(c);
+        return TimeSeriesMapper.crossingsOrNull(query.samples().crossingMembraneIndices());
     }
 
     /**

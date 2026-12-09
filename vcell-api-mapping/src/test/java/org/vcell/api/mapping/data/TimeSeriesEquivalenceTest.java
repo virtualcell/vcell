@@ -2,6 +2,7 @@ package org.vcell.api.mapping.data;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -28,6 +29,7 @@ import org.vcell.api.dto.data.TimeSeries;
 import org.vcell.api.dto.data.TimeSeriesQuery;
 import org.vcell.api.dto.data.TimeWindow;
 import org.vcell.api.dto.data.VariableKind;
+import org.vcell.api.dto.problem.FieldError;
 import org.vcell.api.mapping.arrow.ArrowStream;
 import org.vcell.util.document.TSJobResultsNoStats;
 import org.vcell.util.document.TSJobResultsSpaceStats;
@@ -118,7 +120,8 @@ public class TimeSeriesEquivalenceTest {
     static void assertBitEqual(double[] expected, double[] actual, String what) {
         assertEquals(expected.length, actual.length, what + ": length");
         for (int i = 0; i < expected.length; i++) {
-            if (Double.doubleToRawLongBits(expected[i]) != Double.doubleToRawLongBits(actual[i])) {
+            // NaN is any NaN: its payload depends on the platform's arithmetic (0/0 is 0xfff8... on x86, 0x7ff8... on ARM)
+            if (Double.doubleToLongBits(expected[i]) != Double.doubleToLongBits(actual[i])) {
                 throw new AssertionError(what + "[" + i + "]: RPC " + expected[i] + ", v2 " + actual[i]);
             }
         }
@@ -376,6 +379,78 @@ public class TimeSeriesEquivalenceTest {
                 assertBitEqual(rpc.getTimesAndValues(0)[p], v2.getTimesAndValues(0)[p], name + " row " + p);
             }
         }
+    }
+
+    /**
+     * Review of #2511, finding 2: on the controller's special path (here 3,007 of 10,201 elements, over a fifth) the
+     * crossing adjustment of a function of t evaluates each selected time at that time under V2, so the job read from
+     * the second saved time is the same in one window as in windows of one time; and from the first saved time it is
+     * RPC's.
+     */
+    @Test
+    public void crossingsOnTheSpecialPathAreAtTheirOwnTimes() throws Exception {
+        Dataset d = open(DataFixtures.FV_2D_101);
+        DataIdentifier volume = d.stored(VariableType.VOLUME).get(0);
+        String domain = volume.getDomain() == null ? null : volume.getDomain().getName();
+        OutputContext context = new OutputContext(new AnnotatedFunction[]{
+                function("tw", volume.getName() + " * 2 + t", domain, VariableType.VOLUME)});
+        cbit.vcell.solvers.MembraneElement[] membranes = d.mesh().getMembraneElements();
+        int extra = 3000;
+        int[] sampled = new int[5 + extra];
+        int[] crossing = new int[5 + extra];
+        for (int i = 0; i < 5; i++) {
+            int m = i * (membranes.length / 5);
+            sampled[i] = membranes[m].getInsideVolumeIndex();
+            crossing[i] = m;
+        }
+        for (int i = 0; i < extra; i++) {
+            sampled[5 + i] = i;
+            crossing[5 + i] = -1;
+        }
+        assertTrue(5L * sampled.length > d.mesh().getNumVolumeElements(), "the special path");
+        int last = d.times().length - 1;
+        TimeSeriesJobSpec fromSecond = new TimeSeriesJobSpec(new String[]{"tw"}, new int[][]{sampled},
+                new int[][]{crossing}, d.times()[1], 1, d.times()[last], JOB);
+        TSJobResultsNoStats whole = v2Values(d, fromSecond, context, 1000);
+        TSJobResultsNoStats windowed = v2Values(d, fromSecond, context, 1);
+        for (int p = 0; p < 6; p++) {
+            assertBitEqual(whole.getTimesAndValues(0)[p], windowed.getTimesAndValues(0)[p], "tw row " + p);
+        }
+        TimeSeriesJobSpec fromFirst = new TimeSeriesJobSpec(new String[]{"tw"}, new int[][]{sampled},
+                new int[][]{crossing}, d.times()[0], 1, d.times()[last], JOB);
+        TSJobResultsNoStats rpc = rpcValues(d, fromFirst, context);
+        TSJobResultsNoStats v2 = v2Values(d, fromFirst, context, 1000);
+        for (int p = 0; p < 6; p++) {
+            assertBitEqual(rpc.getTimesAndValues(0)[p], v2.getTimesAndValues(0)[p], "from the first time, tw row " + p);
+        }
+    }
+
+    /**
+     * Review of #2511, finding 3: crossings the controller cannot match are refused by validation (a 400) instead of
+     * failing in it (a 500): a membrane not beside its sample, crossings on a volume-region variable; all -1 is no
+     * crossing. Negative control: the controller itself fails on the unmatched one.
+     */
+    @Test
+    public void crossingsTheControllerCannotMatchAreRefused() throws Exception {
+        Dataset d = open(DataFixtures.FV_2D_101);
+        DataIdentifier volume = d.stored(VariableType.VOLUME).get(0);
+        cbit.vcell.solvers.MembraneElement m = d.mesh().getMembraneElements()[3];
+        int beside = m.getInsideVolumeIndex();
+        int far = beside == 0 ? 1 : 0;
+        assertTrue(m.getOutsideVolumeIndex() != far && m.getInsideVolumeIndex() != far);
+        String at = "series[0].points.crossingMembraneIndices";
+        assertNull(TimeSeriesMapper.crossingsError(d.mesh(), VariableKind.VOLUME, volume.getName(), List.of(beside),
+                List.of(3), at));
+        FieldError notBeside = TimeSeriesMapper.crossingsError(d.mesh(), VariableKind.VOLUME, volume.getName(),
+                List.of(far), List.of(3), at);
+        assertEquals(FieldError.INVALID_VALUE, notBeside.code());
+        assertEquals(FieldValuesMapper.WRONG_DOMAIN, TimeSeriesMapper.crossingsError(d.mesh(), VariableKind.VOLUME_REGION,
+                volume.getName(), List.of(0), List.of(3), at).code());
+        assertNull(TimeSeriesMapper.crossingsOrNull(List.of(-1, -1)));
+        assertArrayEquals(new int[]{-1, 3}, TimeSeriesMapper.crossingsOrNull(List.of(-1, 3)));
+        TimeSeriesJobSpec unmatched = new TimeSeriesJobSpec(new String[]{volume.getName()}, new int[][]{{far}},
+                new int[][]{{3}}, d.times()[0], 1, d.times()[d.times().length - 1], JOB);
+        assertThrows(Exception.class, () -> rpcValues(d, unmatched, null), "negative control: the controller fails");
     }
 
     // ------------------------------------------------------------------ statistics (TS-7)

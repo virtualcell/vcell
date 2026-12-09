@@ -17,8 +17,8 @@ import org.vcell.api.dto.Float64;
 @Schema(description = "The statistics of one region at each time read, over the region's elements in the variable's "
         + "own domain, weighted by element volume (volume variables) or membrane element area (membrane variables). A "
         + "NaN value makes the statistics of its time NaN, min and max included. weightedMean, integral and regionSize "
-        + "are absent when the mesh lacks an element's area. A region with no element in the domain has min Infinity, "
-        + "max -Infinity, mean and weightedMean NaN, sum, integral and regionSize 0.")
+        + "are absent when the mesh lacks an element's area. A region with no element in the domain is refused "
+        + "(400 wrong-domain).")
 public record RegionStatisticsValues(
         @Schema(required = true, description = "The region's variable.", example = "Ca_cyt")
         String variable,

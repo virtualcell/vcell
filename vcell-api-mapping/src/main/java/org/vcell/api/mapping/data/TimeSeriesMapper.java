@@ -365,25 +365,59 @@ public final class TimeSeriesMapper {
             if (range != null) {
                 errors.add(range);
             }
-            if (p.crossingMembraneIndices() != null) {
-                if (kind != VariableKind.VOLUME && kind != VariableKind.VOLUME_REGION) {
-                    errors.add(new FieldError(at + ".points.crossingMembraneIndices", FieldValuesMapper.WRONG_DOMAIN,
-                            "Crossings are for a volume variable; '" + s.variable() + "' is " + kind.value() + "."));
-                } else {
-                    int membranes = mesh.getNumMembraneElements();
-                    for (int j = 0; j < p.crossingMembraneIndices().size(); j++) {
-                        int c = p.crossingMembraneIndices().get(j);
-                        if (c >= membranes) {
-                            errors.add(new FieldError(at + ".points.crossingMembraneIndices[" + j + "]",
-                                    FieldError.OUT_OF_RANGE, "A membrane element index is from 0 to " + (membranes - 1)
-                                    + ", or -1."));
-                            break;
-                        }
-                    }
+            if (p.crossingMembraneIndices() != null && range == null) {
+                FieldError c = crossingsError(mesh, kind, s.variable(), p.indices(), p.crossingMembraneIndices(),
+                        at + ".points.crossingMembraneIndices");
+                if (c != null) {
+                    errors.add(c);
                 }
             }
         }
         return errors;
+    }
+
+    /**
+     * The error of a series' or line scan's crossings against the mesh, or null: crossings are for a volume variable
+     * (not a volume-region one: the crossing adjustment compares element indexes); each is -1 or a membrane element
+     * ({@code out-of-range}) beside its sample's volume element, inside or outside ({@code invalid-value}): what the
+     * controller's crossing adjustment matches, which otherwise fails as a 500. The indexes are already in range.
+     */
+    public static FieldError crossingsError(CartesianMesh mesh, VariableKind kind, String variable, List<Integer> indices,
+                                            List<Integer> crossings, String at) {
+        if (kind != VariableKind.VOLUME) {
+            return new FieldError(at, FieldValuesMapper.WRONG_DOMAIN, "Crossings are for a volume variable; '" + variable
+                    + "' is " + kind.value() + ".");
+        }
+        int membranes = mesh.getNumMembraneElements();
+        for (int j = 0; j < crossings.size(); j++) {
+            int c = crossings.get(j);
+            if (c >= membranes) {
+                return new FieldError(at + "[" + j + "]", FieldError.OUT_OF_RANGE, "A membrane element index is from 0 to "
+                        + (membranes - 1) + ", or -1.");
+            }
+            if (c >= 0) {
+                cbit.vcell.solvers.MembraneElement m = mesh.getMembraneElements()[c];
+                int index = indices.get(j);
+                if (m.getInsideVolumeIndex() != index && m.getOutsideVolumeIndex() != index) {
+                    return new FieldError(at + "[" + j + "]", FieldError.INVALID_VALUE, "Membrane element " + c
+                            + " is not beside volume element " + index + ": a crossing is a membrane of its sample.");
+                }
+            }
+        }
+        return null;
+    }
+
+    /** {@code crossings} as the controller takes them: null when none is a membrane element (all -1, or none sent). */
+    static int[] crossingsOrNull(List<Integer> crossings) {
+        if (crossings == null) {
+            return null;
+        }
+        for (Integer c : crossings) {
+            if (c >= 0) {
+                return ints(crossings);
+            }
+        }
+        return null;
     }
 
     /** As {@link #validate(DatasetInfo, CartesianMesh, TimeSeriesQuery)}, for a region-statistics query's regions. */
@@ -398,6 +432,13 @@ public final class TimeSeriesMapper {
                 continue;
             }
             VariableKind kind = FieldValuesMapper.variableOf(info, r.variable()).kind();
+            if (kind == VariableKind.VOLUME_REGION || kind == VariableKind.MEMBRANE_REGION) {
+                // the controller weighs a region variable's values by the volumes or areas of the mesh elements of
+                // the same index, not of the regions: not served until it weighs them by region (RPC answers them)
+                errors.add(new FieldError(at + ".variable", FieldValuesMapper.UNSUPPORTED_VARIABLE, "Statistics of a "
+                        + kind.value() + " variable are not available here; ask for its time series."));
+                continue;
+            }
             int size = arraySize(mesh, kind);
             long elements = elementCount((ElementRanges) r.region());
             if (elements > size) {
@@ -497,11 +538,12 @@ public final class TimeSeriesMapper {
             IndexPoints p = (IndexPoints) s.points();
             names[i] = s.variable();
             indices[i] = ints(p.indices());
-            if (p.crossingMembraneIndices() != null) {
+            int[] c = crossingsOrNull(p.crossingMembraneIndices());
+            if (c != null) {
                 if (crossings == null) {
                     crossings = new int[n][];
                 }
-                crossings[i] = ints(p.crossingMembraneIndices());
+                crossings[i] = c;
             }
         }
         TimeWindow w = query.window();
@@ -524,6 +566,7 @@ public final class TimeSeriesMapper {
      * @param kinds per series, its variable's kind
      */
     public static TimeSeries toDto(TSJobResultsNoStats results, String meshId, int[] timeIndexes, List<VariableKind> kinds) {
+        requireTimes(results.getTimes(), timeIndexes);
         String[] names = results.getVariableNames();
         List<TimeSeriesValues> series = new ArrayList<>(names.length);
         for (int v = 0; v < names.length; v++) {
@@ -547,6 +590,7 @@ public final class TimeSeriesMapper {
      */
     public static RegionStatistics toDto(TSJobResultsSpaceStats results, String meshId, int[] timeIndexes,
                                          List<VariableKind> kinds, int[] counts, int[] missing) {
+        requireTimes(results.getTimes(), timeIndexes);
         String[] names = results.getVariableNames();
         boolean weighted = results.getWeightedMean() != null;
         List<RegionStatisticsValues> regions = new ArrayList<>(names.length);
@@ -566,6 +610,17 @@ public final class TimeSeriesMapper {
     // ------------------------------------------------------------------ Arrow
 
     /** A time series' values in a stream: {@code [series][point][time]}. */
+    /**
+     * The controller selected as many times as the window's indexes (its selection compares times, the window counts
+     * indexes: they differ only if saved times repeat); otherwise the answer would label values with the wrong times.
+     */
+    private static void requireTimes(double[] times, int[] timeIndexes) {
+        if (times == null || times.length != timeIndexes.length) {
+            throw new IllegalStateException("the controller read " + (times == null ? 0 : times.length)
+                    + " times for a window of " + timeIndexes.length);
+        }
+    }
+
     public static long valueCount(TimeSeries ts) {
         long n = 0;
         for (TimeSeriesValues s : ts.series()) {
@@ -814,7 +869,7 @@ public final class TimeSeriesMapper {
     public static TimeWindow windowOf(TimeSeriesJobSpec spec, double[] times) {
         int from = -1;
         for (int i = 0; i < times.length; i++) {
-            if (Double.valueOf(times[i]).equals(spec.getStartTime())) {
+            if (times[i] == spec.getStartTime()) {   // RPC's comparison (TimeInfo)
                 from = i;
                 break;
             }
