@@ -30,7 +30,7 @@ except ImportError:
 
 class RegionStatisticsValues(BaseModel):
     """
-    The statistics of one region at each time read, over the region's elements in the variable's own domain, weighted by element volume (volume variables) or membrane element area (membrane variables). A NaN value makes the statistics of its time NaN, min and max included. weightedMean, integral and regionSize are absent when the mesh lacks an element's area. A region with no element in the domain has min Infinity, max -Infinity, mean and weightedMean NaN, sum, integral and regionSize 0.
+    The statistics of one region at each time read, over the region's elements in the variable's own domain, weighted by element volume (volume variables) or membrane element area (membrane variables). A NaN value makes the statistics of its time NaN, min and max included. weightedMean, integral and regionSize are absent when the mesh lacks an element's area. A region with no element in the domain is refused (400 wrong-domain).
     """ # noqa: E501
     variable: StrictStr = Field(description="The region's variable.")
     kind: VariableKind
