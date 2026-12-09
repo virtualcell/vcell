@@ -142,9 +142,12 @@ public class AccessPolicy {
 			return this == RESULTS || this == SIMULATION || this == BIOMODEL || this == MATHMODEL || this == GEOMETRY || this == IMAGE;
 		}
 
-		/** The read decisions that Q-12 extends for a support-staff caller. */
+		/**
+		 * The read decisions that Q-12 extends for a support-staff caller: each has a support branch in {@code query}.
+		 * Listed, not derived, so a new access-dependent kind is not extended by accident.
+		 */
 		boolean extendedForSupport() {
-			return dependsOnAccess();
+			return this == RESULTS || this == SIMULATION || this == BIOMODEL || this == MATHMODEL || this == GEOMETRY || this == IMAGE;
 		}
 	}
 
