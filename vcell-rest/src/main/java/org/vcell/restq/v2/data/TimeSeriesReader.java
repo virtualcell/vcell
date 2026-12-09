@@ -63,8 +63,8 @@ import cbit.vcell.solvers.CartesianMesh;
  * <p><b>D-20</b>: an anonymous read is debited by the larger of the bytes it held and the bytes it read
  * ({@link ByteReservations.Reservation#countRead}).
  *
- * <p>Only finite-volume results are served; Chombo, moving-boundary and other formats are {@code 400 unsupported-format}
- * (the desktop keeps RPC for them, as it does for their meshes).
+ * <p>Only finite-volume results are served for now; Chombo, moving-boundary and other formats are {@code 400
+ * unsupported-format}. For Chombo and moving boundary this is temporary (design §0.1 (a)): a follow-up adds them.
  */
 public final class TimeSeriesReader {
 
@@ -117,6 +117,12 @@ public final class TimeSeriesReader {
     }
 
     // ------------------------------------------------------------------ time series (D16 values)
+
+    /**
+     * The heap a region element takes while its statistics are computed: its decoded index and in-domain copy (4 + 4),
+     * the controller's weight (8) and, on its special path, a one-value array per element (~24).
+     */
+    static final long REGION_BYTES_PER_ELEMENT = 40;
 
     /** A time series for a response in {@code form}, holding its memory reservation. */
     public HeldRead<TimeSeries> timeSeries(ResolvedDataset dataset, TimeSeriesQuery query, BulkRepresentations.Form form)
@@ -189,6 +195,16 @@ public final class TimeSeriesReader {
                 int[] missing = new int[n];
                 List<String> variables = new ArrayList<>();
                 List<VariableKind> kinds = new ArrayList<>();
+                // the work cap and the decoded regions' memory before any region is decoded: a ~1 KB body of 64 whole
+                // ranges is 64 arrays of the mesh's size, each read once per time (the controller reads per region)
+                long perTime = 0;
+                long elements = 0;
+                for (RegionStatisticsRequest r : query.regions()) {
+                    perTime = saturatingAdd(perTime, valuesReadPerTime(p, FieldValuesMapper.variableOf(p.info, r.variable())));
+                    elements = saturatingAdd(elements, TimeSeriesMapper.elementCount((ElementRanges) r.region()));
+                }
+                requireWorkWithin(saturatingMultiply(perTime, timeIndexes.length), dataset.share());
+                reservation.resize(saturatingMultiply(REGION_BYTES_PER_ELEMENT, elements));
                 // P-4's domain rule (TS-7), counted before the region is decoded: a region is at most its array's size
                 for (int i = 0; i < n; i++) {
                     RegionStatisticsRequest r = query.regions().get(i);
@@ -214,11 +230,8 @@ public final class TimeSeriesReader {
                 TimeSeriesJobSpec spec = TimeSeriesMapper.toStatisticsJobSpec(names, indices, query.window(),
                         p.info.times(), TimeSeriesMapper.jobId(dataset.dataIdentifier().getOwner()));
                 long read = plan(dataset, p, spec, variables, timeIndexes.length, reservation);
-                long indexBytes = 0;
-                for (int[] a : indices) {
-                    indexBytes += 4L * a.length;
-                }
-                reservation.resize(heldBytes(values, form) + p.planMemory + indexBytes);
+                reservation.resize(heldBytes(values, form) + p.planMemory
+                        + saturatingMultiply(REGION_BYTES_PER_ELEMENT, elements));
                 TimeSeriesJobResults results = storage.get().timeSeries(dataset.dataIdentifier(), spec, p.functions,
                         DataSetControllerImpl.TimeSeriesRule.V2);
                 abandoned(reservation);
@@ -305,7 +318,8 @@ public final class TimeSeriesReader {
             String code = info.format() == ResultsFormat.NONSPATIAL ? FieldValuesMapper.NOT_SPATIAL
                     : org.vcell.api.mapping.data.VtuMapper.UNSUPPORTED_FORMAT;
             throw invalid(List.of(new FieldError("simulationId", code, "Time series, region statistics and line scans "
-                    + "are served for finite-volume results; these are " + info.format().value() + ".")));
+                    + "are served for finite-volume results so far (Chombo and moving boundary are coming); these are "
+                    + info.format().value() + ".")));
         }
         if (info.meshes() == null || info.meshes().stream().map(MeshSummary::meshId).noneMatch(meshId::equals)) {
             throw new ProblemException(ProblemType.NOT_FOUND, dataset.describe() + " has no mesh '" + meshId
@@ -344,18 +358,19 @@ public final class TimeSeriesReader {
      */
     private long plan(ResolvedDataset dataset, Prepared p, TimeSeriesJobSpec spec, List<String> variables, int times,
                       ByteReservations.Reservation reservation) throws DataAccessException {
+        // per series, not per distinct variable: the controller reads each series' variable itself (no block cache)
         long perTime = 0;
-        Set<String> distinct = new LinkedHashSet<>(variables);
-        for (String name : distinct) {
+        for (String name : variables) {
             perTime = saturatingAdd(perTime, valuesReadPerTime(p, FieldValuesMapper.variableOf(p.info, name)));
         }
+        Set<String> distinct = new LinkedHashSet<>(variables);
         long read = saturatingMultiply(perTime, times);
         requireWorkWithin(read, dataset.share());
         DatasetStorage.TimeSeriesPlan plan;
         try {
             plan = storage.get().timeSeriesPlan(dataset.dataIdentifier(), spec, times, p.functions);
         } catch (DatasetStorage.ClientFunctionException e) {
-            throw invalid(List.of(ClientFunctions.notEvaluable(variables.get(0), e.getMessage())));
+            throw invalid(List.of(ClientFunctions.notEvaluable("functions", e.getMessage())));
         }
         if (!plan.special() && plan.memory() > DataSetControllerImpl.MAX_TIME_SERIES_MEMORY) {
             boolean functions = false;

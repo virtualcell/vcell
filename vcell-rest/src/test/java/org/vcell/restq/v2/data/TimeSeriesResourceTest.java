@@ -620,6 +620,92 @@ public class TimeSeriesResourceTest {
         assertReservationsReleased();
     }
 
+    /**
+     * Review of #2511, finding 1: the work counts every series and region (the controller reads each one's variable
+     * itself), and a region-statistics query of many whole regions is refused before any region is decoded or read.
+     */
+    @Test
+    public void workCountsEverySeriesAndRegionBeforeDecoding() throws Exception {
+        KeyValue sim = simulation(DatasetInfoResourceTest.Reach.OTHER_PUBLIC);
+        DatasetInfo info = info(sim);
+        int n = info.times().size();
+        long one = (long) n * 10_201;   // one series of C_cyt: its whole field at every time
+        storage.refuseTimeSeriesReads = true;
+        store.setTimeSeriesLimitsForTesting(1L << 24, one, 100_000L);
+        TimeSeriesQuery twice = new TimeSeriesQuery("0", all(info), List.of(
+                new TimeSeriesRequest("C_cyt", new IndexPoints(IndexPoints.KIND, List.of(1), null)),
+                new TimeSeriesRequest("C_cyt", new IndexPoints(IndexPoints.KIND, List.of(2), null))), null);
+        FieldValuesResourceTest.assertProblem(post(Caller.BOB, sim, "time-series", JSON, twice), 413, ProblemType.TOO_LARGE);
+        List<RegionStatisticsRequest> whole = new ArrayList<>();
+        for (int i = 0; i < TimeSeriesMapper.MAX_SERIES; i++) {
+            whole.add(new RegionStatisticsRequest("C_cyt", new ElementRanges(ElementRanges.KIND, List.of(List.of(0, 10_200)))));
+        }
+        // a signed-out caller's cap (a quarter) holds two whole regions, not 64
+        store.setTimeSeriesLimitsForTesting(1L << 24, 8 * one, 100_000L);
+        FieldValuesResourceTest.assertProblem(post(Caller.ANONYMOUS, sim, "region-statistics", JSON,
+                new RegionStatisticsQuery("0", all(info), whole, null)), 413, ProblemType.TOO_LARGE);
+        assertEquals(0, storage.timeSeriesReads.get(), "nothing read past the work cap");
+        // the control: one of those regions is within it
+        storage.refuseTimeSeriesReads = false;
+        post(Caller.ANONYMOUS, sim, "region-statistics", JSON, new RegionStatisticsQuery("0", all(info), whole.subList(0, 1),
+                null)).then().statusCode(200);
+        assertReservationsReleased();
+    }
+
+    /**
+     * Review round 10: the regions' decoded memory (40 bytes an element, REGION_BYTES_PER_ELEMENT) is reserved before
+     * any region is decoded: 64 whole regions within the work cap but over the read memory are 413 with nothing read;
+     * the negative control, with that memory cap raised, answers them.
+     */
+    @Test
+    public void manyWholeRegionsAreReservedBeforeTheyAreDecoded() throws Exception {
+        KeyValue sim = bobsSimulation();
+        DatasetInfo info = info(sim);
+        List<RegionStatisticsRequest> whole = new ArrayList<>();
+        for (int i = 0; i < TimeSeriesMapper.MAX_SERIES; i++) {
+            whole.add(new RegionStatisticsRequest("C_cyt", new ElementRanges(ElementRanges.KIND, List.of(List.of(0, 10_200)))));
+        }
+        RegionStatisticsQuery q = new RegionStatisticsQuery("0", all(info), whole, null);
+        long decoded = TimeSeriesReader.REGION_BYTES_PER_ELEMENT * 64 * 10_201;   // ~26 MB
+        reservations = store.setFieldLimitsForTesting(decoded / 2, decoded / 2, 1L << 24, ArrowStream.DEFAULT_BATCH_VALUES)
+                .reservations();
+        store.setTimeSeriesLimitsForTesting(1L << 24, 1L << 27, 100_000L);
+        storage.refuseTimeSeriesReads = true;
+        Response refused = post(Caller.BOB, sim, "region-statistics", JSON, q);
+        FieldValuesResourceTest.assertProblem(refused, 413, ProblemType.TOO_LARGE);
+        // exactly the regions' decoded bytes: refused at the reservation made before decoding, not at a later one
+        assertTrue(refused.asString().contains("needs " + decoded + " bytes of server memory"), refused.asString());
+        assertEquals(0, storage.timeSeriesReads.get(), "nothing read");
+        assertReservationsReleased();
+        // negative control: with the memory for them, the same query is answered
+        reservations = store.setFieldLimitsForTesting(256L << 20, 64L << 20, 1L << 24, ArrowStream.DEFAULT_BATCH_VALUES)
+                .reservations();
+        store.setTimeSeriesLimitsForTesting(1L << 24, 1L << 27, 100_000L);
+        storage.refuseTimeSeriesReads = false;
+        post(Caller.BOB, sim, "region-statistics", JSON, q).then().statusCode(200);
+        assertReservationsReleased();
+    }
+
+    /**
+     * Review of #2511, finding 4: statistics of a volume-region or membrane-region variable are refused (the controller
+     * would weigh them by the mesh elements of the same index); their time series are served.
+     */
+    @Test
+    public void statisticsOfRegionVariablesAreRefused() throws Exception {
+        KeyValue sim = bobsSimulation();
+        DatasetInfo info = info(sim);
+        var region = info.variables().stream().filter(v -> v.kind() == VariableKind.VOLUME_REGION
+                || v.kind() == VariableKind.MEMBRANE_REGION).findFirst();
+        org.junit.jupiter.api.Assumptions.assumeTrue(region.isPresent(), "the fixture has a region variable");
+        storage.refuseTimeSeriesReads = true;
+        Response r = post(Caller.BOB, sim, "region-statistics", JSON, regionOf("0", all(info), region.get().name(), 0, 0));
+        FieldValuesResourceTest.assertProblem(r, 400, ProblemType.VALIDATION_FAILED);
+        r.then().body("errors[0].code", equalTo(FieldValuesMapper.UNSUPPORTED_VARIABLE));
+        storage.refuseTimeSeriesReads = false;
+        post(Caller.BOB, sim, "time-series", JSON, pointsOf("0", all(info), region.get().name(), 0)).then().statusCode(200);
+        assertReservationsReleased();
+    }
+
     // ------------------------------------------------------------------ refusals
 
     @Test
