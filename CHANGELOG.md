@@ -22,6 +22,11 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   the v2 endpoints instead of RPC, with RPC's answers unchanged (an absent bundle file is still `null`, batched reads
   still answer a prefix). A signed-out user can then view public Chombo and moving-boundary results in the 3D viewer.
   With it off (the default) these calls stay on RPC.
+- Data service: an optional daily retention sweep for the legacy export directory, **off by default**
+  (`VCELL_EXPORT_LEGACY_RETENTION_ENABLED`). When on, it removes export files (`<id>.<ext>` directly in the directory)
+  older than `VCELL_EXPORT_LEGACY_RETENTION_DAYS` (default 30) by modification time, and is a dry run that only logs
+  counts and bytes unless `VCELL_EXPORT_LEGACY_RETENTION_DRYRUN=false`. Sites that share an export volume enable it on
+  one site only. See `docs/RELEASING.md` (export retention).
 
 ### Changed
 - Exports (RPC and `/api/v1/export`): export job ids, which also name the export files, are now random positive
