@@ -32,6 +32,9 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   (`-Dvcell.fieldViewer.enabled=true`, `-Dvcell.fenics.enabled=true`), like dev and stage; both go live on prod at the
   Jan 5, 2027 cutover (team decision 2026-12-07, superseding #2471's prod default). The per-site gates stay in
   `docker/swarm/serverconfig-uch.sh` as a kill switch. Affects only prod installer builds.
+- Desktop: the FEniCSx solver is listed as "FEniCSx Finite Element", no longer "(Experimental)". Only the label
+  shown changes; VCML and the database keep the name `FEniCSx`. `/api/v2` job summaries carry the label, so the former
+  one is still recognized when mapped back (`SolverDescription.fromDisplayLabel`).
 
 ### Fixed
 - Desktop: each FEniCSx refusal now gives its own remedy instead of "Choose another spatial solver, or use an analytic
