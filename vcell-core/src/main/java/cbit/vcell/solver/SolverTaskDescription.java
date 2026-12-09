@@ -38,6 +38,7 @@ import cbit.vcell.solvers.mb.MovingBoundarySolverOptions;
  */
 @SuppressWarnings("serial")
 public class SolverTaskDescription implements Matchable, java.beans.PropertyChangeListener, java.io.Serializable {
+    private static final long serialVersionUID = -7711794342288983692L;
     public static final String PROPERTY_ERROR_TOLERANCE = "errorTolerance";
     public static final String PROPERTY_USE_SYMBOLIC_JACOBIAN = "useSymbolicJacobian";
     public static final String PROPERTY_OUTPUT_TIME_SPEC = "outputTimeSpec";

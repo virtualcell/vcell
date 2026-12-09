@@ -20,6 +20,7 @@ import java.io.Serializable;
  * @author: Fei Gao
  */
 public class SimpleJobStatus implements Serializable {
+	private static final long serialVersionUID = 5710386264298286225L;
 	public final SimulationMetadata simulationMetadata;
 	public final SimulationDocumentLink simulationDocumentLink;
 	public final SimulationJobStatus jobStatus;
