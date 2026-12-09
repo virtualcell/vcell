@@ -356,17 +356,19 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
 3. **`VCELL_API_DATA_ANONYMOUS=true` in the cutover change itself** (D-20 decided 2026-12-03, D20-13 in
    [`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md)): the same vcell-fluxcd change as the rollout
    (#75, updated) sets it, with the anonymous limiter in `enforce` (the code default of `VCELL_API_ANONYMOUS_LIMITS`), so
-   desktops that are not signed in can view public spatial results from day one (not non-spatial ones: see item 13). It said before: "`false` until
+   desktops that are not signed in can view public spatial results from day one (non-spatial ones: parity is not met unless the non-spatial desktop switch (NS-6) meets its dev budget before the RC cut (~Dec 29); otherwise a patch follows; see item 13). It said before: "`false` until
    D-20's rate limits exist" (DM-22). Turning it off again alone is always safe (D-20 design §6.2).
 4. **The event-volume measurement:** the event log's rows per minute
    ([`api-v2-run-control-design.md`](api-v2-run-control-design.md) §5.4), recorded in run-control §3.
 5. **The check of sched's 2 s event-insert timeout on the real Oracle path:** whether the route from sched to
    prod's database carries out-of-band breaks
-   ([`sched-event-log-proposal.md`](sched-event-log-proposal.md) §3.7).
+   ([`sched-event-log-proposal.md`](sched-event-log-proposal.md) §3.7). Dev's reading (2026-12-06) is in §3.7,
+   "Read from dev's sched on the real Oracle path" (lines 411–442): no timeouts or lost inserts on dev's route, with
+   the caveat that prod's nodes reach the database from a different network zone.
 6. **`VCELL_SWAGGER_UI_AUDIENCE` in prod's `rest.env`**, with the release that carries #2368 (Swagger UI
    sign-in). It was deliberately left out of vcell-fluxcd #73.
 7. **The Auth0 callback URLs for Swagger UI**, per [`swagger-ui-sign-in.md`](swagger-ui-sign-in.md)
-   (issue #2369).
+   (issue #2369). _Done: #2369 closed 2026-12-04._
 8. **`QUARKUS_OIDC_APPLICATION_TYPE=service` in prod's `rest.env`** (prod runs `hybrid`), so an anonymous request to
    an authenticated `/api/v2` endpoint gets `401`, not a `302` redirect. Dev switched in vcell-fluxcd #74
    (2026-12-02); see [`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md) AA-9.
@@ -391,6 +393,7 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
     `/api/v2` (field values step 9, with dataset-metadata step 7; field data in step 10), and the D-20 limits exist, so
     prod can set `VCELL_API_DATA_ANONYMOUS=true` and desktops that are not signed in can view public spatial results.
     _Decided 2026-12-06 (lead architect): signed-out parity with 8.1 guests is **not met** for non-spatial results._
+    _Updated 2026-12-09 (non-spatial design NS-6):_ parity is not met unless the non-spatial desktop switch (NS-6) meets its dev budget before the RC cut (~Dec 29); otherwise a patch follows.
     Signed-out desktops view public spatial results (v2) but are asked to sign in to view non-spatial (ODE, stochastic,
     NFSim, SpringSaLaD) results, which have no REST endpoint yet. That stays until the non-spatial results group ships
     on v2 in a follow-on release (AA-4 in [`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md)).
@@ -422,8 +425,8 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
   alert page) starts three weeks before it. _Decided 2026-12-06 (lead architect):_ **the date is Tuesday 2027-01-05,
   early morning (about 7:00 ET)**, and the notice plan is replaced (see "Notice plan" below; no 3-week lead).
 - _Decided 2026-12-06 (lead architect):_ **the version is a PATCH cut**, the next PATCH after the 8.3.7.x dev builds
-  (e.g. 8.3.8.01), named "VCell 8.3" in the narrative `release-notes/major/8.3.md`, which absorbs 8.2. That file is
-  still to be written.
+  (8.3.8.01 and 8.3.9.01 are already dev tags, 2026-12-08), named "VCell 8.3" in the narrative
+  `release-notes/major/8.3.md`, which absorbs 8.2. That file exists (#2479).
 - **Items 4–5 need no prod access:** dev and prod share one Oracle database, and dev's sched already writes the event
   log to it. Item 4 is one read-only count of prod's job status changes per minute in `vc_simulationjob` (prod's
   server ID), run as `vcell_dev`; item 5 is read from dev sched's slow or lost event-insert log lines, with the caveat
