@@ -14,7 +14,7 @@ be able to disappear underneath it.
 | `merge-when-green.sh <branch>` | merge a PR once every required check is present and green, then verify regression on the merge commit |
 | `watch-regression.sh <sha> [--dispatch]` | wait for `regression.yml` to pass on exactly that commit |
 | `release-and-deploy.sh <version> <site> <notes>` | regression → tag → CI-full (`tag-and-push` gate) → `site_deploy` (build installers + roll server) → `verify-deploy.sh` → `publish-installers.sh` |
-| `verify-deploy.sh <version> <site>` | fluxcd commit, image tags, pod readiness, node placement, site HTTP, the site reports `<version>` |
+| `verify-deploy.sh <version> <site>` | fluxcd commit, image tags, pod readiness, node placement, site HTTP, the site reports `<version>`; then says (informational) whether `webstart/<Site>/updates.xml` offers it yet, and if not the `publish-installers.sh` command |
 | `check-site-version.sh <version> <site> [--wait S]` | the site's `GET /api/v2/version` `serverVersion` (or `/api/v0/swversion` on an older server) is exactly `<version>` |
 | `publish-installers.sh <version> <site> <cd-run-id> [--dry-run]` | publish the installers that CD-sites run built to `webstart/<Site>` (a `publish_installers_only` run); only after `verify-deploy.sh` passed |
 | `send-broadcast.sh <namespace> "<text>"\|clear` | send one broadcast message to every running desktop on a site, or clear it (prod needs the lead architect's permission) |
