@@ -233,6 +233,20 @@ public class SimulationDataV2FacadeTest {
             calls.add("getParticleDataBlock");
             return null;
         }
+
+        @Override
+        public org.vcell.util.document.TimeSeriesJobResults getTimeSeriesValues(OutputContext oc, VCDataIdentifier id,
+                org.vcell.util.document.TimeSeriesJobSpec spec) {
+            calls.add("getTimeSeriesValues");
+            return null;
+        }
+
+        @Override
+        public cbit.plot.PlotData getLineScan(OutputContext oc, VCDataIdentifier id, String variable, double time,
+                                              cbit.vcell.simdata.SpatialSelection selection) {
+            calls.add("getLineScan " + variable);
+            return null;
+        }
     }
 
     /** What one fake request answers: a body (Arrow bytes or a DTO), a 304, or an exception. */
@@ -331,6 +345,25 @@ public class SimulationDataV2FacadeTest {
             String req = "particles " + sim + "/" + job + "@" + timeIndex;
             requests.add(req);
             return answer(particles.apply(req), arrow);
+        }
+
+        /** Time series, region statistics and line scans: the query as sent, and its answer. */
+        final List<Object> timeSeriesQueries = new java.util.concurrent.CopyOnWriteArrayList<>();
+        Function<Object, Reply> timeSeries = q -> Reply.fail(new ApiException(0, "no time-series answer set"));
+
+        @Override
+        public <T> Answer<T> query(boolean fieldData, String id, int jobIndex, String what, Object query, String accept,
+                                   Decoder<T> decoder) throws ApiException {
+            requests.add((fieldData ? "fd-" : "") + what + " " + id + (fieldData ? "" : "/" + jobIndex) + " " + accept);
+            timeSeriesQueries.add(query);
+            return answer(timeSeries.apply(query), decoder);
+        }
+
+        @Override
+        public <T> Decoder<T> json(Class<T> type) {
+            return in -> {
+                throw new IOException("the fake answers DTOs, not JSON");
+            };
         }
 
         // field data, under {fd}: its own answers, so a request of the wrong kind finds no answer set
@@ -467,7 +500,7 @@ public class SimulationDataV2FacadeTest {
 
     // ------------------------------------------------------------------ mesh
 
-    private void serveMesh(CartesianMesh mesh, String meshVersion) {
+    void serveMesh(CartesianMesh mesh, String meshVersion) {
         Mesh dto = MeshMapper.toDto(mesh, "0", meshVersion);
         v2.mesh = req -> Reply.ok(dto, MESH_TAG);
         v2.volume = req -> {
@@ -1456,5 +1489,217 @@ public class SimulationDataV2FacadeTest {
         f.getDataSetTimes(ID);
         f.getDataSetTimes(FD);
         assertEquals(List.of("info 123/2", "fd-info 77"), v2.requests);
+    }
+
+    // ------------------------------------------------------------------ time series and line scans (TS-1 to TS-8)
+
+    static final org.vcell.util.document.VCDataJobID BACKGROUND =
+            new org.vcell.util.document.VCDataJobID(7L, OWNER, true);
+
+    /** The facade with the time-series switch on. */
+    SimulationDataV2Facade timeSeriesFacade() {
+        SimulationDataV2Facade f = facade();
+        f.setTimeSeriesEnabledForTesting(() -> true);
+        return f;
+    }
+
+    /** What the fake server answers a time-series query: value 100 * element + time index, as Arrow. */
+    void serveTimeSeries() {
+        v2.timeSeries = q -> {
+            org.vcell.api.dto.data.TimeSeriesQuery query = (org.vcell.api.dto.data.TimeSeriesQuery) q;
+            int[] ti = org.vcell.api.mapping.data.TimeSeriesMapper.timeIndexes(query.window());
+            List<org.vcell.api.dto.data.TimeSeriesValues> series = new ArrayList<>();
+            for (org.vcell.api.dto.data.TimeSeriesRequest r : query.series()) {
+                List<Integer> idx = ((org.vcell.api.dto.data.IndexPoints) r.points()).indices();
+                List<Double> values = new ArrayList<>();
+                for (int p : idx) {
+                    for (int t : ti) {
+                        values.add(100.0 * p + t);
+                    }
+                }
+                series.add(new org.vcell.api.dto.data.TimeSeriesValues(r.variable(), VariableKind.VOLUME, idx.size(), values));
+            }
+            List<Integer> indexes = Arrays.stream(ti).boxed().toList();
+            List<Double> times = indexes.stream().map(TIMES::get).toList();
+            try {
+                return Reply.ok(bytes(org.vcell.api.mapping.data.TimeSeriesMapper.toArrow(
+                        new org.vcell.api.dto.data.TimeSeries("0", indexes, times, series), 3)), null);
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        };
+    }
+
+    static org.vcell.util.document.TimeSeriesJobSpec points(int[] indices, org.vcell.util.document.VCDataJobID job) {
+        return new org.vcell.util.document.TimeSeriesJobSpec(new String[]{"C"}, new int[][]{indices}, null, 0.0, 1, 1.0, job);
+    }
+
+    @Test
+    public void withTheSwitchOffTimeSeriesAndLineScansAreRpcs() throws Exception {
+        SimulationDataV2Facade f = facade();   // the time-series switch defaults to off
+        assertEquals(null, f.getTimeSeriesValues(null, ID, points(new int[]{1}, BACKGROUND)));
+        f.getLineScan(null, ID, "C", 0.5, null);
+        assertEquals(List.of("getTimeSeriesValues", "getLineScan C"), rpc.calls);
+        assertEquals(List.of(), v2.requests, "no v2 request");
+    }
+
+    @Test
+    public void timeStatisticsAreRefusedBeforeAnyRequestButTheDescription() throws Exception {
+        org.vcell.util.document.TimeSeriesJobSpec spec = new org.vcell.util.document.TimeSeriesJobSpec(new String[]{"C"},
+                new int[][]{{1}}, 0.0, 1, 1.0, false, true, BACKGROUND);
+        DataAccessException e = assertThrows(DataAccessException.class,
+                () -> timeSeriesFacade().getTimeSeriesValues(null, ID, spec));
+        assertEquals(SimulationDataV2Facade.TIME_STATISTICS_REFUSED, e.getMessage());
+        assertEquals(List.of("info 123/2"), v2.requests);
+        assertEquals(List.of(), rpc.calls, "no RPC fallback");
+    }
+
+    @Test
+    public void otherFormatsStayOnRpc() throws Exception {
+        // finite volume, Chombo and moving boundary are served (design §0.1 (a)); the rest (VTU families) stay on RPC
+        for (ResultsFormat format : ResultsFormat.values()) {
+            if (SimulationDataV2Facade.TIME_SERIES_FORMATS.contains(format) || format == ResultsFormat.NONSPATIAL) {
+                continue;
+            }
+            FakeRpc r = new FakeRpc();
+            FakeV2 c = new FakeV2();
+            c.info = req -> Reply.ok(info(format, TIMES, null), INFO_TAG);
+            SimulationDataV2Facade f = new SimulationDataV2Facade(r, c, () -> true, () -> true, now::get);
+            f.setTimeSeriesEnabledForTesting(() -> true);
+            f.getTimeSeriesValues(null, ID, points(new int[]{1}, BACKGROUND));
+            assertEquals(List.of("getTimeSeriesValues"), r.calls, format.value());
+        }
+        assertTrue(SimulationDataV2Facade.TIME_SERIES_FORMATS.containsAll(
+                java.util.EnumSet.of(ResultsFormat.FINITE_VOLUME, ResultsFormat.CHOMBO, ResultsFormat.MOVING_BOUNDARY)));
+    }
+
+    /**
+     * TS-5: a job over the window size is sent window by window, joined into RPC's results, with a DATA_PROGRESS event
+     * per window for a background job; one window when it fits (the negative control).
+     */
+    @Test
+    public void aLargeJobIsSentInWindowsWithLocalProgress() throws Exception {
+        serveMesh(mesh(), "mv1");
+        serveTimeSeries();
+        SimulationDataV2Facade f = timeSeriesFacade();
+        List<cbit.rmi.event.DataJobEvent> events = new java.util.concurrent.CopyOnWriteArrayList<>();
+        f.setDataJobEvents(events::add);
+        int[] indices = {1, 6, 1};
+        org.vcell.util.document.TSJobResultsNoStats whole =
+                (org.vcell.util.document.TSJobResultsNoStats) f.getTimeSeriesValues(null, ID, points(indices, BACKGROUND));
+        assertEquals(1, v2.timeSeriesQueries.size(), "one window when it fits");
+        f.setTimeSeriesWorkForTesting(3, 1L << 30);   // 3 points a time: one time per window
+        v2.timeSeriesQueries.clear();
+        events.clear();
+        org.vcell.util.document.TSJobResultsNoStats windowed =
+                (org.vcell.util.document.TSJobResultsNoStats) f.getTimeSeriesValues(null, ID, points(indices, BACKGROUND));
+        assertEquals(3, v2.timeSeriesQueries.size(), "a window per time");
+        assertArrayEquals(new double[]{0, 0.5, 1}, windowed.getTimes());
+        for (int p = 0; p < indices.length; p++) {
+            assertArrayEquals(new double[]{100.0 * indices[p], 100.0 * indices[p] + 1, 100.0 * indices[p] + 2},
+                    windowed.getTimesAndValues(0)[p + 1], "point " + p);
+            assertArrayEquals(whole.getTimesAndValues(0)[p + 1], windowed.getTimesAndValues(0)[p + 1]);
+        }
+        assertEquals(List.of(100.0 / 3, 200.0 / 3, 100.0), events.stream().map(cbit.rmi.event.DataJobEvent::getProgress).toList());
+        assertTrue(events.stream().allMatch(e -> e.getEventTypeID() == cbit.rmi.event.MessageEvent.DATA_PROGRESS
+                && e.getVcDataJobID().equals(BACKGROUND)));
+        // a foreground job: no events
+        events.clear();
+        f.getTimeSeriesValues(null, ID, points(indices, new org.vcell.util.document.VCDataJobID(8L, OWNER, false)));
+        assertEquals(List.of(), events);
+        assertEquals(List.of(), rpc.calls);
+    }
+
+    /** TS-5: cancelling (the task's thread interrupted) stops the job between windows; no later window is sent. */
+    @Test
+    public void cancellingStopsBetweenWindows() throws Exception {
+        serveMesh(mesh(), "mv1");
+        serveTimeSeries();
+        SimulationDataV2Facade f = timeSeriesFacade();
+        f.setTimeSeriesWorkForTesting(1, 1L << 30);
+        f.setDataJobEvents(e -> Thread.currentThread().interrupt());   // the user cancels after the first window
+        try {
+            assertThrows(org.vcell.util.UserCancelException.class,
+                    () -> f.getTimeSeriesValues(null, ID, points(new int[]{1}, BACKGROUND)));
+        } finally {
+            Thread.interrupted();
+        }
+        assertEquals(1, v2.timeSeriesQueries.size(), "the first window only");
+    }
+
+    /** TS-6: a job over what RPC could read in its 120 s is refused with RPC's text before any query. */
+    @Test
+    public void aJobTooLargeForRpcIsRefusedBeforeAnyQuery() throws Exception {
+        serveMesh(mesh(), "mv1");
+        serveTimeSeries();
+        SimulationDataV2Facade f = timeSeriesFacade();
+        f.setTimeSeriesWorkForTesting(1L << 25, 23);   // 3 of 8 elements read as the whole field (as RPC): 8 x 3 times = 24
+        DataAccessException e = assertThrows(DataAccessException.class,
+                () -> f.getTimeSeriesValues(null, ID, points(new int[]{1, 2, 3}, BACKGROUND)));
+        assertTrue(e.getMessage().startsWith("Job too large"), e.getMessage());
+        assertEquals(List.of(), v2.timeSeriesQueries);
+        f.setTimeSeriesWorkForTesting(1L << 25, 24);
+        f.getTimeSeriesValues(null, ID, points(new int[]{1, 2, 3}, BACKGROUND));
+        assertEquals(1, v2.timeSeriesQueries.size(), "the control: at the limit it is sent");
+    }
+
+    /** Only the OutputContext functions a series needs travel with the query (one bad function elsewhere is not sent). */
+    @Test
+    public void aSeriesSendsOnlyTheFunctionsItNeeds() throws Exception {
+        serveMesh(mesh(), "mv1");
+        serveTimeSeries();
+        OutputContext context = new OutputContext(new AnnotatedFunction[]{outputFunction("g", "C * 2"),
+                outputFunction("h", "g + 1"), outputFunction("unrelated", "C / 0 + nosuch")});
+        org.vcell.util.document.TimeSeriesJobSpec spec = new org.vcell.util.document.TimeSeriesJobSpec(new String[]{"h"},
+                new int[][]{{1}}, null, 0.0, 1, 1.0, BACKGROUND);
+        timeSeriesFacade().getTimeSeriesValues(context, ID, spec);
+        org.vcell.api.dto.data.TimeSeriesQuery q = (org.vcell.api.dto.data.TimeSeriesQuery) v2.timeSeriesQueries.get(0);
+        assertEquals(List.of("g", "h"), q.functions().stream().map(FunctionDefinition::name).toList());
+    }
+
+    /** D4: a volume selection is sampled on the dataset's mesh here; the samples go to line-scan/query. */
+    @Test
+    public void aLineScanSendsTheSelectionsSamples() throws Exception {
+        CartesianMesh mesh = mesh();
+        serveMesh(mesh, "mv1");
+        v2.timeSeries = q -> {
+            org.vcell.api.dto.data.LineScanQuery query = (org.vcell.api.dto.data.LineScanQuery) q;
+            List<Double> values = query.samples().indices().stream().map(i -> 10.0 * i).toList();
+            return Reply.ok(new org.vcell.api.dto.data.LineScan(query.variable(), VariableKind.VOLUME, query.timeIndex(),
+                    TIMES.get(query.timeIndex()), values), null);
+        };
+        cbit.vcell.simdata.SpatialSelectionVolume selection = new cbit.vcell.simdata.SpatialSelectionVolume(
+                new cbit.vcell.geometry.CurveSelectionInfo(new cbit.vcell.geometry.PolyLine(new org.vcell.util.Coordinate[]{
+                        mesh.getCoordinateFromVolumeIndex(0), mesh.getCoordinateFromVolumeIndex(3)})), VariableType.VOLUME, mesh);
+        cbit.vcell.simdata.SpatialSelection.SSHelper h = selection.getIndexSamples(0.0, 1.0);
+        cbit.plot.PlotData plot = timeSeriesFacade().getLineScan(null, ID, "C", 0.5, selection);
+        org.vcell.api.dto.data.LineScanQuery q = (org.vcell.api.dto.data.LineScanQuery) v2.timeSeriesQueries.get(0);
+        assertEquals(1, q.timeIndex());
+        assertEquals(Arrays.stream(h.getSampledIndexes()).boxed().toList(), q.samples().indices());
+        assertArrayEquals(h.getWorldCoordinateLengths(), plot.getIndependent());
+        assertArrayEquals(Arrays.stream(h.getSampledIndexes()).mapToDouble(i -> 10.0 * i).toArray(), plot.getDependent());
+        assertTrue(v2.requests.contains("line-scan 123/2 application/json"));
+        assertEquals(List.of(), rpc.calls);
+    }
+
+    /** A contour selection, and statistics of a region variable, stay on RPC. */
+    @Test
+    public void contoursAndRegionVariableStatisticsAreRpcs() throws Exception {
+        serveMesh(mesh(), "mv1");
+        SimulationDataV2Facade f = timeSeriesFacade();
+        f.getLineScan(null, ID, "C", 0.5, new cbit.vcell.simdata.SpatialSelectionContour(
+                new cbit.vcell.geometry.CurveSelectionInfo(new cbit.vcell.geometry.PolyLine(new org.vcell.util.Coordinate[]{
+                        new org.vcell.util.Coordinate(0, 0, 0), new org.vcell.util.Coordinate(1, 0, 0)})), VariableType.CONTOUR,
+                mesh(), new int[]{0, 1}));
+        assertEquals(List.of("getLineScan C"), rpc.calls);
+        List<DatasetVariable> withRegion = new ArrayList<>(VARIABLES);
+        withRegion.add(variable("R", VariableKind.VOLUME_REGION, null));
+        v2.info = req -> Reply.ok(new DatasetInfo("123", 2, "123", "rv", true, ResultsFormat.FINITE_VOLUME, TIMES,
+                withRegion, new DatasetOutputs(true, false), 2, List.of(0.0, 0.0, 0.0), List.of(3.0, 1.0, 1.0), "um",
+                List.of(new MeshSummary("0", MeshKind.CARTESIAN, 0, 2))), INFO_TAG);
+        SimulationDataV2Facade g = timeSeriesFacade();
+        g.getTimeSeriesValues(null, ID, new org.vcell.util.document.TimeSeriesJobSpec(new String[]{"R"}, new int[][]{{0}},
+                0.0, 1, 1.0, true, false, BACKGROUND));
+        assertEquals(List.of("getLineScan C", "getTimeSeriesValues"), rpc.calls);
     }
 }

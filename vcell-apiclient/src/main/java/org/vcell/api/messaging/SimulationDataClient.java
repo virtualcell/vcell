@@ -113,6 +113,32 @@ public interface SimulationDataClient {
     <T> Answer<T> getFieldDataFieldValues(String fieldDataId, String variable, int timeIndex, String ifNoneMatch,
                                           Decoder<T> arrow) throws ApiException;
 
+    // time series, region statistics and line scans (docs/api-v2-time-series-design.md TS-1, TS-4), of a job or under {fd}
+
+    /** {@code time-series/query}: values at element indexes over saved times. */
+    String TIME_SERIES = "time-series";
+    /** {@code region-statistics/query}: statistics of element regions over saved times. */
+    String REGION_STATISTICS = "region-statistics";
+    /** {@code line-scan/query}: values along a sampled curve at one saved time (JSON only). */
+    String LINE_SCAN = "line-scan";
+
+    /**
+     * {@code POST …/{what}/query} with {@code query} as its JSON body, of simulation {@code id}'s job {@code jobIndex},
+     * or of field data {@code id} when {@code fieldData} ({@code jobIndex} unused), answered as {@code accept} and read by
+     * {@code decoder} (for JSON, the response's JSON body). {@code what} is {@link #TIME_SERIES},
+     * {@link #REGION_STATISTICS} or {@link #LINE_SCAN}. A fake that does not serve these answers
+     * {@code UnsupportedOperationException}.
+     */
+    default <T> Answer<T> query(boolean fieldData, String id, int jobIndex, String what, Object query, String accept,
+                                Decoder<T> decoder) throws ApiException {
+        throw new UnsupportedOperationException(what + "/query");
+    }
+
+    /** The JSON decoder of {@link #query} for {@code type}, with the session's object mapper. */
+    default <T> Decoder<T> json(Class<T> type) {
+        throw new UnsupportedOperationException("json");
+    }
+
     /** The session's generated client, with gzip. */
     static SimulationDataClient of(VCellApiClient apiClient) {
         return over(apiClient::getApiClient, true);
@@ -244,6 +270,26 @@ public interface SimulationDataClient {
                                                      Decoder<T> arrow) throws ApiException {
             return send(clients.apply(DATA_TIMEOUT), "GET", fieldData(fieldDataId) + "/field-values?variable="
                     + encode(variable) + "&timeIndex=" + timeIndex, ArrowStream.MEDIA_TYPE, ifNoneMatch, null, arrow);
+        }
+
+        @Override
+        public <T> Answer<T> query(boolean fieldData, String id, int jobIndex, String what, Object query, String accept,
+                                   Decoder<T> decoder) throws ApiException {
+            ApiClient c = clients.apply(DATA_TIMEOUT);
+            byte[] body;
+            try {
+                body = c.getObjectMapper().writeValueAsBytes(query);
+            } catch (IOException e) {
+                throw new ApiException(e);
+            }
+            String dataset = fieldData ? fieldData(id) : job(id, jobIndex);
+            return send(c, "POST", dataset + "/" + what + "/query", accept, null, body, decoder);
+        }
+
+        @Override
+        public <T> Decoder<T> json(Class<T> type) {
+            ApiClient c = clients.apply(DATA_TIMEOUT);
+            return in -> c.getObjectMapper().readValue(in, type);
         }
 
         /**
