@@ -406,9 +406,10 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
       `rest` deployment serves the core area only (`VCELL_API_AREAS=core`), so load on the data endpoints cannot take
       down the main ones. The dev vcell-fluxcd PR and the update of #75 are in progress.
     - _Decided 2026-12-06 (lead architect), G1:_ the nginx per-address guard on the `/api/v2/data/` ingress (D20-10) **is
-      added**, with revised numbers, dev first (a trial re-run is in progress in a separate PR). `limit-connections` must
-      be at least 64 (the 30-desktop classroom held about 60 requests in flight); the other values stay as D20-10
-      decided unless the dev trial says otherwise.
+      added**, with revised numbers, dev first. `limit-connections` must be at least 64 (the 30-desktop classroom held
+      about 60 requests in flight). _Accepted 2026-12-09 (lead architect), from the dev trial (D-20 design §4.1.4):_
+      40 rps, burst ×5 (200), 96 connections. A class's `429`s from the app's token bucket on dev's single `rest-data`
+      pod are acceptable for this release ("leave it, watch"; prod runs 2 replicas).
 14. **Move the RPC wire-compatibility baseline to the release tag**, once the release is tagged
     ([`rpc-wire-compatibility.md`](rpc-wire-compatibility.md), "Moving the baseline at a release"): set
     `vcell-server/src/test/resources/rpc-wire/baseline-ref` to the tag, rewrite the golden samples from a checkout of

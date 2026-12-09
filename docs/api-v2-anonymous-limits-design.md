@@ -146,7 +146,7 @@ instead.
 only**, routing to the `rest-data` Service (stage B, §3.6), with generous limits for every caller and the same crawler
 user-agent refusal as #75's v0 Ingress. nginx merges Ingresses for one host, and the longer prefix wins over
 `vcell-ingress`'s `/api/v2/`, which keeps routing the core area to `rest`. The core API (event polling, run status, the
-webapp at `/`) is untouched. It is part of stage B's configuration (§3.6). Numbers in §4.3. _Amended 2026-12-06 (lead architect), G1: the guard is added, with `limit-connections` at least 64 (the 30-desktop classroom held about 60 requests in flight), dev first; other values as decided unless the dev trial says otherwise._
+webapp at `/`) is untouched. It is part of stage B's configuration (§3.6). Numbers in §4.3. _Amended 2026-12-06 (lead architect), G1: the guard is added, with `limit-connections` at least 64 (the 30-desktop classroom held about 60 requests in flight), dev first; other values as decided unless the dev trial says otherwise. Accepted 2026-12-09 (lead architect): 40 rps, burst ×5 (200), 96 connections, from the trial in §4.1.4._
 
 ### 3.2 Layer 2: an app-level token bucket per address, per pod
 
@@ -596,6 +596,11 @@ run (peak 87 of 96). A7's app refusals are dev's single replica, as A4/A5 noted 
 30-desktop open is within the burst. nginx's refusals carry no `Retry-After`, so the desktop waits its default 1 s
 before its single `429` retry.
 
+_Accepted 2026-12-09 (lead architect):_ the revised numbers (40 rps, burst ×5 = 200, 96 connections) replace D20-10's
+(§4.3, D20-10). A classroom's `429`s from the app's own token bucket on dev's single `rest-data` pod (31 of 100 in A7)
+are **acceptable for the 2027-01-05 release: leave it, watch**. Prod runs 2 `rest-data` replicas, on which a
+30-desktop open is within the burst; the anonymous refusal lines (§5.2) show whether real classes hit it.
+
 ### 4.2 Layer 3: data-area shares (step 2)
 
 | Property | Environment variable | Default (per pod) |
@@ -620,13 +625,15 @@ carries external traffic:
 
 | Annotation | Value | Effect |
 |---|---|---|
-| `nginx.ingress.kubernetes.io/limit-rps` | `"20"` | 20 requests/s per address, over 3× the app's anonymous rate over 2 pods; aimed at floods and loops, not at people |
-| `nginx.ingress.kubernetes.io/limit-burst-multiplier` | `"5"` | bursts of 100 |
-| `nginx.ingress.kubernetes.io/limit-connections` | `"32"` | open connections per address |
+| `nginx.ingress.kubernetes.io/limit-rps` | `"40"` | 40 requests/s per address, about 7× the app's anonymous rate over 2 pods; aimed at floods and loops, not at people |
+| `nginx.ingress.kubernetes.io/limit-burst-multiplier` | `"5"` | bursts of 200 |
+| `nginx.ingress.kubernetes.io/limit-connections` | `"96"` | in-flight requests per address (each HTTP/2 stream counts); above the 90 a 30-desktop class can hold |
 | `configuration-snippet` | `limit_req_status 429; limit_conn_status 429;` plus #75's user-agent refusal (`403`) and `X-Robots-Tag: noindex, nofollow` | the controller's default would be `503` |
 
-A signed-in class behind one NAT, scrubbing together, could reach 20 requests/s. If the dev trial shows that, the number
-is raised. It is not lowered without data.
+_Amended 2026-12-09 (lead architect): the numbers above are the dev trial's (§4.1.4), accepted; they replace the
+starting values 20 rps, burst ×5 (100) and 32 connections._ A signed-in class behind one NAT, scrubbing together, could
+reach 20 requests/s; the trial's 30-desktop open reached an excess of 94 of the 200 burst. They are not lowered without
+data.
 
 ### 4.4 Prod's switch
 
@@ -1121,7 +1128,7 @@ viewing on any site (AA §6.2). _Decided 2026-12-03 (lead architect, RELEASING i
 | D20-7 | Status codes | over the caller's share: **`429 too-many-requests`** (HV-17's type) with `Retry-After` (seconds to refill, at least 1, normally at most 3) and `reason`; the pod's anonymous capacity full: **`503 service-unavailable`**, `Retry-After: 2`; the data shares full: `503`, `Retry-After: 5`; ingress refusals `429` (configured); the spec documents both `429` and `503` on every anonymous-capable operation | the hosted viewer's rule (§4.2): the caller's share → `429`, capacity → `503`; ~~the desktop's `RetryAfterHttpClient` retries only `429`, waiting up to 10 s; a `503` is shown at once~~ _amended 2026-12-04 (lead architect): the desktop retries a `429` once and a `503` **with** `Retry-After` (at most 10 s) up to 3 attempts in all, ±20% jitter, at most 20 s of waits, then "server busy"; a `503` without `Retry-After` is shown at once. The `503`s of capacity come only after the server's own short wait (§4.1.2)_ | decided as default; amended 2026-12-04 |
 | D20-8 | `RateLimit-Policy` / `RateLimit` headers | **Not sent in D-20**; the numbers are published in the API description | the draft is still changing and no client reads the headers; can be added later as an additive change. Deviates from style §8.3 | decided as default |
 | D20-9 | Response caching | **Unchanged (DM-13):** `ETag`, `private, no-cache`, cheap `304`s. No shared or proxy cache for results | a cache in front of results breaks immediate privacy changes and puts memory on the DMZ node | decided as default |
-| D20-10 | The ingress guard | **`vcell-api-v2-data-ingress`** (`/api/v2/data/` → `rest-data`): `limit-rps` 20, burst ×5, `limit-connections` 32, `429`, #75's crawler user-agent refusal and `X-Robots-Tag`; part of stage B's configuration (D20-16): dev first, prod in the cutover change | annotations apply per Ingress object, so the core API, the desktop's polling and the webapp stay unlimited; generous enough for a signed-in class | decided as default. _Amended: connections raised to ≥64 (2026-12-06), dev first._ |
+| D20-10 | The ingress guard | **`vcell-api-v2-data-ingress`** (`/api/v2/data/` → `rest-data`): `limit-rps` 20, burst ×5, `limit-connections` 32, `429`, #75's crawler user-agent refusal and `X-Robots-Tag`; part of stage B's configuration (D20-16): dev first, prod in the cutover change | annotations apply per Ingress object, so the core API, the desktop's polling and the webapp stay unlimited; generous enough for a signed-in class | decided as default. _Amended: connections raised to ≥64 (2026-12-06), dev first. Amended 2026-12-09 (lead architect): **`limit-rps` 40, burst ×5 (200), `limit-connections` 96**, from the dev trial (§4.1.4, §4.3)._ |
 | D20-11 | Logging addresses | **`client.ip` and `url.path` on anonymous request lines only**; refusals windowed per (address, reason) per 5 min, at most 1,000 open windows, and never on the per-request line (§5.2). **`url.path` is a raw path: a deviation from style §7.1** (route templates only) | needed to tune limits and to see crawls (style §8.5); the same data is already in the ingress logs; no log flood | decided as default |
 | D20-12 | Mode switch and the dev trial (**gate closed (lead architect, 2026-12-05)**; results in §4.1.3) | **`VCELL_API_ANONYMOUS_LIMITS`: `enforce`, `observe` or `off`**, code default `enforce`. **The dev trial gates the release:** ~~a few days in `observe` on dev~~ _amended 2026-12-04 (lead architect): scripted classroom and crawl in `observe`, then the same in `enforce`, plus a Loki check of prod's real anonymous traffic (§6.2 item 3)_, with field-values step 9 deployed, the numbers measured and recorded (§4); the release is cut only after that. **Prod starts in `enforce`** | the numbers are measured on the real desktop pattern before prod; prod never runs without limits | decided 2026-12-03 (lead architect) |
 | D20-13 | When prod's switch turns on | **`VCELL_API_DATA_ANONYMOUS=true` in the master-line cutover change itself**, so desktops that are not signed in keep the result viewing 8.1 guests have from day one (RELEASING item 13). Steps 1–2 on master before the release is cut | parity at the cutover; the switch can still be turned off alone (§6.2 item 5) | decided 2026-12-03 (lead architect). _Amended 2026-12-06 (lead architect): parity holds for public spatial results only; non-spatial results ask a signed-out desktop to sign in until they ship on v2 (RELEASING item 13, AA-4)._ |
