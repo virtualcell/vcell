@@ -373,9 +373,9 @@ Other risks:
 - **Additive-only (style §6.1).** Once B1-B4 ship, removing them needs expand, migrate, contract. Another client may
   adopt the bundle layout as a contract. Mitigated by VD-2's labelling and by telemetry by client.
 - **Wire compatibility after the switch (VD-6, decided).** Desktops of the master-line baseline keep calling the old RPC. Prod's
-  baseline installers ship with the field viewer and FEniCSx **off** (`RELEASING.md`, 2026-12-05), so they call
-  D9-D12 and D21-D23 only if a user turns the flag on by hand. D5 (Chombo) is called by the Swing viewer whatever
-  the flag. Jan 5 desktops that have the viewer enabled by hand must keep working, so all seven methods and Chombo `getMesh` **stay in the gate's live scope**; the gate configuration is unchanged.
+  baseline installers ship with the field viewer and FEniCSx **on** (`RELEASING.md`; team decision 2026-12-07,
+  superseding the 2026-12-05 decision to ship them off), so Jan 5 desktops call D9-D12 and D21-D23 in normal use. D5 (Chombo) is called by the Swing viewer whatever
+  the flag. Jan 5 desktops must keep working, so all seven methods and Chombo `getMesh` **stay in the gate's live scope**; the gate configuration is unchanged.
 - **Scratch cost.** Every `rest-data` pod regenerates a Chombo or MovingBoundary mesh on its first request (57 ms for
   8³; seconds for large meshes). This is bounded by the worker timeout and the cache. The Chombo VTU already in
   storage is not reused (thinnest choice). Reusing it is a later optimization.
@@ -435,4 +435,4 @@ a flag turned on by hand), and keep D5 until `VCELL_CLIENT_MINIMUM_VERSION` pass
 in scope until the minimum version passes the baseline.
 _Recommendation was (a); not taken._
 
-_Decided 2026-12-06 (lead architect): VD-6, **not the recommendation**: option (b), and stronger. KEEP all seven VTU and bundle RPC methods (D9-D12, D21-D23) and Chombo `getMesh` (D5) in the RPC wire-compatibility gate's live scope (`docs/rpc-wire-compatibility.md`, `RpcWireConfig`) after the desktop switch. Jan 5 desktops that have the viewer enabled by hand must keep working. The gate configuration is unchanged._
+_Decided 2026-12-06 (lead architect): VD-6, **not the recommendation**: option (b), and stronger. KEEP all seven VTU and bundle RPC methods (D9-D12, D21-D23) and Chombo `getMesh` (D5) in the RPC wire-compatibility gate's live scope (`docs/rpc-wire-compatibility.md`, `RpcWireConfig`) after the desktop switch. Jan 5 desktops must keep working. The gate configuration is unchanged._
