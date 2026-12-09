@@ -82,7 +82,8 @@ public class RpcDataReadAccessTest {
 				PRIVATE_SIM, Set.of(OWNER.getID()),
 				SHARED_SIM, Set.of(OWNER.getID(), MEMBER.getID()),
 				PUBLIC_SIM, Set.of(OWNER.getID(), PUBLIC),
-				// support staff reach a document shared with the support account (Q-12), as the policy decides
+				// a stand-in: whatever the policy's results rule reaches (Q-12 reach, #2510) is what RPC allows;
+				// RpcDataReadAccessSqlTest runs the real rule
 				SUPPORT_SIM, Set.of(OWNER.getID(), SUPPORT.getID()),
 				OTHERS_PRIVATE_SIM, Set.of(OTHER.getID()));
 		final AtomicInteger calls = new AtomicInteger();
@@ -442,6 +443,19 @@ public class RpcDataReadAccessTest {
 	public void aCsvExportWithAnExtraNamingNoSimulationIsRefused() {
 		Call call = csvExport(OWNER, PRIVATE_SIM, new SimNameSimDataID("none", null, null));
 		assertThrows(ObjectNotFoundException.class, () -> access.requireReadable(OWNER, call.method(), call.args()));
+	}
+
+	@Test
+	public void theFieldDataViewersCsvExportIsCheckedAsFieldData() {
+		// FieldDataWindowManager names the field data set as the export's one simulation, by its key and owner
+		SimNameSimDataID self = new SimNameSimDataID("temp", new VCSimulationIdentifier(FIELD_DATA, OWNER), null);
+		Call own = capture(OWNER, p -> p.makeRemoteFile(NO_FUNCTIONS, export(fieldData(), ExportFormat.CSV, new SimNameSimDataID[]{self})));
+		assertDoesNotThrow(() -> access.requireReadable(OWNER, own.method(), own.args()));
+		assertDoesNotThrow(() -> access.requireReadable(ADMIN, own.method(), own.args()));
+		assertThrows(ObjectNotFoundException.class, () -> access.requireReadable(OTHER, own.method(), own.args()));
+		// a field data key named beside another data set is a simulation key, as before
+		Call beside = capture(OWNER, p -> p.makeRemoteFile(NO_FUNCTIONS, export(results(PRIVATE_SIM, 0), ExportFormat.CSV, new SimNameSimDataID[]{self})));
+		assertThrows(ObjectNotFoundException.class, () -> access.requireReadable(OWNER, beside.method(), beside.args()));
 	}
 
 	@Test

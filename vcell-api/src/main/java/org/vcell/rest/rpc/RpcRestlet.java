@@ -23,6 +23,7 @@ import org.vcell.rest.VCellApiApplication.AuthenticationPolicy;
 import org.vcell.rest.server.RestDatabaseService;
 import org.vcell.util.CompressionUtils;
 import org.vcell.util.DataAccessException;
+import org.vcell.util.ObjectNotFoundException;
 import org.vcell.util.PermissionException;
 import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.User;
@@ -266,8 +267,16 @@ public final class RpcRestlet extends Restlet {
 				}else {
 					Object[] arglist = this.bindUserArguments(vcellapiRpcRequest.args, vcellUser);
 					if (st == RpcServiceType.DATA) {
-						// read access to every data set the call names, decided for the token's user
-						this.restDatabaseService.requireRpcDataReadable(this.restDatabaseService.getRpcCaller(vcellUser), method, arglist);
+						// read access to every data set the call names, decided for the token's user; a refusal is
+						// answered as a data set the data service does not find (logged by RpcDataReadAccess, not here)
+						try {
+							this.restDatabaseService.requireRpcDataReadable(this.restDatabaseService.getRpcCaller(vcellUser), method, arglist);
+						} catch (ObjectNotFoundException notFound) {
+							telemetry.refused("not-found");
+							response.setStatus(Status.SERVER_ERROR_INTERNAL);
+							response.setEntity("internal error invoking "+destination+":"+method+"(): "+notFound.getMessage(), MediaType.TEXT_PLAIN);
+							return;
+						}
 					}
 					String[] specialProperties = rpcBody.specialProperties;
 					Object[] specialValues = rpcBody.specialValues;

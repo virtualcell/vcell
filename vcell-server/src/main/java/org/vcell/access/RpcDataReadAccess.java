@@ -171,9 +171,18 @@ public class RpcDataReadAccess {
 			}
 			if (exportSpecs.getFormatSpecificSpecs() instanceof ASCIISpecs asciiSpecs && asciiSpecs.getSimNameSimDataIDs() != null) {
 				for (SimNameSimDataID extra : asciiSpecs.getSimNameSimDataIDs()) {
-					if (extra != null) {
-						// null is named too: the exporter cannot read it, and it is refused rather than skipped
-						named.add(extra.getVCSimulationIdentifier() == null ? (Object) extra : extra.getVCSimulationIdentifier());
+					if (extra == null) {
+						continue;
+					}
+					VCSimulationIdentifier sim = extra.getVCSimulationIdentifier();
+					if (sim != null && exportSpecs.getVCDataIdentifier() instanceof ExternalDataIdentifier edi
+							&& edi.getKey() != null && edi.getKey().equals(sim.getSimulationKey()) && sameUser(edi.getOwner(), sim.getOwner())) {
+						// the field data viewer's CSV export names the field data set itself as its one simulation
+						// (FieldDataWindowManager): the same files, checked as field data
+						named.add(edi);
+					} else {
+						// a null is named too: the exporter cannot read it, and it is refused rather than skipped
+						named.add(sim == null ? (Object) extra : sim);
 					}
 				}
 			}

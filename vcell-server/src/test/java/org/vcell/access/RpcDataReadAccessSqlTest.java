@@ -157,7 +157,9 @@ public class RpcDataReadAccessSqlTest {
 		expect(access, failures, SUPPORT, results(AccessPolicySqlTest.S_PRIVATE), false);
 		expect(access, failures, SUPPORT, results(AccessPolicySqlTest.S_SHARED), false);
 		expect(access, failures, SUPPORT, results(AccessPolicySqlTest.S_BOTH_VERSIONS), true);
-		expect(access, failures, SUPPORT, results(S_SUPPORT_SHARED), policy.canReadResults(SUPPORT, new KeyValue(Integer.toString(S_SUPPORT_SHARED))));
+		// a document shared with the support account: its results only by the reach of that document, so exactly when
+		// support staff can read the BioModel that links them (canReadBioModel grants reach; Q-12 reach is #2510)
+		expect(access, failures, SUPPORT, results(S_SUPPORT_SHARED), policy.canReadBioModel(SUPPORT, key(2013)));
 		// the owner a request names must be the database's
 		expect(access, failures, OTHER, new VCSimulationDataIdentifier(
 				new VCSimulationIdentifier(key(AccessPolicySqlTest.S_BOTH_VERSIONS), OTHER), 0), false);
