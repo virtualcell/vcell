@@ -615,6 +615,16 @@ checks go through it. Admin status is cached for 60 s, so granting or revoking a
 summary (`AdminRestService`) keep their own checks until changed under the sched review gate or retired with v1
 (style guide §10.7).
 
+**Reading the claims for display.** `AccessPolicy.rolesOf` returns every claim a caller holds (for
+`GET /api/v2/users/me`); it shares `isAdmin`'s and `isVCellSupport`'s cache entries (one per caller and claim, read
+with one query on a cold cache) and authorizes nothing. `AccessPolicy.rolesChanged` forgets one user's cached claims in
+this process.
+
+**Who may read the table.** Over RPC (`getSpecialUsers`), a caller gets only their own entries
+(`DatabaseServerImpl.getSpecialUsers(user)`, filtered by user key with `DbDriver.onlyEntriesOf`). Server code that
+needs every user's entries (sched's dispatch rules, vcell-admin) reads them in-process through
+`DatabaseServerImpl.getAllSpecialUsers`, which is not an RPC method.
+
 ## Images Shared by Geometries (`vc_image`)
 
 One `vc_image` row can be referenced by many `vc_geometry` rows, both within one BioModel version

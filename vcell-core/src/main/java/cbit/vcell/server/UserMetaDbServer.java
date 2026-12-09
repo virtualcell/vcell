@@ -36,6 +36,10 @@ import java.util.TreeMap;
  */
 public interface UserMetaDbServer {
 	
+/**
+ * The signed-in user's own special-user entries: for each claim they hold, a map holding only them (and the claim's
+ * detail text). Other users' entries are not included (docs/api-v2-identity-events-design.md ID-3).
+ */
 TreeMap<SpecialUser.SPECIAL_CLAIM,TreeMap<User,String>> getSpecialUsers() throws DataAccessException;
 
 /**
