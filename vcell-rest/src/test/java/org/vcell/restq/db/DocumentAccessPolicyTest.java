@@ -127,10 +127,10 @@ public class DocumentAccessPolicyTest {
         AccessPolicy p = policy();
         assertTrue(p.isVCellSupport(SUPPORT), "the claim row makes vcellNagios support staff");
         assertTrue(p.isOwner(OWNER, type, bm), "owner");
-        assertTrue(p.canReadBioModel(OWNER, bm), "owner reads");
-        assertFalse(p.canReadBioModel(SUPPORT, bm), "support staff, private version");
-        assertFalse(p.canReadBioModel(OTHER, bm), "other user, private version");
-        assertTrue(p.canReadBioModel(ADMIN, bm), "admin reads");
+        assertTrue(p.canReadVersion(OWNER, type, bm), "owner reads");
+        assertFalse(p.canReadVersion(SUPPORT, type, bm), "support staff, private version");
+        assertFalse(p.canReadVersion(OTHER, type, bm), "other user, private version");
+        assertTrue(p.canReadVersion(ADMIN, type, bm), "admin reads");
         assertEquals(Set.of(id(bm)), list(p, OWNER, type, "vc_biomodel", EnumSet.of(ListScope.MINE)), "owner's own list");
         assertFalse(list(p, SUPPORT, type, "vc_biomodel", all).contains(id(bm)), "not in support staff's list");
         assertFalse(list(p, ADMIN, type, "vc_biomodel", all).contains(id(bm)), "an admin's list is a user's list");
@@ -140,12 +140,14 @@ public class DocumentAccessPolicyTest {
         assertTrue(rows.version("vc_biomodel", bm).privacy() > 1, "now shared with a group");
 
         p = policy();
-        assertTrue(p.canReadBioModel(SUPPORT, bm), "support staff read a version shared with the support account");
-        assertTrue(p.canReadBioModel(SUPPORT_ACCOUNT, bm), "the support account reads it as a group member");
-        assertFalse(p.canReadBioModel(OTHER, bm), "other user, still not shared with them");
-        assertFalse(p.canReadBioModel(null, bm), "anonymous");
-        assertFalse(p.canReadBioModel(new SpecialUser("vcellguest", OTHER.getID(),
-                new SpecialUser.SPECIAL_CLAIM[]{SpecialUser.SPECIAL_CLAIM.vcellSupport}), bm),
+        assertTrue(p.canReadVersion(SUPPORT, type, bm), "support staff read a version shared with the support account");
+        assertFalse(p.canReadBioModel(SUPPORT, bm),
+                "the reach-granting read (run statuses, geometries of the version) leaves Q-12 out");
+        assertTrue(p.canReadVersion(SUPPORT_ACCOUNT, type, bm), "the support account reads it as a group member");
+        assertFalse(p.canReadVersion(OTHER, type, bm), "other user, still not shared with them");
+        assertFalse(p.canReadVersion(null, type, bm), "anonymous");
+        assertFalse(p.canReadVersion(new SpecialUser("vcellguest", OTHER.getID(),
+                new SpecialUser.SPECIAL_CLAIM[]{SpecialUser.SPECIAL_CLAIM.vcellSupport}), type, bm),
                 "a vcellSupport claim on the User object is not the database's");
         assertEquals(Set.of(id(bm)), list(p, SUPPORT, type, "vc_biomodel", EnumSet.of(ListScope.SHARED_WITH_ME)),
                 "support staff's shared list");
@@ -160,9 +162,9 @@ public class DocumentAccessPolicyTest {
         assertFalse(p.isOwner(ADMIN, type, bm), "nor an admin");
         assertTrue(p.isOwner(OWNER, type, bm), "the owner still does");
         // Q-12 is on the version's own row: the geometry, private itself, is not readable through it
-        assertTrue(p.canReadGeometry(OWNER, geometry), "owner, own geometry");
-        assertFalse(p.canReadGeometry(SUPPORT, geometry), "support staff, the geometry of a version shared with support");
-        assertTrue(p.canReadGeometry(SUPPORT_ACCOUNT, geometry), "the support account reaches it as a group member");
+        assertTrue(p.canReadVersion(OWNER, VersionableType.Geometry, geometry), "owner, own geometry");
+        assertFalse(p.canReadVersion(SUPPORT, VersionableType.Geometry, geometry), "support staff, the geometry of a version shared with support");
+        assertTrue(p.canReadVersion(SUPPORT_ACCOUNT, VersionableType.Geometry, geometry), "the support account reaches it as a group member");
         assertEquals(Set.of(id(geometry)), list(p, OWNER, VersionableType.Geometry, "vc_geometry", EnumSet.of(ListScope.MINE)),
                 "owner's geometry list");
         assertEquals(Set.of(), list(p, SUPPORT_ACCOUNT, VersionableType.Geometry, "vc_geometry", all),
@@ -171,7 +173,7 @@ public class DocumentAccessPolicyTest {
         // published to everyone: anonymous reads and lists it
         server.groupSetPublic(OWNER, type, bm);
         p = policy();
-        assertTrue(p.canReadBioModel(null, bm), "anonymous, public version");
+        assertTrue(p.canReadVersion(null, type, bm), "anonymous, public version");
         assertEquals(Set.of(id(bm)), list(p, null, type, "vc_biomodel", all), "anonymous list: public only");
         assertEquals(Set.of(), list(p, null, type, "vc_biomodel", EnumSet.of(ListScope.MINE, ListScope.SHARED_WITH_ME)),
                 "anonymous: no own or shared scope");
@@ -183,7 +185,7 @@ public class DocumentAccessPolicyTest {
         rows.execute("DELETE FROM vc_specialusers WHERE id = ?", SUPPORT_CLAIM_ROW);
         p = policy();
         assertFalse(p.isVCellSupport(SUPPORT), "no claim row");
-        assertFalse(p.canReadBioModel(SUPPORT, bm), "without the claim, not readable");
+        assertFalse(p.canReadVersion(SUPPORT, type, bm), "without the claim, not readable");
         assertFalse(list(p, SUPPORT, type, "vc_biomodel", all).contains(id(bm)), "without the claim, not listed");
     }
 

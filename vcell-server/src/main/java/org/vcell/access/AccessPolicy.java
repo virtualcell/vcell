@@ -91,9 +91,11 @@ import java.util.concurrent.atomic.AtomicLong;
  *       a BioModel, MathModel, geometry or image version whose group ({@code privacy}, not public or private) includes
  *       the support account (the {@code vc_userinfo} row whose {@code userid} is
  *       {@link PropertyLoader#VCELL_SUPPORT_USERID}): the access a user grants with the desktop's support checkbox.
- *       The rule is on the version's own row only: it adds no reach (a geometry or image reached only through a
- *       version shared with support, and a simulation's results, are not readable through it), and it never grants a
- *       change ({@link #isOwner}). The 2026-11-30 decision stands otherwise: there is no other support-staff path.</li>
+ *       Only {@link #canReadVersion} and {@link #listPredicate} apply it. The rule is on the version's own row only:
+ *       it adds no reach, so {@link #canReadBioModel}, {@link #canReadMathModel}, {@link #canReadGeometry} and
+ *       {@link #canReadImage}, whose answer grants reach to the simulations and geometries a version links, do not
+ *       include it; nor do the results checks. It never grants a change ({@link #isOwner}). The 2026-11-30 decision
+ *       stands otherwise: there is no other support-staff path.</li>
  *   <li><b>Change</b> (save a new version, delete) is for the owner only ({@link #isOwner}): the {@code ownerRef} of
  *       the version's row. Admins and support staff never change another user's version (Phase 4 P4-24, Q-12).</li>
  *   <li><b>Lists</b> ({@link #listPredicate}) contain the versions a caller can read by the version's <b>own</b>
@@ -288,9 +290,6 @@ public class AccessPolicy {
 		if (isAdmin(caller)) {
 			return decide(new Key(Kind.BIOMODEL_EXISTS, null, bioModelKey));
 		}
-		if (isVCellSupport(caller)) {
-			return decide(new Key(Kind.BIOMODEL_SUPPORT, callerKey(caller), bioModelKey));
-		}
 		return decide(new Key(Kind.BIOMODEL, callerKey(caller), bioModelKey));
 	}
 
@@ -302,9 +301,6 @@ public class AccessPolicy {
 		}
 		if (isAdmin(caller)) {
 			return decide(new Key(Kind.MATHMODEL_EXISTS, null, mathModelKey));
-		}
-		if (isVCellSupport(caller)) {
-			return decide(new Key(Kind.MATHMODEL_SUPPORT, callerKey(caller), mathModelKey));
 		}
 		return decide(new Key(Kind.MATHMODEL, callerKey(caller), mathModelKey));
 	}
@@ -323,9 +319,6 @@ public class AccessPolicy {
 		if (isAdmin(caller)) {
 			return decide(new Key(Kind.GEOMETRY_EXISTS, null, geometryKey));
 		}
-		if (isVCellSupport(caller)) {
-			return decide(new Key(Kind.GEOMETRY_SUPPORT, callerKey(caller), geometryKey));
-		}
 		return decide(new Key(Kind.GEOMETRY, callerKey(caller), geometryKey));
 	}
 
@@ -342,9 +335,6 @@ public class AccessPolicy {
 		}
 		if (isAdmin(caller)) {
 			return decide(new Key(Kind.IMAGE_EXISTS, null, imageKey));
-		}
-		if (isVCellSupport(caller)) {
-			return decide(new Key(Kind.IMAGE_SUPPORT, callerKey(caller), imageKey));
 		}
 		return decide(new Key(Kind.IMAGE, callerKey(caller), imageKey));
 	}
@@ -364,6 +354,33 @@ public class AccessPolicy {
 			return decide(new Key(Kind.FIELD_DATA_EXISTS, null, fieldDataKey));
 		}
 		return decide(new Key(Kind.FIELD_DATA, callerKey(caller), fieldDataKey));
+	}
+
+	/**
+	 * May {@code caller} read version {@code key} of document type {@code type} itself: its summary, VCML, preview or
+	 * version history (documents design #2, #3, #29, #4)? As {@link #canReadBioModel}, {@link #canReadMathModel},
+	 * {@link #canReadGeometry} or {@link #canReadImage}, plus, for a caller with the {@code vcellSupport} claim, a
+	 * version whose group includes the support account (Q-12). A {@code true} from the Q-12 rule grants no reach: a
+	 * view of what the version links (its simulations, run statuses, geometries) keeps checking the reach-granting
+	 * {@code canRead…} method.
+	 *
+	 * @return false also when the version does not exist
+	 */
+	public boolean canReadVersion(User caller, VersionableType type, KeyValue key) throws DataAccessException {
+		VersionTable table = documentTable(type);
+		Objects.requireNonNull(key, "key");
+		if (toLong(key) == null) {
+			return false; // not a key any row can have
+		}
+		if (!isAdmin(caller) && isVCellSupport(caller)) {
+			Kind kind = table == bm ? Kind.BIOMODEL_SUPPORT : table == mm ? Kind.MATHMODEL_SUPPORT
+					: table == geom ? Kind.GEOMETRY_SUPPORT : Kind.IMAGE_SUPPORT;
+			return decide(new Key(kind, callerKey(caller), key));
+		}
+		if (table == bm) return canReadBioModel(caller, key);
+		if (table == mm) return canReadMathModel(caller, key);
+		if (table == geom) return canReadGeometry(caller, key);
+		return canReadImage(caller, key);
 	}
 
 	/**
@@ -423,17 +440,18 @@ public class AccessPolicy {
 	 *   <li>An admin gets a user's list: the admin read of every version is for single reads, not lists (§5.3).</li>
 	 * </ul>
 	 *
-	 * <p>With all three scopes, a version is in the list exactly when {@code canRead…} allows it by its own row: the
-	 * two differ only by reach (a geometry or image readable through a document) and by the admin read.
+	 * <p>With all three scopes, a version is in the list exactly when {@link #canReadVersion} allows it by its own row:
+	 * the two differ only by reach (a geometry or image readable through a document) and by the admin read.
 	 *
-	 * @param alias the version table's alias in the caller's statement: lower-case letters, digits and {@code _}
+	 * @param alias the version table's alias in the caller's statement: lower-case letters, digits and {@code _}, not
+	 *              starting with {@code ap_} (the condition's own aliases). A reserved word fails in the database.
 	 * @throws DataAccessException if the caller's support claim cannot be read
 	 */
 	public ListPredicate listPredicate(User caller, VersionableType type, String alias, Set<ListScope> scopes)
 			throws DataAccessException {
 		VersionTable t = documentTable(type);
 		Objects.requireNonNull(scopes, "scopes");
-		if (alias == null || !alias.matches("[a-z][a-z0-9_]{0,29}")) {
+		if (alias == null || !alias.matches("[a-z][a-z0-9_]{0,29}") || alias.startsWith("ap_")) {
 			throw new IllegalArgumentException("not a table alias: " + alias);
 		}
 		KeyValue callerKey = callerKey(caller);
@@ -447,15 +465,15 @@ public class AccessPolicy {
 		}
 		if (callerKey != null && scopes.contains(ListScope.SHARED_WITH_ME)) {
 			long c = toLong(callerKey);
-			String member = "lg." + grp.userRef.getUnqualifiedColName() + " = ?";
+			String member = "ap_grp." + grp.userRef.getUnqualifiedColName() + " = ?";
 			binds.add(c);
 			binds.add(c);
 			if (isVCellSupport(caller)) {
-				member = "(" + member + " OR " + supportAccountIs("lg." + grp.userRef.getUnqualifiedColName()) + ")";
+				member = "(" + member + " OR " + supportAccountIs("ap_grp." + grp.userRef.getUnqualifiedColName()) + ")";
 				binds.add(PropertyLoader.VCELL_SUPPORT_USERID);
 			}
 			branches.add("(" + owner + " <> ? AND " + privacy + " <> " + PUBLIC + " AND " + privacy + " <> " + PRIVATE
-					+ " AND EXISTS (SELECT 1 FROM " + grp.getTableName() + " lg WHERE lg." + grp.groupid.getUnqualifiedColName()
+					+ " AND EXISTS (SELECT 1 FROM " + grp.getTableName() + " ap_grp WHERE ap_grp." + grp.groupid.getUnqualifiedColName()
 					+ " = " + privacy + " AND " + member + "))");
 		}
 		if (scopes.contains(ListScope.PUBLIC)) {
@@ -470,8 +488,8 @@ public class AccessPolicy {
 	/**
 	 * Does {@code caller} hold the {@code vcellSupport} claim in the database's special users
 	 * ({@code vc_specialusers})? Claims on the {@link User} object or in a token are never used. False for anonymous.
-	 * Cached like {@link #isAdmin}. Grants only the read rule of Q-12 ({@link #canReadBioModel} and the other
-	 * document reads, {@link ListScope#SHARED_WITH_ME}).
+	 * Cached like {@link #isAdmin}. Grants only the read rule of Q-12 ({@link #canReadVersion},
+	 * {@link ListScope#SHARED_WITH_ME}).
 	 */
 	public boolean isVCellSupport(User caller) throws DataAccessException {
 		KeyValue callerKey = callerKey(caller);
@@ -808,8 +826,8 @@ public class AccessPolicy {
 	 * bound name, {@link PropertyLoader#VCELL_SUPPORT_USERID}. One bind.
 	 */
 	private static String supportAccountIs(String userRefColumn) {
-		return userRefColumn + " IN (SELECT su." + userInfo.id.getUnqualifiedColName() + " FROM " + userInfo.getTableName()
-				+ " su WHERE su." + userInfo.userid.getUnqualifiedColName() + " = ?)";
+		return userRefColumn + " IN (SELECT ap_sup." + userInfo.id.getUnqualifiedColName() + " FROM " + userInfo.getTableName()
+				+ " ap_sup WHERE ap_sup." + userInfo.userid.getUnqualifiedColName() + " = ?)";
 	}
 
 	/**

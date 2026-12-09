@@ -40,7 +40,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *   <li>{@link AccessPolicy#isOwner}: the owner only, from the row; never an admin or support staff;</li>
  *   <li>{@link AccessPolicy#listPredicate}: own access (own, public, shared through a group), per scope;</li>
  *   <li>Q-12: a caller with the {@code vcellSupport} claim in the database reads (never changes) versions whose group
- *       includes the support account, and nothing else through that rule;</li>
+ *       includes the support account through {@link AccessPolicy#canReadVersion} and the lists, and nothing else
+ *       through that rule: the reach-granting {@code canReadBioModel} and the others leave it out;</li>
  *   <li>with every scope, a list holds exactly the versions the single read allows by the version's own row.</li>
  * </ul>
  *
@@ -158,11 +159,13 @@ public class DocumentAccessSqlTest {
 	@Test
 	public void refusals() {
 		AccessPolicy p = new AccessPolicy(new AccessPolicySqlTest.TestConnections("jdbc:none", "x", "x", DatabaseSyntax.POSTGRES));
+		assertThrows(IllegalArgumentException.class, () -> p.canReadVersion(OWNER, VersionableType.Simulation, new KeyValue("1")),
+				"a simulation is not a document type");
 		assertThrows(IllegalArgumentException.class, () -> p.isOwner(OWNER, VersionableType.Simulation, new KeyValue("1")),
 				"a simulation is not a document type");
 		assertThrows(IllegalArgumentException.class, () -> p.listPredicate(OWNER, VersionableType.MathDescription, "d", EnumSet.allOf(ListScope.class)),
 				"a math description is not a document type");
-		for (String alias : new String[]{"d; DROP TABLE vc_biomodel", "D", "1d", "", "d.x", "d d"}) {
+		for (String alias : new String[]{"d; DROP TABLE vc_biomodel", "D", "1d", "", "d.x", "d d", "ap_grp", "ap_sup"}) {
 			assertThrows(IllegalArgumentException.class, () -> p.listPredicate(ANONYMOUS, VersionableType.BioModelMetaData, alias, EnumSet.allOf(ListScope.class)),
 					"alias '" + alias + "'");
 		}
@@ -185,6 +188,36 @@ public class DocumentAccessSqlTest {
 		}
 		checkNoReachThroughSupport(policy, failures);
 		assertTrue(failures.isEmpty(), db.syntax + ": " + failures.size() + " rows wrong:\n  " + String.join("\n  ", failures));
+		accessChangedForgetsSupportDecisions(db);
+	}
+
+	/**
+	 * A support-staff decision is forgotten by {@link AccessPolicy#accessChanged} like any other: with a frozen clock
+	 * (the TTL never passes), unsharing a version from the support account takes effect at once, for each type.
+	 */
+	private static void accessChangedForgetsSupportDecisions(AccessPolicySqlTest.TestConnections db) throws Exception {
+		AccessPolicy policy = new AccessPolicy(db, Duration.ofSeconds(60), 1000, new com.google.common.base.Ticker() {
+			@Override public long read() { return 0; }
+		});
+		for (Type type : Type.values()) {
+			KeyValue shared = key(type.base + 4);   // group 600 = {SUPPORT_ACCOUNT}
+			String label = db.syntax + " " + type + ": ";
+			assertTrue(policy.canReadVersion(SUPPORT, type.versionableType, shared), label + "readable while shared with support");
+			try (Connection con = db.open(); Statement s = con.createStatement()) {
+				s.executeUpdate("UPDATE " + type.table + " SET privacy = 1 WHERE id = " + shared);
+			}
+			assertTrue(policy.canReadVersion(SUPPORT, type.versionableType, shared), label + "cached until the change is announced");
+			policy.accessChanged(shared);
+			try {
+				org.junit.jupiter.api.Assertions.assertFalse(policy.canReadVersion(SUPPORT, type.versionableType, shared),
+						label + "forgotten once accessChanged runs");
+			} finally {
+				try (Connection con = db.open(); Statement s = con.createStatement()) {
+					s.executeUpdate("UPDATE " + type.table + " SET privacy = 600 WHERE id = " + shared);
+				}
+				policy.accessChanged(shared);
+			}
+		}
 	}
 
 	// ------------------------------------------------------------------------------------------------------
@@ -208,6 +241,13 @@ public class DocumentAccessSqlTest {
 				boolean expected = caller == ADMIN || ownAccess(caller).contains(offset);
 				check(f, type + " read: " + name(caller) + ", version +" + offset, canRead(p, type, caller, type.base + offset), expected);
 			}
+		}
+		// the reach-granting reads leave Q-12 out: support staff read +4, +5 and +9 only through canReadVersion
+		for (int offset : OFFSETS) {
+			boolean expected = Set.of(2, 7, 8).contains(offset);
+			check(f, type + " reach-granting read: support staff, version +" + offset, canReadGrantingReach(p, type, SUPPORT, type.base + offset), expected);
+			check(f, type + " reach-granting read equals canReadVersion: owner, version +" + offset,
+					canReadGrantingReach(p, type, OWNER, type.base + offset), canRead(p, type, OWNER, type.base + offset));
 		}
 		check(f, type + " read: admin, version that does not exist", canRead(p, type, ADMIN, type.base + 99), false);
 		check(f, type + " read: support, version that does not exist", canRead(p, type, SUPPORT, type.base + 99), false);
@@ -280,8 +320,10 @@ public class DocumentAccessSqlTest {
 	private static void checkNoReachThroughSupport(AccessPolicy p, List<String> f) throws DataAccessException {
 		check(f, "geometry reach: member, private geometry in BioModel 2005 (group 700)", p.canReadGeometry(MEMBER, key(6011)), true);
 		check(f, "geometry reach: support staff, the same geometry", p.canReadGeometry(SUPPORT, key(6011)), false);
+		check(f, "geometry reach: support staff, the same geometry by canReadVersion", p.canReadVersion(SUPPORT, VersionableType.Geometry, key(6011)), false);
 		check(f, "image reach: owner, private image of its geometry 6004", p.canReadImage(OWNER, key(7011)), true);
 		check(f, "image reach: support staff, private image of geometry 6004 (group 600)", p.canReadImage(SUPPORT, key(7011)), false);
+		check(f, "image reach: support staff, the same image by canReadVersion", p.canReadVersion(SUPPORT, VersionableType.VCImage, key(7011)), false);
 		check(f, "image reach: support account (a member of group 600), the same image", p.canReadImage(SUPPORT_ACCOUNT, key(7011)), true);
 	}
 
@@ -289,7 +331,13 @@ public class DocumentAccessSqlTest {
 	// helpers
 	// ------------------------------------------------------------------------------------------------------
 
+	/** {@link AccessPolicy#canReadVersion}: the single read of the documents area, Q-12 included. */
 	private static boolean canRead(AccessPolicy p, Type type, User caller, int key) throws DataAccessException {
+		return p.canReadVersion(caller, type.versionableType, key(key));
+	}
+
+	/** The reach-granting reads ({@code canReadBioModel} and the others), which Q-12 does not extend. */
+	private static boolean canReadGrantingReach(AccessPolicy p, Type type, User caller, int key) throws DataAccessException {
 		KeyValue k = key(key);
 		return switch (type) {
 			case BIOMODEL -> p.canReadBioModel(caller, k);

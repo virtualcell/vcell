@@ -747,7 +747,7 @@ Each is one PR unless noted. Sizes are rough hand-written lines.
 | # | PR | Contents | Size |
 |---|---|---|---|
 | 1 | Characterize and measure | Tests pinning today's save and delete (§7, characterization list; §4.7 properties). Read-only measurements, recorded in this document: the largest stored VCML per type and image size; the count and bytes of `scope=public` and of a heavy user's full list; v1 `vcInfoContainer` time and bytes on dev; prod's indexes on the four version tables; the key-versus-date order of versions in a branch (§4.3). **In progress (§12):** characterization tests merged; HTTP measurements on dev recorded; the database measurements wait on one run of `tools/devdb/run-documents-measurements.sh` by the lead architect | ~500 |
-| 2 | AccessPolicy | `isOwner`; list predicates for the four types (own access); Q-12's rule (a `vcellSupport` caller reads, never changes, versions whose group includes the support account). `Oracle_IT` tests; `database-design-patterns.md` updated. **Built (§12.4):** `AccessPolicy.isOwner`, `listPredicate` (scopes `MINE`, `SHARED_WITH_ME`, `PUBLIC`), `isVCellSupport` and the Q-12 read; `DocumentAccessSqlTest` (Oracle_IT, both databases), `DocumentAccessPolicyTest` (`init.sql`) | ~400 |
+| 2 | AccessPolicy | `isOwner`; list predicates for the four types (own access); Q-12's rule (a `vcellSupport` caller reads, never changes, versions whose group includes the support account). `Oracle_IT` tests; `database-design-patterns.md` updated. **Built (§12.4):** `AccessPolicy.isOwner`, `canReadVersion`, `listPredicate` (scopes `MINE`, `SHARED_WITH_ME`, `PUBLIC`), `isVCellSupport` and the Q-12 read; `DocumentAccessSqlTest` (Oracle_IT, both databases), `DocumentAccessPolicyTest` (`init.sql`) | ~400 |
 | 3 | DTOs, mappers, problem types | §4.1 records and `vcell-api-mapping` round trips; the five new `ProblemType`s and `ProblemMapper` cases (desktop exceptions, §6.1); no endpoint | ~600 |
 | 4 | Reads | #2, #3, #29 for four types; `ETag`/`304`; `application/xml` in `compress-media-types`; D-20 weights for the anonymous routes | ~700 |
 | 5 | Lists | #1, #4 with filters and cursors; capabilities `documents.library` | ~600 |
@@ -892,14 +892,19 @@ Results: _pending the lead architect's run; recorded here when available._
 - **`listPredicate(caller, type, alias, scopes)`**: a bind-parameter condition for #1 and #4, one per §3.3 `scope`:
   `MINE` (own), `SHARED_WITH_ME` (another owner's version shared with the caller through a group) and `PUBLIC`. Step 5
   adds the filters, keyset paging and plans around it.
-- **Q-12**: `isVCellSupport` reads the `vcellSupport` claim from `vc_specialusers`; such a caller also reads, and finds in
-  `SHARED_WITH_ME`, versions whose group includes the support account (`vc_userinfo.userid = 'VCellSupport'`).
+- **`canReadVersion(caller, type, key)`**: the read check for #2, #3, #29 and #4: `canRead{BioModel,MathModel,Geometry,Image}`
+  plus Q-12.
+- **Q-12**: `isVCellSupport` reads the `vcellSupport` claim from `vc_specialusers`; such a caller also reads (through
+  `canReadVersion`), and finds in `SHARED_WITH_ME`, versions whose group includes the support account
+  (`vc_userinfo.userid = 'VCellSupport'`).
 
 Choices where the design was not explicit (open to the lead architect):
 
 1. **Q-12 adds no reach.** The rule applies to a version's own row. A geometry or image used by a version that is
    shared with the support account, but not shared itself, is not readable through the rule; nor are simulation
-   results (`canReadResults`, `canReadSimulation`). Support staff open the document's VCML, which holds its geometry,
+   results (`canReadResults`, `canReadSimulation`). The existing `canRead{BioModel,MathModel,Geometry,Image}` therefore
+   leave Q-12 out: Phase 4 and 5 views of what a version links (run statuses, document geometries) take their answer
+   as reach to the linked objects. The documents area's own reads use `canReadVersion`. Support staff open the document's VCML, which holds its geometry,
    so the desktop's support workflow is unaffected. Extending it to reach is a later, additive change.
 2. **Support staff's lists include what Q-12 lets them read** (`SHARED_WITH_ME`): §3.3 makes a list equal the read rule
    by own access, and the desktop finds a shared document through its list.

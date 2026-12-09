@@ -566,15 +566,18 @@ parameters, the same SQL on Oracle and PostgreSQL:
   neither 0 nor 1, with an `EXISTS` on `vc_group` by `groupid` for a row of the caller). An anonymous caller gets
   `PUBLIC` only, and a set with no scope that applies is `1 = 0`. An admin gets a user's list (the admin read of every
   version is for single reads). Reach does not add a geometry or image to a list. With all three scopes the list equals
-  the single read on the version's own row; `DocumentAccessSqlTest` checks this for every caller and fixture version.
-  The alias is checked to be a plain lower-case identifier; nothing else in the condition comes from the caller.
+  `canReadVersion` on the version's own row; `DocumentAccessSqlTest` checks this for every caller and fixture version.
+  The alias is checked to be a plain lower-case identifier not starting with `ap_` (the condition's own aliases);
+  nothing else in the condition comes from the caller.
 - **Support staff (Q-12).** A caller whose key has the `vcellSupport` claim in `vc_specialusers`
   (`AccessPolicy.isVCellSupport`, cached like `isAdmin`; never a claim on the `User` object) may also **read** a version
   whose group includes the support account, the `vc_userinfo` row whose `userid` is `VCellSupport` (bound by name;
   `userid` is unique): `privacy` neither 0 nor 1 and `EXISTS (… vc_group g WHERE g.groupid = d.privacy AND g.userRef IN
-  (SELECT id FROM vc_userinfo WHERE userid = ?))`. The same branch joins the support-staff caller's `SHARED_WITH_ME`.
-  It is a rule on the version's own row only: it adds no reach to a geometry, image or simulation results, and
-  `isOwner` never includes it. A `vc_group` row for group 1 (private) grants nothing here either. The legacy
+  (SELECT id FROM vc_userinfo WHERE userid = ?))`. Only `canReadVersion(caller, type, key)` (the documents area's
+  single-version read) and the support-staff caller's `SHARED_WITH_ME` apply it. It is a rule on the version's own row
+  only and grants no reach: `canReadBioModel`, `canReadMathModel`, `canReadGeometry` and `canReadImage`, whose answer
+  opens what a version links (its simulations' run statuses, its geometries), leave it out, as do the results checks,
+  and `isOwner` never includes it. A `vc_group` row for group 1 (private) grants nothing here either. The legacy
   equivalent is `DatabasePolicySQL.getVTableDirectSelectClause`.
 
 The list condition is one `OR` over `ownerRef` and `privacy`, so a full list reads the whole version table. The
