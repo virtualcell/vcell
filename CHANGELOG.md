@@ -18,10 +18,13 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 - Desktop: the 3D viewer's data can be read over `/api/v2` (thin v2 step 10,
   `docs/api-v2-3d-viewer-data-design.md`), behind a new switch that is **off by default**:
   `-Dvcell.desktop.dataV2.viewerData=true`. With it on, the FEniCSx bundle reads (file, files, samples, located
-  samples), the VTU reads of Chombo and moving-boundary results (variables, meshes, field values) and Chombo meshes go to
-  the v2 endpoints instead of RPC, with RPC's answers unchanged (an absent bundle file is still `null`, batched reads
-  still answer a prefix). A signed-out user can then view public Chombo and moving-boundary results in the 3D viewer.
-  With it off (the default) these calls stay on RPC.
+  samples) and the VTU reads of Chombo and moving-boundary results (variables, meshes, field values) go to the v2
+  endpoints instead of RPC, with RPC's answers unchanged (an absent bundle file is still `null`, batched reads still
+  answer a prefix). A signed-out user can then view public Chombo and moving-boundary results in the 3D viewer. With it
+  off (the default) these calls stay on RPC.
+- Desktop: a Chombo result's mesh is read over `/api/v2` (`meshes/{meshId}/chombo-file`) whatever the 3D viewer switch
+  says (lead architect, 2026-12-09); only `-Dvcell.desktop.dataV2=false` sends it to RPC. A signed-out user can open
+  public Chombo results in the 2D viewer with the 3D viewer switch off, as 8.1's guests could.
 
 ### Changed
 - Desktop installers: dev (`alpha`) and stage (`test`) installers are now built with the 3D viewer's data over
@@ -31,6 +34,11 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   `_client_datav2_viewerdata_enabled` in `docker/swarm/serverconfig-uch.sh` (site config key
   `VCELL_DATAV2_VIEWERDATA_ENABLED`, install4j compiler variable `dataV2ViewerDataEnabled`), carries it into the four
   launcher vmoptions blocks, as the field viewer and FEniCSx gates do; every step falls back to `false`.
+- rest-data: `located-samples/query` (B4, the 3D viewer's located FEniCSx samples) keeps parsed segment meshes for
+  re-reads instead of re-parsing the VTU mesh on every request (new `vcell.api.data.mesh-cache-bytes`, 64 MB, retained
+  from `inflight-bytes` like the non-spatial table cache; `vcell_api_data_mesh_cache_bytes` gauge). The dev soak found
+  it slower than RPC D10 (p50 96 vs 56 ms) on a 23,205-tetrahedron moving mesh; on a mesh of that size a re-read now
+  takes about half the time and allocates 10 MB less. Answers are unchanged.
 - API v2 (`rest-data`, NS-7): re-reads of a non-spatial table (`GET .../jobs/{job}/tables/{table}`, ODE `values` and
   the SpringSaLaD batch tables) are answered from a per-pod cache of parsed tables instead of re-parsing the results
   file. The dev soak found re-reads of 173 MB and 612 MB `.ida` results 21x slower than RPC, whose data service caches

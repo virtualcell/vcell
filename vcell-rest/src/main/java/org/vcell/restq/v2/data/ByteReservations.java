@@ -52,8 +52,10 @@ import org.vcell.restq.v2.problems.ServiceUnavailableException;
  * ({@link TableCache}) {@linkplain #retain retains} its entries' bytes from the same budget, so reads and the cache
  * together never hold more than {@code inflight-bytes}. Retained bytes have no deadline and no share, and are not
  * {@link #reservedBytes}. They give way to reads: when a reservation cannot grow, the {@linkplain #setReclaimer
- * reclaimer} is asked to release retained bytes (the cache evicts entries) before the read is refused. A retain never
- * reclaims and never waits: a cache entry the budget cannot take now is not kept.
+ * reclaimers} are asked to release retained bytes (the caches evict entries) before the read is refused. A retain never
+ * reclaims and never waits: a cache entry the budget cannot take now is not kept. More than one cache may retain here,
+ * each with its own reclaimer under its own role ({@link #setReclaimer(String, Reclaimer)}): the table cache, and the
+ * FEniCSx mesh cache ({@link FenicsBundleReader}, docs/api-v2-3d-viewer-data-design.md §6).
  */
 public final class ByteReservations {
 
@@ -75,7 +77,10 @@ public final class ByteReservations {
     /** Bytes retained by caches ({@link #retain}), also counted in {@link #used}. */
     private final AtomicLong retained = new AtomicLong();
     /** Asked for retained bytes when a reservation cannot grow; null when no cache retains here. */
-    private volatile Reclaimer reclaimer;
+    /** The reclaimers by role, asked in turn when a reservation cannot grow (class comment). */
+    private final ConcurrentHashMap<String, Reclaimer> reclaimers = new ConcurrentHashMap<>();
+    /** The role of {@link #setReclaimer(Reclaimer)}: the table cache's. */
+    static final String DEFAULT_RECLAIMER_ROLE = "tables";
     /** Bytes reserved by anonymous reservations, also counted in {@link #reserved}. */
     private final AtomicLong anonymousReserved = new AtomicLong();
     /** The most bytes reserved at once since the last {@link #resetPeak} (tests compare it with what a read held). */
@@ -224,21 +229,29 @@ public final class ByteReservations {
     static final int RECLAIM_ATTEMPTS = 3;
 
     /**
-     * Takes {@code bytes} from the budget for a read, asking the reclaimer for retained bytes if it must. A cache may
+     * Takes {@code bytes} from the budget for a read, asking the reclaimers for retained bytes if it must. A cache may
      * retain bytes a reclaim just freed, and other reads take bytes concurrently, so it asks again, and at last for
-     * everything retained: a read is refused only when the cache holds nothing it could give up (#review of NS-7).
+     * everything retained: a read is refused only when the caches hold nothing they could give up (#review of NS-7).
+     * Each round asks the reclaimers in turn for what is still missing, so one cache is not emptied for bytes another
+     * already gave back.
      */
     private boolean takeOrReclaim(long bytes) {
         for (int attempt = 0; ; attempt++) {
             if (take(bytes)) {
                 return true;
             }
-            Reclaimer r = reclaimer;
-            if (r == null || retained.get() == 0 || attempt > RECLAIM_ATTEMPTS) {
+            if (reclaimers.isEmpty() || retained.get() == 0 || attempt > RECLAIM_ATTEMPTS) {
                 return false;
             }
-            long missing = attempt < RECLAIM_ATTEMPTS ? Math.max(1, used.get() + bytes - capacity) : Long.MAX_VALUE;
-            r.reclaim(missing);
+            boolean asked = false;
+            for (Reclaimer r : reclaimers.values()) {
+                long missing = attempt < RECLAIM_ATTEMPTS ? used.get() + bytes - capacity : Long.MAX_VALUE;
+                if (missing <= 0 && asked) {
+                    break;   // an earlier reclaimer freed enough
+                }
+                r.reclaim(Math.max(1, missing));
+                asked = true;
+            }
         }
     }
 
@@ -274,9 +287,21 @@ public final class ByteReservations {
         void reclaim(long bytes);
     }
 
-    /** Sets the one {@link Reclaimer} (the table cache retaining here); replaces any earlier one. */
+    /** Sets the table cache's {@link Reclaimer} ({@value #DEFAULT_RECLAIMER_ROLE}); replaces any earlier one. */
     public void setReclaimer(Reclaimer reclaimer) {
-        this.reclaimer = reclaimer;
+        setReclaimer(DEFAULT_RECLAIMER_ROLE, reclaimer);
+    }
+
+    /**
+     * Sets the {@link Reclaimer} of the cache retaining here under {@code role}, replacing any earlier one of that role;
+     * null removes it.
+     */
+    public void setReclaimer(String role, Reclaimer reclaimer) {
+        if (reclaimer == null) {
+            reclaimers.remove(role);
+        } else {
+            reclaimers.put(role, reclaimer);
+        }
     }
 
     /**

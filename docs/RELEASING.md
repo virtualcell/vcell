@@ -254,7 +254,18 @@ the new desktops out of that site until it is.
    unless the site itself reports the version within 15 minutes (`tools/release/check-site-version.sh`).
 
 `tools/release/release-and-deploy.sh` does both runs with the verify between them; `tools/release/publish-installers.sh`
-does the second one alone. `server_only=true` rolls the server and builds no installers, as before. Procedure:
+does the second one alone. **Running CD-sites by hand (from the Actions tab or `gh workflow run`) does only the first run.**
+It ends green with the server rolled out and the installers **not** published, and the site's updater keeps offering
+the previous release. So a hand-run release is always two steps:
+
+```bash
+tools/release/verify-deploy.sh <version> <site>                      # until it reports VERIFIED
+tools/release/publish-installers.sh <version> <site> <cd-run-id>     # <cd-run-id>: the hand-run CD-sites run
+```
+
+Publish within 7 days, while that run's `installers` artifact exists. The CD-sites run's summary carries an
+"Installers not published" warning with the exact command, and `verify-deploy.sh` says (check 7, informational)
+whether `webstart/<Site>/updates.xml` already offers the version. `server_only=true` rolls the server and builds no installers, as before. Procedure:
 [`.claude/skills/deploy/SKILL.md`](../.claude/skills/deploy/SKILL.md); scripts: [`tools/release/`](../tools/release/README.md).
 
 **The minimum client version** (plan D-16, decision C). Each site's vcell-rest has three settings, in vcell-fluxcd
@@ -325,19 +336,26 @@ repo unless otherwise noted.
 
 ## Site notes: stage
 
-**The `vcell-stage` Flux kustomization has been suspended since 2026-09-27** (`flux suspend`, during the Oracle
-password reseal and the RKE2 certificate-expiry outage). Nothing in vcell-fluxcd's `main` reaches stage while it is
-suspended, which includes the `/api/v2/` ingress route and the paging-cursor key. Check with
-`flux get kustomization vcell-stage -n flux-system`.
+**As of 2026-12-09 stage runs 8.3.9.01 in prod's post-cutover shape, and Flux is resumed.** vcell-fluxcd #86
+(`d228a83`) gave stage what draft #75 gives prod: the `rest-data` deployment, the `vcell-api-v2-data-ingress` and
+`vcell-api-v0-ingress` Ingresses, 2 `rest` replicas with the readiness probe, the master-line `rest.env`, and the
+per-family solver images in `submit.env`, with images at 8.3.9.01 (`Test_Version_8.3.9_build_01`). The
+`vcell-stage` Flux kustomization was resumed after it merged and reconciles to Ready (check with
+`flux get kustomization vcell-stage -n flux-system`), so `main` reaches stage again. Stage is the site for the
+cutover rehearsal (~2026-12-30); it shares the database with dev and prod, and keeps its own host, server ID
+(`TEST`), NodePorts and sealed secrets. Its Flux kustomization had been suspended, and its deployments scaled to 0
+by hand, from 2026-09-27 until this repair.
 
-- **Why it shows failed:** one reconcile was already in flight when it was suspended, and its health check timed
-  out on SealedSecrets that were still catching up with the outage. Its status has been frozen on that failure
-  since. The SealedSecrets are `Synced` today and match the last revision Flux attempted, so **no reseal is needed**.
-- **Why a bare resume is wrong:** the 13 stage deployments were scaled to 0 by hand, but the overlay declares 1
-  replica each. A resume scales them all back up, on whatever image tag `main` names, against the shared database.
-- **How to repair:** set the stage replicas to 0 in vcell-fluxcd (a git change, so stage is idle by declaration),
-  then `flux resume kustomization vcell-stage -n flux-system` and confirm it reconciles to Ready. Scale up in git
-  only for a rehearsal. Read `flux diff kustomization vcell-stage` first: it lists everything the resume rolls out.
+Two things to know when releasing to stage:
+
+- **`verify-deploy.sh <ver> test` fails check 1 when the tag reached stage by a PR** (as 8.3.9.01 did, in #86)
+  rather than by CD-sites. Check 1 looks for CD-sites' "Changed image tag of ... to <ver>" commit in vcell-fluxcd;
+  a PR has none. Checks 2-6 (pods on the tag and Ready, the site answers and reports the version) are what matter
+  then, and they pass. The same happens on prod if the cutover PR carries the image bump.
+- **A tag that arrived by PR has no CD-sites run, so no installers to publish.** `webstart/Test` still offers
+  8.3.5.01 on 2026-12-09. To publish stage's 8.3.9.01 desktop, run CD-sites for `test` with 8.3.9.01 (its server
+  rollout should be a no-op: the same tag), then `tools/release/publish-installers.sh 8.3.9.01 test <that run's id>`
+  (see "How the order is enforced" above).
 
 ## Before the first prod release from the master line
 
@@ -394,6 +412,10 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
 13. **Built: field values steps 7–10 and D-20** (lead architect, 2026-12-03). The desktop's data viewers read over
     `/api/v2` (field values step 9, with dataset-metadata step 7; field data in step 10), and the D-20 limits exist, so
     prod can set `VCELL_API_DATA_ANONYMOUS=true` and desktops that are not signed in can view public spatial results.
+    _Decided 2026-12-09 (lead architect):_ that includes Chombo results in the desktop's 2D viewer. The Chombo mesh
+    (D5, M1 `chombo-file`) goes over `/api/v2` whatever the 3D viewer data gate (`vcell.desktop.dataV2.viewerData`)
+    says; only `vcell.desktop.dataV2=false` sends it to RPC. 8.1 guests had D5, so this holds with the gate off in
+    prod's installers. The 3D viewer's own reads (VTU, FEniCSx bundles) still follow the gate.
     _Decided 2026-12-06 (lead architect): signed-out parity with 8.1 guests is **not met** for non-spatial results._
     _Updated 2026-12-09 (non-spatial design NS-6):_ parity is not met unless the non-spatial desktop switch (NS-6) meets its dev budget before the RC cut (~Dec 29); otherwise a patch follows.
     Signed-out desktops view public spatial results (v2) but are asked to sign in to view non-spatial (ODE, stochastic,
@@ -519,12 +541,63 @@ Steps, each for prod with the lead architect's permission (plan §5.1 rule 1):
    page, as in the table above. Clear the broadcast and take the alert page down after the cutover.
 2. **At the cutover**, with the master-line release: set `VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE` in prod's
    `api.env` in the same change, with the recommended text above. Leave `VCELL_CLIENT_MINIMUM_VERSION` out of this
-   change.
+   change. Merging vcell-fluxcd #75 has two traps, the `/api/v0/` Ingress and the merge order: follow
+   "Merging vcell-fluxcd #75 at the cutover" below.
 3. **Publish the master-line installers** to `webstart/Rel` after the rollout is verified (decision B; "How the order
    is enforced" above), and check that the installer links download.
 4. **Then, if the release needs it, raise `VCELL_CLIENT_MINIMUM_VERSION`** in prod's `rest.env`, in its own
    vcell-fluxcd change (see "Raising the minimum" above).
 5. **Afterwards**, count the refusals in the logs to see how many 8.1 installs are still trying to log in.
+
+### Merging vcell-fluxcd #75 at the cutover
+
+Both traps were found in the stage repair of 2026-12-09 (vcell-fluxcd #86), which gave stage the same shape. Do these
+in this order, with the lead architect's permission for prod.
+
+1. **The merge order and `submit.env`.** If CD-sites' commit "Changed image tag of prod to <ver>" (vcell-fluxcd's
+   `deploy.yaml`, dispatched by the `rel` CD-sites run) lands on vcell-fluxcd `main` before #75 merges,
+   `kustomize/config/prod/submit.env` conflicts: that commit rewrites the `VCELL_HTC_VCELLOPT_APPTAINER_IMAGE` and
+   `VCELL_HTC_VCELLBATCH_APPTAINER_IMAGE` lines, and #75 rewrote the block around them. (`kustomization.yaml` and
+   `shared.env` merge cleanly; reproduced on 2026-12-09 against #75's head `a003049`.) Resolve it by **keeping #75's
+   solver block** (the per-family images; no `VCELLSOLVERS` line, no fvsolver `0.9.7`) **and taking main's batch
+   and opt tags** (the release). On #75's branch:
+
+   ```bash
+   git fetch origin && git checkout prod/master-line-config && git merge origin/main   # conflict in submit.env
+   F=kustomize/config/prod/submit.env; T=<ver>                                          # the release, e.g. 8.3.10.01
+   git checkout --ours $F                                                               # #75's side
+   sed -i '' -E "s#^(VCELL_HTC_VCELL(OPT|BATCH)_APPTAINER_IMAGE=oras://ghcr.io/virtualcell/vcell-(opt|batch)_singularity:).*#\1$T#" $F
+   grep -n 'APPTAINER_IMAGE' $F    # opt and batch on <ver>; fenics, fvsolver, ode, stochastic, nfsim, mbsolver, hy3s, chombo
+   git add $F && git commit --no-edit && git push
+   ```
+
+   (`sed -i ''` is macOS; on Linux, `sed -i`.) If #75 merges first, the CD-sites commit applies on top of it without
+   a conflict and rewrites the two tags itself.
+2. **Take `/api/v0/` off the live `vcell-ingress` before Flux applies #75.** #75 moves `/api/v0/` from
+   `vcell-ingress` to its own Ingress, `vcell-api-v0-ingress`. Flux dry-runs every object against the live cluster
+   before applying any, and ingress-nginx's admission webhook refuses a second Ingress for a host and path another
+   Ingress already has (`/api/v0/` in `prod/vcell-ingress`), so **Flux rejects the whole apply** and nothing of #75
+   reaches prod. Remove the path from the live object first, with Flux suspended (otherwise Flux, still on the old
+   `main`, puts it back at its next reconcile, every 30 minutes):
+
+   ```bash
+   K="kubectl --kubeconfig $HOME/.kube/kubeconfig_vxrails.yaml -n prod"
+   flux suspend kustomization vcell-prod -n flux-system
+   $K get ingress vcell-ingress -o jsonpath='{range .spec.rules[0].http.paths[*]}{.path}{"\n"}{end}' | cat -n
+   # /api/v0/ was 4th on 2026-12-09, i.e. index 3 (the listing counts from 1, the patch from 0).
+   # The "test" op makes the patch refuse if that index is not /api/v0/; fix the index and rerun.
+   $K patch ingress vcell-ingress --type=json -p='[{"op":"test","path":"/spec/rules/0/http/paths/3/path","value":"/api/v0/"},{"op":"remove","path":"/spec/rules/0/http/paths/3"}]'
+   ```
+
+   Checked with `--dry-run=server` against prod on 2026-12-09 (index 3 passes; index 2 is refused). From here until
+   Flux applies #75, `/api/v0/` requests fall through to `/` (the webapp), so do it at the cutover, just before step 3.
+3. **Merge #75** (`gh pr merge 75 --merge`, not squash), then `flux resume kustomization vcell-prod -n flux-system`
+   and `flux reconcile kustomization vcell-prod -n flux-system --with-source`. Confirm it is Ready and that
+   `$K get ingress` lists `vcell-ingress`, `vcell-api-v0-ingress` and `vcell-api-v2-data-ingress`, with `/api/v0/`
+   only in `vcell-api-v0-ingress`.
+
+If Flux already failed on the Ingress (step 2 skipped), nothing of #75 was applied: run step 2's patch, then
+`flux reconcile kustomization vcell-prod -n flux-system --with-source` at once.
 
 ## vcell.org transcription
 
