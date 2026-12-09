@@ -56,7 +56,7 @@ $.simulationDocumentLink.simContextName	"Application0"
 $.jobStatus	cbit.vcell.server.SimulationJobStatus
 $.jobStatus.fieldTimeDateStamp	null
 $.jobStatus.fieldVCSimID	@$.simulationMetadata.vcSimID
-$.jobStatus.fieldSubmitDate	java.util.Date Mon Jan 05 03:00:00 EST 2026
+$.jobStatus.fieldSubmitDate	java.util.Date 1767600000000
 $.jobStatus.fieldSchedulerStatus	enum cbit.vcell.server.SimulationJobStatus$SchedulerStatus.RUNNING
 $.jobStatus.fieldTaskID	Integer 7
 $.jobStatus.fieldSimulationMessage	cbit.vcell.solver.server.SimulationMessage
@@ -68,11 +68,11 @@ $.jobStatus.fieldServerID.serverID	"REL"
 $.jobStatus.fieldJobIndex	Integer 0
 $.jobStatus.fieldSimulationQueueEntryStatus	cbit.vcell.server.SimulationQueueEntryStatus
 $.jobStatus.fieldSimulationQueueEntryStatus.fieldQueuePriority	Integer 2
-$.jobStatus.fieldSimulationQueueEntryStatus.fieldQueueDate	java.util.Date Mon Jan 05 03:00:01 EST 2026
+$.jobStatus.fieldSimulationQueueEntryStatus.fieldQueueDate	java.util.Date 1767600001000
 $.jobStatus.fieldSimulationQueueEntryStatus.fieldQueueID	enum cbit.vcell.server.SimulationJobStatus$SimulationQueueID.QUEUE_ID_NULL
 $.jobStatus.fieldSimulationExecutionStatus	cbit.vcell.server.SimulationExecutionStatus
-$.jobStatus.fieldSimulationExecutionStatus.fieldStartDate	java.util.Date Mon Jan 05 03:00:05 EST 2026
-$.jobStatus.fieldSimulationExecutionStatus.fieldLatestUpdateDate	java.util.Date Mon Jan 05 03:01:00 EST 2026
+$.jobStatus.fieldSimulationExecutionStatus.fieldStartDate	java.util.Date 1767600005000
+$.jobStatus.fieldSimulationExecutionStatus.fieldLatestUpdateDate	java.util.Date 1767600060000
 $.jobStatus.fieldSimulationExecutionStatus.fieldEndDate	null
 $.jobStatus.fieldSimulationExecutionStatus.fieldComputeHost	"compute-node-1"
 $.jobStatus.fieldSimulationExecutionStatus.fieldHasData	Boolean true
