@@ -42,6 +42,58 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   Jan 5, 2027 cutover (team decision 2026-12-07, superseding #2471's prod default). The per-site gates stay in
   `docker/swarm/serverconfig-uch.sh` as a kill switch. Affects only prod installer builds.
 
+## [8.3.9.01] - 2026-12-08
+
+**Highlights.** Long Langevin (SpringSaLaD) batch runs show their estimated duration as soon as the solver
+reports it, instead of waiting for the first progress, and the progress dialog's Cancel button shows the
+normal arrow cursor while a task runs.
+
+### Fixed
+- Desktop (#2500): a Langevin batch run shows its estimated duration in the simulation status while its
+  progress is still 0. The client used to ignore job events that changed only the estimate, so on a long
+  batch, where progress can stay at 0 for hours, no estimate appeared until progress moved.
+- Desktop (#2500): the Cancel button of the progress dialog shows the arrow cursor; the rest of the window
+  keeps the busy cursor while the task runs.
+
+### Changed
+- Developers (#2501): CLAUDE.md rule to list AI-written help changes in DOCUMENTATION-TO-REVIEW when they
+  are merged.
+
+## [8.3.8.01] - 2026-12-08
+
+**Highlights.** The model editor's tables get a delete (and, where it applies, copy or duplicate) button on each row
+and an Add row at the bottom, in place of the tool-bar buttons. Parameter estimation tasks are listed, and each task
+is a node in the Model Navigator. Server failures are reported in plain words, with the error report offered.
+
+### Changed
+- Desktop (#2499): the Applications & Simulations tab shows the applications above the Run Queue (it was beside
+  it). Each application's row has a copy button (Copy, Copy As) and a trash can that asks before deleting; the last
+  row, **Add Application...**, offers the kinds of application. **Compare Applications...**, **Open Detailed Run
+  View...** and a search share the Run Queue's title line, which counts the runs listed ("2 Running: 5 Total (40%)").
+  Selecting applications lists only their runs; clicking a table's empty space clears its selection.
+- Desktop (#2499): the same row buttons in the Physiology tables (Structures, Reactions, Species, Molecules,
+  Observables: Delete, and Duplicate where a row can be duplicated, each asking before deleting), in Simulations
+  (Copy and Delete, Delete not offered while a simulation runs) and in Parameter Estimation's Parameters (remove a
+  parameter from the estimation). Each table's last row adds an item (e.g. "Add Reaction or Rule...", **Add
+  Simulation**, **Add Parameters...**), replacing the tool bar's New buttons and the Species table's "(add new here)"
+  row. In each of these tables the Delete key deletes the selected rows, and Shift+F10 opens a menu of the row's
+  buttons.
+- Desktop (#2499): Parameter Estimation lists the application's tasks (what each estimates, its data, its best
+  fit), with Copy and Delete on each row and **Add Task...** as the last row; the task combo box and its
+  New/Copy/Delete buttons are gone. Each task is a node under Parameter Estimation in the Model Navigator, with
+  Parameters, Experimental Data Import, Experimental Data Mapping and Run Task under it; choosing a section in the
+  tree opens its tab, and choosing a tab moves the tree. The task, data and run icons are COPASI's (Artistic
+  License 2.0, with a README giving their source).
+- Desktop help (#2499): the Applications, Compare Applications, Simulations, the five Physiology tables and the
+  parameter estimation pages are updated to match.
+
+### Fixed
+- Desktop (#2499): a failure answered by the server is said plainly. A gateway's 502, 503 or 504 reads "The VCell
+  server is not answering right now ... please try again in a few minutes"; any other status shows the status and
+  its page's title, instead of the server's whole HTML page. A server failure (any 5xx) offers the error report.
+- Desktop (#2499): an error dialog that asks the user to tell Virtual Cell about a problem always offers the error
+  report, also when there is no exception to send; the report then says where the dialog was raised.
+
 ## [8.3.7.19] - 2026-12-07
 
 **Highlights.** Anonymous callers of `/api/v1` read public documents again instead of getting `500`, and Chombo

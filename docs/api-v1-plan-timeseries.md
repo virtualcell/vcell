@@ -89,6 +89,7 @@ Both answer JSON for small results and the binary form (§2.4) for large ones, b
   time (the "Field values" group, plan §4) or uses an export.
 - **No "background" flag.** A request within the caps (D-10) answers directly; a larger one is a job
   (D-12). This takes the RPC's progress events off `/api/v0/events`.
+  _Amended 2026-12-09 (time-series design TS-5):_ no job and no `data-job` events; a request over the caps is `413`; the desktop splits long jobs into synchronous windows; the `Event` union stays open.
 
 ## 4. Decisions
 

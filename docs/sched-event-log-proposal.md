@@ -78,6 +78,7 @@ wrapper whose write methods delegate to `SimulationDatabaseDirect` (`InsertCount
   is joined from `vc_userinfo`. Either way the database itself knows the owner: `vc_simulation.ownerRef`.
 - **Not the Langevin time estimate.** `workerEvent.getEstimatedTime()` goes only into the `StatusMessage`
   (`:371`, `:390`), never to the database layer. See Q4.
+  _Superseded 2026-12-04 (lead architect, #2451):_ the state machine passes `getEstimatedTime()` into `RunningStateInfo`; an event is emitted when the estimate first appears or moves >5%.
 
 ### 2.3 Rates (read from code)
 
@@ -440,6 +441,10 @@ firewalls and TCP urgent-data handling on prod's path are unmeasured, and a prod
 inferred from it. The first days of prod after the cutover are the real check: count `event log:` ERROR lines in
 `{namespace="prod", container="sched"}`; a nonzero count costs events (notifications) and never a status.
 
+_Noted 2026-12-09 (review round 10):_ #2468 (2026-12-05) retries the job-status insert, with its event, once on a bad
+connection (`AdminDBTopLevel.insertSimulationJobStatus`). That retry of the row-plus-event unit is a path #2358's
+cancel analysis did not cover.
+
 
 **Option (fail together), not recommended:** a strict outbox, where a failed event insert rolls back the
 status. It is simpler to state, but it brings the three failures above.
@@ -603,6 +608,7 @@ Recommended: **leave the gap now** (the field stays null in v2 events), and deci
 desktop's v2 events are built. Only the Langevin watchdog sends an estimate.
 
 _Decided:_ leave the gap: `estimatedDurationSeconds` stays null in v2 events; decide in step 8.
+_Superseded 2026-12-04 (lead architect, #2451):_ the state machine passes `getEstimatedTime()` into `RunningStateInfo`; an event is emitted when the estimate first appears or moves >5%.
 
 **Q5. The DDL in §3.1** (table, two indexes, grant) **on the shared database.** It needs your explicit OK
 before it runs, through the SYSDBA route after a rehearsal on the Oracle test container (rule 4; §3.1), before
