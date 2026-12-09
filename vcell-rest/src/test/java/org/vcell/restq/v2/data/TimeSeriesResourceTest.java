@@ -755,14 +755,66 @@ public class TimeSeriesResourceTest {
         assertReservationsReleased();
     }
 
-    /** Chombo results: 400 unsupported-format (the desktop keeps RPC for them). */
+    /** The first stored volume variable of the dataset. */
+    private static String firstVolume(DatasetInfo info) {
+        return info.variables().stream().filter(v -> v.kind() == VariableKind.VOLUME && !v.function())
+                .map(org.vcell.api.dto.data.DatasetVariable::name).findFirst().orElseThrow();
+    }
+
+    /**
+     * Chombo (design §0.1 (a), FM-8): served. Values: the sentinel is NaN, never sent as a number; region statistics: the
+     * sentinel elements are missing (left out, counted in missingCount), so count + missingCount is the region.
+     */
     @Test
-    public void chomboIsUnsupported() throws Exception {
+    public void chomboIsServedWithTheSentinelMissing() throws Exception {
         use(MeshResourceTest.CHOMBO);
         KeyValue sim = bobsSimulation();
-        Response r = post(Caller.BOB, sim, "time-series", JSON, pointsOf("0", new TimeWindow(0, 0, 1), "x", 0));
-        FieldValuesResourceTest.assertProblem(r, 400, ProblemType.VALIDATION_FAILED);
-        r.then().body("errors[0].code", equalTo(org.vcell.api.mapping.data.VtuMapper.UNSUPPORTED_FORMAT));
-        assertEquals(0, storage.timeSeriesReads.get());
+        DatasetInfo info = info(sim);
+        String v = firstVolume(info);
+        int size = 512;
+        Integer[] points = java.util.stream.IntStream.range(0, size).filter(i -> i % 7 == 0).boxed().toArray(Integer[]::new);
+        TimeSeries ts = timeSeries(sim, ARROW, pointsOf("0", all(info), v, points));
+        double[] values = unboxed(ts.series().get(0).values());
+        assertTrue(java.util.Arrays.stream(values).noneMatch(x -> x == org.vcell.api.mapping.data.FieldValuesMapper.CHOMBO_SENTINEL),
+                "no sentinel on the wire");
+        assertTrue(java.util.Arrays.stream(values).anyMatch(Double::isNaN), "the sentinel elements are NaN");
+        RegionStatistics rs = regionStatistics(sim, ARROW, regionOf("0", all(info), v, 0, size - 1));
+        var region = rs.regions().get(0);
+        assertTrue(region.missingCount() > 0 && region.count() > 0, region.toString());
+        assertEquals(size, region.count() + region.missingCount());
+        assertTrue(region.min().stream().noneMatch(x -> x == null || Double.isNaN(x)), "statistics of the held elements");
+        RegionStatistics json = regionStatistics(sim, JSON, regionOf("0", all(info), v, 0, size - 1));
+        assertEquals(region.count(), json.regions().get(0).count());
+        assertReservationsReleased();
+    }
+
+    /**
+     * Moving boundary (design §0.1 (a)): served a whole block at a time. RPC fails on the same small request (its
+     * indexed read opens the results by a bare file name), the negative control; v2's values are the field values.
+     */
+    @Test
+    public void movingBoundaryIsServedWhereRpcFails() throws Exception {
+        use(MeshResourceTest.MOVING_BOUNDARY);
+        KeyValue sim = bobsSimulation();
+        DatasetInfo info = info(sim);
+        String v = firstVolume(info);
+        TimeSeriesQuery q = pointsOf("0", all(info), v, 0, 9, 18);
+        TimeSeries ts = timeSeries(sim, ARROW, q);
+        TimeSeriesJobSpec spec = TimeSeriesMapper.toJobSpec(q, info.times(), JOB);
+        org.junit.jupiter.api.Assertions.assertThrows(org.vcell.util.DataAccessException.class, () -> rpc().getTimeSeriesValues(NONE,
+                MeshResourceTest.FIXTURE_OWNER, storage.fixtureId, spec), "RPC's indexed read fails for moving boundary");
+        double[] values = unboxed(ts.series().get(0).values());
+        int times = info.times().size();
+        int[] idx = {0, 9, 18};
+        for (int t = 0; t < times; t++) {
+            double[] field = rpc().getSimDataBlock(NONE, MeshResourceTest.FIXTURE_OWNER, storage.fixtureId, v,
+                    info.times().get(t)).getData();
+            for (int p = 0; p < idx.length; p++) {
+                assertEquals(Double.doubleToLongBits(field[idx[p]]), Double.doubleToLongBits(values[p * times + t]),
+                        "point " + p + " time " + t);
+            }
+        }
+        regionStatistics(sim, JSON, regionOf("0", all(info), v, 0, 20));
+        assertReservationsReleased();
     }
 }

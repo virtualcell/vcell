@@ -509,6 +509,20 @@ public final class TimeSeriesMapper {
                 new org.vcell.api.dto.data.FieldValuesQuery(null, null, null, functions));
     }
 
+    /**
+     * The elements of a variable that hold no value, which region statistics leave out and count in {@code missingCount}:
+     * those outside its domain (FM-5) and, on Chombo results, those where the solver stored its sentinel (FM-8), given as
+     * the variable's stored values ({@code stored}, null for other formats and for functions). The sentinel marks
+     * elements covered by the embedded boundary, which does not move, so one time's stored values tell them.
+     */
+    public static java.util.BitSet missingElements(CartesianMesh mesh, VariableKind kind, String domain, double[] stored) {
+        java.util.BitSet missing = FieldValuesMapper.outsideDomain(mesh, kind, domain);
+        if (stored != null) {
+            missing.or(FieldValuesMapper.chomboSentinel(stored));
+        }
+        return missing;
+    }
+
     public static int[] inDomain(int[] indices, BitSet outside) {
         if (outside == null || outside.isEmpty()) {
             return indices;

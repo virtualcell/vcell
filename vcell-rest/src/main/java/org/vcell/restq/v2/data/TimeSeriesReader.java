@@ -63,10 +63,15 @@ import cbit.vcell.solvers.CartesianMesh;
  * <p><b>D-20</b>: an anonymous read is debited by the larger of the bytes it held and the bytes it read
  * ({@link ByteReservations.Reservation#countRead}).
  *
- * <p>Only finite-volume results are served for now; Chombo, moving-boundary and other formats are {@code 400
- * unsupported-format}. For Chombo and moving boundary this is temporary (design §0.1 (a)): a follow-up adds them.
+ * <p>Finite-volume, Chombo and moving-boundary results are served (design §0.1 (a)); other formats are {@code 400
+ * unsupported-format}. Chombo (FM-8): the sentinel is NaN in values and missing in region statistics. Moving boundary:
+ * read a whole block at a time ({@code TimeSeriesRule.V2}), where RPC's indexed read fails (design §4.2a).
  */
 public final class TimeSeriesReader {
+
+    /** The formats served: those whose field values are (FieldValuesMapper), design §0.1 (a). */
+    static final java.util.Set<ResultsFormat> SERVED_FORMATS =
+            java.util.EnumSet.of(ResultsFormat.FINITE_VOLUME, ResultsFormat.CHOMBO, ResultsFormat.MOVING_BOUNDARY);
 
     private static final Logger lg = LogManager.getLogger(TimeSeriesReader.class);
 
@@ -203,15 +208,43 @@ public final class TimeSeriesReader {
                     perTime = saturatingAdd(perTime, valuesReadPerTime(p, FieldValuesMapper.variableOf(p.info, r.variable())));
                     elements = saturatingAdd(elements, TimeSeriesMapper.elementCount((ElementRanges) r.region()));
                 }
-                requireWorkWithin(saturatingMultiply(perTime, timeIndexes.length), dataset.share());
-                reservation.resize(saturatingMultiply(REGION_BYTES_PER_ELEMENT, elements));
+                // FM-8: on Chombo results each stored variable's sentinel elements are read once, from storage (the
+                // cached block has them as NaN), at the window's first time
+                boolean chombo = p.info.format() == ResultsFormat.CHOMBO;
+                java.util.Map<String, double[]> stored = new java.util.HashMap<>();
+                long sentinelRead = 0;
+                long largest = 0;
+                if (chombo) {
+                    for (RegionStatisticsRequest r : query.regions()) {
+                        DatasetVariable v = FieldValuesMapper.variableOf(p.info, r.variable());
+                        if (!v.function() && stored.putIfAbsent(v.name(), null) == null) {
+                            long size = valuesReadPerTime(p, v);
+                            sentinelRead = saturatingAdd(sentinelRead, size);
+                            largest = Math.max(largest, size);
+                        }
+                    }
+                }
+                requireWorkWithin(saturatingAdd(saturatingMultiply(perTime, timeIndexes.length), sentinelRead),
+                        dataset.share());
+                reservation.resize(saturatingAdd(saturatingMultiply(REGION_BYTES_PER_ELEMENT, elements),
+                        saturatingMultiply(8, largest)));
+                double firstTime = p.info.times().get(timeIndexes[0]);
                 // P-4's domain rule (TS-7), counted before the region is decoded: a region is at most its array's size
                 for (int i = 0; i < n; i++) {
                     RegionStatisticsRequest r = query.regions().get(i);
                     DatasetVariable v = FieldValuesMapper.variableOf(p.info, r.variable());
                     ElementRanges ranges = (ElementRanges) r.region();
                     int[] all = TimeSeriesMapper.indices(ranges);
-                    BitSet outside = FieldValuesMapper.outsideDomain(p.mesh, v.kind(), v.domain());
+                    double[] sentinelSource = null;
+                    if (chombo && !v.function()) {
+                        sentinelSource = stored.get(v.name());
+                        if (sentinelSource == null) {
+                            sentinelSource = storage.get().readField(dataset.dataIdentifier(), v.name(), firstTime, false)
+                                    .values();
+                            stored.put(v.name(), sentinelSource);
+                        }
+                    }
+                    BitSet outside = TimeSeriesMapper.missingElements(p.mesh, v.kind(), v.domain(), sentinelSource);
                     indices[i] = TimeSeriesMapper.inDomain(all, outside);
                     counts[i] = indices[i].length;
                     missing[i] = all.length - counts[i];
@@ -225,6 +258,7 @@ public final class TimeSeriesReader {
                     variables.add(r.variable());
                     kinds.add(v.kind());
                 }
+                stored.clear();   // the sentinel sources are not held through the read
                 long values = (long) STATISTICS * n * timeIndexes.length;
                 requireResultWithin(values, form);
                 TimeSeriesJobSpec spec = TimeSeriesMapper.toStatisticsJobSpec(names, indices, query.window(),
@@ -314,12 +348,12 @@ public final class TimeSeriesReader {
             throws DataAccessException {
         Prepared p = new Prepared();
         DatasetInfo info = infos.info(dataset);
-        if (info.format() != ResultsFormat.FINITE_VOLUME) {
+        if (!SERVED_FORMATS.contains(info.format())) {
             String code = info.format() == ResultsFormat.NONSPATIAL ? FieldValuesMapper.NOT_SPATIAL
                     : org.vcell.api.mapping.data.VtuMapper.UNSUPPORTED_FORMAT;
             throw invalid(List.of(TimeSeriesMapper.fieldError("simulationId", code, "Time series, region statistics and line scans "
-                    + "are served for finite-volume results so far (Chombo and moving boundary are coming); these are "
-                    + info.format().value() + ".")));
+                    + "are served for finite-volume, Chombo and moving-boundary results; these are " + info.format().value()
+                    + ".")));
         }
         if (info.meshes() == null || info.meshes().stream().map(MeshSummary::meshId).noneMatch(meshId::equals)) {
             throw new ProblemException(ProblemType.NOT_FOUND, dataset.describe() + " has no mesh '" + meshId
