@@ -22,6 +22,15 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   the v2 endpoints instead of RPC, with RPC's answers unchanged (an absent bundle file is still `null`, batched reads
   still answer a prefix). A signed-out user can then view public Chombo and moving-boundary results in the 3D viewer.
   With it off (the default) these calls stay on RPC.
+- Desktop: non-spatial results (ODE, stochastic, NFSim, SpringSaLaD) can be read over `/api/v2` (NS-6, desktop step 6
+  of `docs/api-v2-nonspatial-results-design.md`), behind a new switch that is **off by default**:
+  `-Dvcell.desktop.dataV2.nonSpatial=true`. With it on, opening a non-spatial result reads its table
+  (`…/tables/values`), the Langevin batch tables, the SpringSaLaD trajectory and the NFSim species from the v2
+  endpoints instead of RPC (`getODEData`, `getLangevinBatchResultSet`, `getLangevinTrajectory`,
+  `getNFSimMolecularConfigurations`), deciding from the dataset's `info` which to read, so an ODE open is two requests
+  instead of four RPCs. A signed-out user can then open and plot public non-spatial results, as 8.1 guests could
+  (`RELEASING.md` item 13). With it off (the default) these calls stay on RPC, and `-Dvcell.desktop.dataV2=false` turns
+  it off too. Failures are reported, never retried over RPC.
 
 ### Changed
 - Desktop installers: prod (`rel`) installers are now built with the browser 3D field viewer and FEniCSx **on**
