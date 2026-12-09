@@ -22,6 +22,14 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   2^27 values read (a quarter for signed-out callers). Capability feature `data.time-series`.
 
 ### Changed
+- Desktop: time plots, region-statistics plots, kymographs and line scans read results over API v2 when
+  `-Dvcell.desktop.dataV2.timeSeries=true` (on in dev installers only; off on stage and prod until the switch is
+  turned on there). Long jobs are read in time windows with progress and can be cancelled between windows; time
+  statistics are not offered over v2. The surface movie reads one frame at a time. **Release notes:** time plots of
+  functions of time are now evaluated at the plotted time (RPC used the wrong time when plotting from a later saved
+  time or with a step); region statistics count only elements in the variable's domain, and a NaN value makes min and
+  max NaN; on Chombo results "no value" is NaN instead of 1.23456789e300; moving-boundary time plots of small regions,
+  which failed, work.
 - API v2 region statistics follow the statistics contract P-4 (TS-7), so they can differ from the desktop's RPC
   answers: only elements in the variable's own domain count (with `count` and `missingCount`); a NaN value makes `min`
   and `max` NaN; each region of a request uses its own variable's weights (RPC used the first variable's, and failed when
