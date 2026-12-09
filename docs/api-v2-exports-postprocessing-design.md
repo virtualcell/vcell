@@ -1,8 +1,8 @@
 # API v2: thin v2 for exports (D17) and post-processing data (D18) (design)
 
-Status: **proposed 2026-12-07; partly decided 2026-12-09** (lead architect, §10): EX-1 **against the
-recommendation** (one endpoint per format), EX-2 to EX-7 as recommended, EX-8's direction decided with two parts still
-open. EX-9 to EX-11 and PP-1 to PP-7 are still **PROPOSED**. Nothing here is built.
+Status: **proposed 2026-12-07, decided 2026-12-09** (lead architect; every question in §10, EX-1 to EX-11 and PP-1
+to PP-7, is decided): EX-1 **against the recommendation** (one endpoint per format), EX-8 **against the
+recommendation** (new N5 under random keys at `/n5Data`, no token), the rest as recommended. Nothing here is built.
 
 It moves the last two data RPC families the desktop calls, apart from the time-series group, to `/api/v2` as
 **thin v2** (lead architect, 2026-12-06):
@@ -256,7 +256,7 @@ In the data area (`rest-data`), tag **Exports**, DTOs in `org.vcell.api.dto.expo
 | X1 | D17 `makeRemoteFile`; v1 `exportN5` | `POST /api/v2/data/exports/{format}`, one endpoint per format (below) | `create<Format>Export` (`createCsvExport`, …, `createN5Export`) | JSON `<Format>ExportRequest`; optional `Idempotency-Key` header | `202` `ExportJob`, `Location: /api/v2/data/exports/{exportJobId}` |
 | X2 | v1 `exportStatus` (the missing export-status read) | `GET /api/v2/data/exports/{exportJobId}` | `getExport` | none | `200` `ExportJob` |
 | X3 | the event's web-server URL | `GET /api/v2/data/exports/{exportJobId}/file/{fileName}` | `getExportFile` | optional `Range` (one range) | the file's bytes, its media type, `Content-Disposition: attachment` |
-| X4 | N5 reads (only if EX-8 (b)) | `GET /api/v2/data/exports/{exportJobId}/n5/{key}` | `getExportN5Object` | none | the stored N5 object (`attributes.json` or a chunk) |
+| X4 | N5 reads through the API: **not built** (EX-8 keeps it a later option, with a vcell-fiji release) | `GET /api/v2/data/exports/{exportJobId}/n5/{key}` | `getExportN5Object` | none | the stored N5 object (`attributes.json` or a chunk) |
 
 - **One endpoint per format** (EX-1, decided 2026-12-09 against the first proposal of a single `oneOf` endpoint).
   X1 is twelve operations, one per `ExportFormat` constant:
@@ -408,7 +408,7 @@ desktop ◀─listMyEvents── export-job events      desktop ◀─GET X2─�
   (id, size, mtime) and `Cache-Control: private, no-cache`. No gzip: zip, HDF5, GIF, JPEG and QuickTime are already
   compressed. Media types: `application/zip`, `application/x-hdf5`, `video/quicktime`, `image/gif`, `image/jpeg`.
   A file over the D-20 share is not a problem: X3 is signed-in only and streams without holding the file.
-- **Retention** (EX-9): v2 files are removed `vcell.export.retention` (default 30 days) after completion by a sweeper
+- **Retention** (EX-9, decided 2026-12-09): v2 files are removed `vcell.export.retention` (default 30 days) after completion by a sweeper
   in the export pod (the directory's only writer); the row keeps `expires_at` for 90 days. After removal X3 answers
   `410 export-expired`.
 
@@ -424,7 +424,8 @@ desktop ◀─listMyEvents── export-job events      desktop ◀─GET X2─�
 - **Status and download** (X2, X3; EX-7 decided 2026-12-09): the creator only (style §10.3, "Exports, jobs: their creator"); anyone else,
   admin included, gets `404`. Download also re-checks `canReadResults` on the job's simulations (EX-7), so results
   that stop being readable (unshared, made private) stop being downloadable.
-- The legacy RPC path and v1 `POST /export/N5` keep their behaviour until they retire (EX-10, step 11).
+- The legacy RPC path and v1 `POST /export/N5` keep their behaviour until they retire (EX-10, decided 2026-12-09: live and in the wire gate until
+  `VCELL_CLIENT_MINIMUM_VERSION` passes the baseline; step 12).
 
 ### 4.7 N5 (EX-8)
 
@@ -446,12 +447,21 @@ So N5 is X1's `n5` endpoint, its job reports `n5` instead of `file`, and X3 answ
   mesh, field values, time series), and its `export_n5` stays only as an explicit export (build step 13).
 - N5 remains for vcell-fiji and for deliberate exports. vcell-fiji is a client to keep compatible.
 
-**Still open (EX-8):** how the remaining N5 is read, and when the old `/n5Data` path closes. The options:
-(a) the `/n5Data` S3-compatible endpoint, as today; (b) X4, through the API, under the same access rule as every
-other export output (creator, and `canReadResults`), with v2 N5 containers written per export job into the v2
-directory, so a container's reads follow one job's rule; (c) an unguessable URL per container, no token.
+**How N5 is read (EX-8, decided 2026-12-09): option (c).**
 
-Input from the vcell-fiji audit (§2.6), for that decision:
+- New N5 exports (X1's `n5` endpoint) are written into a container under a **128-bit random key**, one container
+  per export job, and are served by s3proxy at `/n5Data/<random>.n5?dataSetName=<exportJobId>`. That is the form the
+  released vcell-fiji opens (§2.6), so it keeps working without a release. The job's `ExportN5Location` carries the
+  URL. The key comes from `SecureRandom`, hex-encoded.
+- **Later option, not built:** N5 reads through the API with a token (X4), paired with a vcell-fiji release that adds
+  a reader with a token and a sign-in (its build needs repair first, step 15).
+- **The old per-user container paths close** on a date **to be set when the new N5 ships**: after the new N5 has
+  landed and the `n5examples.json` examples are re-exported in the new form (step 14), with about a one-month window.
+  After that the ingress admits only the new form under `/n5Data`.
+
+The options weighed: (a) the `/n5Data` S3-compatible endpoint, as today; (b) X4, through the API, under the same
+access rule as every other export output; (c) an unguessable URL per container, no token. Input from the vcell-fiji
+audit (§2.6):
 
 | | vcell-fiji 2.0.1 as released |
 |---|---|
@@ -459,8 +469,6 @@ Input from the vcell-fiji audit (§2.6), for that decision:
 | (b) reads through X4 with a token | the released plugin cannot read them: it sends no `Authorization` header, and it takes only the scheme and host from a URL and the first path segment as the S3 bucket, so `/api/v2/data/exports/…` is not an address it can use. It needs a plugin release: an HTTP or custom key-value reader, a token, a sign-in in Fiji |
 | (c) unguessable URLs | the released plugin reads them **unchanged** if they keep its form, `https://<host>/<bucket>/<key>.n5?dataSetName=<id>` on an S3-compatible server at the host root (for example under the existing `/n5Data` route). An unguessable path under `/api/v2/…` would not work without a release |
 | the old `/n5Data` path closes | every entry the plugin can open today (the desktop's history file and the example list) is an `/n5Data` URL; those stop opening, unless the replacement keeps their form or the plugin is released |
-
-Under (b), existing containers stay readable at `/n5Data` until the lead architect sets a date.
 
 ### 4.8 Limits, D-20, errors, caching
 
@@ -650,18 +658,27 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
 8. **vcell-fluxcd (dev overlay).** The `exportdir-v2` share: read-write on `export`, read-only on `rest-data`;
    rest-data's AMQP publisher settings; the export pod's resources sized from step 1 (today 1 GiB against the data
    pod's 8 GiB, which runs these exports now); release to dev. Prod only with the lead architect's permission.
-9. **N5 reads** (EX-8's open part): X4 if (b), which needs a vcell-fiji release (its reader, §4.7); nothing if (a);
-   unguessable container keys if (c).
+9. **N5 under random keys** (EX-8): the export pod writes each v2 N5 export into its own container under a 128-bit
+   random key in the directory s3proxy serves, and `ExportN5Location` carries `/n5Data/<random>.n5?dataSetName=…`.
+   Tested by opening one with vcell-fiji 2.0.1's reader (`n5-aws-s3` 4.3.0, path-style) against dev's
+   s3proxy. X4 is not built.
 10. **Measure on dev** (§7.4) after a soak.
 11. **Desktop facade** (§6), within budget. Desktop help (`UserDocumentation/`): exports download through VCell;
     post-processing results viewable signed out.
 12. **Retirement** (later, by telemetry, D-24): v1 `exportN5` and `exportStatus`, the in-memory export status queue
     and the SSE stream, `vcell.exporter` as a build property (plan §3.5: one image, runtime configuration), and the
-    RPC export path once `VCELL_CLIENT_MINIMUM_VERSION` passes the baseline. Closing `/n5Data` is EX-8's open part,
-    not this step: it waits on vcell-fiji (§4.7).
+    RPC export path once `VCELL_CLIENT_MINIMUM_VERSION` passes the baseline. Closing the old per-user N5 paths is
+    EX-8's own step (16), not this one.
 13. **pyvcell follow-up** (its repository, after the v2 data endpoints it needs are on prod): remote spatial results
     via v2 data endpoints (dataset info, mesh, field values, time series); retire the N5 round trip. `export_n5`
     stays only as an explicit export, moving to `createN5Export` and X2 when v1 `exportN5` retires.
+14. **Re-export the `n5examples.json` examples under the new N5 form** (after step 9 is on prod), and publish the new
+    list at `https://vcell.org/export/n5examples.json`.
+15. **vcell-fiji build fix** (low priority, its repository): the missing `org.apache-extras.beanshell:bsh:2.1.0` jar
+    (a `pom-scijava` bump or a dependency override), so that a later plugin release is possible.
+16. **Close the old per-user N5 paths** (EX-8): on a date set when the new N5 ships, after step 14 and about a
+    one-month window; the ingress then admits only the new form under `/n5Data` (vcell-fluxcd, with the lead
+    architect's permission for prod).
 
 ## 9. Risks
 
@@ -682,11 +699,11 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
   is `400 unsupported-selection`, never a different export.
 - **pyvcell** uses v1 `exportN5` and `/export/status` (`vcml_remote.py:118-160`); both keep working until step 12.
   Step 13 moves its remote results off N5 (EX-8 direction).
-- **vcell-fiji** reads N5 only through `/n5Data` with an S3 reader and no credentials (§2.6). Any change to where or
-  how N5 is read, other than EX-8 (a) or a (c) that keeps its URL form, needs a plugin release, and its build
+- **vcell-fiji** reads N5 only through `/n5Data` with an S3 reader and no credentials (§2.6). EX-8's decision keeps that
+  form; a token path through the API (the later option) would need a plugin release, and its build
   currently fails on a missing transitive dependency, so that release starts with a build fix.
 
-## 10. Questions (EX-1 to EX-7 decided 2026-12-09, EX-8 partly; EX-9 to EX-11 and PP-1 to PP-7 PROPOSED)
+## 10. Questions (all decided 2026-12-09)
 
 **EX-1. Endpoint shape for exports.**
 (a) One `POST /api/v2/data/exports` whose `format` options are a discriminated `oneOf`, N5 included (§4.1-4.2).
@@ -754,7 +771,7 @@ _Recommendation: (b), built in step 9 with pyvcell._ Every export output then ha
 `AccessPolicy`; `/n5Data` is outside it. Existing containers stay readable at `/n5Data` until the lead architect sets a
 date.
 
-_Decided 2026-12-09 (lead architect), direction only: pyvcell's N5 round trip was a workaround for having no access to the v0 RPC data methods. pyvcell will read remote spatial results directly from the v2 data endpoints (dataset info, mesh, field values, time series), and `export_n5` stays only as an explicit export (step 13). N5 remains for vcell-fiji and deliberate exports; vcell-fiji is a client to keep compatible. **Still open:** how the remaining N5 is read (through the API with a token, (b), or an unguessable URL) and when the old `/n5Data` path closes. The vcell-fiji audit's facts are in §2.6 and §4.7. The recommendation above predates both the direction and the audit._
+_Decided 2026-12-09 (lead architect): EX-8, **not the recommendation**. Direction: pyvcell's N5 round trip was a workaround for having no access to the v0 RPC data methods; pyvcell will read remote spatial results directly from the v2 data endpoints (dataset info, mesh, field values, time series), and `export_n5` stays only as an explicit export (step 13). N5 remains for vcell-fiji and deliberate exports; vcell-fiji is a client to keep compatible. Reads: option (c). New N5 exports are written under 128-bit random keys and served by s3proxy at `/n5Data/<random>.n5?dataSetName=…`, so the released vcell-fiji keeps working (§4.7, step 9). A token path through the API (X4) stays a later option, paired with a plugin release (its build needs repair first, step 15). The old per-user paths close on a date to be set when the new N5 ships, after the new N5 lands and the examples are re-exported (step 14), with about a one-month window; then the ingress admits only the new form (step 16)._
 
 **EX-9. Retention.**
 (a) Keep files indefinitely, as today. (b) v2 files 30 days after completion, rows 90 days, `410` after (§4.5).
@@ -762,9 +779,13 @@ _Decided 2026-12-09 (lead architect), direction only: pyvcell's N5 round trip wa
 _Recommendation: (b)._ The desktop downloads at completion; 30 days covers a user away for weeks; the legacy
 directory shows what no rule costs (851 GB).
 
+_Decided 2026-12-09 (lead architect): EX-9: option (b). v2 export files are kept 30 days and job rows 90 days; after that downloads answer `410`._
+
 **EX-10. RPC wire scope for `makeRemoteFile` after the switch.**
 (a) Keep it in `LIVE_METHODS` until `VCELL_CLIENT_MINIMUM_VERSION` passes the baseline. (b) Drop it at the switch.
 _Recommendation: (a)._ Jan 5 desktops export only through it (VD-6's reasoning).
+
+_Decided 2026-12-09 (lead architect): EX-10: option (a). The RPC export method stays live, and stays in the wire gate, until `VCELL_CLIENT_MINIMUM_VERSION` passes the baseline._
 
 **EX-11. Release.**
 (a) Server steps to dev as they are ready; the desktop switch in a patch after the Jan 5, 2027 release. (b) Aim the
@@ -772,6 +793,8 @@ desktop switch at Jan 5 (NS-6's form: aimed, not held).
 _Recommendation: (a)._ It needs a table, a share and export-pod sizing in prod, each with its own permission;
 signed-in Jan 5 desktops export over RPC and v1 as today, and 8.1 guests could not export, so there is no parity gap
 to close by Jan 5.
+
+_Decided 2026-12-09 (lead architect): EX-11: option (a). The exports server goes to dev as it is ready; the desktop switch comes after Jan 5._
 
 **PP-1. Endpoint shape for post-processing.**
 (a) Three endpoints under `{job}/post-processing`, one per operation, indexed by the post-processing times (§5.1).
@@ -781,35 +804,49 @@ _Recommendation: (a)._ Exact RPC semantics by construction (the post-processing 
 (b) reads whole images per time for a plot of a few pixels (500 times × 2 MB for a FRAP series) and breaks when the two
 time lists differ; (c) leaves D18 on RPC with no date.
 
+_Decided 2026-12-09 (lead architect): PP-1: option (a), as proposed._
+
 **PP-2. The `OutputContext` in Info.**
 (a) Not sent; the facade builds the function-to-image map from P1 with a shared static method (§5.2). (b) Sent, making
 P1 a `POST` query.
 _Recommendation: (a)._ The server evaluates nothing here; P1 stays a cacheable `GET`; NS-1's rule.
+
+_Decided 2026-12-09 (lead architect): PP-2: option (a), as proposed._
 
 **PP-3. Image values per request.**
 (a) One time per P2 request; VirtualFRAP's all-times read becomes parallel requests in the facade. (b) Several times
 per request.
 _Recommendation: (a)._ #7's shape and caps; each answer cacheable; no 1 GB single reply.
 
+_Decided 2026-12-09 (lead architect): PP-3: option (a), as proposed._
+
 **PP-4. Time series at pixels.**
 (a) P3, a server-side query, with the reader's window bug fixed in step 1 for both paths. (b) The facade composes them
 from P2. (c) Keep RPC's bug for equivalence.
 _Recommendation: (a)._ Kilobytes instead of whole images; (c) keeps wrong answers on both paths.
+
+_Decided 2026-12-09 (lead architect): PP-4: option (a), as proposed._
 
 **PP-5. Wire gate for `doDataOperation`.**
 (a) Keep it in `LIVE_METHODS` after the switch, and add strong-tier samples for its request and result classes now,
 before the baseline is cut (§7.3). (b) Keep it live without samples. (c) Drop it at the switch.
 _Recommendation: (a)._ Jan 5 desktops call it; today only the core tier would catch a change in what its bytes mean.
 
+_Decided 2026-12-09 (lead architect): PP-5: option (a). The RPC post-processing method stays live, and stays in the wire gate, until `VCELL_CLIENT_MINIMUM_VERSION` passes the baseline._
+
 **PP-6. Signed-out reads of public post-processing data.**
 (a) Readable under `vcell.api.data.anonymous`, with D-20's shares (§5.3). (b) Sign-in required.
 _Recommendation: (a)._ `doDataOperation` is on the 8.1 guest allowlist; `RELEASING.md` item 13 asks for parity.
+
+_Decided 2026-12-09 (lead architect): PP-6: option (a). Public post-processing results are readable signed out, under the anonymous limits (D-20)._
 
 **PP-7. Release of the post-processing switch.**
 (a) Aim at the Jan 5, 2027 release without holding it (NS-6's form): if P1-P3 and the facade meet the budget before
 the release-candidate cut (about Dec 29) they ship, else a patch. (b) After Jan 5, with the exports.
 _Recommendation: (a)._ It is small (three read endpoints, no DDL, no new mount), and without it a signed-out Jan 5
 desktop cannot open post-processing data that an 8.1 guest could.
+
+_Decided 2026-12-09 (lead architect): PP-7: option (a). Aim at the Jan 5, 2027 release without holding it._
 
 **Defaults proposed without a question** (overturnable): the paths and operationIds; X3's file name in the path; no
 list endpoint; `assembling` as the initial state; the limits of §4.8 and §5.3; 4 h timeout; contour selections
