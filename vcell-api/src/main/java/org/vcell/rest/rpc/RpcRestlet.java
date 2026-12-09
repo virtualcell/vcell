@@ -265,6 +265,10 @@ public final class RpcRestlet extends Restlet {
 					serializableResultObject = restDatabaseService.getSpecialUsers(vcellUser);
 				}else {
 					Object[] arglist = this.bindUserArguments(vcellapiRpcRequest.args, vcellUser);
+					if (st == RpcServiceType.DATA) {
+						// read access to every data set the call names, decided for the token's user
+						this.restDatabaseService.requireRpcDataReadable(this.restDatabaseService.getRpcCaller(vcellUser), method, arglist);
+					}
 					String[] specialProperties = rpcBody.specialProperties;
 					Object[] specialValues = rpcBody.specialValues;
 					VCRpcRequest vcRpcRequest = new VCRpcRequest(vcellUser, st, method, arglist);
