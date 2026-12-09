@@ -421,7 +421,7 @@ record ExportN5Location(String containerUrl, String datasetName)
     `mesh.getDataLength(type)` (:2006-2008), and sets bit `j` where `DataInfoProvider.isDefined(identifier, j)`
     (:2010-2014; `vcell-core/…/simdata/DataInfoProvider.java:31-57`) holds:
     1. no domain, or type `POSTPROCESSING`: set (:34-36);
-    2. a Chombo mesh: set where the viewer's current values are not NaN (:38-41), see below;
+    2. a Chombo mesh: set where the viewer's current values are not NaN (:38-41), see the Chombo bullet below;
     3. `VOLUME`, `VOLUME_REGION`: set where the geometry sub-volume of element `j`'s handle
        (`mesh.getSubVolumeFromVolumeIndex(j)`, named by `SimulationWorkspaceModelInfo.getVolumeNameGeometry`,
        `vcell-client/…/client/data/SimulationWorkspaceModelInfo.java:194-209`, from the open document's geometry)
@@ -456,15 +456,26 @@ record ExportN5Location(String containerUrl, String datasetName)
       mask.
     - moving boundary: the same lookups; whether the desktop's viewer offers image exports of moving boundary results
       is checked in step 1, and the rule settled with the lead architect if it does.
-    - Chombo: **open** (next bullet).
-  - **Chombo depends on client-only state: not decided.** On a Chombo mesh, `isDefined` sets bit `j` where
-    `pdeDataContext.getDataValues()[j]` is not NaN (`DataInfoProvider.java:38`). Those are the values of the variable
-    **displayed in the viewer, at the time displayed** (`PDEDataContext.java:136`, set at :379), not of the variable
-    being exported. So a Chombo image export's mask depends on what the user was looking at when they pressed Export,
-    and no server rule reproduces it. The panel offers the image formats for every solver
-    (`PDEExportDataPanel.java:1692-1715`). A rule such as "the exported variable's own non-sentinel elements" (FM-8's
-    `chomboSentinel`) would differ from RPC whenever the displayed variable is another one, so §7.2's equality cannot
-    hold for Chombo images. A question for the lead architect (§10).
+    - Chombo: its own rule (next bullet).
+  - **Chombo: each variable masked by its own undefined values, at each exported time** (lead architect,
+    2026-12-09). On a Chombo mesh the desktop's `isDefined` sets bit `j` where `pdeDataContext.getDataValues()[j]`
+    is not NaN (`DataInfoProvider.java:38`). Those are the values of the variable **displayed in the viewer, at the
+    time displayed** (`PDEDataContext.java:136`, set at :379), not of the variable being exported, so RPC's mask
+    depends on what was on screen when the user pressed Export. The panel offers the image formats for every solver
+    (`PDEExportDataPanel.java:1692-1715`). That dependence is an RPC defect, and v2 does not reproduce it. On a
+    Chombo mesh the server's mask for each exported variable, at each exported time, has bit `j` set unless that
+    variable's own value at `j` at that time is undefined: NaN, or FM-8's sentinel (`FieldValuesMapper.chomboSentinel`;
+    RPC's data read has already turned the sentinel into NaN by the time the renderer sees it). The domain rules above
+    do not apply (`outsideDomain` cannot tell on Chombo). A mask per time is not something `DisplayPreferences` can
+    carry (one per variable), so the renderer builds it: `PDEOffscreenRenderer.setVarAndTimeAndDisplay` (:282-288)
+    already reads the variable's values at the frame's time, and on the v2 path, for a Chombo dataset, it computes the
+    mask from them before the scale range and the image. The switch is set only by the v2 mapper (a flag beside the
+    display preferences), so the RPC path's output is unchanged.
+  - **Known, accepted deviation from RPC.** A v2 Chombo image or animation differs from RPC's only when the variable
+    or the time on screen at Export was not the one exported (with them equal, both masks are the variable's own NaN
+    set; for an animation, RPC's mask is the on-screen time's for every frame, v2's is each frame's own). The
+    difference goes into the release notes when the exports desktop switch (step 11) ships. §7.2 compares v2 with RPC
+    for Chombo only with the exported variable and time on screen.
 - **Dropped: set by the desktop, read by no exporter of the formats named.** None is on the wire; the mapper
   fills each with the value shown:
 
@@ -800,6 +811,14 @@ Spectral and oasdiff (additive).
   pixel-equal, for a volume and a membrane variable. **Negative control**: the same comparisons with a request
   function whose `domain` names the other compartment must show different masks and different frames (the
   not-in-domain colour moves), so a mask that is ignored, or computed from the wrong domain, fails the test.
+- **Chombo masks** (§4.2), on a Chombo fixture whose variables have undefined elements (NaN after RPC's read) that
+  differ between variables and between times: for each exported variable at each exported time, the server's mask
+  equals the set of that variable's own defined elements at that time (neither NaN nor the sentinel), and an
+  animated GIF's frames use each frame's own mask. Equality with RPC is asserted only with the exported variable
+  and time "on screen" (the RPC request built with the desktop's mask from that variable and time). **Negative
+  control**: the mask computed from another variable, or from another time of the same variable, must differ from
+  the exported variable's own mask and produce different frames, so a renderer that kept RPC's fixed mask, or read
+  the wrong variable, fails the test.
 - **Post-processing**, on `fv3d_1003`, `SimID_946368938`, `MembraneFrap3D` (statistics only) and `scan_1002` jobs 0-1:
   P1 against Info (every field; statistic values bit-equal by `doubleToRawLongBits`; the function map equal for an
   `OutputContext` with a post-processing function); P2 against DataValues at every time; P3 against TimeSeries for the
@@ -845,7 +864,7 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
    (`TableExportRequest`, `ImageExportRequest`, `AnimationExportRequest`, `VolumeExportRequest`,
    `N5ExportRequest`) ↔ `ExportSpecs` (selections against a mesh, the tables' simulations rebuilt as
    `SimNameSimDataID`s, the dropped fields set to their fixed values, each display's mask computed from the mesh,
-   §4.2), the `invalid-options` checks of §4.8,
+   and for Chombo the renderer's per-frame mask on the v2 path, §4.2), the `invalid-options` checks of §4.8,
    `ExportJob`, the post-processing records; round-trip tests on the six rpc-wire samples (§4.2's table) and on a
    built `ExportSpecs` for each format without a sample.
 4. **Export pod.** The v2 consumer on `export-request` (message `version`), owner registration with SEEC, the v2
@@ -867,7 +886,7 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
    s3proxy. X4 is not built.
 10. **Measure on dev** (§7.4) after a soak.
 11. **Desktop facade** (§6), within budget. Desktop help (`UserDocumentation/`): exports download through VCell;
-    post-processing results viewable signed out.
+    post-processing results viewable signed out. Release notes: the Chombo image-mask deviation from RPC (§4.2).
 12. **Retirement** (later, by telemetry, D-24): v1 `exportN5` and `exportStatus`, the in-memory export status queue
     and the SSE stream, `vcell.exporter` as a build property (plan §3.5: one image, runtime configuration), and the
     RPC export path once `VCELL_CLIENT_MINIMUM_VERSION` passes the baseline. Closing the old per-user N5 paths is
@@ -920,7 +939,9 @@ _Decided 2026-12-09 (lead architect): EX-1, **not the recommendation**: option (
 
 _2026-12-09: request bodies grouped by family (lead architect: break apart the RPC request where easy). The twelve paths and operationIds stay; the request bodies no longer each carry the whole RPC `ExportSpecs` (one shared `ExportData` with every format's geometry and selections, and per-format options records such as an `ImageExportOptions` mixing still-image and animation fields). They fall into five families, each carrying only what its exporter reads (§4.1, §4.2): tables (`csv`, `hdf5`: a `simulations` list replacing the single simulation and `ASCIISpecs`' extra ones; geometry selections, slice or full), images (`gif`, `jpeg`), animations (`animated-gif` on `ImageSpecs`, `quicktime` on `MovieSpecs`), volumes and meshes (`nrrd`, `ucd`, `vtk-image`, `vtk-unstructured`, `ply`: geometry for NRRD only) and N5 (no geometry). No client time array; selections as DTOs; labels optional display data; fields no exporter reads dropped (§4.2's table); the format only from the path. Still thin v2: the export pod maps each family request back to the same `ExportSpecs`. A body that does not fit its path is `400 invalid-options` (§4.8)._
 
-_2026-12-09: server computes the domain mask (lead architect). `ExportDisplay` loses `domainValid`; the export pod computes each image and animation variable's mask from the dataset's mesh and the variable's domain (a function's own domain), by the desktop's `DataInfoProvider.isDefined` rule, through FM-5's `FieldValuesMapper.outsideDomain` (§4.2). The X1 body cap returns to 256 KB (§4.8), and the risk on mesh-sized request bodies is gone. **Open**: on Chombo results the desktop's mask follows the variable displayed in the viewer, not the exported one (§4.2), so no server rule equals RPC there; the Chombo rule is the lead architect's to set._
+_2026-12-09: server computes the domain mask (lead architect). `ExportDisplay` loses `domainValid`; the export pod computes each image and animation variable's mask from the dataset's mesh and the variable's domain (a function's own domain), by the desktop's `DataInfoProvider.isDefined` rule, through FM-5's `FieldValuesMapper.outsideDomain` (§4.2). The X1 body cap returns to 256 KB (§4.8), and the risk on mesh-sized request bodies is gone. On Chombo results the desktop's mask follows the variable and time displayed in the viewer, not the exported ones (§4.2)._
+
+_2026-12-09: Chombo masks (lead architect). On Chombo the server masks each exported variable by its own undefined values (NaN, FM-8's `chomboSentinel`) at each exported time; the renderer builds that mask per frame on the v2 path (§4.2). RPC's dependence on the variable and time on screen is treated as an RPC defect. v2 differs from RPC only when a different variable or time was on screen; that known, accepted deviation goes into the release notes when the exports desktop switch ships (§4.2, §7.2)._
 
 **EX-2. Where the export runs and how the request reaches it.**
 (a) rest-data validates, checks access and records the job, then publishes to Artemis `export-request`; the export pod
