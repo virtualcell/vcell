@@ -1,7 +1,8 @@
 # API v2 Phase 3: time series and line scans, thin v2 (design)
 
-Status: **proposed 2026-12-07; not decided.** TS-1 to TS-9 (§10) are questions for the lead architect, each with a
-recommendation. Design only; nothing here is built.
+Status: **decided 2026-12-09** (lead architect's rulings on TS-1 to TS-9, recorded in §0 below; §10 keeps the
+questions as asked). Proposed 2026-12-07. Where §0 and the body disagree, §0 rules (TS-5's progress and TS-7's
+statistics change the body's text).
 
 It designs the plan's **Time series and derived data** group ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md)
 §4, Phase 3) for two RPC methods ([`api-v0-rpc-inventory.md`](api-v0-rpc-inventory.md) §3): **D16
@@ -37,6 +38,37 @@ LDSCM = `vcell-apiclient/.../org/vcell/api/messaging/LocalDataSetControllerMessa
 `vcell-client/.../cbit/vcell/client/data/PDEDataViewer.java`, FVS = `vcell-client/.../org/vcell/client/viz/FieldViewerServer.java`,
 TSJS = `vcell-core/.../org/vcell/util/document/TimeSeriesJobSpec.java`, `{job}` =
 `/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}`, `{fd}` = `/api/v2/data/field-data/{fieldDataId}`.
+
+---
+
+## 0. Rulings (lead architect, 2026-12-09)
+
+- **TS-1: (a).** Two endpoints, `POST {job}/time-series/query` (values) and `POST {job}/region-statistics/query`
+  (statistics); the facade picks by `calcSpaceStats`. The same pair under field data `{fd}`.
+- **TS-2: (a).** Time statistics (`calcTimeStats`) are not served; the facade refuses them locally with a clear error.
+- **TS-3: (a).** RPC's request structure: one `{variable, points}` or `{variable, region}` entry per variable, all in one
+  request. TSP §5's sketch is superseded.
+- **TS-4: (b).** A dedicated `POST {job}/line-scan/query` (D4). The client converts the drawn curve to sample indices on
+  the v2 mesh; the server runs the rest of `getLineScan`, extracted into one method shared by RPC and v2.
+- **TS-5: (b).** Synchronous requests within per-request caps. The facade splits long jobs into time windows, reports
+  progress locally as `DataJobEvent`s and cancels by not sending the next window. No server job resource, no data-job
+  events. **Amends** TSP §3 ("a larger one is a job (D-12)": a larger one is `413`, and the desktop windows by time) and
+  **P5-18** (run-control §2.3's `data-job` event type is not built in Phase 3; the `Event` union stays open for it).
+- **TS-6: (a)**, the caps as proposed: body 1 MB, 64 series, 65,536 points; result 2²⁴ values; work 2²⁷ values read, a
+  quarter for signed-out callers; RPC's 20 MB rule stays; D-20 charges one token per 8 MB read; the facade refuses a
+  whole job above about RPC's 120 s of work; every cap is checked before reading and answers `413`. Build step 1
+  measures real distributions; the caps change only if they show real jobs above them.
+- **TS-7: (b), P-4 as written, not RPC's arithmetic.** For element-range regions v2 applies P-4's domain rule (only
+  elements in the variable's own domain count) and its non-finite rule (a non-finite input makes the statistic
+  non-finite, so `min`/`max` propagate NaN). v2 and RPC therefore **differ** for element-range regions where RPC counts
+  out-of-domain indices or skips NaN in `min`/`max`. The equivalence tests assert equality where the two agree and the
+  documented P-4 result where they do not; the cases are listed in §4.2 as built. The desktop's statistics change once
+  it is switched (a release-notes item). **RPC's arithmetic is not changed.** This reverses §4.2's "kept from RPC on
+  purpose" for regions and §3.3's "the values are exactly RPC's".
+- **TS-8: (a).** The surface movie reads one frame at a time through the existing v2 field values (`getSimDataBlock`
+  through the facade).
+- **TS-9: server and desktop before 2027-01-05** (a variant of (b): the desktop switch aims at the master-line
+  release candidate, behind its own data-v2 group flag).
 
 ---
 
@@ -563,7 +595,7 @@ RPC handlers stay until telemetry shows no use (D-24, Phase 7).
 
 ---
 
-## 10. Questions (all PROPOSED, not decided)
+## 10. Questions (as asked 2026-12-07; decided 2026-12-09, see §0)
 
 **TS-1. Endpoint shape for D16.**
 (a) Two endpoints, `time-series/query` (values) and `region-statistics/query` (space statistics); the facade picks by
