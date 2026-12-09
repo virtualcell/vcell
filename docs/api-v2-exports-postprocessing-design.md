@@ -256,28 +256,41 @@ In the data area (`rest-data`), tag **Exports**, DTOs in `org.vcell.api.dto.expo
 
 | # | Replaces | Method and path | operationId | Request | Response |
 |---|---|---|---|---|---|
-| X1 | D17 `makeRemoteFile`; v1 `exportN5` | `POST /api/v2/data/exports/{format}`, one endpoint per format (below) | `create<Format>Export` (`createCsvExport`, …, `createN5Export`) | JSON `<Format>ExportRequest`; optional `Idempotency-Key` header | `202` `ExportJob`, `Location: /api/v2/data/exports/{exportJobId}` |
+| X1 | D17 `makeRemoteFile`; v1 `exportN5` | `POST /api/v2/data/exports/{format}`, one endpoint per format (below) | `create<Format>Export` (`createCsvExport`, …, `createN5Export`) | JSON request of the format's family (below); optional `Idempotency-Key` header | `202` `ExportJob`, `Location: /api/v2/data/exports/{exportJobId}` |
 | X2 | v1 `exportStatus` (the missing export-status read) | `GET /api/v2/data/exports/{exportJobId}` | `getExport` | none | `200` `ExportJob` |
 | X3 | the event's web-server URL | `GET /api/v2/data/exports/{exportJobId}/file/{fileName}` | `getExportFile` | optional `Range` (one range) | the file's bytes, its media type, `Content-Disposition: attachment` |
 | X4 | N5 reads through the API: **not built** (EX-8 keeps it a later option, with a vcell-fiji release) | `GET /api/v2/data/exports/{exportJobId}/n5/{key}` | `getExportN5Object` | none | the stored N5 object (`attributes.json` or a chunk) |
 
 - **One endpoint per format** (EX-1, decided 2026-12-09 against the first proposal of a single `oneOf` endpoint).
-  X1 is twelve operations, one per `ExportFormat` constant:
+  X1 is twelve operations, one per `ExportFormat` constant. Their request bodies fall into **five families**
+  (decided 2026-12-09, §10 EX-1): each family's request carries only what its exporter reads, and nothing from the
+  RPC `ExportSpecs` that no exporter reads (dropped fields below).
 
-  | Path (`POST /api/v2/data/exports/…`) | operationId | Request body | Options record |
-  |---|---|---|---|
-  | `csv` | `createCsvExport` | `CsvExportRequest` | `CsvExportOptions` |
-  | `hdf5` | `createHdf5Export` | `Hdf5ExportRequest` | `Hdf5ExportOptions` |
-  | `gif`, `animated-gif`, `jpeg` | `createGifExport`, `createAnimatedGifExport`, `createJpegExport` | `ImageExportRequest` | `ImageExportOptions` |
-  | `quicktime` | `createQuicktimeExport` | `MovieExportRequest` | `MovieExportOptions` |
-  | `nrrd`, `ucd`, `vtk-image`, `vtk-unstructured` | `createNrrdExport`, `createUcdExport`, `createVtkImageExport`, `createVtkUnstructuredExport` | `RasterExportRequest` | `RasterExportOptions` |
-  | `ply` | `createPlyExport` | `PlyExportRequest` | `PlyExportOptions` |
-  | `n5` | `createN5Export` | `N5ExportRequest` | `N5ExportOptions` |
+  | Path (`POST /api/v2/data/exports/…`) | operationId | Request body (family) | Exporter, and the `FormatSpecificSpecs` the server builds | What the request carries beyond the shared fields |
+  |---|---|---|---|---|
+  | `csv` | `createCsvExport` | `TableExportRequest` (tables) | `ASCIIExporter`, `ASCIISpecs` | `simulations` (each with its job indexes and header text), data type, geometry `selections` \| `slice` \| `full`, switch rows/columns, **layout**, context name |
+  | `hdf5` | `createHdf5Export` | `TableExportRequest` (tables) | `ASCIIExporter`, `ASCIISpecs` with `isHDF5` | as `csv`, without layout (always `var-time-val`) |
+  | `gif` | `createGifExport` | `ImageExportRequest` (images) | `IMGExporter`, `ImageSpecs` | one job, geometry `slice` \| `full`, rendering (displays, mirroring, scales, outline, mesh mode, overlay, particle mode) |
+  | `jpeg` | `createJpegExport` | `ImageExportRequest` (images) | `IMGExporter`, `ImageSpecs` | as `gif`, plus **quality** |
+  | `animated-gif` | `createAnimatedGifExport` | `AnimationExportRequest` (animations) | `IMGExporter`, `ImageSpecs` | as `gif`, plus duration and **looping** |
+  | `quicktime` | `createQuicktimeExport` | `AnimationExportRequest` (animations) | `IMGExporter`, `MovieSpecs` | as `gif`, plus duration, **quality** and **QTVR** |
+  | `nrrd` | `createNrrdExport` | `VolumeExportRequest` (volumes and meshes) | `RasterExporter.makeRasterData`, `RasterSpecs` | one job, **geometry** `slice` \| `full`, **layout**, **separate header** |
+  | `ucd` | `createUcdExport` | `VolumeExportRequest` (volumes and meshes) | `RasterExporter.makeUCDData`, none | one job; nothing else |
+  | `vtk-image` | `createVtkImageExport` | `VolumeExportRequest` (volumes and meshes) | `RasterExporter.makeVTKImageData`, none | one job; nothing else |
+  | `vtk-unstructured` | `createVtkUnstructuredExport` | `VolumeExportRequest` (volumes and meshes) | `RasterExporter.makeVTKUnstructuredData`, none | one job; nothing else |
+  | `ply` | `createPlyExport` | `VolumeExportRequest` (volumes and meshes) | `RasterExporter.makePLYWithTexData`, `PLYSpecs` | one job, **displays** |
+  | `n5` | `createN5Export` | `N5ExportRequest` (N5) | `N5Exporter`, `N5Specs` | one job, compression, dataset name, sub-volume map; no geometry |
 
-  The path names the format, so no body carries a format discriminator. Formats that share an options record share
-  the request type (the image and raster families). All twelve share the response (`ExportJob`), the job
-  lifecycle, X2 and X3. The literal format segments and `GET …/exports/{exportJobId}` do not collide: they differ in
-  method, and an id is a decimal string. A new format is a new endpoint.
+  **Shared fields** (every family): the variables, the time-index range into `info.times`, the user's functions, and
+  optional labels. A field in **bold** belongs to that format alone within its family: it is required or allowed
+  only on that path and refused on the family's other paths (`400 invalid-options`, §4.8).
+
+  The path names the format, so no body carries a format discriminator. All twelve share the response
+  (`ExportJob`), the job lifecycle, X2 and X3. The literal format segments and `GET …/exports/{exportJobId}` do not
+  collide: they differ in method, and an id is a decimal string. A new format is a new endpoint, in a family or a new
+  one.
+- **Thin v2 still**: the export pod maps each family request back to the same `ExportSpecs` the RPC path builds and
+  runs `ExportServiceImpl` unchanged (§4.3). A dropped field is set by the mapper to a fixed value no exporter reads.
 - **X3 ends in the file name**, which must equal the job's (`404` otherwise): the desktop's type detection reads the
   URL suffix (§2.3) and is kept unchanged; browsers save under the right name.
 - **No list** of a user's exports (`GET /api/v2/data/exports`) in this thin port: the desktop needs only X2 by id.
@@ -288,39 +301,81 @@ In the data area (`rest-data`), tag **Exports**, DTOs in `org.vcell.api.dto.expo
 
 ```java
 // org.vcell.api.dto.exports
-// EX-1: one request type per options record; the path names the format (§4.1)
-record CsvExportRequest(ExportData data, CsvExportOptions options)   // likewise Hdf5…, Image…, Movie…, Raster…,
-                                                                    // Ply…, N5ExportRequest
-record ExportData(String simulationId, int jobIndex,                // the part every format shares
-        List<String> variables, ExportVariableMode variableMode,   // VariableSpecs
-        int beginTimeIndex, int endTimeIndex,                     // indices into info.times (TimeSpecs without allTimes)
-        ExportGeometry geometry,
-        List<FunctionDefinition> functions,                       // the OutputContext, as #8 (FM-10)
-        String simulationName, String contextName, ExportLabels labels)
-record ExportGeometry(ExportGeometryMode mode, int axis, int sliceIndex, List<ExportSelection> selections)
+// EX-1: one endpoint per format; request bodies in five families (§4.1). The path names the format.
+// Every family repeats the shared fields: variables, beginTimeIndex/endTimeIndex (indices into
+// info.times), functions (the OutputContext, as #8, FM-10) and labels (optional, display only).
+
+// 1. Tables: csv, hdf5 -> ASCIISpecs (ASCIIExporter)
+record TableExportRequest(
+        List<TableSimulation> simulations,      // replaces the RPC's simulation + ASCIISpecs.simNameSimDataIDs;
+                                                // the first entry's first job is the export's own run
+        List<String> variables, int beginTimeIndex, int endTimeIndex,
+        List<FunctionDefinition> functions,
+        TableDataType dataType,                 // variables | particles
+        ExportGeometry geometry,                // selections | slice | full; variables only, absent for particles
+        boolean switchRowsColumns,
+        CsvLayout layout,                       // csv only: var-time-val | time-sim-var
+        String contextName,                     // optional header text ("Model: '…'")
+        ExportLabels labels)
+record TableSimulation(String simulationId, List<Integer> jobIndexes,
+        String name,                            // optional header text
+        List<String> scanConstantNames,         // optional header text: the scan constants and,
+        List<List<String>> scanConstantValues)  //   per jobIndexes entry, their values
+
+// 2. Images: gif, jpeg -> ImageSpecs (IMGExporter)
+record ImageExportRequest(String simulationId, int jobIndex,
+        List<String> variables, int beginTimeIndex, int endTimeIndex,
+        List<FunctionDefinition> functions,
+        ExportGeometry geometry,                // slice | full
+        ExportRendering rendering,
+        Float quality,                          // jpeg only, 0-1
+        ExportLabels labels)
+
+// 3. Animations: animated-gif -> ImageSpecs, quicktime -> MovieSpecs (IMGExporter)
+record AnimationExportRequest(String simulationId, int jobIndex,
+        List<String> variables, int beginTimeIndex, int endTimeIndex,
+        List<FunctionDefinition> functions,
+        ExportGeometry geometry,                // slice | full
+        ExportRendering rendering,
+        double durationMillis,                  // the whole animation, spread over the times
+        Integer looping,                        // animated-gif only: GIF iteration count, 0 = forever
+        Float quality, Boolean qtvr,            // quicktime only
+        ExportLabels labels)
+record ExportRendering(List<ExportDisplay> displays,       // one per variable
+        ExportMirroring mirroring, int outlineThickness, int imageScale, int membraneScale,
+        ExportMeshMode meshMode, boolean overlay, ExportParticleMode particleMode)   // the fields ImageSpecs
+                                                // and MovieSpecs share, read for every image and animation
+
+// 4. Volumes and meshes: nrrd -> RasterSpecs, ply -> PLYSpecs, ucd and vtk-* -> none (RasterExporter)
+record VolumeExportRequest(String simulationId, int jobIndex,
+        List<String> variables, int beginTimeIndex, int endTimeIndex,
+        List<FunctionDefinition> functions,
+        ExportGeometry geometry,                // nrrd only: slice | full
+        NrrdLayout layout, Boolean separateHeader,   // nrrd only: single | by-time | by-variable
+        List<ExportDisplay> displays,           // ply only, one per variable
+        ExportLabels labels)
+
+// 5. N5 -> N5Specs (N5Exporter)
+record N5ExportRequest(String simulationId, int jobIndex,
+        List<String> variables, int beginTimeIndex, int endTimeIndex,
+        List<FunctionDefinition> functions,
+        N5Compression compression, String datasetName,
+        Map<Integer, String> subVolumes,        // sub-volume handle -> name, written into the N5 metadata
+        ExportLabels labels)
+
+sealed interface ExportGeometry permits ExportSelections, ExportSlice, ExportFull   // discriminator "kind"
+record ExportSelections(List<ExportSelection> selections)
+record ExportSlice(int axis, int sliceIndex)
+record ExportFull(Integer axis)                 // tables, images, animations: the axis the volume is sliced
+                                                // along (required); nrrd: absent (it writes the whole volume)
 sealed interface ExportSelection permits VolumePointSelection, VolumeCurveSelection,
         MembranePointSelection, MembraneCurveSelection             // discriminator "kind"
+record ExportDisplay(String colorMode, Double scaleMin, Double scaleMax, List<Integer> specialColors,
+        boolean auto, boolean allTimes,
+        String domainValid)                     // images and animations only: base64 BitSet.toByteArray()
+                                                // of the defined mesh indices; null = everywhere
 record ExportLabels(String bioModelName, String applicationName, String simulationName, String applicationType,
         List<String> scanParameterValues, boolean nonSpatial)     // HumanReadableExportData, display only
-
-record CsvExportOptions(ExportDataType dataType, CsvLayout layout, boolean switchRowsColumns,
-        List<ExportSimulation> simulations, List<Integer> scanJobs)      // ASCIISpecs
-record Hdf5ExportOptions(ExportDataType dataType,
-        List<ExportSimulation> simulations, List<Integer> scanJobs)      // ASCIISpecs with isHDF5
-record ExportSimulation(String simulationId, String name, List<Integer> scanJobIndexes,
-        List<String> scanConstantNames, List<List<String>> scanConstantValues)   // SimNameSimDataID
-record ImageExportOptions(List<ExportDisplay> displays,
-        ImageCompression compression, ExportMirroring mirroring, double durationSeconds, int looping,
-        int outlineThickness, int imageScale, int membraneScale, int meshMode, float quality, boolean overlay,
-        int particleMode)                                                // ImageSpecs
-record MovieExportOptions(…)             // MovieSpecs, field for field
-record RasterExportOptions(
-        RasterLayout layout, boolean separateHeader)                     // RasterSpecs
-record PlyExportOptions(List<ExportDisplay> displays)
-record N5ExportOptions(ExportDataType dataType, N5Compression compression,
-        String datasetName, Map<Integer, String> subVolume)              // N5Specs
-record ExportDisplay(String colorMode, Double scaleMin, Double scaleMax, List<Integer> specialColors,
-        boolean auto, boolean allTimes)                                  // DisplayPreferences
 
 record ExportJob(String exportJobId, String simulationId, int jobIndex, String dataId, String format,
         ExportJobState state, Double progress, String problem,          // problem: the failure text, else null
@@ -342,8 +397,68 @@ record ExportN5Location(String containerUrl, String datasetName)
   The mapper rebuilds `SpatialSelection{Volume,Membrane}` against the dataset's mesh on the server. Contour
   selections are refused (`400 unsupported-selection`; no live solver writes contours, FM §3). Step 1 checks which
   curve classes the desktop sends.
-- **Mapper equality** is tested on the six rpc-wire `ExportSpecs` samples: `ExportSpecs` → the format's request (§4.1) →
-  `ExportSpecs` reads the same through `RpcWireDescriber` (time arrays from the fixture's `info`).
+- **Tables' simulations.** `simulations` replaces the request's own simulation and `ASCIISpecs.simNameSimDataIDs`.
+  The mapper rebuilds them: the first entry's first job becomes the `ExportSpecs` identifier (the exporter reads it
+  for the mesh, the times and the event's `dataId`); each entry becomes a `SimNameSimDataID` whose
+  `ExportParamScanInfo` (null for a simulation with one job) lists every job of the simulation, with the
+  client's scan values in the rows of the listed jobs; `exportMultipleParamScans` is the shared job list of a scan,
+  null otherwise. `ASCIIExporter` applies one job list to every simulation (:655-680), so with more than one
+  simulation every entry must list the same jobs (`400 invalid-options` otherwise). Data type `particles` reads only
+  the first simulation's first job (`ASCIIExporter.java:280-300`), so it takes exactly one simulation and one job.
+  The RPC's third data type, `ODE_VARIABLE_DATA`, is not offered: its exporter path is deprecated and the desktop
+  never sends it (only `PDEExportDataPanel` builds table exports, always with a PDE type).
+- **Header text is not a label.** A table's `contextName`, and each simulation's `name` and scan constants, are
+  printed into the CSV or HDF5 header (`ASCIIExporter.java:691`). They are optional text, never interpreted; when
+  absent the header prints an empty string.
+- **Display masks.** `ExportDisplay.domainValid` is the desktop's per-variable mask of where the variable is
+  defined; the image renderer uses it for the not-in-domain colour and the automatic scale range
+  (`PDEOffscreenRenderer.java:66-111`, :285). It is one bit per mesh element (§2.5), base64 in JSON. PLY's exporter
+  does not read it (`RasterExporter.java:547` is commented out), so a PLY display carries none. Computing the mask on
+  the server instead would be new behaviour (thin v2 evaluates where RPC evaluates); it is a later option.
+- **Dropped: set by the desktop, read by no exporter of the formats named.** None is on the wire; the mapper
+  fills each with the value shown:
+
+  | RPC field | Set by | Read by | Mapper value |
+  |---|---|---|---|
+  | `TimeSpecs.modeID` | panel, always `TIME_RANGE` | none | `TIME_RANGE` |
+  | `VariableSpecs.modeID` | panel, always `VARIABLE_MULTI` | only `ASCIIExporter.exportODEData` (:250), after its output is built, so without effect | `VARIABLE_MULTI` |
+  | `ExportSpecs.simulationName` | panel | none (`getSimulationName()` has no caller) | `labels.simulationName`, or `""` |
+  | `ExportSpecs.contextName` | panel | CSV and HDF5 only (§2.2) | the tables' `contextName`; `""` for the other families |
+  | `GeometrySpecs` for UCD, VTK, PLY, N5 | panel (`full`) | none of those exporters | `full`, axis z, slice 0 |
+  | `GeometrySpecs.axis` for NRRD `full` | panel | none (`createSingleFullNrrdInfo` uses the whole mesh) | z |
+  | `ImageSpecs.format` (media type) | `MediaSettingsPanel:784` | none (the exporter reads `ExportSpecs.format`) | the path's format |
+  | `ImageSpecs.compression` | `MediaSettingsPanel` | none | GIF: `COMPRESSED_GIF_DEFAULT`; JPEG: `COMPRESSED_JPEG_DEFAULT` |
+  | `ImageSpecs.duration`, `loopingMode` for `gif` and `jpeg` | `MediaSettingsPanel` | animated GIF and QuickTime only | 0, 0 |
+  | `ImageSpecs.compressionQuality` for `gif`, `animated-gif` | `MediaSettingsPanel` | JPEG and QuickTime only | 1.0 |
+  | `MovieSpecs.encodingFormat` | `MediaSettingsPanel:768` (GIF or JPEG choice) | none: QuickTime frames are always JPEG (`IMGExporter.java:721`) | `FORMAT_JPEG` |
+  | `MovieSpecs.compressionType` | `MediaSettingsPanel`, always `CODEC_JPEG` | none | `CODEC_JPEG` |
+  | `PLYSpecs.bIncludeTextures` | panel, always `true` | none (only `equals`/`toString`) | `true` |
+  | `DisplayPreferences.domainValid` for PLY | panel | none (commented out) | null |
+  | `RasterSpecs` for UCD and VTK | none (whatever the last dialog left; null on a first export) | none | null |
+  | `N5Specs.dataType` | `N5SettingsPanel:269`, always `PDE_VARIABLE_DATA` | none | `PDE_VARIABLE_DATA` |
+  | `N5Specs.subVolumeMapping` | panel | never `N5Exporter`; v1's listener copies it into the labels' map, which the exporter reads (`ExportRequestListenerMQ.java:145-148`) | `subVolumes` (both maps) |
+  | `HumanReadableExportData.serverSavedFileName` | panel (N5 dataset name, else `""`) | none on the server (copied into the event) | `datasetName` for N5, else `""` |
+  | `ASCIISpecs.format` | `ASCIISettingsPanel:249`, always `CSV` | none (the exporter reads `isHDF5`) | `CSV` |
+
+  Two that look droppable are not. The client's time array (`TimeSpecs.allTimes`) is not on the wire, but it is
+  read (§2.2), so the mapper fills it from the server's `info.times`, which the desktop's copy came from.
+  `looping` for animated GIF is always 0 from the panel, but the exporter writes it as the GIF iteration count
+  (`IMGExporter.java:703`), so it stays.
+- **Mapper equality** is tested on the six rpc-wire `ExportSpecs` samples: `ExportSpecs` → the family request →
+  `ExportSpecs` reads the same through `RpcWireDescriber`, after the sample's dropped fields are set to the mapper
+  values above and its time array to the fixture's `info.times`. How each sample maps:
+
+  | Sample | Path | Family request |
+  |---|---|---|
+  | `ExportSpecs-ascii` (CSV, two volume selections, a scan simulation, jobs 0 and 1) | `csv` | `TableExportRequest`: one `simulations` entry with `jobIndexes` [0, 1], name and the `k1` scan values; `selections` geometry; `var-time-val`; data type `variables`; context name |
+  | `ExportSpecs-image` (GIF, slice) | `gif` | `ImageExportRequest`: `slice` (z, 0), rendering; its duration, looping, quality and compression are dropped |
+  | `ExportSpecs-movie` (QuickTime, slice, overlay, mirrored) | `quicktime` | `AnimationExportRequest`: `slice`, rendering, `durationMillis` 10, `quality` 0.8, `qtvr` false; its encoding format and compression type are dropped |
+  | `ExportSpecs-raster` (NRRD by variable, full) | `nrrd` | `VolumeExportRequest`: `full` without axis, `layout` `by-variable`, `separateHeader` true |
+  | `ExportSpecs-ply` | `ply` | `VolumeExportRequest`: `displays`; its geometry and texture flag are dropped |
+  | `ExportSpecs-n5` | `n5` | `N5ExportRequest`: compression, dataset name, `subVolumes` (from the sample's labels), labels; its geometry and data type are dropped |
+
+  HDF5, JPEG, animated GIF, UCD and the two VTK formats have no rpc-wire sample; step 3 round-trips an
+  `ExportSpecs` built for each of them in the same way.
 
 ### 4.3 How a request reaches the export service, and how completion reaches the desktop (EX-2)
 
@@ -419,8 +534,8 @@ desktop ◀─listMyEvents── export-job events      desktop ◀─GET X2─�
 
 - **Create** (X1): signed in only, `401` otherwise (8.1 guests could not export either: `makeRemoteFile` is not on
   the guest allowlist, `RpcGuestAllowlistTest.java:45`). The server checks `AccessPolicy.canReadResults` on the
-  named simulation **and on every simulation in `simulations`** of a CSV or HDF5 export, resolves each to its data
-  simulation (run-control §2.9), and checks every job index (`jobIndex`, `scanJobs`, `scanJobIndexes`) against the
+  named simulation, or **on every simulation in `simulations`** of a CSV or HDF5 export, resolves each to its data
+  simulation (run-control §2.9), and checks every job index (`jobIndex`, or each entry's `jobIndexes`) against the
   job count. Any failure answers `404 not-found` naming the field, before anything is queued (an unreadable
   simulation is indistinguishable from a missing one, DM §2.5). This is the access lock-down the lead architect asked
   for: the v2 export reads only what the caller may read.
@@ -432,7 +547,7 @@ desktop ◀─listMyEvents── export-job events      desktop ◀─GET X2─�
 
 ### 4.7 N5 (EX-8)
 
-N5 differs from every other format in output, not in request:
+N5 differs from every other format in output; its request is its own family (§4.2), with no geometry:
 
 - the output is a **dataset** (`<exportJobId>`) inside a per-user, per-simulation **container**
   (`n5Data/<user>/<hash>.n5`, `N5Exporter.java:222-228`), not a file; several exports of a simulation share the
@@ -477,17 +592,34 @@ audit (§2.6):
 
 | Setting | Default | Effect |
 |---|---|---|
-| `vcell.api.data.export-body-max-bytes` (new) | 256 KB | X1 bodies over it: `413` before the body is read (the `FieldValuesQueryBodyLimit` pattern, #8) |
+| `vcell.api.data.export-body-max-bytes` (new) | 8 MB | X1 bodies over it: `413` before the body is read (the `FieldValuesQueryBodyLimit` pattern, #8). Sized for the display masks of images and animations (one bit per mesh element per variable, §4.2), not for the few KB the other families need; step 1's request sizes set the final value |
 | `vcell.api.data.export-active-max` (new) | 4 per user | a fifth active (`assembling`, `started`, `progress`) export: `429 too-many-requests` with `Retry-After: 30` |
 | `vcell.export.timeout` (new, export pod) | 4 h | §4.3 |
 | `vcell.export.retention` (new, export pod) | 30 days | §4.5 |
 | function limits | #8's (`ClientFunctions`: 10,000 operations, 250 levels) | the `OutputContext` is validated as #8 validates it; the per-read work limit does not apply (an export is a job bounded by its timeout) |
 
+- **`400 validation-failed`, code `invalid-options`** (naming the field) when the body does not fit its path, checked
+  before anything is queued:
+
+  | Case | Paths |
+  |---|---|
+  | a geometry kind the path does not take: `selections` | `gif`, `jpeg`, `animated-gif`, `quicktime`, `nrrd` |
+  | geometry present | `ucd`, `vtk-image`, `vtk-unstructured`, `ply`; `csv` and `hdf5` with data type `particles` |
+  | geometry absent | `csv` and `hdf5` with data type `variables`; `gif`, `jpeg`, `animated-gif`, `quicktime`, `nrrd` |
+  | `full` without `axis` / `full` with `axis` | tables, images, animations / `nrrd` |
+  | a format-only field (bold in §4.1) on another path of its family, or missing on its own path | `layout` on `hdf5`; `quality` on `gif`; `looping` on `quicktime`; `quality`, `qtvr` on `animated-gif`; `layout`, `separateHeader`, `geometry` off `nrrd`; `displays` off `ply` |
+  | `domainValid` in a PLY display | `ply` |
+  | layout `time-sim-var` without `selections` geometry or with more than one job (the exporter refuses both, `ASCIIExporter.java:494-496`) | `csv` |
+  | more than one simulation whose `jobIndexes` differ; data type `particles` with more than one simulation or job | `csv`, `hdf5` |
+  | `displays` count different from `variables` | images, animations, `ply` |
+
+  No family has a `format`, `allTimes` or `variableMode` field; a body that sends one is treated as any v2 body
+  with a property outside its schema.
 - **D-20**: no anonymous caller reaches X1-X4. Signed-in requests take 1 token each (D20-5); X3's bytes are not
   reserved in `inflight-bytes` (streamed with a 64 KB buffer).
 - **Errors** (problem+json, style §9): `400 validation-failed` (codes `required`, `invalid-value`, `out-of-range` for
-  a time or job index, `unknown-name` for a variable, `unsupported-selection`, #8's function codes, `format-mismatch`
-  when options do not fit the format); `401`; `404 not-found` and `404 no-results` (DM-7) on X1; `404` for another
+  a time or job index, `unknown-name` for a variable, `unsupported-selection`, #8's function codes, and
+  `invalid-options` above); `401`; `404 not-found` and `404 no-results` (DM-7) on X1; `404` for another
   user's job on X2-X4; `409 not-complete` on X3 before completion; `410 export-expired`; `413`; `422
   idempotency-key-reused`; `429`; `503` + `Retry-After` when the broker refuses the message (the row is then marked
   `failed` with "could not be queued"; a retry with the same key answers that failed job, so the client retries with
