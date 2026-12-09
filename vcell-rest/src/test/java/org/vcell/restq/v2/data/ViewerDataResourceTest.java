@@ -209,6 +209,14 @@ public class ViewerDataResourceTest {
      * Chombo's per-time HDF5 files are absent. Most public Chombo results on the servers are such runs.
      */
     private ViewerStorage install(String[] fixture, boolean vcellFormatOnly) throws Exception {
+        return install(fixture, vcellFormatOnly, null);
+    }
+
+    /**
+     * {@link #install(String[], boolean)}, with {@code functions} (lines of a {@code .functions} file) added to the
+     * run's functions when not null.
+     */
+    private ViewerStorage install(String[] fixture, boolean vcellFormatOnly, String functions) throws Exception {
         Path base = Files.createDirectories(root.resolve("s" + (++documents)));
         Path primary = ViewerDataStorageTest.install(Paths.get(fixture[0]), fixture[1], base);
         ViewerStorage s = new ViewerStorage(primary.toFile(), fixture[1]);
@@ -217,6 +225,12 @@ public class ViewerDataResourceTest {
         if (vcellFormatOnly) {
             ViewerDataStorageTest.vcellFormatOnly(primary, fixture[1]);
             ViewerDataStorageTest.vcellFormatOnly(s.rpcPrimary.toPath(), fixture[1]);
+        }
+        if (functions != null) {
+            for (Path p : List.of(primary, s.rpcPrimary.toPath())) {
+                Files.writeString(p.resolve(ViewerDataStorageTest.OWNER.getName()).resolve("SimID_" + fixture[1] + "_0_.functions"),
+                        "\n" + functions, java.nio.charset.StandardCharsets.UTF_8, java.nio.file.StandardOpenOption.APPEND);
+            }
         }
         s.before = ViewerDataStorageTest.tree(primary);
         ViewerDataStorageTest.readOnly(primary, true);
@@ -609,8 +623,9 @@ public class ViewerDataResourceTest {
                     try {
                         expected = ViewerDataStorageTest.overRpc(rpc.getVtuMeshData(FIXTURE_OWNER, EMPTY, id, var, times[t]));
                     } catch (DataAccessException e) {
-                        int status = as(Caller.BOB, false).accept(ARROW).get(vtuValues(sim, var.name, var.domainName, t)).statusCode();
-                        assertTrue(status == 500 || status == 400, var.name + " fails on RPC, so on v2: " + status);
+                        // never a server error: what has no values on the mesh is a 400
+                        assertProblem(as(Caller.BOB, false).accept(ARROW).get(vtuValues(sim, var.name, var.domainName, t)),
+                                400, ProblemType.VALIDATION_FAILED);
                         continue;
                     }
                     Response r = as(Caller.BOB, false).accept(ARROW).get(vtuValues(sim, var.name, var.domainName, t));
@@ -636,6 +651,75 @@ public class ViewerDataResourceTest {
             }
             // the VTU went to the scratch directory, never into storage
             assertTrue(scratch.sizeBytes() > 0, "the VTU files are in scratch");
+            assertStorageUnchanged(storage);
+            assertReservationsReleased();
+        } finally {
+            storage.restoreRpcPrimary();
+        }
+    }
+
+    /**
+     * Functions on Chombo's VTU meshes (dev, 2026-12-09: every function of a two-domain Chombo result was a 500, and
+     * RPC D22 failed the same way, because the evaluation looked {@code x} and a variable of the other domain up as
+     * variables stored in the cell's domain). The fixture's functions name a domain, which its VTU listing does not
+     * match, so it lists none; the functions added here name none, as on dev. Each is evaluated on v2 bit-identically
+     * to RPC at every time, and what the writers do not evaluate (a size function, a Chombo membrane function) is a
+     * {@code 400 unsupported-variable} on v2 where RPC fails (the membrane function was all zeros on both).
+     */
+    @Test
+    public void chomboVtuFunctionsAreWhatRpcAnswers() throws Exception {
+        use(install(CHOMBO, false, String.join("\n",
+                "vtuFnXyz; ((x + (100.0 * y)) + (10000.0 * z)); ; Volume_VariableType; false",
+                "vtuFnSum; (RanC_cyt + (2.0 * C_cyt)); ; Volume_VariableType; false",
+                "vtuFnNested; (t * vtuFnSum); ; Volume_VariableType; false",
+                "vtuFnRegion; (C_cyt / vcRegionVolume('subdomain1')); ; Volume_VariableType; false",
+                "vtuFnMembrane; (2.0 * s2); ; Membrane_VariableType; false",
+                "")));
+        KeyValue sim = bobsSimulation();
+        DataServerImpl rpc = storage.rpc();
+        try {
+            VCSimulationDataIdentifier id = storage.fixtureId;
+            VtuVarInfo[] rpcVariables = ViewerDataStorageTest.overRpc(rpc.getVtuVarInfos(FIXTURE_OWNER, EMPTY, id));
+            ViewerDataStorageTest.assertSameVariables(rpcVariables, VtuMapper.fromDto(objectMapper.readValue(
+                    as(Caller.BOB).get(vtuVariables(sim)).then().statusCode(200).extract().asString(), VtuVariables.class)));
+            double[] times = storage.real.read(id).times;
+            ResultsFormat format = storage.real.read(id).format;
+            java.util.Map<String, double[]> served = new java.util.HashMap<>();
+            for (String name : List.of("vtuFnXyz", "vtuFnSum", "vtuFnNested")) {
+                VtuVarInfo var = java.util.Arrays.stream(rpcVariables).filter(v -> v.name.equals(name)).findFirst().orElseThrow();
+                assertNotNull(var.functionExpression, name + " is a function");
+                for (int t = 0; t < times.length; t++) {
+                    double[] expected = ViewerDataStorageTest.overRpc(rpc.getVtuMeshData(FIXTURE_OWNER, EMPTY, id, var, times[t]));
+                    Response r = as(Caller.BOB, false).accept(ARROW).get(vtuValues(sim, var.name, var.domainName, t));
+                    r.then().statusCode(200);
+                    double[] actual = VtuMapper.fieldFromArrow(new ByteArrayInputStream(r.asByteArray()), VtuMapper.fillFor(format));
+                    ViewerDataStorageTest.assertBitIdentical(expected, actual, name + " t" + t);
+                    served.put(name + "@" + t, actual);
+                }
+                // the JSON form too (the web viewer's)
+                Response json = as(Caller.BOB).accept("application/json").get(vtuValues(sim, var.name, var.domainName, 0));
+                json.then().statusCode(200);
+                assertEquals(name, objectMapper.readValue(json.asString(), VtuFieldValues.class).variable());
+            }
+            // the comparison can fail: one function's values are not another's (negative control)
+            assertThrows(org.opentest4j.AssertionFailedError.class, () -> ViewerDataStorageTest.assertBitIdentical(
+                    served.get("vtuFnSum@0"), served.get("vtuFnXyz@0"), "a different function"));
+            // the values depend on where and when: x, y, z vary over the cells, t scales the nested function
+            double[] xyz = served.get("vtuFnXyz@0");
+            assertTrue(java.util.Arrays.stream(xyz).distinct().count() > 1, "x, y, z vary over the cells");
+
+            for (String[] refused : new String[][] {{"vtuFnRegion", "vcRegionVolume"}, {"vtuFnMembrane", "membrane function"}}) {
+                VtuVarInfo var = java.util.Arrays.stream(rpcVariables).filter(v -> v.name.equals(refused[0])).findFirst().orElseThrow();
+                DataAccessException e = assertThrows(DataAccessException.class,
+                        () -> rpc.getVtuMeshData(FIXTURE_OWNER, EMPTY, id, var, times[0]), refused[0] + " fails on RPC");
+                assertTrue(e.getMessage().contains(refused[1]), e.getMessage());
+                for (String accept : List.of(ARROW, "application/json")) {
+                    Response r = as(Caller.BOB, !ARROW.equals(accept)).accept(accept).get(vtuValues(sim, var.name, var.domainName, 0));
+                    assertProblem(r, 400, ProblemType.VALIDATION_FAILED);
+                    assertFieldError(r, VtuMapper.VARIABLE_PARAM, FieldValuesMapper.UNSUPPORTED_VARIABLE);
+                    r.then().body("errors[0].message", org.hamcrest.Matchers.containsString(refused[1]));
+                }
+            }
             assertStorageUnchanged(storage);
             assertReservationsReleased();
         } finally {
