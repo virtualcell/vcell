@@ -511,7 +511,7 @@ and low-risk first; keep the old server path until telemetry says it is unused.
    class (user / guest / anonymous), outcome, duration and reply size; log the same for each non-RPC
    v0 route. Add a client-version header to the desktop's v0 and v1 requests (none is sent today) and
    log it. Without this, no switch-off date is defensible. _RPC calls: merged on master (#2254) and
-   `vc8.1-prod` (#2256), so on prod from R1. vcell-rest requests (#2255) and the non-RPC v0 routes (#2313, below): on
+   `vc8.1-prod` (#2256), so on prod ~~from R1~~ (_Superseded 2026-12-09 (lead architect):_ from the Jan 5, 2027 master-line release). vcell-rest requests (#2255) and the non-RPC v0 routes (#2313, below): on
    master only, so on prod only from the move to the master line. Live on dev from 8.3.5.02, log lines verified
    2026-11-28. Field names follow ECS (style guide §7.1). The non-RPC v0 routes
    (`/events`, `/swversion`, `/biomodel…`, `/publication…`, `/simdata…`, `/health`, `/admin/*` and the
@@ -529,9 +529,9 @@ and low-risk first; keep the old server path until telemetry says it is unused.
    client stubs, fix the dead webapp-ng `/mathmodel` link, bound the event deque. Each independent.
    _Updated 2026-12-03 (lead architect):_ the guest allowlists are partly done (#2388 decided the guest-allowlist
    difference; the client side goes with anonymous-access step 4). The dead client stubs move to Phase 6. #2399 bounds
-   the v0 `/events` in-memory deque (20,000 events, 24 h; the broadcast kept apart). The webapp-ng `/api/v0/mathmodel`
+   the v0 `/events` in-memory deque (20,000 events, 24 h; the broadcast kept apart). ~~The webapp-ng `/api/v0/mathmodel`
    link is left as it is: nothing serves a math model to a plain, unauthenticated link (no v0 route; anonymous v1 model
-   reads return 500, recorded on #2321).
+   reads return 500, recorded on #2321).~~ _Superseded 2026-12-09 (lead architect):_ fixed in #2478 and #2495.
 4. **Correct #2220's table** (v1 SBML/OMEX/BNGL/diagram downloads are 501 stubs). _Closed 2026-12-03: overtaken by
    the anonymous-access design (#2387); a pointer is on issue #2220._
 
@@ -801,9 +801,10 @@ users. Two constraints shape it:
    branch; they reach prod when prod moves to the master line. Until then prod's 8.1 code keeps its existing
    behaviour, including its sharing-group reuse on the shared database (#2356).
 
-**Stage is not syncing (recorded 2026-12-01).** Stage's Flux sync has been failing since 2026-09-27. vcell-fluxcd
+~~**Stage is not syncing (recorded 2026-12-01).** Stage's Flux sync has been failing since 2026-09-27. vcell-fluxcd
 #71 (the `/api/v2/` ingress route) and #72 (the paging-cursor key `VCELL_API_CURSOR_KEY`) are merged but **not
-applied** on stage. R1 cannot be rehearsed on stage (rule 2) until the sync is repaired.
+applied** on stage. R1 cannot be rehearsed on stage (rule 2) until the sync is repaired.~~ _Superseded 2026-12-09 (lead architect):_ stage was
+repaired 2026-12-09 (vcell-fluxcd #86).
 
 **Before the first prod release from the master line**, the prod configuration, checks and build items listed in
 [`RELEASING.md`](RELEASING.md) ("Before the first prod release from the master line") are done. That release is the
@@ -815,10 +816,11 @@ first to serve `/api/v2` on prod.
   `VCell-Client-Version`, so v0 use is broken down by client version from the start. That is enough to
   check the log fields, rank v0 methods by real use (input to the Phase 2 pilot choice) and see what
   the current desktop still calls.
-- **Prod:** from R1. The server logs every v0 call from then on, but only clients installed from R1
+- **Prod:** ~~from R1. The server logs every v0 call from then on, but only clients installed from R1
   onward identify themselves. Older installs log `client.version=none`, which is itself the measure of
   the long tail. The Phase 7 thresholds ("no calls from supported versions for N weeks") are counted
-  from R1, so a later R1 means a later earliest v0 switch-off.
+  from R1, so a later R1 means a later earliest v0 switch-off.~~ _Superseded 2026-12-09 (lead architect):_ counted from the Jan 5, 2027
+  master-line release.
 
 **Prod releases so far (recorded 2026-11-30, review round 2).** 8.1.9.02 (2026-11-27) and 8.1.9.03
 (2026-11-28) were security releases built from side branches (`security/rpc-dispatch-8.1`,
@@ -830,7 +832,8 @@ _Decided 2026-12-05 (lead architect): accepted, on the terms in rule 2._
 
 **Prod releases.**
 
-- **R1 (parked by the lead architect, 2026-12-02; the next prod release is undecided).** It carries what is already on the prod line: the data-service fix
+- **R1 ~~(parked by the lead architect, 2026-12-02; the next prod release is undecided)~~.** _Superseded 2026-12-09 (lead architect):_ the next prod
+  release is the master-line release, 2027-01-05. It carries what is already on the prod line: the data-service fix
   for unresponsive archive storage (#2248) and the v0 telemetry and client identification (#2256), and it
   keeps the 8.1.9.02 RPC fix, which is already live (#2257 merged it into the branch). Moving prod to the
   master line instead is a larger release: it also ships every 8.2.x–8.3.x change and needs its own
@@ -858,6 +861,8 @@ with a release-candidate (RC) cut about Dec 29. What it holds for, what it aims 
 | | The RC cut, about Dec 29 | the main session, with Jim's OK for prod |
 | | Prod's `viewerData` setting, decided at the RC (D-25 point 7) | Jim |
 | | The time-series desktop switch's default | Jim |
+| | Q-12 reach (#2510): merges now and ships with the RC (Jim, 2026-12-09) | the main session |
+| | The Chombo mesh read over v2 whatever the `viewerData` switch, keeping signed-out Chombo viewing (Jim, 2026-12-09) | being built |
 | (b) aimed at Jan 5, not held | the non-spatial desktop switch (NS-6), starting now; the time-series desktop switch (TS-9), after #2511; the post-processing switch (PP-7) | |
 | (c) after Jan 5 | exports; documents steps 3 and later; the identity desktop (ID-6, EV-1); pyvcell's v2 reads; N5 under random keys; vcell-fiji follow-ups; Phase 6b beyond Q-12 | |
 
@@ -938,7 +943,7 @@ included); rounds run on the triggers below.
 | 7 | 2026-12-01 | catch-up | #2340, #2341, #2345, #2347–#2360 (except #2346 and #2306), and #2352 | Done. Docs corrections #2362, decisions #2363, fixes #2367 and #2370; 1 refuted (event-insert cancel), re-checked in round 8 and still refuted. Evidence for the refutation: #2358's analysis of ojdbc's `CancelLock` and pgjdbc's `killTimerTask`, and 300-write race tests on both databases |
 | 8 | 2026-12-02 | catch-up | #2365–#2378, plus #2377 | **Done.** Conformance: on plan. Correctness: 0 confirmed bugs, 3 risks. Docs corrections #2381, fixes #2384. 1 refuted: the Swagger UI audience claim (the reviewer's vcell-fluxcd checkout was stale; `origin/main` sets it for dev, and dev serves it) |
 | 9 | 2026-12-02 | full reassessment after D-25 | #2374 and #2379–#2392 | **Done** (2026-12-03). Fix PR #2394; docs #2393 and decisions #2398; JSON compression #2395. Correctness: 0 confirmed bugs, 4 risks fixed, 2 deferred and documented (sched's event-log-off limitation; v0 writes answer `503` on a database blip). Refuted: "#2388 merged without review", partly (the review was done but not logged). Round 7's refuted finding re-checked, still refuted. Decisions A–J of 2026-12-03 recorded: the master-line release (A), order and rollback (B), the version endpoint and forced update (C), vcell-rest availability (D), the scope of "no RPC for guests" (E), a D-20 step (F), D-25 point 2 (G), dataset-metadata steps 7–9 (H), Phase 0 items 3–4 (I), neutral CHANGELOG wording for #2388 (J). Next round: the master-line release, or about 10 PRs |
-| 10 | 2026-12-09 | request; full reassessment after the 2026-12-07 to 12-09 decisions | 134 merges since 2026-12-03, plus open #2505 and #2508–#2511 | **In progress.** Correctness: 0 bugs in merged work; 1 bug fixed before merge in #2511 (region-statistics memory); 1 risk being fixed (`RunningStateInfo`'s UID and the RPC wire scope); 1 refuted (the anonymous limiter failing open is the D-20 design's §3.2). Conformance: 21 findings, decisions pending; docs corrections in this round's corrections PR. Next round: against the RC commit, before Dec 29 |
+| 10 | 2026-12-09 | request; full reassessment after the 2026-12-07 to 12-09 decisions | 134 merges since 2026-12-03, plus open #2505 and #2508–#2511 | **In progress.** Correctness: 0 bugs in merged work; 1 bug fixed before merge in #2511 (region-statistics memory); 1 risk being fixed (`RunningStateInfo`'s UID and the RPC wire scope); 1 refuted (the anonymous limiter failing open is the D-20 design's §3.2). Conformance: 21 findings; docs corrections in this round's corrections PR. Decisions 2026-12-09 (lead architect): the obsolete plan items are struck and dated, not deleted (R1, telemetry from R1, stage not syncing, §6's warning-only version check, §8's forward old-client test, §9's guest events note, Phase 0 item 3); Q-12 reach (#2510) merges now and ships with the RC; the Chombo mesh is read over v2 whatever the `viewerData` switch, keeping signed-out Chombo viewing (being built); the other conformance decisions pending. Next round: against the RC commit, before Dec 29 |
 
 Pre-merge correctness reviews of risky-area PRs are not rounds and are not logged here; each is listed in
 its PR's body or comments. #2294, #2295, #2296, #2298, #2302, #2303, #2309, #2315, #2316, #2317, #2319, #2326, #2328, #2330, #2334, #2338, #2339, #2340, #2345, #2350, #2351, #2352, #2353, #2356, #2357, #2358, #2365, #2366, #2367, #2375 and #2377 had one. #2382, #2384, #2386, #2388 and #2390 had one in the main session (#2390 had five passes). Since round 9 (checked
@@ -949,7 +954,7 @@ in round 10, 2026-12-09): #2428, #2436, #2484, #2504 and #2505 (open) had one.
 ## 6. Compatibility strategy for old desktop clients
 
 - **Server keeps answering v0 until telemetry says otherwise.** Old installers keep calling v0
-  forever; the version check only warns (inv §7). Prod runs 8.1, dev runs master; clients in the
+  forever; ~~the version check only warns (inv §7)~~ (_Superseded 2026-12-09 (lead architect):_ desktops below the per-site minimum are refused, decision C, #2402). Prod runs 8.1, dev runs master; clients in the
   field go back further (pre-7.7.0.26 clients still save models over RPC).
 - **Two-phase retirement per method** (as in the VCInfoContainer port): remove the client stub when
   the desktop switches; keep and deprecate the server handler; delete it when telemetry by client
@@ -1048,7 +1053,7 @@ serialization.
 - **Old-client compatibility**: run a released prod-line client (8.1) against a master server and
   the reverse, for the methods being switched, before each release that switches a facade. _The reverse (a new
   client against an old server) is obsolete under D-25 (2026-12-02): desktops ship in lockstep with their server and
-  never meet an older one. The forward half (8.1 desktops against master) remains._
+  never meet an older one. ~~The forward half (8.1 desktops against master) remains.~~_ _Superseded 2026-12-09 (lead architect):_ 8.1 desktops are refused at the cutover; only the refusal path needs testing.
 - **Performance budgets** for data endpoints (payload bytes, latency) measured against the RPC
   baseline, using the stage timing the field viewer already logs.
 - **Telemetry checks** before any removal: the Phase 0 logs, by method and client version.
@@ -1069,7 +1074,7 @@ serialization.
 | Wire-format changes force full client releases (as 8.0.2.04 did) | Compatibility rules (D-15); additive changes; version gating |
 | Old clients broken by premature removal | Telemetry by client version; supported-version policy; two-phase retirement |
 | Two state machines diverge further while start/stop is dual-pathed | Resolved 2026-11-30 (#2302): sched is the only writer of job rows |
-| Events: losing or duplicating status events during the switch | Run both paths during transition; cursor-based delivery (D-13). _No longer holds for signed-in desktop sessions since #2390 (D-25): they apply only v2 job events and drop v0's; v0 `/events` stays for heartbeat, data-job and legacy export events and broadcasts, and guests still read v0 `/events` alone_ |
+| Events: losing or duplicating status events during the switch | Run both paths during transition; cursor-based delivery (D-13). _No longer holds for signed-in desktop sessions since #2390 (D-25): they apply only v2 job events and drop v0's; v0 `/events` stays for heartbeat, data-job and legacy export events and broadcasts, ~~and guests still read v0 `/events` alone~~_. _Superseded 2026-12-09 (lead architect):_ signed-out sessions poll only the announcement (`AsynchMessageManager`, l.58-63) |
 | ActiveMQ Classic work creeping in | Follow `docs/MESSAGING.md`: no new Classic machinery |
 | `/api/v0` runs on Restlet 2.4.3, which has no maintained upstream or Maven repository (vendored, #2261) | No new work in vcell-api beyond fixes; retire on the Phase 7–8 schedule |
 | Disclosure of v0 weaknesses through migration PRs | Security fixes follow `SECURITY-FIXES.md`; plan PRs state neutral requirements only |
