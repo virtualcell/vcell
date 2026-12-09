@@ -493,10 +493,6 @@ public final class TimeSeriesMapper {
         return n;
     }
 
-    /**
-     * P-4's domain rule (§0, TS-7): the elements of {@code indices} in the variable's own domain, in order ({@code outside}
-     * is {@link FieldValuesMapper#outsideDomain}'s mask for the variable).
-     */
     /** A validation error, built here: vcell-rest constructs no DTO (ApiV2ArchitectureTest). */
     public static FieldError fieldError(String field, String code, String message) {
         return new FieldError(field, code, message);
@@ -524,6 +520,10 @@ public final class TimeSeriesMapper {
         return missing;
     }
 
+    /**
+     * P-4's domain rule (§0, TS-7): the elements of {@code indices} in the variable's own domain, in order ({@code outside}
+     * is {@link FieldValuesMapper#outsideDomain}'s mask for the variable).
+     */
     public static int[] inDomain(int[] indices, BitSet outside) {
         if (outside == null || outside.isEmpty()) {
             return indices;
