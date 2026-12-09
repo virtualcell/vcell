@@ -294,6 +294,12 @@ simulation), since `info` has no FEniCSx format to confirm readability with; and
 `404 no-results` on B1 and B2 is RPC's `null` (no bundle yet). Not built in this step: the facade's VTU mesh and field
 caches (FVS keeps its own grid cache; RPC had none), E1 and E2, and FVS `StageTimer` stages._
 
+_Amended 2026-12-09 (lead architect): Chombo's D5 (M1) is taken out of the group switch._ The facade reads a Chombo
+mesh over M1 whenever `vcell.desktop.dataV2` is on, whatever `vcell.desktop.dataV2.viewerData` says (field data stays
+on RPC; M1 serves simulations only). The mesh is also what the 2D viewer needs to open Chombo results, so a desktop
+that is not signed in can open public Chombo results there even with the group switch off in prod's installers, as
+8.1's guests could over RPC. The group switch governs D9-D12 and D21-D23 only.
+
 **Tests** (style §3):
 
 1. **Every endpoint** (`@QuarkusTest`, fixtures). Access matrix: owner, shared, public signed out, private signed
@@ -349,7 +355,8 @@ Server first. Each step is one PR unless noted.
    architect), as the non-spatial design's NS-8:_ a time excess under about 50 ms absolute at p50 or p95 does not
    count as a miss. _Exception (2026-12-09, lead architect):_ M1's bytes (§9.1, miss 1) are accepted.
 10. **Desktop switch.** The Facade for the seven methods plus M1, E1, E2. Tests §8 item 4. Ships only after step 9
-    meets the budget.
+    meets the budget. _Amended 2026-12-09 (lead architect):_ M1 is outside the group switch (§8); it goes over v2
+    whenever `vcell.desktop.dataV2` is on.
 11. **Wire scope unchanged (VD-6).** `docs/rpc-wire-compatibility.md` and `RpcWireConfig` are **not** edited: D5 (Chombo `getMesh`), D9-D12 and D21-D23 stay in the gate's live scope after the desktop switch. Update plan Phase 6 status. The dated amendment notes on FM-8, FM-9, HV-6, HV-7, DM-5 and the plan's D-7 note (as superseded for the desktop) are already recorded with this design.
 
 ### 9.1 Step 9 dev soak (2026-12-07, dev 8.3.7.17)
@@ -410,7 +417,7 @@ Miss 3 is fixed by #2491 (`400 unsupported-format`, with `info.outputs.vtu`; §1
 
 | Edge (Facade line) | Disposition |
 |---|---|
-| D5 Chombo mesh (:496-498) | **here**, M1 (VD-4) |
+| D5 Chombo mesh (:496-498) | **here**, M1 (VD-4). _Amended 2026-12-09 (lead architect):_ not behind the group switch; v2 whenever `vcell.desktop.dataV2` is on (§8) |
 | D5 finite volume mesh answered `400 unsupported-mesh` (contour elements, no regions; :528-529) | **refused cleanly** unless step 1 finds any: the Facade raises RPC's message without a call. No live solver writes contour elements (FM §3) |
 | D15 post-processing variables and stored post-processing functions (:731-734) | **here**, E1 (VD-5). DSI's `getSimDataBlock` answers them today, on their own per-variable mesh |
 | D15 contour variables | refused cleanly (as above) |
