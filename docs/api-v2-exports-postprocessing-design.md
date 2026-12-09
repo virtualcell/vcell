@@ -93,14 +93,15 @@ The export job id is a `long` minted per request (`JobRequest.java`); it is also
 | Part | Content | Note for a DTO |
 |---|---|---|
 | `VCDataIdentifier` | owner, simulation key, job index | becomes `simulationId` + `jobIndex`; the server resolves the data simulation (§2.9 of run control) |
-| `ExportFormat` | 12 constants: `CSV`, `HDF5`, `QUICKTIME`, `GIF`, `ANIMATED_GIF`, `FORMAT_JPEG`, `NRRD`, `UCD`, `VTK_UNSTRUCT`, `VTK_IMAGE`, `PLY`, `N5` | the path segment of X1, one endpoint each (EX-1) |
-| `VariableSpecs` | names, mode (`one`, `multi`, `all`) | |
-| `TimeSpecs` | begin and end index, **and the client's copy of all times** | v2 takes the indices only; the server's `info.times` replace the client's array |
-| `GeometrySpecs` | mode (`selections`, `slice`, `full`), axis, slice; **`SpatialSelection[]` stored as Java-serialized `byte[][]`** (`GeometrySpecs.java:34-50`) | selections need their own DTO (§4.2) |
-| `FormatSpecificSpecs` | one of `ASCIISpecs` (CSV and HDF5), `ImageSpecs`, `MovieSpecs`, `RasterSpecs`, `PLYSpecs`, `N5Specs` | an options record per format family (EX-1) |
-| `ASCIISpecs.simNameSimDataIDs` | **several simulations** in one CSV (the panel's "Choose Sims to export together", `PDEExportDataPanel.java:740-760`), each with its scan constants; `exportMultipleParamScans` selects **several scan jobs** (`ASCIIExporter.java:655-680`) | every simulation and job named is read, so each is access-checked (§4.6) |
+| `ExportFormat` | 12 constants: `CSV`, `HDF5`, `QUICKTIME`, `GIF`, `ANIMATED_GIF`, `FORMAT_JPEG`, `NRRD`, `UCD`, `VTK_UNSTRUCT`, `VTK_IMAGE`, `PLY`, `N5` | the path segment of X1, one endpoint each (EX-1); no body carries it |
+| `VariableSpecs` | names, mode (`one`, `multi`, `all`) | names only: no exporter reads the mode (the desktop always sends `multi`) |
+| `TimeSpecs` | begin and end index, a mode, **and the client's copy of all times** | v2 takes the indices only; the server fills the array from `info.times`. The array is **read**, not just echoed: NRRD, UCD, VTK and PLY pick the time of each data block from it (`RasterExporter.java:324`, `:883`, `:1004`, `:1134`, `:553`), NRRD prints it in its header (:172), particle CSV reads particles at it (`ASCIIExporter.java:292`), QuickTime prints its range (`IMGExporter.java:729`). No exporter reads the mode |
+| `GeometrySpecs` | mode (`selections`, `slice`, `full`), axis, slice; **`SpatialSelection[]` stored as Java-serialized `byte[][]`** (`GeometrySpecs.java:34-50`) | a sealed choice, only where the format's exporter reads geometry (§4.2); selections need their own DTO |
+| `FormatSpecificSpecs` | one of `ASCIISpecs` (CSV and HDF5), `ImageSpecs` (GIF, JPEG **and animated GIF**), `MovieSpecs` (QuickTime only), `RasterSpecs` (NRRD), `PLYSpecs`, `N5Specs`; UCD and VTK read none | five request families carrying only the fields their exporters read (§4.2) |
+| `ASCIISpecs.simNameSimDataIDs` | **several simulations** in one CSV (the panel's "Choose Sims to export together", `PDEExportDataPanel.java:740-760`), each with its scan constants; `exportMultipleParamScans` selects **several scan jobs** (`ASCIIExporter.java:655-680`) | the tables family's `simulations` list; every simulation and job named is read, so each is access-checked (§4.6) |
+| `DisplayPreferences` (inside `ImageSpecs`, `MovieSpecs`, `PLYSpecs`) | colour mode, scale range, special colours, auto and all-times flags, and **`domainValid`**, a `BitSet` of the mesh indices where the variable is defined, built by the desktop per variable (`PDEExportDataPanel.java:1989-2024`) | `ExportDisplay`; the image renderer reads `domainValid` (`PDEOffscreenRenderer.java:285`), so images and animations carry it (§4.2) |
 | `OutputContext` | the user's functions, evaluated on the server by the exporters | sent as #8's `FunctionDefinition`s, validated by `ClientFunctions` as #8 does (FM-10) |
-| `HumanReadableExportData`, simulation and context names | labels: model, application, simulation, scan values; copied into the completion event and the desktop's local export history (`CRM.java:2740-2770`) | carried through as labels, never interpreted |
+| `HumanReadableExportData`, simulation and context names | labels: model, application, simulation, scan values; copied into the completion event and the desktop's local export history (`CRM.java:2740-2770`). **Two exceptions**: `N5Exporter` reads its `subVolume` map into the N5 metadata (`N5Exporter.java:139-141`), and CSV/HDF5 print the context name and each simulation's name and scan values into the file header (`ASCIIExporter.java:691`) | labels stay optional display data; the sub-volume map moves into the N5 request, and the header text into the tables request (§4.2). `ExportSpecs`'s simulation name is never read |
 
 ### 2.3 Download and storage today
 
@@ -141,8 +142,10 @@ Read-only listing of the shared export directory from the dev `export` pod (top 
 | `.JPEG` | 817 | 11 KB | 137 KB | 0.95 MB | 2.2 MB |
 | all, 2025-2026 | 2,229 | 3.1 MB | 562 MB | 1.65 GB | 4.9 GB |
 
-- **Requests are small**: the six serialized `ExportSpecs` samples are 2.7-6.6 KB (`-ascii`, with two spatial
-  selections, is the largest). A JSON DTO is of the same order; long drawn curves add a few KB.
+- **Requests are small, except image masks**: the six serialized `ExportSpecs` samples are 2.7-6.6 KB (`-ascii`,
+  with two spatial selections, is the largest). A JSON DTO is of the same order; long drawn curves add a few KB. The
+  samples have no `domainValid` mask; a real image or animation request carries one per variable, one bit
+  per mesh element (125 KB for a 10⁶-element mesh, as a `BitSet` in RPC today). Step 1 measures real request sizes.
 - **Downloads are large**: an HDF5 export over 2 GB cannot be downloaded by today's desktop at all (the in-memory
   buffer), and 1 % of them are.
 - N5 containers were not measured (a per-user tree on the same volume); step 1 does it, read-only.
