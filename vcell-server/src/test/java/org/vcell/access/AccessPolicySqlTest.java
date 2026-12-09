@@ -825,6 +825,7 @@ public class AccessPolicySqlTest {
 		KeyValue shared = new KeyValue(Integer.toString(S_SHARED));
 		String label = db.syntax + ": ";
 		assertFalse(policy.isAdmin(MEMBER), label + "the caller's admin decision is cached first, so the blocked query is the access one");
+		assertFalse(policy.isVCellSupport(MEMBER), label + "and its support-staff decision (documents design Q-12)");
 		try {
 			for (boolean results : new boolean[]{false, true}) {   // the object's own decision, then one reaching through it
 				CountDownLatch queried = new CountDownLatch(1);
