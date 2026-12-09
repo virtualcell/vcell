@@ -26,6 +26,9 @@ import org.vcell.api.dto.data.MeshKind;
 import org.vcell.api.dto.data.MeshMembraneElements;
 import org.vcell.api.dto.data.MeshSummary;
 import org.vcell.api.dto.data.MeshVolumeElements;
+import org.vcell.api.dto.data.NfsimSpecies;
+import org.vcell.api.dto.data.NonSpatialTable;
+import org.vcell.api.dto.data.NonSpatialTableId;
 import org.vcell.api.dto.data.Particles;
 import org.vcell.api.dto.data.ResultsFormat;
 import org.vcell.api.dto.data.VtuVariables;
@@ -35,7 +38,10 @@ import org.vcell.api.mapping.arrow.ArrowStream;
 import org.vcell.api.mapping.data.DatasetInfoMapper;
 import org.vcell.api.mapping.data.FenicsBundleMapper;
 import org.vcell.api.mapping.data.FieldValuesMapper;
+import org.vcell.api.mapping.data.LangevinTrajectoryMapper;
 import org.vcell.api.mapping.data.MeshMapper;
+import org.vcell.api.mapping.data.NfsimSpeciesMapper;
+import org.vcell.api.mapping.data.NonSpatialTableMapper;
 import org.vcell.api.mapping.data.ParticlesMapper;
 import org.vcell.api.mapping.data.VtuMapper;
 import org.vcell.api.mapping.problem.ProblemMapper;
@@ -52,12 +58,15 @@ import org.vcell.vis.io.VtuVarInfo;
 
 import cbit.vcell.parser.ExpressionException;
 import cbit.vcell.simdata.DataIdentifier;
+import cbit.vcell.simdata.LangevinBatchResultSet;
 import cbit.vcell.simdata.OutputContext;
 import cbit.vcell.simdata.PDEDataInfo;
 import cbit.vcell.simdata.ParticleDataBlock;
 import cbit.vcell.simdata.SimDataBlock;
+import cbit.vcell.simdata.SpringSaladTrajectory;
 import cbit.vcell.solver.AnnotatedFunction;
 import cbit.vcell.solver.VCSimulationDataIdentifier;
+import cbit.vcell.solver.ode.ODESimData;
 import cbit.vcell.solvers.CartesianMesh;
 import cbit.vcell.solvers.CartesianMeshChombo;
 
@@ -106,9 +115,28 @@ import cbit.vcell.solvers.CartesianMeshChombo;
  * </ul>
  * With the group switch off these seven methods go to RPC, and Chombo meshes too.
  *
+ * <p><b>Non-spatial results</b> (docs/api-v2-nonspatial-results-design.md §6, build step 6), for a
+ * {@link VCSimulationDataIdentifier} and only while the group switch {@value #NON_SPATIAL_PROPERTY} is on (default off:
+ * RPC, as before). Each decides from the cached {@code info.outputs} (§3.4) which requests to make, so an ODE open is
+ * {@code info} and one table:
+ * <ul>
+ *   <li>D7 {@link #getLangevinBatchResultSet}: {@code null} without a request unless {@code info.outputs.tables} lists a
+ *       batch table; else each listed one {@code GET …/tables/{table}} (Arrow, in parallel), built into the
+ *       {@code LangevinBatchResultSet} RPC answers (RPC's all-empty set for IDA results without batch files is
+ *       {@code null} here: {@code ODEDataManager} treats both alike);</li>
+ *   <li>D6 {@link #getODEData}: {@code GET …/tables/values} (Arrow), its function columns rebuilt as expressions and
+ *       evaluated on the client (NS-1), without {@code hdf5FileBytes} (NS-4);</li>
+ *   <li>D25 {@link #getNFSimMolecularConfigurations}: {@code null} without a request unless
+ *       {@code info.outputs.nfsimMolecularConfigurations}; else {@code GET …/nfsim-species};</li>
+ *   <li>D8 {@link #getLangevinTrajectory}: {@code null} without a request unless {@code info.outputs.langevinTrajectory};
+ *       else {@code GET …/langevin-trajectory/site-ids} (when listed) and {@code GET …/langevin-trajectory}, parsed by
+ *       the server's own parser (NS-3).</li>
+ * </ul>
+ * With the group switch off these four methods go to RPC. Merged datasets and other identifiers stay on RPC.
+ *
  * <p><b>What stays on RPC</b>, its only path (no v2 endpoint serves it): every other identifier (merged datasets,
  * DM-16; old-style identifiers), results formats without fields or a mesh here
- * (COMSOL, non-spatial results), Chombo meshes (FM-8), variables of kinds without field values here (post-processing,
+ * (COMSOL), Chombo meshes (FM-8), variables of kinds without field values here (post-processing,
  * contour, and the rest outside {@link FieldValuesMapper#FIELD_KINDS}) and stored post-processing functions, and a
  * finite volume mesh the server answers {@code 400 unsupported-mesh} for (contour elements, no regions: FM §2.6). The
  * facade decides from the cached {@code DatasetInfo} (its {@code format}, a variable's {@code kind} and
@@ -163,6 +191,14 @@ public final class SimulationDataV2Facade {
      * {@value #SWITCH_PROPERTY} {@code false} turns it off too.
      */
     public static final String VIEWER_DATA_PROPERTY = "vcell.desktop.dataV2.viewerData";
+
+    /**
+     * The non-spatial results group's switch (docs/api-v2-nonspatial-results-design.md §6): {@code true} sends D6, D7,
+     * D8 and D25 over v2; anything else (the default) keeps them on RPC. Read on each call, so it can be turned on per
+     * site (an installer vmoption) or per user (the launcher's {@code vmoptions} file) without the other groups.
+     * {@value #SWITCH_PROPERTY} {@code false} turns it off too.
+     */
+    public static final String NON_SPATIAL_PROPERTY = "vcell.desktop.dataV2.nonSpatial";
 
     /** What V1 and V3 refuse: they take no {@code OutputContext} functions (design §4 notes). */
     static final String NO_OUTPUT_FUNCTIONS = "The 3D viewer's VTU data takes no OutputContext functions over /api/v2";
@@ -268,6 +304,25 @@ public final class SimulationDataV2Facade {
                                                                    int[] rows) throws DataAccessException {
             throw new UnsupportedOperationException("getFenicsBundleLocatedSamples");
         }
+
+        // non-spatial results: refused unless implemented, as the 3D viewer's
+
+        default ODESimData getODEData(VCDataIdentifier id) throws DataAccessException {
+            throw new UnsupportedOperationException("getODEData");
+        }
+
+        default LangevinBatchResultSet getLangevinBatchResultSet(VCDataIdentifier id) throws DataAccessException {
+            throw new UnsupportedOperationException("getLangevinBatchResultSet");
+        }
+
+        default SpringSaladTrajectory getLangevinTrajectory(VCDataIdentifier id) throws DataAccessException {
+            throw new UnsupportedOperationException("getLangevinTrajectory");
+        }
+
+        default org.vcell.solver.nfsim.NFSimMolecularConfigurations getNFSimMolecularConfigurations(VCDataIdentifier id)
+                throws DataAccessException {
+            throw new UnsupportedOperationException("getNFSimMolecularConfigurations");
+        }
     }
 
     private final Legacy rpc;
@@ -275,6 +330,7 @@ public final class SimulationDataV2Facade {
     private final BooleanSupplier arrowAvailable;
     private final BooleanSupplier enabled;
     private final BooleanSupplier viewerData;
+    private final BooleanSupplier nonSpatial;
     private final LongSupplier clock;
 
     /** What a dataset is on the server: a simulation job's results, or field data (FM §9 row 10). */
@@ -325,34 +381,50 @@ public final class SimulationDataV2Facade {
     private final LinkedHashMap<FieldKey, CachedField> fields = new LinkedHashMap<>(16, 0.75f, true);
     private long fieldBytes;   // guarded by fields
 
-    /** The facade of a connection: the session's generated client, Arrow as this JVM has it, the switch, the clock. */
+    /** The facade of a connection: the session's generated client, Arrow as this JVM has it, the switches, the clock. */
     public SimulationDataV2Facade(Legacy rpc, SimulationDataClient v2) {
-        this(rpc, v2, () -> Boolean.parseBoolean(System.getProperty(VIEWER_DATA_PROPERTY, "false")));
+        this(rpc, v2, () -> Boolean.parseBoolean(System.getProperty(VIEWER_DATA_PROPERTY, "false")),
+                () -> Boolean.parseBoolean(System.getProperty(NON_SPATIAL_PROPERTY, "false")));
     }
 
     /**
      * The facade of a connection with the 3D viewer data group switched by {@code viewerData} instead of
-     * {@value #VIEWER_DATA_PROPERTY} (tests, which must not set a JVM-wide property).
+     * {@value #VIEWER_DATA_PROPERTY}, and the non-spatial group off (tests, which must not set a JVM-wide property).
      */
     public SimulationDataV2Facade(Legacy rpc, SimulationDataClient v2, BooleanSupplier viewerData) {
-        this(rpc, v2, ArrowStream::available,
-                () -> Boolean.parseBoolean(System.getProperty(SWITCH_PROPERTY, "true")), viewerData, System::currentTimeMillis);
+        this(rpc, v2, viewerData, () -> false);
     }
 
-    /** For tests: Arrow's availability, the switch and the clock as given; the 3D viewer data group off. */
+    /**
+     * The facade of a connection with the 3D viewer data and non-spatial groups switched by {@code viewerData} and
+     * {@code nonSpatial} instead of their properties (tests, which must not set a JVM-wide property).
+     */
+    public SimulationDataV2Facade(Legacy rpc, SimulationDataClient v2, BooleanSupplier viewerData, BooleanSupplier nonSpatial) {
+        this(rpc, v2, ArrowStream::available, () -> Boolean.parseBoolean(System.getProperty(SWITCH_PROPERTY, "true")),
+                viewerData, nonSpatial, System::currentTimeMillis);
+    }
+
+    /** For tests: Arrow's availability, the switch and the clock as given; the 3D viewer data and non-spatial groups off. */
     SimulationDataV2Facade(Legacy rpc, SimulationDataClient v2, BooleanSupplier arrowAvailable, BooleanSupplier enabled,
                            LongSupplier clock) {
-        this(rpc, v2, arrowAvailable, enabled, () -> false, clock);
+        this(rpc, v2, arrowAvailable, enabled, () -> false, () -> false, clock);
     }
 
-    /** For tests: Arrow's availability, both switches and the clock as given. */
+    /** For tests: Arrow's availability, the switch, the 3D viewer data group's and the clock as given; non-spatial off. */
     SimulationDataV2Facade(Legacy rpc, SimulationDataClient v2, BooleanSupplier arrowAvailable, BooleanSupplier enabled,
                            BooleanSupplier viewerData, LongSupplier clock) {
+        this(rpc, v2, arrowAvailable, enabled, viewerData, () -> false, clock);
+    }
+
+    /** For tests: Arrow's availability, the three switches and the clock as given. */
+    SimulationDataV2Facade(Legacy rpc, SimulationDataClient v2, BooleanSupplier arrowAvailable, BooleanSupplier enabled,
+                           BooleanSupplier viewerData, BooleanSupplier nonSpatial, LongSupplier clock) {
         this.rpc = rpc;
         this.v2 = v2;
         this.arrowAvailable = arrowAvailable;
         this.enabled = enabled;
         this.viewerData = viewerData;
+        this.nonSpatial = nonSpatial;
         this.clock = clock;
     }
 
@@ -1380,6 +1452,222 @@ public final class SimulationDataV2Facade {
                 file.toFile().deleteOnExit();
             }
         }
+    }
+
+    // ------------------------------------------------------------------ non-spatial results (D6, D7, D8, D25)
+
+    /** The dataset over v2 for the non-spatial group: a simulation's, with both switches on; else null (RPC). */
+    private DatasetKey nonSpatialDataset(VCDataIdentifier id) {
+        if (!nonSpatial.getAsBoolean()) {
+            return null;
+        }
+        DatasetKey key = v2Dataset(id);
+        return key == null || key.fieldData() ? null : key;   // no tables, trajectory or species under {fd}
+    }
+
+    /** {@code info.outputs}, or none: an older server's {@code info} may lack it. */
+    private static org.vcell.api.dto.data.DatasetOutputs outputs(DatasetInfo info) {
+        return info.outputs() == null ? new org.vcell.api.dto.data.DatasetOutputs(false, false) : info.outputs();
+    }
+
+    /** One table as Arrow, checked to be the one asked for, as the {@code ODESimData} RPC answers for it. */
+    private ODESimData table(DatasetKey key, VCDataIdentifier id, NonSpatialTableId table, Trace trace)
+            throws DataAccessException {
+        return toODESimData(key, id, table, requestTable(key, table), trace);
+    }
+
+    private SimulationDataClient.Answer<NonSpatialTable> requestTable(DatasetKey key, NonSpatialTableId table)
+            throws DataAccessException {
+        try {
+            return v2.getNonSpatialTable(key.id(), key.jobIndex(), table.value(), NonSpatialTableMapper::fromArrow);
+        } catch (ApiException e) {
+            throw failure("Reading the " + table.value() + " table of " + describe(key) + " failed", e);
+        }
+    }
+
+    private static ODESimData toODESimData(DatasetKey key, VCDataIdentifier id, NonSpatialTableId table,
+                                           SimulationDataClient.Answer<NonSpatialTable> answer, Trace trace)
+            throws DataAccessException {
+        trace.request(answer.wireBytes());
+        NonSpatialTable body = answer.body();
+        if (body == null || body.table() != table) {
+            throw new DataAccessException("Reading the " + table.value() + " table of " + describe(key)
+                    + " failed: the server answered " + (body == null ? "no table" : "the " + body.table().value() + " table"));
+        }
+        try {
+            return NonSpatialTableMapper.toODESimData(body, id);
+        } catch (IllegalArgumentException e) {
+            throw new DataAccessException("Reading the " + table.value() + " table of " + describe(key)
+                    + " failed: the answer could not be read (" + e.getMessage() + ")", e);
+        }
+    }
+
+    /** D6: {@code tables/values} (Arrow) as RPC's {@code ODESimData}. */
+    public ODESimData getODEData(VCDataIdentifier id) throws DataAccessException {
+        DatasetKey key = nonSpatialDataset(id);
+        if (key == null) {
+            return rpc.getODEData(id);
+        }
+        requireArrow();
+        Trace trace = new Trace("getODEData", key);
+        ODESimData data = table(key, id, NonSpatialTableId.VALUES, trace);
+        trace.done(data.getRowCount() + " rows, " + data.getColumnDescriptionsCount() + " columns");
+        return data;
+    }
+
+    /**
+     * D7: the batch tables {@code info.outputs.tables} lists, read in parallel, as RPC's {@code LangevinBatchResultSet};
+     * {@code null} without a table request when it lists none.
+     */
+    public LangevinBatchResultSet getLangevinBatchResultSet(VCDataIdentifier id) throws DataAccessException {
+        DatasetKey key = nonSpatialDataset(id);
+        if (key == null) {
+            return rpc.getLangevinBatchResultSet(id);
+        }
+        Trace trace = new Trace("getLangevinBatchResultSet", key);
+        DatasetInfo info = info(key, Revalidate.IF_STALE, trace);
+        List<NonSpatialTableId> listed = new ArrayList<>();
+        List<NonSpatialTableId> tables = outputs(info).tables();
+        for (NonSpatialTableId t : NonSpatialTableMapper.BATCH_TABLES) {
+            if (tables != null && tables.contains(t)) {
+                listed.add(t);
+            }
+        }
+        if (listed.isEmpty()) {
+            trace.done("no batch tables");
+            return null;
+        }
+        requireArrow();
+        List<java.util.concurrent.Future<SimulationDataClient.Answer<NonSpatialTable>>> reads = new ArrayList<>();
+        try {
+            for (NonSpatialTableId t : listed) {
+                reads.add(TABLE_READS.submit(() -> requestTable(key, t)));
+            }
+            LangevinBatchResultSet batch = null;
+            for (int i = 0; i < listed.size(); i++) {
+                NonSpatialTableId t = listed.get(i);
+                SimulationDataClient.Answer<NonSpatialTable> answer = joinTable(reads.get(i), key, t);
+                ODESimData data = toODESimData(key, id, t, answer, trace);
+                if (batch == null) {
+                    // every table's modified is the data file's time, RPC's ODEDataInfo (design §8 step 4)
+                    batch = new LangevinBatchResultSet(new cbit.vcell.simdata.ODEDataInfo(id.getOwner(), id.getID(),
+                            answer.body().modified()));
+                }
+                switch (NonSpatialTableMapper.batchFileOf(t)) {
+                    case Avg -> batch.setOdeSimDataAvg(data);
+                    case Min -> batch.setOdeSimDataMin(data);
+                    case Max -> batch.setOdeSimDataMax(data);
+                    case Std -> batch.setOdeSimDataStd(data);
+                    case ClusterCounts -> batch.setOdeSimDataClusterCounts(data);
+                    case ClusterMean -> batch.setOdeSimDataClusterMean(data);
+                    case ClusterOverall -> batch.setOdeSimDataClusterOverall(data);
+                }
+            }
+            trace.done(listed.size() + " batch tables");
+            return batch;
+        } finally {
+            for (java.util.concurrent.Future<?> f : reads) {
+                f.cancel(true);   // nothing if read; otherwise (a failure) their answers are not wanted
+            }
+        }
+    }
+
+    private static SimulationDataClient.Answer<NonSpatialTable> joinTable(
+            java.util.concurrent.Future<SimulationDataClient.Answer<NonSpatialTable>> f, DatasetKey key, NonSpatialTableId t)
+            throws DataAccessException {
+        try {
+            return f.get();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new DataAccessException("Reading the " + t.value() + " table of " + describe(key) + " was interrupted", e);
+        } catch (java.util.concurrent.CancellationException e) {
+            throw new DataAccessException("Reading the " + t.value() + " table of " + describe(key) + " was cancelled", e);
+        } catch (java.util.concurrent.ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof DataAccessException d) {
+                throw d;
+            }
+            if (cause instanceof RuntimeException r) {
+                throw r;
+            }
+            if (cause instanceof Error err) {
+                throw err;
+            }
+            throw new DataAccessException("Reading the " + t.value() + " table of " + describe(key) + " failed: " + cause, cause);
+        }
+    }
+
+    /** D25: {@code nfsim-species}, or {@code null} without a request when {@code info} lists none. */
+    public org.vcell.solver.nfsim.NFSimMolecularConfigurations getNFSimMolecularConfigurations(VCDataIdentifier id)
+            throws DataAccessException {
+        DatasetKey key = nonSpatialDataset(id);
+        if (key == null) {
+            return rpc.getNFSimMolecularConfigurations(id);
+        }
+        Trace trace = new Trace("getNFSimMolecularConfigurations", key);
+        DatasetInfo info = info(key, Revalidate.IF_STALE, trace);
+        if (!outputs(info).nfsimMolecularConfigurations()) {
+            trace.done("no species");
+            return null;
+        }
+        SimulationDataClient.Answer<NfsimSpecies> answer;
+        try {
+            answer = v2.getNfsimSpecies(key.id(), key.jobIndex());
+        } catch (ApiException e) {
+            throw failure("Reading the NFSim species of " + describe(key) + " failed", e);
+        }
+        trace.request(answer.wireBytes());
+        try {
+            org.vcell.solver.nfsim.NFSimMolecularConfigurations configurations =
+                    NfsimSpeciesMapper.toMolecularConfigurations(answer.body());
+            trace.done(answer.body().species().size() + " species");
+            return configurations;
+        } catch (RuntimeException e) {
+            throw new DataAccessException("Reading the NFSim species of " + describe(key)
+                    + " failed: the answer could not be read (" + e.getMessage() + ")", e);
+        }
+    }
+
+    /**
+     * D8: the trajectory file parsed with its site names (when {@code info} lists them), or {@code null} without a
+     * request when {@code info} lists no trajectory. Site names that went away between {@code info} and their read
+     * ({@code 404}) cost only the names, as an unreadable site-ids file does over RPC; any other failure is one.
+     */
+    public SpringSaladTrajectory getLangevinTrajectory(VCDataIdentifier id) throws DataAccessException {
+        DatasetKey key = nonSpatialDataset(id);
+        if (key == null) {
+            return rpc.getLangevinTrajectory(id);
+        }
+        Trace trace = new Trace("getLangevinTrajectory", key);
+        DatasetInfo info = info(key, Revalidate.IF_STALE, trace);
+        if (!outputs(info).langevinTrajectory()) {
+            trace.done("no trajectory");
+            return null;
+        }
+        byte[] siteIds = null;
+        if (outputs(info).langevinSiteIds()) {
+            try {
+                SimulationDataClient.Answer<byte[]> ids = v2.getLangevinSiteIds(key.id(), key.jobIndex(), InputStream::readAllBytes);
+                trace.request(ids.wireBytes());
+                siteIds = ids.body();
+            } catch (ApiException e) {
+                if (!notFound(e)) {
+                    throw failure("Reading the SpringSaLaD site names of " + describe(key) + " failed", e);
+                }
+                trace.note("site names gone");
+            }
+        }
+        byte[] names = siteIds;
+        SimulationDataClient.Answer<SpringSaladTrajectory> answer;
+        try {
+            answer = v2.getLangevinTrajectory(key.id(), key.jobIndex(), in -> LangevinTrajectoryMapper.toTrajectory(in,
+                    names == null ? null : new java.io.ByteArrayInputStream(names)));
+        } catch (ApiException e) {
+            throw failure("Reading the SpringSaLaD trajectory of " + describe(key) + " failed", e);
+        }
+        trace.request(answer.wireBytes());
+        trace.done(answer.body().getFrames().size() + " frames");
+        return answer.body();
     }
 
     // ------------------------------------------------------------------ helpers
