@@ -24,6 +24,13 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   With it off (the default) these calls stay on RPC.
 
 ### Changed
+- Desktop installers: dev (`alpha`) and stage (`test`) installers are now built with non-spatial results over
+  `/api/v2` **on** (`-Dvcell.desktop.dataV2.nonSpatial=true`, NS-6), so a signed-out user of those sites can open and
+  plot public ODE, stochastic, NFSim and SpringSaLaD results; prod (`rel`) installers keep it **off** until the Dec 29
+  release candidate decides. A new per-site gate, `_client_datav2_nonspatial_enabled` in
+  `docker/swarm/serverconfig-uch.sh` (site config key `VCELL_DATAV2_NONSPATIAL_ENABLED`, install4j compiler variable
+  `dataV2NonSpatialEnabled`), carries it into the four launcher vmoptions blocks exactly as the 3D viewer data gate
+  does; every step falls back to `false`.
 - Desktop installers: dev (`alpha`) and stage (`test`) installers are now built with the 3D viewer's data over
   `/api/v2` **on** (`-Dvcell.desktop.dataV2.viewerData=true`), so a signed-out user of those sites can open public
   FEniCSx, Chombo and moving-boundary results in the 3D viewer; prod (`rel`) installers keep it **off** until the
