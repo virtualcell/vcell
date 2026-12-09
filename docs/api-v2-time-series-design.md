@@ -70,6 +70,22 @@ TSJS = `vcell-core/.../org/vcell/util/document/TimeSeriesJobSpec.java`, `{job}` 
 - **TS-9: server and desktop before 2027-01-05** (a variant of (b): the desktop switch aims at the master-line
   release candidate, behind its own data-v2 group flag).
 
+### 0.1 Rulings on the build (lead architect, 2026-12-09, review round 10 of #2511)
+
+- **(a) NOT ACCEPTED: finite-volume only.** Chombo **and** moving-boundary results are served before the 2026-12-29
+  release candidate (the §7.2 fixtures include `chombo/104116603` and `mb/1737498523`). #2511 ships finite volume;
+  its `400 unsupported-format` for Chombo and moving boundary is **temporary**, removed by a follow-up server PR
+  (values, region statistics and line scans; Chombo per FM-8, from the stored block; equivalence with RPC on those
+  fixtures). The desktop switch covers all three formats, and merges only after the server side, Chombo and moving
+  boundary included, has been on dev in a release.
+- **(b) ACCEPTED: several regions in one request** use each region's own weights, element count and region size
+  (§4.2a item 3). An RPC defect corrected: v2 does not reproduce RPC's first-region weights or its
+  `ArrayIndexOutOfBoundsException`.
+- **(c) ACCEPTED: functions of time are evaluated at the selected time** (§4.2a item 4), matching field values. The one
+  case where time-series values differ from RPC; when the desktop switch ships, CHANGELOG [Unreleased] gets "time plots
+  of functions of time are now evaluated at the plotted time".
+- **(d) KEPT: `count` and `missingCount`** in region statistics (§3.3, §8 updated).
+
 ---
 
 ## 1. Today's behaviour
@@ -306,8 +322,8 @@ record RegionStatisticsValues(String variable, VariableKind kind,
         @Float64OrNull List<Double> integral)                    // RPC's weighted sum (P-4's name); null as weightedMean
 ```
 
-- Names are P-4's (`weightedMean`, `integral`, `regionSize`); the values are exactly RPC's (§4.2, TS-7). P-4's `count`,
-  `missingCount` and `unit` are not here (nothing computes them; additive later). `regionSize` is per region, not per
+- Names are P-4's (`weightedMean`, `integral`, `regionSize`); the values are exactly RPC's (§4.2, TS-7). P-4's `count` and
+  `missingCount` are here as built (§4.2a, kept by §0.1 (d)); `unit` is not (additive later). `regionSize` is per region, not per
   time as P-4 has it: RPC computes one per variable on the fixed mesh (a per-time `regionSizes` is additive).
 - **Arrow**: one row per (region, time): `region` int32 (index into the request), `min`, `max`, `mean`, `sum`
   (float64), `weightedMean`, `integral` (nullable float64); metadata as §3.2 plus `vcell.regions` (`{variable, kind,
@@ -389,13 +405,14 @@ line scans are RPC's bit for bit. `TimeSeriesEquivalenceTest` (vcell-api-mapping
 (vcell-rest) assert equality where the two agree and the documented result where they differ:
 
 1. **Domain rule.** Only a region's elements inside its variable's domain count (`FieldValuesMapper.outsideDomain`);
-   `count` and `missingCount` say how many did and did not. RPC averages in the stored values outside the domain. A
+   `count` and `missingCount` say how many did and did not (kept, §0.1 (d)). RPC averages in the stored values outside the domain. A
    region with no element in the domain is `400 wrong-domain` (RPC: statistics of out-of-domain values).
 2. **NaN.** A NaN value makes `min` and `max` NaN, as it already made the sums and means (RPC skips NaN in min/max).
-3. **Several regions in one request.** Each region uses its own variable's weights, element count and region size.
+3. **Several regions in one request** (accepted, §0.1 (b)). Each region uses its own variable's weights, element count and region size.
    RPC uses the first variable's for every region (RPC-W1/W2), and throws `ArrayIndexOutOfBoundsException` when the
    regions differ in length; v2 answers each region as if it were alone.
-4. **Functions read point by point, from a time other than the first or with a step.** RPC evaluates the i-th selected
+4. **Functions read point by point, from a time other than the first or with a step** (accepted, §0.1 (c); a
+   release-note item when the desktop switch ships). RPC evaluates the i-th selected
    time of a function with the i-th *saved* time's `t` (`MultiFunctionIndexes.evaluateTimeFunction`), so a function of
    `t` read from the second saved time is wrong (fv_956955326's laser: 10.29 at t = 0.1 where the field is 0). v2
    (`TimeSeriesRule.V2`) evaluates it at the selected time itself: equal to the field values (D15) at that time, and a
@@ -576,7 +593,7 @@ per-request log line records route, series, points, times, path (indexed or spec
 | **P-1** detail: "a mesh element (volume or membrane)" | an index is a position in the variable's own array, so a **region** number for region variables (as RPC and FM's #7 arrays) | **compatible clarification**, not a conflict |
 | **P-2** regions: `subdomain`, `meshRegion`, `elements(meshId, kind, ranges)`; numbered references name their mesh; `409 mesh-changed` | builds `elements` (ranges, order-preserving); `meshId` on every query; `409` | **honoured** for `elements`; **deferred**: `subdomain`, `meshRegion`, per-time region size. The element kind is the variable's (no separate field, so mixing kinds cannot happen) |
 | **P-3** kymographs are time series along a line, no separate endpoint | kymographs (C3) are index points along the line on `time-series/query` | **honoured**; the `line` variant (server-generated samples) **deferred**. D4 gets its own endpoint (TS-4): a line scan is one time over a drawn curve, which P-3 does not address; reusing `time-series/query` would not be bit-equal for functions (§10, TS-4) |
-| **P-4** statistics contract | `min`, `max`, `mean`, `weightedMean`, `sum`, `integral` (= RPC's weighted sum), `regionSize` (= RPC's total space), volume or area weights, `meshId` | **honoured** for names and definitions; **deferred**: `count`, `missingCount`, `unit`, per-time `regionSize`. **Conflicts** (TS-7): P-4 says a non-finite input makes the statistic non-finite (RPC's min/max skip NaN) and that a region applies only to its variable's domain (RPC uses every index given) |
+| **P-4** statistics contract | `min`, `max`, `mean`, `weightedMean`, `sum`, `integral` (= RPC's weighted sum), `regionSize` (= RPC's total space), volume or area weights, `meshId` | **honoured** for names and definitions; **built**: `count`, `missingCount` (§0.1 (d)); **deferred**: `unit`, per-time `regionSize`. **Conflicts** (TS-7): P-4 says a non-finite input makes the statistic non-finite (RPC's min/max skip NaN) and that a region applies only to its variable's domain (RPC uses every index given) |
 | **P-5** functions: saved by name; unsaved only in `POST`, limited; client-side where cheap | both, with FM's as-built `FunctionDefinition` and limits | **honoured** |
 | **TSP §3** two endpoints; time statistics dropped; C8 not a time series; no background flag, "a larger one is a job (D-12)" | two endpoints (TS-1), time statistics refused (TS-2), C8 per frame (TS-8), no flag | **honoured**, except the job: a larger request is `413` and the desktop splits by time window (D-10's option (c), TS-5). **Amends** "a larger one is a job" |
 | **TSP §5** DTO sketches (PROPOSED) | per-variable series and regions (TS-3), batched indices, column-major results | **refines** an undecided sketch |
