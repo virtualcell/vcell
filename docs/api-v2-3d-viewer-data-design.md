@@ -285,6 +285,15 @@ on B1 becomes `null`. DSBS's "No such method" handling never triggers on v2 and 
 `vcell.desktop.dataV2=false` sends these calls to RPC for the A/B measurement only, as today.
 `LocalDataSetControllerProvider` (local runs) is untouched.
 
+_Amended 2026-12-09 (step 10, built at the lead architect's request before step 9's signed-in re-run): the switch
+ships behind its own group switch, `vcell.desktop.dataV2.viewerData`, **default false** (RPC), read on each call, so it
+can be turned on per site or per user without the other groups (guardrail 3). `vcell.desktop.dataV2=false` still turns
+it off too. Built as written above, with three details: B3 is read as Arrow (RPC's 2²⁰ budget; JSON's is 100,000); a
+B1 `404 not-found` is confirmed with a one-path B2 (a null row is an absent file, RPC's `null`; a `404` is the
+simulation), since `info` has no FEniCSx format to confirm readability with; and `400 unsupported-format` or
+`404 no-results` on B1 and B2 is RPC's `null` (no bundle yet). Not built in this step: the facade's VTU mesh and field
+caches (FVS keeps its own grid cache; RPC had none), E1 and E2, and FVS `StageTimer` stages._
+
 **Tests** (style §3):
 
 1. **Every endpoint** (`@QuarkusTest`, fixtures). Access matrix: owner, shared, public signed out, private signed

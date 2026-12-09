@@ -14,6 +14,15 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+### Added
+- Desktop: the 3D viewer's data can be read over `/api/v2` (thin v2 step 10,
+  `docs/api-v2-3d-viewer-data-design.md`), behind a new switch that is **off by default**:
+  `-Dvcell.desktop.dataV2.viewerData=true`. With it on, the FEniCSx bundle reads (file, files, samples, located
+  samples), the VTU reads of Chombo and moving-boundary results (variables, meshes, field values) and Chombo meshes go to
+  the v2 endpoints instead of RPC, with RPC's answers unchanged (an absent bundle file is still `null`, batched reads
+  still answer a prefix). A signed-out user can then view public Chombo and moving-boundary results in the 3D viewer.
+  With it off (the default) these calls stay on RPC.
+
 ## [8.3.7.19] - 2026-12-07
 
 **Highlights.** Anonymous callers of `/api/v1` read public documents again instead of getting `500`, and Chombo
