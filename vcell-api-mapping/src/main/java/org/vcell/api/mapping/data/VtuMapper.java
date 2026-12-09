@@ -390,6 +390,15 @@ public final class VtuMapper {
      * (row count checked), each missing value filled with {@code fill} ({@link #fillFor}).
      */
     public static double[] fieldFromArrow(InputStream in, double fill) throws IOException {
+        return timedFieldFromArrow(in, fill).values();
+    }
+
+    /** A VTU variable's values and the time the server read them at ({@link #META_TIME}; NaN when absent). */
+    public record TimedField(double time, double[] values) {
+    }
+
+    /** {@link #fieldFromArrow}, with the time the server says the values are of. */
+    public static TimedField timedFieldFromArrow(InputStream in, double fill) throws IOException {
         double[][] out = {new double[0]};
         int[] n = {0};
         Schema schema = ArrowStream.read(in, batch -> {
@@ -408,7 +417,9 @@ public final class VtuMapper {
         if (schema.getCustomMetadata() == null || !schema.getCustomMetadata().containsKey(META_VARIABLE)) {
             throw new IOException("the stream is not a VTU variable's values");
         }
-        return n[0] == out[0].length ? out[0] : java.util.Arrays.copyOf(out[0], n[0]);
+        String t = schema.getCustomMetadata().get(META_TIME);
+        double time = t == null ? Double.NaN : Double.parseDouble(t);
+        return new TimedField(time, n[0] == out[0].length ? out[0] : java.util.Arrays.copyOf(out[0], n[0]));
     }
 
     /** Wire to domain: the {@code double[]} of the JSON form, each missing value filled with {@code fill}. */
