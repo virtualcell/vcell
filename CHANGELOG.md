@@ -22,12 +22,26 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   the v2 endpoints instead of RPC, with RPC's answers unchanged (an absent bundle file is still `null`, batched reads
   still answer a prefix). A signed-out user can then view public Chombo and moving-boundary results in the 3D viewer.
   With it off (the default) these calls stay on RPC.
+- API: `GET /api/v2/users/me` (`getMyAccount`) answers the signed-in user's VCell account: `linked`, `userId`,
+  `userName`, `linkedAt` and `roles` (`admin`, `power-user`, `publication-editor`, `support`). Roles come from VCell's
+  database (`vc_specialusers`), never from a claim in the sign-in token, and a change shows within a minute. A login
+  with no linked VCell account gets `200` with `linked: false` and no roles; anonymous callers get `401`. New feature
+  group `users.me` in `GET /api/v2/capabilities` (`docs/api-v2-identity-events-design.md`, build step 1).
 
 ### Changed
+- RPC `getSpecialUsers` returns only the caller's own entries (the same type, so every released desktop reads it
+  unchanged: both of its callers ask only whether the signed-in user is a power user). Server code that needs every
+  user's entries reads them in-process (`docs/api-v2-identity-events-design.md` ID-3).
 - Desktop installers: prod (`rel`) installers are now built with the browser 3D field viewer and FEniCSx **on**
   (`-Dvcell.fieldViewer.enabled=true`, `-Dvcell.fenics.enabled=true`), like dev and stage; both go live on prod at the
   Jan 5, 2027 cutover (team decision 2026-12-07, superseding #2471's prod default). The per-site gates stay in
   `docker/swarm/serverconfig-uch.sh` as a kill switch. Affects only prod installer builds.
+
+### Removed
+- API consumers: `GET /api/v1/users/me` (`getMe`) is removed, with its `Identity` schema, from the spec and the
+  generated Java, Python and TypeScript clients (`UsersResourceApi.getMe`, `get_me`). No VCell client called it. Use
+  `GET /api/v2/users/me` (`getMyAccount`) for the signed-in user's account and VCell roles; `GET
+  /api/v1/users/mappedUser` stays for now (`docs/api-v2-identity-events-design.md` ID-9).
 
 ## [8.3.7.19] - 2026-12-07
 

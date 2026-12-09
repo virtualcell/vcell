@@ -321,9 +321,12 @@ Each one PR.
 
 1. **Server.** `MyAccount`, `VCellRole` (vcell-api-dto), `MyAccountMapper` (vcell-api-mapping),
    `AccessPolicy.rolesOf`, `MyAccountResource` (`GET /api/v2/users/me`) in `org.vcell.restq.v2.users`; `users.me` in
-   capabilities; §7's server tests; v1 `getMe` removed (ID-9); spec and the three clients regenerated.
+   capabilities; §7's server tests; v1 `getMe` removed (ID-9); spec and the three clients regenerated. **Built in
+   #2508.**
 2. **RPC B1 narrowed** (ID-3, decided): `RpcRestlet` answers B1 with the caller's own entries only (same type,
-   wire-compatible), so released desktops behave the same.
+   wire-compatible), so released desktops behave the same. **Built in #2508**, one level down so every RPC path gets
+   it: `DatabaseServerImpl.getSpecialUsers(user)` filters by user key; sched and vcell-admin read the whole table
+   through `getAllSpecialUsers` (not an RPC method).
 3. **Desktop identity facade** (§6): sign-in, connection user (ID-6), `getSpecialUsers`.
 4. **webapp-ng** (§6.1): `users/me` for the identity pages and the role gates.
 5. **Auth0 roles unread** (ID-3): the augmentor stops copying `vcellapi.cam.uchc.edu/roles` into the identity (it keeps
