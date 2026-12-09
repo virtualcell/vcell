@@ -2933,49 +2933,6 @@ paths:
       security:
       - openId:
         - user
-  /api/v1/users/me:
-    get:
-      tags:
-      - Users Resource
-      summary: Get current user
-      operationId: getMe
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Identity'
-        "429":
-          description: "Problem too-many-requests: an anonymous caller (no token,\
-            \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
-          headers:
-            Retry-After:
-              description: Seconds to wait before retrying.
-              style: simple
-              schema:
-                type: integer
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        "503":
-          description: "Problem service-unavailable: this server's capacity for anonymous\
-            \ callers is full. Retry after Retry-After seconds, or sign in."
-          headers:
-            Retry-After:
-              description: Seconds to wait before retrying.
-              style: simple
-              schema:
-                type: integer
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
   /api/v1/users/newUser:
     post:
       tags:
@@ -10559,6 +10516,53 @@ paths:
                 $ref: '#/components/schemas/Problem'
       security:
       - openId: []
+  /api/v2/users/me:
+    get:
+      tags:
+      - Users & accounts
+      summary: Get your VCell account and roles
+      description: "Returns the VCell account linked to the signed-in login: its user\
+        \ id and name, when it was linked, and the VCell roles it holds. Roles come\
+        \ from VCell's database, never from a claim in the sign-in token; a change\
+        \ of roles shows within a minute. A login with no linked VCell account gets\
+        \ 200 with linked false and no roles. Anonymous callers get 401 (not-authenticated)."
+      operationId: getMyAccount
+      responses:
+        "200":
+          description: "The caller's account, or linked false for a login with no\
+            \ linked VCell account."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyAccount'
+        "401":
+          description: "Problem not-authenticated: no valid sign-in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem forbidden: the login is linked to more than one VCell\
+            \ account."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "426":
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
   /api/v2/users/me/events:
     get:
       tags:
@@ -12605,23 +12609,6 @@ components:
         z:
           format: int32
           type: integer
-    Identity:
-      type: object
-      properties:
-        principal_name:
-          type: string
-        roles:
-          type: array
-          items:
-            type: string
-        attributes:
-          type: array
-          items:
-            type: string
-        credentials:
-          type: array
-          items:
-            type: string
     Instant:
       format: date-time
       type: string
@@ -13054,6 +13041,38 @@ components:
       - BIOMODEL
       - MATHMODEL
       type: string
+    MyAccount:
+      description: "The signed-in user's VCell account and roles. For a login with\
+        \ no linked VCell account, 'linked' is false, 'roles' is empty and the other\
+        \ fields are absent."
+      required:
+      - linked
+      - roles
+      type: object
+      properties:
+        linked:
+          description: Whether this login is linked to a VCell account.
+          type: boolean
+        userId:
+          description: The VCell user's id. Absent when not linked.
+          type: string
+          example: "1234567"
+        userName:
+          description: The VCell user name. Absent when not linked.
+          type: string
+          example: jdoe
+        roles:
+          description: "The VCell roles this user holds, from VCell's database (never\
+            \ from a claim in the sign-in token), sorted; empty when none or not linked."
+          type: array
+          items:
+            $ref: '#/components/schemas/VCellRole'
+        linkedAt:
+          description: When this login was linked to the VCell account. Absent when
+            not linked.
+          type: string
+          allOf:
+          - $ref: '#/components/schemas/OffsetDateTime'
     N5ExportRequest:
       type: object
       properties:
@@ -14494,6 +14513,17 @@ components:
           type: string
         message:
           type: string
+    VCellRole:
+      description: "A VCell role of the signed-in user, from VCell's database: 'admin'\
+        \ (VCell administrator), 'power-user' (exempt from the desktop's run-size\
+        \ checks), 'publication-editor' (edits publications), 'support' (VCell support\
+        \ staff). A client must accept values it does not know."
+      enum:
+      - admin
+      - power-user
+      - publication-editor
+      - support
+      type: string
     VariableDomain:
       enum:
       - VARIABLEDOMAIN_POSTPROCESSING

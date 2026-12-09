@@ -302,6 +302,8 @@ Class | Method | HTTP request | Description
 *SolverResourceApi* | [**getFVSolverInputFromSBMLWithHttpInfo**](docs/SolverResourceApi.md#getFVSolverInputFromSBMLWithHttpInfo) | **POST** /api/v1/solver/getFVSolverInput | Retrieve finite volume input from SBML spatial model.
 *SolverResourceApi* | [**getFVSolverInputFromVCML**](docs/SolverResourceApi.md#getFVSolverInputFromVCML) | **POST** /api/v1/solver/getFVSolverInputFromVCML | Retrieve finite volume input from SBML spatial model.
 *SolverResourceApi* | [**getFVSolverInputFromVCMLWithHttpInfo**](docs/SolverResourceApi.md#getFVSolverInputFromVCMLWithHttpInfo) | **POST** /api/v1/solver/getFVSolverInputFromVCML | Retrieve finite volume input from SBML spatial model.
+*UsersAccountsApi* | [**getMyAccount**](docs/UsersAccountsApi.md#getMyAccount) | **GET** /api/v2/users/me | Get your VCell account and roles
+*UsersAccountsApi* | [**getMyAccountWithHttpInfo**](docs/UsersAccountsApi.md#getMyAccountWithHttpInfo) | **GET** /api/v2/users/me | Get your VCell account and roles
 *UsersAccountsApi* | [**getMyPreferences**](docs/UsersAccountsApi.md#getMyPreferences) | **GET** /api/v2/users/me/preferences | Get your preferences
 *UsersAccountsApi* | [**getMyPreferencesWithHttpInfo**](docs/UsersAccountsApi.md#getMyPreferencesWithHttpInfo) | **GET** /api/v2/users/me/preferences | Get your preferences
 *UsersAccountsApi* | [**listMyEvents**](docs/UsersAccountsApi.md#listMyEvents) | **GET** /api/v2/users/me/events | Poll your events
@@ -316,8 +318,6 @@ Class | Method | HTTP request | Description
 *UsersResourceApi* | [**getLegacyApiTokenWithHttpInfo**](docs/UsersResourceApi.md#getLegacyApiTokenWithHttpInfo) | **POST** /api/v1/users/bearerToken | Get token for legacy API
 *UsersResourceApi* | [**getMappedUser**](docs/UsersResourceApi.md#getMappedUser) | **GET** /api/v1/users/mappedUser | Get mapped VCell identity
 *UsersResourceApi* | [**getMappedUserWithHttpInfo**](docs/UsersResourceApi.md#getMappedUserWithHttpInfo) | **GET** /api/v1/users/mappedUser | Get mapped VCell identity
-*UsersResourceApi* | [**getMe**](docs/UsersResourceApi.md#getMe) | **GET** /api/v1/users/me | Get current user
-*UsersResourceApi* | [**getMeWithHttpInfo**](docs/UsersResourceApi.md#getMeWithHttpInfo) | **GET** /api/v1/users/me | Get current user
 *UsersResourceApi* | [**mapNewUser**](docs/UsersResourceApi.md#mapNewUser) | **POST** /api/v1/users/newUser | create vcell user
 *UsersResourceApi* | [**mapNewUserWithHttpInfo**](docs/UsersResourceApi.md#mapNewUserWithHttpInfo) | **POST** /api/v1/users/newUser | create vcell user
 *UsersResourceApi* | [**mapUser**](docs/UsersResourceApi.md#mapUser) | **POST** /api/v1/users/mapUser | map vcell user
@@ -385,7 +385,6 @@ Class | Method | HTTP request | Description
  - [HtcJobID](docs/HtcJobID.md)
  - [HumanReadableExportData](docs/HumanReadableExportData.md)
  - [ISize](docs/ISize.md)
- - [Identity](docs/Identity.md)
  - [MathModelChildSummary](docs/MathModelChildSummary.md)
  - [MathModelSummary](docs/MathModelSummary.md)
  - [MathType](docs/MathType.md)

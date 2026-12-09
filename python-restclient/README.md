@@ -192,12 +192,12 @@ Class | Method | HTTP request | Description
 *UsersResourceApi* | [**get_guest_legacy_api_token**](docs/UsersResourceApi.md#get_guest_legacy_api_token) | **POST** /api/v1/users/guestBearerToken | Method to get legacy tokens for guest users
 *UsersResourceApi* | [**get_legacy_api_token**](docs/UsersResourceApi.md#get_legacy_api_token) | **POST** /api/v1/users/bearerToken | Get token for legacy API
 *UsersResourceApi* | [**get_mapped_user**](docs/UsersResourceApi.md#get_mapped_user) | **GET** /api/v1/users/mappedUser | Get mapped VCell identity
-*UsersResourceApi* | [**get_me**](docs/UsersResourceApi.md#get_me) | **GET** /api/v1/users/me | Get current user
 *UsersResourceApi* | [**map_new_user**](docs/UsersResourceApi.md#map_new_user) | **POST** /api/v1/users/newUser | create vcell user
 *UsersResourceApi* | [**map_user**](docs/UsersResourceApi.md#map_user) | **POST** /api/v1/users/mapUser | map vcell user
 *UsersResourceApi* | [**process_magic_link**](docs/UsersResourceApi.md#process_magic_link) | **GET** /api/v1/users/processMagicLink | Process the magic link and map the user
 *UsersResourceApi* | [**request_recovery_email**](docs/UsersResourceApi.md#request_recovery_email) | **POST** /api/v1/users/requestRecoveryEmail | request a recovery email to link a VCell account.
 *UsersResourceApi* | [**unmap_user**](docs/UsersResourceApi.md#unmap_user) | **PUT** /api/v1/users/unmapUser/{userName} | remove vcell identity mapping
+*UsersAccountsApi* | [**get_my_account**](docs/UsersAccountsApi.md#get_my_account) | **GET** /api/v2/users/me | Get your VCell account and roles
 *UsersAccountsApi* | [**get_my_preferences**](docs/UsersAccountsApi.md#get_my_preferences) | **GET** /api/v2/users/me/preferences | Get your preferences
 *UsersAccountsApi* | [**list_my_events**](docs/UsersAccountsApi.md#list_my_events) | **GET** /api/v2/users/me/events | Poll your events
 *UsersAccountsApi* | [**replace_my_preferences**](docs/UsersAccountsApi.md#replace_my_preferences) | **PUT** /api/v2/users/me/preferences | Replace your preferences
@@ -283,7 +283,6 @@ Class | Method | HTTP request | Description
  - [HtcJobID](docs/HtcJobID.md)
  - [HumanReadableExportData](docs/HumanReadableExportData.md)
  - [ISize](docs/ISize.md)
- - [Identity](docs/Identity.md)
  - [JobState](docs/JobState.md)
  - [MathModelChildSummary](docs/MathModelChildSummary.md)
  - [MathModelSummary](docs/MathModelSummary.md)
@@ -297,6 +296,7 @@ Class | Method | HTTP request | Description
  - [MeshSummary](docs/MeshSummary.md)
  - [MeshVolumeElements](docs/MeshVolumeElements.md)
  - [ModelType](docs/ModelType.md)
+ - [MyAccount](docs/MyAccount.md)
  - [N5ExportRequest](docs/N5ExportRequest.md)
  - [NfsimSpecies](docs/NfsimSpecies.md)
  - [NfsimSpeciesCount](docs/NfsimSpeciesCount.md)
@@ -367,6 +367,7 @@ Class | Method | HTTP request | Description
  - [VCInfoContainerSummary](docs/VCInfoContainerSummary.md)
  - [VCSimulationIdentifier](docs/VCSimulationIdentifier.md)
  - [VCellHTTPError](docs/VCellHTTPError.md)
+ - [VCellRole](docs/VCellRole.md)
  - [VariableDomain](docs/VariableDomain.md)
  - [VariableKind](docs/VariableKind.md)
  - [VariableMode](docs/VariableMode.md)
