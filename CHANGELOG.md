@@ -24,6 +24,9 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   With it off (the default) these calls stay on RPC.
 
 ### Changed
+- Exports (RPC and `/api/v1/export`): export job ids, which also name the export files, are now random positive
+  63-bit values from `SecureRandom`, as decided for v2 exports (EX-4). They stay numeric (`long`), so desktops,
+  the event mapper and the desktop's export history are unchanged; ids are now up to 19 digits long.
 - API v2 (`rest-data`, NS-7): re-reads of a non-spatial table (`GET .../jobs/{job}/tables/{table}`, ODE `values` and
   the SpringSaLaD batch tables) are answered from a per-pod cache of parsed tables instead of re-parsing the results
   file. The dev soak found re-reads of 173 MB and 612 MB `.ida` results 21x slower than RPC, whose data service caches
