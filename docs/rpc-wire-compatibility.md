@@ -19,13 +19,16 @@ It is interim. It ends when the remaining RPC paths move to thin `/api/v2` endpo
 ## What is on the wire
 
 The **live** scope: the RPC methods a current desktop still calls (simulation results, export, the field viewer,
-`getSpecialUsers`), plus the shelved reaction-database and testing-framework calls, which stay live until those
-features are hidden. The list, and the class closure that follows from it, are in
-`vcell-server/src/test/java/cbit/vcell/message/rpcwire/RpcWireConfig.java`. At the baseline the closure has 248
+`getSpecialUsers`, and sched's `getSimpleJobStatus` for the job queries no `/api/v2` endpoint answers), plus the
+shelved reaction-database and testing-framework calls, which stay live until those features are hidden. The list, and
+the class closure that follows from it, are in
+`vcell-server/src/test/java/cbit/vcell/message/rpcwire/RpcWireConfig.java`. At the baseline the closure had 248
 classes: 195 VCell classes with a stream descriptor, 23 enums, 5 interfaces, 21 JDK classes and 4 classes that are
 not serializable. All 195 declare `serialVersionUID`; 184 of them were pinned for this baseline to the value they
 already computed, so the wire did not change. (Two exceptions outside the closure, `DataAccessException` and
-`ServerRejectedSaveException`, were pinned the same way, making 186 pins.)
+`ServerRejectedSaveException`, were pinned the same way, making 186 pins.) `getSimpleJobStatus` joined the scope on
+2026-12-09 (it had been left out by mistake) and brought the closure to 292 classes (229 with a stream descriptor,
+32 enums, 5 interfaces, 22 JDK, 4 not serializable) and 34 more pins, 220 in all.
 
 Older desktops (8.1 and earlier master-line builds) call more methods (`RpcMethodAllowlist`); they are not covered.
 
@@ -102,7 +105,7 @@ what the bytes mean: a reordered `writeObject`, a different layout inside one of
 a getter that decodes or evaluates the data differently (function columns, expressions). The strong tier reads real
 bytes, in both directions.
 
-**The samples.** `RpcWireSamples` (vcell-server tests) builds 26 deterministic cases (fixed values, no clock or random
+**The samples.** `RpcWireSamples` (vcell-server tests) builds 27 deterministic cases (fixed values, no clock or random
 data) of the classes where that matters:
 
 | Area | Cases |
@@ -113,6 +116,7 @@ data) of the classes where that matters:
 | particles | `ParticleDataBlock-positions` |
 | output functions | `OutputContext-functions`: functions, relational and logical operators, powers, unary minus, division |
 | export | one `ExportSpecs` per `FormatSpecificSpecs` subclass: `-ascii` (with two spatial selections, Java-serialized inside `GeometrySpecs`), `-image`, `-movie`, `-n5`, `-ply`, `-raster` |
+| job queries | `SimpleJobStatus-running`: a running job with its `RunningStateInfo`, written by the code before #2451 |
 | request envelope | `VCellApiRpcBody-getTimeSeriesValues`, `-getSimDataBlock`: the body the desktop posts, with a typical `Object[] args` |
 
 Under `vcell-server/src/test/resources/rpc-wire/samples/`, each case has `<Class>-<case>.ser`, the case serialized by
@@ -213,3 +217,6 @@ This step is in [`RELEASING.md`](RELEASING.md), in the checklist before the firs
 |---|---|---|
 | 2026-12-06 | Baseline: 186 classes pinned to their computed UIDs (wire unchanged). | — |
 | 2026-12-06 | `DerivativeNode.symbolTableEntryVariable` made `transient` (a symbol-table binding, like `ASTIdNode`'s; only `Expression.derivative()` builds a `DerivativeNode`). The field leaves the stream; compatible both ways, because a missing field reads as `null` and an extra one is discarded. | safe |
+| 2026-12-09 | `getSimpleJobStatus` (sched, `SimulationDispatcher$SimulationServiceImpl`) added to the live scope: the desktop's jobs dialog still sends it for queries `/api/v2` cannot answer. 44 classes join the closure; the 34 unpinned ones are pinned to the values they computed on `ddcc4f9097` (the parent of #2451), recorded in `pre-pin-uids.tsv`. For 32 of them that is their computed value on master (wire unchanged). | — |
+| 2026-12-09 | `RunningStateInfo` pinned back to `2536080454675987159`, its UID before #2451 (8.3.7.14) added `estimatedDurationSec` and changed it to `-3354170003316373417`; desktops up to 8.3.7.13 failed with `InvalidClassException` on any job list with a running job. The added field is compatible both ways under the old UID (an old reader skips it, a new reader of old bytes gets `null`). Desktops 8.3.7.14 to 8.3.9.01 (dev and stage only) have the other value and fail on such a list until they update. | — (a UID change, but before the 2027-01-05 baseline is cut; restores the earlier wire) |
+| 2026-12-09 | `RefinementRoi` pinned back to `3024107315149238791`, its UID before #2496 (8.3.7.19) added the package-private `getLegacyTagsGrow()` and changed it to `-5602542149167683192`; its serialized fields did not change. It reaches the wire in the `ChomboSolverSpec` of a Chombo job's task description. Desktops 8.3.7.19 to 8.3.9.01 (dev and stage only) have the other value. | — (a UID change, but before the 2027-01-05 baseline is cut; restores the earlier wire) |
