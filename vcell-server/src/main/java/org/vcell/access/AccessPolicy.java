@@ -573,7 +573,10 @@ public class AccessPolicy {
 	/**
 	 * Forgets, in this process, the cached claims of {@code user} ({@link #isAdmin}, {@link #isVCellSupport},
 	 * {@link #rolesOf}), so a change of their {@code vc_specialusers} rows shows here at once rather than within the
-	 * TTL. Nothing in VCell changes those rows through this process today; tests that change them call it.
+	 * TTL. Nothing in VCell changes those rows through this process today; tests that change them call it. A load of
+	 * those claims already running when this is called is not covered (Guava's removal skips an entry still loading,
+	 * and claims are not tracked by the access generation), so a writer that relies on this must also make no
+	 * concurrent read, or add that tracking.
 	 */
 	public void rolesChanged(User user) {
 		KeyValue key = callerKey(Objects.requireNonNull(user, "user"));
