@@ -412,6 +412,10 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
 13. **Built: field values steps 7–10 and D-20** (lead architect, 2026-12-03). The desktop's data viewers read over
     `/api/v2` (field values step 9, with dataset-metadata step 7; field data in step 10), and the D-20 limits exist, so
     prod can set `VCELL_API_DATA_ANONYMOUS=true` and desktops that are not signed in can view public spatial results.
+    _Decided 2026-12-09 (lead architect):_ that includes Chombo results in the desktop's 2D viewer. The Chombo mesh
+    (D5, M1 `chombo-file`) goes over `/api/v2` whatever the 3D viewer data gate (`vcell.desktop.dataV2.viewerData`)
+    says; only `vcell.desktop.dataV2=false` sends it to RPC. 8.1 guests had D5, so this holds with the gate off in
+    prod's installers. The 3D viewer's own reads (VTU, FEniCSx bundles) still follow the gate.
     _Decided 2026-12-06 (lead architect): signed-out parity with 8.1 guests is **not met** for non-spatial results._
     _Updated 2026-12-09 (non-spatial design NS-6):_ parity is not met unless the non-spatial desktop switch (NS-6) meets its dev budget before the RC cut (~Dec 29); otherwise a patch follows.
     Signed-out desktops view public spatial results (v2) but are asked to sign in to view non-spatial (ODE, stochastic,

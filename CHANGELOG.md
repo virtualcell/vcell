@@ -18,10 +18,13 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 - Desktop: the 3D viewer's data can be read over `/api/v2` (thin v2 step 10,
   `docs/api-v2-3d-viewer-data-design.md`), behind a new switch that is **off by default**:
   `-Dvcell.desktop.dataV2.viewerData=true`. With it on, the FEniCSx bundle reads (file, files, samples, located
-  samples), the VTU reads of Chombo and moving-boundary results (variables, meshes, field values) and Chombo meshes go to
-  the v2 endpoints instead of RPC, with RPC's answers unchanged (an absent bundle file is still `null`, batched reads
-  still answer a prefix). A signed-out user can then view public Chombo and moving-boundary results in the 3D viewer.
-  With it off (the default) these calls stay on RPC.
+  samples) and the VTU reads of Chombo and moving-boundary results (variables, meshes, field values) go to the v2
+  endpoints instead of RPC, with RPC's answers unchanged (an absent bundle file is still `null`, batched reads still
+  answer a prefix). A signed-out user can then view public Chombo and moving-boundary results in the 3D viewer. With it
+  off (the default) these calls stay on RPC.
+- Desktop: a Chombo result's mesh is read over `/api/v2` (`meshes/{meshId}/chombo-file`) whatever the 3D viewer switch
+  says (lead architect, 2026-12-09); only `-Dvcell.desktop.dataV2=false` sends it to RPC. A signed-out user can open
+  public Chombo results in the 2D viewer with the 3D viewer switch off, as 8.1's guests could.
 
 ### Changed
 - API v2 (`rest-data`, NS-7): re-reads of a non-spatial table (`GET .../jobs/{job}/tables/{table}`, ODE `values` and

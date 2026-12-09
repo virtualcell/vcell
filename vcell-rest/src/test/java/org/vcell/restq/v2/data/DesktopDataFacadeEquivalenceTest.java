@@ -79,7 +79,8 @@ import org.vcell.util.document.VCDataIdentifier;
  * <ul>
  *   <li>D1 and D3 with the desktop's own functions ({@code FieldValuesQueryResourceTest.desktopFunctions}) appended,
  *       D2, D14, D24;</li>
- *   <li>D5: the rebuilt mesh {@code describe}s as RPC's (moving boundary: its grid); Chombo goes to RPC (FM-8);</li>
+ *   <li>D5: the rebuilt mesh {@code describe}s as RPC's (moving boundary: its grid); Chombo's is M1 (with the 3D viewer
+ *       data switch off, as here: lead architect, 2026-12-09), the same mesh as RPC's;</li>
  *   <li>D15: every stored field variable and function at the first, a middle and the last time bit-identical (functions
  *       inside their domain, FM-5), every desktop function through #8 likewise, and a failure where RPC fails;</li>
  *   <li>D13: every saved time of the particle fixture.</li>
@@ -288,6 +289,11 @@ public class DesktopDataFacadeEquivalenceTest {
         }
 
         @Override
+        public <T> Answer<T> getChomboMeshFile(String s, int j, String m, String inm, Decoder<T> d) throws ApiException {
+            return note("chombo-file", http.getChomboMeshFile(s, j, m, inm, d));
+        }
+
+        @Override
         public <T> Answer<T> getMeshVolumeElements(String s, int j, String m, Decoder<T> d) throws ApiException {
             return note("volume-elements", http.getMeshVolumeElements(s, j, m, d));
         }
@@ -391,7 +397,11 @@ public class DesktopDataFacadeEquivalenceTest {
         // ---- D5
         CartesianMesh facadeMesh = facade.getMesh(w.id());
         if (info.format() == ResultsFormat.CHOMBO) {
-            assertTrue(w.rpc().calls.contains("getMesh"), name + ": a Chombo mesh is RPC's (FM-8)");
+            // M1 whatever the 3D viewer data switch says (off here): the mesh RPC serves, Java-serialized byte for byte
+            assertTrue(facadeMesh instanceof cbit.vcell.solvers.CartesianMeshChombo, name);
+            assertArrayEquals(DesktopViewerDataFacadeEquivalenceTest.serialized(ViewerDataStorageTest.overRpc(rpc.getMesh(owner, fixtureId))),
+                    DesktopViewerDataFacadeEquivalenceTest.serialized(facadeMesh), name + ": D5 Chombo, the same mesh");
+            assertTrue(w.v2().requests.contains("chombo-file 200"), name + ": over M1");
         } else if (info.format() == ResultsFormat.MOVING_BOUNDARY) {
             CartesianMesh expected = storage.rpcMesh();
             assertEquals(expected.getGeometryDimension(), facadeMesh.getGeometryDimension());
@@ -514,8 +524,7 @@ public class DesktopDataFacadeEquivalenceTest {
         }
 
         // ---- what went to RPC: only what has no v2 endpoint
-        List<String> expectedRpc = info.format() == ResultsFormat.CHOMBO ? List.of("getMesh") : List.of();
-        assertEquals(expectedRpc, w.rpc().calls.stream().filter(c -> !c.startsWith("getSimDataBlock")).toList(), name);
+        assertEquals(List.of(), w.rpc().calls.stream().filter(c -> !c.startsWith("getSimDataBlock")).toList(), name);
         for (String call : w.rpc().calls) {
             if (call.startsWith("getSimDataBlock ")) {
                 DatasetVariable v = FieldValuesMapper.variableOf(info, call.substring("getSimDataBlock ".length()));
