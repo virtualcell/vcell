@@ -50,7 +50,8 @@ redesigned welcome window and New Application form, and a sign-in left waiting i
 
 ### Fixed
 - RPC wire compatibility: the desktop's job list (`getSimpleJobStatus`, still sent over RPC for queries `/api/v2`
-  cannot answer) works again for desktops up to 8.3.7.13 when a listed job is running. #2451 had changed the computed
+  cannot answer) works again for desktops 8.2.0.09 to 8.3.7.13 when a listed job is running (earlier builds, 8.1 included, have a
+  different `SimulationMessage` UID and are refused at the prod cutover). #2451 had changed the computed
   `serialVersionUID` of `RunningStateInfo`, so those desktops failed with `InvalidClassException`; it is pinned back to
   its earlier value (the added `estimatedDurationSec` reads as `null` on either side). `RefinementRoi`, whose UID #2496
   changed the same way, is pinned back too. `getSimpleJobStatus` now belongs to the wire gate's live scope, which pins
