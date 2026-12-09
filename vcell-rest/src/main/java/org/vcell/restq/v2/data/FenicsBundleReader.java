@@ -3,8 +3,10 @@ package org.vcell.restq.v2.data;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -26,6 +28,7 @@ import org.vcell.solver.fenics.FenicsLocatedSamples;
 import org.vcell.solver.fenics.FenicsSamples;
 import org.vcell.util.DataAccessException;
 import org.vcell.util.document.SimResampleInfoProvider;
+import org.vcell.vis.vtk.VtuGridParser;
 
 /**
  * Reads the FEniCSx bundle family of the 3D viewer's thin v2 data endpoints (docs/api-v2-3d-viewer-data-design.md §4
@@ -47,8 +50,16 @@ import org.vcell.util.document.SimResampleInfoProvider;
  *       form and {@code json-max-values} for the JSON form, so the JSON form never needs a {@code 413}, only more round
  *       trips (design §5).</li>
  *   <li><b>B4, located samples</b>: {@code FenicsBundle.locate}, JSON only, {@code json-max-values} values and
- *       {@code FenicsBundle.MAX_LOCATE_WORK} of work a reply.</li>
+ *       {@code FenicsBundle.MAX_LOCATE_WORK} of work a reply. The segment's parsed mesh is kept for re-reads (below).</li>
  * </ul>
+ *
+ * <p><b>B4's mesh cache.</b> {@code FenicsBundle.locate} parses the segment's VTU mesh on every call, RPC's too. On dev
+ * that was most of B4's time and nearly all of its garbage (a 1.4 MB, 23,205-tetrahedron mesh parsed into a DOM per
+ * request: B4 p50 96 ms against RPC D10's 56 ms, 2026-12-09), so B4 keeps parsed meshes in a {@link RetainedCache} of
+ * {@code mesh-cache-bytes}, accounted in {@code inflight-bytes} as the non-spatial table cache is. An entry's key is
+ * the mesh file's version: its real path, length, modification time and file key, read before and after the parse; a
+ * mesh whose file changed while it was read is answered and not kept. A mesh absent or unreadable is not cached: the
+ * read goes on as RPC's would and fails as RPC's does. The answer is the same grid RPC parses from the same bytes.
  *
  * <p><b>Memory and D-20.</b> Every read holds a reservation of {@code inflight-bytes} for what its response holds: B1
  * the file's size, B2 its files twice (the heap copies and the Arrow batch), B3 8 bytes per value decoded (design §6:
@@ -72,24 +83,33 @@ public final class FenicsBundleReader {
     private final long jsonMaxValues;
     private final long filesMaxBytes;
     private final long sampleMaxValues;
+    /** B4's parsed segment meshes (class comment). */
+    private final RetainedCache<VtuGridParser.VtuGrid, IOException> meshes;
+
+    /** The default of {@code vcell.api.data.mesh-cache-bytes}: 64 MB. */
+    static final long DEFAULT_MESH_CACHE_BYTES = 64L << 20;
 
     /**
      * @param fileMaxBytes  {@code vcell.api.data.bundle-file-max-bytes}: the largest file B1 and B2 read
      * @param jsonMaxValues {@code vcell.api.data.json-max-values}: the values budget of a JSON reply (B3, B4)
+     * @param meshCacheBytes {@code vcell.api.data.mesh-cache-bytes}: B4's mesh cache (0 keeps none)
      */
     public FenicsBundleReader(Supplier<DatasetStorage> storage, Supplier<DataStorageWorkers> workers,
-                              Supplier<ByteReservations> reservations, long fileMaxBytes, long jsonMaxValues) {
+                              Supplier<ByteReservations> reservations, long fileMaxBytes, long jsonMaxValues,
+                              long meshCacheBytes) {
         this(storage, workers, reservations, fileMaxBytes, jsonMaxValues, FenicsBundleMapper.MAX_FILES_BYTES,
-                FenicsBundle.MAX_SAMPLE_VALUES);
+                FenicsBundle.MAX_SAMPLE_VALUES, meshCacheBytes);
     }
 
     /** With B2's byte budget and B3's Arrow values budget of its own (tests of prefix replies at reduced budgets). */
     FenicsBundleReader(Supplier<DatasetStorage> storage, Supplier<DataStorageWorkers> workers,
                        Supplier<ByteReservations> reservations, long fileMaxBytes, long jsonMaxValues, long filesMaxBytes,
-                       long sampleMaxValues) {
+                       long sampleMaxValues, long meshCacheBytes) {
         if (fileMaxBytes < 1 || jsonMaxValues < 1 || filesMaxBytes < 1 || sampleMaxValues < 1) {
             throw new IllegalArgumentException("bundle limits must be positive");
         }
+        this.meshes = new RetainedCache<>("fenics-meshes", IOException.class, meshCacheBytes,
+                FenicsBundleReader::meshBytes);
         this.storage = storage;
         this.workers = workers;
         this.reservations = reservations;
@@ -334,8 +354,8 @@ public final class FenicsBundleReader {
                         8 * jsonMaxValues + responseBytes(jsonMaxValues, BulkRepresentations.Form.JSON)));
                 FenicsLocatedSamples located;
                 try {
-                    located = storage.get().fenicsBundleLocatedSamples(dataset.dataIdentifier(), query.meshPath(),
-                            query.coordsPath(), query.arrays().toArray(new String[0]),
+                    located = storage.get().fenicsBundleLocatedSamples(dataset.dataIdentifier(), meshLoader(dataset),
+                            query.meshPath(), query.coordsPath(), query.arrays().toArray(new String[0]),
                             FenicsBundleMapper.doubles(query.points()), Boolean.TRUE.equals(query.snap()),
                             FenicsBundleMapper.ints(query.rows()), jsonMaxValues, FenicsBundle.MAX_LOCATE_WORK);
                 } catch (IllegalArgumentException | IndexOutOfBoundsException e) {
@@ -351,6 +371,82 @@ public final class FenicsBundleReader {
             reservation.close();
             throw e;
         }
+    }
+
+    /**
+     * B4's segment meshes for {@code dataset}: from the cache when its file's version is there, else read and parsed as
+     * RPC reads it ({@link FenicsBundle#readMesh}) and kept (class comment).
+     */
+    private FenicsBundle.MeshLoader meshLoader(ResolvedDataset dataset) {
+        return (store, meshPath) -> {
+            String key = meshVersion(dataset, meshPath);
+            if (key == null) {
+                return FenicsBundle.readMesh(store, meshPath);   // absent, or not a plain file: fails as RPC's read does
+            }
+            return meshes.getOrLoad(key, () -> {
+                VtuGridParser.VtuGrid mesh = FenicsBundle.readMesh(store, meshPath);
+                return new RetainedCache.Loaded<>(mesh, key.equals(meshVersion(dataset, meshPath)));
+            }, reservations.get()).value;
+        };
+    }
+
+    /**
+     * The version of a bundle mesh: its real path and its {@code stat} (length, modification time, file key); null when
+     * it cannot be told (no such file, or storage refused), so the mesh is not cached.
+     */
+    private String meshVersion(ResolvedDataset dataset, String meshPath) {
+        try {
+            Path file = storage.get().fenicsBundleFile(dataset.dataIdentifier(), meshPath);
+            if (file == null) {
+                return null;
+            }
+            BasicFileAttributes a = Files.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            // the resolved file is real: resolveFenicsBundleFile refuses links and paths leaving the real bundle
+            return file + "|" + a.size() + "|" + a.lastModifiedTime().toMillis() + "|" + a.fileKey();
+        } catch (IOException | RuntimeException | DataAccessException e) {
+            lg.debug("{}: mesh {} not cached: {}", dataset, meshPath, e.toString());
+            return null;
+        }
+    }
+
+    /** The heap a parsed mesh holds: its points, its cells' vertex arrays, their types and any polyhedron faces. */
+    static long meshBytes(VtuGridParser.VtuGrid mesh) {
+        long bytes = 16 + 8L * mesh.points.length + 16 + 4L * mesh.cellTypes.length + 16 + 8L * mesh.cells.length;
+        for (int[] cell : mesh.cells) {
+            bytes += 16 + 4L * cell.length;
+        }
+        if (mesh.cellFaces != null) {
+            bytes += 16 + 8L * mesh.cellFaces.length;
+            for (int[][] faces : mesh.cellFaces) {
+                if (faces != null) {
+                    bytes += 16 + 8L * faces.length;
+                    for (int[] face : faces) {
+                        bytes += 16 + 4L * face.length;
+                    }
+                }
+            }
+        }
+        return bytes;
+    }
+
+    /** Empties B4's mesh cache, giving back what it retains. */
+    void clearMeshCache() {
+        meshes.clear();
+    }
+
+    /** Bytes B4's mesh cache holds (retained from {@code inflight-bytes}). */
+    long meshCacheBytes() {
+        return meshes.bytes();
+    }
+
+    /** B4's mesh loader for {@code dataset} (tests). */
+    FenicsBundle.MeshLoader meshLoaderForTesting(ResolvedDataset dataset) {
+        return meshLoader(dataset);
+    }
+
+    /** B4's mesh cache (tests). */
+    RetainedCache<VtuGridParser.VtuGrid, IOException> meshCache() {
+        return meshes;
     }
 
     // ------------------------------------------------------------------ shared
