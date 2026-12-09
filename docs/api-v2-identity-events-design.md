@@ -1,6 +1,7 @@
 # API v2: users/me, roles and the desktop's last v0 events, thin v2 (design)
 
-Status: **proposed 2026-12-07, all questions PROPOSED** (ID-1 to ID-9, EV-1 to EV-4; §11). Nothing here is built. It
+Status: **decided 2026-12-09** (lead architect's rulings on ID-1 to ID-9 and EV-1 to EV-4, recorded in §0 below; §11
+keeps the questions as asked). Proposed 2026-12-07. Where §0 and the body disagree, §0 rules. Nothing here is built. It
 designs three related pieces of the plan ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md)):
 
 1. **Identity and roles** (plan §4 "Identity and roles"; Phase 6b area 2, first half): `GET /api/v2/users/me`, which
@@ -21,6 +22,36 @@ of [`api-v2-nonspatial-results-design.md`](api-v2-nonspatial-results-design.md).
 Line numbers are from `master` at `d1a005bd80`. UR = `vcell-rest/.../restq/handlers/UsersResource.java`, AP =
 `vcell-server/.../org/vcell/access/AccessPolicy.java`, AMM = `vcell-apiclient/.../api/server/AsynchMessageManager.java`,
 VAC = `vcell-apiclient/.../api/client/VCellApiClient.java`.
+
+---
+
+## 0. Rulings (lead architect, 2026-12-09)
+
+Every question was decided as recommended; the notes below record what each ruling fixes and what it leaves to later.
+
+- **ID-1 and ID-5: (a).** `GET /api/v2/users/me` carries the caller's own roles. Its fields are `linked`, `userId`,
+  `userName`, `roles`, `linkedAt` (§3); the identity row `id` and `subject` are dropped.
+- **ID-2: (a).** No v2 list of special users.
+- **ID-3: (a), both parts.**
+  - (a) RPC B1 `getSpecialUsers` is narrowed **now** to the caller's own entries: the same type, fewer rows, so it stays
+    wire-compatible (build step 2).
+  - (b) Once webapp-ng reads `users/me`, the augmentor stops copying the Auth0 roles claim, and `vc_specialusers`
+    becomes the only role source (build step 5).
+- **ID-4: (a).** A login with no linked account gets `200 {linked: false}`; an anonymous caller gets `401`.
+- **ID-6: (a).** The desktop takes its user key from `users/me` (build step 3).
+- **ID-7: (a).** The desktop's power-user checks are kept as they are. The desktop/sched scan-limit mismatch (§1.2) is
+  fixed separately, and that change goes to the lead architect first under the scheduler rule.
+- **ID-8: (a).** `AccessPolicy.rolesOf`, using the `isAdmin` cache.
+- **ID-9: (a).** v1 `getMe` is dropped (build step 1, not step 5); account linking and `processMagicLink` stay on v1.
+- **EV-1: (a).** The v2 events poll becomes the signed-in desktop's heartbeat now (build step 6).
+- **EV-2: (a).** The v0 poll ends once time series and exports have moved to v2. Time-series design TS-5 (decided
+  2026-12-09, PR #2488) removed data-job events: the desktop splits long time-series jobs into synchronous windows, so
+  time series need no events at all. In practice the v0 poll therefore ends when **exports** move, after the
+  2027-01-05 release.
+- **EV-3: (a).** The desktop keeps showing v0 broadcasts (de-duplicated, as built) until then.
+- **EV-4: (a).** The export-completion gap is closed by the exports work: the export-status read X2
+  (`GET /api/v2/data/exports/{exportJobId}`, [`api-v2-exports-postprocessing-design.md`](api-v2-exports-postprocessing-design.md),
+  PR #2489).
 
 ---
 
@@ -175,7 +206,7 @@ enum VCellRole { ADMIN("admin"), POWER_USER("power-user"), PUBLICATION_EDITOR("p
 | Still on v0 | Ends when | Owner |
 |---|---|---|
 | the heartbeat | the v2 event poll becomes the heartbeat (EV-1) | this design, step 6 |
-| `DataJob` events (D16 background) | background time series, statistics and kymographs move to v2 and report through `data-job` events in `vc_eventlog` (P5-18) | time-series group (plan Phase 3, [`api-v1-plan-timeseries.md`](api-v1-plan-timeseries.md)) |
+| `DataJob` events (D16 background) | background time series, statistics and kymographs move to v2; since TS-5 (decided 2026-12-09) they answer synchronously in time windows and need no events (§0, EV-2) | time-series group (plan Phase 3, [`api-v1-plan-timeseries.md`](api-v1-plan-timeseries.md)) |
 | legacy JMS `ExportEvent`s (D17, non-N5) | non-N5 exports move to the v2 export resource, whose pod already writes `export-job` events | Export group (plan §4; Phase 6b area 4) |
 | `Broadcast` | the old sender is retired, or kept for 8.1 only (EV-3) | operators, `RELEASING.md` |
 
@@ -290,14 +321,14 @@ Each one PR.
 
 1. **Server.** `MyAccount`, `VCellRole` (vcell-api-dto), `MyAccountMapper` (vcell-api-mapping),
    `AccessPolicy.rolesOf`, `MyAccountResource` (`GET /api/v2/users/me`) in `org.vcell.restq.v2.users`; `users.me` in
-   capabilities; §7's server tests; spec and the three clients regenerated.
-2. **RPC B1 narrowed** (ID-3, if accepted): `RpcRestlet` answers B1 with the caller's own entries only (same type,
+   capabilities; §7's server tests; v1 `getMe` removed (ID-9); spec and the three clients regenerated.
+2. **RPC B1 narrowed** (ID-3, decided): `RpcRestlet` answers B1 with the caller's own entries only (same type,
    wire-compatible), so released desktops behave the same.
 3. **Desktop identity facade** (§6): sign-in, connection user (ID-6), `getSpecialUsers`.
 4. **webapp-ng** (§6.1): `users/me` for the identity pages and the role gates.
 5. **Auth0 roles unread** (ID-3): the augmentor stops copying `vcellapi.cam.uchc.edu/roles` into the identity (it keeps
-   `user` until §10.7 item 2 is built); `RequestLogLine` labels `admin` from `AccessPolicy.isAdmin` or drops the label;
-   v1 `getMe` loses `attributes` and `credentials` (ID-9). After this, nothing in VCell reads the Auth0 roles claim.
+   `user` until §10.7 item 2 is built); `RequestLogLine` labels `admin` from `AccessPolicy.isAdmin` or drops the label.
+   (v1 `getMe` is removed in step 1, ID-9.) After this, nothing in VCell reads the Auth0 roles claim.
 6. **Events heartbeat on v2** (§5.3 point 1, EV-1).
 7. VCell-AI, in its repository, when it moves to v2.
 8. **v0 poll removed** (§5.3 point 2, EV-2): after the time-series and Export groups' desktop switches.
@@ -307,7 +338,7 @@ The RPC B1 handler and v0 `/events` stay on the server, wire-compatible, until t
 
 ---
 
-## 11. Questions (all PROPOSED)
+## 11. Questions (as asked 2026-12-07; decided 2026-12-09, see §0)
 
 | # | Question | Options | Recommendation |
 |---|---|---|---|
