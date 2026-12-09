@@ -184,6 +184,11 @@ Fixture data is small; real distributions come from build step 1 (§9), recorded
 | L1 | ≤ ~1,000 samples | ≤ 1,000 | one block (whole field) | |
 | RPC samples | `VCellApiRpcBody-getTimeSeriesValues` 6,680 B; `TSJobResultsNoStats-points` 602 B; `TSJobResultsSpaceStats-roi` 999 B | | | `rpc-wire/samples` |
 
+**Measured (build step 1, prod Loki, 28 days to 2026-12-08; dev had 6 calls).** 185 `getTimeSeriesValues` jobs; the
+largest held 1,324,400 bytes (82,775 values); 0 refusals by RPC's 20 MB rule ("Job too large"). Data service time:
+median 153 ms, p99 5.4 s, max 9.9 s. `getLineScan`: every call ≤ 14 ms. The caps of §5.2 stand unchanged: the largest
+real job is under 1 % of the result cap and the slowest well under RPC's 120 s.
+
 So **results are small to moderate** (all but C8 under 1.3·10⁶ values, most under 10⁵), while **server work can be
 enormous** (the special path reads one whole field per variable and time, with no cap and RPC's 120 s timeout as the
 only limit, after which the data service keeps reading). The caps of §5 are sized on work, not on result size.
@@ -377,6 +382,29 @@ asks whether P-4's text is amended to match.
 refused by v2 except by the caps of §5 (which bound only work RPC could not finish in its 120 s) and the two cleaned-up
 ambiguities (crossings with several series; out-of-range indices).
 
+### 4.2a As built: where v2 differs from RPC (TS-7)
+
+TS-7 ruled P-4 as written, so the "kept from RPC" paragraph above is superseded for **region statistics**; values and
+line scans are RPC's bit for bit. `TimeSeriesEquivalenceTest` (vcell-api-mapping) and `TimeSeriesResourceTest`
+(vcell-rest) assert equality where the two agree and the documented result where they differ:
+
+1. **Domain rule.** Only a region's elements inside its variable's domain count (`FieldValuesMapper.outsideDomain`);
+   `count` and `missingCount` say how many did and did not. RPC averages in the stored values outside the domain. A
+   region with no element in the domain is `400 wrong-domain` (RPC: statistics of out-of-domain values).
+2. **NaN.** A NaN value makes `min` and `max` NaN, as it already made the sums and means (RPC skips NaN in min/max).
+3. **Several regions in one request.** Each region uses its own variable's weights, element count and region size.
+   RPC uses the first variable's for every region (RPC-W1/W2), and throws `ArrayIndexOutOfBoundsException` when the
+   regions differ in length; v2 answers each region as if it were alone.
+4. **Functions read point by point, from a time other than the first or with a step.** RPC evaluates the i-th selected
+   time of a function with the i-th *saved* time's `t` (`MultiFunctionIndexes.evaluateTimeFunction`), so a function of
+   `t` read from the second saved time is wrong (fv_956955326's laser: 10.29 at t = 0.1 where the field is 0). v2
+   (`TimeSeriesRule.V2`) evaluates it at the selected time itself: equal to the field values (D15) at that time, and a
+   job split into windows (TS-5) equals the same job whole. From the first saved time with a step of 1 the two agree.
+   This applies to time series too, the only case where v2 values differ from RPC's.
+
+Equal to RPC: min/max/mean/sum/weighted mean/integral of a region inside the domain, one region per request; all values
+of stored variables; line scans, with and without membrane crossings.
+
 ### 4.3 Functions (P-5)
 
 Exactly FM's rule, "v2 evaluates functions where RPC evaluates them", which for D16 and D4 is the server:
@@ -407,9 +435,9 @@ the dataset (names, sizes, mesh, window) before any block is read.
 
 | Setting | Default (step 1 confirms) | Applies to | Effect |
 |---|---|---|---|
-| `vcell.api.data.timeseries-body-max-bytes` (new) | 1 MB, by `Content-Length` before reading (`411` without it, as #8) | all three | `400 too-many`. 1 MB holds ~10⁵ indices or ranges, enough for every caller of §1.3 once ROIs travel as ranges |
-| series / regions per request | 64 | D16 | `400 too-many` |
-| points per series | 65,536 (FB's index limit) | time series | `400 too-many` |
+| `vcell.api.data.timeseries-body-max-bytes` (new) | 1 MB, by `Content-Length` before reading (`411` without it, as #8) | all three | as built: `413 request-too-large` (TS-6: every cap answers 413). 1 MB holds ~10⁵ indices or ranges, enough for every caller of §1.3 once ROIs travel as ranges |
+| series / regions per request | 64 | D16 | as built: `413 request-too-large` (TS-6) |
+| points per series | 65,536 (FB's index limit) | time series | as built: `413 request-too-large` (TS-6) |
 | `vcell.api.data.field-max-values` (FM, reused) | 2²⁴ | result values (points × times, summed) | `413 too-large`, pointing to the ASCII export; checked from the request before reading |
 | `vcell.api.data.timeseries-max-work` (new) | 2²⁷ values read (1 GB of float64; ~10 s on dev storage at FM §7.4's rates, to be measured) | work: Σ over series of times × (points on the indexed path, elements of the kind on the special path) × (1 + function arguments) | `413 too-large` with "ask for fewer times or a smaller region": **checked before reading**, using DSI's own path predicate (made callable, step 2) |
 | RPC's `MAX_MEM_USAGE` (20 MB rule) | unchanged, same code | indexed path | `413 too-large` with RPC's text |

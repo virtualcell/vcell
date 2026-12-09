@@ -14,7 +14,19 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+### Added
+- API v2: time series, region statistics and line scans (docs/api-v2-time-series-design.md):
+  `POST /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/time-series/query`, `…/region-statistics/query` and
+  `…/line-scan/query`, and the same under `/api/v2/data/field-data/{fieldDataId}`; JSON, and Arrow for the first two.
+  Finite-volume results only. Caps (413): a 1 MB body, 64 series or regions, 65,536 points, 2^24 result values and
+  2^27 values read (a quarter for signed-out callers). Capability feature `data.time-series`.
+
 ### Changed
+- API v2 region statistics follow the statistics contract P-4 (TS-7), so they can differ from the desktop's RPC
+  answers: only elements in the variable's own domain count (with `count` and `missingCount`); a NaN value makes `min`
+  and `max` NaN; each region of a request uses its own variable's weights (RPC used the first variable's, and failed when
+  regions differed in length). A function of time read from a time other than the first saved one, or with a step, is
+  evaluated at the time read (RPC evaluated it at the wrong saved time).
 - Desktop installers: prod (`rel`) installers are now built with the browser 3D field viewer and FEniCSx **on**
   (`-Dvcell.fieldViewer.enabled=true`, `-Dvcell.fenics.enabled=true`), like dev and stage; both go live on prod at the
   Jan 5, 2027 cutover (team decision 2026-12-07, superseding #2471's prod default). The per-site gates stay in
