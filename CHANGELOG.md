@@ -24,6 +24,14 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   With it off (the default) these calls stay on RPC.
 
 ### Changed
+- API v2 (`rest-data`, NS-7): re-reads of a non-spatial table (`GET .../jobs/{job}/tables/{table}`, ODE `values` and
+  the SpringSaLaD batch tables) are answered from a per-pod cache of parsed tables instead of re-parsing the results
+  file. The dev soak found re-reads of 173 MB and 612 MB `.ida` results 21x slower than RPC, whose data service caches
+  the parsed block. The cache is keyed by the table's version (the `ETag`'s basis: the files' `stat`s and the task id),
+  so a changed result is never served from it; it holds at most `vcell.api.data.table-cache-bytes` (64 MB), least
+  recently used first, inside the existing `inflight-bytes` memory budget, and gives way to reads that need that
+  budget. Concurrent reads of one table parse it once. A cached read reserves only what its response holds, not the
+  parse's upper bound. RPC and the shared `Cachetable` are unchanged.
 - Desktop installers: prod (`rel`) installers are now built with the browser 3D field viewer and FEniCSx **on**
   (`-Dvcell.fieldViewer.enabled=true`, `-Dvcell.fenics.enabled=true`), like dev and stage; both go live on prod at the
   Jan 5, 2027 cutover (team decision 2026-12-07, superseding #2471's prod default). The per-site gates stay in
