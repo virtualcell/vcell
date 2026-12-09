@@ -250,6 +250,8 @@ public PlotData getLineScan(OutputContext outputContext,VCDataIdentifier vcdID, 
 		throw e;
 	} catch (SignInRequiredException e){
 		throw e; // not signed in: refused before any request, with what signing in allows
+	} catch (org.vcell.util.UserCancelException e){
+		throw e; // cancelled by the user (between or during v2 requests): a cancel, not an error
 	} catch (Throwable e){
 		lg.error(e.getMessage(),e);
 		throw new RuntimeException(e.getMessage());
@@ -462,6 +464,8 @@ public org.vcell.util.document.TimeSeriesJobResults getTimeSeriesValues(OutputCo
 		throw e;
 	} catch (SignInRequiredException e){
 		throw e; // not signed in: refused before any request, with what signing in allows
+	} catch (org.vcell.util.UserCancelException e){
+		throw e; // cancelled by the user (between or during v2 requests): a cancel, not an error
 	} catch (Throwable e){
 		lg.error(e.getMessage(),e);
 		throw new RuntimeException(e.getMessage());

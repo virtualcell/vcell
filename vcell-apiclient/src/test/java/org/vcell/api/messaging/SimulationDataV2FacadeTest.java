@@ -1588,7 +1588,7 @@ public class SimulationDataV2FacadeTest {
         org.vcell.util.document.TSJobResultsNoStats whole =
                 (org.vcell.util.document.TSJobResultsNoStats) f.getTimeSeriesValues(null, ID, points(indices, BACKGROUND));
         assertEquals(1, v2.timeSeriesQueries.size(), "one window when it fits");
-        f.setTimeSeriesWorkForTesting(3, 1L << 30);   // 3 points a time: one time per window
+        f.setTimeSeriesWorkForTesting(8, 1L << 30);   // the whole 8-element field a time: one time per window
         v2.timeSeriesQueries.clear();
         events.clear();
         org.vcell.util.document.TSJobResultsNoStats windowed =
@@ -1633,7 +1633,7 @@ public class SimulationDataV2FacadeTest {
         serveMesh(mesh(), "mv1");
         serveTimeSeries();
         SimulationDataV2Facade f = timeSeriesFacade();
-        f.setTimeSeriesWorkForTesting(1L << 25, 23);   // 3 of 8 elements read as the whole field (as RPC): 8 x 3 times = 24
+        f.setTimeSeriesWorkForTesting(1L << 25, 23);   // the whole 8-element field (the server's measure) x 3 times = 24
         DataAccessException e = assertThrows(DataAccessException.class,
                 () -> f.getTimeSeriesValues(null, ID, points(new int[]{1, 2, 3}, BACKGROUND)));
         assertTrue(e.getMessage().startsWith("Job too large"), e.getMessage());
@@ -1701,5 +1701,87 @@ public class SimulationDataV2FacadeTest {
         g.getTimeSeriesValues(null, ID, new org.vcell.util.document.TimeSeriesJobSpec(new String[]{"R"}, new int[][]{{0}},
                 0.0, 1, 1.0, true, false, BACKGROUND));
         assertEquals(List.of("getLineScan C", "getTimeSeriesValues"), rpc.calls);
+    }
+
+    /**
+     * Review finding 1: work is counted as the server counts it, the whole field per time even for one point (an indexed
+     * read inflates the file anyway), so no window is refused 413 by the server. Counting the point alone (the old
+     * estimate, 1 x 3 = 3) would have sent it: the control.
+     */
+    @Test
+    public void onePointIsCountedAsTheWholeFieldAsTheServerCountsIt() throws Exception {
+        serveMesh(mesh(), "mv1");
+        serveTimeSeries();
+        SimulationDataV2Facade f = timeSeriesFacade();
+        f.setTimeSeriesWorkForTesting(1L << 25, 23);
+        DataAccessException e = assertThrows(DataAccessException.class,
+                () -> f.getTimeSeriesValues(null, ID, points(new int[]{1}, BACKGROUND)));
+        assertTrue(e.getMessage().contains("reads approx. 24 values"), e.getMessage());
+        assertEquals(List.of(), v2.timeSeriesQueries);
+        f.setTimeSeriesWorkForTesting(8, 24);
+        f.getTimeSeriesValues(null, ID, points(new int[]{1}, BACKGROUND));
+        assertEquals(3, v2.timeSeriesQueries.size(), "a window of 8 values read holds one time of one point");
+    }
+
+    /** Review finding 2: a cancel during a request (the thread interrupted) is a cancel, not a failure. */
+    @Test
+    public void aCancelDuringARequestIsACancel() throws Exception {
+        serveMesh(mesh(), "mv1");
+        SimulationDataV2Facade f = timeSeriesFacade();
+        v2.timeSeries = q -> {
+            Thread.currentThread().interrupt();   // as SimulationDataClient.send leaves it on InterruptedException
+            return Reply.fail(new ApiException(new InterruptedException()));
+        };
+        try {
+            assertThrows(org.vcell.util.UserCancelException.class,
+                    () -> f.getTimeSeriesValues(null, ID, points(new int[]{1}, BACKGROUND)));
+        } finally {
+            Thread.interrupted();
+        }
+        v2.timeSeries = q -> Reply.fail(new ApiException(500, "broken"));   // the control: not interrupted, a failure
+        assertThrows(DataAccessException.class, () -> f.getTimeSeriesValues(null, ID, points(new int[]{1}, BACKGROUND)));
+    }
+
+    /**
+     * Review finding 3: a kymograph of a region variable across a membrane (crossings v2 refuses) is RPC's; without a
+     * crossing it is v2's (the control).
+     */
+    @Test
+    public void crossingsOnARegionVariableAreRpcs() throws Exception {
+        serveMesh(mesh(), "mv1");
+        serveTimeSeries();
+        List<DatasetVariable> withRegion = new ArrayList<>(VARIABLES);
+        withRegion.add(variable("R", VariableKind.VOLUME_REGION, null));
+        v2.info = req -> Reply.ok(new DatasetInfo("123", 2, "123", "rv", true, ResultsFormat.FINITE_VOLUME, TIMES,
+                withRegion, new DatasetOutputs(true, false), 2, List.of(0.0, 0.0, 0.0), List.of(3.0, 1.0, 1.0), "um",
+                List.of(new MeshSummary("0", MeshKind.CARTESIAN, 0, 2))), INFO_TAG);
+        SimulationDataV2Facade f = timeSeriesFacade();
+        f.getTimeSeriesValues(null, ID, new org.vcell.util.document.TimeSeriesJobSpec(new String[]{"R"},
+                new int[][]{{0, 1}}, new int[][]{{-1, 0}}, 0.0, 1, 1.0, BACKGROUND));
+        assertEquals(List.of("getTimeSeriesValues"), rpc.calls);
+        assertEquals(List.of(), v2.timeSeriesQueries);
+        f.getTimeSeriesValues(null, ID, new org.vcell.util.document.TimeSeriesJobSpec(new String[]{"R"},
+                new int[][]{{0, 1}}, new int[][]{{-1, -1}}, 0.0, 1, 1.0, BACKGROUND));
+        assertEquals(List.of("getTimeSeriesValues"), rpc.calls);
+        assertEquals(1, v2.timeSeriesQueries.size(), "no crossing: v2's");
+    }
+
+    /** Review finding 4: more series than one query carries is RPC's (v2 windows split by time only); at the cap, v2's. */
+    @Test
+    public void moreSeriesThanOneQueryCarriesAreRpcs() throws Exception {
+        serveMesh(mesh(), "mv1");
+        serveTimeSeries();
+        SimulationDataV2Facade f = timeSeriesFacade();
+        int cap = org.vcell.api.mapping.data.TimeSeriesMapper.MAX_SERIES;
+        for (int n : new int[]{cap + 1, cap}) {
+            String[] names = new String[n];
+            int[][] indices = new int[n][];
+            java.util.Arrays.fill(names, "C");
+            java.util.Arrays.fill(indices, new int[]{1});
+            f.getTimeSeriesValues(null, ID, new org.vcell.util.document.TimeSeriesJobSpec(names, indices, null, 0.0, 1,
+                    1.0, BACKGROUND));
+        }
+        assertEquals(List.of("getTimeSeriesValues"), rpc.calls);
+        assertEquals(1, v2.timeSeriesQueries.size(), "at the cap: v2's");
     }
 }

@@ -969,7 +969,9 @@ public final class SimulationDataV2Facade {
      * docs/api-v2-time-series-design.md §6: D16 and D4 over TS-1's endpoints, behind their own switch (rolled out per
      * site, §6.4): time statistics refused (TS-2); a job split into time windows, with the progress delivered locally as
      * DataJobEvents and a cancel between windows (TS-5); a job RPC could not finish in its 120 s refused with RPC's
-     * text. Only finite volume results; the rest (Chombo, moving boundary, ...) and contour selections stay on RPC.
+     * text. Finite-volume, Chombo and moving-boundary results ({@link #TIME_SERIES_FORMATS}); other formats, contour
+     * selections and what v2 refuses (region-variable statistics, crossings on a region variable, more series or points
+     * than one query carries) stay on RPC.
      */
 
     /**
@@ -1050,6 +1052,25 @@ public final class SimulationDataV2Facade {
         if (spec.isCalcTimeStats()) {
             throw new DataAccessException(TIME_STATISTICS_REFUSED);
         }
+        if (spec.getVariableNames().length > TimeSeriesMapper.MAX_SERIES || !spec.isCalcSpaceStats()
+                && java.util.Arrays.stream(spec.getIndices() == null ? new int[0][] : spec.getIndices())
+                        .anyMatch(ix -> ix != null && ix.length > TimeSeriesMapper.MAX_POINTS)) {
+            // more series or points than one query carries (v2 splits windows by time only): RPC's answer
+            trace.done("RPC: over " + TimeSeriesMapper.MAX_SERIES + " series or " + TimeSeriesMapper.MAX_POINTS + " points");
+            return rpc.getTimeSeriesValues(outputContext, id, spec);
+        }
+        if (spec.getCrossingMembraneIndices() != null) {
+            for (int v = 0; v < spec.getVariableNames().length; v++) {
+                int[] crossings = spec.getCrossingMembraneIndices()[v];
+                if (crossings != null && java.util.Arrays.stream(crossings).anyMatch(c -> c >= 0)
+                        && kindOf(info, outputContext, spec.getVariableNames()[v]) != VariableKind.VOLUME) {
+                    // v2 refuses crossings on a region variable (as getLineScan): RPC's answer (a kymograph across a membrane)
+                    trace.done("RPC: crossings on a " + kindOf(info, outputContext, spec.getVariableNames()[v]).value()
+                            + " variable");
+                    return rpc.getTimeSeriesValues(outputContext, id, spec);
+                }
+            }
+        }
         if (spec.isCalcSpaceStats()) {
             for (String name : spec.getVariableNames()) {
                 VariableKind kind = kindOf(info, outputContext, name);
@@ -1078,14 +1099,17 @@ public final class SimulationDataV2Facade {
         long work = 0;
         long result = 0;
         boolean hasFunctions = false;
+        long largest = Math.max(1, Math.max(mesh.getNumVolumeElements(), mesh.getNumMembraneElements()));
         for (int v = 0; v < names.length; v++) {
             VariableKind kind = kindOf(info, outputContext, names[v]);
             long size = Math.max(1, TimeSeriesMapper.arraySize(mesh, kind));
             long n = indices[v].length;
             int arguments = arguments(info, outputContext, names[v]);
             hasFunctions |= arguments > 0;
-            // DSI reads the whole variable once the indexes are over a fifth of it (its special path)
-            work += (5 * n > size ? size : n) * (1 + arguments);
+            // the server's measure (TimeSeriesReader): the whole array of each series and of each function argument
+            // (at most the largest) per time, whichever path it reads by; even an indexed read inflates the file up
+            // to its last index
+            work += size + arguments * largest;
             result += statistics ? TimeSeriesMapper.STATISTIC_COLUMNS.size() : n;
         }
         int every = TimeSeriesMapper.every(window);
@@ -1123,6 +1147,10 @@ public final class SimulationDataV2Facade {
                     series.add(answer.body());
                 }
             } catch (ApiException e) {
+                if (Thread.currentThread().isInterrupted()) {
+                    trace.done("cancelled during window " + (i + 1) + " of " + slices.size());
+                    throw org.vcell.util.UserCancelException.CANCEL_GENERIC;
+                }
                 throw failure("Reading the time series of " + String.join(", ", names) + " of " + describe(key)
                         + " failed", e);
             }
@@ -1332,6 +1360,9 @@ public final class SimulationDataV2Facade {
                         LineScanMapper.toQuery(meshId, timeIndex, variable, volume, helper, functions),
                         "application/json", v2.json(LineScan.class));
             } catch (ApiException e) {
+                if (Thread.currentThread().isInterrupted()) {
+                    throw org.vcell.util.UserCancelException.CANCEL_GENERIC;   // cancelled during the request
+                }
                 throw failure("Reading the line scan of " + variable + " of " + describe(key) + " at t=" + time
                         + " failed", e);
             }
