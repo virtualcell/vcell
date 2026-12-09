@@ -22,6 +22,7 @@ import org.vcell.util.Matchable;
  * @author: Jim Schaff
  */
 public class SimulationExecutionStatus implements org.vcell.util.Matchable, java.io.Serializable {
+	private static final long serialVersionUID = -2533079240703766667L;
 	private Date fieldStartDate = null;
 	private Date fieldLatestUpdateDate = null;
 	private Date fieldEndDate = null;

@@ -924,6 +924,11 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
 - **vcell-fiji** reads N5 only through `/n5Data` with an S3 reader and no credentials (§2.6). EX-8's decision keeps that
   form; a token path through the API (the later option) would need a plugin release, and its build
   currently fails on a missing transitive dependency, so that release starts with a build fix.
+- **Open PR #2197 touches the same classes** (noted 2026-12-09, review round 10). It changes `FormatSpecificSpecs`,
+  `GeometrySpecs`, the exporters (`ASCIIExporter`, `IMGExporter`, `RasterExporter`) and `PDEExportDataPanel`.
+  `FormatSpecificSpecs` and `GeometrySpecs` are in `ExportSpecs`'s RPC wire closure (§2.2, §7.3), and the exporters
+  and the panel are what §2.2 reads to decide what each request family carries. Its merge must be sequenced against
+  the RPC wire gate ([`rpc-wire-compatibility.md`](rpc-wire-compatibility.md)).
 
 ## 10. Questions (all decided 2026-12-09)
 

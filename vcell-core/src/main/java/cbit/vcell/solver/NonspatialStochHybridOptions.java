@@ -19,6 +19,7 @@ import org.vcell.util.Matchable;
 import cbit.vcell.math.VCML;
 
 public class NonspatialStochHybridOptions implements Serializable, Matchable {
+	private static final long serialVersionUID = 2472738830438214915L;
 
 	private double epsilon = 100;
 	private double lambda = 10;

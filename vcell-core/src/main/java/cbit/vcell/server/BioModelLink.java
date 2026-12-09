@@ -1,6 +1,7 @@
 package cbit.vcell.server;
 
 public class BioModelLink extends SimulationDocumentLink {
+	private static final long serialVersionUID = 6005969088806584570L;
 	public final static String bmid = "bioModelKey";
 	public final static String bmbranch = "bioModelBranchId";
 	public final static String bmname = "bioModelName";

@@ -101,14 +101,17 @@ import cbit.vcell.solvers.CartesianMeshChombo;
  *       B4 (JSON). B2-B4 answer a prefix of what they are asked, as RPC does, and the caller asks again
  *       ({@code DataServerBundleStore}). Where RPC answers {@code null} (an absent file, or no bundle at all) v2
  *       answers {@code 404} or {@code 400 unsupported-format}; both are {@code null} here again;</li>
- *   <li>D5 {@link #getMesh} of Chombo results: M1, the {@code .mesh.hdf5} streamed to a temporary file and read by the
- *       server's own {@link CartesianMeshChombo#readMeshFile}, cached with its {@code ETag} like the other meshes.</li>
  * </ul>
- * With the group switch off these seven methods go to RPC, and Chombo meshes too.
+ * With the group switch off these seven methods go to RPC.
+ *
+ * <p><b>Outside the group</b> (lead architect, 2026-12-09): D5 {@link #getMesh} of Chombo results is M1 whenever
+ * {@value #SWITCH_PROPERTY} is on, whatever the group switch says: the {@code .mesh.hdf5} streamed to a temporary file
+ * and read by the server's own {@link CartesianMeshChombo#readMeshFile}, cached with its {@code ETag} like the other
+ * meshes. A desktop that is not signed in opens Chombo results in the 2D viewer this way (8.1's guests had D5 over RPC).
  *
  * <p><b>What stays on RPC</b>, its only path (no v2 endpoint serves it): every other identifier (merged datasets,
  * DM-16; old-style identifiers), results formats without fields or a mesh here
- * (COMSOL, non-spatial results), Chombo meshes (FM-8), variables of kinds without field values here (post-processing,
+ * (COMSOL, non-spatial results), variables of kinds without field values here (post-processing,
  * contour, and the rest outside {@link FieldValuesMapper#FIELD_KINDS}) and stored post-processing functions, and a
  * finite volume mesh the server answers {@code 400 unsupported-mesh} for (contour elements, no regions: FM §2.6). The
  * facade decides from the cached {@code DatasetInfo} (its {@code format}, a variable's {@code kind} and
@@ -157,8 +160,8 @@ public final class SimulationDataV2Facade {
     public static final String SWITCH_PROPERTY = "vcell.desktop.dataV2";
 
     /**
-     * The 3D viewer data group's switch (docs/api-v2-3d-viewer-data-design.md §8): {@code true} sends D9-D12, D21-D23
-     * and Chombo's D5 over v2; anything else (the default) keeps them on RPC. Read on each call, so it can be turned on
+     * The 3D viewer data group's switch (docs/api-v2-3d-viewer-data-design.md §8): {@code true} sends D9-D12 and D21-D23
+     * over v2 (Chombo's D5 is not in the group: it goes over v2 whenever {@value #SWITCH_PROPERTY} is on); anything else (the default) keeps them on RPC. Read on each call, so it can be turned on
      * per site (an installer vmoption) or per user (the launcher's {@code vmoptions} file) without the other groups.
      * {@value #SWITCH_PROPERTY} {@code false} turns it off too.
      */
@@ -576,8 +579,8 @@ public final class SimulationDataV2Facade {
     // ------------------------------------------------------------------ mesh (#4-#6)
 
     /**
-     * D5: #4, and for a finite volume mesh #5 and #6 with every column; Chombo's M1 with the 3D viewer data group on,
-     * otherwise RPC (FM-8).
+     * D5: #4, and for a finite volume mesh #5 and #6 with every column; Chombo's M1 whatever the 3D viewer data group's
+     * switch says (lead architect, 2026-12-09), except for field data; otherwise RPC.
      */
     public CartesianMesh getMesh(VCDataIdentifier id) throws DataAccessException {
         DatasetKey key = v2Dataset(id);
@@ -586,7 +589,7 @@ public final class SimulationDataV2Facade {
         }
         Trace trace = new Trace("getMesh", key);
         DatasetInfo info = info(key, Revalidate.NEVER, trace);
-        if (info.format() == ResultsFormat.CHOMBO && viewerData.getAsBoolean() && !key.fieldData()) {
+        if (info.format() == ResultsFormat.CHOMBO && !key.fieldData()) {
             return chomboMesh(key, trace);
         }
         if (!DatasetInfoMapper.MESH_FORMATS.contains(info.format()) || info.format() == ResultsFormat.CHOMBO) {
