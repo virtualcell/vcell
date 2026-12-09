@@ -23,6 +23,10 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   recently used first, inside the existing `inflight-bytes` memory budget, and gives way to reads that need that
   budget. Concurrent reads of one table parse it once. A cached read reserves only what its response holds, not the
   parse's upper bound. RPC and the shared `Cachetable` are unchanged.
+- Desktop installers: prod (`rel`) installers are now built with the browser 3D field viewer and FEniCSx **on**
+  (`-Dvcell.fieldViewer.enabled=true`, `-Dvcell.fenics.enabled=true`), like dev and stage; both go live on prod at the
+  Jan 5, 2027 cutover (team decision 2026-12-07, superseding #2471's prod default). The per-site gates stay in
+  `docker/swarm/serverconfig-uch.sh` as a kill switch. Affects only prod installer builds.
 
 ## [8.3.7.19] - 2026-12-07
 

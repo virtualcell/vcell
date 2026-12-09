@@ -21,16 +21,17 @@ The values are fixed when the installer is built; they are not server settings.
 
 | Site | Field viewer | FEniCSx |
 |---|---|---|
-| `rel` (prod) | off | off |
+| `rel` (prod) | on | on |
 | `alpha` (dev), `test` (stage) | on | on |
 
 **The per-site rule is in one place: `docker/swarm/serverconfig-uch.sh`.** Both gates default to `true` above its
-`case $VCELL_SITE` block, and the `REL` case sets them to `false`:
+`case $VCELL_SITE` block, and the `REL` case sets them explicitly (prod ships both on from the Jan 5, 2027 cutover,
+team decision 2026-12-07; the line is the prod kill switch):
 
 ```bash
 	REL)
 		...
-		_client_fieldviewer_enabled=false; _client_fenics_enabled=false
+		_client_fieldviewer_enabled=true; _client_fenics_enabled=true
 ```
 
 The value travels: `serverconfig-uch.sh` (`VCELL_*_ENABLED` in the config file) → `generate_installers.sh`
@@ -44,15 +45,15 @@ unset or empty value to `true`, and `generate_installers.sh` uses `true` when th
 config written before this change). `generate_installers.sh` stops with an error if a key holds anything but `true`
 or `false`, so a typo cannot build an installer with a gate silently off or an empty `-Dvcell.fenics.enabled=`.
 
-### Turning a feature on for prod
+### Turning a feature off (or back on) for prod
 
-1. In `docker/swarm/serverconfig-uch.sh`, delete the `REL` case's `_client_*_enabled` line, or set the one feature
-   you are rolling out to `true`. Merge it.
+1. In `docker/swarm/serverconfig-uch.sh`, set the feature's `_client_*_enabled` value in the `REL` case to `false`
+   (or back to `true`). Merge it.
 2. Cut a release that contains the change (`docs/RELEASING.md`, release-cut procedure).
 3. Run CD-sites for `vcell_site=rel` with that release: the first run builds the installers (and rolls the server);
    after the rollout is verified, the `publish_installers_only` run publishes them to `webstart/Rel`
    (`tools/release/release-and-deploy.sh` and `tools/release/publish-installers.sh` do both). Prod releases need the
    lead architect's permission.
 
-Only installers built after the change carry the new value. A user can also turn a feature on for their own install by
-editing its `vmoptions` file (`-Dvcell.fieldViewer.enabled=true`); the client reads the file at launch.
+Only installers built after the change carry the new value. A user can also turn a feature on or off for their own
+install by editing its `vmoptions` file (`-Dvcell.fieldViewer.enabled=false`); the client reads the file at launch.
