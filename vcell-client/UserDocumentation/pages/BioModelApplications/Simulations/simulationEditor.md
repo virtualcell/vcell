@@ -93,8 +93,8 @@ according to the selected solver.
   Pressing the question button displays a description of the currently selected solver. Please
   reference the description of the Virtual Cell [numerical solvers](numerical_solvers.md).
 
-  For spatial simulations the list includes **FEniCSx Finite Element (Experimental)**, a
-  finite-element solver; see [FEniCSx Finite Element Solver](FEniCSxSolver.md).
+  For spatial simulations the list includes **FEniCSx Finite Element**, a finite-element
+  solver; see [FEniCSx Finite Element Solver](FEniCSxSolver.md).
 
 - General (options will be displayed based on integrator (solver) type chosen)
 

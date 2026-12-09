@@ -7,7 +7,7 @@
 A simulation that uses the [FEniCSx solver](FEniCSxSolver.md) runs either on the VCell servers
 or, as a quick run, on your own computer. Both start from the
 [Simulations](simulations.md) tab of the application, like any other simulation. Select
-**FEniCSx Finite Element (Experimental)** in the Solver tab of the
+**FEniCSx Finite Element** in the Solver tab of the
 [simulation editor](simulationEditor.md) first.
 
 Before either kind of run, VCell checks that FEniCSx can solve the model. If it cannot, VCell
