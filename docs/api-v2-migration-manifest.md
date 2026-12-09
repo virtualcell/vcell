@@ -62,7 +62,8 @@ Status:
 | `tools/release/` | rules | authoritative | the release scripts behind `RELEASING.md`: cut and deploy, verify the rollout, publish the installers, check the site's version |
 | `tools/api-spikes/` | evidence | authoritative | Java client on shared DTOs, Python/TS client handling, Arrow round trip |
 | `tools/d20-trial/` | evidence | authoritative | the D-20 nginx guard and anonymous-limit trial harness and its summarizer (anonymous-limits design §4.1.4) |
-| `tools/devdb/documents-measurements.sql`, `tools/devdb/run-documents-measurements.sh` | evidence | authoritative | read-only measurements for the documents design (§12) |
+| `tools/devdb/documents-measurements.sql` | evidence | authoritative | read-only measurements for the documents design (§12) |
+| `tools/devdb/run-documents-measurements.sh` | evidence | authoritative | runs the documents measurements read-only |
 | `tools/public-data-storage-tier` | evidence | authoritative | the public-data storage tier probe cited by the non-spatial results design |
 | `tools/rpc-wire-reverse-check.sh` | contract | authoritative | the reverse check of the RPC wire gate (`docs/rpc-wire-compatibility.md`) |
 | `docs/rpc-wire-compatibility.md` | rules | authoritative | what a server release may change in the classes the remaining RPC carries without forcing a desktop update, and how `RpcWireCompatibilityTest` gates it (approved 2026-12-06; interim until Phase 6 moves those paths to v2) |
