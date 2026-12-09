@@ -109,28 +109,9 @@ private synchronized AccessPolicy getAccessPolicy() {
 	return accessPolicy;
 }
 
-/**
- * RPC B1: the special-user entries of {@code user}, the caller, only: for each claim the caller holds, a map holding
- * the caller and the row's detail text (docs/api-v2-identity-events-design.md ID-3). The same type as before, so
- * released desktops read it unchanged; their two callers only ask whether the signed-in user holds
- * {@code powerUsers}. Server code that needs every user's entries calls {@link #getAllSpecialUsers()}.
- *
- * @param user the signed-in caller; null answers an empty map
- */
 public TreeMap<SpecialUser.SPECIAL_CLAIM,TreeMap<User,String>> getSpecialUsers(User user) throws DataAccessException{
-	if (user == null) {
-		return new TreeMap<>();
-	}
-	return DbDriver.onlyEntriesOf(getAllSpecialUsers(), user);
-}
-
-/**
- * Every user's special-user entries, for server code (sched's per-user rules, vcell-admin); not an RPC method (not on
- * {@code RpcMethodAllowlist}).
- */
-public TreeMap<SpecialUser.SPECIAL_CLAIM,TreeMap<User,String>> getAllSpecialUsers() throws DataAccessException{
 	try {
-		return dbTop.getSpecialUsers(null,true);
+		return dbTop.getSpecialUsers(user,true);
 	} catch (Exception e) {
 		lg.error(e.getMessage(), e);
 		throw new DataAccessException(e.getMessage(),e);

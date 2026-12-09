@@ -620,10 +620,10 @@ summary (`AdminRestService`) keep their own checks until changed under the sched
 with one query on a cold cache) and authorizes nothing. `AccessPolicy.rolesChanged` forgets one user's cached claims in
 this process.
 
-**Who may read the table.** Over RPC (`getSpecialUsers`), a caller gets only their own entries
-(`DatabaseServerImpl.getSpecialUsers(user)`, filtered by user key with `DbDriver.onlyEntriesOf`). Server code that
-needs every user's entries (sched's dispatch rules, vcell-admin) reads them in-process through
-`DatabaseServerImpl.getAllSpecialUsers`, which is not an RPC method.
+**Who may read the table.** Over RPC (`getSpecialUsers`), a caller gets only their own entries: the api pod's handler
+(`RpcRestlet` → `RestDatabaseService.getSpecialUsers`) filters the table by the caller's key with
+`DbDriver.onlyEntriesOf`. In-process readers (sched's dispatch rules, vcell-admin) still read the whole table through
+`DatabaseServerImpl.getSpecialUsers`, unchanged.
 
 ## Images Shared by Geometries (`vc_image`)
 

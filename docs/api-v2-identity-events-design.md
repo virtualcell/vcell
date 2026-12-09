@@ -329,9 +329,9 @@ Each one PR.
    capabilities; §7's server tests; v1 `getMe` removed (ID-9); spec and the three clients regenerated. **Built in
    #2508.**
 2. **RPC B1 narrowed** (ID-3, decided): `RpcRestlet` answers B1 with the caller's own entries only (same type,
-   wire-compatible), so released desktops behave the same. **Built in #2508**, one level down so every RPC path gets
-   it: `DatabaseServerImpl.getSpecialUsers(user)` filters by user key; sched and vcell-admin read the whole table
-   through `getAllSpecialUsers` (not an RPC method).
+   wire-compatible), so released desktops behave the same. **Built in #2508** in the RPC handler
+   (`RestDatabaseService.getSpecialUsers`, which `RpcRestlet` calls), filtering by user key; `DatabaseServerImpl` and
+   sched are unchanged.
 3. **Desktop identity facade** (§6): sign-in, connection user (ID-6), `getSpecialUsers`.
 4. **webapp-ng** (§6.1): `users/me` for the identity pages and the role gates.
 5. **Auth0 roles unread** (ID-3): the augmentor stops copying `vcellapi.cam.uchc.edu/roles` into the identity (it keeps

@@ -373,7 +373,7 @@ public class SimulationDatabaseDirect implements SimulationDatabase {
 	}
 
 	public TreeMap<SpecialUser.SPECIAL_CLAIM,TreeMap<User,String>>  getSpecialUsers() throws DataAccessException, SQLException{
-		return databaseServerImpl.getAllSpecialUsers();
+		return databaseServerImpl.getSpecialUsers(null);
 	}
 	
 	@Override

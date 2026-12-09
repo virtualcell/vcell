@@ -14,7 +14,7 @@ import org.vcell.util.document.User;
 
 /**
  * RPC B1 {@code getSpecialUsers} answers the caller's own entries only (docs/api-v2-identity-events-design.md ID-3,
- * {@link DbDriver#onlyEntriesOf}, used by {@link DatabaseServerImpl#getSpecialUsers}), and every desktop that reads it
+ * {@link DbDriver#onlyEntriesOf}, used by the RPC handler {@code RestDatabaseService.getSpecialUsers}), and every desktop that reads it
  * decides the same as with the whole table. The desktop's two callers (master, 8.1.9.03 and 7.7.0.73 alike:
  * {@code SimulationWorkspace.runSimulations} and {@code SolverTaskDescriptionAdvancedPanel}) ask exactly
  * {@link #desktopIsPowerUser}.
