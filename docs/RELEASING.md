@@ -430,7 +430,7 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
       bytes and touches nothing).
 
     It removes only regular files directly in that directory named `<id>.<ext>` or `<id>_<n>.<ext>` (digits; `ext`
-    one of zip, hdf5, mov, gif, jpeg, jpg); never directories, symbolic links, N5 containers or any other name. It runs
+    one of zip, hdf5, mov, gif, jpeg); never directories, symbolic links, N5 containers or any other name. It runs
     once a day at 03:00 (the pod's time zone) and logs each run's totals ("legacy export retention run").
     **Dev, stage and prod mount the same export directory** (`nfs-primary-pvc`, PV `cfs09-vcell-<site>-pv` =
     `cfs09.cam.uchc.edu:/vcell`, subPath `export`, in every site's overlay), so **at most one site may enable it**; it

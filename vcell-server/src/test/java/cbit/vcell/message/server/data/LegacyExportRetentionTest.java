@@ -1,5 +1,6 @@
 package cbit.vcell.message.server.data;
 
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -53,8 +54,7 @@ public class LegacyExportRetentionTest {
 	@Test
 	public void exportFileNames() {
 		for (String name : List.of("5123456789.zip", "7147483647.hdf5", "4611686018427387904.zip", "9223372036854775807.gif",
-				"1.zip", "5123456789.MOV", "5123456789_1.MOV", "5123456789_12.mov", "5123456789.GIF", "5123456789.JPEG",
-				"5123456789.jpg")) {
+				"1.zip", "5123456789.MOV", "5123456789_1.MOV", "5123456789_12.mov", "5123456789.GIF", "5123456789.JPEG")) {
 			assertTrue(LegacyExportRetention.isLegacyExportFileName(name), name);
 		}
 	}
@@ -62,7 +62,7 @@ public class LegacyExportRetentionTest {
 	@Test
 	public void otherNamesAreNotExportFiles() {
 		for (String name : List.of(
-				"5123456789", "5123456789.", ".zip", "5123456789.n5", "5123456789.txt", "5123456789.sh",
+				"5123456789", "5123456789.", ".zip", "5123456789.n5", "5123456789.jpg", "5123456789.txt", "5123456789.sh",
 				"5123456789.zip.part", "5123456789.zip~", "a5123456789.zip", "5123456789a.zip", "-5123456789.zip",
 				"5123456789_.zip", "5123456789__1.zip", "5123456789_1_2.zip", "12345678901234567890.zip",
 				"5123456789 .zip", "5123456789.z ip", "README.md", "index.html", ".htaccess", "n5", "export",
@@ -165,7 +165,7 @@ public class LegacyExportRetentionTest {
 			try {
 				Files.createSymbolicLink(link, target);
 			} catch (UnsupportedOperationException | IOException e) {
-				return;  // no symbolic links on this file system
+				Assumptions.abort("no symbolic links on this file system");
 			}
 
 			LegacyExportRetention.Result r = LegacyExportRetention.sweep(dir, CUTOFF, false);

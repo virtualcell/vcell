@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
@@ -21,6 +22,7 @@ import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -53,7 +55,7 @@ public final class LegacyExportRetention {
 	public static final LocalTime DAILY_AT = LocalTime.of(3, 0);
 
 	/** The extensions {@code ExportServiceImpl} gives the files it writes to the export directory. */
-	static final Set<String> EXTENSIONS = Set.of("zip", "hdf5", "mov", "gif", "jpeg", "jpg");
+	static final Set<String> EXTENSIONS = Set.of("zip", "hdf5", "mov", "gif", "jpeg");
 
 	/** {@code <id>.<ext>} or {@code <id>_<n>.<ext>}; the extension is checked against {@link #EXTENSIONS}. */
 	static final Pattern LEGACY_EXPORT_FILE_NAME = Pattern.compile("[0-9]{1,19}(?:_[0-9]{1,9})?\\.([A-Za-z0-9]{1,8})");
@@ -155,7 +157,8 @@ public final class LegacyExportRetention {
 					continue;  // gone since the listing
 				} catch (IOException e) {
 					failed++;
-					lg.warn("legacy export retention: cannot read attributes of an entry: " + e.getMessage());
+					// the exception message holds the path, i.e. a file name; log only its type
+					lg.warn("legacy export retention: cannot read attributes of an entry: " + e.getClass().getSimpleName());
 					continue;
 				}
 				if (!attrs.isRegularFile()) {
@@ -178,7 +181,7 @@ public final class LegacyExportRetention {
 					}
 				} catch (IOException e) {
 					failed++;
-					lg.warn("legacy export retention: cannot delete an expired file: " + e.getMessage());
+					lg.warn("legacy export retention: cannot delete an expired file: " + e.getClass().getSimpleName());
 				}
 			}
 		}
@@ -224,17 +227,26 @@ public final class LegacyExportRetention {
 			t.setDaemon(true);
 			return t;
 		});
-		scheduleNext(scheduler, exportDir, settings);
+		scheduleNext(scheduler, exportDir, settings, new AtomicReference<>());
 		return scheduler;
 	}
 
-	private static void scheduleNext(ScheduledExecutorService scheduler, Path exportDir, Settings settings) {
+	/**
+	 * The executor fires on a monotonic clock, the delay comes from the wall clock; if they disagree a wake-up can come
+	 * just before {@link #DAILY_AT} and the next one just after it. {@code lastRunDate} keeps that to one run a day.
+	 */
+	private static void scheduleNext(ScheduledExecutorService scheduler, Path exportDir, Settings settings,
+									 AtomicReference<LocalDate> lastRunDate) {
 		Duration delay = delayToNextRun(ZonedDateTime.now(ZoneId.systemDefault()));
 		scheduler.schedule(() -> {
 			try {
-				runOnce(exportDir, settings);
+				LocalDate today = LocalDate.now(ZoneId.systemDefault());
+				if (!today.equals(lastRunDate.get())) {
+					lastRunDate.set(today);
+					runOnce(exportDir, settings);
+				}
 			} finally {
-				scheduleNext(scheduler, exportDir, settings);
+				scheduleNext(scheduler, exportDir, settings, lastRunDate);
 			}
 		}, delay.toMillis(), TimeUnit.MILLISECONDS);
 	}
