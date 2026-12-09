@@ -404,6 +404,20 @@ Run the same way, the same day, as the non-spatial soak ([`api-v2-nonspatial-res
 
 Miss 3 is fixed by #2491 (`400 unsupported-format`, with `info.outputs.vtu`; §12.1). Miss 4 stands: the signed-in re-run still gates step 10.
 
+**FEniCSx, signed in (measured 2026-12-09 on dev).** Sim 326268289 job 0, 20 reps each way, signed in, so RPC D9-D12
+were called as the owner. Every item was **EQUAL** (v2's answer equal to RPC's):
+
+| Read | RPC p50 / p95 | v2 p50 / p95 |
+|---|---|---|
+| B1 `.zattrs` | 24.2 / 1156.7 ms | 19.9 / 23.0 ms |
+| B1 `mesh/Cyt.vtu` (1.4 MB) | 357 / 416 ms | 74 / 92 ms |
+| B2 / D12, 25 files, 24.8 MB | 24.0 / 31.2 s | 3.48 / 3.98 s |
+| B3 samples | 20.8 / 229 ms | 15.7 / 29.1 ms, bytes 417 vs 234 |
+| B4 located samples, 64 points × 2 rows | 56 / 92 ms | **96 / 185 ms, a miss; a fix is in progress** |
+
+B4 is the one miss (over RPC by more than NS-8's about 50 ms at p95). The re-measurement after the next dev release is
+listed in plan §5.1, "Jan 5 scope".
+
 **To re-run** with the same harness, `LiveThinV2SoakMeasurementTest` (vcell-apiclient; how to run it, and its gate, are in the non-spatial design §7.3): items `chombo:113755016:0:DCResasco:14570623:S`, `chombo:103522094:0:DCResasco:14570623:L`, `mb:165035137:0:ZixiangLuo:160437509:S`, `mb:241783082:0:tutorial:2088465:L`. With `VCELL_API_TOKEN` it also calls RPC D23 and compares it with V1. **RPC D21 and D22 write VTU files into the results' storage directory** (§2), so the harness calls them, and compares them with V2 and V3, only when `VCELL_SOAK_RPC_VTU=1` is also set. Decide on that before running it against shared storage. The harness does not yet cover B1-B4 (FEniCSx); add them when a readable bundle is chosen.
 
 ## 10. The facade's other RPC edges
