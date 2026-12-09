@@ -20,6 +20,7 @@ import cbit.vcell.resource.PropertyLoader;
 import cbit.vcell.server.HtcJobID;
 
 public class SimulationMessage implements Serializable {
+	private static final long serialVersionUID = -3133774116261079272L;
 	private final static Logger lg = LogManager.getLogger(SimulationMessage.class);
 
 	

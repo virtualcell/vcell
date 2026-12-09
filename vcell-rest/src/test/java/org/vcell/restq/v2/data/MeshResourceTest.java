@@ -286,6 +286,13 @@ public class MeshResourceTest {
             return real.meshFingerprint(fixtureId);
         }
 
+        /** M1: the Chombo fixture's {@code .mesh.hdf5}, which the desktop reads whatever the 3D viewer data switch says. */
+        @Override
+        public File chomboMeshFile(SimResampleInfoProvider id) {
+            touched.incrementAndGet();
+            return real.chomboMeshFile(fixtureId);
+        }
+
         /** Field blocks read (field values, step 6). */
         final AtomicInteger fieldReads = new AtomicInteger();
         /** When set, reading a field block fails the test's request (a storage stand-in that must not be read). */

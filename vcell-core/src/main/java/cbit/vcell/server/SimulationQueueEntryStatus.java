@@ -18,6 +18,7 @@ import java.util.Date;
  * @author: Jim Schaff
  */
 public class SimulationQueueEntryStatus implements org.vcell.util.Matchable, java.io.Serializable {
+	private static final long serialVersionUID = 1660973118791123706L;
 	private int fieldQueuePriority = 0;
 	private Date fieldQueueDate = null;
 	private SimulationJobStatus.SimulationQueueID fieldQueueID;

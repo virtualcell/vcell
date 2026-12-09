@@ -112,7 +112,7 @@ public class RpcWireCompatibilityTest {
 			problems.add("only " + closure.scannedCount() + " classes scanned for open-type implementors; check RpcWireConfig.SCAN_ANCHORS");
 		}
 		Map<String, Set<String>> allowlist = Map.of(RpcWireConfig.DATA_IMPL, RpcMethodAllowlist.DATA,
-				RpcWireConfig.DB_IMPL, RpcMethodAllowlist.DB);
+				RpcWireConfig.DB_IMPL, RpcMethodAllowlist.DB, RpcWireConfig.SIM_IMPL, RpcMethodAllowlist.DISPATCH);
 		for (Map.Entry<String, List<String>> e : new TreeMap<>(RpcWireConfig.LIVE_METHODS).entrySet()) {
 			String impl = e.getKey();
 			String proxy = RpcWireConfig.PROXY_FOR_IMPL.get(impl);
@@ -305,7 +305,7 @@ public class RpcWireCompatibilityTest {
 				problems.add(e.getKey() + ": class not found (moved or renamed: a new class to deployed desktops)");
 			}
 		}
-		if (prePin.size() < 186) problems.add("pre-pin-uids.tsv lost entries: " + prePin.size() + " < 186");
+		if (prePin.size() < 220) problems.add("pre-pin-uids.tsv lost entries: " + prePin.size() + " < 220");
 		report("a pinned serialVersionUID differs from the value the class had on the wire before the pin", problems,
 				"These values are what deployed desktops compute for the classes. pre-pin-uids.tsv is a historical record and is"
 						+ " not regenerated; restore the declared value.");

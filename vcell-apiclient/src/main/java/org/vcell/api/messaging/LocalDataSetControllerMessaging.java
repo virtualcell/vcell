@@ -49,10 +49,11 @@ public class LocalDataSetControllerMessaging implements DataSetController {
 	/**
 	 * The results reads over /api/v2/data (field values step 9, dataset metadata step 7): D1, D2, D3, D5, D13, D14,
 	 * D15 and D24 go through it; what has no v2 endpoint stays on RPC, its only path (plan D-25: no fallback). The 3D
-	 * viewer's data (D9-D12, D21-D23 and Chombo's D5; docs/api-v2-3d-viewer-data-design.md §8) go through it too, over
-	 * v2 only with its group switch on (SimulationDataV2Facade.VIEWER_DATA_PROPERTY, default off: RPC). So do the
-	 * non-spatial results (D6, D7, D8, D25; docs/api-v2-nonspatial-results-design.md §6), with theirs
-	 * (SimulationDataV2Facade.NON_SPATIAL_PROPERTY, default off: RPC).
+	 * viewer's data (D9-D12 and D21-D23; docs/api-v2-3d-viewer-data-design.md §8) go through it too, over v2 only with
+	 * its group switch on (SimulationDataV2Facade.VIEWER_DATA_PROPERTY, default off: RPC). Chombo's D5 (M1) is not in
+	 * that group: it goes over v2 whatever the group switch says (lead architect, 2026-12-09).
+	 * The non-spatial results (D6, D7, D8, D25; docs/api-v2-nonspatial-results-design.md §6) go through it too, over v2
+	 * only with their own switch on (SimulationDataV2Facade.NON_SPATIAL_PROPERTY, default off: RPC).
 	 */
 	private final SimulationDataV2Facade dataV2;
 

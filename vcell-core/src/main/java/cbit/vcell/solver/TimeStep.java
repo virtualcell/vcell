@@ -21,6 +21,7 @@ import cbit.vcell.math.VCML;
  */
 @SuppressWarnings("serial")
 public class TimeStep implements java.io.Serializable, org.vcell.util.Matchable {
+	private static final long serialVersionUID = -3698338661005360206L;
 		
 	public enum TimeStepDescription {
 		Minimum("KISAO:0000485", "Minimum Time Step"),
