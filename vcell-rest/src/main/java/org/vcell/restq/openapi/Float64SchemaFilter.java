@@ -77,7 +77,10 @@ public class Float64SchemaFilter implements OASFilter {
                 list.setItems(value);
             } else {
                 value.setDescription(current.getDescription());
-                schema.getProperties().put(property, value);
+                // a copy: the scanner may hand over an unmodifiable map (a record's @Schema-annotated component)
+                Map<String, Schema> properties = new java.util.LinkedHashMap<>(schema.getProperties());
+                properties.put(property, value);
+                schema.setProperties(properties);
             }
             usedNullable |= nullable;
             usedPlain |= !nullable;
