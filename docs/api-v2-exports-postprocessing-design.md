@@ -2,8 +2,8 @@
 
 Status: **proposed 2026-12-07, decided 2026-12-09** (lead architect; every question in §10, EX-1 to EX-11 and PP-1
 to PP-7, is decided): EX-1 **against the recommendation** (one endpoint per format; request bodies grouped in five
-families, amended 2026-12-09), EX-8 **against the recommendation** (new N5 under random keys at `/n5Data`, no
-token), the rest as recommended. Nothing here is built.
+families, amended 2026-12-09; display masks computed by the server, 2026-12-09), EX-8 **against the
+recommendation** (new N5 under random keys at `/n5Data`, no token), the rest as recommended. Nothing here is built.
 
 It moves the last two data RPC families the desktop calls, apart from the time-series group, to `/api/v2` as
 **thin v2** (lead architect, 2026-12-06):
@@ -100,7 +100,7 @@ The export job id is a `long` minted per request (`JobRequest.java`); it is also
 | `GeometrySpecs` | mode (`selections`, `slice`, `full`), axis, slice; **`SpatialSelection[]` stored as Java-serialized `byte[][]`** (`GeometrySpecs.java:34-50`) | a sealed choice, only where the format's exporter reads geometry (§4.2); selections need their own DTO |
 | `FormatSpecificSpecs` | one of `ASCIISpecs` (CSV and HDF5), `ImageSpecs` (GIF, JPEG **and animated GIF**), `MovieSpecs` (QuickTime only), `RasterSpecs` (NRRD), `PLYSpecs`, `N5Specs`; UCD and VTK read none | five request families carrying only the fields their exporters read (§4.2) |
 | `ASCIISpecs.simNameSimDataIDs` | **several simulations** in one CSV (the panel's "Choose Sims to export together", `PDEExportDataPanel.java:740-760`), each with its scan constants; `exportMultipleParamScans` selects **several scan jobs** (`ASCIIExporter.java:655-680`) | the tables family's `simulations` list; every simulation and job named is read, so each is access-checked (§4.6) |
-| `DisplayPreferences` (inside `ImageSpecs`, `MovieSpecs`, `PLYSpecs`) | colour mode, scale range, special colours, auto and all-times flags, and **`domainValid`**, a `BitSet` of the mesh indices where the variable is defined, built by the desktop per variable (`PDEExportDataPanel.java:1989-2024`) | `ExportDisplay`; the image renderer reads `domainValid` (`PDEOffscreenRenderer.java:285`), so images and animations carry it (§4.2) |
+| `DisplayPreferences` (inside `ImageSpecs`, `MovieSpecs`, `PLYSpecs`) | colour mode, scale range, special colours, auto and all-times flags, and **`domainValid`**, a `BitSet` of the mesh indices where the variable is defined, built by the desktop per variable (`PDEExportDataPanel.java:1989-2024`, from `DataInfoProvider.isDefined`) | `ExportDisplay`, **without** `domainValid`: the image renderer reads it (`PDEOffscreenRenderer.java:285`), and the export pod computes it from the mesh and the variable's domain (§4.2, decided 2026-12-09) |
 | `OutputContext` | the user's functions, evaluated on the server by the exporters | sent as #8's `FunctionDefinition`s, validated by `ClientFunctions` as #8 does (FM-10) |
 | `HumanReadableExportData`, simulation and context names | labels: model, application, simulation, scan values; copied into the completion event and the desktop's local export history (`CRM.java:2740-2770`). **Two exceptions**: `N5Exporter` reads its `subVolume` map into the N5 metadata (`N5Exporter.java:139-141`), and CSV/HDF5 print the context name and each simulation's name and scan values into the file header (`ASCIIExporter.java:691`) | labels stay optional display data; the sub-volume map moves into the N5 request, and the header text into the tables request (§4.2). `ExportSpecs`'s simulation name is never read |
 
@@ -143,10 +143,11 @@ Read-only listing of the shared export directory from the dev `export` pod (top 
 | `.JPEG` | 817 | 11 KB | 137 KB | 0.95 MB | 2.2 MB |
 | all, 2025-2026 | 2,229 | 3.1 MB | 562 MB | 1.65 GB | 4.9 GB |
 
-- **Requests are small, except image masks**: the six serialized `ExportSpecs` samples are 2.7-6.6 KB (`-ascii`,
-  with two spatial selections, is the largest). A JSON DTO is of the same order; long drawn curves add a few KB. The
-  samples have no `domainValid` mask; a real image or animation request carries one per variable, one bit
-  per mesh element (125 KB for a 10⁶-element mesh, as a `BitSet` in RPC today). Step 1 measures real request sizes.
+- **Requests are small**: the six serialized `ExportSpecs` samples are 2.7-6.6 KB (`-ascii`, with two spatial
+  selections, is the largest). A JSON DTO is of the same order; long drawn curves add a few KB. An RPC image or
+  animation request also carries a `domainValid` mask per variable, one bit per mesh element (125 KB for a
+  10⁶-element mesh); a v2 request carries none, because the server computes it (§4.2). Step 1 measures real request
+  sizes.
 - **Downloads are large**: an HDF5 export over 2 GB cannot be downloaded by today's desktop at all (the in-memory
   buffer), and 1 % of them are.
 - N5 containers were not measured (a per-user tree on the same volume); step 1 does it, read-only.
@@ -372,9 +373,7 @@ record ExportFull(Integer axis)                 // tables, images, animations: t
 sealed interface ExportSelection permits VolumePointSelection, VolumeCurveSelection,
         MembranePointSelection, MembraneCurveSelection             // discriminator "kind"
 record ExportDisplay(String colorMode, Double scaleMin, Double scaleMax, List<Integer> specialColors,
-        boolean auto, boolean allTimes,
-        String domainValid)                     // images and animations only: base64 BitSet.toByteArray()
-                                                // of the defined mesh indices; null = everywhere
+        boolean auto, boolean allTimes)         // no domain mask: the export pod computes it (§4.2)
 record ExportLabels(String bioModelName, String applicationName, String simulationName, String applicationType,
         List<String> scanParameterValues, boolean nonSpatial)     // HumanReadableExportData, display only
 
@@ -411,11 +410,72 @@ record ExportN5Location(String containerUrl, String datasetName)
 - **Header text is not a label.** A table's `contextName`, and each simulation's `name` and scan constants, are
   printed into the CSV or HDF5 header (`ASCIIExporter.java:691`). They are optional text, never interpreted; when
   absent the header prints an empty string.
-- **Display masks.** `ExportDisplay.domainValid` is the desktop's per-variable mask of where the variable is
-  defined; the image renderer uses it for the not-in-domain colour and the automatic scale range
-  (`PDEOffscreenRenderer.java:66-111`, :285). It is one bit per mesh element (§2.5), base64 in JSON. PLY's exporter
-  does not read it (`RasterExporter.java:547` is commented out), so a PLY display carries none. Computing the mask on
-  the server instead would be new behaviour (thin v2 evaluates where RPC evaluates); it is a later option.
+- **Display masks: computed by the server** (lead architect, 2026-12-09). RPC's `DisplayPreferences.domainValid` is
+  built by the desktop, and the image renderer reads it for the not-in-domain colour and the automatic scale range
+  (`PDEOffscreenRenderer.java:66-111`, :285-305). A v2 request carries no mask: the export pod computes one per
+  variable while it maps the request to `ExportSpecs` (it already reads the mesh there, §4.3) and puts it in that
+  variable's `DisplayPreferences`, so `IMGExporter` runs unchanged.
+  - **The desktop today.** `PDEExportDataPanel.startExport` (:1985-2028), for images, animations and PLY: for each
+    variable it takes the `DataIdentifier` of that name from the viewer's `PDEDataContext` (:1992-1997; the stored
+    variables and the user's functions, as the server lists them with the `OutputContext`), sizes the mask
+    `mesh.getDataLength(type)` (:2006-2008), and sets bit `j` where `DataInfoProvider.isDefined(identifier, j)`
+    (:2010-2014; `vcell-core/…/simdata/DataInfoProvider.java:31-57`) holds:
+    1. no domain, or type `POSTPROCESSING`: set (:34-36);
+    2. a Chombo mesh: set where the viewer's current values are not NaN (:38-41), see the Chombo bullet below;
+    3. `VOLUME`, `VOLUME_REGION`: set where the geometry sub-volume of element `j`'s handle
+       (`mesh.getSubVolumeFromVolumeIndex(j)`, named by `SimulationWorkspaceModelInfo.getVolumeNameGeometry`,
+       `vcell-client/…/client/data/SimulationWorkspaceModelInfo.java:194-209`, from the open document's geometry)
+       has no name or the domain's name (:42-46);
+    4. `MEMBRANE`, `MEMBRANE_REGION`: set where `mesh.getMembraneSubdomainNamefromMemIndex(j)` is the domain's name
+       (:47-51);
+    5. a lookup that throws: clear (:53-56, logged).
+
+    Apart from rule 2, nothing the user chose in the viewer enters: not the ROI, the slice, the scale, the colour
+    mode or the other display choices. Without a `DataInfoProvider` (no model info) the mask is null.
+  - **The server's rule**, per variable, from the dataset's mesh and the variable's `DataIdentifier` as the dataset
+    lists it with the request's functions (`DataServerImpl.getDataIdentifiers(outputContext, …)`, :90, the list the
+    desktop's own comes from over RPC; a dataset function's domain from its `.functions` entry, a request function's
+    from `FunctionDefinition.domain`, as the desktop's `AnnotatedFunction` carries it): the mask has
+    `mesh.getDataLength(type)` bits; all set for no domain or `POSTPROCESSING`; otherwise bit `j` is set unless
+    **`FieldValuesMapper.outsideDomain(mesh, kind, domain)`** sets it (`vcell-api-mapping`, FM-5: what v2 field
+    values already mask by, `FieldReader.java:491`). That reads the compartment name of each region from the results'
+    `.subdomains`, where the desktop reads the document geometry's sub-volume name by handle; math generation names
+    each compartment after its sub-volume (`DiffEquMathMapping.java:2247`), so the two agree for the simulation's own
+    geometry. The membrane rule is the desktop's (the same `.subdomains` names). Region types never reach the mask's
+    reader: the renderer draws only `VOLUME`, `POSTPROCESSING` and `MEMBRANE` (`PDEOffscreenRenderer.java:157-217`
+    throws for the rest). A PLY display gets none: its exporter does not read it (`RasterExporter.java:547` is
+    commented out).
+  - **Where `outsideDomain` cannot tell**, it reports nothing outside, which is not always the desktop's answer:
+    - finite volume results without a `.subdomains` file (older runs; FM §2.2: their subdomain names are null): the
+      desktop still names volume elements from the document's geometry, so the server takes the same handle →
+      sub-volume name map from the
+      simulation's stored geometry, read by rest-data (which holds the database) and carried in the queued message,
+      for such results only. A membrane variable with a domain makes the desktop's lookup throw on every element, so
+      its mask is empty; the renderer reads an empty mask as "everywhere" for a volume (`isEmpty()`, :111) but as
+      "nowhere" for membrane segments (:71, all drawn in the not-in-domain colour). The server reproduces the empty
+      mask.
+    - moving boundary: the same lookups; whether the desktop's viewer offers image exports of moving boundary results
+      is checked in step 1, and the rule settled with the lead architect if it does.
+    - Chombo: its own rule (next bullet).
+  - **Chombo: each variable masked by its own undefined values, at each exported time** (lead architect,
+    2026-12-09). On a Chombo mesh the desktop's `isDefined` sets bit `j` where `pdeDataContext.getDataValues()[j]`
+    is not NaN (`DataInfoProvider.java:38`). Those are the values of the variable **displayed in the viewer, at the
+    time displayed** (`PDEDataContext.java:136`, set at :379), not of the variable being exported, so RPC's mask
+    depends on what was on screen when the user pressed Export. The panel offers the image formats for every solver
+    (`PDEExportDataPanel.java:1692-1715`). That dependence is an RPC defect, and v2 does not reproduce it. On a
+    Chombo mesh the server's mask for each exported variable, at each exported time, has bit `j` set unless that
+    variable's own value at `j` at that time is undefined: NaN, or FM-8's sentinel (`FieldValuesMapper.chomboSentinel`;
+    RPC's data read has already turned the sentinel into NaN by the time the renderer sees it). The domain rules above
+    do not apply (`outsideDomain` cannot tell on Chombo). A mask per time is not something `DisplayPreferences` can
+    carry (one per variable), so the renderer builds it: `PDEOffscreenRenderer.setVarAndTimeAndDisplay` (:282-288)
+    already reads the variable's values at the frame's time, and on the v2 path, for a Chombo dataset, it computes the
+    mask from them before the scale range and the image. The switch is set only by the v2 mapper (a flag beside the
+    display preferences), so the RPC path's output is unchanged.
+  - **Known, accepted deviation from RPC.** A v2 Chombo image or animation differs from RPC's only when the variable
+    or the time on screen at Export was not the one exported (with them equal, both masks are the variable's own NaN
+    set; for an animation, RPC's mask is the on-screen time's for every frame, v2's is each frame's own). The
+    difference goes into the release notes when the exports desktop switch (step 11) ships. §7.2 compares v2 with RPC
+    for Chombo only with the exported variable and time on screen.
 - **Dropped: set by the desktop, read by no exporter of the formats named.** None is on the wire; the mapper
   fills each with the value shown:
 
@@ -434,7 +494,7 @@ record ExportN5Location(String containerUrl, String datasetName)
   | `MovieSpecs.encodingFormat` | `MediaSettingsPanel:768` (GIF or JPEG choice) | none: QuickTime frames are always JPEG (`IMGExporter.java:721`) | `FORMAT_JPEG` |
   | `MovieSpecs.compressionType` | `MediaSettingsPanel`, always `CODEC_JPEG` | none | `CODEC_JPEG` |
   | `PLYSpecs.bIncludeTextures` | panel, always `true` | none (only `equals`/`toString`) | `true` |
-  | `DisplayPreferences.domainValid` for PLY | panel | none (commented out) | null |
+  | `DisplayPreferences.domainValid` for PLY | panel | none (commented out) | null (images and animations: the server's mask, above) |
   | `RasterSpecs` for UCD and VTK | none (whatever the last dialog left; null on a first export) | none | null |
   | `N5Specs.dataType` | `N5SettingsPanel:269`, always `PDE_VARIABLE_DATA` | none | `PDE_VARIABLE_DATA` |
   | `N5Specs.subVolumeMapping` | panel | never `N5Exporter`; v1's listener copies it into the labels' map, which the exporter reads (`ExportRequestListenerMQ.java:145-148`) | `subVolumes` (both maps) |
@@ -593,7 +653,7 @@ audit (§2.6):
 
 | Setting | Default | Effect |
 |---|---|---|
-| `vcell.api.data.export-body-max-bytes` (new) | 8 MB | X1 bodies over it: `413` before the body is read (the `FieldValuesQueryBodyLimit` pattern, #8). Sized for the display masks of images and animations (one bit per mesh element per variable, §4.2), not for the few KB the other families need; step 1's request sizes set the final value |
+| `vcell.api.data.export-body-max-bytes` (new) | 256 KB | X1 bodies over it: `413` before the body is read (the `FieldValuesQueryBodyLimit` pattern, #8). No body carries a mesh-sized array (the server computes the display masks, §4.2): the largest measured request is 6.6 KB (§2.5), and #8 caps a whole query body, functions included, at 64 KB (`ClientFunctions.MAX_BODY_BYTES`); step 1 checks the longest drawn curves against it |
 | `vcell.api.data.export-active-max` (new) | 4 per user | a fifth active (`assembling`, `started`, `progress`) export: `429 too-many-requests` with `Retry-After: 30` |
 | `vcell.export.timeout` (new, export pod) | 4 h | §4.3 |
 | `vcell.export.retention` (new, export pod) | 30 days | §4.5 |
@@ -609,7 +669,6 @@ audit (§2.6):
   | geometry absent | `csv` and `hdf5` with data type `variables`; `gif`, `jpeg`, `animated-gif`, `quicktime`, `nrrd` |
   | `full` without `axis` / `full` with `axis` | tables, images, animations / `nrrd` |
   | a format-only field (bold in §4.1) on another path of its family, or missing on its own path | `layout` on `hdf5`; `quality` on `gif`; `looping` on `quicktime`; `quality`, `qtvr` on `animated-gif`; `layout`, `separateHeader`, `geometry` off `nrrd`; `displays` off `ply` |
-  | `domainValid` in a PLY display | `ply` |
   | layout `time-sim-var` without `selections` geometry or with more than one job (the exporter refuses both, `ASCIIExporter.java:494-496`) | `csv` |
   | more than one simulation whose `jobIndexes` differ; data type `particles` with more than one simulation or job | `csv`, `hdf5` |
   | `displays` count different from `variables` | images, animations, `ply` |
@@ -739,10 +798,27 @@ Spectral and oasdiff (additive).
   `ExportSpecs`, and the v2 path (X1 → queue → consumer → file) with the mapped request, and compare the outputs:
   zip **entries** by name and content (zip timestamps differ), CSV text, HDF5 datasets by `jhdf` (values bit-equal,
   attributes equal), NRRD, UCD, VTK and PLY bytes, GIF/JPEG/QuickTime decoded frames (pixel-equal), N5 datasets by
-  chunk. The image and animation cases include a display mask (`domainValid`) on a geometry with two
-  sub-volumes, so the not-in-domain colour is compared. Plus the request mapper on the six rpc-wire `ExportSpecs`
-  samples, each through its family as §4.2's table maps it, and the events: same sequence of states, the same
-  `dataId` and labels.
+  chunk. The image and animation cases run on a geometry with two sub-volumes and a membrane, with the RPC side
+  given the desktop's mask and the v2 side none, so the not-in-domain colour the server's mask produces is compared.
+  Plus the request mapper on the six rpc-wire `ExportSpecs` samples, each through its family as §4.2's table maps
+  it, and the events: same sequence of states, the same `dataId` and labels.
+- **Display masks** (§4.2), on a finite-volume fixture with two compartments and a membrane, and on one without a
+  `.subdomains` file: the server's mask equals the desktop's bit for bit. The desktop's is computed as
+  `PDEExportDataPanel.startExport` does (`DataInfoProvider.isDefined` over `getDataLength`, with a
+  `SimulationModelInfo` naming the fixture geometry's sub-volumes). Cases: a volume variable with a domain, a
+  membrane variable with a domain, a dataset function and a request function with a domain, a variable without one.
+  Then GIF and animated GIF on the v2 path (server mask) equal RPC's output (desktop mask), decoded frames
+  pixel-equal, for a volume and a membrane variable. **Negative control**: the same comparisons with a request
+  function whose `domain` names the other compartment must show different masks and different frames (the
+  not-in-domain colour moves), so a mask that is ignored, or computed from the wrong domain, fails the test.
+- **Chombo masks** (§4.2), on a Chombo fixture whose variables have undefined elements (NaN after RPC's read) that
+  differ between variables and between times: for each exported variable at each exported time, the server's mask
+  equals the set of that variable's own defined elements at that time (neither NaN nor the sentinel), and an
+  animated GIF's frames use each frame's own mask. Equality with RPC is asserted only with the exported variable
+  and time "on screen" (the RPC request built with the desktop's mask from that variable and time). **Negative
+  control**: the mask computed from another variable, or from another time of the same variable, must differ from
+  the exported variable's own mask and produce different frames, so a renderer that kept RPC's fixed mask, or read
+  the wrong variable, fails the test.
 - **Post-processing**, on `fv3d_1003`, `SimID_946368938`, `MembraneFrap3D` (statistics only) and `scan_1002` jobs 0-1:
   P1 against Info (every field; statistic values bit-equal by `doubleToRawLongBits`; the function map equal for an
   `OutputContext` with a post-processing function); P2 against DataValues at every time; P3 against TimeSeries for the
@@ -787,7 +863,8 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
 3. **DTOs and mappers** (vcell-api-dto, vcell-api-mapping): §4.2 and §5.2: the five family requests
    (`TableExportRequest`, `ImageExportRequest`, `AnimationExportRequest`, `VolumeExportRequest`,
    `N5ExportRequest`) ↔ `ExportSpecs` (selections against a mesh, the tables' simulations rebuilt as
-   `SimNameSimDataID`s, the dropped fields set to their fixed values), the `invalid-options` checks of §4.8,
+   `SimNameSimDataID`s, the dropped fields set to their fixed values, each display's mask computed from the mesh,
+   and for Chombo the renderer's per-frame mask on the v2 path, §4.2), the `invalid-options` checks of §4.8,
    `ExportJob`, the post-processing records; round-trip tests on the six rpc-wire samples (§4.2's table) and on a
    built `ExportSpecs` for each format without a sample.
 4. **Export pod.** The v2 consumer on `export-request` (message `version`), owner registration with SEEC, the v2
@@ -809,7 +886,7 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
    s3proxy. X4 is not built.
 10. **Measure on dev** (§7.4) after a soak.
 11. **Desktop facade** (§6), within budget. Desktop help (`UserDocumentation/`): exports download through VCell;
-    post-processing results viewable signed out.
+    post-processing results viewable signed out. Release notes: the Chombo image-mask deviation from RPC (§4.2).
 12. **Retirement** (later, by telemetry, D-24): v1 `exportN5` and `exportStatus`, the in-memory export status queue
     and the SSE stream, `vcell.exporter` as a build property (plan §3.5: one image, runtime configuration), and the
     RPC export path once `VCELL_CLIENT_MINIMUM_VERSION` passes the baseline. Closing the old per-user N5 paths is
@@ -842,11 +919,6 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
 - **Selections.** `SpatialSelectionMembrane` holds membrane indices and a sampled curve built against the mesh; the
   mapper must rebuild it bit-for-bit. The six samples and step 1's inventory bound the risk; an unmappable selection
   is `400 unsupported-selection`, never a different export.
-- **Display masks in request bodies.** Images and animations carry a mesh-sized mask per variable (§4.2), which
-  RPC carries today inside its Java-serialized request. A large 3D mesh with several variables approaches the 8 MB
-  body cap (§4.8). Step 1 measures real request sizes; if they come near it, computing the mask on the server from
-  the mesh and the variable's domain (what `DataInfoProvider.isDefined` does on the desktop) is the alternative,
-  and a decision for the lead architect.
 - **pyvcell** uses v1 `exportN5` and `/export/status` (`vcml_remote.py:118-160`); both keep working until step 12.
   Step 13 moves its remote results off N5 (EX-8 direction).
 - **vcell-fiji** reads N5 only through `/n5Data` with an S3 reader and no credentials (§2.6). EX-8's decision keeps that
@@ -866,6 +938,10 @@ type, one lifecycle; (c) puts domain classes on the wire, which NS §3 and the w
 _Decided 2026-12-09 (lead architect): EX-1, **not the recommendation**: option (b), and per format rather than per family: one endpoint per format, `POST /api/v2/data/exports/{format}` (twelve, §4.1). This changes the proposal: §4.1's endpoint list and §4.2's request types are adjusted; X2-X4 are unchanged._
 
 _2026-12-09: request bodies grouped by family (lead architect: break apart the RPC request where easy). The twelve paths and operationIds stay; the request bodies no longer each carry the whole RPC `ExportSpecs` (one shared `ExportData` with every format's geometry and selections, and per-format options records such as an `ImageExportOptions` mixing still-image and animation fields). They fall into five families, each carrying only what its exporter reads (§4.1, §4.2): tables (`csv`, `hdf5`: a `simulations` list replacing the single simulation and `ASCIISpecs`' extra ones; geometry selections, slice or full), images (`gif`, `jpeg`), animations (`animated-gif` on `ImageSpecs`, `quicktime` on `MovieSpecs`), volumes and meshes (`nrrd`, `ucd`, `vtk-image`, `vtk-unstructured`, `ply`: geometry for NRRD only) and N5 (no geometry). No client time array; selections as DTOs; labels optional display data; fields no exporter reads dropped (§4.2's table); the format only from the path. Still thin v2: the export pod maps each family request back to the same `ExportSpecs`. A body that does not fit its path is `400 invalid-options` (§4.8)._
+
+_2026-12-09: server computes the domain mask (lead architect). `ExportDisplay` loses `domainValid`; the export pod computes each image and animation variable's mask from the dataset's mesh and the variable's domain (a function's own domain), by the desktop's `DataInfoProvider.isDefined` rule, through FM-5's `FieldValuesMapper.outsideDomain` (§4.2). The X1 body cap returns to 256 KB (§4.8), and the risk on mesh-sized request bodies is gone. On Chombo results the desktop's mask follows the variable and time displayed in the viewer, not the exported ones (§4.2)._
+
+_2026-12-09: Chombo masks (lead architect). On Chombo the server masks each exported variable by its own undefined values (NaN, FM-8's `chomboSentinel`) at each exported time; the renderer builds that mask per frame on the v2 path (§4.2). RPC's dependence on the variable and time on screen is treated as an RPC defect. v2 differs from RPC only when a different variable or time was on screen; that known, accepted deviation goes into the release notes when the exports desktop switch ships (§4.2, §7.2)._
 
 **EX-2. Where the export runs and how the request reaches it.**
 (a) rest-data validates, checks access and records the job, then publishes to Artemis `export-request`; the export pod
