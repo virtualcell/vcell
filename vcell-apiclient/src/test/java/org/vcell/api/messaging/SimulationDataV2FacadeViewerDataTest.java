@@ -340,6 +340,28 @@ public class SimulationDataV2FacadeViewerDataTest {
         assertEquals(List.of(), rpc.calls3d);
     }
 
+    /**
+     * A function the server does not evaluate on the VTU mesh (a size function, a Chombo membrane function) is a
+     * {@code 400 unsupported-variable} whose detail says why; the desktop's message carries that reason (the viewer
+     * shows it), not a server error.
+     */
+    @Test
+    public void aVtuFunctionTheServerDoesNotEvaluateSaysWhy() {
+        SimulationDataV2Facade f = facade();
+        v2.info = req -> SimulationDataV2FacadeTest.Reply.ok(info(ResultsFormat.CHOMBO), "\"i\"");
+        String reason = "Function 'C' has no values on the VTU mesh of subdomain1: function 'C' calls vcRegionVolume(),"
+                + " which is not evaluated on Chombo VTU meshes.";
+        String body = "{\"type\":\"/api/problems/validation-failed\",\"title\":\"The request failed validation\","
+                + "\"status\":400,\"detail\":\"" + reason + "\",\"errors\":[{\"field\":\"variable\",\"code\":\""
+                + FieldValuesMapper.UNSUPPORTED_VARIABLE + "\",\"message\":\"" + reason + "\"}]}";
+        v2.vtu = r -> SimulationDataV2FacadeTest.Reply.fail(new ApiException(400, "HTTP 400", null, body));
+        DataAccessException e = assertThrows(DataAccessException.class, () -> f.getVtuMeshData(NONE, ID, VAR, 0.5));
+        assertTrue(e.getMessage().contains("calls vcRegionVolume(), which is not evaluated on Chombo VTU meshes"), e.getMessage());
+        assertTrue(e.getMessage().startsWith("Reading C of "), e.getMessage());
+        assertFalse(e.getMessage().toLowerCase(java.util.Locale.ROOT).contains("internal"), e.getMessage());
+        assertEquals(List.of(), rpc.calls3d, "never RPC");
+    }
+
     @Test
     public void vtuFailuresAreDataAccessExceptionsAndNeverRpc() {
         SimulationDataV2Facade f = facade();
