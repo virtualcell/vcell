@@ -19,6 +19,9 @@ final class RpcWireConfig {
 	static final String DB_IMPL = "cbit.vcell.modeldb.DatabaseServerImpl";
 	static final String DATA_PROXY = "cbit.vcell.message.server.bootstrap.client.RpcDataServerProxy";
 	static final String DB_PROXY = "cbit.vcell.message.server.bootstrap.client.RpcDbServerProxy";
+	/** sched's handler for the SimReqQueue (an inner class of SimulationDispatcher) and the desktop's proxy for it */
+	static final String SIM_IMPL = "cbit.vcell.message.server.dispatcher.SimulationDispatcher$SimulationServiceImpl";
+	static final String SIM_PROXY = "cbit.vcell.message.server.bootstrap.client.RpcSimServerProxy";
 
 	/**
 	 * The RPC methods a current desktop still calls, by service implementation. This is the "live" scope of the
@@ -61,10 +64,14 @@ final class RpcWireConfig {
 					"doTestSuiteOP",
 					"getSimulationXML",
 					"getTestSuite",
-					"getTestSuiteInfos"));
+					"getTestSuiteInfos"),
+			SIM_IMPL, List.of(
+					// the jobs dialog: SimulationControllerV2Facade sends a query no /api/v2 endpoint can answer (another
+					// user's jobs, a compute host, a job id ...) over RPC, its only path
+					"getSimpleJobStatus"));
 
 	/** The proxy that sends each service's calls; its public methods are named after the remote methods. */
-	static final Map<String, String> PROXY_FOR_IMPL = Map.of(DATA_IMPL, DATA_PROXY, DB_IMPL, DB_PROXY);
+	static final Map<String, String> PROXY_FOR_IMPL = Map.of(DATA_IMPL, DATA_PROXY, DB_IMPL, DB_PROXY, SIM_IMPL, SIM_PROXY);
 
 	/**
 	 * Public proxy methods a current desktop does not call over RPC (no reachable caller, or the desktop goes
@@ -92,7 +99,12 @@ final class RpcWireConfig {
 					"groupRemoveUser",
 					"groupSetPrivate",
 					"groupSetPublic",
-					"replacePreferences"));
+					"replacePreferences"),
+			// start, stop and status reads go over /api/v2 (SimulationControllerV2Facade: always v2, never a fallback)
+			SIM_PROXY, Set.of(
+					"getSimulationStatus",
+					"startSimulation",
+					"stopSimulation"));
 
 	/**
 	 * Classes on the wire regardless of method: the request envelope the desktop posts, and RuntimeException, the
@@ -105,7 +117,7 @@ final class RpcWireConfig {
 	/**
 	 * Fields the walk does not follow although Java serialization would, because no live call can put a value
 	 * there. Each needs a reason; without these the static closure balloons to every model class. A cut need not be
-	 * reached in the live scope: fieldSimulation only matters while getSimpleJobStatus (allowlist, not live) is in it.
+	 * reached in the live scope: fieldSimulation is reached through getSimpleJobStatus (SimpleJobStatus.simulationMetadata).
 	 */
 	static final Map<String, String> CUT_FIELDS = new TreeMap<>(Map.of(
 			// Was a cut; made transient in this change (a binding, like ASTIdNode.symbolTableEntry). Kept so the walk

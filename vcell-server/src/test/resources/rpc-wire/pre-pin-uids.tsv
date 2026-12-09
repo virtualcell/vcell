@@ -188,3 +188,40 @@ org.vcell.util.document.VersionFlag	-718656832201254501
 org.vcell.vis.io.VtuFileContainer	-3548173886900477434
 org.vcell.vis.io.VtuFileContainer$VtuMesh	-7925681955496091254
 org.vcell.vis.io.VtuVarInfo	-4213073346753203175
+# Added 2026-12-09, when getSimpleJobStatus joined the live scope: the 34 unpinned classes it brought in, measured the same way on
+# ddcc4f9097, the parent of 8cfc1f11f9 (#2451). Each equals the class's computed value on master, except RunningStateInfo
+# (changed by #2451) and RefinementRoi (changed by #2496), which are pinned back to these values.
+cbit.vcell.math.Constant	7594589229836939671
+cbit.vcell.server.BioModelLink	6005969088806584570
+cbit.vcell.server.HtcJobID	1702041936352295757
+cbit.vcell.server.MathModelLink	-4914064101203826805
+cbit.vcell.server.RunningStateInfo	2536080454675987159
+cbit.vcell.server.SimpleJobStatus	5710386264298286225
+cbit.vcell.server.SimpleJobStatusQuerySpec	8443278261975540699
+cbit.vcell.server.SimulationDocumentLink	7424649746442790913
+cbit.vcell.server.SimulationExecutionStatus	-2533079240703766667
+cbit.vcell.server.SimulationJobStatus	-9727236476929635
+cbit.vcell.server.SimulationQueueEntryStatus	1660973118791123706
+cbit.vcell.server.StateInfo	-737234064860988711
+cbit.vcell.server.WaitingStateInfo	-1803025038353156805
+cbit.vcell.solver.DefaultOutputTimeSpec	-5959650952905927872
+cbit.vcell.solver.ErrorTolerance	-7905910469158837256
+cbit.vcell.solver.ExplicitOutputTimeSpec	4407028850928466761
+cbit.vcell.solver.LangevinSimulationOptions	-6124785148035167307
+cbit.vcell.solver.NFsimSimulationOptions	849766564678515373
+cbit.vcell.solver.NonspatialStochHybridOptions	2472738830438214915
+cbit.vcell.solver.NonspatialStochSimOptions	-603378216101263008
+cbit.vcell.solver.OutputTimeSpec	-1613542990820999413
+cbit.vcell.solver.SimulationMetadata	9101224731624838808
+cbit.vcell.solver.SmoldynSimulationOptions	4883365636261907341
+cbit.vcell.solver.SolverTaskDescription	-7711794342288983692
+cbit.vcell.solver.SundialsPdeSolverOptions	-1572075268787455605
+cbit.vcell.solver.TimeBounds	3232357741383879600
+cbit.vcell.solver.TimeStep	-3698338661005360206
+cbit.vcell.solver.UniformOutputTimeSpec	5595029838508783763
+cbit.vcell.solver.server.SimulationMessage	-3133774116261079272
+cbit.vcell.solvers.mb.MovingBoundarySolverOptions	-8128705877746417158
+org.vcell.chombo.ChomboSolverSpec	-3636591282362700458
+org.vcell.chombo.RefinementRoi	3024107315149238791
+org.vcell.chombo.TimeInterval	-8555768835080081481
+org.vcell.util.document.VCellServerID	-3973458865354149764
