@@ -346,7 +346,7 @@ public cbit.vcell.solver.ode.ODESimData getODEData(VCDataIdentifier vcdID) throw
 
 	@Override
 	public LangevinBatchResultSet getLangevinBatchResultSet(VCDataIdentifier vcdataID) throws DataAccessException, RemoteProxyException {
-		if (lg.isTraceEnabled()) lg.trace("LocalDataSetControllerMessaging.getODEData(vcdID=" + vcdataID + ")");
+		if (lg.isTraceEnabled()) lg.trace("LocalDataSetControllerMessaging.getLangevinBatchResultSet(vcdID=" + vcdataID + ")");
 		try {
 			return dataV2.getLangevinBatchResultSet(vcdataID);
 		} catch (DataAccessException e){
