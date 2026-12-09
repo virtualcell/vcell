@@ -23,6 +23,16 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   still answer a prefix). A signed-out user can then view public Chombo and moving-boundary results in the 3D viewer.
   With it off (the default) these calls stay on RPC.
 
+### Fixed
+- Data service: functions of Chombo results in the 3D viewer (VTU field values,
+  `/api/v2/data/.../vtu/field-values` and RPC `getVtuMeshData`) failed with `500` ("unable to find data for variable
+  x"): the evaluation looked every name up as a variable stored in the cell's own domain. Functions are now evaluated
+  as the 2D viewer evaluates them: `x`, `y`, `z` are the cell centre, `t` the time, a function of other functions is
+  substituted, and a variable stored only in another domain is NaN there. A function that has no values on the VTU
+  mesh (a size or field function, a Chombo membrane function, which RPC answered as all zeros) is now `400`
+  `unsupported-variable` with the reason, shown by the desktop. Moving-boundary membrane variables answer "no VTU
+  values" (`400`) instead of failing to evaluate (`500`).
+
 ### Changed
 - Desktop installers: prod (`rel`) installers are now built with the browser 3D field viewer and FEniCSx **on**
   (`-Dvcell.fieldViewer.enabled=true`, `-Dvcell.fenics.enabled=true`), like dev and stage; both go live on prod at the

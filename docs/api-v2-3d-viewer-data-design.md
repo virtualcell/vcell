@@ -149,6 +149,19 @@ Notes:
   the client. RPC trusted the client's `VtuVarInfo.functionExpression`, and Chombo evaluates it
   (`ChomboVtkFileWriter.evaluateFunction`). The Facade refuses a non-empty `OutputContext` with a
   `DataAccessException` before sending any request. No caller sends one.
+- **Functions on VTU meshes** (added 2026-12-09). Chombo evaluates a volume function per VTU cell
+  (`ChomboVtkFileWriter.evaluateFunction`) as the cartesian path does on a Chombo mesh: a variable stored in the cell's
+  domain is its value, `x`/`y`/`z` the cell centre on its level (`origin + (i + ½)·extent/N`), `t` the time, a variable
+  stored only in another domain NaN; functions of functions are substituted first (`DataSetControllerImpl`). Until
+  then every name was looked up as a variable of the cell's domain, so every function of `x` or of another domain's
+  variable was a `500` (dev, a two-domain run, 8.3.9.01). What the writers do not evaluate throws
+  `VtuFunctionNotEvaluatedException`, which V3 answers `400 validation-failed`, code `unsupported-variable`, with the
+  reason in the detail: a function calling `vcRegionVolume`, `vcRegionArea` or a field, a name that is no variable of
+  the results, and a Chombo membrane function (RPC answered all zeros). RPC keeps the message. A moving boundary lists
+  its functions without an expression and evaluates them on its mesh (`getSimDataBlock`); its membrane variables have
+  no VTU values, now answered `null` (`400`) without evaluating them, where `normalX()` functions failed (`500`).
+  Chombo's D23 still lists only functions without a domain (a domain-scoped function's domain, `subdomain1`, never
+  equals the VTU domain name, `subdomain1.vol0`); not changed here.
 - **Finite volume and COMSOL VTU are refused** with `400 validation-failed`, code `unsupported-format`. Finite volume
   VTU needs Python, and no live caller reads it: FVS builds finite-volume grids from #4-#6. COMSOL is dead
   (FM §1.3).
