@@ -126,6 +126,15 @@ slower but gives better error messages.
   equations as algebraic discretization equations which exactly preserves conservation laws. Similar
   to the finite difference method, values are calculated at discrete places on a meshed geometry.
 
+- **FEniCSx Finite Element (Experimental):** a finite-element solver. Instead of a rectangular
+  grid, it builds a mesh of triangles (2D) or tetrahedra (3D) that follows each membrane, from an
+  analytic geometry or a segmented image, and solves the reaction-diffusion equations on it. It
+  also runs moving-boundary applications, in 2D and 3D. It runs on the VCell servers, or on your
+  own computer with Docker, and its results open in the
+  [3D field viewer](Results/Spatial/FieldViewer3D.md). See
+  [FEniCSx Finite Element Solver](FEniCSxSolver.md) for what it supports and when to choose it,
+  and [Running FEniCSx Simulations](FEniCSxRunning.md).
+
 **Stochastic Spatial Solvers**
 
 Virtual Cell incorporates the Smoldyn(Smoluchowski Dynamics) to stochastically solve spatial
