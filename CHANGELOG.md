@@ -23,6 +23,12 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   still answer a prefix). A signed-out user can then view public Chombo and moving-boundary results in the 3D viewer.
   With it off (the default) these calls stay on RPC.
 
+### Changed
+- Desktop installers: prod (`rel`) installers are now built with the browser 3D field viewer and FEniCSx **on**
+  (`-Dvcell.fieldViewer.enabled=true`, `-Dvcell.fenics.enabled=true`), like dev and stage; both go live on prod at the
+  Jan 5, 2027 cutover (team decision 2026-12-07, superseding #2471's prod default). The per-site gates stay in
+  `docker/swarm/serverconfig-uch.sh` as a kill switch. Affects only prod installer builds.
+
 ## [8.3.7.19] - 2026-12-07
 
 **Highlights.** Anonymous callers of `/api/v1` read public documents again instead of getting `500`, and Chombo
