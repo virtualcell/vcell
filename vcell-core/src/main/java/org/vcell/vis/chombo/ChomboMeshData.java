@@ -89,6 +89,12 @@ public class ChomboMeshData {
 		return new String[] { BUILTIN_VAR_MEMBRANE_INDEX };
 	}
 
+	/** True when {@link #getVolumeCellData} has values of {@code var} in this domain (a built-in or a stored component). */
+	public boolean hasVolumeData(String var) {
+		return builtinNamesList.contains(var)
+				|| componentNamesList.contains(var) || componentNamesList.contains(var+".vol0") || componentNamesList.contains(var+".vol1");
+	}
+
 	public double[] getVolumeCellData(String var, List<? extends ChomboCellIndices> cellIndices) {
 		double[] cellData = new double[cellIndices.size()];
 		Arrays.fill(cellData, -1);
