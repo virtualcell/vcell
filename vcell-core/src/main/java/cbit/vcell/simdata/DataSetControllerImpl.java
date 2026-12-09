@@ -205,19 +205,21 @@ public class DataSetControllerImpl implements SimDataConstants,DataJobListenerHo
 	};
 
 	/**
-	 * How {@link #getTimeSeriesValues(OutputContext, VCDataIdentifier, TimeSeriesJobSpec, StatisticsRule)} computes space
-	 * statistics (docs/api-v2-time-series-design.md §0, TS-7).
+	 * How {@link #getTimeSeriesValues(OutputContext, VCDataIdentifier, TimeSeriesJobSpec, TimeSeriesRule)} computes a
+	 * time series (docs/api-v2-time-series-design.md §0, TS-7).
 	 */
-	public enum StatisticsRule {
+	public enum TimeSeriesRule {
 		/** RPC's arithmetic, unchanged: what the data service answers. */
 		RPC,
 		/**
-		 * The statistics contract P-4 as written (docs/api-v1-plan-timeseries.md §4), for API v2's region statistics: a
-		 * NaN value makes min and max NaN; each variable's statistics use that variable's own weights, element count and
-		 * region size. The domain rule (only elements of the variable's own domain count) is the caller's: it sends
-		 * those elements only.
+		 * API v2's: space statistics by the contract P-4 as written (docs/api-v1-plan-timeseries.md §4): a NaN value makes
+		 * min and max NaN; each variable's statistics use that variable's own weights, element count and region size. The
+		 * domain rule (only elements of the variable's own domain count) is the caller's: it sends those elements only.
+		 * And a function read point by point is evaluated at each selected time itself: RPC evaluates the i-th selected
+		 * time with the i-th saved time, which differs whenever the request does not start at the first saved time with a
+		 * step of 1, and would make a job split into windows (TS-5) differ from the same job whole.
 		 */
-		P4
+		V2
 	}
 	//
 	private class MultiFunctionIndexes{
@@ -231,7 +233,15 @@ public class DataSetControllerImpl implements SimDataConstants,DataJobListenerHo
 		private double[] dataSetTimes = null;
 		private boolean[] wantsTheseTimes = null;
 		private DataSetControllerImpl.ProgressListener progressListener;
-		
+		/** The time each selected time's function is evaluated at: RPC's saved times by position, or the selected ones. */
+		private double[] evaluationTimes = null;
+
+		/** {@link TimeSeriesRule#V2}: evaluates the i-th selected time at {@code selectedTimes[i]}. */
+		MultiFunctionIndexes evaluatedAt(double[] selectedTimes) {
+			this.evaluationTimes = selectedTimes;
+			return this;
+		}
+
 		public MultiFunctionIndexes(
 				final VCDataIdentifier argVcdID, 
 				AnnotatedFunction argFunc,
@@ -298,7 +308,7 @@ public class DataSetControllerImpl implements SimDataConstants,DataJobListenerHo
 					simData.getSimDataTimeSeries(outputContext,this.geExpandedSimFileVarNames(),this.getExpandedFunctionIndexes(),wantsTheseTimes,progressListener);
 			}
 			double[] argsD = getArgBlock(valuesOverTime[timeIndex],dataIndex);
-			return functionIndexesArr[dataIndex].evaluateFunction(dataSetTimes[timeIndex],argsD);
+			return functionIndexesArr[dataIndex].evaluateFunction((evaluationTimes != null ? evaluationTimes : dataSetTimes)[timeIndex],argsD);
 		}
 //		public double evaluateLineFunction(double time,int dataIndex)
 //								throws ExpressionException,DataAccessException,IOException{
@@ -3127,7 +3137,7 @@ public boolean isSpecialTimeSeriesPath(OutputContext outputContext, VCDataIdenti
 }
 
 private TimeSeriesJobResults getSpecialTimeSeriesValues(OutputContext outputContext,VCDataIdentifier vcdID,
-		TimeSeriesJobSpec timeSeriesJobSpec,TimeInfo timeInfo,StatisticsRule statisticsRule) throws Exception{
+		TimeSeriesJobSpec timeSeriesJobSpec,TimeInfo timeInfo,TimeSeriesRule timeSeriesRule) throws Exception{
 	
 	String[] variableNames = timeSeriesJobSpec.getVariableNames();
 	CartesianMesh mesh = getMesh(vcdID);
@@ -3140,7 +3150,7 @@ private TimeSeriesJobResults getSpecialTimeSeriesValues(OutputContext outputCont
 		throw new RuntimeException("Time Stats Not yet implemented for 'special' data");		
 	}else if(timeSeriesJobSpec.isCalcSpaceStats()){//Get spatial statistics at each time point
 		SpatialStatsInfo ssi = calcSpatialStatsInfo(outputContext,timeSeriesJobSpec, vcdID);
-		ssi.propagateNaN = statisticsRule == StatisticsRule.P4;
+		ssi.propagateNaN = timeSeriesRule == TimeSeriesRule.V2;
 	    double[/*varName*/][/*time*/] argMin = new double[variableNames.length][timeInfo.desiredTimeValues.length];
 	    double[][] argMax = new double[variableNames.length][timeInfo.desiredTimeValues.length];
 	    double[][] argUnweightedMean = new double[variableNames.length][timeInfo.desiredTimeValues.length];
@@ -3182,7 +3192,7 @@ private TimeSeriesJobResults getSpecialTimeSeriesValues(OutputContext outputCont
 						mesh,
 						timeInfo);
 				}
-				if(statisticsRule == StatisticsRule.P4){
+				if(timeSeriesRule == TimeSeriesRule.V2){
 					// this variable's own element count, weights and region size (RPC's call below reads variable 0's)
 					TimeSeriesJobSpec oneVariable = new TimeSeriesJobSpec(new String[] {variableNames[varNameIndex]},
 						new int[][] {dataIndices}, timeSeriesJobSpec.getStartTime(), timeSeriesJobSpec.getStep(),
@@ -3303,7 +3313,7 @@ public static String timeSeriesTooLargeMessage(boolean bHasFunctionVars, long me
 			" bytes of memory (only "+MAX_TIME_SERIES_MEMORY+" bytes allowed).  Choose fewer datapoints or times.";
 }
 
-private TimeSeriesJobResults getTimeSeriesValues_private(OutputContext outputContext, final VCDataIdentifier vcdID,final TimeSeriesJobSpec timeSeriesJobSpec,final StatisticsRule statisticsRule) throws DataAccessException {
+private TimeSeriesJobResults getTimeSeriesValues_private(OutputContext outputContext, final VCDataIdentifier vcdID,final TimeSeriesJobSpec timeSeriesJobSpec,final TimeSeriesRule timeSeriesRule) throws DataAccessException {
 
 	double dataTimes[] = null;
 	boolean isPostProcessing = false;
@@ -3381,7 +3391,7 @@ private TimeSeriesJobResults getTimeSeriesValues_private(OutputContext outputCon
 		timeSeriesJobSpec.initIndices(/*getMesh(vcdID).getNumVolumeElements()*/);
 
 		//See if we need special processing
-		TimeSeriesJobResults specialTSJR = getSpecialTimeSeriesValues(outputContext,vcdID,timeSeriesJobSpec,timeInfo,statisticsRule);
+		TimeSeriesJobResults specialTSJR = getSpecialTimeSeriesValues(outputContext,vcdID,timeSeriesJobSpec,timeInfo,timeSeriesRule);
 		if(specialTSJR != null){
 			return specialTSJR;
 		}
@@ -3405,7 +3415,7 @@ private TimeSeriesJobResults getTimeSeriesValues_private(OutputContext outputCon
 		SpatialStatsInfo spatialStatsInfo = null;
 		if(timeSeriesJobSpec.isCalcSpaceStats()){
 			spatialStatsInfo = calcSpatialStatsInfo(outputContext,timeSeriesJobSpec,vcdID);
-			spatialStatsInfo.propagateNaN = statisticsRule == StatisticsRule.P4;
+			spatialStatsInfo.propagateNaN = timeSeriesRule == TimeSeriesRule.V2;
 		}
 		final EventRateLimiter eventRateLimiter = new EventRateLimiter();
 		for(int k=0;k<timeSeriesJobSpec.getVariableNames().length;k+= 1){
@@ -3442,6 +3452,9 @@ private TimeSeriesJobResults getTimeSeriesValues_private(OutputContext outputCon
 					throw new Exception("DataSetControllerImpl::getTimeSeriesValues_private(): has to be SimulationData to get time plot.");
 				}
 				MultiFunctionIndexes mfi = new MultiFunctionIndexes(vcdID,function,indices,wantsTheseTimes, progressListener,outputContext);
+				if(timeSeriesRule == TimeSeriesRule.V2){
+					mfi.evaluatedAt(desiredTimeValues);
+				}
 				for (int i=0;i<desiredTimeValues.length;i++){
 					fireDataJobEventIfNecessary(
 							timeSeriesJobSpec.getVcDataJobID(),
@@ -3460,7 +3473,7 @@ private TimeSeriesJobResults getTimeSeriesValues_private(OutputContext outputCon
 				double[][][] valuesOverTime = null;
 				if(timeSeriesJobSpec.isCalcSpaceStats() && !bHasFunctionVars){
 					// one variable per call: P-4 weighs it by its own weights (RPC's call reads variable 0's, VCData's index 0)
-					SpatialStatsInfo statsOfCall = statisticsRule == StatisticsRule.P4 ? spatialStatsInfo.forVariable(k) : spatialStatsInfo;
+					SpatialStatsInfo statsOfCall = timeSeriesRule == TimeSeriesRule.V2 ? spatialStatsInfo.forVariable(k) : spatialStatsInfo;
 					valuesOverTime = vcData.getSimDataTimeSeries(outputContext,new String[] {varName},new int[][]{indices},wantsTheseTimes,statsOfCall,progressListener);
 				}else{
 					valuesOverTime = vcData.getSimDataTimeSeries(outputContext,new String[] {varName},new int[][]{indices},wantsTheseTimes,progressListener);
@@ -3544,7 +3557,8 @@ private TimeSeriesJobResults getTimeSeriesValues_private(OutputContext outputCon
 						vcdID,
 						timeSeriesJobSpec.getVariableNames()[0],
 						getMesh(vcdID),
-						timeInfo
+						timeInfo,
+						timeSeriesRule == TimeSeriesRule.V2
 					);
 			}
 			return tsJobResultsNoStats;
@@ -3559,15 +3573,15 @@ private TimeSeriesJobResults getTimeSeriesValues_private(OutputContext outputCon
 
 
 public TimeSeriesJobResults getTimeSeriesValues(OutputContext outputContext,final VCDataIdentifier vcdID,final TimeSeriesJobSpec timeSeriesJobSpec) throws DataAccessException {
-	return getTimeSeriesValues(outputContext, vcdID, timeSeriesJobSpec, StatisticsRule.RPC);
+	return getTimeSeriesValues(outputContext, vcdID, timeSeriesJobSpec, TimeSeriesRule.RPC);
 }
 
 /**
  * {@link #getTimeSeriesValues(OutputContext, VCDataIdentifier, TimeSeriesJobSpec)} with space statistics computed by
- * {@code statisticsRule}: {@link StatisticsRule#RPC} is the RPC's answer; {@link StatisticsRule#P4} is API v2's region
+ * {@code timeSeriesRule}: {@link TimeSeriesRule#RPC} is the RPC's answer; {@link TimeSeriesRule#V2} is API v2's region
  * statistics (docs/api-v2-time-series-design.md §0, TS-7). The values without statistics are the same for both.
  */
-public TimeSeriesJobResults getTimeSeriesValues(OutputContext outputContext,final VCDataIdentifier vcdID,final TimeSeriesJobSpec timeSeriesJobSpec,StatisticsRule statisticsRule) throws DataAccessException {
+public TimeSeriesJobResults getTimeSeriesValues(OutputContext outputContext,final VCDataIdentifier vcdID,final TimeSeriesJobSpec timeSeriesJobSpec,TimeSeriesRule timeSeriesRule) throws DataAccessException {
 
 	fireDataJobEventIfNecessary(timeSeriesJobSpec.getVcDataJobID(), 
 		MessageEvent.DATA_START, vcdID,	0.0, null, null);
@@ -3575,7 +3589,7 @@ public TimeSeriesJobResults getTimeSeriesValues(OutputContext outputContext,fina
 	dataCachingEnabled = false;
 	Exception failException = null;
 	try{
-		TimeSeriesJobResults timeSeriesJobResults = getTimeSeriesValues_private(outputContext,vcdID,timeSeriesJobSpec,statisticsRule);
+		TimeSeriesJobResults timeSeriesJobResults = getTimeSeriesValues_private(outputContext,vcdID,timeSeriesJobSpec,timeSeriesRule);
 		fireDataJobEventIfNecessary(timeSeriesJobSpec.getVcDataJobID(),
 			MessageEvent.DATA_COMPLETE, vcdID, 100.0, timeSeriesJobResults, null);
 		
@@ -3686,6 +3700,24 @@ private void adjustMembraneAdjacentVolumeValues(
 		String varName,
 		CartesianMesh mesh,
 		TimeInfo timeInfo) throws Exception{
+	adjustMembraneAdjacentVolumeValues(outputContext, dataToAdjust, bTimeFormat, fullDataValueSource, volumeDataIndexes,
+			membraneIndexesInOut, vcdID, varName, mesh, timeInfo, false);
+}
+
+/**
+ * @param atSelectedTimes {@link TimeSeriesRule#V2}: the inside and outside functions are evaluated at the selected
+ *                        times themselves (RPC: at the saved times by position)
+ */
+private void adjustMembraneAdjacentVolumeValues(
+		OutputContext outputContext,
+		double[][] dataToAdjust,boolean bTimeFormat,SimDataBlock fullDataValueSource,
+		int[] volumeDataIndexes,
+		int[] membraneIndexesInOut,
+		VCDataIdentifier vcdID,
+		String varName,
+		CartesianMesh mesh,
+		TimeInfo timeInfo,
+		boolean atSelectedTimes) throws Exception{
 	
 	if(membraneIndexesInOut == null || membraneIndexesInOut.length == 0){
 		return;
@@ -3785,7 +3817,8 @@ private void adjustMembraneAdjacentVolumeValues(
 			if(vinf_inside.volIndexNear == volumeDataIndexes[crossingCondensedOrigLocation[j]]){
 				if(!bIsSpecial && mfi_inside == null){
 					mfi_inside =
-						new MultiFunctionIndexes(vcdID,insideFunction,crossingCondensedIndexes,timeInfo.wantsTheseTimes,null,outputContext);
+						new MultiFunctionIndexes(vcdID,insideFunction,crossingCondensedIndexes,timeInfo.wantsTheseTimes,null,outputContext)
+								.evaluatedAt(atSelectedTimes ? timeInfo.desiredTimeValues : null);
 				}
 				for (int k = 0; k < timeInfo.desiredTimeValues.length; k++) {
 					if(bTimeFormat){
@@ -3797,7 +3830,8 @@ private void adjustMembraneAdjacentVolumeValues(
 			}else if(vinf_outside.volIndexNear == volumeDataIndexes[crossingCondensedOrigLocation[j]]){
 				if(!bIsSpecial && mfi_outside == null){
 					mfi_outside =
-						new MultiFunctionIndexes(vcdID,outsideFunction,crossingCondensedIndexes,timeInfo.wantsTheseTimes,null,outputContext);
+						new MultiFunctionIndexes(vcdID,outsideFunction,crossingCondensedIndexes,timeInfo.wantsTheseTimes,null,outputContext)
+								.evaluatedAt(atSelectedTimes ? timeInfo.desiredTimeValues : null);
 				}
 				for (int k = 0; k < timeInfo.desiredTimeValues.length; k++) {
 					if(bTimeFormat){
