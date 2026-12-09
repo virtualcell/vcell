@@ -48,7 +48,9 @@ public class LocalDataSetControllerMessaging implements DataSetController {
 	private final VCellApiClient vCellApiClient;
 	/**
 	 * The results reads over /api/v2/data (field values step 9, dataset metadata step 7): D1, D2, D3, D5, D13, D14,
-	 * D15 and D24 go through it; what has no v2 endpoint stays on RPC, its only path (plan D-25: no fallback).
+	 * D15 and D24 go through it; what has no v2 endpoint stays on RPC, its only path (plan D-25: no fallback). The 3D
+	 * viewer's data (D9-D12, D21-D23 and Chombo's D5; docs/api-v2-3d-viewer-data-design.md §8) go through it too, over
+	 * v2 only with its group switch on (SimulationDataV2Facade.VIEWER_DATA_PROPERTY, default off: RPC).
 	 */
 	private final SimulationDataV2Facade dataV2;
 
@@ -107,6 +109,41 @@ private static final class RpcData implements SimulationDataV2Facade.Legacy {
 	@Override
 	public ParticleDataBlock getParticleDataBlock(VCDataIdentifier id, double time) throws DataAccessException {
 		return proxy.getParticleDataBlock(id, time);
+	}
+
+	@Override
+	public VtuVarInfo[] getVtuVarInfos(OutputContext outputContext, VCDataIdentifier id) throws DataAccessException {
+		return proxy.getVtuVarInfos(outputContext, id);
+	}
+
+	@Override
+	public VtuFileContainer getEmptyVtuMeshFiles(VCDataIdentifier id, int timeIndex) throws DataAccessException {
+		return proxy.getEmptyVtuMeshFiles(id, timeIndex);
+	}
+
+	@Override
+	public double[] getVtuMeshData(OutputContext outputContext, VCDataIdentifier id, VtuVarInfo variable, double time) throws DataAccessException {
+		return proxy.getVtuMeshData(outputContext, id, variable, time);
+	}
+
+	@Override
+	public byte[] getFenicsBundleFile(VCDataIdentifier id, String relativePath) throws DataAccessException {
+		return proxy.getFenicsBundleFile(id, relativePath);
+	}
+
+	@Override
+	public byte[][] getFenicsBundleFiles(VCDataIdentifier id, String[] relativePaths) throws DataAccessException {
+		return proxy.getFenicsBundleFiles(id, relativePaths);
+	}
+
+	@Override
+	public org.vcell.solver.fenics.FenicsSamples getFenicsBundleSamples(VCDataIdentifier id, String[] arrayPaths, int[] indices, int[] rows) throws DataAccessException {
+		return proxy.getFenicsBundleSamples(id, arrayPaths, indices, rows);
+	}
+
+	@Override
+	public org.vcell.solver.fenics.FenicsLocatedSamples getFenicsBundleLocatedSamples(VCDataIdentifier id, String meshPath, String coordsPath, String[] arrayPaths, double[] points, boolean snap, int[] rows) throws DataAccessException {
+		return proxy.getFenicsBundleLocatedSamples(id, meshPath, coordsPath, arrayPaths, points, snap, rows);
 	}
 }
 
@@ -317,7 +354,7 @@ public cbit.vcell.solver.ode.ODESimData getODEData(VCDataIdentifier vcdID) throw
 	public byte[] getFenicsBundleFile(VCDataIdentifier vcdataID, String relativePath) throws DataAccessException, RemoteProxyException {
 		if (lg.isTraceEnabled()) lg.trace("LocalDataSetControllerMessaging.getFenicsBundleFile(vcdID=" + vcdataID + ", path=" + relativePath + ")");
 		try {
-			return dataServerProxy.getFenicsBundleFile(vcdataID, relativePath);
+			return dataV2.getFenicsBundleFile(vcdataID, relativePath);
 		} catch (DataAccessException e){
 			lg.error(e.getMessage(),e);
 			throw e;
@@ -331,7 +368,7 @@ public cbit.vcell.solver.ode.ODESimData getODEData(VCDataIdentifier vcdID) throw
 	public org.vcell.solver.fenics.FenicsLocatedSamples getFenicsBundleLocatedSamples(VCDataIdentifier vcdataID, String meshPath, String coordsPath, String[] arrayPaths, double[] points, boolean snap, int[] rows) throws DataAccessException, RemoteProxyException {
 		if (lg.isTraceEnabled()) lg.trace("LocalDataSetControllerMessaging.getFenicsBundleLocatedSamples(vcdID=" + vcdataID + ", " + arrayPaths.length + " arrays, " + points.length / 3 + " points, " + rows.length + " rows)");
 		try {
-			return dataServerProxy.getFenicsBundleLocatedSamples(vcdataID, meshPath, coordsPath, arrayPaths, points, snap, rows);
+			return dataV2.getFenicsBundleLocatedSamples(vcdataID, meshPath, coordsPath, arrayPaths, points, snap, rows);
 		} catch (DataAccessException e){
 			// not logged as an error: an older data server answers "No such method", and the caller falls back
 			throw e;
@@ -344,7 +381,7 @@ public cbit.vcell.solver.ode.ODESimData getODEData(VCDataIdentifier vcdID) throw
 	public org.vcell.solver.fenics.FenicsSamples getFenicsBundleSamples(VCDataIdentifier vcdataID, String[] arrayPaths, int[] indices, int[] rows) throws DataAccessException, RemoteProxyException {
 		if (lg.isTraceEnabled()) lg.trace("LocalDataSetControllerMessaging.getFenicsBundleSamples(vcdID=" + vcdataID + ", " + arrayPaths.length + " arrays, " + indices.length + " indices, " + rows.length + " rows)");
 		try {
-			return dataServerProxy.getFenicsBundleSamples(vcdataID, arrayPaths, indices, rows);
+			return dataV2.getFenicsBundleSamples(vcdataID, arrayPaths, indices, rows);
 		} catch (DataAccessException e){
 			// not logged as an error: an older data server answers "No such method", and the caller falls back
 			throw e;
@@ -357,7 +394,7 @@ public cbit.vcell.solver.ode.ODESimData getODEData(VCDataIdentifier vcdID) throw
 	public byte[][] getFenicsBundleFiles(VCDataIdentifier vcdataID, String[] relativePaths) throws DataAccessException, RemoteProxyException {
 		if (lg.isTraceEnabled()) lg.trace("LocalDataSetControllerMessaging.getFenicsBundleFiles(vcdID=" + vcdataID + ", " + relativePaths.length + " paths)");
 		try {
-			return dataServerProxy.getFenicsBundleFiles(vcdataID, relativePaths);
+			return dataV2.getFenicsBundleFiles(vcdataID, relativePaths);
 		} catch (DataAccessException e){
 			// not logged as an error: an older data server answers "No such method", and the caller falls back
 			throw e;
@@ -539,7 +576,7 @@ public DataSetTimeSeries getDataSetTimeSeries(VCDataIdentifier vcdataID, String[
 public VtuFileContainer getEmptyVtuMeshFiles(VCDataIdentifier vcdataID, int timeIndex)	throws DataAccessException, RemoteProxyException {
 	if (lg.isTraceEnabled()) lg.trace("LocalDataSetControllerMessaging.getEmptyVtuMeshFiles(vcdataID=" + vcdataID + ")");
 	try {
-		return dataServerProxy.getEmptyVtuMeshFiles(vcdataID, timeIndex);
+		return dataV2.getEmptyVtuMeshFiles(vcdataID, timeIndex);
 	} catch (DataAccessException e){
 		lg.error(e.getMessage(),e);
 		throw e;
@@ -556,7 +593,7 @@ public VtuFileContainer getEmptyVtuMeshFiles(VCDataIdentifier vcdataID, int time
 public double[] getVtuMeshData(OutputContext outputContext, VCDataIdentifier vcdataID, VtuVarInfo var, double time)	throws DataAccessException, RemoteProxyException {
 	if (lg.isTraceEnabled()) lg.trace("LocalDataSetControllerMessaging.getVtuMeshData(vcdataID=" + vcdataID + ", var=" + var.name + ", time=" + time + ")");
 	try {
-		return dataServerProxy.getVtuMeshData(outputContext, vcdataID, var, time);
+		return dataV2.getVtuMeshData(outputContext, vcdataID, var, time);
 	} catch (DataAccessException e){
 		lg.error(e.getMessage(),e);
 		throw e;
@@ -574,7 +611,7 @@ public double[] getVtuMeshData(OutputContext outputContext, VCDataIdentifier vcd
 public VtuVarInfo[] getVtuVarInfos(OutputContext outputContext, VCDataIdentifier vcdataID) throws DataAccessException, RemoteProxyException {
 	if (lg.isTraceEnabled()) lg.trace("LocalDataSetControllerMessaging.getVtuMeshFiles(vcdataID=" + vcdataID + ")");
 	try {
-		return dataServerProxy.getVtuVarInfos(outputContext, vcdataID);
+		return dataV2.getVtuVarInfos(outputContext, vcdataID);
 	} catch (DataAccessException e){
 		lg.error(e.getMessage(),e);
 		throw e;

@@ -264,7 +264,7 @@ public class DesktopDataFacadeEquivalenceTest {
     }
 
     /** The v2 client, recording each request and whether it was answered 304. */
-    static final class Recording implements SimulationDataClient {
+    static class Recording implements SimulationDataClient {
         final SimulationDataClient http;
         final List<String> requests = new CopyOnWriteArrayList<>();
 

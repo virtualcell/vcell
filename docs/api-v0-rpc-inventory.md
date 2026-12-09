@@ -364,6 +364,7 @@ submit, status, stop), `publications` (CRUD + publish), `solver` (FV solver inpu
 | webapp-ng | `users/*`, `publications/*`, `admin/usage`, `bioModel/{id}`; links out to v0 HTML (`/api/v0/biomodel`) | model browsing that replaces the v0 HTML pages; simulation status and results for public models; the remote field viewer (section 9) |
 | pyvcell | `bioModel` save / `vcml_download` / `summaries` (`pyvcell/vcml/utils.py:338,406`), `Simulation` start / status (`vcml_remote.py:202-245`, `session.py:58-62`), N5 export + `export/status` polling, then reads N5 via TensorStore (`vcml_remote.py:118-160`) | status by simulation id alone (today it must also pass the BioModel id), stop, job listing, direct reads of remote results without an export round trip (it already reads local VCell, zarr and VTU data in `pyvcell/sim_results/`), events or a blocking wait |
 | python-restclient | generated only | — |
+| vcell-fiji (Fiji/ImageJ plugin, `virtualcell/vcell-fiji`) | no `/api` operation (read 2026-12-09, `main` `3155970`); it reads N5 exports through `/n5Data` with an S3 reader, from URLs the desktop records in `~/.vcell/exportMetaData.json` or the user pastes | N5 still readable in the form it opens, or a coordinated plugin release (exports design §2.6, §4.7) |
 
 ---
 

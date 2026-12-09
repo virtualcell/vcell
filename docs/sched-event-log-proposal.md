@@ -407,6 +407,40 @@ wall clock (an NTP correction) can fire the timeout early. Observed once in a te
 
 The suite runs 30 writes per mode; `-DschedEventLogSqlTest.raceWrites=300` repeats the measurement above.
 
+**Read from dev's sched on the real Oracle path (RELEASING, "Before the first prod release from the master line", item
+5; read 2026-12-06 from Loki, namespace `dev`, container `sched`, no prod access).** Loki holds 14 days of sched logs
+(2026-11-22 to 2026-12-06, 10-12 thousand lines a day, so the container was logging throughout). Event writes reach
+dev's sched from 8.3.7.02 (2026-12-01); the 2 s timeout (#2358) from 8.3.7.04, the same day. Dev's ReplicaSet history
+shows 8.3.7.07 from about 2026-12-02, and 8.3.7.16 is running now, so about 4.5 days of event inserts with the timeout
+are covered. Counts, by day, for the writer's loggers (`cbit.vcell.modeldb.AdminDBTopLevel`, which owns the
+rate-limited `event log: N event(s) lost since the last report` ERROR line, `EventLogDbDriver`, `JobEventWriter`,
+`SimulationDatabaseDirect`) and for the messages `ORA-01013`, `SQLTimeoutException`, `event log` and `lost since`:
+
+| | 12-01 | 12-02 | 12-03 | 12-04 | 12-05 | 12-06 | whole 14 days |
+|---|---|---|---|---|---|---|---|
+| Event-insert timeouts (`ORA-01013`, `SQLTimeoutException`) | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Lost or failed event inserts (`event(s) lost`) | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Any WARN or ERROR line from the event writer's loggers | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Slow inserts | not logged | | | | | | |
+
+There is no "slow insert" line to count: the code logs only a loss (ERROR, at most once a minute per process, so one
+line can stand for many events) and, at DEBUG, each lost event. Sched logged 0 WARN lines and 29 ERROR lines in the 14 days, none about events: `ssh`
+to the Slurm head node timing out (`CommandService`, `Executable`) on 11-30, 12-01, 12-03 and 12-04, and one
+`NullPointerException` in `SimulationDispatcher` on 11-30 from a null line in a `squeue` answer. They are unrelated to the event
+log.
+
+What this does and does not show. **No event insert timed out or was lost on dev's route to the shared database**, so on
+that route a 2 s timeout was never reached by a healthy insert: the inserts finish well inside it. It does **not** show
+that the route carries an out-of-band break, because no insert waited on a lock and so no cancel was ever sent; the
+question in RELEASING item 5 (does a cancelled insert on a lock wait get interrupted) is still answered only by the
+rehearsal above (a held `LOCK TABLE vc_eventlog IN EXCLUSIVE MODE`, one status write). The number of inserts behind the
+zero is not known: nothing logs a successful insert, and dev's load is light (a few jobs a day). **Caveat: prod's nodes
+reach the database from a different network zone than dev's**, so this is evidence about dev's path only: latency,
+firewalls and TCP urgent-data handling on prod's path are unmeasured, and a prod loss count of zero should not be
+inferred from it. The first days of prod after the cutover are the real check: count `event log:` ERROR lines in
+`{namespace="prod", container="sched"}`; a nonzero count costs events (notifications) and never a status.
+
+
 **Option (fail together), not recommended:** a strict outbox, where a failed event insert rolls back the
 status. It is simpler to state, but it brings the three failures above.
 

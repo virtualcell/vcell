@@ -94,11 +94,34 @@ import cbit.vcell.util.ColumnDescription;
  *       -Dsurefire.failIfNoSpecifiedTests=false
  * </pre>
  * {@code VCELL_SOAK_ITEMS} lists {@code kind:simulationKey:job:ownerName:ownerKey[:label]}, kind one of {@code ode},
- * {@code nfsim}, {@code langevin}, {@code chombo}, {@code mb} (the owner is needed by RPC to find the results). The
- * tables are printed on the console after each dataset, then every read ("RAW" lines).
+ * {@code nfsim}, {@code langevin}, {@code chombo}, {@code mb}, {@code fenics} (the owner is needed by RPC to find the
+ * results). The tables are printed on the console after each dataset, then every read ("RAW" lines).
+ *
+ * <p><b>FEniCSx</b> (design §9 step 9, B1-B4 against D9-D12; the bundle endpoints the desktop's
+ * {@code DataServerBundleStore} reads through {@code SimulationDataV2Facade} with
+ * {@code -Dvcell.desktop.dataV2.viewerData=true}). FEniCSx results are private until a public one exists, so this mode
+ * needs {@code VCELL_API_TOKEN}. {@code VCELL_SOAK_FENICS_SIM} (default {@value #DEFAULT_FENICS_SIM}, a 3D moving-mesh
+ * FEniCSx run of the lead architect's) and {@code VCELL_SOAK_FENICS_JOB} (default 0) add the item
+ * {@code fenics:<sim>:<job>:<caller>} when {@code VCELL_SOAK_ITEMS} is unset, or append it when
+ * {@code VCELL_SOAK_FENICS_SIM} is set explicitly; {@code VCELL_SOAK_FENICS_OWNER=name:key} names another owner than the
+ * caller. Per dataset: D9 of the manifest and of the largest domain mesh, D12 of the manifest, the meshes and the
+ * arrays' {@code .zarray} read to the end in prefixes, D11 of one domain's arrays at three vertices over every row of
+ * the first segment, and D10 (moving segments only) at 64 points over every row of the first moving segment; each RPC
+ * and v2 answer compared. A "read" of D10-D12 is every request until the prefixes cover the ask, as the desktop's
+ * store loops.
+ *
+ * <p><b>Listing one's FEniCSx results</b> ({@code VCELL_SOAK_LIST_FENICS=1}, with {@code VCELL_API_TOKEN}): no v1 or
+ * v2 endpoint lists a user's simulations by solver. This mode composes one: the caller's own BioModels and MathModels
+ * ({@code GET /api/v1/bioModel/summaries} and {@code /api/v1/mathModel/summaries}, {@code includePublicAndShared=false}),
+ * then for each of their simulations job 0's {@code GET …/fenics-bundle/file?path=.zattrs} (one request each, paced):
+ * {@code 200} is a FEniCSx bundle (its manifest's status and row count printed), {@code 400 unsupported-format} is not,
+ * {@code 404} has no results. It prints the list and measures nothing.
  */
 @Tag("live-service")
 public class LiveThinV2SoakMeasurementTest {
+
+    /** The default FEniCSx dataset: a 3D moving-mesh FEniCSx run (private: it needs its owner's token). */
+    static final String DEFAULT_FENICS_SIM = "326268289";
 
     static String env(String n, String d) {
         String v = System.getenv(n);
@@ -201,6 +224,45 @@ public class LiveThinV2SoakMeasurementTest {
                 }
             }
             return new Body(dec, raw.length, r.statusCode(), r.headers().firstValue("Retry-After").orElse(null));
+        }
+
+        /** A POST of a JSON body (B2-B4). */
+        Body post(String path, String accept, Object jsonBody, boolean gzip) throws Exception {
+            HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(base + path)).timeout(Duration.ofSeconds(150))
+                    .header("Accept", accept).header("Content-Type", "application/json");
+            if (gzip) b.header("Accept-Encoding", "gzip");
+            if (bearer != null) b.header("Authorization", "Bearer " + bearer);
+            HttpResponse<byte[]> r = http.send(b.POST(HttpRequest.BodyPublishers.ofByteArray(WireJson.MAPPER.writeValueAsBytes(jsonBody)))
+                    .build(), HttpResponse.BodyHandlers.ofByteArray());
+            byte[] raw = r.body();
+            byte[] dec = raw;
+            if (r.headers().firstValue("Content-Encoding").orElse("").equalsIgnoreCase("gzip")) {
+                try (InputStream in = new GZIPInputStream(new ByteArrayInputStream(raw))) {
+                    dec = in.readAllBytes();
+                }
+            }
+            return new Body(dec, raw.length, r.statusCode(), r.headers().firstValue("Retry-After").orElse(null));
+        }
+    }
+
+    /** A paced v2 POST; a refused one (429/503) waited out and retried. */
+    static Body2 v2post(V2 v2, Series s, String path, String accept, Object body) throws Exception {
+        for (int attempt = 0; ; attempt++) {
+            pace(1);
+            long n0 = System.nanoTime();
+            V2.Body b = v2.post(path, accept, body, true);
+            NET.set(NET.get() + System.nanoTime() - n0);
+            if ((b.status() == 429 || b.status() == 503) && attempt < 4) {
+                if (s != null) s.refusals++;
+                long ra = b.retryAfter() == null ? 2 : Long.parseLong(b.retryAfter().trim());
+                Thread.sleep(Math.min(ra, 30) * 1000L);
+                continue;
+            }
+            if (b.status() != 200) {
+                throw new IllegalStateException("POST " + path + " answered " + b.status() + ": "
+                        + new String(b.decoded(), 0, Math.min(400, b.decoded().length), StandardCharsets.UTF_8));
+            }
+            return new Body2(b.decoded(), b.wireBytes());
         }
     }
 
@@ -482,12 +544,27 @@ public class LiveThinV2SoakMeasurementTest {
         String base = env("VCELL_API_BASE_URL", "https://vcell-dev.cam.uchc.edu");
         int reps = Integer.parseInt(env("VCELL_SOAK_REPS", "20"));
         String items = env("VCELL_SOAK_ITEMS", null);
-        if (items == null) fail("set VCELL_SOAK_ITEMS (kind:simulationKey:job:ownerName:ownerKey[:label],...)");
         boolean rpcVtu = env("VCELL_SOAK_RPC_VTU", null) != null;
         Identity who = identity(base);
         Rpc rpc = who.rpc();
         User user = rpc.user;
         V2 v2 = new V2(base, who.v2Bearer());
+        if (env("VCELL_SOAK_LIST_FENICS", null) != null) {
+            if (!who.signedIn()) fail("VCELL_SOAK_LIST_FENICS lists the caller's own simulations: set VCELL_API_TOKEN");
+            listFenics(base, who.v2Bearer(), v2);
+            return;
+        }
+        String fenicsSim = env("VCELL_SOAK_FENICS_SIM", null);
+        if (items == null || fenicsSim != null) {
+            if (!who.signedIn()) {
+                fail("set VCELL_SOAK_ITEMS (kind:simulationKey:job:ownerName:ownerKey[:label],...), or VCELL_API_TOKEN for "
+                        + "the default FEniCSx dataset " + DEFAULT_FENICS_SIM + " (private)");
+            }
+            String owner = env("VCELL_SOAK_FENICS_OWNER", user.getName() + ":" + user.getID());
+            String fenics = "fenics:" + (fenicsSim == null ? DEFAULT_FENICS_SIM : fenicsSim) + ":"
+                    + env("VCELL_SOAK_FENICS_JOB", "0") + ":" + owner + ":FEniCSx";
+            items = items == null ? fenics : items + "," + fenics;
+        }
         String arrow = ArrowStream.MEDIA_TYPE;
         String json = "application/json";
         OutputContext none = new OutputContext(new AnnotatedFunction[0]);
@@ -508,6 +585,11 @@ public class LiveThinV2SoakMeasurementTest {
             String jobPath = "/api/v2/data/simulations/" + key + "/jobs/" + job;
             System.out.println("=== " + kind + " " + ds + " " + cls + " " + java.time.Instant.now());
             try {
+                if (kind.equals("fenics")) {
+                    fenics(rpc, user, who.signedIn(), v2, id, ds, cls, jobPath, reps, table, results);
+                    System.out.println(render(table, results, base, reps));
+                    continue;
+                }
                 DatasetInfo info = WireJson.MAPPER.readValue(v2read(v2, null, jobPath + "/info", json, true).decoded(), DatasetInfo.class);
                 switch (kind) {
                     case "ode" -> {
@@ -770,6 +852,305 @@ public class LiveThinV2SoakMeasurementTest {
             results.add(ds + " D22: " + eq(bitDiff(rpcVals, vals), vals.length + " values bit-equal"));
         }
         table.add(fw);
+    }
+
+    // ------------------------------------------------------------------ FEniCSx bundles (B1-B4 against D9-D12)
+
+    /** The bundle read file by file over v2 B1 (absent: 404, null), to open its manifest. */
+    static org.vcell.solver.fenics.BundleStore v2Store(V2 v2, String jobPath) {
+        return new org.vcell.solver.fenics.BundleStore() {
+            @Override
+            public byte[] read(String relativePath) throws java.io.IOException {
+                try {
+                    pace(1);
+                    V2.Body b = v2.get(jobPath + "/fenics-bundle/file?path=" + enc(relativePath), "*/*", true);
+                    if (b.status() == 404) return null;
+                    if (b.status() != 200) {
+                        throw new java.io.IOException(relativePath + ": " + b.status() + " "
+                                + new String(b.decoded(), 0, Math.min(300, b.decoded().length), StandardCharsets.UTF_8));
+                    }
+                    return b.decoded();
+                } catch (java.io.IOException e) {
+                    throw e;
+                } catch (Exception e) {
+                    throw new java.io.IOException(e);
+                }
+            }
+
+            @Override
+            public String describe() {
+                return "v2 " + jobPath;
+            }
+        };
+    }
+
+    static String fileDiff(byte[][] a, byte[][] b) {
+        if (a.length != b.length) return a.length + " vs " + b.length + " files";
+        for (int i = 0; i < a.length; i++) {
+            if (!Arrays.equals(a[i], b[i])) return "file " + i + " differs";
+        }
+        return null;
+    }
+
+    static int[] range(int n) {
+        return java.util.stream.IntStream.range(0, n).toArray();
+    }
+
+    /** D9 (manifest, largest mesh), D12, D11, D10 (moving segments) against B1-B4, each read as the desktop's store loops. */
+    static void fenics(Rpc rpc, User user, boolean signedIn, V2 v2, VCSimulationDataIdentifier id, String ds, String cls,
+                       String jobPath, int reps, List<Series> table, List<String> results) throws Exception {
+        String arrow = ArrowStream.MEDIA_TYPE;
+        String json = "application/json";
+        org.vcell.solver.fenics.FenicsBundle bundle = org.vcell.solver.fenics.FenicsBundle.open(v2Store(v2, jobPath));
+        org.vcell.solver.fenics.FenicsBundle.Segment s0 = bundle.getSegments().get(0);
+        List<String> domains = new ArrayList<>();
+        for (org.vcell.solver.fenics.FenicsBundle.Variable v : bundle.getVariables()) {
+            if (!domains.contains(v.domain())) domains.add(v.domain());
+        }
+        System.out.println(ds + ": FEniCSx bundle, status " + bundle.getStatus() + ", " + bundle.getTimes().size() + " rows, "
+                + bundle.getSegments().size() + " segment(s), moving " + bundle.isMoving() + ", domains " + domains
+                + ", " + bundle.getVariables().size() + " variables");
+        // the largest domain mesh of the first segment
+        String bigMesh = null;
+        int bigPoints = -1;
+        for (String d : domains) {
+            org.vcell.solver.fenics.FenicsBundle.Domain dom = bundle.domain(d);
+            if (dom.numPoints() > bigPoints) {
+                bigPoints = dom.numPoints();
+                bigMesh = s0.prefix() + dom.mesh();
+            }
+        }
+        // D9 / B1
+        for (String path : List.of(".zattrs", bigMesh)) {
+            Series r = new Series(ds, cls, "D9 fenics-bundle/file " + path, "RPC");
+            Series g = new Series(ds, cls, "D9 fenics-bundle/file " + path, "v2 gzip");
+            byte[] rpcAns = null, v2Ans = null;
+            for (int i = 0; i < reps; i++) {
+                if (signedIn) rpcAns = measure(r, rpcRead(rpc, "getFenicsBundleFile", user, id, path));
+                v2Ans = measure(g, bytes -> {
+                    Body2 b = v2read(v2, g, jobPath + "/fenics-bundle/file?path=" + enc(path), "*/*", true);
+                    bytes[0] = b.wireBytes();
+                    return b.decoded();
+                });
+            }
+            g.note = String.format(Locale.ROOT, "%,d", v2Ans.length) + " B decoded";
+            if (signedIn) {
+                table.add(r);
+                results.add(ds + " D9 " + path + ": " + eq(Arrays.equals(rpcAns, v2Ans) ? null : "bytes differ", v2Ans.length + " bytes identical"));
+            }
+            table.add(g);
+        }
+        // D12 / B2: the manifest, every domain mesh of every segment, every array's .zarray; read to the end
+        List<String> paths = new ArrayList<>(List.of(".zattrs"));
+        for (org.vcell.solver.fenics.FenicsBundle.Segment sg : bundle.getSegments()) {
+            for (String d : domains) paths.add(sg.prefix() + bundle.domain(d).mesh());
+            for (org.vcell.solver.fenics.FenicsBundle.Variable v : bundle.getVariables()) paths.add(sg.prefix() + v.path() + "/.zarray");
+        }
+        List<String> asked = paths.subList(0, Math.min(paths.size(), 256));
+        Series rf = new Series(ds, cls, "D12 fenics-bundle/files (" + asked.size() + " paths, prefixes)", "RPC");
+        Series gf = new Series(ds, cls, "D12 fenics-bundle/files (" + asked.size() + " paths, prefixes)", "v2 gzip Arrow");
+        byte[][] rpcFiles = null, v2Files = null;
+        int[] v2Calls = {0};
+        for (int i = 0; i < reps; i++) {
+            if (signedIn) rpcFiles = measure(rf, bytes -> {
+                List<byte[]> all = new ArrayList<>();
+                while (all.size() < asked.size()) {
+                    Rpc.Reply rep = rpc.call("getFenicsBundleFiles", new Object[]{user, id,
+                            asked.subList(all.size(), asked.size()).toArray(new String[0])});
+                    bytes[0] += rep.bytes();
+                    byte[][] got = (byte[][]) rep.value();
+                    if (got.length == 0) throw new IllegalStateException("RPC answered no files");
+                    all.addAll(Arrays.asList(got));
+                }
+                return all.toArray(new byte[0][]);
+            });
+            v2Calls[0] = 0;
+            v2Files = measure(gf, bytes -> {
+                List<byte[]> all = new ArrayList<>();
+                while (all.size() < asked.size()) {
+                    Body2 b = v2post(v2, gf, jobPath + "/fenics-bundle/files/query", arrow,
+                            new org.vcell.api.dto.data.FenicsBundleFilesQuery(new ArrayList<>(asked.subList(all.size(), asked.size()))));
+                    bytes[0] += b.wireBytes();
+                    v2Calls[0]++;
+                    byte[][] got = org.vcell.api.mapping.data.FenicsBundleMapper.filesFromArrow(new ByteArrayInputStream(b.decoded()));
+                    if (got.length == 0) throw new IllegalStateException("v2 answered no files");
+                    all.addAll(Arrays.asList(got));
+                }
+                return all.toArray(new byte[0][]);
+            });
+        }
+        gf.note = v2Calls[0] + " request(s) per read";
+        if (signedIn) {
+            table.add(rf);
+            results.add(ds + " D12: " + eq(fileDiff(rpcFiles, v2Files), asked.size() + " files identical"));
+        }
+        table.add(gf);
+        // D11 / B3: one domain's arrays (at most 16) at three vertices, every row of the first segment
+        String d0 = null;
+        for (String d : domains) {
+            if (bundle.domain(d).numPoints() == bigPoints) d0 = d;
+        }
+        List<String> arrays = new ArrayList<>();
+        for (org.vcell.solver.fenics.FenicsBundle.Variable v : bundle.getVariables()) {
+            if (v.domain().equals(d0) && arrays.size() < 16) arrays.add(s0.prefix() + v.path());
+        }
+        int n = bundle.domain(d0).numPoints();
+        int[] indices = java.util.stream.IntStream.of(0, n / 2, n - 1).distinct().sorted().toArray();
+        int[] rows = range(Math.min(s0.count(), 1000));
+        Series rsm = new Series(ds, cls, "D11 samples (" + arrays.size() + " arrays x " + indices.length + " vertices x "
+                + rows.length + " rows)", "RPC");
+        Series gsm = new Series(ds, cls, rsm.item, "v2 gzip Arrow");
+        org.vcell.solver.fenics.FenicsSamples rpcS = null, v2S = null;
+        String[] arrayArr = arrays.toArray(new String[0]);
+        for (int i = 0; i < reps && rows.length > 0; i++) {
+            if (signedIn) rpcS = measure(rsm, bytes -> {
+                Rpc.Reply rep = rpc.call("getFenicsBundleSamples", new Object[]{user, id, arrayArr, indices, rows});
+                bytes[0] = rep.bytes();
+                return (org.vcell.solver.fenics.FenicsSamples) rep.value();
+            });
+            v2S = measure(gsm, bytes -> {
+                Body2 b = v2post(v2, gsm, jobPath + "/fenics-bundle/samples/query", arrow, new org.vcell.api.dto.data.FenicsSamplesQuery(
+                        arrays, Arrays.stream(indices).boxed().toList(), Arrays.stream(rows).boxed().toList()));
+                bytes[0] = b.wireBytes();
+                return org.vcell.api.mapping.data.FenicsBundleMapper.samplesFromArrow(new ByteArrayInputStream(b.decoded()));
+            });
+        }
+        if (v2S != null) {
+            gsm.note = v2S.rows.length + " of " + rows.length + " rows answered (one reply; the rest a prefix away)";
+            if (signedIn) {
+                table.add(rsm);
+                results.add(ds + " D11: " + eq(deepDiff(rpcS, v2S, "samples", new java.util.IdentityHashMap<>(), 0),
+                        "rows, values and written flags deep-equal"));
+            }
+            table.add(gsm);
+        }
+        // D10 / B4: the first moving segment, 64 points at its row-0 vertices, every row of the segment
+        org.vcell.solver.fenics.FenicsBundle.Segment moving = bundle.getSegments().stream()
+                .filter(sg -> "ale".equals(sg.motion())).findFirst().orElse(null);
+        if (moving == null) {
+            results.add(ds + " D10: not measured (no moving segment)");
+            return;
+        }
+        int firstRow = 0;
+        for (org.vcell.solver.fenics.FenicsBundle.Segment sg : bundle.getSegments()) {
+            if (sg == moving) break;
+            firstRow += sg.count();
+        }
+        double[] coords = bundle.coords(d0, firstRow);
+        int np = Math.min(64, coords.length / 3);
+        double[] points = Arrays.copyOf(coords, 3 * np);
+        List<Double> pointList = Arrays.stream(points).boxed().toList();
+        String meshPath = moving.prefix() + bundle.domain(d0).mesh();
+        String coordsPath = moving.prefix() + d0 + "/_coords";
+        List<String> movingArrays = new ArrayList<>();
+        for (org.vcell.solver.fenics.FenicsBundle.Variable v : bundle.getVariables()) {
+            if (v.domain().equals(d0) && movingArrays.size() < 16) movingArrays.add(moving.prefix() + v.path());
+        }
+        String[] movingArr = movingArrays.toArray(new String[0]);
+        int[] mrows = range(Math.min(moving.count(), 1000));
+        Series rl = new Series(ds, cls, "D10 located-samples (" + np + " points x " + mrows.length + " rows, prefixes)", "RPC");
+        Series gl = new Series(ds, cls, rl.item, "v2 gzip JSON");
+        List<org.vcell.solver.fenics.FenicsLocatedSamples> rpcL = null, v2L = null;
+        int[] v2LCalls = {0};
+        for (int i = 0; i < reps; i++) {
+            if (signedIn) rpcL = measure(rl, bytes -> {
+                List<org.vcell.solver.fenics.FenicsLocatedSamples> parts = new ArrayList<>();
+                int next = 0;
+                while (next < mrows.length) {
+                    Rpc.Reply rep = rpc.call("getFenicsBundleLocatedSamples", new Object[]{user, id, meshPath, coordsPath, movingArr,
+                            points, true, Arrays.copyOfRange(mrows, next, mrows.length)});
+                    bytes[0] += rep.bytes();
+                    org.vcell.solver.fenics.FenicsLocatedSamples got = (org.vcell.solver.fenics.FenicsLocatedSamples) rep.value();
+                    if (got.rows.length == 0) throw new IllegalStateException("RPC answered no rows");
+                    parts.add(got);
+                    next += got.rows.length;
+                }
+                return parts;
+            });
+            v2LCalls[0] = 0;
+            v2L = measure(gl, bytes -> {
+                List<org.vcell.solver.fenics.FenicsLocatedSamples> parts = new ArrayList<>();
+                int next = 0;
+                while (next < mrows.length) {
+                    Body2 b = v2post(v2, gl, jobPath + "/fenics-bundle/located-samples/query", json,
+                            new org.vcell.api.dto.data.FenicsLocatedSamplesQuery(meshPath, coordsPath, movingArrays, pointList, true,
+                                    Arrays.stream(Arrays.copyOfRange(mrows, next, mrows.length)).boxed().toList()));
+                    bytes[0] += b.wireBytes();
+                    v2LCalls[0]++;
+                    org.vcell.solver.fenics.FenicsLocatedSamples got = org.vcell.api.mapping.data.FenicsBundleMapper.locatedFromDto(
+                            WireJson.MAPPER.readValue(b.decoded(), org.vcell.api.dto.data.FenicsLocatedSamples.class));
+                    if (got.rows.length == 0) throw new IllegalStateException("v2 answered no rows");
+                    parts.add(got);
+                    next += got.rows.length;
+                }
+                return parts;
+            });
+        }
+        gl.note = v2LCalls[0] + " request(s) per read";
+        if (signedIn) {
+            table.add(rl);
+            // the prefixes may split differently (v2's JSON budget is smaller, design §5): compare row by row
+            String diff = null;
+            List<int[]> rpcRows = new ArrayList<>(), v2Rows = new ArrayList<>();
+            for (var p : rpcL) rpcRows.add(p.rows);
+            for (var p : v2L) v2Rows.add(p.rows);
+            if (rpcL.size() == v2L.size()) {
+                diff = deepDiff(rpcL, v2L, "located", new java.util.IdentityHashMap<>(), 0);
+            } else {
+                diff = "split into " + rpcL.size() + " RPC and " + v2L.size() + " v2 replies; compare per row by hand";
+            }
+            results.add(ds + " D10: " + eq(diff, mrows.length + " rows, cells, vertices, coordinates and values deep-equal"));
+        }
+        table.add(gl);
+    }
+
+    /** The caller's own simulations that have a FEniCSx bundle (job 0), from their model summaries; see the class comment. */
+    static void listFenics(String base, String bearer, V2 v2) throws Exception {
+        List<String[]> sims = new ArrayList<>();   // key, model, simulation name
+        for (String kind : List.of("bioModel", "mathModel")) {
+            V2.Body b = v2.get("/api/v1/" + kind + "/summaries?includePublicAndShared=false", "application/json", true);
+            if (b.status() != 200) fail(kind + " summaries: " + b.status());
+            com.fasterxml.jackson.databind.JsonNode models = WireJson.MAPPER.readTree(b.decoded());
+            for (com.fasterxml.jackson.databind.JsonNode m : models) {
+                String model = kind + " " + m.path("version").path("name").asText("?");
+                com.fasterxml.jackson.databind.JsonNode child = m.has("summary") ? m.get("summary") : m.path("modelInfo");
+                List<String> keys = new ArrayList<>(), names = new ArrayList<>();
+                flatten(child.path("simKeys"), keys);
+                flatten(child.has("simNames") ? child.get("simNames") : child.path("simulationNames"), names);
+                for (int i = 0; i < keys.size(); i++) {
+                    sims.add(new String[]{keys.get(i), model, i < names.size() ? names.get(i) : "?"});
+                }
+            }
+        }
+        System.out.println(sims.size() + " simulations in the caller's own models; probing job 0 of each for a FEniCSx bundle");
+        int found = 0;
+        for (String[] sim : sims) {
+            pace(1);
+            V2.Body b = v2.get("/api/v2/data/simulations/" + sim[0] + "/jobs/0/fenics-bundle/file?path=.zattrs", "*/*", true);
+            if (b.status() == 200) {
+                found++;
+                String status = "?";
+                try {
+                    com.fasterxml.jackson.databind.JsonNode manifest = WireJson.MAPPER.readTree(b.decoded()).path("vcell_fenics");
+                    status = manifest.path("status").asText("?") + ", " + manifest.path("times").size() + " rows";
+                } catch (Exception ignored) {
+                    // printed as unknown
+                }
+                System.out.println("FENICS " + sim[0] + " | " + sim[1] + " | " + sim[2] + " | " + status);
+            }
+        }
+        System.out.println(found + " FEniCSx results found. Measure one with VCELL_SOAK_FENICS_SIM=<key> [VCELL_SOAK_FENICS_JOB=<job>].");
+    }
+
+    static void flatten(com.fasterxml.jackson.databind.JsonNode node, List<String> out) {
+        if (node == null || node.isMissingNode() || node.isNull()) return;
+        if (node.isArray()) {
+            for (com.fasterxml.jackson.databind.JsonNode n : node) flatten(n, out);
+        } else if (node.isObject() && node.has("value")) {
+            out.add(node.get("value").asText());
+        } else {
+            out.add(node.asText());
+        }
     }
 
     static String render(List<Series> table, List<String> results, String base, int reps) {
