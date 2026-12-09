@@ -26,6 +26,7 @@ import org.vcell.util.Matchable;
 import cbit.vcell.math.VCML;
 
 public class NFsimSimulationOptions implements Serializable, Matchable, VetoableChangeListener {
+	private static final long serialVersionUID = 849766564678515373L;
 
 	boolean observableComputationOff = true;
 	Integer moleculeDistance = DefaultDistanceToMolecules;

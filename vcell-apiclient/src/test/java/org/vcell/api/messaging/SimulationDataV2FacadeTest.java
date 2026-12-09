@@ -586,14 +586,27 @@ public class SimulationDataV2FacadeTest {
     }
 
     @Test
-    public void chomboMeshesAndResultsWithoutAMeshStayOnRpc() throws Exception {
-        for (ResultsFormat format : List.of(ResultsFormat.CHOMBO, ResultsFormat.NONSPATIAL, ResultsFormat.COMSOL)) {
+    public void resultsWithoutAMeshStayOnRpc() throws Exception {
+        for (ResultsFormat format : List.of(ResultsFormat.NONSPATIAL, ResultsFormat.COMSOL)) {
             FakeRpc r = new FakeRpc();
             FakeV2 c = new FakeV2();
-            c.info = req -> Reply.ok(info(format, TIMES, format == ResultsFormat.CHOMBO ? MeshKind.CHOMBO : null), INFO_TAG);
+            c.info = req -> Reply.ok(info(format, TIMES, null), INFO_TAG);
             new SimulationDataV2Facade(r, c, () -> true, () -> true, now::get).getMesh(ID);
             assertEquals(List.of("getMesh"), r.calls, format.value());
             assertEquals(List.of("info 123/2"), c.requests, format.value() + ": only the description, no mesh request");
+        }
+    }
+
+    /** M1 serves simulations only: a Chombo-format field data dataset's mesh stays on RPC, with the group on or off. */
+    @Test
+    public void aChomboFieldDataMeshStaysOnRpc() throws Exception {
+        for (boolean group : new boolean[]{true, false}) {
+            FakeRpc r = new FakeRpc();
+            FakeV2 c = new FakeV2();
+            c.fdInfo = req -> Reply.ok(info(ResultsFormat.CHOMBO, TIMES, MeshKind.CHOMBO), INFO_TAG);
+            new SimulationDataV2Facade(r, c, () -> true, () -> true, () -> group, now::get).getMesh(FD);
+            assertEquals(List.of("getMesh"), r.calls, "group switch " + group);
+            assertEquals(List.of("fd-info 77"), c.requests, "only the description; getChomboMeshFile is not called");
         }
     }
 

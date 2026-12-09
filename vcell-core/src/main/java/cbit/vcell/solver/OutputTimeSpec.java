@@ -21,6 +21,7 @@ import cbit.vcell.math.VCML;
  */
 @SuppressWarnings("serial")
 public abstract class OutputTimeSpec implements org.vcell.util.Matchable, java.io.Serializable {
+ private static final long serialVersionUID = -1613542990820999413L;
 
 /**
  * OutputTimeSpec constructor comment.
