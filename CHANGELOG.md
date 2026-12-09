@@ -37,6 +37,9 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   Jan 5, 2027 cutover (team decision 2026-12-07, superseding #2471's prod default). The per-site gates stay in
   `docker/swarm/serverconfig-uch.sh` as a kill switch. Affects only prod installer builds.
 
+### Security
+- Data service: RPC data reads (results, field data, exports) check read access, by the same rules as `/api/v2`.
+
 ## [8.3.9.01] - 2026-12-08
 
 **Highlights.** Long Langevin (SpringSaLaD) batch runs show their estimated duration as soon as the solver

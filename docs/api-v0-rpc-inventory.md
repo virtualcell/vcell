@@ -103,7 +103,11 @@ Rpc{Data,Db,Sim}ServerProxy.rpc()      RpcRestlet.handle()  POST /api/v0/rpc    
 7. Otherwise `bindUserArguments` (`:102-118`) replaces every top-level `User` argument with the
    database's `SpecialUser` for the caller and refuses a different user, then
    forwards over JMS (`:227-234`). The backend checks again in `VCRpcRequest.verifyUserArguments`
-   (`:137-145`).
+   (`:137-145`). A data service call is first checked for read access to every data set it names
+   (`RestDatabaseService.requireRpcDataReadable` → `org.vcell.access.RpcDataReadAccess`, vcell-server): the
+   `/api/v2` rules (`AccessPolicy.canReadResults`, `canReadFieldData`), for the token's user; the owner each
+   data set names must be the database's; a CSV export's further simulations are checked too. A refusal is a
+   500 with a text body, like a data set the data service does not find.
 8. The reply is re-serialized with `DTOModelTransformerV0.toCompressedSerialized`
    (`vcell-api-types/.../utils/DTOModelTransformerV0.java:321`) into one `byte[]` and returned 200.
    Errors are 500 with a text body, except a `ServerRejectedSaveException` cause, which is returned
