@@ -393,7 +393,7 @@ Run the same way, the same day, as the non-spatial soak ([`api-v2-nonspatial-res
 4. **Anonymous capacity: leave it and watch.** About 70 deliberate `503`s during parallel signed-out desktop bursts
    on dev; revisit with real traffic after the Jan 5, 2027 release ([`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md) §4.1.3).
 
-Misses 3 and 4 stand: `vtu/variables` should answer a 4xx, and the signed-in re-run still gates step 10.
+Miss 3 is fixed by #2491 (`400 unsupported-format`, with `info.outputs.vtu`; §12.1). Miss 4 stands: the signed-in re-run still gates step 10.
 
 **To re-run** with the same harness, `LiveThinV2SoakMeasurementTest` (vcell-apiclient; how to run it, and its gate, are in the non-spatial design §7.3): items `chombo:113755016:0:DCResasco:14570623:S`, `chombo:103522094:0:DCResasco:14570623:L`, `mb:165035137:0:ZixiangLuo:160437509:S`, `mb:241783082:0:tutorial:2088465:L`. With `VCELL_API_TOKEN` it also calls RPC D23 and compares it with V1. **RPC D21 and D22 write VTU files into the results' storage directory** (§2), so the harness calls them, and compares them with V2 and V3, only when `VCELL_SOAK_RPC_VTU=1` is also set. Decide on that before running it against shared storage. The harness does not yet cover B1-B4 (FEniCSx); add them when a readable bundle is chosen.
 
