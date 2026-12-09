@@ -4773,6 +4773,180 @@ paths:
       security:
       - openId: []
       - {}
+  /api/v2/data/field-data/{fieldDataId}/line-scan/query:
+    post:
+      tags:
+      - Simulation data
+      summary: Get the values of field data along a sampled curve at one saved time
+      description: "Returns the values of a variable, a stored function or one of\
+        \ the body's functions at one saved time at the elements the client sampled\
+        \ along a drawn curve, in order: volume elements or regions of a volume selection\
+        \ (with, per sample, the membrane element crossed there or -1), membrane elements\
+        \ or regions of a membrane selection. Functions are evaluated over the whole\
+        \ field, as the desktop's line scans show them. JSON only. A safe, side-effect-free\
+        \ query: POST only because its body may be long. Readable by whoever can read\
+        \ the dataset's info; not cached. Finite-volume results only. As for a job's\
+        \ results; Readable by the field data's owner and administrators only; anyone\
+        \ else, anonymous callers included, gets 404 (not-found), as for field data\
+        \ that does not exist."
+      operationId: queryFieldDataLineScan
+      parameters:
+      - name: fieldDataId
+        in: path
+        description: The field data set.
+        required: true
+        schema:
+          type: string
+          example: "301234568"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LineScanQuery'
+        required: true
+      responses:
+        "200":
+          description: The answer.
+          headers:
+            Cache-Control:
+              description: "private, no-cache."
+              style: simple
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LineScan'
+        "400":
+          description: "Problem bad-request: the body is not JSON of this shape. Problem\
+            \ validation-failed: an id in the path is not valid (code invalid-id);\
+            \ meshId, the window, a series, region or sample list, or a variable is\
+            \ missing (code required); an unknown points or region kind or selection,\
+            \ crossings with several series, of the wrong length or on a membrane\
+            \ selection, a range that is not a pair with 0 <= start <= end, a negative\
+            \ index, or every below 1 (code invalid-value); a time index outside info.times,\
+            \ toTimeIndex before fromTimeIndex, or an index outside the variable's\
+            \ values (code out-of-range); a name the results do not have (code unknown-name);\
+            \ a variable whose kind does not fit the selection or crossings, or a\
+            \ region with no element in its variable's domain (code wrong-domain);\
+            \ results that are not finite-volume (codes not-spatial, unsupported-format);\
+            \ a variable without element values here (post-processing, contour: code\
+            \ unsupported-variable); more elements in a region than its variable has\
+            \ values, or the field-values query's function limits (code too-many);\
+            \ and the function codes of queryFieldValues (expression-rejected, duplicate).\
+            \ The field data id is not a number (code invalid-id)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: as for the field data's info."
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              style: simple
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem forbidden: as for the field data's info."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "404":
+          description: "Problem not-found: no such field data, not field data the\
+            \ caller can read, or no mesh of that meshId. Problem no-results: the\
+            \ field data's files are missing."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "406":
+          description: "Problem about:blank: no representation offered is acceptable."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "411":
+          description: "Problem about:blank: the request has no Content-Length (a\
+            \ chunked body); send the body with its length."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "413":
+          description: "Problem request-too-large: a body over its limit (1 MB), more\
+            \ than 64 series or regions, or more than 65,536 points a series (code\
+            \ too-many). Problem too-large: the answer would have more values than\
+            \ one response may carry, the request would read more values from storage\
+            \ than one request may (ask for fewer saved times per request), RPC's\
+            \ own job-size rule, or the JSON form over its limit (ask for application/vnd.apache.arrow.stream).\
+            \ Also when a caller who is not signed in (no token, or a login with no\
+            \ linked VCell account) asks for more than this server reads for such\
+            \ callers at once: sign in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "415":
+          description: "Problem about:blank: the body is not application/json."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "426":
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "429":
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              style: simple
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error, such as stored\
+            \ values that cannot be read."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "503":
+          description: "Problem service-unavailable: simulation storage did not answer\
+            \ in time or is busy, or the server is reading too much data now. Retry\
+            \ after the Retry-After header's seconds. Also when this server's capacity\
+            \ for anonymous callers is full (sign in, or retry after Retry-After seconds)."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              style: simple
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+      - {}
   /api/v2/data/field-data/{fieldDataId}/meshes/{meshId}:
     get:
       tags:
@@ -5244,6 +5418,373 @@ paths:
                 $ref: '#/components/schemas/Problem'
         "500":
           description: "Problem internal-error: unexpected server error."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "503":
+          description: "Problem service-unavailable: simulation storage did not answer\
+            \ in time or is busy, or the server is reading too much data now. Retry\
+            \ after the Retry-After header's seconds. Also when this server's capacity\
+            \ for anonymous callers is full (sign in, or retry after Retry-After seconds)."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              style: simple
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+      - {}
+  /api/v2/data/field-data/{fieldDataId}/region-statistics/query:
+    post:
+      tags:
+      - Simulation data
+      summary: Get statistics of field data element regions over saved times
+      description: "Returns, for each region of the body (1 to 64, answered in order:\
+        \ a variable and element ranges [start, end] into its values, order and repeats\
+        \ kept), per saved time of the window: min, max, mean and sum, and, when the\
+        \ mesh's element sizes are known, weightedMean and integral (weighted by element\
+        \ volume or membrane area) with the region's size. Only the region's elements\
+        \ in its variable's own domain are used (count; the others are missingCount),\
+        \ and a non-finite value makes every statistic of that time non-finite (the\
+        \ statistics contract; these differ from the desktop's RPC answers where a\
+        \ region crosses compartments or holds NaN). As an Arrow IPC stream (one row\
+        \ per region and time, region-major: 'region' int32, 'min', 'max', 'mean',\
+        \ 'sum', nullable 'weightedMean' and 'integral'; metadata vcell.meshId, vcell.timeIndexes,\
+        \ vcell.times, vcell.regions and vcell.rowCount) or JSON. A safe, side-effect-free\
+        \ query: POST only because its body may be long. Readable by whoever can read\
+        \ the dataset's info; not cached. Finite-volume results only. As for a job's\
+        \ results; Readable by the field data's owner and administrators only; anyone\
+        \ else, anonymous callers included, gets 404 (not-found), as for field data\
+        \ that does not exist."
+      operationId: queryFieldDataRegionStatistics
+      parameters:
+      - name: fieldDataId
+        in: path
+        description: The field data set.
+        required: true
+        schema:
+          type: string
+          example: "301234568"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegionStatisticsQuery'
+        required: true
+      responses:
+        "200":
+          description: The answer.
+          headers:
+            Cache-Control:
+              description: "private, no-cache."
+              style: simple
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegionStatistics'
+            application/vnd.apache.arrow.stream:
+              schema:
+                format: binary
+                type: string
+        "400":
+          description: "Problem bad-request: the body is not JSON of this shape. Problem\
+            \ validation-failed: an id in the path is not valid (code invalid-id);\
+            \ meshId, the window, a series, region or sample list, or a variable is\
+            \ missing (code required); an unknown points or region kind or selection,\
+            \ crossings with several series, of the wrong length or on a membrane\
+            \ selection, a range that is not a pair with 0 <= start <= end, a negative\
+            \ index, or every below 1 (code invalid-value); a time index outside info.times,\
+            \ toTimeIndex before fromTimeIndex, or an index outside the variable's\
+            \ values (code out-of-range); a name the results do not have (code unknown-name);\
+            \ a variable whose kind does not fit the selection or crossings, or a\
+            \ region with no element in its variable's domain (code wrong-domain);\
+            \ results that are not finite-volume (codes not-spatial, unsupported-format);\
+            \ a variable without element values here (post-processing, contour: code\
+            \ unsupported-variable); more elements in a region than its variable has\
+            \ values, or the field-values query's function limits (code too-many);\
+            \ and the function codes of queryFieldValues (expression-rejected, duplicate).\
+            \ The field data id is not a number (code invalid-id)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: as for the field data's info."
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              style: simple
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem forbidden: as for the field data's info."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "404":
+          description: "Problem not-found: no such field data, not field data the\
+            \ caller can read, or no mesh of that meshId. Problem no-results: the\
+            \ field data's files are missing."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "406":
+          description: "Problem about:blank: no representation offered is acceptable."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "411":
+          description: "Problem about:blank: the request has no Content-Length (a\
+            \ chunked body); send the body with its length."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "413":
+          description: "Problem request-too-large: a body over its limit (1 MB), more\
+            \ than 64 series or regions, or more than 65,536 points a series (code\
+            \ too-many). Problem too-large: the answer would have more values than\
+            \ one response may carry, the request would read more values from storage\
+            \ than one request may (ask for fewer saved times per request), RPC's\
+            \ own job-size rule, or the JSON form over its limit (ask for application/vnd.apache.arrow.stream).\
+            \ Also when a caller who is not signed in (no token, or a login with no\
+            \ linked VCell account) asks for more than this server reads for such\
+            \ callers at once: sign in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "415":
+          description: "Problem about:blank: the body is not application/json."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "426":
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "429":
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              style: simple
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error, such as stored\
+            \ values that cannot be read."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "503":
+          description: "Problem service-unavailable: simulation storage did not answer\
+            \ in time or is busy, or the server is reading too much data now. Retry\
+            \ after the Retry-After header's seconds. Also when this server's capacity\
+            \ for anonymous callers is full (sign in, or retry after Retry-After seconds)."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              style: simple
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+      - {}
+  /api/v2/data/field-data/{fieldDataId}/time-series/query:
+    post:
+      tags:
+      - Simulation data
+      summary: Get the values of field data at element indexes over saved times
+      description: "Returns, for each series of the body (1 to 64, answered in order:\
+        \ a variable, a stored function or one of the body's functions, and up to\
+        \ 65,536 element indexes into its values: volume elements, membrane elements,\
+        \ volume regions or membrane regions by its kind), its values at those elements\
+        \ at each saved time of the window (fromTimeIndex to toTimeIndex, every every-th),\
+        \ as the desktop's time plots and kymographs read them. A single series may\
+        \ give, per index, the membrane element crossed there (crossingMembraneIndices,\
+        \ -1 for none), whose adjacent value replaces the volume value as the desktop's\
+        \ line plots show it. Values are in [series][point][time] order. As an Arrow\
+        \ IPC stream (one float64 column 'value'; schema metadata vcell.meshId, vcell.timeIndexes,\
+        \ vcell.times, vcell.series and vcell.rowCount, which a reader must check)\
+        \ or JSON. A safe, side-effect-free query: POST only because its body may\
+        \ be long. Readable by whoever can read the dataset's info; not cached. Finite-volume\
+        \ results only. As for a job's results; Readable by the field data's owner\
+        \ and administrators only; anyone else, anonymous callers included, gets 404\
+        \ (not-found), as for field data that does not exist."
+      operationId: queryFieldDataTimeSeries
+      parameters:
+      - name: fieldDataId
+        in: path
+        description: The field data set.
+        required: true
+        schema:
+          type: string
+          example: "301234568"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TimeSeriesQuery'
+        required: true
+      responses:
+        "200":
+          description: The answer.
+          headers:
+            Cache-Control:
+              description: "private, no-cache."
+              style: simple
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TimeSeries'
+            application/vnd.apache.arrow.stream:
+              schema:
+                format: binary
+                type: string
+        "400":
+          description: "Problem bad-request: the body is not JSON of this shape. Problem\
+            \ validation-failed: an id in the path is not valid (code invalid-id);\
+            \ meshId, the window, a series, region or sample list, or a variable is\
+            \ missing (code required); an unknown points or region kind or selection,\
+            \ crossings with several series, of the wrong length or on a membrane\
+            \ selection, a range that is not a pair with 0 <= start <= end, a negative\
+            \ index, or every below 1 (code invalid-value); a time index outside info.times,\
+            \ toTimeIndex before fromTimeIndex, or an index outside the variable's\
+            \ values (code out-of-range); a name the results do not have (code unknown-name);\
+            \ a variable whose kind does not fit the selection or crossings, or a\
+            \ region with no element in its variable's domain (code wrong-domain);\
+            \ results that are not finite-volume (codes not-spatial, unsupported-format);\
+            \ a variable without element values here (post-processing, contour: code\
+            \ unsupported-variable); more elements in a region than its variable has\
+            \ values, or the field-values query's function limits (code too-many);\
+            \ and the function codes of queryFieldValues (expression-rejected, duplicate).\
+            \ The field data id is not a number (code invalid-id)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: as for the field data's info."
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              style: simple
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem forbidden: as for the field data's info."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "404":
+          description: "Problem not-found: no such field data, not field data the\
+            \ caller can read, or no mesh of that meshId. Problem no-results: the\
+            \ field data's files are missing."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "406":
+          description: "Problem about:blank: no representation offered is acceptable."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "411":
+          description: "Problem about:blank: the request has no Content-Length (a\
+            \ chunked body); send the body with its length."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "413":
+          description: "Problem request-too-large: a body over its limit (1 MB), more\
+            \ than 64 series or regions, or more than 65,536 points a series (code\
+            \ too-many). Problem too-large: the answer would have more values than\
+            \ one response may carry, the request would read more values from storage\
+            \ than one request may (ask for fewer saved times per request), RPC's\
+            \ own job-size rule, or the JSON form over its limit (ask for application/vnd.apache.arrow.stream).\
+            \ Also when a caller who is not signed in (no token, or a login with no\
+            \ linked VCell account) asks for more than this server reads for such\
+            \ callers at once: sign in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "415":
+          description: "Problem about:blank: the body is not application/json."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "426":
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "429":
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              style: simple
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error, such as stored\
+            \ values that cannot be read."
           content:
             application/problem+json:
               schema:
@@ -6866,6 +7407,188 @@ paths:
       security:
       - openId: []
       - {}
+  /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/line-scan/query:
+    post:
+      tags:
+      - Simulation data
+      summary: Get the values along a sampled curve at one saved time
+      description: "Returns the values of a variable, a stored function or one of\
+        \ the body's functions at one saved time at the elements the client sampled\
+        \ along a drawn curve, in order: volume elements or regions of a volume selection\
+        \ (with, per sample, the membrane element crossed there or -1), membrane elements\
+        \ or regions of a membrane selection. Functions are evaluated over the whole\
+        \ field, as the desktop's line scans show them. JSON only. A safe, side-effect-free\
+        \ query: POST only because its body may be long. Readable by whoever can read\
+        \ the dataset's info; not cached. Finite-volume results only."
+      operationId: queryLineScan
+      parameters:
+      - name: simulationId
+        in: path
+        description: The simulation.
+        required: true
+        schema:
+          type: string
+          example: "301234567"
+      - name: jobIndex
+        in: path
+        description: "The job's index, from 0: its parameter scan point."
+        required: true
+        schema:
+          type: string
+          example: "0"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LineScanQuery'
+        required: true
+      responses:
+        "200":
+          description: "The values, one per sample."
+          headers:
+            Cache-Control:
+              description: "private, no-cache."
+              style: simple
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LineScan'
+        "400":
+          description: "Problem bad-request: the body is not JSON of this shape. Problem\
+            \ validation-failed: an id in the path is not valid (code invalid-id);\
+            \ meshId, the window, a series, region or sample list, or a variable is\
+            \ missing (code required); an unknown points or region kind or selection,\
+            \ crossings with several series, of the wrong length or on a membrane\
+            \ selection, a range that is not a pair with 0 <= start <= end, a negative\
+            \ index, or every below 1 (code invalid-value); a time index outside info.times,\
+            \ toTimeIndex before fromTimeIndex, or an index outside the variable's\
+            \ values (code out-of-range); a name the results do not have (code unknown-name);\
+            \ a variable whose kind does not fit the selection or crossings, or a\
+            \ region with no element in its variable's domain (code wrong-domain);\
+            \ results that are not finite-volume (codes not-spatial, unsupported-format);\
+            \ a variable without element values here (post-processing, contour: code\
+            \ unsupported-variable); more elements in a region than its variable has\
+            \ values, or the field-values query's function limits (code too-many);\
+            \ and the function codes of queryFieldValues (expression-rejected, duplicate).\
+            \ More samples than the JSON limit (code too-many)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired, or this server does not allow anonymous data reads and the\
+            \ caller is anonymous or its login has no linked VCell account."
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              style: simple
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem forbidden: a token was sent for a login linked to\
+            \ more than one VCell account."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "404":
+          description: "Problem not-found: no such simulation, not one the caller\
+            \ can read, or no such job index. Problem no-results: the simulation has\
+            \ no results for this job. Also no mesh of that meshId, and for a line\
+            \ scan no values of the variable at that time."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "406":
+          description: "Problem about:blank: JSON is not acceptable."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "411":
+          description: "Problem about:blank: the request has no Content-Length (a\
+            \ chunked body); send the body with its length."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "413":
+          description: "Problem request-too-large: a body over its limit (1 MB), more\
+            \ than 64 series or regions, or more than 65,536 points a series (code\
+            \ too-many). Problem too-large: the answer would have more values than\
+            \ one response may carry, the request would read more values from storage\
+            \ than one request may (ask for fewer saved times per request), RPC's\
+            \ own job-size rule, or the JSON form over its limit (ask for application/vnd.apache.arrow.stream).\
+            \ Also when a caller who is not signed in (no token, or a login with no\
+            \ linked VCell account) asks for more than this server reads for such\
+            \ callers at once: sign in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "415":
+          description: "Problem about:blank: the body is not application/json."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "426":
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "429":
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              style: simple
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error, such as stored\
+            \ values that cannot be read."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "503":
+          description: "Problem service-unavailable: simulation storage did not answer\
+            \ in time or is busy, or the server is reading too much data now. Retry\
+            \ after the Retry-After header's seconds. Also when this server's capacity\
+            \ for anonymous callers is full (sign in, or retry after Retry-After seconds)."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              style: simple
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+      - {}
   /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId}:
     get:
       tags:
@@ -7930,6 +8653,198 @@ paths:
       security:
       - openId: []
       - {}
+  /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/region-statistics/query:
+    post:
+      tags:
+      - Simulation data
+      summary: Get statistics of element regions over saved times
+      description: "Returns, for each region of the body (1 to 64, answered in order:\
+        \ a variable and element ranges [start, end] into its values, order and repeats\
+        \ kept), per saved time of the window: min, max, mean and sum, and, when the\
+        \ mesh's element sizes are known, weightedMean and integral (weighted by element\
+        \ volume or membrane area) with the region's size. Only the region's elements\
+        \ in its variable's own domain are used (count; the others are missingCount),\
+        \ and a non-finite value makes every statistic of that time non-finite (the\
+        \ statistics contract; these differ from the desktop's RPC answers where a\
+        \ region crosses compartments or holds NaN). As an Arrow IPC stream (one row\
+        \ per region and time, region-major: 'region' int32, 'min', 'max', 'mean',\
+        \ 'sum', nullable 'weightedMean' and 'integral'; metadata vcell.meshId, vcell.timeIndexes,\
+        \ vcell.times, vcell.regions and vcell.rowCount) or JSON. A safe, side-effect-free\
+        \ query: POST only because its body may be long. Readable by whoever can read\
+        \ the dataset's info; not cached. Finite-volume results only."
+      operationId: queryRegionStatistics
+      parameters:
+      - name: simulationId
+        in: path
+        description: The simulation.
+        required: true
+        schema:
+          type: string
+          example: "301234567"
+      - name: jobIndex
+        in: path
+        description: "The job's index, from 0: its parameter scan point."
+        required: true
+        schema:
+          type: string
+          example: "0"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegionStatisticsQuery'
+        required: true
+      responses:
+        "200":
+          description: The statistics.
+          headers:
+            Cache-Control:
+              description: "private, no-cache."
+              style: simple
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegionStatistics'
+            application/vnd.apache.arrow.stream:
+              schema:
+                format: binary
+                type: string
+        "400":
+          description: "Problem bad-request: the body is not JSON of this shape. Problem\
+            \ validation-failed: an id in the path is not valid (code invalid-id);\
+            \ meshId, the window, a series, region or sample list, or a variable is\
+            \ missing (code required); an unknown points or region kind or selection,\
+            \ crossings with several series, of the wrong length or on a membrane\
+            \ selection, a range that is not a pair with 0 <= start <= end, a negative\
+            \ index, or every below 1 (code invalid-value); a time index outside info.times,\
+            \ toTimeIndex before fromTimeIndex, or an index outside the variable's\
+            \ values (code out-of-range); a name the results do not have (code unknown-name);\
+            \ a variable whose kind does not fit the selection or crossings, or a\
+            \ region with no element in its variable's domain (code wrong-domain);\
+            \ results that are not finite-volume (codes not-spatial, unsupported-format);\
+            \ a variable without element values here (post-processing, contour: code\
+            \ unsupported-variable); more elements in a region than its variable has\
+            \ values, or the field-values query's function limits (code too-many);\
+            \ and the function codes of queryFieldValues (expression-rejected, duplicate)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired, or this server does not allow anonymous data reads and the\
+            \ caller is anonymous or its login has no linked VCell account."
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              style: simple
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem forbidden: a token was sent for a login linked to\
+            \ more than one VCell account."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "404":
+          description: "Problem not-found: no such simulation, not one the caller\
+            \ can read, or no such job index. Problem no-results: the simulation has\
+            \ no results for this job. Also no mesh of that meshId, and for a line\
+            \ scan no values of the variable at that time."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "406":
+          description: "Problem about:blank: neither JSON nor the Arrow stream is\
+            \ acceptable."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "411":
+          description: "Problem about:blank: the request has no Content-Length (a\
+            \ chunked body); send the body with its length."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "413":
+          description: "Problem request-too-large: a body over its limit (1 MB), more\
+            \ than 64 series or regions, or more than 65,536 points a series (code\
+            \ too-many). Problem too-large: the answer would have more values than\
+            \ one response may carry, the request would read more values from storage\
+            \ than one request may (ask for fewer saved times per request), RPC's\
+            \ own job-size rule, or the JSON form over its limit (ask for application/vnd.apache.arrow.stream).\
+            \ Also when a caller who is not signed in (no token, or a login with no\
+            \ linked VCell account) asks for more than this server reads for such\
+            \ callers at once: sign in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "415":
+          description: "Problem about:blank: the body is not application/json."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "426":
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "429":
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              style: simple
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error, such as stored\
+            \ values that cannot be read."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "503":
+          description: "Problem service-unavailable: simulation storage did not answer\
+            \ in time or is busy, or the server is reading too much data now. Retry\
+            \ after the Retry-After header's seconds. Also when this server's capacity\
+            \ for anonymous callers is full (sign in, or retry after Retry-After seconds)."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              style: simple
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+      - {}
   /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/tables/{table}:
     get:
       tags:
@@ -8101,6 +9016,198 @@ paths:
         "500":
           description: "Problem internal-error: unexpected server error, such as a\
             \ results file that cannot be read or parsed."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "503":
+          description: "Problem service-unavailable: simulation storage did not answer\
+            \ in time or is busy, or the server is reading too much data now. Retry\
+            \ after the Retry-After header's seconds. Also when this server's capacity\
+            \ for anonymous callers is full (sign in, or retry after Retry-After seconds)."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              style: simple
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+      - {}
+  /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/time-series/query:
+    post:
+      tags:
+      - Simulation data
+      summary: Get the values at element indexes over saved times
+      description: "Returns, for each series of the body (1 to 64, answered in order:\
+        \ a variable, a stored function or one of the body's functions, and up to\
+        \ 65,536 element indexes into its values: volume elements, membrane elements,\
+        \ volume regions or membrane regions by its kind), its values at those elements\
+        \ at each saved time of the window (fromTimeIndex to toTimeIndex, every every-th),\
+        \ as the desktop's time plots and kymographs read them. A single series may\
+        \ give, per index, the membrane element crossed there (crossingMembraneIndices,\
+        \ -1 for none), whose adjacent value replaces the volume value as the desktop's\
+        \ line plots show it. Values are in [series][point][time] order. As an Arrow\
+        \ IPC stream (one float64 column 'value'; schema metadata vcell.meshId, vcell.timeIndexes,\
+        \ vcell.times, vcell.series and vcell.rowCount, which a reader must check)\
+        \ or JSON. A safe, side-effect-free query: POST only because its body may\
+        \ be long. Readable by whoever can read the dataset's info; not cached. Finite-volume\
+        \ results only."
+      operationId: queryTimeSeries
+      parameters:
+      - name: simulationId
+        in: path
+        description: The simulation.
+        required: true
+        schema:
+          type: string
+          example: "301234567"
+      - name: jobIndex
+        in: path
+        description: "The job's index, from 0: its parameter scan point."
+        required: true
+        schema:
+          type: string
+          example: "0"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TimeSeriesQuery'
+        required: true
+      responses:
+        "200":
+          description: The values.
+          headers:
+            Cache-Control:
+              description: "private, no-cache."
+              style: simple
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TimeSeries'
+            application/vnd.apache.arrow.stream:
+              schema:
+                format: binary
+                type: string
+        "400":
+          description: "Problem bad-request: the body is not JSON of this shape. Problem\
+            \ validation-failed: an id in the path is not valid (code invalid-id);\
+            \ meshId, the window, a series, region or sample list, or a variable is\
+            \ missing (code required); an unknown points or region kind or selection,\
+            \ crossings with several series, of the wrong length or on a membrane\
+            \ selection, a range that is not a pair with 0 <= start <= end, a negative\
+            \ index, or every below 1 (code invalid-value); a time index outside info.times,\
+            \ toTimeIndex before fromTimeIndex, or an index outside the variable's\
+            \ values (code out-of-range); a name the results do not have (code unknown-name);\
+            \ a variable whose kind does not fit the selection or crossings, or a\
+            \ region with no element in its variable's domain (code wrong-domain);\
+            \ results that are not finite-volume (codes not-spatial, unsupported-format);\
+            \ a variable without element values here (post-processing, contour: code\
+            \ unsupported-variable); more elements in a region than its variable has\
+            \ values, or the field-values query's function limits (code too-many);\
+            \ and the function codes of queryFieldValues (expression-rejected, duplicate)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired, or this server does not allow anonymous data reads and the\
+            \ caller is anonymous or its login has no linked VCell account."
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              style: simple
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem forbidden: a token was sent for a login linked to\
+            \ more than one VCell account."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "404":
+          description: "Problem not-found: no such simulation, not one the caller\
+            \ can read, or no such job index. Problem no-results: the simulation has\
+            \ no results for this job. Also no mesh of that meshId, and for a line\
+            \ scan no values of the variable at that time."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "406":
+          description: "Problem about:blank: neither JSON nor the Arrow stream is\
+            \ acceptable."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "411":
+          description: "Problem about:blank: the request has no Content-Length (a\
+            \ chunked body); send the body with its length."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "413":
+          description: "Problem request-too-large: a body over its limit (1 MB), more\
+            \ than 64 series or regions, or more than 65,536 points a series (code\
+            \ too-many). Problem too-large: the answer would have more values than\
+            \ one response may carry, the request would read more values from storage\
+            \ than one request may (ask for fewer saved times per request), RPC's\
+            \ own job-size rule, or the JSON form over its limit (ask for application/vnd.apache.arrow.stream).\
+            \ Also when a caller who is not signed in (no token, or a login with no\
+            \ linked VCell account) asks for more than this server reads for such\
+            \ callers at once: sign in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "415":
+          description: "Problem about:blank: the body is not application/json."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "426":
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "429":
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              style: simple
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error, such as stored\
+            \ values that cannot be read."
           content:
             application/problem+json:
               schema:
@@ -11812,6 +12919,34 @@ components:
       - nodes
       - cell-centers
       type: string
+    ElementRanges:
+      description: "Elements given as ranges of element indexes of the variable's\
+        \ own array, each [start, end] inclusive, in the order given (the order of\
+        \ a sum). Only elements in the variable's own domain are counted."
+      required:
+      - kind
+      - ranges
+      type: object
+      properties:
+        kind:
+          description: Always 'elements'.
+          enum:
+          - elements
+          type: string
+          example: elements
+        ranges:
+          description: "The ranges, each a pair [start, end] with start <= end."
+          type: array
+          items:
+            type: array
+            items:
+              format: int32
+              type: integer
+          example:
+          - - 0
+            - 99
+          - - 200
+            - 249
     Event:
       description: "One event: a notification that a resource changed. Branch on 'type'\
         \ and ignore types you do not know; new types may be added."
@@ -12622,6 +13757,35 @@ components:
           type: array
           items:
             type: string
+    IndexPoints:
+      description: "Points given by element index: positions in the variable's own\
+        \ array (volume elements, membrane elements, or regions for a region variable),\
+        \ as field-values numbers them, answered in the order given."
+      required:
+      - kind
+      - indices
+      type: object
+      properties:
+        kind:
+          description: Always 'indices'.
+          enum:
+          - indices
+          type: string
+          example: indices
+        indices:
+          description: "The element indexes, in the order the answer gives their values."
+          type: array
+          items:
+            format: int32
+            type: integer
+        crossingMembraneIndices:
+          description: "For a volume variable only: per index, the membrane element\
+            \ the point sits on, whose side's value is read there instead of the voxel's,\
+            \ or -1 for none. Absent for none."
+          type: array
+          items:
+            format: int32
+            type: integer
     Instant:
       format: date-time
       type: string
@@ -12639,6 +13803,93 @@ components:
       - failed
       type: string
     KeyValue:
+      type: string
+    LineScan:
+      description: "The values of a line scan: one per sample of the query, in its\
+        \ order. NaN and infinities are the strings \"NaN\", \"Infinity\", \"-Infinity\"\
+        ."
+      required:
+      - variable
+      - kind
+      - timeIndex
+      - time
+      - values
+      type: object
+      properties:
+        variable:
+          description: The variable.
+          type: string
+          example: Ca_cyt
+        kind:
+          description: Where the variable's values live.
+          type: string
+          allOf:
+          - $ref: '#/components/schemas/VariableKind'
+        timeIndex:
+          format: int32
+          description: "The saved time read, an index into info.times."
+          type: integer
+          example: 3
+        time:
+          format: double
+          description: "That saved time itself, in seconds."
+          type: number
+          example: 0.3
+        values:
+          description: One value per sample (Float64).
+          type: array
+          items:
+            $ref: '#/components/schemas/Float64'
+    LineScanQuery:
+      description: "Asks for the values of one variable at one saved time at the samples\
+        \ of a curve, already sampled into element indexes on the dataset's mesh."
+      required:
+      - meshId
+      - timeIndex
+      - variable
+      - selection
+      - samples
+      type: object
+      properties:
+        meshId:
+          description: The mesh the samples' element indexes refer to.
+          type: string
+          example: "0"
+        timeIndex:
+          format: int32
+          description: "The saved time, an index into info.times."
+          minimum: 0
+          type: integer
+          example: 3
+        variable:
+          description: "The variable, a function stored with the results, or one of\
+            \ the query's functions."
+          type: string
+          example: Ca_cyt
+        selection:
+          description: What the curve was sampled on.
+          type: string
+          allOf:
+          - $ref: '#/components/schemas/LineScanSelection'
+        samples:
+          description: "The samples along the curve, in order; crossings for a volume\
+            \ selection only."
+          type: object
+          allOf:
+          - $ref: '#/components/schemas/IndexPoints'
+        functions:
+          description: Functions defined for this request (at most 50); absent or
+            empty for none.
+          type: array
+          items:
+            $ref: '#/components/schemas/FunctionDefinition'
+    LineScanSelection:
+      description: "What the samples were taken on: a curve through volume elements\
+        \ ('volume', for volume and volume-region variables) or along membrane elements\
+        \ ('membrane', for membrane and membrane-region variables)."
+      enum:
+      - volume
+      - membrane
       type: string
     MathModelChildSummary:
       type: object
@@ -13380,6 +14631,16 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ParticleSpecies'
+    PointSpec:
+      description: "Where a time series is read: branch on 'kind'. Today only 'indices'\
+        \ (element indexes of the variable's own array); other kinds may be added."
+      type: object
+      oneOf:
+      - $ref: '#/components/schemas/IndexPoints'
+      discriminator:
+        propertyName: kind
+        mapping:
+          indices: '#/components/schemas/IndexPoints'
     Preference:
       description: "One preference of the signed-in user: an opaque key and its value.\
         \ The desktop client decides what keys mean; the server stores them unchanged."
@@ -13651,6 +14912,169 @@ components:
             anyone else.
           type: integer
           nullable: true
+    RegionSpec:
+      description: "The elements statistics are computed over: branch on 'kind'. Today\
+        \ only 'elements' (ranges of element indexes); other kinds may be added."
+      type: object
+      oneOf:
+      - $ref: '#/components/schemas/ElementRanges'
+      discriminator:
+        propertyName: kind
+        mapping:
+          elements: '#/components/schemas/ElementRanges'
+    RegionStatistics:
+      description: "Region statistics: the saved times read and, per region of the\
+        \ query, in its order, its statistics at each of those times."
+      required:
+      - meshId
+      - timeIndexes
+      - times
+      - regions
+      type: object
+      properties:
+        meshId:
+          description: The mesh the regions refer to.
+          type: string
+          example: "0"
+        timeIndexes:
+          description: "The saved times read, indexes into info.times."
+          type: array
+          items:
+            format: int32
+            type: integer
+        times:
+          description: "Those saved times themselves, in seconds (Float64)."
+          type: array
+          items:
+            $ref: '#/components/schemas/Float64'
+        regions:
+          description: "One per region of the query, in its order."
+          type: array
+          items:
+            $ref: '#/components/schemas/RegionStatisticsValues'
+    RegionStatisticsQuery:
+      description: "Asks for statistics over regions of one or more variables, per\
+        \ saved time of a window."
+      required:
+      - meshId
+      - window
+      - regions
+      type: object
+      properties:
+        meshId:
+          description: "The mesh the regions' element indexes refer to, as info.meshes\
+            \ lists it."
+          type: string
+          example: "0"
+        window:
+          description: The saved times to read.
+          type: object
+          allOf:
+          - $ref: '#/components/schemas/TimeWindow'
+        regions:
+          description: "The regions (1 to 64), each a variable and its elements; answered\
+            \ in this order."
+          type: array
+          items:
+            $ref: '#/components/schemas/RegionStatisticsRequest'
+        functions:
+          description: "Functions defined for this request (at most 50), which a region\
+            \ may name as its variable; absent or empty for none."
+          type: array
+          items:
+            $ref: '#/components/schemas/FunctionDefinition'
+    RegionStatisticsRequest:
+      description: "One region: a variable, stored function or function of the query,\
+        \ and its elements."
+      required:
+      - variable
+      - region
+      type: object
+      properties:
+        variable:
+          description: "The variable, a function stored with the results, or one of\
+            \ the query's functions."
+          type: string
+          example: Ca_cyt
+        region:
+          description: The elements the statistics are computed over.
+          type: object
+          allOf:
+          - $ref: '#/components/schemas/RegionSpec'
+    RegionStatisticsValues:
+      description: "The statistics of one region at each time read, over the region's\
+        \ elements in the variable's own domain, weighted by element volume (volume\
+        \ variables) or membrane element area (membrane variables). A NaN value makes\
+        \ the statistics of its time NaN, min and max included. weightedMean, integral\
+        \ and regionSize are absent when the mesh lacks an element's area. A region\
+        \ with no element in the domain has min Infinity, max -Infinity, mean and\
+        \ weightedMean NaN, sum, integral and regionSize 0."
+      required:
+      - variable
+      - kind
+      - count
+      - missingCount
+      - min
+      - max
+      - mean
+      - sum
+      type: object
+      properties:
+        variable:
+          description: The region's variable.
+          type: string
+          example: Ca_cyt
+        kind:
+          description: "Where the variable's values live, which says what its indexes\
+            \ number."
+          type: string
+          allOf:
+          - $ref: '#/components/schemas/VariableKind'
+        count:
+          format: int32
+          description: "The region's elements in the variable's own domain: those\
+            \ counted."
+          type: integer
+          example: 120
+        missingCount:
+          format: int32
+          description: "The region's elements outside the variable's own domain: skipped."
+          type: integer
+          example: 0
+        regionSize:
+          $ref: '#/components/schemas/Float64'
+        min:
+          description: "Per time read: the smallest value (Float64)."
+          type: array
+          items:
+            $ref: '#/components/schemas/Float64'
+        max:
+          description: "Per time read: the largest value (Float64)."
+          type: array
+          items:
+            $ref: '#/components/schemas/Float64'
+        mean:
+          description: "Per time read: the mean, unweighted (Float64)."
+          type: array
+          items:
+            $ref: '#/components/schemas/Float64'
+        weightedMean:
+          description: "Per time read: the mean weighted by volume or area (Float64);\
+            \ absent when weights are unavailable."
+          type: array
+          items:
+            $ref: '#/components/schemas/Float64'
+        sum:
+          description: "Per time read: the sum of the values (Float64)."
+          type: array
+          items:
+            $ref: '#/components/schemas/Float64'
+        integral:
+          description: "Per time read: the sum of value times volume or area, about\
+            \ the total amount (Float64); absent when weights are unavailable."
+          type: array
+          items:
+            $ref: '#/components/schemas/Float64'
     ResultsFormat:
       description: "How the dataset's results are stored: 'finite-volume' (VCell's\
         \ finite volume solvers, and field data), 'chombo' (the Chombo embedded boundary\
@@ -14379,6 +15803,118 @@ components:
       - TIME_POINT
       - TIME_RANGE
       type: string
+    TimeSeries:
+      description: "Time series: the saved times read and, per series of the query,\
+        \ in its order, the values at its points."
+      required:
+      - meshId
+      - timeIndexes
+      - times
+      - series
+      type: object
+      properties:
+        meshId:
+          description: The mesh the points refer to.
+          type: string
+          example: "0"
+        timeIndexes:
+          description: "The saved times read, indexes into info.times."
+          type: array
+          items:
+            format: int32
+            type: integer
+        times:
+          description: "Those saved times themselves, in seconds (Float64)."
+          type: array
+          items:
+            $ref: '#/components/schemas/Float64'
+        series:
+          description: "One per series of the query, in its order."
+          type: array
+          items:
+            $ref: '#/components/schemas/TimeSeriesValues'
+    TimeSeriesQuery:
+      description: Asks for the values of one or more variables at given points over
+        a window of saved times.
+      required:
+      - meshId
+      - window
+      - series
+      type: object
+      properties:
+        meshId:
+          description: "The mesh the points' element indexes refer to, as info.meshes\
+            \ lists it."
+          type: string
+          example: "0"
+        window:
+          description: The saved times to read.
+          type: object
+          allOf:
+          - $ref: '#/components/schemas/TimeWindow'
+        series:
+          description: "The series (1 to 64), each a variable and its points; answered\
+            \ in this order."
+          type: array
+          items:
+            $ref: '#/components/schemas/TimeSeriesRequest'
+        functions:
+          description: "Functions defined for this request (at most 50), which a series\
+            \ may name as its variable; absent or empty for none."
+          type: array
+          items:
+            $ref: '#/components/schemas/FunctionDefinition'
+    TimeSeriesRequest:
+      description: "One series: a variable, stored function or function of the query,\
+        \ and its points."
+      required:
+      - variable
+      - points
+      type: object
+      properties:
+        variable:
+          description: "The variable, a function stored with the results, or one of\
+            \ the query's functions."
+          type: string
+          example: Ca_cyt
+        points:
+          description: Where it is read.
+          type: object
+          allOf:
+          - $ref: '#/components/schemas/PointSpec'
+    TimeSeriesValues:
+      description: "The values of one series: for each point in the query's order,\
+        \ its values at each time read (point-major: the value of point p at the answer's\
+        \ t-th time is values[p * times.length + t]). NaN and infinities are the strings\
+        \ \"NaN\", \"Infinity\", \"-Infinity\"."
+      required:
+      - variable
+      - kind
+      - pointCount
+      - values
+      type: object
+      properties:
+        variable:
+          description: The series' variable.
+          type: string
+          example: Ca_cyt
+        kind:
+          description: "Where the variable's values live, which says what its indexes\
+            \ number."
+          type: string
+          allOf:
+          - $ref: '#/components/schemas/VariableKind'
+        pointCount:
+          format: int32
+          description: The number of points.
+          type: integer
+          example: 2
+        values:
+          description: "pointCount times the number of times read values (Float64),\
+            \ point-major."
+          type: array
+          items:
+            $ref: '#/components/schemas/Float64'
     TimeSpecs:
       type: object
       properties:
@@ -14395,6 +15931,35 @@ components:
             type: number
         mode:
           $ref: '#/components/schemas/TimeMode'
+    TimeWindow:
+      description: "The saved times to read: indexes into the dataset's info.times,\
+        \ from fromTimeIndex to toTimeIndex inclusive, every 'every'-th one (fromTimeIndex,\
+        \ fromTimeIndex + every, ... up to toTimeIndex)."
+      required:
+      - fromTimeIndex
+      - toTimeIndex
+      type: object
+      properties:
+        fromTimeIndex:
+          format: int32
+          description: "The first saved time, an index into info.times."
+          minimum: 0
+          type: integer
+          example: 0
+        toTimeIndex:
+          format: int32
+          description: "The last saved time that may be read, inclusive, at or after\
+            \ fromTimeIndex."
+          minimum: 0
+          type: integer
+          example: 100
+        every:
+          format: int32
+          description: Read every every-th saved time from fromTimeIndex; 1 (the default)
+            for all.
+          minimum: 1
+          type: integer
+          example: 1
     User:
       type: object
       properties:
