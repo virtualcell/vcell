@@ -24,6 +24,13 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   With it off (the default) these calls stay on RPC.
 
 ### Changed
+- Desktop installers: dev (`alpha`) and stage (`test`) installers are now built with the 3D viewer's data over
+  `/api/v2` **on** (`-Dvcell.desktop.dataV2.viewerData=true`), so a signed-out user of those sites can open public
+  FEniCSx, Chombo and moving-boundary results in the 3D viewer; prod (`rel`) installers keep it **off** until the
+  Dec 29 release candidate decides, after a soak on dev (lead architect, 2026-12-09). A new per-site gate,
+  `_client_datav2_viewerdata_enabled` in `docker/swarm/serverconfig-uch.sh` (site config key
+  `VCELL_DATAV2_VIEWERDATA_ENABLED`, install4j compiler variable `dataV2ViewerDataEnabled`), carries it into the four
+  launcher vmoptions blocks, as the field viewer and FEniCSx gates do; every step falls back to `false`.
 - Desktop installers: prod (`rel`) installers are now built with the browser 3D field viewer and FEniCSx **on**
   (`-Dvcell.fieldViewer.enabled=true`, `-Dvcell.fenics.enabled=true`), like dev and stage; both go live on prod at the
   Jan 5, 2027 cutover (team decision 2026-12-07, superseding #2471's prod default). The per-site gates stay in
