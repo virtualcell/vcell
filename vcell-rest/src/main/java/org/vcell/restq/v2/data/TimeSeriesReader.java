@@ -216,7 +216,7 @@ public final class TimeSeriesReader {
                     counts[i] = indices[i].length;
                     missing[i] = all.length - counts[i];
                     if (counts[i] == 0) {
-                        throw invalid(List.of(new FieldError(TimeSeriesMapper.REGIONS + "[" + i + "].region",
+                        throw invalid(List.of(TimeSeriesMapper.fieldError(TimeSeriesMapper.REGIONS + "[" + i + "].region",
                                 FieldValuesMapper.WRONG_DOMAIN, "None of the region's " + all.length + " elements is in '"
                                 + r.variable() + "''s domain" + (v.domain() == null ? "" : " (" + v.domain() + ")")
                                 + "; statistics use only those that are.")));
@@ -267,7 +267,7 @@ public final class TimeSeriesReader {
                 }
                 int samples = query.samples().indices().size();
                 if (samples > jsonMaxValues) {
-                    throw invalid(List.of(new FieldError(LineScanMapper.SAMPLES + ".indices", ClientFunctions.TOO_MANY,
+                    throw invalid(List.of(TimeSeriesMapper.fieldError(LineScanMapper.SAMPLES + ".indices", ClientFunctions.TOO_MANY,
                             "A line scan has at most " + jsonMaxValues + " samples; it has " + samples + ".")));
                 }
                 DatasetVariable v = FieldValuesMapper.variableOf(p.info, query.variable());
@@ -317,7 +317,7 @@ public final class TimeSeriesReader {
         if (info.format() != ResultsFormat.FINITE_VOLUME) {
             String code = info.format() == ResultsFormat.NONSPATIAL ? FieldValuesMapper.NOT_SPATIAL
                     : org.vcell.api.mapping.data.VtuMapper.UNSUPPORTED_FORMAT;
-            throw invalid(List.of(new FieldError("simulationId", code, "Time series, region statistics and line scans "
+            throw invalid(List.of(TimeSeriesMapper.fieldError("simulationId", code, "Time series, region statistics and line scans "
                     + "are served for finite-volume results so far (Chombo and moving boundary are coming); these are "
                     + info.format().value() + ".")));
         }
@@ -336,8 +336,7 @@ public final class TimeSeriesReader {
         p.info = info;
         p.mesh = storage.get().mesh(dataset.dataIdentifier());
         if (p.resolved != null) {
-            List<FieldError> domainErrors = ClientFunctions.validateDomains(p.mesh, p.resolved,
-                    new org.vcell.api.dto.data.FieldValuesQuery(null, null, null, functions));
+            List<FieldError> domainErrors = TimeSeriesMapper.validateFunctionDomains(p.mesh, p.resolved, functions);
             if (!domainErrors.isEmpty()) {
                 throw invalid(domainErrors);
             }

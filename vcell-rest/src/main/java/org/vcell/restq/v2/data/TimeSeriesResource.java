@@ -351,7 +351,7 @@ public class TimeSeriesResource {
     }
 
     static FieldError bodyTooLarge(long bytes, long limit) {
-        return new FieldError("body", ClientFunctions.TOO_MANY, "The query body is " + bytes + " bytes, over its limit of "
+        return TimeSeriesMapper.fieldError("body", ClientFunctions.TOO_MANY, "The query body is " + bytes + " bytes, over its limit of "
                 + limit + ". Send fewer points or regions per query.");
     }
 

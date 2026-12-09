@@ -497,6 +497,18 @@ public final class TimeSeriesMapper {
      * P-4's domain rule (§0, TS-7): the elements of {@code indices} in the variable's own domain, in order ({@code outside}
      * is {@link FieldValuesMapper#outsideDomain}'s mask for the variable).
      */
+    /** A validation error, built here: vcell-rest constructs no DTO (ApiV2ArchitectureTest). */
+    public static FieldError fieldError(String field, String code, String message) {
+        return new FieldError(field, code, message);
+    }
+
+    /** {@link ClientFunctions#validateDomains} of a time-series query's functions (its domain rule is #8's). */
+    public static List<FieldError> validateFunctionDomains(CartesianMesh mesh, ClientFunctions.Resolved resolved,
+                                                           List<org.vcell.api.dto.data.FunctionDefinition> functions) {
+        return ClientFunctions.validateDomains(mesh, resolved,
+                new org.vcell.api.dto.data.FieldValuesQuery(null, null, null, functions));
+    }
+
     public static int[] inDomain(int[] indices, BitSet outside) {
         if (outside == null || outside.isEmpty()) {
             return indices;
