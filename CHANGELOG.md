@@ -32,6 +32,14 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 - RPC `getSpecialUsers` returns only the caller's own entries (the same type, so every released desktop reads it
   unchanged: both of its callers ask only whether the signed-in user is a power user). Server code that needs every
   user's entries reads them in-process (`docs/api-v2-identity-events-design.md` ID-3).
+- API v2 (`rest-data`, NS-7): re-reads of a non-spatial table (`GET .../jobs/{job}/tables/{table}`, ODE `values` and
+  the SpringSaLaD batch tables) are answered from a per-pod cache of parsed tables instead of re-parsing the results
+  file. The dev soak found re-reads of 173 MB and 612 MB `.ida` results 21x slower than RPC, whose data service caches
+  the parsed block. The cache is keyed by the table's version (the `ETag`'s basis: the files' `stat`s and the task id),
+  so a changed result is never served from it; it holds at most `vcell.api.data.table-cache-bytes` (64 MB), least
+  recently used first, inside the existing `inflight-bytes` memory budget, and gives way to reads that need that
+  budget. Concurrent reads of one table parse it once. A cached read reserves only what its response holds, not the
+  parse's upper bound. RPC and the shared `Cachetable` are unchanged.
 - Desktop installers: prod (`rel`) installers are now built with the browser 3D field viewer and FEniCSx **on**
   (`-Dvcell.fieldViewer.enabled=true`, `-Dvcell.fenics.enabled=true`), like dev and stage; both go live on prod at the
   Jan 5, 2027 cutover (team decision 2026-12-07, superseding #2471's prod default). The per-site gates stay in
@@ -42,6 +50,58 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   generated Java, Python and TypeScript clients (`UsersResourceApi.getMe`, `get_me`). No VCell client called it. Use
   `GET /api/v2/users/me` (`getMyAccount`) for the signed-in user's account and VCell roles; `GET
   /api/v1/users/mappedUser` stays for now (`docs/api-v2-identity-events-design.md` ID-9).
+
+## [8.3.9.01] - 2026-12-08
+
+**Highlights.** Long Langevin (SpringSaLaD) batch runs show their estimated duration as soon as the solver
+reports it, instead of waiting for the first progress, and the progress dialog's Cancel button shows the
+normal arrow cursor while a task runs.
+
+### Fixed
+- Desktop (#2500): a Langevin batch run shows its estimated duration in the simulation status while its
+  progress is still 0. The client used to ignore job events that changed only the estimate, so on a long
+  batch, where progress can stay at 0 for hours, no estimate appeared until progress moved.
+- Desktop (#2500): the Cancel button of the progress dialog shows the arrow cursor; the rest of the window
+  keeps the busy cursor while the task runs.
+
+### Changed
+- Developers (#2501): CLAUDE.md rule to list AI-written help changes in DOCUMENTATION-TO-REVIEW when they
+  are merged.
+
+## [8.3.8.01] - 2026-12-08
+
+**Highlights.** The model editor's tables get a delete (and, where it applies, copy or duplicate) button on each row
+and an Add row at the bottom, in place of the tool-bar buttons. Parameter estimation tasks are listed, and each task
+is a node in the Model Navigator. Server failures are reported in plain words, with the error report offered.
+
+### Changed
+- Desktop (#2499): the Applications & Simulations tab shows the applications above the Run Queue (it was beside
+  it). Each application's row has a copy button (Copy, Copy As) and a trash can that asks before deleting; the last
+  row, **Add Application...**, offers the kinds of application. **Compare Applications...**, **Open Detailed Run
+  View...** and a search share the Run Queue's title line, which counts the runs listed ("2 Running: 5 Total (40%)").
+  Selecting applications lists only their runs; clicking a table's empty space clears its selection.
+- Desktop (#2499): the same row buttons in the Physiology tables (Structures, Reactions, Species, Molecules,
+  Observables: Delete, and Duplicate where a row can be duplicated, each asking before deleting), in Simulations
+  (Copy and Delete, Delete not offered while a simulation runs) and in Parameter Estimation's Parameters (remove a
+  parameter from the estimation). Each table's last row adds an item (e.g. "Add Reaction or Rule...", **Add
+  Simulation**, **Add Parameters...**), replacing the tool bar's New buttons and the Species table's "(add new here)"
+  row. In each of these tables the Delete key deletes the selected rows, and Shift+F10 opens a menu of the row's
+  buttons.
+- Desktop (#2499): Parameter Estimation lists the application's tasks (what each estimates, its data, its best
+  fit), with Copy and Delete on each row and **Add Task...** as the last row; the task combo box and its
+  New/Copy/Delete buttons are gone. Each task is a node under Parameter Estimation in the Model Navigator, with
+  Parameters, Experimental Data Import, Experimental Data Mapping and Run Task under it; choosing a section in the
+  tree opens its tab, and choosing a tab moves the tree. The task, data and run icons are COPASI's (Artistic
+  License 2.0, with a README giving their source).
+- Desktop help (#2499): the Applications, Compare Applications, Simulations, the five Physiology tables and the
+  parameter estimation pages are updated to match.
+
+### Fixed
+- Desktop (#2499): a failure answered by the server is said plainly. A gateway's 502, 503 or 504 reads "The VCell
+  server is not answering right now ... please try again in a few minutes"; any other status shows the status and
+  its page's title, instead of the server's whole HTML page. A server failure (any 5xx) offers the error report.
+- Desktop (#2499): an error dialog that asks the user to tell Virtual Cell about a problem always offers the error
+  report, also when there is no exception to send; the report then says where the dialog was raised.
 
 ## [8.3.7.19] - 2026-12-07
 

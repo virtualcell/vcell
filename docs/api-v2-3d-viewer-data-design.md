@@ -345,10 +345,80 @@ Server first. Each step is one PR unless noted.
    call both ways, 20 times, cold and warm. Record bytes on the wire, wall time to the usable Java object, and
    server time; assert equality on live data. Then run the desktop path through the debug bridge with
    `vcell.desktop.dataV2` on and off. **Budget:** v2 p50 and p95 ≤ RPC's, and v2 bytes ≤ 1.1 × RPC's, per size
-   class. A miss blocks step 10 and goes to the lead architect with the numbers.
+   class. A miss blocks step 10 and goes to the lead architect with the numbers. _Amended 2026-12-09 (lead
+   architect), as the non-spatial design's NS-8:_ a time excess under about 50 ms absolute at p50 or p95 does not
+   count as a miss. _Exception (2026-12-09, lead architect):_ M1's bytes (§9.1, miss 1) are accepted.
 10. **Desktop switch.** The Facade for the seven methods plus M1, E1, E2. Tests §8 item 4. Ships only after step 9
     meets the budget.
 11. **Wire scope unchanged (VD-6).** `docs/rpc-wire-compatibility.md` and `RpcWireConfig` are **not** edited: D5 (Chombo `getMesh`), D9-D12 and D21-D23 stay in the gate's live scope after the desktop switch. Update plan Phase 6 status. The dated amendment notes on FM-8, FM-9, HV-6, HV-7, DM-5 and the plan's D-7 note (as superseded for the desktop) are already recorded with this design.
+
+### 9.1 Step 9 dev soak (2026-12-07, dev 8.3.7.17)
+
+Run the same way, the same day, as the non-spatial soak ([`api-v2-nonspatial-results-design.md`](api-v2-nonspatial-results-design.md) §7.3): from a workstation, one request at a time at about 2 a second, 20 reps, public data only. RPC was called as the shared guest account and v2 anonymously. **The guest allowlist covers only D5 here** (`getMesh`); RPC refuses D9-D12 and D21-D23 to the guest. So the VTU endpoints were measured on v2 alone. Their RPC baselines are the repository-fixture numbers of §3 and FM §1.4.
+
+**Datasets.** They come from the 2026-12-05 read-only probe of public storage. Chombo: 93 public results have a `.mesh.hdf5`, but **only 7 answer `vtu/variables`**. The other 86 were run with VCell, not Chombo, output; see miss 3. Typical: 113755016:0 (1.4 MB data). Largest: 103522094:0 (14.5 MB). MovingBoundary: 4 public results. Typical: 165035137:0 (17 MB `.h5`, 4 times). Largest: 241783082:0 (148 MB `.h5`, 51 times). **FEniCSx: none public** (no public result written after 2026-11-18, and no bundle among them), so **B1-B4 were not measured**. rest-data runs one replica on dev, so cold and warm refer to one scratch directory. Cold scratch for meshes is the first read of distinct time indices: 1-20 on the large MovingBoundary result, all 3 on the typical one, and time 0 once for Chombo. Warm is time 0 after two priming reads. Field values: cold at time indices not yet read (MovingBoundary 21-40; Chombo 0-10, whose index file the mesh read already wrote), warm at the last time.
+
+| dataset | item | path | first / p50 / p95 ms | bytes (median) | server p50 / p95 ms | budget |
+|---|---|---|---|---|---|---|
+| 113755016:0 Chombo S | D5 Chombo mesh | RPC `getMesh` | 245 / 71 / 130 | 9,500 | 0 / 43 | |
+| | M1 `chombo-file` | v2 (not gzipped) | 109 / 88 / 116 | 28,360 (**2.99×**) | 4 / 5 | **miss** (p50 +17 ms; bytes) |
+| 103522094:0 Chombo L | D5 Chombo mesh | RPC `getMesh` | 181 / 86 / 154 | 31,855 | 0 / 75 | |
+| | M1 `chombo-file` | v2 (not gzipped) | 125 / 117 / 168 | 84,672 (**2.66×**) | 4 / 7 | **miss** (p50 +31, p95 +15 ms; bytes) |
+| 113755016:0 | V1 `vtu/variables` (24) | v2 gzip | 55 / 41 / 75 | 507 | 3 / 5 | no live RPC |
+| | V2 `vtu/meshes` cold / warm (3 domains, 402 KB VTU) | v2 gzip | 298 (n=1) / 115 / 220 | 64,103 | 8 / 79 | no live RPC |
+| | V3 `vtu/field-values` cold / warm (3,101 values) | v2 gzip | 91 / 114 (cold p50/p95); 86 / 134 warm | 22,789 | 15 / 28 | no live RPC |
+| 103522094:0 | V1 (24) | v2 gzip | 40 / 43 / 99 | 506 | 3 / 4 | no live RPC |
+| | V2 cold / warm (3 domains, 1.6 MB VTU) | v2 gzip | 818 (n=1) / 156 / 259 | 249,843 | 9 / 70 | no live RPC |
+| | V3 cold / warm (10,450 values) | v2 gzip | 115 / 190 cold; 94 / 151 warm | 78,158 | 15 / 78 | no live RPC |
+| 165035137:0 MB S | V1 (7) | v2 gzip | 48 / 43 / 68 | 250 | 3 / 4 | no live RPC |
+| | V2 cold (3 times) / warm (209 KB VTU) | v2 gzip | 304, 221, 130 cold; 78 / 110 warm | 37,810 | 5 / 109 | no live RPC |
+| | V3 warm (3,260 values) | v2 gzip | 149 / 1,122 / 2,151 (see note) | 24,091 | 24 / 86 | no live RPC |
+| 241783082:0 MB L | V1 (8) | v2 gzip | 34 / 38 / 60 | 263 | 3 / 3 | no live RPC |
+| | V2 cold (20 times) / warm (853 KB VTU) | v2 gzip | 1,393 / 1,564 cold; 102 / 162 warm | 145,082 | 189 / 259 | no live RPC |
+| | V3 cold (20 times) / warm (9,514 values) | v2 gzip | 1,453 / 1,642 cold; 1,259 / 2,261 warm (see note) | 64,775 | 302 / 411 | no live RPC |
+
+**Note on the MovingBoundary field timings.** In the main run, warm `field-values` on both MovingBoundary results, and most cold reads on the large one, settled on a plateau about 1.0 s (sometimes 2.0 s) above their first reads. The server's own `event.duration` for those requests stayed at 24-300 ms, and no request was refused (no `429`/`503`). Two reruns minutes later (5 reps each), and `curl` over one connection, gave 85-300 ms for the same reads: large warm field 140-300 ms, cold meshes 130-230 ms. So the extra second was spent outside the request handler. It has not been pinned down; candidates are anonymous queueing in front of the handler, or the client's HTTP/2 connection. Read the MovingBoundary p50/p95 above as an upper bound, and re-check with a signed-in run.
+
+**Bytes against the fixture baseline (an estimate, not live RPC).** RPC's `getEmptyVtuMeshFiles` reply is the VTU XML, Java-serialized and deflated: 17.8 % of the VTU for the Chombo 8³ fixture and 32.6 % for the MovingBoundary 12×12 fixture (§3). v2's gzip on live data is 15.9 % and 15.2 % of the VTU (Chombo S, L) and 18.1 % and 17.0 % (MovingBoundary S, L). That puts V2 at about 0.5-0.9 × RPC's bytes, inside the 1.1 budget. V3 and V1 are a few KB or less, as §3 estimated.
+
+**Equality on the live data.** M1 against D5 on both Chombo results: the `CartesianMeshChombo` built from v2's file, which the client reads through a temporary file with `CartesianMeshChombo.readMeshFile` as the server does, is **byte-identical in Java serialization** to RPC's. The VTU endpoints were not compared against live RPC, because RPC refuses them to the guest. Their equality rests on the fixture equivalence tests (§8 item 2).
+
+**Budget misses:**
+
+1. **M1 bytes: 2.7-3.0 × RPC.** `application/x-hdf5` is deliberately left out of `quarkus.http.compress-media-types`, so the mesh file goes out raw. RPC sends the parsed mesh, deflated. Gzip would not be enough: measured here, the two files gzip to 12,370 B and 44,576 B, which is 1.30 × and 1.40 × RPC. The HDF5 file carries more than the parsed mesh. Options: add `application/x-hdf5` to the gzip list (the gzip numbers above), and accept the rest as a documented miss; or reconsider VD-4 (a mesh DTO instead of the file). M1 is small in absolute terms (28-85 KB, read once per dataset open).
+2. **M1 time: p50 17-31 ms over RPC.** The client parses HDF5 through a temporary file. The server takes 4 ms; RPC answers from its cache (0 ms). Inside the noise of a shared site, but consistently over.
+3. **Not timing, but found here: `vtu/variables` answers `500 internal-error` on 86 of the 93 public Chombo results.** These are results run with VCell rather than Chombo output: `DataAccessException: Export of Chombo simulations to VTK requires chombo data, select 'Chombo' data format …` from `SimulationStorage.vtuVariables`. RPC fails the same way, so the semantics match, but v2 should answer a 4xx problem (`400 validation-failed`, `unsupported-format` or a new code), not a 500. Worth a server fix before the desktop switch.
+4. **VTU time budget not evaluable**: there is no live RPC baseline without a signed-in token. **Re-run step 9 with a signed-in token** (RPC D21-D23 and D9-D12, on a private FEniCSx bundle and on these four VTU datasets), as the gate requires before step 10.
+
+**Rulings on the soak (lead architect, 2026-12-09).**
+
+1. **Miss 1, M1 bytes at 2.7-3.0 × RPC: accepted, a recorded exception to the 1.1 × bytes budget.** The Chombo
+   `.mesh.hdf5` goes out as stored (VD-4); it is 28-85 KB and read once per dataset open, for a retired solver. Gzip
+   (1.3-1.4 ×) and a mesh DTO were not taken. This exception covers M1 only; every other item keeps the 1.1 × budget.
+2. **Miss 2, M1 time 17-31 ms over RPC at p50 (p95 +15 ms): within budget**, under the amended wording of step 9
+   (an excess under about 50 ms absolute does not count; non-spatial NS-8).
+3. **The non-spatial ODE re-read miss is fixed by a per-pod table cache** (non-spatial NS-7); it does not touch these
+   endpoints, whose meshes already have their scratch (VD-1).
+4. **Anonymous capacity: leave it and watch.** About 70 deliberate `503`s during parallel signed-out desktop bursts
+   on dev; revisit with real traffic after the Jan 5, 2027 release ([`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md) §4.1.3).
+
+Miss 3 is fixed by #2491 (`400 unsupported-format`, with `info.outputs.vtu`; §12.1). Miss 4 stands: the signed-in re-run still gates step 10.
+
+**FEniCSx, signed in (measured 2026-12-09 on dev).** Sim 326268289 job 0, 20 reps each way, signed in, so RPC D9-D12
+were called as the owner. Every item was **EQUAL** (v2's answer equal to RPC's):
+
+| Read | RPC p50 / p95 | v2 p50 / p95 |
+|---|---|---|
+| B1 `.zattrs` | 24.2 / 1156.7 ms | 19.9 / 23.0 ms |
+| B1 `mesh/Cyt.vtu` (1.4 MB) | 357 / 416 ms | 74 / 92 ms |
+| B2 / D12, 25 files, 24.8 MB | 24.0 / 31.2 s | 3.48 / 3.98 s |
+| B3 samples | 20.8 / 229 ms | 15.7 / 29.1 ms, bytes 417 vs 234 |
+| B4 located samples, 64 points × 2 rows | 56 / 92 ms | **96 / 185 ms, a miss; a fix is in progress** |
+
+B4 is the one miss (over RPC by more than NS-8's about 50 ms at p95). The re-measurement after the next dev release is
+listed in plan §5.1, "Jan 5 scope".
+
+**To re-run** with the same harness, `LiveThinV2SoakMeasurementTest` (vcell-apiclient; how to run it, and its gate, are in the non-spatial design §7.3): items `chombo:113755016:0:DCResasco:14570623:S`, `chombo:103522094:0:DCResasco:14570623:L`, `mb:165035137:0:ZixiangLuo:160437509:S`, `mb:241783082:0:tutorial:2088465:L`. With `VCELL_API_TOKEN` it also calls RPC D23 and compares it with V1. **RPC D21 and D22 write VTU files into the results' storage directory** (§2), so the harness calls them, and compares them with V2 and V3, only when `VCELL_SOAK_RPC_VTU=1` is also set. Decide on that before running it against shared storage. The harness does not yet cover B1-B4 (FEniCSx); add them when a readable bundle is chosen.
 
 ## 10. The facade's other RPC edges
 
@@ -397,7 +467,7 @@ Other risks:
 - **B4 bytes.** JSON for located samples could miss the 1.1 × bytes budget on fine 3D moving meshes. If it does, add
   an Arrow form (additive) before step 10.
 
-## 12. Decisions (all decided 2026-12-06)
+## 12. Decisions (VD-1 to VD-6 decided 2026-12-06; amendments 2026-12-09)
 
 **VD-1. Where V2 writes the VTU it generates, with storage mounted read-only.**
 (a) Pod-local scratch through a DSI `vtuOutputRoot` setting (§6). (b) Build the VTU in memory: refactor
@@ -445,3 +515,16 @@ in scope until the minimum version passes the baseline.
 _Recommendation was (a); not taken._
 
 _Decided 2026-12-06 (lead architect): VD-6, **not the recommendation**: option (b), and stronger. KEEP all seven VTU and bundle RPC methods (D9-D12, D21-D23) and Chombo `getMesh` (D5) in the RPC wire-compatibility gate's live scope (`docs/rpc-wire-compatibility.md`, `RpcWireConfig`) after the desktop switch. Jan 5 desktops must keep working. The gate configuration is unchanged._
+
+### 12.1 Amendments (2026-12-09)
+
+_Amended 2026-12-09 (lead architect): the four as-built deviations of #2484 are **accepted**:_
+(a) JSON is offered alongside Arrow on `vtu/field-values` and `samples/query`, as the Spectral rule requires;
+(b) the file-streaming endpoints return a plain `Response`, because the typed `RestResponse<byte[]>` broke streamed
+bodies and error bodies (`ApiV2ArchitectureTest` is amended to allow it);
+(c) `VtuDomainKind.undetermined` carries RPC's unknown domain kind;
+(d) located samples answer `[]` where RPC answered `null`, and the desktop facade maps `[]` back to `null`.
+
+_Amended 2026-12-09 (lead architect): the `info.outputs.vtu` field added in #2491 is **kept**._ It is `true` for
+moving-boundary results and for Chombo results saved in Chombo's format, and `false` for Chombo results saved in
+VCell's format, which the VTU endpoints answer with `400 unsupported-format`.
