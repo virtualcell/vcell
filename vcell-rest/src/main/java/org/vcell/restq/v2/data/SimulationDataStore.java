@@ -183,6 +183,14 @@ public class SimulationDataStore {
     long functionMaxWork;
 
     /**
+     * The most values one time-series, region-statistics or line-scan request may read from storage
+     * (docs/api-v2-time-series-design.md §5.2, TS-6): 2^27, a quarter of it for anonymous readers. Its answer is capped
+     * by {@code field-max-values}.
+     */
+    @ConfigProperty(name = "vcell.api.data.timeseries-max-work", defaultValue = "134217728")
+    long timeSeriesMaxWork;
+
+    /**
      * The anonymous share of the storage workers (docs/api-v2-anonymous-limits-design.md §3.3, D20-6): 4 of 16.
      * {@link AnonymousDataSharesCheck} checks it at startup.
      */
@@ -268,6 +276,7 @@ public class SimulationDataStore {
     private volatile VtuReader vtuReader;
     private volatile FenicsBundleReader bundleReader;
     private volatile NonSpatialReader nonSpatialReader;
+    private volatile TimeSeriesReader timeSeriesReader;
     private volatile boolean metricsRegistered;
     /**
      * {@code vcell.primarySimdatadir.internal}, read when first needed from MicroProfile Config (the environment,
@@ -551,6 +560,24 @@ public class SimulationDataStore {
     public String vtuFieldValuesVersion(ResolvedDataset dataset, String variable, String domain, int timeIndex,
                                         BulkRepresentations.Form form) throws DataAccessException {
         return vtuReader().fieldValuesVersion(dataset, variable, domain, timeIndex, form);
+    }
+
+    /** Values at points over saved times (docs/api-v2-time-series-design.md §3.2; RPC D16). */
+    public HeldRead<org.vcell.api.dto.data.TimeSeries> timeSeries(ResolvedDataset dataset,
+            org.vcell.api.dto.data.TimeSeriesQuery query, BulkRepresentations.Form form) throws DataAccessException {
+        return timeSeriesReader().timeSeries(dataset, query, form);
+    }
+
+    /** Statistics of element regions over saved times (§3.3; RPC D16 with space statistics). */
+    public HeldRead<org.vcell.api.dto.data.RegionStatistics> regionStatistics(ResolvedDataset dataset,
+            org.vcell.api.dto.data.RegionStatisticsQuery query, BulkRepresentations.Form form) throws DataAccessException {
+        return timeSeriesReader().regionStatistics(dataset, query, form);
+    }
+
+    /** Values along a sampled curve at one saved time (§3.4; RPC D4). */
+    public HeldRead<org.vcell.api.dto.data.LineScan> lineScan(ResolvedDataset dataset,
+            org.vcell.api.dto.data.LineScanQuery query) throws DataAccessException {
+        return timeSeriesReader().lineScan(dataset, query);
     }
 
     /** One file of the dataset's FEniCSx bundle (§4 B1), streamed ({@link FileRead}). */
@@ -990,6 +1017,30 @@ public class SimulationDataStore {
         return r;
     }
 
+    /**
+     * The time-series reader: the same storage, workers and {@code DatasetInfo} reads as fields, the field reader's
+     * memory reservations, and the time-series caps (TS-6).
+     */
+    private TimeSeriesReader timeSeriesReader() {
+        TimeSeriesReader r = timeSeriesReader;
+        if (r == null) {
+            synchronized (this) {
+                if (timeSeriesReader == null) {
+                    timeSeriesReader = newTimeSeriesReader(fieldMaxValues, timeSeriesMaxWork, jsonMaxValues);
+                    lg.info("data area: time series with at most {} values an answer and {} values read a request",
+                            fieldMaxValues, timeSeriesMaxWork);
+                }
+                r = timeSeriesReader;
+            }
+        }
+        return r;
+    }
+
+    private TimeSeriesReader newTimeSeriesReader(long maxValues, long maxWork, long jsonMax) {
+        return new TimeSeriesReader(this::storage, this::workers, () -> fieldReader().reservations(),
+                dataset -> infoOnWorker(storage(), dataset), maxValues, maxWork, jsonMax, ArrowStream.DEFAULT_BATCH_VALUES);
+    }
+
     /** The FEniCSx bundle reader: the same storage, workers and reservations as fields. */
     private FenicsBundleReader bundleReader() {
         FenicsBundleReader r = bundleReader;
@@ -1298,6 +1349,16 @@ public class SimulationDataStore {
         synchronized (this) {
             nonSpatialReader = maxValues == null ? null
                     : newNonSpatialReader(maxValues, jsonMaxValues, fileMaxBytes, batchValues);
+        }
+    }
+
+    /**
+     * Replaces the time-series reader with one of these caps (null {@code maxValues}: the configured ones, built on
+     * next use); it shares the field reader's reservations.
+     */
+    public void setTimeSeriesLimitsForTesting(Long maxValues, Long maxWork, Long jsonMaxValues) {
+        synchronized (this) {
+            timeSeriesReader = maxValues == null ? null : newTimeSeriesReader(maxValues, maxWork, jsonMaxValues);
         }
     }
 

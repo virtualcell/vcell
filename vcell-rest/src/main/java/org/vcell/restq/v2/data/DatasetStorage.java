@@ -4,6 +4,10 @@ import java.io.File;
 import java.util.Set;
 
 import cbit.vcell.math.RowColumnResultSet;
+import cbit.vcell.math.VariableType;
+import cbit.vcell.simdata.DataSetControllerImpl;
+import org.vcell.util.document.TimeSeriesJobResults;
+import org.vcell.util.document.TimeSeriesJobSpec;
 import cbit.vcell.simdata.DataIdentifier;
 import cbit.vcell.solver.AnnotatedFunction;
 import org.vcell.util.document.SimResampleInfoProvider;
@@ -308,6 +312,66 @@ public interface DatasetStorage {
      */
     default StoredFile outputFile(SimResampleInfoProvider id, OutputFile which) throws DataAccessException {
         throw new UnsupportedOperationException(getClass().getSimpleName() + " has no output files");
+    }
+
+    // ------------------------------------------------------------------ time series and line scans (D16, D4)
+
+    /**
+     * What {@link #timeSeries} would do for {@code spec}, from metadata only (nothing is read): whether the controller
+     * takes its special path (whole fields read each time) and RPC's job memory estimate, which its 20 MB rule limits
+     * (docs/api-v2-time-series-design.md §5.2).
+     *
+     * @param numTimes        the saved times the request selects
+     * @param clientFunctions the request's functions (the desktop's {@code OutputContext}); empty for none
+     */
+    default TimeSeriesPlan timeSeriesPlan(SimResampleInfoProvider id, TimeSeriesJobSpec spec, int numTimes,
+                                          AnnotatedFunction[] clientFunctions) throws DataAccessException {
+        throw new UnsupportedOperationException(getClass().getSimpleName() + " has no time series");
+    }
+
+    /**
+     * The values or space statistics of {@code spec} as {@code DataSetControllerImpl.getTimeSeriesValues} computes them
+     * (RPC D16), with the request's functions and statistics by {@code rule}.
+     *
+     * @throws ClientFunctionException storage could not evaluate one of the request's functions
+     */
+    default TimeSeriesJobResults timeSeries(SimResampleInfoProvider id, TimeSeriesJobSpec spec,
+                                            AnnotatedFunction[] clientFunctions,
+                                            DataSetControllerImpl.TimeSeriesRule rule) throws DataAccessException {
+        throw new UnsupportedOperationException(getClass().getSimpleName() + " has no time series");
+    }
+
+    /**
+     * A line scan's values at already sampled elements, as {@code DataSetControllerImpl.getLineScanValues} computes them
+     * (RPC D4 after the sampling, TS-4); null when the results have no block for this variable and time.
+     *
+     * @throws ClientFunctionException storage could not evaluate one of the request's functions
+     */
+    default double[] lineScan(SimResampleInfoProvider id, String variable, double time, boolean volumeSelection,
+                              VariableType selectionType, int[] sampledIndexes, int[] crossings,
+                              AnnotatedFunction[] clientFunctions) throws DataAccessException {
+        throw new UnsupportedOperationException(getClass().getSimpleName() + " has no line scans");
+    }
+
+    /** {@link #timeSeriesPlan}'s answer (a class, not a record: no records in v2 code outside the DTOs). */
+    final class TimeSeriesPlan {
+        private final boolean special;
+        private final long memory;
+
+        public TimeSeriesPlan(boolean special, long memory) {
+            this.special = special;
+            this.memory = memory;
+        }
+
+        /** True when every time's whole fields are read (the controller's special path). */
+        public boolean special() {
+            return special;
+        }
+
+        /** RPC's job memory estimate in bytes ({@code DataSetControllerImpl.timeSeriesMemory}). */
+        public long memory() {
+            return memory;
+        }
     }
 
     /** The files of {@link #outputFile}. */

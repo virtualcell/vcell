@@ -286,6 +286,44 @@ public class MeshResourceTest {
             return real.meshFingerprint(fixtureId);
         }
 
+        /** Time series, statistics and line scans read (docs/api-v2-time-series-design.md, build step 4). */
+        final AtomicInteger timeSeriesReads = new AtomicInteger();
+        /** When set, reading a time series or line scan fails the test's request: the caps come before reading. */
+        volatile boolean refuseTimeSeriesReads;
+
+        @Override
+        public TimeSeriesPlan timeSeriesPlan(SimResampleInfoProvider id, org.vcell.util.document.TimeSeriesJobSpec spec,
+                                             int numTimes, cbit.vcell.solver.AnnotatedFunction[] clientFunctions)
+                throws DataAccessException {
+            touched.incrementAndGet();
+            return real.timeSeriesPlan(fixtureId, spec, numTimes, clientFunctions);
+        }
+
+        @Override
+        public org.vcell.util.document.TimeSeriesJobResults timeSeries(SimResampleInfoProvider id,
+                org.vcell.util.document.TimeSeriesJobSpec spec, cbit.vcell.solver.AnnotatedFunction[] clientFunctions,
+                cbit.vcell.simdata.DataSetControllerImpl.TimeSeriesRule rule) throws DataAccessException {
+            touched.incrementAndGet();
+            timeSeriesReads.incrementAndGet();
+            if (refuseTimeSeriesReads) {
+                throw new AssertionError("a time series was read");
+            }
+            return real.timeSeries(fixtureId, spec, clientFunctions, rule);
+        }
+
+        @Override
+        public double[] lineScan(SimResampleInfoProvider id, String variable, double time, boolean volumeSelection,
+                                 cbit.vcell.math.VariableType selectionType, int[] sampledIndexes, int[] crossings,
+                                 cbit.vcell.solver.AnnotatedFunction[] clientFunctions) throws DataAccessException {
+            touched.incrementAndGet();
+            timeSeriesReads.incrementAndGet();
+            if (refuseTimeSeriesReads) {
+                throw new AssertionError("a line scan was read");
+            }
+            return real.lineScan(fixtureId, variable, time, volumeSelection, selectionType, sampledIndexes, crossings,
+                    clientFunctions);
+        }
+
         /** Field blocks read (field values, step 6). */
         final AtomicInteger fieldReads = new AtomicInteger();
         /** When set, reading a field block fails the test's request (a storage stand-in that must not be read). */
