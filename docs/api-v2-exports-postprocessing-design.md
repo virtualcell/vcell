@@ -698,9 +698,10 @@ record PostProcessingTimeSeriesQuery(List<String> variables, List<List<Integer>>
 **Exports.** LDSCM `makeRemoteFile` goes to an export facade in vcell-apiclient for an exact
 `VCSimulationDataIdentifier`, every format (N5 included, replacing the v1 call at :465-473):
 
-- map `ExportSpecs` + `OutputContext` to the format's request (only the functions the export uses and their
-  dependencies, as step 9 of the field-values design sends for #8), `POST` X1 with a fresh `Idempotency-Key`, and
-  return `ExportEvent(EXPORT_START, jobId)` as the N5 branch does today; `ClientExportController` fires it locally;
+- map `ExportSpecs` + `OutputContext` to the format's family request (§4.2), leaving out the dropped fields and
+  sending only the functions the export uses and their dependencies (as step 9 of the field-values design sends for
+  #8); `POST` X1 with a fresh `Idempotency-Key`, and return `ExportEvent(EXPORT_START, jobId)` as the N5 branch does
+  today; `ClientExportController` fires it locally;
 - remember the started job ids for the session; read X2 for a job with no event in 30 s, and for all of them after
   a `410` resync, turning a `completed` or `failed` row into the `ExportEvent` the event would have given
   (de-duplicated by `V2EventSession` as today);
@@ -724,7 +725,8 @@ request. `PDEDataViewerPostProcess`, `DataProcessingResultsPanel` and VirtualFRA
 `@QuarkusTest` with fixtures: the access matrix (owner, group, public, other, admin, anonymous with the switch on and
 off, unlinked login) on P1-P3; on X1 the same matrix **for every simulation of a multi-simulation CSV export** (one
 unreadable simulation among readable ones refuses the whole request); X2-X4 creator-only (another user and admin get
-`404`); every problem code of §4.8 and §5.3; `304`s; Arrow and JSON equal; the caps and the body limits; idempotency
+`404`); every problem code of §4.8 and §5.3, including each `invalid-options` row of §4.8 on each path it names
+(every geometry kind a path refuses, every format-only field on its family's other paths); `304`s; Arrow and JSON equal; the caps and the body limits; idempotency
 (same key and body → same job; same key, other body → `422`; another user's same key → independent); a broker
 refusal → `503` and a `failed` row; `410` after the sweeper; `Range`; the file-name check on X3; spec through
 Spectral and oasdiff (additive).
@@ -736,8 +738,10 @@ Spectral and oasdiff (additive).
   `ExportSpecs`, and the v2 path (X1 → queue → consumer → file) with the mapped request, and compare the outputs:
   zip **entries** by name and content (zip timestamps differ), CSV text, HDF5 datasets by `jhdf` (values bit-equal,
   attributes equal), NRRD, UCD, VTK and PLY bytes, GIF/JPEG/QuickTime decoded frames (pixel-equal), N5 datasets by
-  chunk. Plus the request mapper on the six rpc-wire `ExportSpecs` samples (§4.2), and the events: same sequence of
-  states, the same `dataId` and labels.
+  chunk. The image and animation cases include a display mask (`domainValid`) on a geometry with two
+  sub-volumes, so the not-in-domain colour is compared. Plus the request mapper on the six rpc-wire `ExportSpecs`
+  samples, each through its family as §4.2's table maps it, and the events: same sequence of states, the same
+  `dataId` and labels.
 - **Post-processing**, on `fv3d_1003`, `SimID_946368938`, `MembraneFrap3D` (statistics only) and `scan_1002` jobs 0-1:
   P1 against Info (every field; statistic values bit-equal by `doubleToRawLongBits`; the function map equal for an
   `OutputContext` with a post-processing function); P2 against DataValues at every time; P3 against TimeSeries for the
@@ -779,13 +783,18 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
 2. **Job table.** `vc_exportjob` DDL (approved 2026-12-09, EX-3; rehearsed on dev first, prod only with the lead
    architect's permission for the release; `database-design-patterns.md` DDL log),
    `ExportJobDbDriver`, the `site` filter, cleanup of rows after 90 days (core pods, as `EventLogCleanup`).
-3. **DTOs and mappers** (vcell-api-dto, vcell-api-mapping): §4.2 and §5.2, each format's request ↔ `ExportSpecs`
-   (selections against a mesh), `ExportJob`, the post-processing records; round-trip tests incl. the six rpc-wire samples.
+3. **DTOs and mappers** (vcell-api-dto, vcell-api-mapping): §4.2 and §5.2: the five family requests
+   (`TableExportRequest`, `ImageExportRequest`, `AnimationExportRequest`, `VolumeExportRequest`,
+   `N5ExportRequest`) ↔ `ExportSpecs` (selections against a mesh, the tables' simulations rebuilt as
+   `SimNameSimDataID`s, the dropped fields set to their fixed values), the `invalid-options` checks of §4.8,
+   `ExportJob`, the post-processing records; round-trip tests on the six rpc-wire samples (§4.2's table) and on a
+   built `ExportSpecs` for each format without a sample.
 4. **Export pod.** The v2 consumer on `export-request` (message `version`), owner registration with SEEC, the v2
    directory, the row updates on the writer thread, `vcell.export.timeout`, the retention sweeper. Tests with the
    embedded broker (`ExportRequestTest`'s setup).
-5. **X1-X3 in rest-data.** The twelve per-format X1 endpoints (EX-1), the publisher channel, `AccessPolicy` on every simulation, idempotency, limits, X2, X3
-   (streaming, `Range`), `data.exports`. §7.1 and §7.2 for exports.
+5. **X1-X3 in rest-data.** The twelve per-format X1 endpoints (EX-1), each taking its family's request, the
+   publisher channel, `AccessPolicy` on every simulation, idempotency, limits, X2, X3 (streaming, `Range`),
+   `data.exports`. §7.1 and §7.2 for exports.
 6. **P1-P3.** `info.outputs.postProcessing`, `data.post-processing`, §7.1 and §7.2 for post-processing.
 7. **Clients and contract.** `tools/openapi-clients.sh --update-spec`, the three clients, `mvn compile test-compile
    -pl vcell-rest -am`; manifest: v1 `exportN5` → `replaced` by `createN5Export`, `exportStatus` → `replaced` by
@@ -832,6 +841,11 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
 - **Selections.** `SpatialSelectionMembrane` holds membrane indices and a sampled curve built against the mesh; the
   mapper must rebuild it bit-for-bit. The six samples and step 1's inventory bound the risk; an unmappable selection
   is `400 unsupported-selection`, never a different export.
+- **Display masks in request bodies.** Images and animations carry a mesh-sized mask per variable (§4.2), which
+  RPC carries today inside its Java-serialized request. A large 3D mesh with several variables approaches the 8 MB
+  body cap (§4.8). Step 1 measures real request sizes; if they come near it, computing the mask on the server from
+  the mesh and the variable's domain (what `DataInfoProvider.isDefined` does on the desktop) is the alternative,
+  and a decision for the lead architect.
 - **pyvcell** uses v1 `exportN5` and `/export/status` (`vcml_remote.py:118-160`); both keep working until step 12.
   Step 13 moves its remote results off N5 (EX-8 direction).
 - **vcell-fiji** reads N5 only through `/n5Data` with an S3 reader and no credentials (§2.6). EX-8's decision keeps that
