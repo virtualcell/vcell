@@ -42,7 +42,10 @@ import org.vcell.util.document.SimResampleInfoProvider;
  *       its upper bound (at most {@code field-max-values} values, and at most the file's length over
  *       {@value #MIN_BYTES_PER_VALUE} bytes a value), but at most a quarter of the budget, as a field of unknown size
  *       is (field-values design §4.3);</li>
- *   <li>the table, parsed as RPC parses it, never put in the shared {@code Cachetable} (§5.2; {@link DatasetStorage#readTable});</li>
+ *   <li>the table, from v2's own table cache ({@link TableCache}, NS-7) or parsed as RPC parses it, never put in the
+ *       shared {@code Cachetable} (§5.2; {@link DatasetStorage#readTable}). Only a parse reserves the upper bound of
+ *       step 3; a table answered from the cache (or from a concurrent read's parse) reserves only what its response
+ *       holds, step 5;</li>
  *   <li>the limits: more than {@code field-max-values} values (rows × data columns) is {@code 413} pointing to the
  *       export (NS-5), the JSON form over {@code json-max-values} {@code 413} naming the Arrow form; then the reservation
  *       is resized to the table and its response ({@code 503} if the budget cannot take it now, {@code 413} if the whole
@@ -60,8 +63,15 @@ import org.vcell.util.document.SimResampleInfoProvider;
  * {@value #SPECIES_BYTES_PER_FILE_BYTE} bytes a byte of the file.
  *
  * <p><b>Versions</b> (the {@code ETag}s, §5.5): the data simulation, the job, the latest task id, the resource, the
- * {@code stat}s of its files, and for a table the representation. No cache: every read parses the file, as RPC D7 always
- * has; a repeat is answered by {@code 304}.
+ * {@code stat}s of its files, and for a table the representation; a repeat is answered by {@code 304}. A table's cache
+ * key is the same basis without the representation ({@link #tableCacheKey}), so a changed file is a new key. Files
+ * and the species list are not cached: they are streamed, or cheap to parse.
+ *
+ * <p><b>What a read is charged</b> (D-20, NS-7): a parse reserves the table's upper bound while it parses (step 3); a
+ * table from the cache reserves what its response holds, the table's rows and its serialization (the JSON form's boxed
+ * values, or the Arrow form's record batch). The rows are counted again although the cache's entry already counts them,
+ * because an entry evicted while a response is written stays live until the response ends. The cache's own bytes are
+ * retained from the same {@code inflight-bytes} budget and give way to reads ({@link TableCache}).
  */
 public final class NonSpatialReader {
 
@@ -100,16 +110,25 @@ public final class NonSpatialReader {
     private final long jsonMaxValues;
     private final long fileMaxBytes;
     private final int batchValues;
+    private final TableCache tables;
+
+    /** With no table cache: every read parses its table. */
+    public NonSpatialReader(Supplier<DatasetStorage> storage, Supplier<DataStorageWorkers> workers,
+                            Supplier<ByteReservations> reservations, FieldReader.InfoSource infos, long maxValues,
+                            long jsonMaxValues, long fileMaxBytes, int batchValues) {
+        this(storage, workers, reservations, infos, maxValues, jsonMaxValues, fileMaxBytes, batchValues, 0);
+    }
 
     /**
      * @param maxValues     {@code vcell.api.data.field-max-values}: the most values (rows × data columns) of a table
      * @param jsonMaxValues {@code vcell.api.data.json-max-values}: the most values of the JSON form
      * @param fileMaxBytes  {@code vcell.api.data.file-max-bytes}: the longest file served (NS-5)
      * @param batchValues   values per Arrow record batch ({@link ArrowStream#DEFAULT_BATCH_VALUES})
+     * @param tableCacheBytes {@code vcell.api.data.table-cache-bytes}: the parsed tables kept (NS-7); 0 keeps none
      */
     public NonSpatialReader(Supplier<DatasetStorage> storage, Supplier<DataStorageWorkers> workers,
                             Supplier<ByteReservations> reservations, FieldReader.InfoSource infos, long maxValues,
-                            long jsonMaxValues, long fileMaxBytes, int batchValues) {
+                            long jsonMaxValues, long fileMaxBytes, int batchValues, long tableCacheBytes) {
         if (maxValues < 1 || jsonMaxValues < 0 || fileMaxBytes < 1 || batchValues < 1) {
             throw new IllegalArgumentException("non-spatial limits must be positive");
         }
@@ -121,6 +140,7 @@ public final class NonSpatialReader {
         this.jsonMaxValues = jsonMaxValues;
         this.fileMaxBytes = fileMaxBytes;
         this.batchValues = batchValues;
+        this.tables = new TableCache(tableCacheBytes, t -> tableBytes(t.getRowCount(), t.getDataColumnCount()));
     }
 
     // ------------------------------------------------------------------ tables (D6, D7)
@@ -165,12 +185,15 @@ public final class NonSpatialReader {
         // 1. and 2. the request against the dataset's metadata, and the version from stats, before the file is read
         DatasetStorage.TableFile file = tableFile(dataset, table);
         String version = tableVersion(dataset, table, file.fingerprint(), form);
-        // 3. the reservation at the table's upper bound, at most a quarter of the budget it is taken from
-        long bound = Math.max(1, Math.min(maxValues, file.length() / MIN_BYTES_PER_VALUE + 1));
-        long boundBytes = READ_BYTES_PER_VALUE * bound + responseBoundBytes(bound, form);
-        reservation.resize(Math.min(boundBytes, Math.max(1, reservation.capacity() / 4)));
-        // 4. the table, as RPC parses it
-        RowColumnResultSet data = store.readTable(id, table);
+        // 3. and 4. the table from the cache, or a concurrent read's parse, or parsed here as RPC parses it, after
+        // reserving its upper bound (at most a quarter of the budget it is taken from) for the parse
+        TableCache.Lookup found = tables.getOrLoad(tableCacheKey(dataset, table, file.fingerprint()), () -> {
+            long bound = Math.max(1, Math.min(maxValues, file.length() / MIN_BYTES_PER_VALUE + 1));
+            long boundBytes = READ_BYTES_PER_VALUE * bound + responseBoundBytes(bound, form);
+            reservation.resize(Math.min(boundBytes, Math.max(1, reservation.capacity() / 4)));
+            return store.readTable(id, table);
+        }, reservations.get());
+        RowColumnResultSet data = found.data;
         if (data == null) {
             throw noSuchTable(dataset, table);   // its file went away since it was listed
         }
@@ -191,9 +214,9 @@ public final class NonSpatialReader {
                     + "of " + jsonMaxValues + ". Ask for it as " + ArrowStream.MEDIA_TYPE + " (the Accept header).");
         }
         reservation.resize(heldBytes(data.getRowCount(), data.getDataColumnCount(), form));
-        lg.info("non-spatial table {} of {}: {} rows x {} data columns, {} functions, {} bytes reserved, {} ({} ms)",
+        lg.info("non-spatial table {} of {}: {} rows x {} data columns, {} functions, {} bytes reserved, {}, {} ({} ms)",
                 table.value(), dataset, data.getRowCount(), data.getDataColumnCount(), data.getFunctionColumnCount(),
-                reservation.bytes(), form, (System.nanoTime() - started) / 1_000_000);
+                reservation.bytes(), form, found.parsedHere ? "parsed" : "cached", (System.nanoTime() - started) / 1_000_000);
         return new NonSpatialTableRead(data, table, version, file.modified(), reservation, batchValues);
     }
 
@@ -220,12 +243,17 @@ public final class NonSpatialReader {
      */
     long heldBytes(long rows, int dataColumns, BulkRepresentations.Form form) {
         long values = rows * dataColumns;
-        long table = TABLE_BYTES_PER_VALUE * values + TABLE_BYTES_PER_ROW * rows + TABLE_OVERHEAD_BYTES;
+        long table = tableBytes(rows, dataColumns);
         if (form == BulkRepresentations.Form.JSON) {
             return table + JSON_BYTES_PER_VALUE * values;
         }
         int batchRows = NonSpatialTableMapper.batchRows(dataColumns, batchValues);
         return table + (long) dataColumns * FieldReader.arrowVectorBytes(rows, batchRows, 8);
+    }
+
+    /** The bytes a parsed table holds: its rows, and its columns and function expressions; the table cache's weight. */
+    static long tableBytes(long rows, int dataColumns) {
+        return TABLE_BYTES_PER_VALUE * rows * dataColumns + TABLE_BYTES_PER_ROW * rows + TABLE_OVERHEAD_BYTES;
     }
 
     /** The response's bytes for a table of at most {@code values} values, before its columns are known. */
@@ -247,6 +275,30 @@ public final class NonSpatialReader {
                                BulkRepresentations.Form form) {
         return hash(TABLE_VERSION, dataset.storageKey(), Integer.toString(dataset.jobIndex()),
                 Integer.toString(dataset.taskId()), table.value(), fileFingerprint, form.name());
+    }
+
+    /**
+     * The table cache's key (NS-7): {@link #tableVersion}'s basis without the representation, since one parsed table
+     * answers both forms.
+     */
+    static String tableCacheKey(ResolvedDataset dataset, NonSpatialTableId table, String fileFingerprint) {
+        return hash(TABLE_VERSION, dataset.storageKey(), Integer.toString(dataset.jobIndex()),
+                Integer.toString(dataset.taskId()), table.value(), fileFingerprint, "parsed");
+    }
+
+    /** The table cache (tests, gauges). */
+    TableCache tableCache() {
+        return tables;
+    }
+
+    /** Bytes the table cache holds. */
+    public long tableCacheBytes() {
+        return tables.bytes();
+    }
+
+    /** Empties the table cache. */
+    public void clearTableCache() {
+        tables.clear();
     }
 
     // ------------------------------------------------------------------ files (D8)

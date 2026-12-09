@@ -176,6 +176,14 @@ public class SimulationDataStore {
     long fieldCacheBytes;
 
     /**
+     * The most bytes of parsed non-spatial tables kept for re-reads (docs/api-v2-nonspatial-results-design.md §5.2,
+     * NS-7): 64 MB, retained from {@code inflight-bytes}, not added to it, and given back to reads that need it. 0 keeps
+     * none.
+     */
+    @ConfigProperty(name = "vcell.api.data.table-cache-bytes", defaultValue = "67108864")
+    long tableCacheBytes;
+
+    /**
      * The most work, operations × values, the client's functions of one {@code field-values/query} may take to evaluate
      * (build step 7; {@link FieldReader#DEFAULT_FUNCTION_MAX_WORK}).
      */
@@ -1006,8 +1014,19 @@ public class SimulationDataStore {
     }
 
     private NonSpatialReader newNonSpatialReader(long maxValues, long jsonMax, long fileMax, int batchValues) {
+        return newNonSpatialReader(maxValues, jsonMax, fileMax, batchValues, tableCacheBytes);
+    }
+
+    private NonSpatialReader newNonSpatialReader(long maxValues, long jsonMax, long fileMax, int batchValues,
+                                                 long tableCache) {
+        NonSpatialReader previous = nonSpatialReader;
+        if (previous != null) {
+            previous.clearTableCache();   // gives its retained bytes back before a replacement keeps its own
+        }
+        lg.info("data area: non-spatial tables at most {} values, files at most {} bytes, a {} byte table cache "
+                + "(retained from inflight-bytes)", maxValues, fileMax, tableCache);
         return new NonSpatialReader(this::storage, this::workers, () -> fieldReader().reservations(),
-                dataset -> infoOnWorker(storage(), dataset), maxValues, jsonMax, fileMax, batchValues);
+                dataset -> infoOnWorker(storage(), dataset), maxValues, jsonMax, fileMax, batchValues, tableCache);
     }
 
     private DataStorageWorkers workers() {
@@ -1067,6 +1086,10 @@ public class SimulationDataStore {
         metrics.gauge(Metadata.builder().withName("vcell_api_data_field_cache_bytes")
                         .withDescription("Bytes held by the field cache (vcell.api.data.field-cache-bytes).").build(),
                 () -> fieldReader == null ? 0 : fieldReader.cachedBytes());
+        metrics.gauge(Metadata.builder().withName("vcell_api_data_table_cache_bytes")
+                        .withDescription("Bytes held by the non-spatial table cache (vcell.api.data.table-cache-bytes), "
+                                + "retained from vcell.api.data.inflight-bytes.").build(),
+                () -> nonSpatialReader == null ? 0 : nonSpatialReader.tableCacheBytes());
     }
 
     private DatasetStorage storage() {
@@ -1187,6 +1210,10 @@ public class SimulationDataStore {
         if (v != null) {
             v.clearCache();
         }
+        NonSpatialReader n = nonSpatialReader;
+        if (n != null) {
+            n.clearTableCache();
+        }
     }
 
     /**
@@ -1295,9 +1322,20 @@ public class SimulationDataStore {
      * next use); it shares the field reader's reservations.
      */
     public void setNonSpatialLimitsForTesting(Long maxValues, Long jsonMaxValues, Long fileMaxBytes, Integer batchValues) {
+        setNonSpatialLimitsForTesting(maxValues, jsonMaxValues, fileMaxBytes, batchValues, tableCacheBytes);
+    }
+
+    /** {@link #setNonSpatialLimitsForTesting(Long, Long, Long, Integer)} with a {@code table-cache-bytes} of its own. */
+    public NonSpatialReader setNonSpatialLimitsForTesting(Long maxValues, Long jsonMaxValues, Long fileMaxBytes,
+                                                          Integer batchValues, long tableCache) {
         synchronized (this) {
+            NonSpatialReader previous = nonSpatialReader;
+            if (maxValues == null && previous != null) {
+                previous.clearTableCache();
+            }
             nonSpatialReader = maxValues == null ? null
-                    : newNonSpatialReader(maxValues, jsonMaxValues, fileMaxBytes, batchValues);
+                    : newNonSpatialReader(maxValues, jsonMaxValues, fileMaxBytes, batchValues, tableCache);
+            return nonSpatialReader;
         }
     }
 
