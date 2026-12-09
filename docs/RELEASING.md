@@ -353,6 +353,8 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
    the exporter): it must be in prod's `rest-secrets` before *any* prod release from the master line, whether
    or not that release serves `/api/v2`. See step 4 of the release-cut procedure above. Sites on the `dev`
    profile (island) use the fixed development key.
+   _Recorded 2026-12-09:_ prod's key is sealed in vcell-fluxcd #75 (prod's own fresh key, strict scope for
+   `prod/rest-secrets`), which merges at the cutover.
 3. **`VCELL_API_DATA_ANONYMOUS=true` in the cutover change itself** (D-20 decided 2026-12-03, D20-13 in
    [`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md)): the same vcell-fluxcd change as the rollout
    (#75, updated) sets it, with the anonymous limiter in `enforce` (the code default of `VCELL_API_ANONYMOUS_LIMITS`), so
