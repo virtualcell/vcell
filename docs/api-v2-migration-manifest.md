@@ -61,6 +61,10 @@ Status:
 | `tools/float64-nullable-fix.py` | contract | authoritative | post-generation fix to the Python client: each `Float64OrNull` field becomes `Optional[float]` (style guide §2.5; field values step 6) |
 | `tools/release/` | rules | authoritative | the release scripts behind `RELEASING.md`: cut and deploy, verify the rollout, publish the installers, check the site's version |
 | `tools/api-spikes/` | evidence | authoritative | Java client on shared DTOs, Python/TS client handling, Arrow round trip |
+| `tools/d20-trial/` | evidence | authoritative | the D-20 nginx guard and anonymous-limit trial harness and its summarizer (anonymous-limits design §4.1.4) |
+| `tools/devdb/documents-measurements.sql`, `tools/devdb/run-documents-measurements.sh` | evidence | authoritative | read-only measurements for the documents design (§12) |
+| `tools/public-data-storage-tier` | evidence | authoritative | the public-data storage tier probe cited by the non-spatial results design |
+| `tools/rpc-wire-reverse-check.sh` | contract | authoritative | the reverse check of the RPC wire gate (`docs/rpc-wire-compatibility.md`) |
 | `docs/rpc-wire-compatibility.md` | rules | authoritative | what a server release may change in the classes the remaining RPC carries without forcing a desktop update, and how `RpcWireCompatibilityTest` gates it (approved 2026-12-06; interim until Phase 6 moves those paths to v2) |
 | `docs/MESSAGING.md` | context | authoritative | brokers and RPC transport; Artemis is the destination |
 | `docs/geometry-memory.md` | context | authoritative | geometry and image memory plan (the 62 MP OOM, `vc_image` duplicates and their cleanup); cited by the documents design for save memory and #2212 |
@@ -83,6 +87,10 @@ deleted. Reviewers treat these rows as binding.
 
 | Date | Decision | Will be recorded in |
 |---|---|---|
+| 2026-12-09 | Q-12 extends to reach: a `vcellSupport` caller reads (never changes) what an ordinary reader of a support-shared BioModel/MathModel version reaches (results, run status, simulation, geometry, image) | documents design §12.4 (PR in progress) |
+| 2026-12-09 | 3D viewer data desktop switch (`vcell.desktop.dataV2.viewerData`): fix the B4 located-samples p95 miss, then a per-site installer gate, ON for alpha and test, OFF for REL until a clean dev soak; prod decided by the lead architect before the Dec 29 release candidate | 3D viewer data design §9 and `docs/RELEASING.md` (PR in progress) |
+| 2026-12-09 | The time-series desktop switch's default for the Jan 5 release is decided by the lead architect before the release candidate; the 8.3 notes' statistics item depends on it | time-series design (when the desktop switch merges) |
+| 2026-12-09 | Prod solvers after the cutover mirror dev's per-family set, FEniCSx at vcell-fenics 0.2.0 (dev moved first, vcell-fluxcd #85); prod config in draft vcell-fluxcd #75 | `docs/RELEASING.md` cutover section (PR in progress) |
 | 2026-12-01 | Known, accepted gaps are tracked by reference to issue #2321 | issue #2321, then the design each one belongs to |
 | 2026-12-01 | `VCELL_API_CURSOR_KEY` (the `/api/v2` paging-cursor key, #2357) is set per site from a sealed secret. Dev is done (vcell-fluxcd #72). Stage's key is committed but not applied, because stage's Flux kustomization has been failing since 2026-09-27. Prod gets its own key when #2357 reaches a prod release | database-families §2.8 (the cursor) or `RELEASING.md`, when #2357 reaches prod |
 
