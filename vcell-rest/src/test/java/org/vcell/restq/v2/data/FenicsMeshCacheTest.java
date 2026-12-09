@@ -54,7 +54,7 @@ import org.vcell.vis.vtk.VtuGridParser;
  *       cache (negative control: without the cache's reclaimer the read is refused); two caches reclaim in turn;</li>
  *   <li>an absent mesh is refused exactly as without the cache and nothing is kept; a mesh over a quarter of the cache
  *       is answered and not kept;</li>
- *   <li>single flight, and a load's failure reaching its waiters;</li>
+ *   <li>single flight, and a failed load's waiters reading for themselves;</li>
  *   <li>a micro-measurement: time and heap allocated per B4 read, cached against uncached, on the synthetic mesh.</li>
  * </ul>
  */
@@ -406,7 +406,7 @@ public class FenicsMeshCacheTest {
 
     @Test
     public void concurrentMissesOfOneKeyLoadOnceAndShareFailures() throws Exception {
-        RetainedCache<String, IOException> cache = new RetainedCache<>("test", IOException.class, 1 << 20, s -> 100);
+        RetainedCache<String, IOException> cache = new RetainedCache<>("test", 1 << 20, s -> 100);
         ByteReservations budget = new ByteReservations(1 << 20, Duration.ofMinutes(5), 1);
         CountDownLatch gate = new CountDownLatch(1);
         AtomicInteger loads = new AtomicInteger();
@@ -430,31 +430,41 @@ public class FenicsMeshCacheTest {
             }
             assertEquals(1, loads.get(), "one load for concurrent misses of one key");
 
-            // a failing load reaches every waiter with its own type, and nothing is kept
+            // a load that fails (a passing NFS error) is not handed to its waiters: each reads for itself, as without
+            // the cache, so a waiter whose own read works gets the value
             CountDownLatch failGate = new CountDownLatch(1);
-            List<Future<RetainedCache.Lookup<String>>> failing = new ArrayList<>();
+            AtomicInteger attempts = new AtomicInteger();
+            List<Future<RetainedCache.Lookup<String>>> racing = new ArrayList<>();
             for (int i = 0; i < 4; i++) {
-                failing.add(pool.submit(() -> cache.getOrLoad("bad", () -> {
-                    open(failGate);
-                    throw new IOException("unreadable mesh");
+                racing.add(pool.submit(() -> cache.getOrLoad("flaky", () -> {
+                    if (attempts.incrementAndGet() == 1) {
+                        open(failGate);
+                        throw new IOException("stale NFS handle");
+                    }
+                    return new RetainedCache.Loaded<>("read", true);
                 }, budget)));
             }
             Thread.sleep(200);
             failGate.countDown();
-            for (Future<RetainedCache.Lookup<String>> f : failing) {
-                java.util.concurrent.ExecutionException e = assertThrows(java.util.concurrent.ExecutionException.class,
-                        () -> f.get(30, TimeUnit.SECONDS));
-                assertTrue(e.getCause() instanceof IOException, String.valueOf(e.getCause()));
+            int failed = 0;
+            for (Future<RetainedCache.Lookup<String>> f : racing) {
+                try {
+                    assertEquals("read", f.get(30, TimeUnit.SECONDS).value);
+                } catch (java.util.concurrent.ExecutionException e) {
+                    assertTrue(e.getCause() instanceof IOException, String.valueOf(e.getCause()));
+                    failed++;
+                }
             }
-            assertEquals(1, cache.size());
+            assertEquals(1, failed, "only the caller whose own read failed fails");
+            assertEquals(2, cache.size());
 
             // a load whose files changed while read is answered to its caller and not kept or shared
             RetainedCache.Lookup<String> stale = cache.getOrLoad("stale", () -> new RetainedCache.Loaded<>("old", false),
                     budget);
             assertEquals("old", stale.value);
-            assertEquals(1, cache.size());
-            assertNotNull(cache.getOrLoad("stale", () -> new RetainedCache.Loaded<>("new", true), budget).value);
             assertEquals(2, cache.size());
+            assertNotNull(cache.getOrLoad("stale", () -> new RetainedCache.Loaded<>("new", true), budget).value);
+            assertEquals(3, cache.size());
         } finally {
             pool.shutdownNow();
         }
@@ -463,7 +473,7 @@ public class FenicsMeshCacheTest {
     /**
      * A micro-measurement on the soak-size mesh: the time of a whole B4 read through each reader (storage worker,
      * reservation, locate), and the heap one locate allocates with each reader's mesh loader on this thread (the dev pod
-     * runs ParallelGC with a heap kept small, so garbage there is pause time). Measured 2026-12-09 on an M-series Mac:
+     * runs ParallelGC with a heap kept small, so garbage there is pause time). Allocation is asserted. Measured 2026-12-09 on an M-series Mac:
      * uncached p50 13.4 ms and 18.3 MB allocated, cached 6.1 ms and 8.1 MB.
      */
     @Test
@@ -504,6 +514,6 @@ public class FenicsMeshCacheTest {
         long saved = allocated[0][reps / 2] - allocated[1][reps / 2];
         assertTrue(saved > 4 * rig.cache().bytes(), "a cached read allocates less than an uncached one by more than"
                 + " four times the mesh it keeps: " + saved + " bytes saved, " + rig.cache().bytes() + " kept");
-        assertTrue(ms[1][reps / 2] < ms[0][reps / 2], "a cached read is faster");
+        // time is printed, not asserted: the Fast group runs classes in parallel
     }
 }

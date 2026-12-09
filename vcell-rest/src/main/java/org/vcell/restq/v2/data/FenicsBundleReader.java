@@ -108,7 +108,7 @@ public final class FenicsBundleReader {
         if (fileMaxBytes < 1 || jsonMaxValues < 1 || filesMaxBytes < 1 || sampleMaxValues < 1) {
             throw new IllegalArgumentException("bundle limits must be positive");
         }
-        this.meshes = new RetainedCache<>("fenics-meshes", IOException.class, meshCacheBytes,
+        this.meshes = new RetainedCache<>("fenics-meshes", meshCacheBytes,
                 FenicsBundleReader::meshBytes);
         this.storage = storage;
         this.workers = workers;

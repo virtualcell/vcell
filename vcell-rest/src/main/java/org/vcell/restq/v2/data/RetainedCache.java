@@ -29,8 +29,8 @@ import org.vcell.restq.v2.problems.ServiceUnavailableException;
  *       budget, so reads and caches together never pass it; an entry the budget cannot take now is not kept. The cache
  *       gives way to reads: it is the budget's reclaimer under its {@code role}
  *       ({@link ByteReservations#setReclaimer(String, ByteReservations.Reclaimer)}).</li>
- *   <li><b>Single flight</b>: concurrent misses of one key wait for the one load. A waiter whose loader failed with a
- *       {@code 503} (its own reservation or worker share, not the value) loads once itself.</li>
+ *   <li><b>Single flight</b>: concurrent misses of one key wait for the one load. A waiter whose load failed (or had
+ *       nothing it could share) loads once itself, so each caller's failure is its own read's.</li>
  * </ul>
  *
  * <p>A cached value is shared by every reader and must never be changed.
@@ -88,7 +88,6 @@ final class RetainedCache<V, E extends Exception> implements ByteReservations.Re
     }
 
     private final String role;
-    private final Class<E> failure;
     private final long maxBytes;
     private final ToLongFunction<V> weigher;
     /** Least recently used first. Guarded by {@code this}. */
@@ -103,16 +102,14 @@ final class RetainedCache<V, E extends Exception> implements ByteReservations.Re
 
     /**
      * @param role     its reclaimer's role in the budget
-     * @param failure  the checked exception a load throws, rethrown to every caller waiting on it
      * @param maxBytes the most bytes kept; 0: nothing is kept (single flight still applies)
      * @param weigher  the bytes a value holds
      */
-    RetainedCache(String role, Class<E> failure, long maxBytes, ToLongFunction<V> weigher) {
+    RetainedCache(String role, long maxBytes, ToLongFunction<V> weigher) {
         if (maxBytes < 0) {
             throw new IllegalArgumentException(role + " cache bytes must be at least 0: " + maxBytes);
         }
         this.role = role;
-        this.failure = failure;
         this.maxBytes = maxBytes;
         this.weigher = weigher;
     }
@@ -121,13 +118,9 @@ final class RetainedCache<V, E extends Exception> implements ByteReservations.Re
      * The value of {@code key}: from the cache, or from the load another caller is running, or loaded here by
      * {@code loader} and then kept if it may be, fits the cache and {@code budget} can retain it now.
      *
-     * @throws E the load failed (for every caller waiting on it)
+     * @throws E this caller's load failed
      */
     Lookup<V> getOrLoad(String key, Loader<V, E> loader, ByteReservations budget) throws E {
-        return getOrLoad(key, loader, budget, true);
-    }
-
-    private Lookup<V> getOrLoad(String key, Loader<V, E> loader, ByteReservations budget, boolean mayRetry) throws E {
         V cached = lookup(key);
         if (cached != null) {
             hits.incrementAndGet();
@@ -136,22 +129,15 @@ final class RetainedCache<V, E extends Exception> implements ByteReservations.Re
         CompletableFuture<V> mine = new CompletableFuture<>();
         CompletableFuture<V> theirs = loads.putIfAbsent(key, mine);
         if (theirs != null) {
-            try {
-                V value = await(theirs);
-                if (value == null) {
-                    // the other load found nothing, or a value read while its files changed: load our own
-                    Loaded<V> own = loadOnce(key, loader, budget);
-                    return new Lookup<>(own.value, true);
-                }
-                hits.incrementAndGet();
-                return new Lookup<>(value, false);
-            } catch (ServiceUnavailableException e) {
-                // the loader's own reservation or share was refused, not the value: try once as a loader
-                if (mayRetry) {
-                    return getOrLoad(key, loader, budget, false);
-                }
-                throw e;
+            V value = await(theirs);
+            if (value == null) {
+                // the other load failed, found nothing, or read a value while its files changed: this caller reads
+                // for itself, so its answer (or failure) is its own read's, as without the cache
+                Loaded<V> own = loadOnce(key, loader, budget);
+                return new Lookup<>(own.value, true);
             }
+            hits.incrementAndGet();
+            return new Lookup<>(value, false);
         }
         try {
             // a load that finished between the lookup and putIfAbsent has kept its value
@@ -185,24 +171,16 @@ final class RetainedCache<V, E extends Exception> implements ByteReservations.Re
         return loaded;
     }
 
-    private V await(CompletableFuture<V> load) throws E {
+    /** The value another caller's load answered and may share; null if it failed or has none to share. */
+    private V await(CompletableFuture<V> load) {
         try {
             return load.get();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new ServiceUnavailableException("Interrupted while waiting for a read of the same data.", 1, null);
         } catch (ExecutionException e) {
-            Throwable cause = e.getCause();
-            if (failure.isInstance(cause)) {
-                throw failure.cast(cause);
-            }
-            if (cause instanceof RuntimeException re) {
-                throw re;
-            }
-            if (cause instanceof Error err) {
-                throw err;
-            }
-            throw new IllegalStateException("the " + role + " load failed: " + cause, cause);
+            lg.debug("{} cache: a concurrent load failed ({}); reading again", role, String.valueOf(e.getCause()));
+            return null;
         }
     }
 
