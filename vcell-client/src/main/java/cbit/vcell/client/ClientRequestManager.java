@@ -683,13 +683,59 @@ public class ClientRequestManager
 	 * without asking how. The new connection replaces the current one; no window is closed.
 	 */
 	public void logIn(final TopLevelWindowManager requester, boolean notSignedIn) {
-		Auth0ConnectionUtils auth0ConnectionUtils = getClientServerManager().auth0ConnectionUtils;
+		this.connect(requester, notSignedIn, false);
+	}
+
+	// Connects without signing in, or through the browser's sign-in, on its sign-up screen first if signUp
+	private void connect(final TopLevelWindowManager requester, boolean notSignedIn, boolean signUp) {
+		Auth0ConnectionUtils auth0ConnectionUtils = this.getClientServerManager().auth0ConnectionUtils;
+		// the user's choice now: a browser sign-in still waiting from before ends quietly
+		this.cancelPendingSignIn();
 		Hashtable<String, Object> hash = new Hashtable<>();
 		hash.put("currWindowManager", requester);
 		hash.put("login", true);
 		hash.put(ClientLogin.NOT_SIGNED_IN, notSignedIn);
+		hash.put("signUp", signUp);
 		ClientTaskDispatcher.dispatch(requester.getComponent(), hash, new AsynchClientTask[] {
-				ClientLogin.loginWithAuth0(auth0ConnectionUtils), ClientLogin.connectToServer(auth0ConnectionUtils, getClientServerInfo()) });
+				ClientLogin.loginWithAuth0(auth0ConnectionUtils), ClientLogin.connectToServer(auth0ConnectionUtils, this.getClientServerInfo()) });
+	}
+
+	/** Makes an account on Auth0's sign-up screen, then signs in with it, as {@link #signIn} does. */
+	public void signUp(final TopLevelWindowManager requester) {
+		this.connect(requester, false, true);
+	}
+
+	/**
+	 * Works offline: drops the connection, without logging out, so a saved sign-in signs in again once VCell is online.
+	 * Open windows stay open.
+	 */
+	public void goOffline(final TopLevelWindowManager requester) {
+		// a browser sign-in still waiting would connect once it came back
+		this.cancelPendingSignIn();
+		// polling first: a poll that finds the connection gone reconnects
+		this.getClientServerManager().getAsynchMessageManager().stopPolling();
+		this.getClientServerManager().cleanup();
+	}
+
+	/** Online again: signed in if a sign-in is saved, otherwise without signing in. */
+	public void goOnline(final TopLevelWindowManager requester) {
+		this.logIn(requester, !ClientRequestManager.hasSavedSignIn());
+	}
+
+	// Cancels a browser sign-in still waiting (VCell's start, an earlier Sign in): it ends quietly, connecting nothing
+	private void cancelPendingSignIn() {
+		Auth0ConnectionUtils auth0ConnectionUtils = this.getClientServerManager().auth0ConnectionUtils;
+		if (auth0ConnectionUtils != null) auth0ConnectionUtils.cancelPendingSignIn();
+	}
+
+	// whether VCell signs in by itself: the user signed in and didn't log out
+	private static boolean hasSavedSignIn() {
+		try {
+			return !Auth0ConnectionUtils.shouldWeShowLoginPopUp();
+		} catch (IOException e) {
+			lg.warn("Could not read whether a sign-in is saved", e);
+			return false;
+		}
 	}
 
 	/**
@@ -720,6 +766,8 @@ public class ClientRequestManager
 		String confirm = DialogUtils.showWarningDialog(requester.getComponent(), "Logout", dialogMessage.toString(),
 				new String[] { "Continue", "Cancel" }, "Continue");
 		if ("Continue".equals(confirm))  {
+			// a browser sign-in still waiting would sign the user back in once it came back
+			this.cancelPendingSignIn();
 			closeAllWindows(false);
 			// polling first: a poll that finds the connection gone reconnects, logging the user back in
 			getClientServerManager().getAsynchMessageManager().stopPolling();
@@ -759,7 +807,9 @@ public class ClientRequestManager
 			};
 
 
-			// back to the welcome window, which offers the ways to log in again
+			// back to the welcome window, connected without signing in (unless working offline)
+			hash.put("login", !WelcomeWindowManager.isWorkingOffline());
+			hash.put(ClientLogin.NOT_SIGNED_IN, true);
 			AsynchClientTask showWelcome = new AsynchClientTask("showing the welcome window", AsynchClientTask.TASKTYPE_SWING_BLOCKING) {
 				@Override
 				public void run(Hashtable<String, Object> hashTable) throws Exception {
@@ -799,6 +849,8 @@ public class ClientRequestManager
 			tasks.add(0, waitTask);
 			tasks.add(task0);
 			tasks.add(refresh);
+			tasks.add(ClientLogin.loginWithAuth0(auth0ConnectionUtils));
+			tasks.add(ClientLogin.connectToServer(auth0ConnectionUtils, this.getClientServerInfo()));
 
 			ClientTaskDispatcher.dispatch(null, hash, tasks.toArray(new AsynchClientTask[0]));
 		}
@@ -3967,12 +4019,15 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 	}
 
 	public void openDocument(VCDocumentType documentType, DocumentWindowManager requester) {
-		/* trying to open from database; called by DocumentWindow */
+		/* called by DocumentWindow: File > Open > BioModel / MathModel from the database, or Local / Import from a file */
 		// get an info first
 		VCDocumentInfo documentInfo = null;
 		try {
-			documentInfo = getMdiManager().getDatabaseWindowManager().selectDocument(documentType, requester,
-					"Open " + ModelPickerDialog.typeName(documentType), "Open");
+			DatabaseWindowManager databaseWindowManager = this.getMdiManager().getDatabaseWindowManager();
+			// a local file is chosen in the file dialog; the database picker can't list one
+			documentInfo = VCDocumentType.EXTERNALFILE_DOC == documentType
+					? databaseWindowManager.selectDocument(documentType, requester)
+					: databaseWindowManager.selectDocument(documentType, requester, "Open " + ModelPickerDialog.typeName(documentType), "Open");
 			// check whether request comes from a blank, unchanged document window; if so,
 			// open in same window, otherwise in a new window
 			boolean inNewWindow = isDifferentFromBlank(documentType, requester.getVCDocument());
@@ -4353,8 +4408,10 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 					getMdiManager().showWindow(documentWindowManager.getManagerID());
 					return;
 				} else {
+					// closing: the window closes without saving, and nothing is saved over the owner's model
 					ClientTaskDispatcher.dispatch(documentWindowManager.getComponent(), new Hashtable<String, Object>(),
 							new AsynchClientTask[] { closeWindowTask }, false);
+					return;
 				}
 			}
 		}

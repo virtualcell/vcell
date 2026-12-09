@@ -409,7 +409,8 @@ public class SimulationDataStore {
         DatasetInfo info = DatasetInfoMapper.toDto(dataset.simulationKey().toString(), dataset.jobIndex(),
                 dataset.dataSimulationKey().toString(), version, dataset.resultsFinal(), stored.format,
                 stored.times, stored.identifiers, stored.functions, stored.particles,
-                stored.nfsimMolecularConfigurations, stored.batchTables, stored.langevinTrajectory, stored.langevinSiteIds);
+                stored.nfsimMolecularConfigurations, stored.batchTables, stored.langevinTrajectory, stored.langevinSiteIds,
+                stored.vtu);
         if (DatasetInfoMapper.MESH_FORMATS.contains(stored.format)) {
             // non-spatial results (NFSim's included, since 2026-12-03) never get here: they have no spatial fields, so
             // no mesh endpoint serves them

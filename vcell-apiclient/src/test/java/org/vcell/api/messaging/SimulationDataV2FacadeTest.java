@@ -181,7 +181,7 @@ public class SimulationDataV2FacadeTest {
     // ------------------------------------------------------------------ fakes
 
     /** RPC, recording each call; answers fixed values. */
-    static final class FakeRpc implements SimulationDataV2Facade.Legacy {
+    static class FakeRpc implements SimulationDataV2Facade.Legacy {
         final List<String> calls = new ArrayList<>();
         final SimDataBlock block = new SimDataBlock(new cbit.vcell.simdata.PDEDataInfo(OWNER, "rpc", "x", 0, 0),
                 new double[]{42}, VariableType.VOLUME);
@@ -251,7 +251,7 @@ public class SimulationDataV2FacadeTest {
     }
 
     /** The v2 client: each request recorded as text, answered by the function for its endpoint. */
-    static final class FakeV2 implements SimulationDataClient {
+    static class FakeV2 implements SimulationDataClient {
         // the mesh's element tables are asked for on other threads
         final List<String> requests = new java.util.concurrent.CopyOnWriteArrayList<>();
         final List<FieldValuesQuery> queries = new java.util.concurrent.CopyOnWriteArrayList<>();

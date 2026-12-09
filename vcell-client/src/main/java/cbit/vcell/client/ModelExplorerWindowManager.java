@@ -72,6 +72,11 @@ public class ModelExplorerWindowManager extends TopLevelWindowManager {
 		this.panel.showModel(documentInfo);
 	}
 
+	/** The tree as it opens at first, then {@code documentInfo} (may be null) selected in it. */
+	public void startOver(VCDocumentInfo documentInfo) {
+		this.panel.startOver(documentInfo);
+	}
+
 	/** Lists the database's models for whoever is logged in; nothing, for no one. */
 	public void updateConnectionStatus(ConnectionStatus connectionStatus) {
 		boolean connected = null != connectionStatus && ConnectionStatus.CONNECTED == connectionStatus.getStatus();

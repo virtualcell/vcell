@@ -906,6 +906,7 @@ class BioModelResourceApi:
         _response_types_map: Dict[str, Optional[str]] = {
             '200': "BioModelSummary",
             '403': "VCellHTTPError",
+            '404': "VCellHTTPError",
             '429': "Problem",
             '500': "VCellHTTPError",
             '503': "Problem"
@@ -977,6 +978,7 @@ class BioModelResourceApi:
         _response_types_map: Dict[str, Optional[str]] = {
             '200': "BioModelSummary",
             '403': "VCellHTTPError",
+            '404': "VCellHTTPError",
             '429': "Problem",
             '500': "VCellHTTPError",
             '503': "Problem"
@@ -1048,6 +1050,7 @@ class BioModelResourceApi:
         _response_types_map: Dict[str, Optional[str]] = {
             '200': "BioModelSummary",
             '403': "VCellHTTPError",
+            '404': "VCellHTTPError",
             '429': "Problem",
             '500': "VCellHTTPError",
             '503': "Problem"

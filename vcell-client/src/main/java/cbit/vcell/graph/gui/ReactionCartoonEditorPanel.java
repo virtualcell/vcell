@@ -9,6 +9,20 @@
  */
 
 package cbit.vcell.graph.gui;
+import cbit.vcell.resource.VCellConfiguration;
+import org.vcell.util.gui.VCellIcons;
+import org.vcell.util.gui.CollapsibleToolGroup;
+import org.vcell.util.gui.SearchableToolBarArea;
+import org.vcell.util.OperatingSystemInfo;
+import javax.swing.KeyStroke;
+import javax.swing.JSeparator;
+import javax.swing.JRadioButtonMenuItem;
+import javax.swing.JMenuItem;
+import javax.swing.JMenu;
+import javax.swing.JComponent;
+import javax.swing.JCheckBoxMenuItem;
+import java.awt.event.KeyEvent;
+import java.awt.Component;
 import org.vcell.documentation.HelpIds;
 import cbit.vcell.client.laf.VCellFonts;
 import java.awt.BorderLayout;
@@ -65,7 +79,15 @@ public class ReactionCartoonEditorPanel extends JPanel implements ActionListener
 	public static final String PROPERTY_NAME_FLOATING = "Floating";
 	public static final Dimension TOOL_BAR_BUTTON_SIZE = new Dimension(28, 28);
 	private GraphPane graphPane = null;
-	private JToolBar toolBar = null;
+	private JToolBar toolBar = null; // the tools: the five at the left, then the groups
+	private SearchableToolBarArea toolBarArea = null; // the tools, or the search; at the right the host's tools, search, help, float
+	private final List<JComponent> hostTools = new ArrayList<>();
+	private java.util.function.Supplier<List<? extends JComponent>> hostMenuItems = List::of;
+	private final List<CollapsibleToolGroup> toolGroups = new ArrayList<>();
+	private CollapsibleToolGroup ruleViewGroup = null;
+	private boolean ruleViewShown = false; // the model has rules, so the rule views apply
+	private static final String OPEN_GROUPS_KEY = "vcell.client.reactionDiagram.openToolGroups";
+	private static final Dimension GROUP_GAP = new Dimension(6, 0);
 	private JToolBarToggleButton speciesButton = null;
 	private JToolBarToggleButton fluxReactionButton = null;
 	private JToolBarToggleButton lineDirectedButton = null;
@@ -306,6 +328,161 @@ public class ReactionCartoonEditorPanel extends JPanel implements ActionListener
 		return scrollPane;
 	}
 
+	// The tool bar's area: its tools, or the search in their place; and at the right, whatever shows the diagram adds
+	// (Delete, Pathway Links), the search's button, help and float
+	private JComponent createToolBarArea() {
+		this.toolBarArea = new SearchableToolBarArea("Diagram", this.getJToolBar(), "the diagram", "marks the shapes that match",
+				() -> this.getGraphPane().requestFocusInWindow());
+		this.toolBarArea.addTrailingTool(this.getControlsHelpButton());
+		this.toolBarArea.addTrailingTool(this.getFloatRequestButton());
+		this.toolBarArea.getSearchField().getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+			@Override public void insertUpdate(javax.swing.event.DocumentEvent e) { ReactionCartoonEditorPanel.this.searchDiagram(); }
+			@Override public void removeUpdate(javax.swing.event.DocumentEvent e) { ReactionCartoonEditorPanel.this.searchDiagram(); }
+			@Override public void changedUpdate(javax.swing.event.DocumentEvent e) { ReactionCartoonEditorPanel.this.searchDiagram(); }
+		});
+		this.toolBarArea.bindSearchKey(this, "searchDiagram"); // Cmd-F / Ctrl-F
+		return this.toolBarArea;
+	}
+
+	/**
+	 * Tools of whatever shows the diagram (its Delete and Pathway Links, say), at the tool bar's right, before the
+	 * search's button.
+	 */
+	public void setHostTools(List<? extends JComponent> tools) {
+		for (JComponent tool : this.hostTools) this.toolBarArea.removeTrailingTool(tool);
+		this.hostTools.clear();
+		this.hostTools.addAll(tools);
+		for (int index = 0; index < tools.size(); index++) this.toolBarArea.addTrailingTool(tools.get(index), index);
+	}
+
+	/** Menu items of whatever shows the diagram (Pathway Links, say), for the diagram's right-click menu. */
+	public void setHostMenuItems(java.util.function.Supplier<List<? extends JComponent>> hostMenuItems) {
+		this.hostMenuItems = null == hostMenuItems ? List::of : hostMenuItems;
+	}
+
+	private void searchDiagram() {
+		if (null == this.currentReactionCartoon) return;
+		String text = this.toolBarArea.getSearchField().getText();
+		this.currentReactionCartoon.searchText(null == text || text.isBlank() ? null : text);
+		this.getGraphPane().repaint();
+	}
+
+	// The groups the user left open, remembered across windows and launches
+	private static java.util.Set<String> openGroupNames() {
+		try {
+			String saved = VCellConfiguration.getValue(OPEN_GROUPS_KEY, "");
+			return new java.util.HashSet<>(java.util.Arrays.asList(saved.split(",")));
+		} catch (Exception e) {
+			return new java.util.HashSet<>();
+		}
+	}
+
+	private void saveOpenGroups() {
+		String open = this.toolGroups.stream().filter(CollapsibleToolGroup::isOpen).map(CollapsibleToolGroup::getName).collect(java.util.stream.Collectors.joining(","));
+		try {
+			VCellConfiguration.putValue(OPEN_GROUPS_KEY, open);
+		} catch (Exception e) {
+			// unsaved: it holds until VCell closes
+		}
+	}
+
+	/**
+	 * The five tools as one stop for Tab (the one chosen, as Swing has it for a button group), and Left and Right to
+	 * choose the one before or after, as a group of radio buttons has it: otherwise only the chosen tool is reachable by
+	 * keyboard.
+	 */
+	private static void stepWithArrows(List<? extends AbstractButton> tools) {
+		for (int index = 0; index < tools.size(); index++) {
+			AbstractButton tool = tools.get(index);
+			tool.setFocusable(true);
+			AbstractButton before = tools.get((index + tools.size() - 1) % tools.size());
+			AbstractButton after = tools.get((index + 1) % tools.size());
+			ReactionCartoonEditorPanel.bindKey(tool, KeyEvent.VK_LEFT, "chooseToolBefore", before);
+			ReactionCartoonEditorPanel.bindKey(tool, KeyEvent.VK_RIGHT, "chooseToolAfter", after);
+		}
+	}
+
+	private static void bindKey(AbstractButton tool, int key, String name, AbstractButton target) {
+		tool.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(key, 0), name);
+		tool.getActionMap().put(name, new javax.swing.AbstractAction() {
+			@Override
+			public void actionPerformed(ActionEvent e) {
+				target.doClick();
+				target.requestFocusInWindow();
+			}
+		});
+	}
+
+	// A group of the tool bar's tools, folded behind one button, open if the user left it open
+	private CollapsibleToolGroup addToolGroup(JToolBar bar, String name, Icon icon, List<? extends AbstractButton> tools, java.util.Set<String> openNames) {
+		CollapsibleToolGroup group = new CollapsibleToolGroup(name, icon, tools);
+		for (AbstractButton tool : tools) tool.setFocusable(true);
+		group.addTo(bar);
+		group.setOpen(openNames.contains(name));
+		group.setOpenListener(open -> this.saveOpenGroups());
+		bar.addSeparator(GROUP_GAP);
+		this.toolGroups.add(group);
+		return group;
+	}
+
+	/**
+	 * The right-click menu's sections that mirror the tool bar's groups (View, Layout, Rule View, Display), and whatever
+	 * shows the diagram adds (Pathway Links), each set apart by a separator: what the menu adds below its own items.
+	 */
+	List<JComponent> createMenuSections() {
+		List<JComponent> sections = new ArrayList<>();
+		List<? extends JComponent> host = this.hostMenuItems.get();
+		if (!host.isEmpty()) {
+			sections.add(new JSeparator());
+			sections.addAll(host);
+		}
+		sections.add(new JSeparator());
+		for (AbstractButton tool : List.of(this.getZoomInButton(), this.getZoomOutButton(), this.getZoomToFitButton(), this.getResetZoomButton(), this.getExpandCanvasButton(), this.getShrinkCanvasButton())) {
+			sections.add(ReactionCartoonEditorPanel.menuItemFor(tool));
+		}
+		sections.add(new JSeparator());
+		JMenu layout = new JMenu("Layout");
+		for (AbstractButton tool : List.of(this.getRandomLayoutButton(), this.getCircleLayoutButton(), this.getAnnealLayoutButton(), this.getLevellerLayoutButton(), this.getRelaxerLayoutButton(), this.getGlgLayoutJButton())) {
+			layout.add(ReactionCartoonEditorPanel.menuItemFor(tool));
+		}
+		sections.add(layout);
+		if (this.getUngroupButton().isEnabled() && this.ruleViewShown) {
+			JMenu ruleView = new JMenu("Rule View");
+			for (JToolBarToggleButton tool : List.of(this.getUngroupButton(), this.getGroupMoleculeButton())) ruleView.add(ReactionCartoonEditorPanel.choiceFor(tool, true));
+			sections.add(ruleView);
+		}
+		JMenu display = new JMenu("Display");
+		display.add(ReactionCartoonEditorPanel.choiceFor(this.getHighlightCatalystsButton(), false));
+		display.addSeparator();
+		for (JToolBarToggleButton tool : List.of(this.getEqualSizeButton(), this.getSizeByWeightButton(), this.getSizeByLengthButton())) display.add(ReactionCartoonEditorPanel.choiceFor(tool, true));
+		sections.add(display);
+		return sections;
+	}
+
+	// A menu item that does what a tool bar button does, named by its tooltip (without its icon)
+	private static JMenuItem menuItemFor(AbstractButton tool) {
+		JMenuItem item = new JMenuItem(ReactionCartoonEditorPanel.toolLabel(tool));
+		item.setEnabled(tool.isEnabled());
+		item.addActionListener(e -> tool.doClick());
+		return item;
+	}
+
+	// A check (or, among a tool bar's choices, a radio) item showing a toggle button's state, and pressing it
+	private static JMenuItem choiceFor(AbstractButton tool, boolean radio) {
+		JMenuItem item = radio ? new JRadioButtonMenuItem(ReactionCartoonEditorPanel.toolLabel(tool), tool.isSelected())
+				: new JCheckBoxMenuItem(ReactionCartoonEditorPanel.toolLabel(tool), tool.isSelected());
+		item.setEnabled(tool.isEnabled());
+		item.addActionListener(e -> {
+			if (!radio || !tool.isSelected()) tool.doClick();
+		});
+		return item;
+	}
+
+	private static String toolLabel(AbstractButton tool) {
+		String text = null != tool.getToolTipText() ? tool.getToolTipText() : tool.getText();
+		return null == text ? "" : text.replaceAll("<[^>]*>", "").replaceAll("\\s*\\(.*\\)$", "").strip();
+	}
+
 	private JToolBar getJToolBar() {
 		if (toolBar == null) {
 			try {
@@ -325,35 +502,18 @@ public class ReactionCartoonEditorPanel extends JPanel implements ActionListener
 				//toolBar.add(getFluxButton(), getFluxButton().getName());
 				//toolBar.add(getLineButton(), getLineButton().getName());
 				toolBar.addSeparator(TOOL_BAR_SEPARATOR_SIZE);
-				toolBar.add(getZoomInButton(), getZoomInButton().getName());
-				toolBar.add(getZoomOutButton(), getZoomOutButton().getName());
-				toolBar.add(getZoomToFitButton(), getZoomToFitButton().getName());
-				toolBar.add(getResetZoomButton(), getResetZoomButton().getName());
-				toolBar.add(getExpandCanvasButton(), getExpandCanvasButton().getName());
-				toolBar.add(getShrinkCanvasButton(), getShrinkCanvasButton().getName());
-				toolBar.addSeparator(TOOL_BAR_SEPARATOR_SIZE);
-				toolBar.add(getRandomLayoutButton(), getRandomLayoutButton().getName());
-//				toolBar.add(getEdgeTugLayoutButton(), getEdgeTugLayoutButton().getName());
-				toolBar.add(getCircleLayoutButton(), getCircleLayoutButton().getName());
-				toolBar.add(getAnnealLayoutButton(), getAnnealLayoutButton().getName());
-				toolBar.add(getLevellerLayoutButton(), getLevellerLayoutButton().getName());
-				toolBar.add(getRelaxerLayoutButton(), getRelaxerLayoutButton().getName());
-				toolBar.add(getGlgLayoutJButton(), getGlgLayoutJButton().getName());
-				toolBar.addSeparator(TOOL_BAR_SEPARATOR_SIZE);
-				toolBar.add(getUngroupButton(), getUngroupButton().getName());
-				toolBar.add(getGroupMoleculeButton(), getGroupMoleculeButton().getName());
-//				toolBar.add(getGroupRuleButton(), getGroupRuleButton().getName());
+				// the rest in groups, each folded behind one button, open where the user left it open
+				java.util.Set<String> openNames = ReactionCartoonEditorPanel.openGroupNames();
+				this.addToolGroup(toolBar, "View", this.getZoomInButton().getIcon(), List.of(this.getZoomInButton(), this.getZoomOutButton(),
+						this.getZoomToFitButton(), this.getResetZoomButton(), this.getExpandCanvasButton(), this.getShrinkCanvasButton()), openNames);
+				this.addToolGroup(toolBar, "Layout", relaxedLayoutIcon, List.of(this.getRandomLayoutButton(), this.getCircleLayoutButton(),
+						this.getAnnealLayoutButton(), this.getLevellerLayoutButton(), this.getRelaxerLayoutButton(), this.getGlgLayoutJButton()), openNames);
+				this.ruleViewGroup = this.addToolGroup(toolBar, "Rule View", VCellIcons.moleculesIcon,
+						List.of(this.getUngroupButton(), this.getGroupMoleculeButton()), openNames);
+				this.addToolGroup(toolBar, "Display", VCellIcons.speciesIcon, List.of(this.getHighlightCatalystsButton(),
+						this.getEqualSizeButton(), this.getSizeByWeightButton(), this.getSizeByLengthButton()), openNames);
+				ReactionCartoonEditorPanel.stepWithArrows(List.of(this.getSelectButton(), this.getStructureButton(), this.getSpeciesButton(), this.getLineDirectedButton(), this.getFluxReactionButton()));
 				
-				toolBar.addSeparator(WIDE_SEPARATOR_SIZE);
-				toolBar.add(getHighlightCatalystsButton(), getHighlightCatalystsButton().getName());
-				toolBar.addSeparator(NARROW_SEPARATOR_SIZE);
-				toolBar.add(getEqualSizeButton(), getEqualSizeButton().getName());
-				toolBar.add(getSizeByWeightButton(), getSizeByWeightButton().getName());
-				toolBar.add(getSizeByLengthButton(), getSizeByLengthButton().getName());
-
-				toolBar.add(Box.createHorizontalGlue());
-				toolBar.add(getControlsHelpButton(), getControlsHelpButton().getName());
-				toolBar.add(getFloatRequestButton());
 			} catch (Throwable throwable) {
 				handleException(throwable);
 			}
@@ -737,7 +897,8 @@ public class ReactionCartoonEditorPanel extends JPanel implements ActionListener
 			add(getJScrollPane(), BorderLayout.CENTER);
 			viewPortStabilizer = new ViewPortStabilizer(getJScrollPane());			
 			
-			add(getJToolBar(), BorderLayout.NORTH);
+			this.add(this.createToolBarArea(), BorderLayout.NORTH);
+			this.getReactionCartoonTool().setMenuSections(this::createMenuSections);
 			initConnections();
 			//getModeButtonGroup().add(getStepButton());
 			//getModeButtonGroup().add(getFluxButton());
@@ -897,22 +1058,12 @@ public class ReactionCartoonEditorPanel extends JPanel implements ActionListener
 	public void selectedObjectsChanged() {
 		refreshButtons();
 	}
+	// The rule views apply only to a model with rules: otherwise their group is left out
 	private void refreshButtons() {
-		if(getModel() != null) {
-			if(!getModel().getRbmModelContainer().getReactionRuleList().isEmpty()) {
-				getGroupMoleculeButton().setVisible(true);
-//				getGroupRuleButton().setVisible(true);
-				getUngroupButton().setVisible(true);
-			} else {
-				getGroupMoleculeButton().setVisible(false);
-//				getGroupRuleButton().setVisible(false);
-				getUngroupButton().setVisible(false);
-			}
-		} else {
-			getGroupMoleculeButton().setVisible(false);
-//			getGroupRuleButton().setVisible(false);
-			getUngroupButton().setVisible(false);
-		}
+		this.ruleViewShown = null != this.getModel() && !this.getModel().getRbmModelContainer().getReactionRuleList().isEmpty();
+		if (null == this.ruleViewGroup) return; // the tool bar isn't made yet
+		this.ruleViewGroup.setToolShown(this.getGroupMoleculeButton(), this.ruleViewShown);
+		this.ruleViewGroup.setToolShown(this.getUngroupButton(), this.ruleViewShown);
 	}
 
 	public void setStructureSuite(StructureSuite structureSuite) {

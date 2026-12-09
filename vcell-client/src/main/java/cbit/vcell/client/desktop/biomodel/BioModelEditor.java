@@ -102,6 +102,7 @@ public class BioModelEditor extends DocumentEditor {
 	static final String PATHWAY_PREVIEW_TAB_TITLE = "Pathway Preview";
 	private final OpenBioModelDatabaseInfoPanel openBioModelDatabaseInfoPanel = new OpenBioModelDatabaseInfoPanel(); // the open model's own Database File Info, shown when its root is selected
 	private BioModelEditorApplicationsPanel bioModelEditorApplicationsPanel = null;
+	private final NewApplicationPanel newApplicationPanel = new NewApplicationPanel(); // the navigator's New Application row
 	
 	private BioModelEditorPathwayPanel bioModelEditorPathwayPanel = null;
 //	private BioModelEditorSabioPanel bioModelEditorSabioPanel;
@@ -482,12 +483,6 @@ private void seedRunQueue() {
 	seeding.start();
 }
 
-// whether a navigation tree node is this folder (Applications, Reactions...)
-private static boolean isFolder(Object node, DocumentEditorTreeFolderClass folderClass) {
-	return node instanceof BioModelNode bioModelNode && bioModelNode.getUserObject() instanceof DocumentEditorTreeFolderNode folder
-			&& folder.getFolderClass() == folderClass;
-}
-
 private BioModelEditorPathwayPanel getBioModelEditorPathwayPanel() {
 	if (bioModelEditorPathwayPanel == null) {
 		bioModelEditorPathwayPanel = new BioModelEditorPathwayPanel();		
@@ -726,34 +721,12 @@ private void initialize() {
 		bioModelEditorModelPanel.setSelectionManager(selectionManager);
 		bioModelEditorModelPanel.setIssueManager(issueManager);
 		getBioModelEditorApplicationsPanel().setSelectionManager(selectionManager);
-		// Applications' row has a "+": it opens Applications and its New Application menu (which kind), under the row
-		NavigationTreeStyle.addRowAction(documentEditorTree, new NavigationTreeStyle.RowAction(
-				node -> BioModelEditor.isFolder(node, DocumentEditorTreeFolderClass.APPLICATIONS_NODE),
-				"New Application...",
-				(path, bounds) -> {
-					documentEditorTree.setSelectionPath(path); // the Applications panel, which makes it
-					int x = bounds.x + bounds.width - NavigationTreeStyle.CHEVRON_WIDTH - NavigationTreeStyle.ACTION_WIDTH;
-					getBioModelEditorApplicationsPanel().showNewApplicationMenu(documentEditorTree, x, bounds.y + bounds.height);
-				}));
-		// and each of Physiology's tables: its own New (Structures offers a compartment or a membrane), under the row
-		Object[][] physiologyNews = {
-				{ DocumentEditorTreeFolderClass.REACTIONS_NODE, "New Reaction..." },
-				{ DocumentEditorTreeFolderClass.STRUCTURES_NODE, "New Compartment or Membrane..." },
-				{ DocumentEditorTreeFolderClass.SPECIES_NODE, "New Species..." },
-				{ DocumentEditorTreeFolderClass.MOLECULAR_TYPES_NODE, "New Molecule..." },
-				{ DocumentEditorTreeFolderClass.OBSERVABLES_NODE, "New Observable..." },
-		};
-		for (Object[] news : physiologyNews) {
-			DocumentEditorTreeFolderClass folderClass = (DocumentEditorTreeFolderClass) news[0];
-			NavigationTreeStyle.addRowAction(documentEditorTree, new NavigationTreeStyle.RowAction(
-					node -> BioModelEditor.isFolder(node, folderClass),
-					(String) news[1],
-					(path, bounds) -> {
-						documentEditorTree.setSelectionPath(path); // its tab, whose New this is
-						int x = bounds.x + bounds.width - NavigationTreeStyle.CHEVRON_WIDTH - NavigationTreeStyle.ACTION_WIDTH;
-						bioModelEditorModelPanel.showNewMenu(documentEditorTree, x, bounds.y + bounds.height);
-					}));
-		}
+		this.newApplicationPanel.setSelectionManager(selectionManager);
+		this.newApplicationPanel.setDatabaseGeometryChooser(this::chooseDatabaseGeometry);
+		this.newApplicationPanel.setUserSupplier(() -> null == this.bioModelWindowManager ? null : this.bioModelWindowManager.getUser());
+		this.newApplicationPanel.setSaveAs(() -> {
+			if (null != this.bioModelWindowManager) this.bioModelWindowManager.saveDocumentAsNew();
+		});
 		getReactionRulePropertiesPanel().setSelectionManager(selectionManager);
 		getReactionPropertiesPanel().setSelectionManager(selectionManager);
 		getSpeciesContextSpecPanel().setSelectionManager(selectionManager);
@@ -1028,13 +1001,17 @@ private void setRightTopPanel(Object selectedObject, SimulationContext simulatio
 			newTopPanel = bioModelParametersPanel;
 		} else if (folderClass == DocumentEditorTreeFolderClass.APPLICATIONS_NODE) {
 			newTopPanel = bioModelEditorApplicationsPanel;
+		} else if (folderClass == DocumentEditorTreeFolderClass.NEW_APPLICATION_NODE) {
+			newTopPanel = this.newApplicationPanel;
+			this.newApplicationPanel.setBioModel(bioModel); // starting over, each time it's chosen
 //		} else if (folderClass == DocumentEditorTreeFolderClass.DATA_NODE) {
 //			newTopPanel = dataSymbolsPanel;
 		} else if (folderClass == DocumentEditorTreeFolderClass.SPECIFICATIONS_NODE
 				|| folderClass == DocumentEditorTreeFolderClass.PROTOCOLS_NODE
 				|| folderClass == DocumentEditorTreeFolderClass.SIMULATIONS_NODE
 				|| folderClass == DocumentEditorTreeFolderClass.GEOMETRY_NODE
-				|| folderClass == DocumentEditorTreeFolderClass.PARAMETER_ESTIMATION_NODE) {
+				|| folderClass == DocumentEditorTreeFolderClass.PARAMETER_ESTIMATION_NODE
+				|| folderClass.isOfEstimationTask()) {
 			newTopPanel = bioModelEditorApplicationPanel;
 			bioModelEditorApplicationPanel.setSimulationContext(simulationContext);
 		}
@@ -1066,6 +1043,14 @@ private void setRightTopPanel(Object selectedObject, SimulationContext simulatio
 	}
 }
 
+// A model from the database, and one of its geometries, for an application: as its Geometry tab's Replace does
+private void chooseDatabaseGeometry(SimulationContext simulationContext) {
+	if (null == bioModelWindowManager) return;
+	java.util.Hashtable<String, Object> hashTable = new java.util.Hashtable<>();
+	hashTable.put(cbit.vcell.client.DocumentWindowManager.SELECT_GEOM_POPUP, Boolean.TRUE);
+	bioModelWindowManager.getRequestManager().changeGeometry(bioModelWindowManager, simulationContext, hashTable);
+}
+
 private BioModelEditorApplicationsPanel getBioModelEditorApplicationsPanel() {
 	if (bioModelEditorApplicationsPanel == null) {
 		try {
@@ -1091,6 +1076,7 @@ public void setBioModel(BioModel bioModel) {
 		this.showOpenBioModelDatabaseInfo(); // after a save the open model is replaced; keep its tab current
 	}
 	bioModelEditorModelPanel.setBioModel(bioModel);
+	this.newApplicationPanel.setBioModel(bioModel); // after Save As, the user's own: applications can be added
 	getBioModelEditorApplicationsPanel().setBioModel(bioModel);
 	getSpeciesContextSpecPanel().setBioModel(bioModel);
 	getMolecularStructuresPropertiesPanel().setBioModel(bioModel);

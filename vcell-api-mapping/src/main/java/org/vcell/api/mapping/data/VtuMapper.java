@@ -41,7 +41,8 @@ import org.vcell.vis.io.VtuVarInfo;
  * class the desktop's RPC answered, so the desktop's facade maps an answer back to what it holds today.
  *
  * <p>Only Chombo and moving boundary results have VTU meshes here ({@link #VTU_FORMATS}): finite volume VTU needs
- * Python and no live caller reads it, and COMSOL is dead (design §4 notes). Others are {@value #UNSUPPORTED_FORMAT}.
+ * Python and no live caller reads it, and COMSOL is dead (design §4 notes). Chombo results have them only when the run
+ * saved Chombo's own files ({@code info.outputs.vtu}, {@link #hasVtu}). Others are {@value #UNSUPPORTED_FORMAT}.
  */
 public final class VtuMapper {
 
@@ -197,8 +198,8 @@ public final class VtuMapper {
      */
     public static List<FieldError> validate(DatasetInfo info, int timeIndex, boolean meshes) {
         List<FieldError> errors = new ArrayList<>();
-        if (!VTU_FORMATS.contains(info.format())) {
-            errors.add(unsupportedFormat(info.format()));
+        if (!hasVtu(info)) {
+            errors.add(noVtu(info));
             return errors;
         }
         int times = info.times() == null ? 0 : info.times().size();
@@ -210,6 +211,27 @@ public final class VtuMapper {
                     "Chombo results have one VTU mesh, at time index 0."));
         }
         return errors;
+    }
+
+    /**
+     * Whether the dataset has VTU meshes, as its {@code info.outputs.vtu} says: Chombo results saved in Chombo's format,
+     * and moving boundary results. A Chombo run that saved its results only in VCell's format has none.
+     */
+    public static boolean hasVtu(DatasetInfo info) {
+        return info.outputs() != null && info.outputs().vtu() && VTU_FORMATS.contains(info.format());
+    }
+
+    /**
+     * {@value #UNSUPPORTED_FORMAT} for a dataset without VTU meshes ({@link #hasVtu} false): its format has none here,
+     * or it is a Chombo run saved only in VCell's format.
+     */
+    public static FieldError noVtu(DatasetInfo info) {
+        if (info.format() == ResultsFormat.CHOMBO) {
+            return new FieldError("simulationId", UNSUPPORTED_FORMAT, "These Chombo results were saved only in "
+                    + "VCell's format, not in Chombo's, so they have no VTU meshes; their field values and Chombo mesh "
+                    + "file are served. To get VTU meshes, select the 'Chombo' data format in the solver options and rerun.");
+        }
+        return unsupportedFormat(info.format());
     }
 
     /** {@value #UNSUPPORTED_FORMAT} for results of {@code format}: the field is the path's dataset. */
@@ -368,6 +390,15 @@ public final class VtuMapper {
      * (row count checked), each missing value filled with {@code fill} ({@link #fillFor}).
      */
     public static double[] fieldFromArrow(InputStream in, double fill) throws IOException {
+        return timedFieldFromArrow(in, fill).values();
+    }
+
+    /** A VTU variable's values and the time the server read them at ({@link #META_TIME}; NaN when absent). */
+    public record TimedField(double time, double[] values) {
+    }
+
+    /** {@link #fieldFromArrow}, with the time the server says the values are of. */
+    public static TimedField timedFieldFromArrow(InputStream in, double fill) throws IOException {
         double[][] out = {new double[0]};
         int[] n = {0};
         Schema schema = ArrowStream.read(in, batch -> {
@@ -386,7 +417,9 @@ public final class VtuMapper {
         if (schema.getCustomMetadata() == null || !schema.getCustomMetadata().containsKey(META_VARIABLE)) {
             throw new IOException("the stream is not a VTU variable's values");
         }
-        return n[0] == out[0].length ? out[0] : java.util.Arrays.copyOf(out[0], n[0]);
+        String t = schema.getCustomMetadata().get(META_TIME);
+        double time = t == null ? Double.NaN : Double.parseDouble(t);
+        return new TimedField(time, n[0] == out[0].length ? out[0] : java.util.Arrays.copyOf(out[0], n[0]));
     }
 
     /** Wire to domain: the {@code double[]} of the JSON form, each missing value filled with {@code fill}. */

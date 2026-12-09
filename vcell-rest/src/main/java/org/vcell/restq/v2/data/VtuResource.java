@@ -86,8 +86,10 @@ public class VtuResource {
     static final String UNAVAILABLE = "Problem service-unavailable: simulation storage did not answer in time or is "
             + "busy, or the server is reading too much data now. Retry after the Retry-After header's seconds.";
 
-    static final String FORMATS = "Chombo and moving boundary results only (finite volume results have the mesh "
-            + "endpoints instead); others are 400 unsupported-format.";
+    static final String FORMATS = "Only results with VTU meshes, as the dataset's info.outputs.vtu says: Chombo "
+            + "results saved in Chombo's format, and moving boundary results (finite volume results have the mesh "
+            + "endpoints instead, and Chombo results saved only in VCell's format the field values and the Chombo mesh "
+            + "file); others are 400 unsupported-format.";
 
     @Inject
     SecurityIdentity securityIdentity;
@@ -139,7 +141,7 @@ public class VtuResource {
                     @Header(name = HttpHeaders.CACHE_CONTROL, description = "private, no-cache: revalidate before reuse.",
                             schema = @Schema(type = SchemaType.STRING))})
     @APIResponse(responseCode = "400", description = "Problem validation-failed: an id in the path is not valid (code "
-            + "invalid-id); the results are not Chombo or moving boundary results (code unsupported-format).",
+            + "invalid-id); the results have no VTU meshes (info.outputs.vtu is false; code unsupported-format).",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "401", description = UNAUTHENTICATED,
             headers = @Header(name = "WWW-Authenticate", description = "Bearer", schema = @Schema(type = SchemaType.STRING)),
@@ -224,8 +226,8 @@ public class VtuResource {
     @APIResponse(responseCode = "400", description = "Problem validation-failed: an id in the path is not valid (code "
             + "invalid-id); timeIndex is missing (code required); timeIndex is not a whole number, or is sent more "
             + "than once (code invalid-value); timeIndex is not an index into the dataset's times, or is not 0 for "
-            + "Chombo results (code out-of-range); the results are not Chombo or moving boundary results (code "
-            + "unsupported-format).",
+            + "Chombo results (code out-of-range); the results have no VTU meshes (info.outputs.vtu is "
+            + "false; code unsupported-format).",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "401", description = UNAUTHENTICATED,
             headers = @Header(name = "WWW-Authenticate", description = "Bearer", schema = @Schema(type = SchemaType.STRING)),
@@ -345,8 +347,8 @@ public class VtuResource {
             + "invalid-id); variable, domain or timeIndex is missing (code required); timeIndex is not a whole number, "
             + "or a parameter is sent more than once (code invalid-value); timeIndex is not an index into the dataset's "
             + "times (code out-of-range); getVtuVariables lists no such variable in that domain (code unknown-name); "
-            + "the results have no VTU values of the variable (code unsupported-variable); the results are not Chombo "
-            + "or moving boundary results (code unsupported-format).",
+            + "the results have no VTU values of the variable (code unsupported-variable); the results have no VTU meshes "
+            + "(info.outputs.vtu is false; code unsupported-format).",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "401", description = UNAUTHENTICATED,
             headers = @Header(name = "WWW-Authenticate", description = "Bearer", schema = @Schema(type = SchemaType.STRING)),

@@ -9,14 +9,31 @@ import io.jhdf.api.Node;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TreeMap;
 
 public class Hdf5PostProcessor {
 
+    /**
+     * The statistics a solver writes for each variable in {@code /PostProcessing/VariableStatistics}, named
+     * {@code <var>_<statistic>} in the {@code comp_<n>_name} attributes. Not every solver writes the same set:
+     * <ul>
+     *     <li>FiniteVolume: average, total, min, max</li>
+     *     <li>Smoldyn: total, average</li>
+     *     <li>Chombo: mean, total, then min, max (since 2016-06, and not in MPI builds), then L2Error, maxError for
+     *     a variable that has an EXACT solution — spelled l2Error before 2016-06</li>
+     * </ul>
+     * so the number of statistics per variable is not fixed.
+     */
     enum StatisticType {
-        average(0), total(1), min(2), max(3);
+        average(0), total(1), min(2), max(3),
+        /** L2 norm of the error against the variable's exact solution (Chombo, variables with an EXACT solution) */
+        l2Error(4),
+        /** maximum error against the variable's exact solution (Chombo, variables with an EXACT solution) */
+        maxError(5);
         private final int index;
         StatisticType(int index) {
             this.index = index;
@@ -39,6 +56,10 @@ public class Hdf5PostProcessor {
             if ("mean".equals(name)) {
                 // the Chombo solver names the average "mean" (its channels are mean, total, min, max)
                 return average;
+            }
+            if ("L2Error".equals(name)) {
+                // the Chombo solver's spelling since 2016-06 (it wrote "l2Error" before)
+                return l2Error;
             }
             throw new IllegalArgumentException("No Statistic with name " + name);
         }
@@ -124,7 +145,8 @@ public class Hdf5PostProcessor {
                 }
 
                 // read attributes of a variableStatistics_group
-                Map<Integer,String> var_name_by_channel = new HashMap<>();
+                // in channel order: the statistics datasets are indexed by channel
+                Map<Integer,String> var_name_by_channel = new TreeMap<>();
                 Map<Integer,String> var_unit_by_channel = new HashMap<>();
                 for (Attribute attribute : variableStatistics_group.getAttributes().values()) {
                     // attributes have keys like "comp_0_name" or "comp_0_unit" and values like "Ca" or "uM"
@@ -136,13 +158,16 @@ public class Hdf5PostProcessor {
                     }
                 }
                 this.variables = new ArrayList<>();
+                // a variable's statistics are contiguous, but how many there are depends on the solver (see
+                // StatisticType), so number the variables in the order they appear rather than by channel / 4
+                Map<String,Integer> var_index_by_name = new LinkedHashMap<>();
                 for (int channel : var_name_by_channel.keySet()) {
                     String stat_var_name = var_name_by_channel.get(channel);
                     String unit = var_unit_by_channel.get(channel);
-                    int var_index = channel / 4;  // because there are 4 statistics per variable
                     String var_name = stat_var_name.substring(0, stat_var_name.lastIndexOf("_"));
                     String statistic_name = stat_var_name.substring(stat_var_name.lastIndexOf("_") + 1);
                     StatisticType statisticType = StatisticType.fromName(statistic_name);
+                    int var_index = var_index_by_name.computeIfAbsent(var_name, name -> var_index_by_name.size());
                     this.variables.add(new VariableInfo(channel, stat_var_name, statisticType, unit, var_index, var_name));
                 }
 

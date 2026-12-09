@@ -36,5 +36,9 @@ export interface DatasetOutputs {
      * True when the names of the trajectory\'s sites were saved (read them at …/langevin-trajectory/site-ids).
      */
     langevinSiteIds: boolean;
+    /**
+     * True when the dataset has VTU meshes (read them at …/vtu/variables, …/vtu/meshes and …/vtu/field-values): Chombo results saved in Chombo\'s format, and moving boundary results. False for every other result, including Chombo results saved only in VCell\'s format.
+     */
+    vtu: boolean;
 }
 

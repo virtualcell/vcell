@@ -138,11 +138,11 @@ esac
 
 step "Link a species of your own to a pathway entity"
 # The PDF adds this species with the species tool on the reaction diagram. The Species
-# table has an "(add new here)" row that does the same thing - it is offered because this
-# model has exactly one structure, which is the condition BioModelEditorSpeciesTableModel
-# puts on it.
+# table's Add Species row does the same thing: with this model's one structure it adds
+# the species at once (no menu of structures) and selects it, to be renamed.
 navselect 'Species'; sleep 3
-ADD_ROW=$(row name=SpeciesTable '(add new here)' --exact)
+must click name=ModelNewButton >/dev/null; sleep 3
+ADD_ROW=$("$B" find --name SpeciesTable | grep -m1 -o '"selectedRow": [0-9]*' | grep -o '[0-9]*$')
 must setcell name=SpeciesTable "$ADD_ROW" 0 "Ach_reporter" >/dev/null; sleep 3
 must trow name=SpeciesTable "$(row name=SpeciesTable 'Ach_reporter' --exact)" >/dev/null; sleep 3
 

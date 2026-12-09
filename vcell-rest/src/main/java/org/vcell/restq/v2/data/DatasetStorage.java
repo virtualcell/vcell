@@ -388,15 +388,28 @@ public interface DatasetStorage {
         final Set<NonSpatialTableId> batchTables;
         final boolean langevinTrajectory;
         final boolean langevinSiteIds;
+        /**
+         * Whether the results have VTU meshes (3D viewer design §7): Chombo results saved in Chombo's format, and moving
+         * boundary results.
+         */
+        final boolean vtu;
 
         public StoredMetadata(ResultsFormat format, double[] times, DataIdentifier[] identifiers, AnnotatedFunction[] functions,
                               boolean particles, boolean nfsimMolecularConfigurations) {
             this(format, times, identifiers, functions, particles, nfsimMolecularConfigurations, Set.of(), false, false);
         }
 
+        /** Without VTU meshes. */
         public StoredMetadata(ResultsFormat format, double[] times, DataIdentifier[] identifiers, AnnotatedFunction[] functions,
                               boolean particles, boolean nfsimMolecularConfigurations, Set<NonSpatialTableId> batchTables,
                               boolean langevinTrajectory, boolean langevinSiteIds) {
+            this(format, times, identifiers, functions, particles, nfsimMolecularConfigurations, batchTables,
+                    langevinTrajectory, langevinSiteIds, false);
+        }
+
+        public StoredMetadata(ResultsFormat format, double[] times, DataIdentifier[] identifiers, AnnotatedFunction[] functions,
+                              boolean particles, boolean nfsimMolecularConfigurations, Set<NonSpatialTableId> batchTables,
+                              boolean langevinTrajectory, boolean langevinSiteIds, boolean vtu) {
             this.format = format;
             this.times = times;
             this.identifiers = identifiers;
@@ -406,6 +419,7 @@ public interface DatasetStorage {
             this.batchTables = Set.copyOf(batchTables);
             this.langevinTrajectory = langevinTrajectory;
             this.langevinSiteIds = langevinSiteIds;
+            this.vtu = vtu;
         }
     }
 }

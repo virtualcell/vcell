@@ -140,8 +140,10 @@ static SimulationJobStatus firstNewlyFailedJob(SimulationStatus before, Simulati
 }
 
 /**
- * What the result windows show of a status's jobs: each job's state, task, progress and end date. A status with data
- * whose signature changed (a run that progressed or finished) is new data for them; one that did not is not.
+ * What the result windows show of a status's jobs: each job's state, task, progress, estimated duration and end date.
+ * A status with data whose signature changed (a run that progressed or finished) is new data for them; one that did
+ * not is not. The estimate (langevin only) is part of it so that an event that changes only the estimate is announced:
+ * a long batch keeps progress at 0 for hours while its estimate is already known and refreshed.
  */
 static String jobsSignature(SimulationStatus status) {
 	if (status == null) {
@@ -152,6 +154,7 @@ static String jobsSignature(SimulationStatus status) {
 		SimulationJobStatus job = status.getJobStatus(i);
 		sb.append('|').append(job.getJobIndex()).append('/').append(job.getSchedulerStatus()).append('/').append(job.getTaskID())
 				.append('/').append(job.hasData()).append('/').append(status.getProgressAt(job.getJobIndex()))
+				.append('/').append(status.getEstimatedTimeAt(job.getJobIndex()))
 				.append('/').append(job.getEndDate() == null ? "-" : job.getEndDate().getTime())
 				.append('/').append(job.getSimulationMessage() == null ? "-" : job.getSimulationMessage().getDisplayMessage());
 	}

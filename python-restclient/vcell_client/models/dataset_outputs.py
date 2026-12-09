@@ -37,7 +37,8 @@ class DatasetOutputs(BaseModel):
     tables: List[NonSpatialTableId] = Field(description="The non-spatial tables the dataset has (read each at …/tables/{table}): 'values' for every non-spatial result, and the Langevin batch tables whose files exist. Empty for spatial results.")
     langevin_trajectory: StrictBool = Field(description="True when a SpringSaLaD (Langevin) trajectory of the first run was saved (read it at …/langevin-trajectory).", alias="langevinTrajectory")
     langevin_site_ids: StrictBool = Field(description="True when the names of the trajectory's sites were saved (read them at …/langevin-trajectory/site-ids).", alias="langevinSiteIds")
-    __properties: ClassVar[List[str]] = ["particles", "nfsimMolecularConfigurations", "tables", "langevinTrajectory", "langevinSiteIds"]
+    vtu: StrictBool = Field(description="True when the dataset has VTU meshes (read them at …/vtu/variables, …/vtu/meshes and …/vtu/field-values): Chombo results saved in Chombo's format, and moving boundary results. False for every other result, including Chombo results saved only in VCell's format.")
+    __properties: ClassVar[List[str]] = ["particles", "nfsimMolecularConfigurations", "tables", "langevinTrajectory", "langevinSiteIds", "vtu"]
 
     model_config = {
         "populate_by_name": True,
@@ -96,7 +97,8 @@ class DatasetOutputs(BaseModel):
             "nfsimMolecularConfigurations": obj.get("nfsimMolecularConfigurations"),
             "tables": obj.get("tables"),
             "langevinTrajectory": obj.get("langevinTrajectory"),
-            "langevinSiteIds": obj.get("langevinSiteIds")
+            "langevinSiteIds": obj.get("langevinSiteIds"),
+            "vtu": obj.get("vtu")
         })
         return _obj
 

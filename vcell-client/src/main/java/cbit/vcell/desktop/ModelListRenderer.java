@@ -33,7 +33,7 @@ import java.util.function.Predicate;
 
 /**
  * Each model in a list of models on two lines: its icon and name, then what it is, whose (if asked for), and when it
- * was saved; a model shared with the user, in a list of the user's own, says so, with the icon VCell's trees give other
+ * was saved; or, {@linkplain #setOneLine on one line}, the two side by side, cut off where the list ends; a model shared with the user, in a list of the user's own, says so, with the icon VCell's trees give other
  * users. While searching, a model found only by its description says so. Its tooltip is its Database File Info, then its description. Every other entry is striped, as VCell's tables are. Shared by the lists of
  * models the welcome window shows.
  */
@@ -48,6 +48,7 @@ final class ModelListRenderer extends JPanel implements ListCellRenderer<VCDocum
 	private static final Icon SHARED_ICON = Objects.requireNonNull(VCellIcons.makeIcon("/icons/aUsers.png"));
 	private static final int TOOL_TIP_LINE_LENGTH = 70; // characters
 	private static final int DETAILS_INDENT = 22, SHARED_ICON_GAP = 6; // the details under the name, past the icon
+	private static final int ONE_LINE_GAP = 12; // between the name and the details beside it
 
 	private final boolean showOwner;
 	private final Predicate<VCDocumentInfo> isShared;
@@ -55,6 +56,7 @@ final class ModelListRenderer extends JPanel implements ListCellRenderer<VCDocum
 	private Set<SearchOptions.Field> searchFields = SearchOptions.defaults().getFields();
 	private final JLabel name = new JLabel();
 	private final JLabel details = new JLabel();
+	private boolean oneLine = false;
 
 	/** A renderer whose second line names each model's owner too, if {@code showOwner}. */
 	ModelListRenderer(boolean showOwner) {
@@ -63,12 +65,13 @@ final class ModelListRenderer extends JPanel implements ListCellRenderer<VCDocum
 
 	/** A renderer that marks the models {@code isShared} says someone else shared with the user, naming who. */
 	ModelListRenderer(boolean showOwner, Predicate<VCDocumentInfo> isShared) {
-		super(new BorderLayout(0, 1));
+		super(null);
+		this.setLayout(new LinesLayout());
 		this.showOwner = showOwner;
 		this.isShared = isShared;
 		this.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
-		this.add(this.name, BorderLayout.NORTH);
-		this.add(this.details, BorderLayout.SOUTH);
+		this.add(this.name);
+		this.add(this.details);
 		this.details.setIconTextGap(SHARED_ICON_GAP);
 	}
 
@@ -86,7 +89,7 @@ final class ModelListRenderer extends JPanel implements ListCellRenderer<VCDocum
 		this.details.setText(TYPE_NAMES.get(type) + why + owner + "  ·  " + ModelListRenderer.describeDate(version.getDate()));
 		// a shared model's mark sits under its type icon; the text lines up under the name either way
 		this.details.setIcon(shared ? SHARED_ICON : null);
-		int indent = shared ? DETAILS_INDENT - SHARED_ICON.getIconWidth() - SHARED_ICON_GAP : DETAILS_INDENT;
+		int indent = this.oneLine ? ONE_LINE_GAP : shared ? DETAILS_INDENT - SHARED_ICON.getIconWidth() - SHARED_ICON_GAP : DETAILS_INDENT;
 		this.details.setBorder(BorderFactory.createEmptyBorder(0, Math.max(0, indent), 0, 0));
 		// read as each is drawn, so they follow the text size and theme
 		this.name.setFont(VCellFonts.getFont(VCellFonts.Category.BODY));
@@ -97,6 +100,11 @@ final class ModelListRenderer extends JPanel implements ListCellRenderer<VCDocum
 		this.details.setForeground(selected ? list.getSelectionForeground() : VCellColors.getDimForeground());
 		this.setToolTipText(ModelListRenderer.toolTipFor(info));
 		return this;
+	}
+
+	/** Whether each model takes one line, its details beside its name and cut off where the list ends, or two. */
+	void setOneLine(boolean oneLine) {
+		this.oneLine = oneLine;
 	}
 
 	/** The search the list shows the results of, to say which were found only by their description. */
@@ -264,5 +272,50 @@ final class ModelListRenderer extends JPanel implements ListCellRenderer<VCDocum
 
 	private static String escape(String text) {
 		return null == text ? "" : text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+	}
+
+	// The name over the details or, on one line, the two side by side: the name as wide as it needs, as long as the
+	// details keep at least what's left of their own width or two fifths of the line; each cut off with "..." past that
+	private final class LinesLayout implements LayoutManager {
+		private static final int LINE_GAP = 1;
+
+		@Override
+		public void addLayoutComponent(String name, Component component) {
+		}
+
+		@Override
+		public void removeLayoutComponent(Component component) {
+		}
+
+		@Override
+		public Dimension preferredLayoutSize(Container parent) {
+			Insets insets = parent.getInsets();
+			Dimension name = ModelListRenderer.this.name.getPreferredSize(), details = ModelListRenderer.this.details.getPreferredSize();
+			Dimension size = ModelListRenderer.this.oneLine ? new Dimension(name.width + details.width, Math.max(name.height, details.height))
+					: new Dimension(Math.max(name.width, details.width), name.height + LINE_GAP + details.height);
+			return new Dimension(size.width + insets.left + insets.right, size.height + insets.top + insets.bottom);
+		}
+
+		@Override
+		public Dimension minimumLayoutSize(Container parent) {
+			return this.preferredLayoutSize(parent);
+		}
+
+		@Override
+		public void layoutContainer(Container parent) {
+			Insets insets = parent.getInsets();
+			int x = insets.left, y = insets.top;
+			int width = Math.max(0, parent.getWidth() - insets.left - insets.right), height = Math.max(0, parent.getHeight() - insets.top - insets.bottom);
+			JLabel name = ModelListRenderer.this.name, details = ModelListRenderer.this.details;
+			Dimension namePreferred = name.getPreferredSize(), detailsPreferred = details.getPreferredSize();
+			if (!ModelListRenderer.this.oneLine) {
+				name.setBounds(x, y, width, namePreferred.height);
+				details.setBounds(x, y + namePreferred.height + LINE_GAP, width, detailsPreferred.height);
+				return;
+			}
+			int nameWidth = Math.min(namePreferred.width, width - Math.min(detailsPreferred.width, width * 2 / 5));
+			name.setBounds(x, y + (height - namePreferred.height) / 2, nameWidth, namePreferred.height);
+			details.setBounds(x + nameWidth, y + (height - detailsPreferred.height) / 2, width - nameWidth, detailsPreferred.height);
+		}
 	}
 }
