@@ -1,6 +1,6 @@
 # API v2 Phase 6b area 1: documents (design)
 
-Status: **proposed 2026-12-05, decided 2026-12-06.** The lead architect ruled on Q-1 to Q-13 on 2026-12-06 (§10). Nothing here is built yet. It designs area 1 of plan Phase 6b
+Status: **proposed 2026-12-05, decided 2026-12-06.** The lead architect ruled on Q-1 to Q-13 on 2026-12-06 (§10). Build step 1 is in progress and step 2 is built (§11). It designs area 1 of plan Phase 6b
 ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5, "Phase 6b — v1 parity", accepted 2026-12-05):
 the v2 equivalents of the `/api/v1` document operations. These are BioModel and MathModel save, load, delete,
 summaries and VCML; geometry and image CRUD; and `vcInfoContainer`. It follows the style guide
@@ -747,7 +747,7 @@ Each is one PR unless noted. Sizes are rough hand-written lines.
 | # | PR | Contents | Size |
 |---|---|---|---|
 | 1 | Characterize and measure | Tests pinning today's save and delete (§7, characterization list; §4.7 properties). Read-only measurements, recorded in this document: the largest stored VCML per type and image size; the count and bytes of `scope=public` and of a heavy user's full list; v1 `vcInfoContainer` time and bytes on dev; prod's indexes on the four version tables; the key-versus-date order of versions in a branch (§4.3). **In progress (§12):** characterization tests merged; HTTP measurements on dev recorded; the database measurements wait on one run of `tools/devdb/run-documents-measurements.sh` by the lead architect | ~500 |
-| 2 | AccessPolicy | `isOwner`; list predicates for the four types (own access); Q-12's rule (a `vcellSupport` caller reads, never changes, versions whose group includes the support account). `Oracle_IT` tests; `database-design-patterns.md` updated | ~400 |
+| 2 | AccessPolicy | `isOwner`; list predicates for the four types (own access); Q-12's rule (a `vcellSupport` caller reads, never changes, versions whose group includes the support account). `Oracle_IT` tests; `database-design-patterns.md` updated. **Built (§12.4):** `AccessPolicy.isOwner`, `listPredicate` (scopes `MINE`, `SHARED_WITH_ME`, `PUBLIC`), `isVCellSupport` and the Q-12 read; `DocumentAccessSqlTest` (Oracle_IT, both databases), `DocumentAccessPolicyTest` (`init.sql`) | ~400 |
 | 3 | DTOs, mappers, problem types | §4.1 records and `vcell-api-mapping` round trips; the five new `ProblemType`s and `ProblemMapper` cases (desktop exceptions, §6.1); no endpoint | ~600 |
 | 4 | Reads | #2, #3, #29 for four types; `ETag`/`304`; `application/xml` in `compress-media-types`; D-20 weights for the anonymous routes | ~700 |
 | 5 | Lists | #1, #4 with filters and cursors; capabilities `documents.library` | ~600 |
@@ -881,3 +881,29 @@ the full schema (`DocumentsMeasurementsTest#theQueriesRunOnOracle`).
 | `publication-links` | Q-7: links by the linked version's flag |
 
 Results: _pending the lead architect's run; recorded here when available._
+
+### 12.4 Build step 2: what was built, and the choices it made
+
+`AccessPolicy` (vcell-server) gained the document rules of §5.3. The text of the rules is in its class comment and in
+`database-design-patterns.md` ("Documents: owner, lists and support staff").
+
+- **`isOwner(caller, type, key)`**: the version row's `ownerRef`, one primary-key lookup, not cached. False for
+  admins and support staff on another user's version, for anonymous callers and for unknown keys.
+- **`listPredicate(caller, type, alias, scopes)`**: a bind-parameter condition for #1 and #4, one per §3.3 `scope`:
+  `MINE` (own), `SHARED_WITH_ME` (another owner's version shared with the caller through a group) and `PUBLIC`. Step 5
+  adds the filters, keyset paging and plans around it.
+- **Q-12**: `isVCellSupport` reads the `vcellSupport` claim from `vc_specialusers`; such a caller also reads, and finds in
+  `SHARED_WITH_ME`, versions whose group includes the support account (`vc_userinfo.userid = 'VCellSupport'`).
+
+Choices where the design was not explicit (open to the lead architect):
+
+1. **Q-12 adds no reach.** The rule applies to a version's own row. A geometry or image used by a version that is
+   shared with the support account, but not shared itself, is not readable through the rule; nor are simulation
+   results (`canReadResults`, `canReadSimulation`). Support staff open the document's VCML, which holds its geometry,
+   so the desktop's support workflow is unaffected. Extending it to reach is a later, additive change.
+2. **Support staff's lists include what Q-12 lets them read** (`SHARED_WITH_ME`): §3.3 makes a list equal the read rule
+   by own access, and the desktop finds a shared document through its list.
+3. **`SHARED_WITH_ME` excludes the caller's own versions** (they are `MINE`), so the scopes are disjoint except that
+   `PUBLIC` includes the caller's own public versions.
+4. **An admin's list is a user's list** (§5.3's table). The admin read of every version applies to single reads only.
+
