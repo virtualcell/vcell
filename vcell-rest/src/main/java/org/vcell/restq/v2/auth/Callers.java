@@ -79,6 +79,28 @@ public class Callers {
      * unlink one, so it is a {@code 4xx}, not a server fault.
      */
     private User linkedUser(SecurityIdentity identity) {
+        UserIdentity linked = linkedIdentity(identity);
+        return linked == null ? null : linked.user();
+    }
+
+    /**
+     * The identity mapping row ({@code vc_useridentity}) that links the signed-in caller's login to a VCell user, or
+     * null for a login with no linked VCell user ({@code GET /api/v2/users/me}, which answers that as {@code linked:
+     * false}). Same rules as {@link #requireLinkedUser} otherwise.
+     *
+     * @throws ProblemException {@code not-authenticated} (401) for an anonymous caller; {@code forbidden} (403) for a
+     *                          login linked to more than one VCell user; {@code internal-error} if the identity mapping
+     *                          cannot be read
+     */
+    public UserIdentity requireSignedInLinkedIdentity(SecurityIdentity identity) {
+        if (identity == null || identity.isAnonymous()) {
+            // @Authenticated normally refuses these first; this keeps the method safe on its own
+            throw new ProblemException(ProblemType.NOT_AUTHENTICATED, "Sign in to use this endpoint.");
+        }
+        return linkedIdentity(identity);
+    }
+
+    private UserIdentity linkedIdentity(SecurityIdentity identity) {
         List<UserIdentity> identities;
         try {
             identities = userRestService.getUserIdentities(identity);
@@ -95,7 +117,7 @@ public class Callers {
         if (identities.size() > 1) {
             throw new ProblemException(ProblemType.FORBIDDEN, LINKED_TO_SEVERAL_USERS);
         }
-        return identities.get(0).user();
+        return identities.get(0);
     }
 
     /**
