@@ -10,40 +10,44 @@ the values from the site config file that `docker/swarm/serverconfig-uch.sh` wri
 
 ## Client feature gates
 
-Two experimental features are switched on or off in each installer's launcher `vmoptions`:
+Three features are switched on or off in each installer's launcher `vmoptions`:
 
 | Feature | vmoption | install4j compiler variable | site config key |
 |---|---|---|---|
 | Browser 3D field viewer ("View in 3D") | `-Dvcell.fieldViewer.enabled` | `fieldViewerEnabled` | `VCELL_FIELDVIEWER_ENABLED` |
 | FEniCSx solver | `-Dvcell.fenics.enabled` | `fenicsEnabled` | `VCELL_FENICS_ENABLED` |
+| The 3D viewer's data over `/api/v2` (FEniCSx bundles, Chombo and moving-boundary VTU, Chombo meshes) | `-Dvcell.desktop.dataV2.viewerData` | `dataV2ViewerDataEnabled` | `VCELL_DATAV2_VIEWERDATA_ENABLED` |
 
 The values are fixed when the installer is built; they are not server settings.
 
-| Site | Field viewer | FEniCSx |
-|---|---|---|
-| `rel` (prod) | on | on |
-| `alpha` (dev), `test` (stage) | on | on |
+| Site | Field viewer | FEniCSx | 3D viewer data over v2 |
+|---|---|---|---|
+| `rel` (prod) | on | on | **off** (decided at the Dec 29 release candidate) |
+| `alpha` (dev), `test` (stage) | on | on | on |
 
-**The per-site rule is in one place: `docker/swarm/serverconfig-uch.sh`.** Both gates default to `true` above its
-`case $VCELL_SITE` block, and the `REL` case sets them explicitly (prod ships both on from the Jan 5, 2027 cutover,
-team decision 2026-12-07; the line is the prod kill switch):
+**The per-site rule is in one place: `docker/swarm/serverconfig-uch.sh`.** All three gates default to `true` above
+its `case $VCELL_SITE` block, and the `REL` case sets them explicitly (prod ships the field viewer and FEniCSx on from
+the Jan 5, 2027 cutover, team decision 2026-12-07; the 3D viewer's data over v2 stays off for prod until the Dec 29
+release candidate decides, after a soak on dev, lead architect 2026-12-09; the lines are the prod kill switch):
 
 ```bash
 	REL)
 		...
 		_client_fieldviewer_enabled=true; _client_fenics_enabled=true
+		_client_datav2_viewerdata_enabled=false
 ```
 
 The value travels: `serverconfig-uch.sh` (`VCELL_*_ENABLED` in the config file) → `generate_installers.sh`
-(`-e compiler_fieldViewerEnabled=... -e compiler_fenicsEnabled=...`) → `build_installers.sh`
-(`-D fieldViewerEnabled=...,fenicsEnabled=...`) → `VCell.install4j` (`${compiler:fieldViewerEnabled}` in the four
-launcher vmoptions blocks).
+(`-e compiler_fieldViewerEnabled=... -e compiler_fenicsEnabled=... -e compiler_dataV2ViewerDataEnabled=...`) →
+`build_installers.sh` (`-D fieldViewerEnabled=...,fenicsEnabled=...,dataV2ViewerDataEnabled=...`) → `VCell.install4j`
+(`${compiler:fieldViewerEnabled}` and the others in the four launcher vmoptions blocks).
 
-Every step falls back to `true`, the behaviour before the gates were per-site: the variables are declared in
-`VCell.install4j` with value `true`, the Dockerfile sets `compiler_*Enabled=true`, `build_installers.sh` defaults an
-unset or empty value to `true`, and `generate_installers.sh` uses `true` when the config file has no such key (a
-config written before this change). `generate_installers.sh` stops with an error if a key holds anything but `true`
-or `false`, so a typo cannot build an installer with a gate silently off or an empty `-Dvcell.fenics.enabled=`.
+Every step falls back to the behaviour before the gate was per-site: `true` for the field viewer and FEniCSx,
+`false` for the 3D viewer's data over v2 (the client's own default). The variables are declared in `VCell.install4j`
+with those values, the Dockerfile sets `compiler_*Enabled` to them, `build_installers.sh` defaults an unset or empty
+value to them, and `generate_installers.sh` uses them when the config file has no such key (a config written before
+the gate existed). `generate_installers.sh` stops with an error if a key holds anything but `true` or `false`, so a
+typo cannot build an installer with a gate silently off or an empty `-Dvcell.fenics.enabled=`.
 
 ### Turning a feature off (or back on) for prod
 
@@ -56,4 +60,5 @@ or `false`, so a typo cannot build an installer with a gate silently off or an e
    lead architect's permission.
 
 Only installers built after the change carry the new value. A user can also turn a feature on or off for their own
-install by editing its `vmoptions` file (`-Dvcell.fieldViewer.enabled=false`); the client reads the file at launch.
+install by editing its `vmoptions` file (`-Dvcell.fieldViewer.enabled=false`,
+`-Dvcell.desktop.dataV2.viewerData=true`); the client reads the file at launch.
