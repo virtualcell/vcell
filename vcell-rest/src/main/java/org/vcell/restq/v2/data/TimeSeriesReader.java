@@ -303,11 +303,9 @@ public final class TimeSeriesReader {
                 if (!errors.isEmpty()) {
                     throw invalid(errors);
                 }
+                // at most MAX_POINTS samples (65,536), refused 413 before this (TS-6); CD-42 dropped the unreachable
+                // 400 too-many against json-max-values (100,000)
                 int samples = query.samples().indices().size();
-                if (samples > jsonMaxValues) {
-                    throw invalid(List.of(TimeSeriesMapper.fieldError(LineScanMapper.SAMPLES + ".indices", ClientFunctions.TOO_MANY,
-                            "A line scan has at most " + jsonMaxValues + " samples; it has " + samples + ".")));
-                }
                 DatasetVariable v = FieldValuesMapper.variableOf(p.info, query.variable());
                 // the block is read whole (a function evaluated over the whole field, its arguments' blocks besides)
                 long read = valuesReadPerTime(p, v);

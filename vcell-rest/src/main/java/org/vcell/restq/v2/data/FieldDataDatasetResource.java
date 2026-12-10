@@ -510,9 +510,7 @@ public class FieldDataDatasetResource {
     @APIResponse(responseCode = "411", description = "Problem about:blank: the request has no Content-Length (a chunked "
             + "body); send the body with its length.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
-    @APIResponse(responseCode = "413", description = "Problem too-large: the JSON form would have more values than its "
-            + "limit (ask for application/vnd.apache.arrow.stream, or for one subdomain), or the field more values "
-            + "than one response may carry.",
+    @APIResponse(responseCode = "413", description = FieldValuesResource.QUERY_TOO_LARGE,
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "415", description = "Problem about:blank: the body is not application/json.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
@@ -531,9 +529,11 @@ public class FieldDataDatasetResource {
             @Context HttpHeaders headers) throws DataAccessException {
         BulkRepresentations.Form form = representations.negotiate(headers);
         long bodyBytes = routingContext.request().bytesRead();
-        List<FieldError> errors = bodyBytes > org.vcell.api.mapping.data.ClientFunctions.MAX_BODY_BYTES
-                ? List.of(org.vcell.api.mapping.data.ClientFunctions.bodyTooLarge(bodyBytes))
-                : org.vcell.api.mapping.data.ClientFunctions.validateQuery(query);
+        if (bodyBytes > org.vcell.api.mapping.data.ClientFunctions.MAX_BODY_BYTES) {
+            throw TimeSeriesResource.requestTooLarge(
+                    List.of(org.vcell.api.mapping.data.ClientFunctions.bodyTooLarge(bodyBytes)));
+        }
+        List<FieldError> errors = org.vcell.api.mapping.data.ClientFunctions.validateQuery(query);
         ResolvedDataset dataset = resolve(fieldDataId, errors);
         FieldRead read = FieldValuesResource.held(routingContext, () -> store.fieldValuesQuery(dataset, query, form));
         return FieldValuesResource.answer(routingContext, read, form, false);

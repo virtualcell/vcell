@@ -61,11 +61,11 @@ public final class FieldValuesMapper {
     public static final String META_SUBDOMAIN = "vcell.subdomain";
     public static final String META_VALUES_VERSION = "vcell.valuesVersion";
 
-    /** {@code validation-failed} codes of a field request (design §2.6), beside {@link FieldError#OUT_OF_RANGE}. */
-    public static final String UNKNOWN_NAME = "unknown-name";
-    public static final String WRONG_DOMAIN = "wrong-domain";
-    public static final String UNSUPPORTED_VARIABLE = "unsupported-variable";
-    public static final String NOT_SPATIAL = "not-spatial";
+    /** {@code validation-failed} codes of a field request (design §2.6), beside {@link FieldError#OUT_OF_RANGE}; catalogued in {@link FieldError} (CD-106). */
+    public static final String UNKNOWN_NAME = org.vcell.api.dto.problem.FieldError.UNKNOWN_NAME;
+    public static final String WRONG_DOMAIN = org.vcell.api.dto.problem.FieldError.WRONG_DOMAIN;
+    public static final String UNSUPPORTED_VARIABLE = org.vcell.api.dto.problem.FieldError.UNSUPPORTED_VARIABLE;
+    public static final String NOT_SPATIAL = org.vcell.api.dto.problem.FieldError.NOT_SPATIAL;
 
     /** The kinds of variable that have field values (§2.6: the others are {@value #UNSUPPORTED_VARIABLE}). */
     public static final java.util.Set<VariableKind> FIELD_KINDS = java.util.Collections.unmodifiableSet(

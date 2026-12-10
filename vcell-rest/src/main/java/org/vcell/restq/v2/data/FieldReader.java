@@ -325,7 +325,9 @@ public final class FieldReader {
             long values = whole >= 0 ? whole : Math.max(expectedValues(mesh, VariableKind.VOLUME), 0);
             long work = evaluationWork(client, variable, v.kind(), values, arguments, mesh);
             if (work > functionMaxWork) {
-                throw invalid(List.of(ClientFunctions.tooCostly(variable, work, values, functionMaxWork)));
+                // a work limit answers 413 too-large, as the time-series one does (CD-12, CD-106)
+                throw new ProblemException(ProblemType.TOO_LARGE,
+                        ClientFunctions.tooCostly(variable, work, values, functionMaxWork));
             }
         }
         // 3. the version, from stats (and the hash of the query's functions)
@@ -487,8 +489,6 @@ public final class FieldReader {
                 values[i] = Double.NaN;
             }
             missing.or(sentinel);
-        }
-        try {
         } else if (format == ResultsFormat.CHOMBO) {
             // CD-14 (2), lead architect 2026-12-10: a Chombo function is evaluated through DSI, whose arguments carry
             // NaN for the sentinel, so its values outside the domain are NaN; they are missing, as outside the domain
@@ -500,6 +500,8 @@ public final class FieldReader {
                     missing.set(i);
                 }
             }
+        }
+        try {
             // FM-5, by the kind the values are indexed by; nothing for a mesh that cannot tell (Chombo, moving boundary,
             // results without subdomain names)
             missing.or(FieldValuesMapper.outsideDomain(mesh, kind, v.domain()));

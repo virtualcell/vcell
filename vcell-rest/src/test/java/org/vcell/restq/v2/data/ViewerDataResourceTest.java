@@ -1002,11 +1002,11 @@ public class ViewerDataResourceTest {
                 .body("{\"meshPath\":\"mesh/cyto_dom.vtu\",\"coordsPath\":\"c\",\"arrays\":[],\"points\":[0,\"NaN\",0],\"rows\":[0]}")
                 .post(job(sim) + "/fenics-bundle/located-samples/query");
         assertProblem(nonFinite, 400, ProblemType.VALIDATION_FAILED);
-        // a body over the limit is refused before it is read
+        // a body over the limit is refused before it is read: 413 request-too-large (CD-30; it was 400 too-many)
         Response huge = as(Caller.BOB).contentType("application/json")
                 .body("{\"paths\":[\"" + "a".repeat((int) FenicsBundleResource.MAX_BODY_BYTES) + "\"]}")
                 .post(job(sim) + "/fenics-bundle/files/query");
-        assertProblem(huge, 400, ProblemType.VALIDATION_FAILED);
+        assertProblem(huge, 413, ProblemType.REQUEST_TOO_LARGE);
         assertFieldError(huge, "body", ClientFunctions.TOO_MANY);
         // a file over the size cap, from its size, before it is read
         store.setBundleLimitsForTesting(10L, FenicsBundleMapper.MAX_FILES_BYTES, (long) FenicsBundle.MAX_SAMPLE_VALUES);

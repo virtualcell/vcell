@@ -563,7 +563,7 @@ public class StoredFieldDataFunctionTest {
     /**
      * {@code function-max-work} on the query path counts the field data reads: the expanded {@code h} has three
      * argument arrays (RanC_cyt and the two distinct {@code vcField} calls), each read counted at the volume's size; the
-     * query fits a limit of exactly its work, is {@code too-many} one below it, and is refused at the work less the
+     * query fits a limit of exactly its work, is {@code 413 too-large} (CD-12) one below it, and is refused at the work less the
      * field data reads (negative control: an estimate that ignored them would let it through).
      */
     @Test
@@ -587,8 +587,7 @@ public class StoredFieldDataFunctionTest {
                     ArrowStream.DEFAULT_BATCH_VALUES, limit).reservations();
             store.clearCachesForTesting();
             Response refused = postQuery(sim, q, "application/json");
-            FieldValuesResourceTest.assertProblem(refused, 400, ProblemType.VALIDATION_FAILED);
-            FieldValuesResourceTest.assertFieldError(refused, "functions", ClientFunctions.TOO_MANY);
+            FieldValuesResourceTest.assertProblem(refused, 413, ProblemType.TOO_LARGE);
         }
         reservations = store.setFieldLimitsForTesting(256L << 20, 64L << 20, 1L << 24, 100_000L,
                 ArrowStream.DEFAULT_BATCH_VALUES, work).reservations();
