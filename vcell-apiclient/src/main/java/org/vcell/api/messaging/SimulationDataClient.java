@@ -21,6 +21,7 @@ import org.vcell.api.dto.data.FenicsLocatedSamplesQuery;
 import org.vcell.api.dto.data.FenicsSamplesQuery;
 import org.vcell.api.dto.data.FieldValuesQuery;
 import org.vcell.api.dto.data.Mesh;
+import org.vcell.api.dto.data.NfsimSpecies;
 import org.vcell.api.dto.data.VtuVariables;
 import org.vcell.api.mapping.arrow.ArrowStream;
 import org.vcell.api.mapping.arrow.ArrowUnavailableException;
@@ -195,6 +196,29 @@ public interface SimulationDataClient {
         throw new UnsupportedOperationException("queryFenicsBundleLocatedSamples");
     }
 
+    // non-spatial results (docs/api-v2-nonspatial-results-design.md §2: D6, D7, D8, D25). Defaults refuse, as above.
+
+    /** {@code GET …/tables/{table}} as Arrow: D6's table ({@code values}) or one of D7's batch tables. */
+    default <T> Answer<T> getNonSpatialTable(String simulationId, int jobIndex, String table, Decoder<T> arrow)
+            throws ApiException {
+        throw new UnsupportedOperationException("getNonSpatialTable");
+    }
+
+    /** {@code GET …/langevin-trajectory}: the SpringSaLaD viewer file as stored ({@code text/plain}), read by {@code file}. */
+    default <T> Answer<T> getLangevinTrajectory(String simulationId, int jobIndex, Decoder<T> file) throws ApiException {
+        throw new UnsupportedOperationException("getLangevinTrajectory");
+    }
+
+    /** {@code GET …/langevin-trajectory/site-ids}: {@code SiteIDs.csv} as stored ({@code text/csv}), read by {@code file}. */
+    default <T> Answer<T> getLangevinSiteIds(String simulationId, int jobIndex, Decoder<T> file) throws ApiException {
+        throw new UnsupportedOperationException("getLangevinSiteIds");
+    }
+
+    /** {@code GET …/nfsim-species} (JSON). */
+    default Answer<NfsimSpecies> getNfsimSpecies(String simulationId, int jobIndex) throws ApiException {
+        throw new UnsupportedOperationException("getNfsimSpecies");
+    }
+
     /** The session's generated client, with gzip. */
     static SimulationDataClient of(VCellApiClient apiClient) {
         return over(apiClient::getApiClient, true);
@@ -221,6 +245,10 @@ public interface SimulationDataClient {
         static final String CHOMBO_MESH = "application/x-hdf5";
         /** B1's media types: by the file's name, which only decides gzip (design §5). */
         static final List<String> BUNDLE_FILE = List.of("application/octet-stream", "application/xml", JSON);
+        /** The SpringSaLaD trajectory's media type (the server's {@code text/plain; charset=utf-8}). */
+        static final String TRAJECTORY = "text/plain";
+        /** The trajectory's site names' media type (the server's {@code text/csv; charset=utf-8}). */
+        static final String SITE_IDS = "text/csv";
         private final Function<Duration, ApiClient> clients;
         private final boolean gzip;
         private final Duration bodyStall;
@@ -385,6 +413,32 @@ public interface SimulationDataClient {
             ApiClient c = clients.apply(DATA_TIMEOUT);
             return post(c, simulationId, jobIndex, "/fenics-bundle/located-samples/query", query, JSON,
                     in -> c.getObjectMapper().readValue(in, FenicsLocatedSamples.class));
+        }
+
+        @Override
+        public <T> Answer<T> getNonSpatialTable(String simulationId, int jobIndex, String table, Decoder<T> arrow)
+                throws ApiException {
+            return send(clients.apply(DATA_TIMEOUT), "GET", job(simulationId, jobIndex) + "/tables/" + encode(table),
+                    ArrowStream.MEDIA_TYPE, null, null, arrow);
+        }
+
+        @Override
+        public <T> Answer<T> getLangevinTrajectory(String simulationId, int jobIndex, Decoder<T> file) throws ApiException {
+            return send(clients.apply(DATA_TIMEOUT), "GET", job(simulationId, jobIndex) + "/langevin-trajectory",
+                    TRAJECTORY, null, null, file);
+        }
+
+        @Override
+        public <T> Answer<T> getLangevinSiteIds(String simulationId, int jobIndex, Decoder<T> file) throws ApiException {
+            return send(clients.apply(DATA_TIMEOUT), "GET", job(simulationId, jobIndex) + "/langevin-trajectory/site-ids",
+                    SITE_IDS, null, null, file);
+        }
+
+        @Override
+        public Answer<NfsimSpecies> getNfsimSpecies(String simulationId, int jobIndex) throws ApiException {
+            ApiClient c = clients.apply(DATA_TIMEOUT);
+            return send(c, "GET", job(simulationId, jobIndex) + "/nfsim-species", JSON, null, null,
+                    in -> c.getObjectMapper().readValue(in, NfsimSpecies.class));
         }
 
         private <T> Answer<T> post(String simulationId, int jobIndex, String path, Object query, String accept,

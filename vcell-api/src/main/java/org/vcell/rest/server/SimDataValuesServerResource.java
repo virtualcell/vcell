@@ -189,7 +189,8 @@ public class SimDataValuesServerResource extends AbstractServerResource implemen
 				lg.error(e);
 				throw new ResourceException(Status.CLIENT_ERROR_UNAUTHORIZED, "not authorized to stop simulation");
 			} catch (ObjectNotFoundException e) {
-				lg.error(e);
+				// expected for a simulation that does not exist or has no results the caller may read
+				if (lg.isDebugEnabled()) lg.debug("no simulation data: "+e.getMessage());
 				throw new ResourceException(Status.CLIENT_ERROR_NOT_FOUND, "simulation not found");
 			} catch (Exception e){
 				throw new ResourceException(Status.SERVER_ERROR_INTERNAL, e.getMessage());

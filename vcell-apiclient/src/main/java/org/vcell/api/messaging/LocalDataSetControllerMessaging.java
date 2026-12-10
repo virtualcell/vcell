@@ -52,6 +52,8 @@ public class LocalDataSetControllerMessaging implements DataSetController {
 	 * viewer's data (D9-D12 and D21-D23; docs/api-v2-3d-viewer-data-design.md §8) go through it too, over v2 only with
 	 * its group switch on (SimulationDataV2Facade.VIEWER_DATA_PROPERTY, default off: RPC). Chombo's D5 (M1) is not in
 	 * that group: it goes over v2 whatever the group switch says (lead architect, 2026-12-09).
+	 * The non-spatial results (D6, D7, D8, D25; docs/api-v2-nonspatial-results-design.md §6) go through it too, over v2
+	 * only with their own switch on (SimulationDataV2Facade.NON_SPATIAL_PROPERTY, default off: RPC).
 	 */
 	private final SimulationDataV2Facade dataV2;
 
@@ -160,6 +162,26 @@ private static final class RpcData implements SimulationDataV2Facade.Legacy {
 	@Override
 	public org.vcell.solver.fenics.FenicsLocatedSamples getFenicsBundleLocatedSamples(VCDataIdentifier id, String meshPath, String coordsPath, String[] arrayPaths, double[] points, boolean snap, int[] rows) throws DataAccessException {
 		return proxy.getFenicsBundleLocatedSamples(id, meshPath, coordsPath, arrayPaths, points, snap, rows);
+	}
+
+	@Override
+	public cbit.vcell.solver.ode.ODESimData getODEData(VCDataIdentifier id) throws DataAccessException {
+		return proxy.getODEData(id);
+	}
+
+	@Override
+	public LangevinBatchResultSet getLangevinBatchResultSet(VCDataIdentifier id) throws DataAccessException {
+		return proxy.getLangevinBatchResultSet(id);
+	}
+
+	@Override
+	public cbit.vcell.simdata.SpringSaladTrajectory getLangevinTrajectory(VCDataIdentifier id) throws DataAccessException {
+		return proxy.getLangevinTrajectory(id);
+	}
+
+	@Override
+	public NFSimMolecularConfigurations getNFSimMolecularConfigurations(VCDataIdentifier id) throws DataAccessException {
+		return proxy.getNFSimMolecularConfigurations(id);
 	}
 }
 
@@ -328,7 +350,7 @@ public CartesianMesh getMesh(VCDataIdentifier vcdID) throws DataAccessException,
 public cbit.vcell.solver.ode.ODESimData getODEData(VCDataIdentifier vcdID) throws DataAccessException, RemoteProxyException {
 	if (lg.isTraceEnabled()) lg.trace("LocalDataSetControllerMessaging.getODEData(vcdID=" + vcdID + ")");
 	try {
-		return dataServerProxy.getODEData(vcdID);
+		return dataV2.getODEData(vcdID);
 	} catch (DataAccessException e){
 		lg.error(e.getMessage(),e);
 		throw e;
@@ -342,12 +364,14 @@ public cbit.vcell.solver.ode.ODESimData getODEData(VCDataIdentifier vcdID) throw
 
 	@Override
 	public LangevinBatchResultSet getLangevinBatchResultSet(VCDataIdentifier vcdataID) throws DataAccessException, RemoteProxyException {
-		if (lg.isTraceEnabled()) lg.trace("LocalDataSetControllerMessaging.getODEData(vcdID=" + vcdataID + ")");
+		if (lg.isTraceEnabled()) lg.trace("LocalDataSetControllerMessaging.getLangevinBatchResultSet(vcdID=" + vcdataID + ")");
 		try {
-			return dataServerProxy.getLangevinBatchResultSet(vcdataID);
+			return dataV2.getLangevinBatchResultSet(vcdataID);
 		} catch (DataAccessException e){
 			lg.error(e.getMessage(),e);
 			throw e;
+		} catch (SignInRequiredException e){
+			throw e; // not signed in: refused before any request, with what signing in allows
 		} catch (Throwable e){
 			lg.error(e.getMessage(),e);
 			throw new RuntimeException(e.getMessage());
@@ -358,10 +382,12 @@ public cbit.vcell.solver.ode.ODESimData getODEData(VCDataIdentifier vcdID) throw
 	public cbit.vcell.simdata.SpringSaladTrajectory getLangevinTrajectory(VCDataIdentifier vcdataID) throws DataAccessException, RemoteProxyException {
 		if (lg.isTraceEnabled()) lg.trace("LocalDataSetControllerMessaging.getLangevinTrajectory(vcdID=" + vcdataID + ")");
 		try {
-			return dataServerProxy.getLangevinTrajectory(vcdataID);
+			return dataV2.getLangevinTrajectory(vcdataID);
 		} catch (DataAccessException e){
 			lg.error(e.getMessage(),e);
 			throw e;
+		} catch (SignInRequiredException e){
+			throw e; // not signed in: refused before any request, with what signing in allows
 		} catch (Throwable e){
 			lg.error(e.getMessage(),e);
 			throw new RuntimeException(e.getMessage());
@@ -665,7 +691,7 @@ public double[] getVtuTimes(VCDataIdentifier vcdataID) throws RemoteProxyExcepti
 public NFSimMolecularConfigurations getNFSimMolecularConfigurations(VCDataIdentifier vcdataID) throws RemoteProxyException, DataAccessException {
 	if (lg.isTraceEnabled()) lg.trace("LocalDataSetControllerMessaging.getNFSimMolecularConfigurations(vcdataID=" + vcdataID + ")");
 	try {
-		return dataServerProxy.getNFSimMolecularConfigurations(vcdataID);
+		return dataV2.getNFSimMolecularConfigurations(vcdataID);
 	} catch (DataAccessException e){
 		lg.error(e.getMessage(),e);
 		throw e;

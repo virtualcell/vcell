@@ -35,6 +35,7 @@ import org.vcell.restq.v2.problems.ProblemException;
 import org.vcell.util.DataAccessException;
 import org.vcell.util.document.SimResampleInfoProvider;
 import org.vcell.vis.io.VtuFileContainer;
+import org.vcell.vis.io.VtuFunctionNotEvaluatedException;
 import org.vcell.vis.io.VtuVarInfo;
 
 /**
@@ -298,7 +299,18 @@ public final class VtuReader {
                 reservation.resize(Math.min(quarter(reservation), responseBytes(bound, form)));
                 File dir = scratch.get().ensure(dataset, info.resultsVersion(), meshTime,
                         d -> store.vtuMeshes(id, info.format(), meshTime, d)).directory();
-                double[] values = store.vtuFieldValues(id, info.format(), var, time, dir);
+                double[] values;
+                try {
+                    values = store.vtuFieldValues(id, info.format(), var, time, dir);
+                } catch (DataAccessException e) {
+                    VtuFunctionNotEvaluatedException notEvaluated = notEvaluated(e);
+                    if (notEvaluated == null) {
+                        throw e;
+                    }
+                    // the reason in the detail too: the desktop's message carries the detail, not the field errors'
+                    FieldError error = VtuMapper.notEvaluated(var, notEvaluated.getMessage());
+                    throw new ProblemException(ProblemType.VALIDATION_FAILED, error.message(), List.of(error));
+                }
                 if (values == null) {
                     throw new ProblemException(ProblemType.VALIDATION_FAILED, "'" + variable + "' has no VTU values here.",
                             List.of(VtuMapper.noValues(var)));
@@ -321,6 +333,16 @@ public final class VtuReader {
             reservation.close();
             throw e;
         }
+    }
+
+    /** The function the VTU writers refused to evaluate behind {@code e} (a {@code 400}, not a {@code 500}), or null. */
+    static VtuFunctionNotEvaluatedException notEvaluated(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof VtuFunctionNotEvaluatedException n) {
+                return n;
+            }
+        }
+        return null;
     }
 
     /** The {@code ETag} {@link #fieldValues} would answer, after the same checks, from {@code stat}s only. */

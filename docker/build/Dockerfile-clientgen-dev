@@ -91,6 +91,8 @@ ENV compiler_updateSiteBaseUrl="update-site-not-set" \
     compiler_applicationId="client-applicationId-not-set" \
     compiler_fieldViewerEnabled=true \
     compiler_fenicsEnabled=true \
-    compiler_timeSeriesV2Enabled=false
+    compiler_timeSeriesV2Enabled=false \
+    compiler_dataV2ViewerDataEnabled=false \
+    compiler_dataV2NonSpatialEnabled=false
 
 ENTRYPOINT [ "/config/build_installers.sh" ]
