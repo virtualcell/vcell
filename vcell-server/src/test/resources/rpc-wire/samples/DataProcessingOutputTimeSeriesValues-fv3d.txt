@@ -1,0 +1,31 @@
+$	cbit.vcell.simdata.DataOperationResults$DataProcessingOutputTimeSeriesValues
+$.timeSeriesJobResults	org.vcell.util.document.TSJobResultsNoStats
+$.timeSeriesJobResults.values	[[D[2]
+$.timeSeriesJobResults.values[0]	[D[4]
+$.timeSeriesJobResults.values[0][0]	double[3] [0.0, 0.1, 0.2]
+$.timeSeriesJobResults.values[0][1]	double[3] [0.0, 0.0, 0.0]
+$.timeSeriesJobResults.values[0][2]	double[3] [0.0, 0.13099832762869162, 0.17453312754176797]
+$.timeSeriesJobResults.values[0][3]	double[3] [0.0, 0.0, 0.0]
+$.timeSeriesJobResults.values[1]	[D[4]
+$.timeSeriesJobResults.values[1][0]	double[3] [0.0, 0.1, 0.2]
+$.timeSeriesJobResults.values[1][1]	double[3] [0.0, 0.0, 0.0]
+$.timeSeriesJobResults.values[1][2]	double[3] [0.0, 0.0, 0.0]
+$.timeSeriesJobResults.values[1][3]	double[3] [0.0, 3.6115377275743876E-11, 4.771966837738869E-9]
+$.timeSeriesJobResults.variableNames	java.lang.String[2]
+$.timeSeriesJobResults.variableNames[0]	"fluor"
+$.timeSeriesJobResults.variableNames[1]	"projectionZ"
+$.timeSeriesJobResults.indices	[I[2]
+$.timeSeriesJobResults.indices[0]	int[3] [0, 2520, 5040]
+$.timeSeriesJobResults.indices[1]	int[3] [71, 2600, 4000]
+$.timeSeriesJobResults.times	double[3] [0.0, 0.1, 0.2]
+$.vcDataIdentifier	cbit.vcell.solver.VCSimulationDataIdentifier
+$.vcDataIdentifier.vcSimID	cbit.vcell.solver.VCSimulationIdentifier
+$.vcDataIdentifier.vcSimID.simulationKey	org.vcell.util.document.KeyValue
+$.vcDataIdentifier.vcSimID.simulationKey.value	BigDecimal 2026120601
+$.vcDataIdentifier.vcSimID.owner	org.vcell.util.document.User
+$.vcDataIdentifier.vcSimID.owner.userName	"rpcwire-sample"
+$.vcDataIdentifier.vcSimID.owner.key	org.vcell.util.document.KeyValue
+$.vcDataIdentifier.vcSimID.owner.key.value	BigDecimal 1001
+$.vcDataIdentifier.vcSimID.owner.mySpecials	null
+$.vcDataIdentifier.jobIndex	Integer 0
+$.vcDataIdentifier.type	"VCSimulationDataIdentifier"

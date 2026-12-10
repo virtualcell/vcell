@@ -1,0 +1,109 @@
+$	cbit.vcell.simdata.DataOperation$DataProcessingOutputTimeSeriesOP
+$.timeSeriesJobSpec	org.vcell.util.document.TimeSeriesJobSpec
+$.timeSeriesJobSpec.variableNames	java.lang.String[2]
+$.timeSeriesJobSpec.variableNames[0]	"fluor"
+$.timeSeriesJobSpec.variableNames[1]	"projectionZ"
+$.timeSeriesJobSpec.indices	[I[2]
+$.timeSeriesJobSpec.indices[0]	int[3] [0, 2520, 5040]
+$.timeSeriesJobSpec.indices[1]	int[3] [71, 2600, 4000]
+$.timeSeriesJobSpec.startTime	Double 0.0
+$.timeSeriesJobSpec.step	Integer 1
+$.timeSeriesJobSpec.endTime	Double 0.2
+$.timeSeriesJobSpec.calcSpaceStats	Boolean false
+$.timeSeriesJobSpec.calcTimeStats	Boolean false
+$.timeSeriesJobSpec.roi	null
+$.timeSeriesJobSpec.vcDataJobID	org.vcell.util.document.VCDataJobID
+$.timeSeriesJobSpec.vcDataJobID.jobID	Long 45
+$.timeSeriesJobSpec.vcDataJobID.jobOwner	org.vcell.util.document.User
+$.timeSeriesJobSpec.vcDataJobID.jobOwner.userName	"rpcwire-sample"
+$.timeSeriesJobSpec.vcDataJobID.jobOwner.key	org.vcell.util.document.KeyValue
+$.timeSeriesJobSpec.vcDataJobID.jobOwner.key.value	BigDecimal 1001
+$.timeSeriesJobSpec.vcDataJobID.jobOwner.mySpecials	null
+$.timeSeriesJobSpec.vcDataJobID.isBackgroundTask	Boolean false
+$.timeSeriesJobSpec.crossingMembraneIndices	null
+$.allDatasetTimes	double[3] [0.0, 0.1, 0.2]
+$.vcDataIdentifier	cbit.vcell.solver.VCSimulationDataIdentifier
+$.vcDataIdentifier.vcSimID	cbit.vcell.solver.VCSimulationIdentifier
+$.vcDataIdentifier.vcSimID.simulationKey	org.vcell.util.document.KeyValue
+$.vcDataIdentifier.vcSimID.simulationKey.value	BigDecimal 2026120601
+$.vcDataIdentifier.vcSimID.owner	@$.timeSeriesJobSpec.vcDataJobID.jobOwner
+$.vcDataIdentifier.jobIndex	Integer 0
+$.vcDataIdentifier.type	"VCSimulationDataIdentifier"
+$.outputContext	cbit.vcell.simdata.OutputContext
+$.outputContext.outputFunctions	cbit.vcell.solver.AnnotatedFunction[2]
+$.outputContext.outputFunctions[0]	cbit.vcell.solver.AnnotatedFunction
+$.outputContext.outputFunctions[0].fieldErrorString	null
+$.outputContext.outputFunctions[0].fieldFunctionType	cbit.vcell.math.VariableType
+$.outputContext.outputFunctions[0].fieldFunctionType.type	Integer 999
+$.outputContext.outputFunctions[0].fieldFunctionType.variableDomain	enum cbit.vcell.math.VariableType$VariableDomain.VARIABLEDOMAIN_POSTPROCESSING
+$.outputContext.outputFunctions[0].fieldFunctionType.name	"Post_Process"
+$.outputContext.outputFunctions[0].fieldFunctionType.units	"Unknown"
+$.outputContext.outputFunctions[0].fieldFunctionType.label	"Unknown"
+$.outputContext.outputFunctions[0].fieldFunctionType.legacyWarn	Boolean false
+$.outputContext.outputFunctions[0].functionCategory	enum cbit.vcell.solver.AnnotatedFunction$FunctionCategory.OUTPUTFUNCTION
+$.outputContext.outputFunctions[0].displayName	"scaled fluor"
+$.outputContext.outputFunctions[0].exp	cbit.vcell.parser.Expression
+$.outputContext.outputFunctions[0].exp.infix()	"((2.0 * fluor) + 1.0)"
+$.outputContext.outputFunctions[0].exp.rootNode	cbit.vcell.parser.ASTAddNode
+$.outputContext.outputFunctions[0].exp.rootNode.parent	null
+$.outputContext.outputFunctions[0].exp.rootNode.children	cbit.vcell.parser.Node[2]
+$.outputContext.outputFunctions[0].exp.rootNode.children[0]	cbit.vcell.parser.ASTMultNode
+$.outputContext.outputFunctions[0].exp.rootNode.children[0].parent	@$.outputContext.outputFunctions[0].exp.rootNode
+$.outputContext.outputFunctions[0].exp.rootNode.children[0].children	cbit.vcell.parser.Node[2]
+$.outputContext.outputFunctions[0].exp.rootNode.children[0].children[0]	cbit.vcell.parser.ASTFloatNode
+$.outputContext.outputFunctions[0].exp.rootNode.children[0].children[0].value	Double 2.0
+$.outputContext.outputFunctions[0].exp.rootNode.children[0].children[0].parent	@$.outputContext.outputFunctions[0].exp.rootNode.children[0]
+$.outputContext.outputFunctions[0].exp.rootNode.children[0].children[0].children	null
+$.outputContext.outputFunctions[0].exp.rootNode.children[0].children[0].id	Integer 12
+$.outputContext.outputFunctions[0].exp.rootNode.children[0].children[1]	cbit.vcell.parser.ASTIdNode
+$.outputContext.outputFunctions[0].exp.rootNode.children[0].children[1].name	"fluor"
+$.outputContext.outputFunctions[0].exp.rootNode.children[0].children[1].parent	@$.outputContext.outputFunctions[0].exp.rootNode.children[0]
+$.outputContext.outputFunctions[0].exp.rootNode.children[0].children[1].children	null
+$.outputContext.outputFunctions[0].exp.rootNode.children[0].children[1].id	Integer 13
+$.outputContext.outputFunctions[0].exp.rootNode.children[0].id	Integer 7
+$.outputContext.outputFunctions[0].exp.rootNode.children[1]	cbit.vcell.parser.ASTFloatNode
+$.outputContext.outputFunctions[0].exp.rootNode.children[1].value	Double 1.0
+$.outputContext.outputFunctions[0].exp.rootNode.children[1].parent	@$.outputContext.outputFunctions[0].exp.rootNode
+$.outputContext.outputFunctions[0].exp.rootNode.children[1].children	null
+$.outputContext.outputFunctions[0].exp.rootNode.children[1].id	Integer 12
+$.outputContext.outputFunctions[0].exp.rootNode.id	Integer 5
+$.outputContext.outputFunctions[0].exp.normalizedInfixString	null
+$.outputContext.outputFunctions[0].bConstant	null
+$.outputContext.outputFunctions[0].name	"fluor_scaled"
+$.outputContext.outputFunctions[0].domain	null
+$.outputContext.outputFunctions[0].beforeComment	null
+$.outputContext.outputFunctions[0].afterComment	null
+$.outputContext.outputFunctions[1]	cbit.vcell.solver.AnnotatedFunction
+$.outputContext.outputFunctions[1].fieldErrorString	null
+$.outputContext.outputFunctions[1].fieldFunctionType	cbit.vcell.math.VariableType$TwoCodeType
+$.outputContext.outputFunctions[1].fieldFunctionType.secondaryType	Integer 8
+$.outputContext.outputFunctions[1].fieldFunctionType.type	Integer 1
+$.outputContext.outputFunctions[1].fieldFunctionType.variableDomain	enum cbit.vcell.math.VariableType$VariableDomain.VARIABLEDOMAIN_VOLUME
+$.outputContext.outputFunctions[1].fieldFunctionType.name	"Volume"
+$.outputContext.outputFunctions[1].fieldFunctionType.units	"uM"
+$.outputContext.outputFunctions[1].fieldFunctionType.label	"Conc"
+$.outputContext.outputFunctions[1].fieldFunctionType.legacyWarn	Boolean false
+$.outputContext.outputFunctions[1].functionCategory	enum cbit.vcell.solver.AnnotatedFunction$FunctionCategory.OUTPUTFUNCTION
+$.outputContext.outputFunctions[1].displayName	null
+$.outputContext.outputFunctions[1].exp	cbit.vcell.parser.Expression
+$.outputContext.outputFunctions[1].exp.infix()	"(kf * Ca)"
+$.outputContext.outputFunctions[1].exp.rootNode	cbit.vcell.parser.ASTMultNode
+$.outputContext.outputFunctions[1].exp.rootNode.parent	null
+$.outputContext.outputFunctions[1].exp.rootNode.children	cbit.vcell.parser.Node[2]
+$.outputContext.outputFunctions[1].exp.rootNode.children[0]	cbit.vcell.parser.ASTIdNode
+$.outputContext.outputFunctions[1].exp.rootNode.children[0].name	"kf"
+$.outputContext.outputFunctions[1].exp.rootNode.children[0].parent	@$.outputContext.outputFunctions[1].exp.rootNode
+$.outputContext.outputFunctions[1].exp.rootNode.children[0].children	null
+$.outputContext.outputFunctions[1].exp.rootNode.children[0].id	Integer 13
+$.outputContext.outputFunctions[1].exp.rootNode.children[1]	cbit.vcell.parser.ASTIdNode
+$.outputContext.outputFunctions[1].exp.rootNode.children[1].name	"Ca"
+$.outputContext.outputFunctions[1].exp.rootNode.children[1].parent	@$.outputContext.outputFunctions[1].exp.rootNode
+$.outputContext.outputFunctions[1].exp.rootNode.children[1].children	null
+$.outputContext.outputFunctions[1].exp.rootNode.children[1].id	Integer 13
+$.outputContext.outputFunctions[1].exp.rootNode.id	Integer 7
+$.outputContext.outputFunctions[1].exp.normalizedInfixString	null
+$.outputContext.outputFunctions[1].bConstant	null
+$.outputContext.outputFunctions[1].name	"fn_rate"
+$.outputContext.outputFunctions[1].domain	null
+$.outputContext.outputFunctions[1].beforeComment	null
+$.outputContext.outputFunctions[1].afterComment	null

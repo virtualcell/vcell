@@ -65,6 +65,10 @@ import cbit.vcell.server.SimpleJobStatus;
 import cbit.vcell.server.SimulationExecutionStatus;
 import cbit.vcell.server.SimulationJobStatus;
 import cbit.vcell.server.SimulationQueueEntryStatus;
+import cbit.vcell.simdata.DataOperation;
+import cbit.vcell.simdata.DataOperation.DataProcessingOutputDataValuesOP.DataIndexHelper;
+import cbit.vcell.simdata.DataOperation.DataProcessingOutputDataValuesOP.TimePointHelper;
+import cbit.vcell.simdata.Hdf5DataProcessingReaderPure;
 import cbit.vcell.simdata.LangevinBatchResultSet;
 import cbit.vcell.simdata.ODEDataInfo;
 import cbit.vcell.simdata.OutputContext;
@@ -186,6 +190,25 @@ final class RpcWireSamples {
 		c.add(new Case("ExportSpecs-raster", "makeRemoteFile argument: NRRD raster export (RasterSpecs), one file per variable",
 				() -> export(ExportFormat.NRRD, new RasterSpecs(ExportEnums.RasterFormats.NRRD_BY_VARIABLE, true),
 						new GeometrySpecs(null, 2, 0, ExportEnums.GeometryMode.GEOMETRY_FULL), null)));
+		// ------------------------------------------------ post-processing (doDataOperation, PP-5 of docs/api-v2-exports-postprocessing-design.md)
+		c.add(new Case("DataProcessingOutputInfoOP-info", "doDataOperation argument: DataProcessingOutputInfoOP with statistics and an OutputContext holding a post-processing function",
+				() -> new DataOperation.DataProcessingOutputInfoOP(VCDATA_ID, true, postProcessingOutputContext())));
+		c.add(new Case("DataProcessingOutputDataValuesOP-values", "doDataOperation argument: DataProcessingOutputDataValuesOP, one image variable at two times, one slice",
+				() -> new DataOperation.DataProcessingOutputDataValuesOP(VCDATA_ID, "fluor", TimePointHelper.createSpecificTimePointHelper(new double[] {0.0, 0.2}),
+						DataIndexHelper.createSliceDataIndexHelper(0), postProcessingOutputContext(), new VCDataJobID(44, USER, false))));
+		c.add(new Case("DataProcessingOutputTimeSeriesOP-time-series", "doDataOperation argument: DataProcessingOutputTimeSeriesOP, two image variables at chosen pixel indices, with the dataset times",
+				() -> new DataOperation.DataProcessingOutputTimeSeriesOP(VCDATA_ID, postProcessingTimeSeriesSpec(), postProcessingOutputContext(), new double[] {0.0, 0.1, 0.2})));
+		c.add(new Case("DataProcessingOutputInfo-fv3d", "doDataOperation reply: post-processing info of fv3d_1003 (20 statistic channels with values, 2 images of 71x71, 3 times) with the function-to-image map",
+				() -> new Hdf5DataProcessingReaderPure().getDataProcessingOutput(
+						new DataOperation.DataProcessingOutputInfoOP(VCDATA_ID, true, postProcessingOutputContext()), input("postprocessing-fv3d.hdf5"))));
+		c.add(new Case("DataProcessingOutputDataValues-fv3d", "doDataOperation reply: the fluor image of fv3d_1003 at two post-processing times (5041 values each)",
+				() -> new Hdf5DataProcessingReaderPure().getDataProcessingOutput(
+						new DataOperation.DataProcessingOutputDataValuesOP(VCDATA_ID, "fluor", TimePointHelper.createSpecificTimePointHelper(new double[] {0.0, 0.2}),
+								DataIndexHelper.createAllDataIndexesDataIndexHelper(), null, null), input("postprocessing-fv3d.hdf5"))));
+		c.add(new Case("DataProcessingOutputTimeSeriesValues-fv3d", "doDataOperation reply: fv3d_1003 image values at chosen pixels over every post-processing time (a TSJobResultsNoStats)",
+				() -> new Hdf5DataProcessingReaderPure().getDataProcessingOutput(
+						new DataOperation.DataProcessingOutputTimeSeriesOP(VCDATA_ID, postProcessingTimeSeriesSpec(), null, new double[] {0.0, 0.1, 0.2}),
+						input("postprocessing-fv3d.hdf5"))));
 		// ------------------------------------------------ job queries (sched's SimReqQueue)
 		c.add(new Case("SimpleJobStatus-running", "getSimpleJobStatus reply element: a running job, with the RunningStateInfo sched keeps in its cache, its"
 				+ " SolverTaskDescription parsed from VCML (as the database query does) and a BioModel link",
@@ -306,6 +329,21 @@ final class RpcWireSamples {
 	static TimeSeriesJobSpec timeSeriesSpecIndices() {
 		return new TimeSeriesJobSpec(new String[] {"Ca", "flux"}, new int[][] {{3, 17}, {5}}, new int[][] {{-1, 4}, {2}},
 				0.0, 1, 4.0, new VCDataJobID(43, USER, true));
+	}
+
+	/** An OutputContext with a post-processing function over the fv3d_1003 image {@code fluor}, and an ordinary one. */
+	static OutputContext postProcessingOutputContext() throws Exception {
+		return new OutputContext(new AnnotatedFunction[] {
+				new AnnotatedFunction("fluor_scaled", new Expression("2.0 * fluor + 1.0"), null, "scaled fluor", null,
+						VariableType.POSTPROCESSING, AnnotatedFunction.FunctionCategory.OUTPUTFUNCTION),
+				new AnnotatedFunction("fn_rate", new Expression("kf * Ca"), null, null, null,
+						VariableType.VOLUME, AnnotatedFunction.FunctionCategory.OUTPUTFUNCTION)});
+	}
+
+	/** Pixel indices of the two fv3d_1003 images over the whole post-processing time window, step 1. */
+	static TimeSeriesJobSpec postProcessingTimeSeriesSpec() {
+		return new TimeSeriesJobSpec(new String[] {"fluor", "projectionZ"}, new int[][] {{0, 2520, 5040}, {71, 2600, 4000}}, null,
+				0.0, 1, 0.2, new VCDataJobID(45, USER, false));
 	}
 
 	static ParticleDataBlock particles() {

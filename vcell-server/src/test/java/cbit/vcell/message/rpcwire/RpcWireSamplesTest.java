@@ -146,7 +146,9 @@ public class RpcWireSamplesTest {
 		for (Row row : manifest()) {
 			listed.add(row.name());
 			if (!caseNames.contains(row.name())) problems.add("manifest lists " + row.name() + ", which RpcWireSamples no longer builds");
-			if (!row.name().startsWith(row.className().substring(row.className().lastIndexOf('.') + 1) + "-")) {
+			// a nested class is named by its own simple name (DataOperation$DataProcessingOutputInfoOP -> DataProcessingOutputInfoOP)
+			String simpleName = row.className().substring(Math.max(row.className().lastIndexOf('.'), row.className().lastIndexOf('$')) + 1);
+			if (!row.name().startsWith(simpleName + "-")) {
 				problems.add(row.name() + ": file name does not start with its class's simple name " + row.className());
 			}
 			for (String ext : new String[] {".ser", ".txt"}) {
