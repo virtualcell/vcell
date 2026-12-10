@@ -421,6 +421,14 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
     Signed-out desktops view public spatial results (v2) but are asked to sign in to view non-spatial (ODE, stochastic,
     NFSim, SpringSaLaD) results, which have no REST endpoint yet. That stays until the non-spatial results group ships
     on v2 in a follow-on release (AA-4 in [`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md)).
+    _Update 2026-12-09:_ **the desktop switch exists** (NS-6, #2521): `-Dvcell.desktop.dataV2.nonSpatial=true` sends
+    the non-spatial reads (D6, D7, D8, D25) over `/api/v2`, so a signed-out desktop opens and plots public non-spatial
+    results (checked on dev in the real app). **Default off** in code; per site an installer gate,
+    `_client_datav2_nonspatial_enabled` in `docker/swarm/serverconfig-uch.sh` (#2522, built on #2509's pattern):
+    **on for dev (`alpha`) and stage (`test`), off for prod (`rel`)** until the lead architect decides at the Dec 29
+    release candidate (NS-6). Before turning prod on: the signed-in D7/D8 measurement on a private SpringSaLaD run and
+    the re-measurement of the large ODE re-reads after NS-7 (design §7.3); then flip the `REL` line and, if parity is
+    claimed, drop the 8.3 known issue.
     D-20 is decided in [`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md) (2026-12-03). Two of its decisions belong
     to this release:
     - **The dev trial is done; its gate is closed** (D20-12, closed by the lead architect 2026-12-05; the master-line release no longer waits on the trial; results in the D-20 design §4.1.3). Per-address anonymous concurrency is now 64 (was 16). The trial, as run: with field values step 9 deployed on

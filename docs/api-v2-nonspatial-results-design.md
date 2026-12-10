@@ -1,6 +1,6 @@
 # API v2 Phase 3: non-spatial results, thin v2 (design)
 
-Status: **proposed 2026-12-06, decided 2026-12-06** (lead architect, NS-1 to NS-6 all accepted as recommended; §9). **Server side (build steps 2-4) built in #2483**; the desktop switch (step 6) waits for the dev soak and measurement (step 5); step 1's dev counts are not yet recorded. It designs the non-spatial part of the plan's
+Status: **proposed 2026-12-06, decided 2026-12-06** (lead architect, NS-1 to NS-6 all accepted as recommended; §9). **Server side (build steps 2-4) built in #2483**; dev soak (step 5) done 2026-12-07 (§7.3); **the desktop switch (step 6) built in #2521**, behind `vcell.desktop.dataV2.nonSpatial`, default off in code (§6, §8 step 6); step 1's dev counts are not yet recorded. It designs the non-spatial part of the plan's
 **Bulk results** group ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §4, Phase 3): RPC D6
 `getODEData`, D7 `getLangevinBatchResultSet`, D8 `getLangevinTrajectory` and D25 `getNFSimMolecularConfigurations`
 ([`api-v0-rpc-inventory.md`](api-v0-rpc-inventory.md) §3). The rest of that group is not here: D9 and D12 (FEniCSx
@@ -333,6 +333,13 @@ identifiers are untouched.
 - **Gains, without changing the interfaces**: an ODE open makes 2 requests instead of 4 RPCs; a scan job change no
   longer reads the trajectory of a run that has none.
 - **Arrow** as FM §6.1 (`--add-opens`, `ArrowStream.read` checks `vcell.rowCount`).
+- **The switch, as built (#2521):** the JVM system property `vcell.desktop.dataV2.nonSpatial` (the design named
+  none; it follows the 3D viewer data group's `vcell.desktop.dataV2.viewerData`), read on every call, **default off**
+  (RPC); `vcell.desktop.dataV2=false` turns it off too. All four methods switch together: D7 is the first call of every
+  non-spatial open, so a signed-out desktop opens nothing unless D7 is on v2 as well (for a result without batch tables
+  the facade answers it from `info`, without a table request). Per site it is an installer vmoption, as the 3D viewer
+  data group's (#2509): on for dev (`alpha`) and stage (`test`) installers, off for prod (`rel`) until the lead
+  architect decides at the release candidate (#2522).
 - **Gate and release (NS-6, decided)**: the switch ships only after §7.3's measurement meets the budget, after a dev soak (§8). The Jan 5, 2027 release is aimed at but not held: if the desktop switch meets its dev budget before the release-candidate cut (about Dec 29) it ships in that release; otherwise Jan 5 ships with "Sign in to view results" (AA-4) for non-spatial results, and a patch follows.
 
 ---
@@ -470,6 +477,15 @@ Each is one PR; server first, desktop after a dev soak.
    range.
 6. **Desktop facade** (§6) and `ODEDataManager`-level equivalence; ships only within budget, and in the Jan 5, 2027 release only if it is ready before the release-candidate cut (about Dec 29), else in a patch (NS-6). Desktop help: a
    signed-out user can now open non-spatial public results.
+   _Built in #2521 (2026-12-09)_: `SimulationDataV2Facade` sends D6, D7, D8 and D25 of a `VCSimulationDataIdentifier`
+   to v2 behind `vcell.desktop.dataV2.nonSpatial` (default off; per-site installer gate #2522: dev and stage on,
+   prod off until the release candidate). Tests: `SimulationDataV2FacadeNonSpatialTest` (fakes; the switch off sends
+   all four to RPC; failures never go to RPC) and `DesktopNonSpatialFacadeEquivalenceTest` (@QuarkusTest: the facade
+   over HTTP equals `DataServerImpl` on the ODE, IDA scan, NFSim and Langevin batch fixtures, signed in and signed out,
+   per method and at the `ODEDataManager` level). **Still open before prod turns it on:** §7.3's signed-in D7/D8
+   measurement on a private SpringSaLaD run (no public one exists), and NS-7's re-measurement of the large ODE re-reads.
+   The desktop help already says signing in is needed only "where the VCell server requires it"; the 8.3 known issue
+   stays until prod's gate is on.
 7. **pyvcell** (its repository), if wanted: `get_nonspatial_table` with pyarrow.
 
 The RPC handlers stay, wire-compatible, until telemetry shows no use (D-24, Phase 7).
