@@ -14,6 +14,15 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+### Added
+- API: `POST /api/v2/support/error-reports` (`createErrorReport`, tag *Support*) takes an error report for VCell
+  support, from a desktop signed in or not, and mails it as `POST /api/v0/contactus` does (same address, subject and
+  layout); `202` once the mail server has it, `503` with `Retry-After` when it cannot. Public; for callers who are not
+  signed in it costs the heavy anonymous weight (10 tokens, as each report is an email). The body is at most 4 MB
+  (`vcell.api.support.error-report-max-bytes`; `411` without `Content-Length`, `413` over it); nothing of a report is
+  logged. New feature group `support.error-reports`. The desktop moves to it in a later release; `/api/v0/contactus`
+  stays for released desktops (CD-118).
+
 ## [8.3.11.01] - 2026-12-10
 
 **Highlights.** `/api/v2` now serves time series, region statistics and line scans of finite-volume, Chombo and

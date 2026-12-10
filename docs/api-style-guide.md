@@ -492,7 +492,8 @@ The published spec is read by people (Swagger UI) as much as by generators. It m
   description. Never the default derived from the Java class name ("Bio Model Resource").
 - **Tags are declared once at the top level of the spec, in a deliberate order:** core documents
   first, admin last. Proposed order: *BioModels, MathModels, Geometries, Images, Simulations,
-  Simulation data, Exports, Field data, Publications, Optimization, Users & accounts, Server, Admin.*
+  Simulation data, Exports, Field data, Publications, Optimization, Users & accounts, Support, Server, Admin.*
+  *Support* (CD-118) holds what is sent to the VCell team, such as the desktop's error reports.
   *Server* (added by #2297) holds server-wide information that belongs to no resource family, such as
   `GET /api/v2/capabilities` (D-16).
 - **Exactly one tag per operation.**
@@ -604,7 +605,8 @@ Spectral enforces: an `@Tag` on every operation that is declared at the top leve
   (lead architect, 2026-12-01). _Listed by `/api/v2/capabilities` on master (2026-12-10; the list is
   `CapabilitiesService.FEATURE_GROUPS`, a group listed only where its area is served):_ in the `core` area
   `users.preferences`, `users.me`, `documents.access`, `documents.curation`, `documents.references`,
-  `documents.geometries` and `simulations.runs`; in the `data` area `data.dataset-info`, `data.mesh`,
+  `documents.geometries`, `simulations.runs` and `support.error-reports` (`POST /api/v2/support/error-reports`, CD-118); in
+  the `data` area `data.dataset-info`, `data.mesh`,
   `data.field-values`, `data.particles`, `data.field-data`, `data.nonspatial`, `data.vtu`, `data.fenics-bundle` and
   `data.time-series`. Dataset-metadata step 8 planned `data.field-data-info`; it was built as `data.field-data`, one
   group for field data's `info`, mesh and values (field values and mesh design §9 row 10).
