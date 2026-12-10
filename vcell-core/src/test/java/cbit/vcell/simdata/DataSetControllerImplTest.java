@@ -13,7 +13,12 @@ import org.vcell.util.document.User;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.Arrays;
+import java.util.Comparator;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 
@@ -83,5 +88,65 @@ public class DataSetControllerImplTest {
 				"Size_EC","Size_nm","Size_nuc","Size_pm","sobj_subdomain11_subdomain00_size",
 				"vobj_subdomain00_size","vobj_subdomain11_size" };
 		assertArrayEquals(expectedVarNames, varNames);
+	}
+
+	/**
+	 * A copy of the finite volume fixture in its own data directory, so a test can remove or replace its
+	 * post-processing file ({@code SimID_1771409053_0_.hdf5}).
+	 */
+	private Path copyFixture() throws IOException {
+		Path root = Files.createTempDirectory("DataSetControllerImplTest_");
+		Path userDir = Files.createDirectories(root.resolve(User.tempUser.getName()));
+		try (Stream<Path> files = Files.list(new File("src/test/resources/simdata/temp").toPath())) {
+			for (Path f : files.filter(f -> f.getFileName().toString().startsWith("SimID_1771409053_0_")).toList()) {
+				Files.copy(f, userDir.resolve(f.getFileName()), StandardCopyOption.REPLACE_EXISTING);
+			}
+		}
+		return root;
+	}
+
+	private static void delete(Path root) throws IOException {
+		try (Stream<Path> walk = Files.walk(root)) {
+			walk.sorted(Comparator.reverseOrder()).map(Path::toFile).forEach(File::delete);
+		}
+	}
+
+	@Test
+	public void noPostProcessingFile_infoIsNull_valuesAreAClearError() throws Exception {
+		// MovingBoundary, FEniCSx and spatial Smoldyn runs write no post-processing file. The info request
+		// answers null ("none"), which the desktop's 'all times' range and post-processing tabs expect;
+		// since 7.5.0.109 it failed with jhdf's "Failed to open file ... Is it a HDF5 file?".
+		Path root = copyFixture();
+		try {
+			Path pp = root.resolve(User.tempUser.getName()).resolve("SimID_1771409053_0_.hdf5");
+			Files.delete(pp);
+			DataSetControllerImpl controller = new DataSetControllerImpl(new Cachetable(2000, 1000000L), root.toFile(), root.toFile());
+			Assertions.assertNull(controller.doDataOperation(new DataOperation.DataProcessingOutputInfoOP(vcDataIdentifier, true, outputContext)));
+
+			DataOperation valuesOp = new DataOperation.DataProcessingOutputDataValuesOP(vcDataIdentifier, "RanC_cyt_max",
+					DataOperation.DataProcessingOutputDataValuesOP.TimePointHelper.createAllTimeTimePointHelper(),
+					DataOperation.DataProcessingOutputDataValuesOP.DataIndexHelper.createAllDataIndexesDataIndexHelper(),
+					outputContext, null);
+			DataAccessException e = Assertions.assertThrows(DataAccessException.class, () -> controller.doDataOperation(valuesOp));
+			Assertions.assertTrue(e.getMessage().contains("has no post-processing output"), e.getMessage());
+			Assertions.assertFalse(e.getMessage().contains("Is it a HDF5 file"), e.getMessage());
+		} finally {
+			delete(root);
+		}
+	}
+
+	@Test
+	public void unreadablePostProcessingFile_isStillAnError() throws Exception {
+		// negative control: only a missing file means "no post-processing output"; a damaged one is still reported
+		Path root = copyFixture();
+		try {
+			Path pp = root.resolve(User.tempUser.getName()).resolve("SimID_1771409053_0_.hdf5");
+			Files.writeString(pp, "not an HDF5 file");
+			DataSetControllerImpl controller = new DataSetControllerImpl(new Cachetable(2000, 1000000L), root.toFile(), root.toFile());
+			Assertions.assertThrows(DataAccessException.class,
+					() -> controller.doDataOperation(new DataOperation.DataProcessingOutputInfoOP(vcDataIdentifier, true, outputContext)));
+		} finally {
+			delete(root);
+		}
 	}
 }

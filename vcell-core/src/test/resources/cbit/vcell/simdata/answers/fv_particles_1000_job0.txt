@@ -34,7 +34,7 @@ J_convert | (0.001660538783162726 * A) | cell | Volume | PREDEFINED |
 == D14 getParticleDataExists
 true
 == D19 getDataSetMetadata
-! DataAccessException: Datasetcontrollerimpl.doDataOperation error: Failed to open file '<root>/primary/schaff/SimID_1000_0_.hdf5' . Is it a HDF5 file?
+! DataAccessException: Simulation 'SimID_1000_0_' has neither ODE data nor post-processing output
 == D24 getVtuTimes
 5 times
 0.0
