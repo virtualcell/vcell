@@ -377,7 +377,7 @@ public void showVersionHistory() {
 					(java.util.List<cbit.vcell.client.desktop.VersionHistoryDialog.Entry>) hashTable.get(entriesKey);
 			ClientRequestManager requestManager = (ClientRequestManager) DocumentWindowManager.this.getRequestManager();
 			cbit.vcell.client.desktop.VersionHistoryDialog dialog = new cbit.vcell.client.desktop.VersionHistoryDialog(
-					SwingUtilities.getWindowAncestor(DocumentWindowManager.this.getComponent()), document.getName(), entries,
+					org.vcell.client.logicalwindow.LWNamespace.findLWOwner(DocumentWindowManager.this.getComponent()), document.getName(), entries,
 					entry -> requestManager.openVersion(entry, DocumentWindowManager.this),
 					entry -> requestManager.compareVersionWithWindow(entry, DocumentWindowManager.this),
 					(String) hashTable.get(noteKey));
