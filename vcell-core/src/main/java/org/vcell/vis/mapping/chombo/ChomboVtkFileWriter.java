@@ -3,19 +3,25 @@ package org.vcell.vis.mapping.chombo;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 
 import org.vcell.util.DataAccessException;
 import org.vcell.util.FileUtils;
+import org.vcell.util.ISize;
+import org.vcell.vis.chombo.ChomboBox;
 import org.vcell.vis.chombo.ChomboDataset;
 import org.vcell.vis.chombo.ChomboDataset.ChomboCombinedVolumeMembraneDomain;
+import org.vcell.vis.chombo.ChomboLevel;
 import org.vcell.vis.chombo.ChomboMembraneVarData;
+import org.vcell.vis.chombo.ChomboMesh;
 import org.vcell.vis.chombo.ChomboMeshData;
 import org.vcell.vis.io.ChomboFileReader;
 import org.vcell.vis.io.ChomboFiles;
 import org.vcell.vis.io.ChomboFiles.ChomboFileEntry;
 import org.vcell.vis.io.VtuFileContainer;
+import org.vcell.vis.io.VtuFunctionNotEvaluatedException;
 import org.vcell.vis.io.VtuVarInfo;
 import org.vcell.vis.io.VtuVarInfo.DataType;
 import org.vcell.vis.vismesh.thrift.ChomboIndexData;
@@ -26,11 +32,14 @@ import org.vcell.vis.vtk.VisMeshUtils;
 import org.vcell.vis.vtk.VtkService;
 
 import cbit.vcell.math.MathException;
+import cbit.vcell.math.ReservedVariable;
 import cbit.vcell.math.VariableType.VariableDomain;
+import cbit.vcell.parser.ASTFuncNode.FunctionType;
 import cbit.vcell.parser.DivideByZeroException;
 import cbit.vcell.parser.Expression;
 import cbit.vcell.parser.ExpressionBindingException;
 import cbit.vcell.parser.ExpressionException;
+import cbit.vcell.parser.FunctionInvocation;
 import cbit.vcell.parser.SimpleSymbolTable;
 import cbit.vcell.simdata.DataIdentifier;
 import cbit.vcell.simdata.OutputContext;
@@ -148,6 +157,10 @@ public class ChomboVtkFileWriter {
 				break;
 			}
 			case VARIABLEDOMAIN_MEMBRANE: {
+				if (var.functionExpression!=null){
+					// getMembraneCellData answered zeros for a name it does not store: a function was silently all 0
+					throw new VtuFunctionNotEvaluatedException("membrane function '"+var.name+"' is not evaluated on Chombo VTU meshes");
+				}
 				ChomboIndexData chomboIndexData = VisMeshUtils.readChomboIndexData(chomboIndexDataFile);
 				List<ChomboVisMembraneIndex> cellIndices = new ArrayList<ChomboVisMembraneIndex>();
 				for (ChomboSurfaceIndex chomboSurfaceIndex : chomboIndexData.chomboSurfaceIndices){
@@ -172,7 +185,7 @@ public class ChomboVtkFileWriter {
 					cellIndices.add(new SimpleChomboCellIndices(chomboVolIndex.getLevel(), chomboVolIndex.getBoxNumber(), chomboVolIndex.getBoxIndex()));
 				}
 				if (var.functionExpression!=null){
-					data = evaluateFunction(var, chomboMeshData, cellIndices);
+					data = evaluateFunction(var, chomboDataset, chomboMeshData, cellIndices, time);
 				}else{
 					data = chomboMeshData.getVolumeCellData(var.name, cellIndices);
 				}
@@ -186,14 +199,38 @@ public class ChomboVtkFileWriter {
 		return data;
 	}
 
-	private double[] evaluateFunction(VtuVarInfo var, ChomboMeshData chomboMeshData, List<ChomboCellIndices> cellIndices) 
+	/**
+	 * Evaluates the volume function {@code var} at each cell of {@code cellIndices} (cells of {@code chomboMeshData}'s
+	 * domain), as the cartesian path does ({@code DataSetControllerImpl.evaluateFunction}) on a Chombo mesh:
+	 * <ul>
+	 * <li>a variable stored in this domain (or a built-in such as {@code level}) is its value in the cell;</li>
+	 * <li>{@code x}, {@code y}, {@code z} are the cell's centre, {@code origin + (i + 1/2)·extent/N} on the cell's
+	 * level, as {@code CartesianMeshChombo.getCoordinate}; {@code t} is {@code time};</li>
+	 * <li>a variable stored only in another domain is NaN, as the cartesian path's Chombo data is outside its
+	 * domain.</li>
+	 * </ul>
+	 * Functions of other functions arrive substituted ({@code DataSetControllerImpl.getVtuMeshData}). Anything else
+	 * (a name that is not a variable of these results, or a function call such as {@code vcRegionVolume} or a field) is
+	 * a {@link VtuFunctionNotEvaluatedException}: such a function has no values on the VTU mesh.
+	 */
+	static double[] evaluateFunction(VtuVarInfo var, ChomboDataset chomboDataset, ChomboMeshData chomboMeshData,
+			List<? extends ChomboCellIndices> cellIndices, double time)
 			throws ExpressionException, ExpressionBindingException, DivideByZeroException {
 
 		Expression exp = new Expression(var.functionExpression);
-		String symbols[] = exp.getSymbols();
+		for (FunctionInvocation fi : exp.getFunctionInvocations(null)){
+			if (fi.getFunctionId() == FunctionType.USERDEFINED){
+				throw new VtuFunctionNotEvaluatedException("function '"+var.name+"' calls "+fi.getFunctionName()
+						+"(), which is not evaluated on Chombo VTU meshes");
+			}
+		}
+		String[] symbols = exp.getSymbols();
+		if (symbols == null){
+			symbols = new String[0];
+		}
 		double[][] symbolData = new double[symbols.length][];
 		for (int s=0;s<symbols.length;s++){
-			symbolData[s] = chomboMeshData.getVolumeCellData(symbols[s], cellIndices);
+			symbolData[s] = symbolValues(var, symbols[s], chomboDataset, chomboMeshData, cellIndices, time);
 		}
 		SimpleSymbolTable symbolTable = new SimpleSymbolTable(symbols);
 		exp.bindExpression(symbolTable);
@@ -206,6 +243,54 @@ public class ChomboVtkFileWriter {
 			functionData[c] = exp.evaluateVector(values);
 		}
 		return functionData;
+	}
+
+	private static double[] symbolValues(VtuVarInfo var, String symbol, ChomboDataset chomboDataset, ChomboMeshData chomboMeshData,
+			List<? extends ChomboCellIndices> cellIndices, double time) {
+		if (chomboMeshData.hasVolumeData(symbol)){
+			return chomboMeshData.getVolumeCellData(symbol, cellIndices);
+		}
+		double[] data = new double[cellIndices.size()];
+		if (symbol.equals(ReservedVariable.TIME.getName())){
+			Arrays.fill(data, time);
+			return data;
+		}
+		int axis = symbol.equals(ReservedVariable.X.getName()) ? 0
+				: symbol.equals(ReservedVariable.Y.getName()) ? 1
+				: symbol.equals(ReservedVariable.Z.getName()) ? 2 : -1;
+		if (axis >= 0){
+			ChomboMesh chomboMesh = chomboMeshData.getMesh();
+			double origin = axis == 0 ? chomboMesh.getOrigin().x : axis == 1 ? chomboMesh.getOrigin().y : chomboMesh.getOrigin().z;
+			double extent = axis == 0 ? chomboMesh.getExtent().x : axis == 1 ? chomboMesh.getExtent().y : chomboMesh.getExtent().z;
+			// the number of cells along the axis on each level (getSize walks the level's boxes)
+			int[] levelSizes = new int[chomboMesh.getNumLevels()];
+			for (int l=0;l<levelSizes.length;l++){
+				ISize levelSize = chomboMesh.getLevel(l).getSize();
+				levelSizes[l] = axis == 0 ? levelSize.getX() : axis == 1 ? levelSize.getY() : levelSize.getZ();
+			}
+			for (int c=0;c<cellIndices.size();c++){
+				ChomboCellIndices cell = cellIndices.get(c);
+				ChomboLevel level = chomboMesh.getLevel(cell.getLevel());
+				ChomboBox box = level.getBoxes().get(cell.getBoxNumber());
+				// a box's cells are numbered x fastest, then y, then z (ChomboLevel.getCovering)
+				int numX = box.getMaxX() - box.getMinX() + 1;
+				int numY = box.getMaxY() - box.getMinY() + 1;
+				int boxIndex = cell.getBoxIndex();
+				int index = axis == 0 ? box.getMinX() + boxIndex % numX
+						: axis == 1 ? box.getMinY() + (boxIndex / numX) % numY
+						: box.getMinZ() + boxIndex / (numX * numY);
+				data[c] = (index + 0.5) * extent / levelSizes[cell.getLevel()] + origin;
+			}
+			return data;
+		}
+		for (ChomboCombinedVolumeMembraneDomain other : chomboDataset.getCombinedVolumeMembraneDomains()){
+			if (other.getChomboMeshData() != chomboMeshData && other.getChomboMeshData().hasVolumeData(symbol)){
+				Arrays.fill(data, Double.NaN);
+				return data;
+			}
+		}
+		throw new VtuFunctionNotEvaluatedException("function '"+var.name+"' uses '"+symbol
+				+"', which is not a variable of these results, so it is not evaluated on Chombo VTU meshes");
 	}
 
 	public VtuVarInfo[] getVtuVarInfos(ChomboFiles chomboFiles,	OutputContext outputContext, VCData vcData) throws DataAccessException, IOException {

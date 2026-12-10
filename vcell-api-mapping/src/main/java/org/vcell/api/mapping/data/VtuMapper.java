@@ -254,6 +254,16 @@ public final class VtuMapper {
                 + " variable) in " + variable.domainName + ".");
     }
 
+    /**
+     * {@value FieldValuesMapper#UNSUPPORTED_VARIABLE}: a function the VTU writers do not evaluate on this mesh
+     * ({@code reason}, from {@code VtuFunctionNotEvaluatedException}): a size or field function, a Chombo membrane
+     * function.
+     */
+    public static FieldError notEvaluated(VtuVarInfo variable, String reason) {
+        return new FieldError(VARIABLE_PARAM, FieldValuesMapper.UNSUPPORTED_VARIABLE, "Function '" + variable.name
+                + "' has no values on the VTU mesh of " + variable.domainName + ": " + reason + ".");
+    }
+
     /** {@value #UNSUPPORTED_FORMAT} for the Chombo mesh file of results that are not Chombo's. */
     public static FieldError notChombo(ResultsFormat format) {
         return new FieldError("meshId", UNSUPPORTED_FORMAT, "Only Chombo results have a Chombo mesh file; these are "
