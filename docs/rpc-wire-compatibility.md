@@ -105,7 +105,7 @@ what the bytes mean: a reordered `writeObject`, a different layout inside one of
 a getter that decodes or evaluates the data differently (function columns, expressions). The strong tier reads real
 bytes, in both directions.
 
-**The samples.** `RpcWireSamples` (vcell-server tests) builds 27 deterministic cases (fixed values, no clock or random
+**The samples.** `RpcWireSamples` (vcell-server tests) builds 33 deterministic cases (fixed values, no clock or random
 data) of the classes where that matters:
 
 | Area | Cases |
@@ -114,6 +114,7 @@ data) of the classes where that matters:
 | non-spatial results | `ODESimData-functions` (data and function columns, one built on another, one user-defined); `ODESimData-domain-errors` (function columns that evaluate to NaN); `LangevinBatchResultSet-batch`; `SpringSaladTrajectory-frames` |
 | time series | `TimeSeriesJobSpec-roi-stats`, `-indices`; `TSJobResultsNoStats-points`, `TSJobResultsSpaceStats-roi`, `TSJobResultsTimeStats-roi` |
 | particles | `ParticleDataBlock-positions` |
+| post-processing (`doDataOperation`, PP-5) | requests `DataProcessingOutputInfoOP-info`, `DataProcessingOutputDataValuesOP-values`, `DataProcessingOutputTimeSeriesOP-time-series`; results read from fv3d_1003's post-processing file (`rpc-wire/sample-inputs/postprocessing-fv3d.hdf5`): `DataProcessingOutputInfo-fv3d` (statistics and the function-to-image map), `DataProcessingOutputDataValues-fv3d`, `DataProcessingOutputTimeSeriesValues-fv3d` |
 | output functions | `OutputContext-functions`: functions, relational and logical operators, powers, unary minus, division |
 | export | one `ExportSpecs` per `FormatSpecificSpecs` subclass: `-ascii` (with two spatial selections, Java-serialized inside `GeometrySpecs`), `-image`, `-movie`, `-n5`, `-ply`, `-raster` |
 | job queries | `SimpleJobStatus-running`: a running job with its `RunningStateInfo`, written by the code before #2451 |

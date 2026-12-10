@@ -42,6 +42,12 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   RPC returned it as the number 1.23456789e300). Moving-boundary time series of small regions, which fail over RPC,
   are served.
 
+### Fixed
+- Post-processing time plots (the PDE data viewer's "Post Processing" tab, RPC `doDataOperation` time series) over a
+  time window that does not start at the first post-processing time, or with a time step other than 1, failed with an
+  error; they now answer each selected time's values. The whole-window answer is unchanged
+  (`docs/api-v2-exports-postprocessing-design.md` §3.4).
+
 ### Removed
 - API consumers: `GET /api/v1/users/me` (`getMe`) is removed, with its `Identity` schema, from the spec and the
   generated Java, Python and TypeScript clients (`UsersResourceApi.getMe`, `get_me`). No VCell client called it. Use
