@@ -1908,8 +1908,36 @@ no rewrite and no rows touched, so it takes no long lock. **Apply before any ima
 site:** from this change on, `INSERT INTO vc_softwareversion` names the three columns, so a server image with it
 fails every save on a database without them.
 
-Rehearsal: not yet run (pending the Oracle test image on the build machine). Its output is added here before the OK
-is asked for.
+Test: `SoftwareVersionKindSqlTest` (Oracle_IT, Oracle and PostgreSQL): the table as `SoftwareVersionTable` creates it,
+a release-without-the-columns insert beside it, named and record rows written through the new `getSQLValueList`, the
+three nulls of the old form, a 255-letter name, the delete, and unknown kind codes read as null.
+
+**Two things the desktop's side must handle,** found by the rehearsal and the test:
+- **Oracle counts bytes.** `varchar2(255)` holds 255 bytes, so a name of 128 two-byte letters is refused with
+  ORA-12899 (PostgreSQL's `varchar(255)` counts characters and takes it). The desktop caps a version's name by its
+  UTF-8 length, as model names already need.
+- **Names are stored escaped,** as every VCell name is (`TokenMangler.getSQLEscapedString`: an apostrophe becomes
+  `&apos;`), and read back with `getSQLRestoredString`. The cap applies to the escaped length.
+
+Rehearsed 2026-12-10 on `gvenzl/oracle-free:23-slim-faststart` (banner: Oracle AI Database 26ai Free Release
+23.26.4.0.0) as SYSDBA with `FREEPDB1`, running the two scripts below copied verbatim from this entry: a stand-in
+`VCELL.vc_softwareversion` in prod's shape (`id`, `versionableRef UNIQUE NOT NULL`, `softwareVersion varchar2(64) NOT
+NULL`) holding two rows, `SELECT, INSERT, UPDATE, DELETE` to `vcell_role`, and a `vcell_service` holding only that role,
+with the README's logon trigger. Free 23 has Enterprise features, so it cannot show an SE2-only failure; the script uses
+only `ALTER TABLE ... ADD` / `SET UNUSED` and PL/SQL valid on 19c.
+- **Apply**, exit 0: added `VERSIONKIND VARCHAR2(10)`, `VERSIONNAME VARCHAR2(255)`, `CLIENTSOFTWAREVERSION
+  VARCHAR2(64)`, all nullable, after the three existing columns; the table `VALID`; its four grants to `VCELL_ROLE`
+  unchanged.
+- **Re-apply**, exit 0: skipped all three.
+- **As `vcell_service`** (session user `VCELL_SERVICE`, current schema `VCELL`), unqualified names: prod's three-column
+  insert (new columns null); this change's six-column inserts for a named version (name with an apostrophe) and a
+  record version; a 256-byte name refused (ORA-12899); the rows read back; deletes by `versionableRef`, as
+  `DbDriver.deleteVersionableInit` makes them, removed the rows with their new values.
+- **Undo**, exit 0: set all three unused, 0 remaining; the table back to its three columns with every row kept, and
+  prod's three-column insert still worked. **Undo again**, exit 0: all three `absent`.
+- **Apply after the undo**, exit 0: added all three again (the unused columns don't block their names); `vcell_service`
+  passed the same checks; the final undo set them unused.
+- A run with a PDB that doesn't exist stopped at the first statement (ORA-65011), exit 1.
 
 Run as SYSDBA inside the `oracle-database` container (rule 4):
 `sudo docker exec -it oracle-database sqlplus / as sysdba @/tmp/vc_softwareversion_versionkind_apply_sysdba.sql ORCLPDB1`
