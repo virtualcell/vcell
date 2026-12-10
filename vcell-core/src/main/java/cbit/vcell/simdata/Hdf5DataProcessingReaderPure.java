@@ -1,8 +1,6 @@
 package cbit.vcell.simdata;
 
-import cbit.vcell.math.VariableType;
 import cbit.vcell.simdata.DataOperationResults.DataProcessingOutputInfo.PostProcessDataType;
-import cbit.vcell.solver.AnnotatedFunction;
 import org.vcell.util.Extent;
 import org.vcell.util.ISize;
 import org.vcell.util.Origin;
@@ -58,34 +56,7 @@ public class Hdf5DataProcessingReaderPure {
         );
 
 
-        ArrayList<String> postProcessImageVarNames = new ArrayList<>();
-        for (int i = 0; i < info.getVariableNames().length; i++) {
-            String variableName = info.getVariableNames()[i];
-            if(info.getPostProcessDataType(variableName).equals(DataOperationResults.DataProcessingOutputInfo.PostProcessDataType.image)){
-                postProcessImageVarNames.add(variableName);
-            }
-        }
-        HashMap<String, String> mapFunctionNameToStateVarName = null;
-        if(infoOP.getOutputContext() != null){
-            mapFunctionNameToStateVarName = new HashMap<>();
-            for (int i = 0; i < infoOP.getOutputContext().getOutputFunctions().length; i++) {
-                AnnotatedFunction annotatedFunction = infoOP.getOutputContext().getOutputFunctions()[i];
-                if(annotatedFunction.getFunctionType().equals(VariableType.POSTPROCESSING)){
-                    String[] symbols = annotatedFunction.getExpression().flatten().getSymbols();
-                    //Find any PostProcess state var that matches a symbol in the function
-                    for (int j = 0; j < symbols.length; j++) {
-                        if(postProcessImageVarNames.contains(symbols[j])){
-                            mapFunctionNameToStateVarName.put(annotatedFunction.getName(), symbols[j]);
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-        if(mapFunctionNameToStateVarName != null && !mapFunctionNameToStateVarName.isEmpty()){
-            info = new DataOperationResults.DataProcessingOutputInfo(info,mapFunctionNameToStateVarName);
-        }
-        return info;
+        return DataOperationResults.DataProcessingOutputInfo.withFunctionMap(info, infoOP.getOutputContext());
     }
 
 
