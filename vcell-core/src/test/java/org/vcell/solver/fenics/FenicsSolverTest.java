@@ -36,8 +36,14 @@ public class FenicsSolverTest {
 	File userDir;
 
 	private void setProperty(String key, String value) {
-		savedProperties.putIfAbsent(key, System.getProperty(key));
+		saveProperty(key);
 		System.setProperty(key, value);
+	}
+
+	// not putIfAbsent: a saved null (the property was unset) counts as absent there, and would be overwritten by
+	// the next call's value, leaving that value set for the test classes after this one
+	private void saveProperty(String key) {
+		if (!savedProperties.containsKey(key)) savedProperties.put(key, System.getProperty(key));
 	}
 
 	@BeforeEach
@@ -88,8 +94,8 @@ public class FenicsSolverTest {
 	@Test
 	public void testOnByDefault() {
 		// the gate is flipped on: with no property set, FEniCSx is offered and the field viewer enabled
-		savedProperties.putIfAbsent(PropertyLoader.fenicsEnabled, System.getProperty(PropertyLoader.fenicsEnabled));
-		savedProperties.putIfAbsent(PropertyLoader.fieldViewerEnabled, System.getProperty(PropertyLoader.fieldViewerEnabled));
+		saveProperty(PropertyLoader.fenicsEnabled);
+		saveProperty(PropertyLoader.fieldViewerEnabled);
 		System.clearProperty(PropertyLoader.fenicsEnabled);
 		System.clearProperty(PropertyLoader.fieldViewerEnabled);
 		assertTrue(SolverDescription.isFenicsEnabled());
