@@ -252,6 +252,34 @@ public final class PostProcessingMapper {
         }
     }
 
+    /**
+     * P2's {@code timeIndex} as sent, every occurrence (before anything is resolved): {@code required} when missing or
+     * empty, {@code invalid-value} when repeated or not a whole number. Whether it is an index into the post-processing
+     * times is {@link #validateImage}'s.
+     */
+    public static List<FieldError> validateImageQuery(List<String> timeIndex) {
+        String param = FieldValuesMapper.TIME_INDEX_PARAM;
+        if (timeIndex == null || timeIndex.isEmpty() || timeIndex.get(0) == null || timeIndex.get(0).isEmpty()) {
+            return List.of(new FieldError(param, FieldError.REQUIRED,
+                    "Send the post-processing time's index into …/post-processing's times."));
+        }
+        if (timeIndex.size() > 1) {
+            return List.of(new FieldError(param, FieldError.INVALID_VALUE, "Send timeIndex once."));
+        }
+        if (FieldValuesMapper.timeIndexOf(timeIndex.get(0)) == null) {
+            return List.of(new FieldError(param, FieldError.INVALID_VALUE,
+                    "The time index is a whole number, an index into …/post-processing's times."));
+        }
+        return List.of();
+    }
+
+    /** P3's body over its 64 KB (§5.3): field {@code body}, code {@code too-many}; a negative size is unknown. */
+    public static FieldError bodyTooLarge(long bytes) {
+        return new FieldError("body", ClientFunctions.TOO_MANY, "The query body is " + (bytes < 0 ? "larger than "
+                + ClientFunctions.MAX_BODY_BYTES : bytes) + " bytes; it may be at most " + ClientFunctions.MAX_BODY_BYTES
+                + ". Ask for fewer indices per query.");
+    }
+
     // ------------------------------------------------------------------ P3: time series at pixels
 
     /**

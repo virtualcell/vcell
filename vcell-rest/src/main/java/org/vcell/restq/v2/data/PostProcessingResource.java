@@ -254,18 +254,9 @@ public class PostProcessingResource {
             @Context HttpHeaders headers) throws DataAccessException, SQLException {
         requireServed();
         BulkRepresentations.Form form = representations.negotiate(headers);
-        List<FieldError> errors = new ArrayList<>();
-        List<String> sent = routingContext.queryParam(FieldValuesMapper.TIME_INDEX_PARAM);
-        if (sent == null || sent.isEmpty() || sent.get(0) == null || sent.get(0).isEmpty()) {
-            errors.add(new FieldError(FieldValuesMapper.TIME_INDEX_PARAM, FieldError.REQUIRED,
-                    "Send the post-processing time's index into …/post-processing's times."));
-        } else if (sent.size() > 1) {
-            errors.add(new FieldError(FieldValuesMapper.TIME_INDEX_PARAM, FieldError.INVALID_VALUE,
-                    "Send timeIndex once."));
-        } else if (FieldValuesMapper.timeIndexOf(sent.get(0)) == null) {
-            errors.add(new FieldError(FieldValuesMapper.TIME_INDEX_PARAM, FieldError.INVALID_VALUE,
-                    "The time index is a whole number, an index into …/post-processing's times."));
-        }
+        // every occurrence, not only the first the annotated parameter receives: a repeated one is refused
+        List<FieldError> errors = new ArrayList<>(PostProcessingMapper.validateImageQuery(
+                routingContext.queryParam(FieldValuesMapper.TIME_INDEX_PARAM)));
         ResolvedDataset dataset = NonSpatialTablesResource.resolve(callers, securityIdentity, store, anonymousReads,
                 simulationId, jobIndex, errors);
         int index = FieldValuesMapper.timeIndexOf(timeIndex);
@@ -361,7 +352,7 @@ public class PostProcessingResource {
         long bodyBytes = routingContext.request().bytesRead();
         if (bodyBytes > ClientFunctions.MAX_BODY_BYTES) {
             // a Content-Length understating the body (the filter checked the declared length)
-            errors.add(bodyTooLarge(bodyBytes));
+            errors.add(PostProcessingMapper.bodyTooLarge(bodyBytes));
         }
         errors.addAll(PostProcessingMapper.validateQuery(query));
         ResolvedDataset dataset = NonSpatialTablesResource.resolve(callers, securityIdentity, store, anonymousReads,
@@ -373,13 +364,6 @@ public class PostProcessingResource {
     }
 
     // ------------------------------------------------------------------ helpers
-
-    /** P3's body over its 64 KB (§5.3): {@code 400 validation-failed}, field {@code body}, code {@code too-many}. */
-    static FieldError bodyTooLarge(long bytes) {
-        return new FieldError("body", ClientFunctions.TOO_MANY, "The query body is " + (bytes < 0 ? "larger than "
-                + ClientFunctions.MAX_BODY_BYTES : bytes) + " bytes; it may be at most " + ClientFunctions.MAX_BODY_BYTES
-                + ". Ask for fewer indices per query.");
-    }
 
     private void requireServed() {
         if (!served) {

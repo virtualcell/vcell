@@ -164,7 +164,7 @@ public class FieldValuesQueryBodyLimit {
         }
         if (postProcessing) {
             return problemResponses.of(ProblemType.VALIDATION_FAILED, "The query body is over its limit of " + limit
-                    + " bytes.", List.of(PostProcessingResource.bodyTooLarge(bytes)), null);
+                    + " bytes.", List.of(org.vcell.api.mapping.data.PostProcessingMapper.bodyTooLarge(bytes)), null);
         }
         if (bundle) {
             return problemResponses.of(ProblemType.VALIDATION_FAILED, "The query body is over its limit of " + limit
