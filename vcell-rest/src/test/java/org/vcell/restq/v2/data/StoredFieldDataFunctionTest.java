@@ -666,7 +666,7 @@ public class StoredFieldDataFunctionTest {
             // every pass is checked, so the negative control shows each path failing on its own
             List<String> failures = new java.util.ArrayList<>();
             for (String pass : new String[]{"GET resampling", "GET reading the resampled file", "POST query resampling",
-                    "time series resampling"}) {
+                    "time series resampling", "line scan resampling"}) {
                 boolean resampling = pass.endsWith("resampling");
                 if (resampling) {
                     deleteResampledFiles();
@@ -681,9 +681,17 @@ public class StoredFieldDataFunctionTest {
                         values(get(sim, BIG_FUNCTION, 1, ARROW), ARROW);
                     } else if (pass.startsWith("POST")) {
                         values(postQuery(sim, FieldValuesMapper.queryOf("h", 1, null, context), ARROW), ARROW);
-                    } else {
+                    } else if (pass.startsWith("time series")) {
                         Response r = bob(true).contentType("application/json").body(objectMapper.writeValueAsString(series))
                                 .post("/api/v2/data/simulations/" + sim + "/jobs/0/time-series/query");
+                        assertEquals(200, r.statusCode(), pass + ": " + r.asString());
+                    } else {
+                        var scan = new org.vcell.api.dto.data.LineScanQuery(org.vcell.api.mapping.data.MeshMapper.MESH_ID, 1,
+                                BIG_FUNCTION, org.vcell.api.dto.data.LineScanSelection.VOLUME,
+                                new org.vcell.api.dto.data.IndexPoints(org.vcell.api.dto.data.IndexPoints.KIND,
+                                        List.of(111, 112, 113), null), null);
+                        Response r = bob(true).contentType("application/json").body(objectMapper.writeValueAsString(scan))
+                                .post("/api/v2/data/simulations/" + sim + "/jobs/0/line-scan/query");
                         assertEquals(200, r.statusCode(), pass + ": " + r.asString());
                     }
                 } finally {

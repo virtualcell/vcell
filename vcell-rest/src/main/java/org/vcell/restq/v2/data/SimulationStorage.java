@@ -287,8 +287,9 @@ public final class SimulationStorage implements DatasetStorage {
                 // looked up as evaluation looks it up, first thing (fieldFunctionSubstitution): by name among the
                 // results' owner's field data, so a set replaced under the same name is another key
                 specs = controller.getFieldDataIdentifierSpecs(calls.toArray(new FieldFunctionArguments[0]), id.getOwner());
-            } catch (DataAccessException e) {
-                // not found, or no lookup installed: evaluation fails the same way and reports it
+            } catch (org.vcell.util.ObjectNotFoundException e) {
+                // no set of that name: evaluation fails the same way and reports it. Any other failure (no lookup
+                // installed, the database) is the read's failure, as evaluation's would be
                 return new FieldDataInputs("unresolved", 0);
             }
             StringBuilder stamp = new StringBuilder();
@@ -299,10 +300,16 @@ public final class SimulationStorage implements DatasetStorage {
                 // the set's identity and its files at the call's time: what a resampled file is made from. Not the
                 // resampled file itself, which the first read writes (its version would change under that read)
                 stamp.append(set.getKey()).append(' ');
-                if (controller.getVCData(set) instanceof SimulationData setData) {
-                    for (File f : setData.getPDEDataFilesOf(time)) {
-                        stamp.append(f == null ? "-" : stamp(f)).append(' ');
+                try {
+                    if (controller.getVCData(set) instanceof SimulationData setData) {
+                        for (File f : setData.getPDEDataFilesOf(time)) {
+                            stamp.append(f == null ? "-" : stamp(f)).append(' ');
+                        }
                     }
+                } catch (DataAccessException | IOException e) {
+                    // the set's files cannot be read (moved, or no data at that time): its key still versions it, and
+                    // evaluation, which may only read an existing resampled file, decides whether the read fails
+                    stamp.append("unreadable ");
                 }
                 stamp.append('|');
                 if (!data.getFieldDataFile(id, spec.getFieldFuncArgs()).exists()) {

@@ -245,7 +245,8 @@ public final class FieldReader {
 
     /**
      * The {@code valuesVersion} (the {@code ETag}) {@link #read} would answer, from {@code stat}s only (§4.2): no block
-     * is read, no memory reserved. A subdomain is not checked against the mesh (a version never issued never matches).
+     * is read, no memory reserved. A function that reads field data also looks its sets up in the owner's field data
+     * list (one database query, as its evaluation makes; CD-19). A subdomain is not checked against the mesh (a version never issued never matches).
      */
     public String valuesVersion(ResolvedDataset dataset, String variable, int timeIndex, String subdomain,
                                 BulkRepresentations.Form form) throws DataAccessException {
