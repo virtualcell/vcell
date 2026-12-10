@@ -50,6 +50,10 @@ public class FieldValuesQueryBodyLimit {
     @ConfigProperty(name = DatasetInfoResource.ANONYMOUS_SETTING, defaultValue = "true")
     boolean anonymousReads;
 
+    /** Off, the post-processing query is left to its endpoint, which answers {@code 404}. */
+    @ConfigProperty(name = PostProcessingResource.SERVED_SETTING, defaultValue = "true")
+    boolean postProcessingServed;
+
     @ConfigProperty(name = TimeSeriesResource.BODY_MAX_SETTING, defaultValue = "1048576")
     long timeSeriesBodyMaxBytes;
 
@@ -125,6 +129,9 @@ public class FieldValuesQueryBodyLimit {
         String path = request.getUriInfo().getPath();
         boolean bundle = isBundleQueryPath(path);
         boolean postProcessing = !bundle && isPostProcessingQueryPath(path);
+        if (postProcessing && !postProcessingServed) {
+            return null;
+        }
         boolean timeSeries = !bundle && !postProcessing && isTimeSeriesQueryPath(path);
         if (!bundle && !postProcessing && !timeSeries && !isQueryPath(path)) {
             return null;

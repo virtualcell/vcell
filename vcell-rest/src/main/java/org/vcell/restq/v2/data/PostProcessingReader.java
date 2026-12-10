@@ -154,7 +154,7 @@ public final class PostProcessingReader {
                 }
                 long pixels = PostProcessingMapper.pixelCount(PostProcessingMapper.imageOf(catalogue, variable));
                 requireResultWithin(pixels, form);
-                reservation.resize(heldBytes(pixels, form));
+                reservation.resize(heldBytes(pixels, form, FieldReader.arrowBatchBytes(pixels, ArrowStream.DEFAULT_BATCH_VALUES)));
                 double time = catalogue.times().get(timeIndex);
                 DataOperationResults r = storage.get().postProcessing(dataset.dataIdentifier(),
                         new DataOperation.DataProcessingOutputDataValuesOP(dataset.dataIdentifier(), variable,
@@ -232,7 +232,8 @@ public final class PostProcessingReader {
                             + (dataset.share().anonymous() ? " for visitors who are not signed in" : "")
                             + ". Ask for fewer post-processing times (the window or step) or fewer variables.");
                 }
-                reservation.resize(heldBytes(values, form) + 16 * largest);
+                long arrowBytes = timeSeriesArrowBytes(query, times);
+                reservation.resize(heldBytes(values, form, arrowBytes) + 16 * largest);
                 DataOperationResults r = storage.get().postProcessing(dataset.dataIdentifier(),
                         new DataOperation.DataProcessingOutputTimeSeriesOP(dataset.dataIdentifier(),
                                 PostProcessingMapper.toJobSpec(query, catalogue.times()), null,
@@ -251,7 +252,7 @@ public final class PostProcessingReader {
                     throw new DataAccessException("the post-processing time series of " + dataset + ": " + e.getMessage(), e);
                 }
                 reservation.countRead(8 * read);
-                reservation.resize(heldBytes(values, form));
+                reservation.resize(heldBytes(values, form, arrowBytes));
                 lg.info("post-processing time series of {}: {} variables x {} times, {} values, {} values read, {} ({} ms)",
                         dataset, query.variables().size(), times, values, read, form,
                         (System.nanoTime() - started) / 1_000_000);
@@ -304,10 +305,26 @@ public final class PostProcessingReader {
         }
     }
 
-    /** The bytes the response holds: the answer's doubles, and the JSON form's boxed values or the Arrow batch. */
-    static long heldBytes(long values, BulkRepresentations.Form form) {
-        long answer = 8 * values + OVERHEAD_BYTES;
-        return form == BulkRepresentations.Form.JSON ? answer + JSON_BYTES_PER_VALUE * values : answer + 8 * values;
+    /**
+     * The bytes the response holds: the answer's doubles and the DTO's boxed values (both forms: the DTO is always built);
+     * for Arrow, also the unboxed copy the stream writes from and its batch ({@code arrowBytes}, off-heap).
+     */
+    static long heldBytes(long values, BulkRepresentations.Form form, long arrowBytes) {
+        long answer = (8 + JSON_BYTES_PER_VALUE) * values + OVERHEAD_BYTES;
+        return form == BulkRepresentations.Form.JSON ? answer : answer + 8 * values + arrowBytes;
+    }
+
+    /**
+     * P3's Arrow batch: one float64 vector per column (the time, then each variable and index), each of the rows
+     * {@code PostProcessingMapper.toArrow} puts in a batch, plus the Fields and metadata of each column.
+     */
+    static long timeSeriesArrowBytes(PostProcessingTimeSeriesQuery query, int times) {
+        long columns = 1;
+        for (List<Integer> list : query.indices()) {
+            columns += list.size();
+        }
+        int batchRows = (int) Math.max(1, ArrowStream.DEFAULT_BATCH_VALUES / columns);
+        return columns * (FieldReader.arrowVectorBytes(times, batchRows, 8) + 512);
     }
 
     static String infoVersion(ResolvedDataset dataset, String fingerprint) {

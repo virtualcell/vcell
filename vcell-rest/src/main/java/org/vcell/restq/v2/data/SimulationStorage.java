@@ -127,7 +127,8 @@ public final class SimulationStorage implements DatasetStorage {
             return null;
         }
         File log = locator.getLogFile();
-        String stamp = stamp(log) + "|" + stamp(locator.getFunctionsFile(false));
+        // and the post-processing file info.outputs.postProcessing reports: its appearing or going changes the version
+        String stamp = stamp(log) + "|" + stamp(locator.getFunctionsFile(false)) + "|" + stamp(locator.getPostProcessFile());
         String dataFile = nonSpatialDataFile(log);
         if (dataFile == null) {
             return stamp;

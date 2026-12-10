@@ -557,6 +557,29 @@ public class PostProcessingResourceTest {
     }
 
     /**
+     * The post-processing file is part of the results' version: when it appears after info was read (or goes), info is
+     * read again, not answered from the cache, and the endpoints follow. Without it in the version (the negative control,
+     * the cache left as it was) info would still say false.
+     */
+    @Test
+    public void aPostProcessingFileThatAppearsChangesInfo() throws Exception {
+        use(install(FV3D, true));
+        KeyValue sim = bobsSimulation();
+        Response before = as(Caller.BOB).get(DatasetInfoResourceTest.info(sim, 0));
+        assertFalse(objectMapper.readValue(before.asString(), DatasetInfo.class).outputs().postProcessing());
+        assertProblem(as(Caller.BOB).get(info(sim)), 400, ProblemType.VALIDATION_FAILED);
+        Path user = storage.primary.toPath().resolve(ViewerDataStorageTest.OWNER.getName());
+        ViewerDataStorageTest.readOnly(storage.primary.toPath(), false);
+        Files.copy(FV3D.dir().resolve("SimID_1003_0_.hdf5"), user.resolve("SimID_1003_0_.hdf5"));
+        ViewerDataStorageTest.readOnly(storage.primary.toPath(), true);
+        Response after = as(Caller.BOB).header("If-None-Match", before.header("ETag")).get(DatasetInfoResourceTest.info(sim, 0));
+        after.then().statusCode(200);
+        assertTrue(objectMapper.readValue(after.asString(), DatasetInfo.class).outputs().postProcessing());
+        as(Caller.BOB).get(info(sim)).then().statusCode(200);
+        assertReservationsReleased();
+    }
+
+    /**
      * Results that never write a post-processing file (moving boundary; also FEniCSx and spatial Smoldyn): info
      * says so, and every endpoint answers the typed {@code 400 no-output}, never a 500. RPC answers no info for them (null,
      * or once the missing-file fix lands, a "no post-processing output" DataAccessException for values).

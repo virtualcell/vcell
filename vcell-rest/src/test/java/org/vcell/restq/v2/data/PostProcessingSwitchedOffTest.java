@@ -38,6 +38,11 @@ public class PostProcessingSwitchedOffTest {
         DatasetInfoResourceTest.assertProblem(given().contentType("application/json").accept("application/json")
                 .body("{\"variables\":[\"fluor\"],\"indices\":[[0]],\"fromTimeIndex\":0,\"toTimeIndex\":0}")
                 .post(job + "/time-series/query"), 404, ProblemType.NOT_FOUND);
+        // the body limit filter leaves it to the endpoint: a body over 64 KB is 404 too, not 400
+        String big = "{\"variables\":[\"fluor\"],\"indices\":[[" + "1,".repeat(40_000) + "1]],\"fromTimeIndex\":0,"
+                + "\"toTimeIndex\":0}";
+        DatasetInfoResourceTest.assertProblem(given().contentType("application/json").accept("application/json")
+                .body(big).post(job + "/time-series/query"), 404, ProblemType.NOT_FOUND);
         given().get("/api/v2/capabilities").then().statusCode(200)
                 .body("featureGroups", not(hasItem(Capabilities.FEATURE_DATA_POST_PROCESSING)))
                 .body("featureGroups", hasItem(Capabilities.FEATURE_DATA_TIME_SERIES));
