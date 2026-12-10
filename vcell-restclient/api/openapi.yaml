@@ -4832,9 +4832,7 @@ paths:
             \ more work than one request may (simplify the function), the JSON form\
             \ would have more values than its limit (ask for application/vnd.apache.arrow.stream,\
             \ or for one subdomain), or the field more values than one response may\
-            \ carry (export the results instead). Also when a caller who is not signed\
-            \ in (no token, or a login with no linked VCell account) asks for more\
-            \ than this server reads for such callers at once: sign in."
+            \ carry (export the results instead)."
         "415":
           content:
             application/problem+json:
@@ -5174,13 +5172,14 @@ paths:
           description: "Problem request-too-large: a body over its limit (1 MB), more\
             \ than 64 series or regions, more than 65,536 points a series, or more\
             \ than 65,536 samples in a line scan (code too-many). Problem too-large:\
-            \ the answer would have more values than one response may carry, the request\
-            \ would read more values from storage than one request may (ask for fewer\
-            \ saved times per request), RPC's own job-size rule, or the JSON form\
-            \ over its limit (ask for application/vnd.apache.arrow.stream). Also when\
-            \ a caller who is not signed in (no token, or a login with no linked VCell\
-            \ account) asks for more than this server reads for such callers at once:\
-            \ sign in."
+            \ the answer would have more values than one response may carry (a line\
+            \ scan: more samples than the server's JSON limit), the request would\
+            \ read more values from storage than one request may (ask for fewer saved\
+            \ times per request), RPC's own job-size rule, or the JSON form over its\
+            \ limit (ask for application/vnd.apache.arrow.stream). Also when a caller\
+            \ who is not signed in (no token, or a login with no linked VCell account)\
+            \ asks for more than this server reads for such callers at once: sign\
+            \ in."
         "415":
           content:
             application/problem+json:
@@ -5921,13 +5920,14 @@ paths:
           description: "Problem request-too-large: a body over its limit (1 MB), more\
             \ than 64 series or regions, more than 65,536 points a series, or more\
             \ than 65,536 samples in a line scan (code too-many). Problem too-large:\
-            \ the answer would have more values than one response may carry, the request\
-            \ would read more values from storage than one request may (ask for fewer\
-            \ saved times per request), RPC's own job-size rule, or the JSON form\
-            \ over its limit (ask for application/vnd.apache.arrow.stream). Also when\
-            \ a caller who is not signed in (no token, or a login with no linked VCell\
-            \ account) asks for more than this server reads for such callers at once:\
-            \ sign in."
+            \ the answer would have more values than one response may carry (a line\
+            \ scan: more samples than the server's JSON limit), the request would\
+            \ read more values from storage than one request may (ask for fewer saved\
+            \ times per request), RPC's own job-size rule, or the JSON form over its\
+            \ limit (ask for application/vnd.apache.arrow.stream). Also when a caller\
+            \ who is not signed in (no token, or a login with no linked VCell account)\
+            \ asks for more than this server reads for such callers at once: sign\
+            \ in."
         "415":
           content:
             application/problem+json:
@@ -6119,13 +6119,14 @@ paths:
           description: "Problem request-too-large: a body over its limit (1 MB), more\
             \ than 64 series or regions, more than 65,536 points a series, or more\
             \ than 65,536 samples in a line scan (code too-many). Problem too-large:\
-            \ the answer would have more values than one response may carry, the request\
-            \ would read more values from storage than one request may (ask for fewer\
-            \ saved times per request), RPC's own job-size rule, or the JSON form\
-            \ over its limit (ask for application/vnd.apache.arrow.stream). Also when\
-            \ a caller who is not signed in (no token, or a login with no linked VCell\
-            \ account) asks for more than this server reads for such callers at once:\
-            \ sign in."
+            \ the answer would have more values than one response may carry (a line\
+            \ scan: more samples than the server's JSON limit), the request would\
+            \ read more values from storage than one request may (ask for fewer saved\
+            \ times per request), RPC's own job-size rule, or the JSON form over its\
+            \ limit (ask for application/vnd.apache.arrow.stream). Also when a caller\
+            \ who is not signed in (no token, or a login with no linked VCell account)\
+            \ asks for more than this server reads for such callers at once: sign\
+            \ in."
         "415":
           content:
             application/problem+json:
@@ -6837,9 +6838,9 @@ paths:
             \ 16 arrays, 65,536 indices or 1,000 rows (code too-many); an array path\
             \ is not a plain relative path or names no array of the bundle, indices\
             \ are not strictly increasing from 0 or lie outside a row, the arrays'\
-            \ rows differ in length, a row is negative, or one row is more values\
-            \ than one reply (code invalid-value); a row is past the arrays' rows\
-            \ (code out-of-range); the results are not FEniCSx results (code unsupported-format)."
+            \ rows differ in length, or a row is negative (code invalid-value); a\
+            \ row is past the arrays' rows (code out-of-range); the results are not\
+            \ FEniCSx results (code unsupported-format)."
         "401":
           content:
             application/problem+json:
@@ -6893,9 +6894,10 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem request-too-large: a body over 1 MB (code too-many\
             \ on field body). Problem too-large: the samples need more server memory\
-            \ than one read may hold. Also when a caller who is not signed in (no\
-            \ token, or a login with no linked VCell account) asks for more than this\
-            \ server reads for such callers at once: sign in."
+            \ than one read may hold, or one row of the JSON form is more values than\
+            \ one JSON reply (ask for Arrow). Also when a caller who is not signed\
+            \ in (no token, or a login with no linked VCell account) asks for more\
+            \ than this server reads for such callers at once: sign in."
         "415":
           content:
             application/problem+json:
@@ -8083,13 +8085,14 @@ paths:
           description: "Problem request-too-large: a body over its limit (1 MB), more\
             \ than 64 series or regions, more than 65,536 points a series, or more\
             \ than 65,536 samples in a line scan (code too-many). Problem too-large:\
-            \ the answer would have more values than one response may carry, the request\
-            \ would read more values from storage than one request may (ask for fewer\
-            \ saved times per request), RPC's own job-size rule, or the JSON form\
-            \ over its limit (ask for application/vnd.apache.arrow.stream). Also when\
-            \ a caller who is not signed in (no token, or a login with no linked VCell\
-            \ account) asks for more than this server reads for such callers at once:\
-            \ sign in."
+            \ the answer would have more values than one response may carry (a line\
+            \ scan: more samples than the server's JSON limit), the request would\
+            \ read more values from storage than one request may (ask for fewer saved\
+            \ times per request), RPC's own job-size rule, or the JSON form over its\
+            \ limit (ask for application/vnd.apache.arrow.stream). Also when a caller\
+            \ who is not signed in (no token, or a login with no linked VCell account)\
+            \ asks for more than this server reads for such callers at once: sign\
+            \ in."
         "415":
           content:
             application/problem+json:
@@ -8276,7 +8279,10 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem not-found: no such simulation, not one the caller\
             \ can read, no such job index, or no such mesh (non-spatial results have\
-            \ none). Problem no-results: the simulation has no results for this job."
+            \ none). Problem no-results: the simulation has no results for this job\
+            \ yet (it has not run, or has written nothing readable yet). While a run\
+            \ of the simulation is active this can turn into results: ask again later;\
+            \ it does not mean the run failed."
         "426":
           content:
             application/problem+json:
@@ -9486,13 +9492,14 @@ paths:
           description: "Problem request-too-large: a body over its limit (1 MB), more\
             \ than 64 series or regions, more than 65,536 points a series, or more\
             \ than 65,536 samples in a line scan (code too-many). Problem too-large:\
-            \ the answer would have more values than one response may carry, the request\
-            \ would read more values from storage than one request may (ask for fewer\
-            \ saved times per request), RPC's own job-size rule, or the JSON form\
-            \ over its limit (ask for application/vnd.apache.arrow.stream). Also when\
-            \ a caller who is not signed in (no token, or a login with no linked VCell\
-            \ account) asks for more than this server reads for such callers at once:\
-            \ sign in."
+            \ the answer would have more values than one response may carry (a line\
+            \ scan: more samples than the server's JSON limit), the request would\
+            \ read more values from storage than one request may (ask for fewer saved\
+            \ times per request), RPC's own job-size rule, or the JSON form over its\
+            \ limit (ask for application/vnd.apache.arrow.stream). Also when a caller\
+            \ who is not signed in (no token, or a login with no linked VCell account)\
+            \ asks for more than this server reads for such callers at once: sign\
+            \ in."
         "415":
           content:
             application/problem+json:
@@ -9913,13 +9920,14 @@ paths:
           description: "Problem request-too-large: a body over its limit (1 MB), more\
             \ than 64 series or regions, more than 65,536 points a series, or more\
             \ than 65,536 samples in a line scan (code too-many). Problem too-large:\
-            \ the answer would have more values than one response may carry, the request\
-            \ would read more values from storage than one request may (ask for fewer\
-            \ saved times per request), RPC's own job-size rule, or the JSON form\
-            \ over its limit (ask for application/vnd.apache.arrow.stream). Also when\
-            \ a caller who is not signed in (no token, or a login with no linked VCell\
-            \ account) asks for more than this server reads for such callers at once:\
-            \ sign in."
+            \ the answer would have more values than one response may carry (a line\
+            \ scan: more samples than the server's JSON limit), the request would\
+            \ read more values from storage than one request may (ask for fewer saved\
+            \ times per request), RPC's own job-size rule, or the JSON form over its\
+            \ limit (ask for application/vnd.apache.arrow.stream). Also when a caller\
+            \ who is not signed in (no token, or a login with no linked VCell account)\
+            \ asks for more than this server reads for such callers at once: sign\
+            \ in."
         "415":
           content:
             application/problem+json:
