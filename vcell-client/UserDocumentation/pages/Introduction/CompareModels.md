@@ -28,12 +28,13 @@ page:
 
 ![](../../images/CompareModelsKey.png)
 
-- A plain icon: the same in both models.
-- **X** on a folder: something inside it differs. Follow the X marks down the tree to the items that
-  changed.
-- **?** and orange text: altered, in both models with a different value.
-- **N** and blue text: new, only in the modified model.
-- **R** and red text: removed, only in the baseline.
+- A plain folder or a green dot: the same in both models.
+- **Gold dot badge** on a folder: modified, something inside it differs. Follow these badges down the
+  tree to the items that changed.
+- **Orange ? badge** on a folder, or **?** beside an item, and orange text: altered, in both models
+  with a different value.
+- **Blue + badge** on a folder, or a blue dot, and blue text: new, only in the modified model.
+- **Red × badge** on a folder, or a red dot, and red text: removed, only in the baseline.
 
 Hovering over an item says the same ("New ...", "Removed ...", "Altered ...").
 
