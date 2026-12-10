@@ -86,8 +86,11 @@ import org.vcell.util.DataAccessException;
  */
 public final class FieldReader {
 
-    /** Changes whenever the values read from the same files change (masking rules): every block version changes. */
-    static final String BLOCK_VERSION = "field-block/1";
+    /**
+     * Changes whenever the values read from the same files change (masking rules): every block version changes. 2: a
+     * Chombo function's NaN values are missing (CD-14 (2)), so a client holding version 1's NaN must not get a 304.
+     */
+    static final String BLOCK_VERSION = "field-block/2";
 
     /**
      * Changes whenever the representation of the same values changes: every {@code valuesVersion} changes. 2: a
@@ -486,6 +489,17 @@ public final class FieldReader {
             missing.or(sentinel);
         }
         try {
+        } else if (format == ResultsFormat.CHOMBO) {
+            // CD-14 (2), lead architect 2026-12-10: a Chombo function is evaluated through DSI, whose arguments carry
+            // NaN for the sentinel, so its values outside the domain are NaN; they are missing, as outside the domain
+            // on finite volume (FM-5). Chombo results cannot tell such a NaN from one the expression makes inside the
+            // domain (0/0) without reading every argument again, so every NaN of a Chombo function is missing. The
+            // desktop fills missing Chombo values with NaN (FieldValuesMapper.fillFor), so it reads what RPC gives.
+            for (int i = 0; i < values.length; i++) {
+                if (Double.isNaN(values[i])) {
+                    missing.set(i);
+                }
+            }
             // FM-5, by the kind the values are indexed by; nothing for a mesh that cannot tell (Chombo, moving boundary,
             // results without subdomain names)
             missing.or(FieldValuesMapper.outsideDomain(mesh, kind, v.domain()));
