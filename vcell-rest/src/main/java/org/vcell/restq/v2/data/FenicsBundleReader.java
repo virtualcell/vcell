@@ -521,7 +521,7 @@ public final class FenicsBundleReader {
         SimResampleInfoProvider id = dataset.dataIdentifier();
         // only primary storage is looked at before the secondary permit is taken: a secondary stall holds at most the
         // secondary permits' workers
-        return w.call(dataset.share(), what, () -> store.fenicsBundleOnPrimary(id) || store.onPrimary(id) ? read.call()
-                : w.onSecondary(what, read));
+        return ResultsInProgress.guard(dataset, () -> w.call(dataset.share(), what, () -> store.fenicsBundleOnPrimary(id) || store.onPrimary(id) ? read.call()
+                : w.onSecondary(what, read)));
     }
 }

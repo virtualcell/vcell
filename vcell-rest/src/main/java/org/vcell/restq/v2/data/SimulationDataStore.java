@@ -837,7 +837,8 @@ public class SimulationDataStore {
     private <T> T onStorage(DatasetStorage store, ResolvedDataset dataset, String what,
                             java.util.concurrent.Callable<T> read) throws DataAccessException {
         DataStorageWorkers w = workers();
-        return w.call(dataset.share(), what, () -> store.onPrimary(dataset.dataIdentifier()) ? read.call() : w.onSecondary(what, read));
+        return ResultsInProgress.guard(dataset, () -> w.call(dataset.share(), what,
+                () -> store.onPrimary(dataset.dataIdentifier()) ? read.call() : w.onSecondary(what, read)));
     }
 
     private static String version(DatasetStorage store, ResolvedDataset dataset) throws DataAccessException {
