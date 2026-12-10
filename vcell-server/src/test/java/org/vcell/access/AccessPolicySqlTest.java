@@ -992,7 +992,7 @@ public class AccessPolicySqlTest {
 	// fixtures
 	// ------------------------------------------------------------------------------------------------------
 
-	private static void createTables(Connection con, DatabaseSyntax syntax) throws SQLException {
+	static void createTables(Connection con, DatabaseSyntax syntax) throws SQLException {
 		// as init.sql: bigint keys on PostgreSQL, NUMBER on Oracle
 		String n = syntax == DatabaseSyntax.ORACLE ? "NUMBER" : "BIGINT";
 		String v = syntax == DatabaseSyntax.ORACLE ? "VARCHAR2(255)" : "VARCHAR(255)";
@@ -1025,7 +1025,7 @@ public class AccessPolicySqlTest {
 		}
 	}
 
-	private static void insertFixtures(Connection con) throws SQLException {
+	static void insertFixtures(Connection con) throws SQLException {
 		try (Statement s = con.createStatement()) {
 			for (int u : new int[]{0, 101, 102, 103, 104, 105, 106}) {
 				s.executeUpdate("INSERT INTO vc_userinfo VALUES (" + u + ")");

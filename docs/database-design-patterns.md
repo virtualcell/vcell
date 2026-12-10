@@ -550,6 +550,14 @@ owner's `userid`, a bound key, no CLOB read, the same SQL on Oracle and PostgreS
 about access. Tests: `FieldDataDbDriverSqlTest` (Oracle_IT, Oracle and PostgreSQL, with the PostgreSQL plan on both
 primary keys) and vcell-rest's field data endpoint tests (PostgreSQL, `init.sql`).
 
+The legacy RPC data reads use the same decisions (`org.vcell.access.RpcDataReadAccess`, vcell-server, called by vcell-api's
+`RpcRestlet` before a call reaches the data service): `canReadResults` for each simulation a call names (a CSV export's
+further simulations included), `canReadFieldData` for field data. The owner a call names locates the files, so it is
+compared with the database's: for a simulation one primary-key lookup of `vc_simulation` joined to `vc_userinfo`
+(`ownerRef`, `userid`; a bound key, the same SQL on Oracle and PostgreSQL, no new index), for field data
+`FieldDataDbDriver.fieldData`. Owners never change, so they are cached (10 minutes, 10,000 entries) beside the policy's
+own cache. Tests: `RpcDataReadAccessTest` (Fast) and `RpcDataReadAccessSqlTest` (Oracle_IT, Oracle and PostgreSQL).
+
 **Documents: owner, lists and support staff** (`AccessPolicy`; documents design §5.3, Q-12, build step 2). The four
 document types are BioModel, MathModel, geometry and image versions (`vc_biomodel`, `vc_mathmodel`, `vc_geometry`,
 `vc_image`). Everything below reads only the version row and `vc_group`, `vc_specialusers` and `vc_userinfo`, with bind

@@ -59,6 +59,9 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   `GET /api/v2/users/me` (`getMyAccount`) for the signed-in user's account and VCell roles; `GET
   /api/v1/users/mappedUser` stays for now (`docs/api-v2-identity-events-design.md` ID-9).
 
+### Security
+- Data service: RPC data reads (results, field data, exports) check read access, by the same rules as `/api/v2`.
+
 ## [8.3.9.01] - 2026-12-08
 
 **Highlights.** Long Langevin (SpringSaLaD) batch runs show their estimated duration as soon as the solver

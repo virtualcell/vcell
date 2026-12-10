@@ -98,6 +98,16 @@ public class RestDatabaseService {
 		return databaseUser;
 	}
 
+	/**
+	 * Refuses an RPC call to the data service unless {@code rpcCaller} may read every data set it names
+	 * ({@link org.vcell.access.RpcDataReadAccess}).
+	 *
+	 * @param rpcCaller the user the call acts as, from {@link #getRpcCaller}
+	 */
+	public void requireRpcDataReadable(User rpcCaller, String method, Object[] args) throws DataAccessException {
+		this.databaseServerImpl.getRpcDataReadAccess().requireReadable(rpcCaller, method, args);
+	}
+
 	public SpecialUser.SPECIAL_CLAIM[] getSpecialClaims(User user) throws DataAccessException {
 		SpecialUser userWithClaims = localAdminDbServer.getUser(user.getName());
 		return userWithClaims.getMySpecials();
