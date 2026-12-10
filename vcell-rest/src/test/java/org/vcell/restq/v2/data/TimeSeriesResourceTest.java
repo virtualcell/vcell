@@ -883,4 +883,29 @@ public class TimeSeriesResourceTest {
         timeSeries(running, ARROW, q);
         assertReservationsReleased();
     }
+
+    /**
+     * The correctness review of the fix above, risk 3: the solver rewrites a moving boundary run's {@code .h5} between
+     * info's metadata read and its mesh read, so only the mesh read fails. For a running dataset info must not be
+     * answered (and cached, by a version built from {@code .log} and {@code .functions}) without spatial fields: it is
+     * {@code no-results}, and the next request, the file readable, has its mesh. A run that has ended keeps info without
+     * spatial fields (#2407 review).
+     */
+    @Test
+    public void aRunningMeshUnreadableAfterTheMetadataIsNoResultsNotInfoWithoutAMesh() throws Exception {
+        use(MeshResourceTest.MOVING_BOUNDARY);
+        KeyValue ended = bobsSimulation();
+        Doc doc = bioModel(NAGIOS);
+        rows.insert(doc.owner(), doc.simKey(), 0, 16, SimulationJobRows.DAY1, SchedulerStatus.RUNNING, SITE, "nodeA", true);
+        KeyValue running = doc.simKey();
+        storage.meshFailure = new org.vcell.util.DataAccessException("mid-write",
+                new io.jhdf.exceptions.HdfException("Invalid object header signature"));
+        MeshResourceTest.assertProblem(as(Caller.BOB, true).get(DatasetInfoResourceTest.info(running, 0)), 404,
+                ProblemType.NO_RESULTS);
+        DatasetInfo endedInfo = info(ended);
+        assertTrue(endedInfo.meshes() == null || endedInfo.meshes().isEmpty(), "an ended run: info without spatial fields");
+        storage.meshFailure = null;
+        DatasetInfo info = info(running);
+        assertFalse(info.meshes() == null || info.meshes().isEmpty(), "the failed read was not kept: the mesh is listed");
+    }
 }

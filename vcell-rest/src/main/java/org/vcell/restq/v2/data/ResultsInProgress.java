@@ -69,12 +69,13 @@ final class ResultsInProgress {
 
     /**
      * True when {@code e} is a failure to parse an HDF5 results file: a jhdf {@link HdfException} anywhere in its cause
-     * chain, or the text of one where a wrapper kept only the message.
+     * chain (or a {@code BufferUnderflowException}, a read past what the file holds yet), or the text of one where a
+     * wrapper kept only the message.
      */
     static boolean isPartialResultsFile(Throwable e) {
         Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         for (Throwable t = e; t != null && seen.add(t); t = t.getCause()) {
-            if (t instanceof HdfException) {
+            if (t instanceof HdfException || t instanceof java.nio.BufferUnderflowException) {
                 return true;
             }
             String message = t.getMessage();

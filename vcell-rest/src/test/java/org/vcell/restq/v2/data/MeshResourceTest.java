@@ -211,6 +211,8 @@ public class MeshResourceTest {
         volatile CountDownLatch meshGate;
         /** Signalled when {@link #mesh} starts waiting on {@link #meshGate}. */
         final CountDownLatch meshWaiting = new CountDownLatch(1);
+        /** When set, {@link #mesh} throws it (the mesh file changed between the metadata read and the mesh read). */
+        volatile DataAccessException meshFailure;
         /** Answers the results as having no saved time yet. */
         volatile boolean noSavedTimes;
         /** When set, changes the metadata {@link #read} answers (a variable the fixture does not have). */
@@ -276,6 +278,10 @@ public class MeshResourceTest {
                         // as a hard mount
                     }
                 }
+            }
+            DataAccessException failure = meshFailure;
+            if (failure != null) {
+                throw failure;
             }
             return real.mesh(fixtureId);
         }
