@@ -34,6 +34,9 @@ public final class ApiV2 {
     /** Swagger tag of the signed-in user's own resources (style guide §5.1: "Users & accounts"). */
     public static final String TAG_USERS = "Users & accounts";
 
+    /** Swagger tag of what is sent to the VCell team: the desktop's error reports (contract-defaults sheet CD-118). */
+    public static final String TAG_SUPPORT = "Support";
+
     /** Swagger tag of what the server itself is and serves (its capabilities, D-16). */
     public static final String TAG_SERVER = "Server";
 

@@ -37,6 +37,8 @@ public class CapabilitiesService {
             Map.entry(Capabilities.FEATURE_DOCUMENTS_GEOMETRIES, Capabilities.AREA_CORE),
             // Phase 5 (run control, status, jobs, events, announcement): added by the PR that completes its step 7 (§4.1)
             Map.entry(Capabilities.FEATURE_SIMULATIONS_RUNS, Capabilities.AREA_CORE),
+            // error reports for VCell support, in place of /api/v0/contactus (contract-defaults sheet CD-118)
+            Map.entry(Capabilities.FEATURE_SUPPORT_ERROR_REPORTS, Capabilities.AREA_CORE),
             Map.entry(Capabilities.FEATURE_DATA_DATASET_INFO, Capabilities.AREA_DATA),
             Map.entry(Capabilities.FEATURE_DATA_MESH, Capabilities.AREA_DATA),
             Map.entry(Capabilities.FEATURE_DATA_FIELD_VALUES, Capabilities.AREA_DATA),

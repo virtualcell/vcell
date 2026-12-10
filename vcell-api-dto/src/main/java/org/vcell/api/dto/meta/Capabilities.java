@@ -40,6 +40,12 @@ public record Capabilities(
     /** Area of the simulation-results and field-data reads under {@code /api/v2/data} (D-22). */
     public static final String AREA_DATA = "data";
 
+    /**
+     * {@code POST /api/v2/support/error-reports}: an error report for VCell support, signed in or not (contract-defaults
+     * sheet CD-118; it replaces {@code POST /api/v0/contactus}).
+     */
+    public static final String FEATURE_SUPPORT_ERROR_REPORTS = "support.error-reports";
+
     /** {@code GET} and {@code PUT /api/v2/users/me/preferences} (the Phase 2 pilot). */
     public static final String FEATURE_USERS_PREFERENCES = "users.preferences";
 
