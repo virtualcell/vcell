@@ -25,6 +25,15 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 - Desktop: a Chombo result's mesh is read over `/api/v2` (`meshes/{meshId}/chombo-file`) whatever the 3D viewer switch
   says (lead architect, 2026-12-09); only `-Dvcell.desktop.dataV2=false` sends it to RPC. A signed-out user can open
   public Chombo results in the 2D viewer with the 3D viewer switch off, as 8.1's guests could.
+- Desktop: non-spatial results (ODE, stochastic, NFSim, SpringSaLaD) can be read over `/api/v2` (NS-6, desktop step 6
+  of `docs/api-v2-nonspatial-results-design.md`), behind a new switch that is **off by default**:
+  `-Dvcell.desktop.dataV2.nonSpatial=true`. With it on, opening a non-spatial result reads its table
+  (`…/tables/values`), the Langevin batch tables, the SpringSaLaD trajectory and the NFSim species from the v2
+  endpoints instead of RPC (`getODEData`, `getLangevinBatchResultSet`, `getLangevinTrajectory`,
+  `getNFSimMolecularConfigurations`), deciding from the dataset's `info` which to read, so an ODE open is two requests
+  instead of four RPCs. A signed-out user can then open and plot public non-spatial results, as 8.1 guests could
+  (`RELEASING.md` item 13). With it off (the default) these calls stay on RPC, and `-Dvcell.desktop.dataV2=false` turns
+  it off too. Failures are reported, never retried over RPC.
 - Help: pages for the FEniCSx finite-element solver (what it supports and does not, when to choose it), for
   running it on the servers or as a Docker quick run, and for the browser 3D field viewer. They are linked from the
   contents, Numerical Solvers, the Simulation Editor, the spatial results overview, Geometry and Kinematics, and the
