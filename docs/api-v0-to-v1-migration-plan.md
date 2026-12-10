@@ -115,10 +115,11 @@ v1 endpoints do (inv §5.1). The intent is that the agreed answers become a shor
 **Contract-defaults rulings (2026-12-10, lead architect).** The ruling sheet
 [`api-v2-contract-defaults.md`](api-v2-contract-defaults.md) (PR #2537) listed 119 values picked by builders and
 never ruled. Ruled on 2026-12-10, each as the sheet recommended unless noted:
-- **Changed in code** (PR "API v2 contract rulings"): CD-8 (`VariableKind` sends `post-processing`), CD-106 (an
-  `errors[].code` catalogue in `FieldError`; every size or work cap answers `413`: CD-12's work limit `413 too-large`,
-  CD-30's and the field-values query's body caps `413 request-too-large`, CD-42's unreachable `400` dropped; the two
-  `413` types kept apart, since they mean different things), CD-107 (`info.version` `2.0.0`, style §6.1's scheme; no
+- **Changed in code** (PR #2543): CD-8 (`VariableKind` sends `post-processing`), CD-106 (an `errors[].code`
+  catalogue in `FieldError`; every size or work cap answers `413`: CD-12's work limit and the 3D viewer's JSON row cap
+  `413 too-large`, CD-30's and the field-values query's body caps `413 request-too-large`, CD-42's unreachable `400`
+  now `413 too-large`, reachable only if a site lowers `json-max-values`; the two `413` types kept apart, since they
+  mean different things), CD-107 (`info.version` `2.0.0`, style §6.1's scheme; no
   placeholder terms), CD-108 (the ten tag names kept, declared in style §5.1's order), CD-109 (no numbers in the
   anonymous `429` text), CD-14 (2) (a Chombo function is missing, not NaN, outside its domain), and the spec text of
   CD-1, CD-7, CD-10, CD-68, CD-84 and CD-89.

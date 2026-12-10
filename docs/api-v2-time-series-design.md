@@ -351,8 +351,9 @@ record LineScan(String variable, VariableKind kind, int timeIndex, @Float64 doub
   functions evaluated over the whole field, the per-kind value pick, the crossing adjustment **with the block**, and
   Chombo's NaN → 0, extracted from `getLineScan` into one method both call (step 2), so RPC and v2 run the same code.
 - **JSON only**: at most 65,536 samples, as points (TS-6, `413 request-too-large`), checked before reading. _2026-12-10
-  (lead architect, CD-42):_ the separate `400 too-many` above `json-max-values` (100,000) was dropped from the code and
-  the spec: the 65,536 cap answers first, so it could not be reached.
+  (lead architect, CD-42):_ the separate `400 too-many` above `json-max-values` (100,000) was dropped from the spec: the
+  65,536 cap answers first at the default. The check stays, as `413 too-large` (CD-106), for a site that lowers
+  `json-max-values` below 65,536.
 
 ---
 

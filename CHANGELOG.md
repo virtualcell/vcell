@@ -27,11 +27,12 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   8.3.x dev or stage desktop then lists a simulation's post-processing variables as variables of unknown type in the
   results viewer's variable list (its Post Processing tab is unaffected); prod 8.1 desktops do not use `/api/v2`.
 - `/api/v2` (breaking): every size or work cap answers `413`. A field-values query body over 64 KB
-  (`…/field-values/query`, with or without `Content-Length`) and a 3D-viewer bundle query body over 1 MB are now
+  (`…/field-values/query`, on simulations and on field data) and a 3D-viewer bundle query body over 1 MB are now
   `413 request-too-large` with `errors[{field: "body", code: "too-many"}]` (were `400 too-many`); a client function
-  over the work limit (`vcell.api.data.function-max-work`) is now `413 too-large` (was `400 too-many`). `400
-  too-many` remains for counts inside a request of valid size (more than 50 functions, too many indices). The line
-  scan's unreachable `400` for more than 100,000 samples is removed from the spec.
+  over the work limit (`vcell.api.data.function-max-work`) and a 3D-viewer samples query whose one JSON row is more
+  values than one JSON reply are now `413 too-large` (were `400 too-many` and `400 invalid-value`). `400
+  too-many` remains for counts inside a request of valid size (more than 50 functions, too many indices). A line
+  scan over the server's JSON limit (`json-max-values`, unreachable at the default 100,000) is now `413 too-large`.
 - `/api/v2`: the `errors[].code` values are catalogued (`FieldError` constants; the full list is in the spec's
   `FieldError.code` description and style guide §9.3). No code changed.
 - `/api/v2`: the anonymous `429` text no longer quotes numbers; the member `reason` (`rate`, `hourly`, `concurrency`)
