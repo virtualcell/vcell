@@ -1066,7 +1066,7 @@ public class ViewerDataResourceTest {
                             rpc.getSimDataBlock(EMPTY, FIXTURE_OWNER, storage.fixtureId, variable, times[t])).getData();
                     String path = job(sim) + "/field-values?variable=" + variable + "&timeIndex=" + t;
                     Response json = as(Caller.BOB).accept("application/json").get(path);
-                    json.then().statusCode(200).body("kind", equalTo(VariableKind.POSTPROCESSING.value()))
+                    json.then().statusCode(200).body("kind", equalTo(VariableKind.POST_PROCESSING.value()))
                             .body("meshId", equalTo(FieldReader.POST_PROCESSING_MESH_ID));
                     FieldValues dto = objectMapper.readValue(json.asString(), FieldValues.class);
                     double[] actual = dto.values().stream().mapToDouble(v -> v == null ? Double.NaN : v).toArray();

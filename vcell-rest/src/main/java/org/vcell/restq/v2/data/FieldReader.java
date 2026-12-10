@@ -253,7 +253,7 @@ public final class FieldReader {
             DatasetInfo info = infos.info(dataset);
             DatasetVariable v = validated(info, variable, timeIndex);
             double time = info.times().get(timeIndex);
-            String fingerprint = v.kind() == VariableKind.POSTPROCESSING
+            String fingerprint = v.kind() == VariableKind.POST_PROCESSING
                     ? POST_PROCESSING_FINGERPRINT + store.postProcessingFingerprint(dataset.dataIdentifier())
                     : store.timeFingerprint(dataset.dataIdentifier(), time, v.function());
             String block = blockVersion(dataset, variable, timeIndex, time, fingerprint);
@@ -280,7 +280,7 @@ public final class FieldReader {
         }
         DatasetVariable v = validated(info, variable, timeIndex);
         double time = info.times().get(timeIndex);
-        if (v.kind() == VariableKind.POSTPROCESSING) {
+        if (v.kind() == VariableKind.POST_PROCESSING) {
             // VD-5: served as stored, on the variable's own grid, not on the dataset's mesh
             return readPostProcessing(dataset, store, id, info, v, timeIndex, time, subdomain, form, reservation);
         }
@@ -434,11 +434,11 @@ public final class FieldReader {
             field = call(() -> {
                 storageReads.incrementAndGet();
                 DatasetStorage.StoredField stored = store.readField(id, v.name(), time, v.function());
-                if (stored.kind() != VariableKind.POSTPROCESSING) {
+                if (stored.kind() != VariableKind.POST_PROCESSING) {
                     throw new DataAccessException("the stored values of post-processing variable " + v.name()
                             + " at time " + time + " are of kind " + stored.kind().value());
                 }
-                return new CachedField(stored.values(), new BitSet(stored.values().length), VariableKind.POSTPROCESSING);
+                return new CachedField(stored.values(), new BitSet(stored.values().length), VariableKind.POST_PROCESSING);
             });
             if (fits(field.values.length)) {
                 cache.put(key, field);
@@ -447,7 +447,7 @@ public final class FieldReader {
         requireWithinFieldMax(field.values.length);
         requireWithinJsonCap(form, field.values.length);
         reservation.resize(reservedBytes(field.values.length, field.values.length, false, form));
-        return new FieldRead(v.name(), VariableKind.POSTPROCESSING, v.domain(), timeIndex, time, POST_PROCESSING_MESH_ID,
+        return new FieldRead(v.name(), VariableKind.POST_PROCESSING, v.domain(), timeIndex, time, POST_PROCESSING_MESH_ID,
                 null, valuesVersion, info.format(), field.values, field.missing, fromCache, reservation, batchValues);
     }
 

@@ -381,7 +381,7 @@ public final class FieldValuesMapper {
                     + variable + "'."));
         } else if (v.kind() == VariableKind.NONSPATIAL) {
             errors.add(new FieldError("variable", NOT_SPATIAL, "'" + variable + "' is not spatial."));
-        } else if (!FIELD_KINDS.contains(v.kind()) && v.kind() != VariableKind.POSTPROCESSING) {
+        } else if (!FIELD_KINDS.contains(v.kind()) && v.kind() != VariableKind.POST_PROCESSING) {
             // post-processing variables are served as stored, on their own grid (docs/api-v2-3d-viewer-data-design.md
             // §4 E1, VD-5); contour variables, and the other kinds, have no field values here
             errors.add(new FieldError("variable", UNSUPPORTED_VARIABLE, "Field values of a " + v.kind().value()

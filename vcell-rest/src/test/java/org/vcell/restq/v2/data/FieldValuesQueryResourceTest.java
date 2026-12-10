@@ -644,7 +644,7 @@ public class FieldValuesQueryResourceTest {
                 {query1("t", "1"), "functions[0].name", FieldError.INVALID_VALUE},
                 {new FieldValuesQuery("g", 0, null, List.of(new FunctionDefinition("g", "1"), new FunctionDefinition("g", "2"))),
                         "functions[1].name", FieldError.DUPLICATE},
-                {new FieldValuesQuery("g", 0, null, List.of(new FunctionDefinition("g", "1", null, VariableKind.POSTPROCESSING))),
+                {new FieldValuesQuery("g", 0, null, List.of(new FunctionDefinition("g", "1", null, VariableKind.POST_PROCESSING))),
                         "functions[0].kind", FieldError.INVALID_VALUE},
         };
         for (Object[] c : cases) {
