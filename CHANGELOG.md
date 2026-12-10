@@ -35,10 +35,27 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   contents, Numerical Solvers, the Simulation Editor, the spatial results overview, Geometry and Kinematics, and the
   Solver tab's "?" for FEniCSx opens the FEniCSx page.
 
+### Fixed
+- Data service: functions of Chombo results in the 3D viewer (VTU field values,
+  `/api/v2/data/.../vtu/field-values` and RPC `getVtuMeshData`) failed with `500` ("unable to find data for variable
+  x"): the evaluation looked every name up as a variable stored in the cell's own domain. Functions are now evaluated
+  as the 2D viewer evaluates them: `x`, `y`, `z` are the cell centre, `t` the time, a function of other functions is
+  substituted, and a variable stored only in another domain is NaN there. A function that has no values on the VTU
+  mesh (a size or field function, a Chombo membrane function, which RPC answered as all zeros) is now `400`
+  `unsupported-variable` with the reason, shown by the desktop. Moving-boundary membrane variables answer "no VTU
+  values" (`400`) instead of failing to evaluate (`500`).
+
 ### Changed
 - Exports (RPC and `/api/v1/export`): export job ids, which also name the export files, are now random positive
   63-bit values from `SecureRandom`, as decided for v2 exports (EX-4). They stay numeric (`long`), so desktops,
   the event mapper and the desktop's export history are unchanged; ids are now up to 19 digits long.
+- Desktop installers: dev (`alpha`) and stage (`test`) installers are now built with the 3D viewer's data over
+  `/api/v2` **on** (`-Dvcell.desktop.dataV2.viewerData=true`), so a signed-out user of those sites can open public
+  FEniCSx, Chombo and moving-boundary results in the 3D viewer; prod (`rel`) installers keep it **off** until the
+  Dec 29 release candidate decides, after a soak on dev (lead architect, 2026-12-09). A new per-site gate,
+  `_client_datav2_viewerdata_enabled` in `docker/swarm/serverconfig-uch.sh` (site config key
+  `VCELL_DATAV2_VIEWERDATA_ENABLED`, install4j compiler variable `dataV2ViewerDataEnabled`), carries it into the four
+  launcher vmoptions blocks, as the field viewer and FEniCSx gates do; every step falls back to `false`.
 - rest-data: `located-samples/query` (B4, the 3D viewer's located FEniCSx samples) keeps parsed segment meshes for
   re-reads instead of re-parsing the VTU mesh on every request (new `vcell.api.data.mesh-cache-bytes`, 64 MB, retained
   from `inflight-bytes` like the non-spatial table cache; `vcell_api_data_mesh_cache_bytes` gauge). The dev soak found

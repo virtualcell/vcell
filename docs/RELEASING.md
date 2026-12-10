@@ -495,6 +495,15 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
   for themselves by editing their installed `vmoptions` file. Because both are on, the cutover's stage rehearsal and
   prod verification include a FEniCSx run and opening its results, and a finite-volume run, in the 3D field viewer.
   See [`docker/build/installers/README.md`](../docker/build/installers/README.md).
+- **The 3D viewer's data over `/api/v2` (`-Dvcell.desktop.dataV2.viewerData`) is on in dev and stage installers and
+  OFF in prod's** (lead architect, 2026-12-09). It has its own per-site gate, `_client_datav2_viewerdata_enabled` in
+  `docker/swarm/serverconfig-uch.sh` (`true` above the `case`, `false` in `REL`; site config key
+  `VCELL_DATAV2_VIEWERDATA_ENABLED`), carried into the installers like the two above, and changed for prod the same
+  way. **Decision at the Dec 29 release candidate:** turn it on for prod only if the dev soak is clean (no v2 errors
+  on the desktop's 3D viewer reads, the FEniCSx soak's v2 times within RPC's, and signed-out 3D viewing of public
+  Chombo and moving-boundary results working); the lead architect gets a report first. Turning it on is one line,
+  `_client_datav2_viewerdata_enabled=true` in the `REL` case, merged before the candidate is cut. With it on, the
+  8.3 release notes' known issue about signed-out 3D viewing should be reworded to say it is fixed.
 
 ## Moving prod to the master line: retiring 8.1 desktops
 
