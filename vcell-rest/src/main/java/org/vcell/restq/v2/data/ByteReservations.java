@@ -47,6 +47,15 @@ import org.vcell.restq.v2.problems.ServiceUnavailableException;
  *
  * <p><b>The size debit</b> (§3.2, D20-5): once per reservation, when its response starts writing or, if it never does,
  * when it is released, the most bytes it held are charged to its share ({@link DataShare#debitReservedBytes}).
+ *
+ * <p><b>Retained bytes</b> (docs/api-v2-nonspatial-results-design.md §5.2, NS-7): a cache that keeps what reads parsed
+ * ({@link TableCache}) {@linkplain #retain retains} its entries' bytes from the same budget, so reads and the cache
+ * together never hold more than {@code inflight-bytes}. Retained bytes have no deadline and no share, and are not
+ * {@link #reservedBytes}. They give way to reads: when a reservation cannot grow, the {@linkplain #setReclaimer
+ * reclaimers} are asked to release retained bytes (the caches evict entries) before the read is refused. A retain never
+ * reclaims and never waits: a cache entry the budget cannot take now is not kept. More than one cache may retain here,
+ * each with its own reclaimer under its own role ({@link #setReclaimer(String, Reclaimer)}): the table cache, and the
+ * FEniCSx mesh cache ({@link FenicsBundleReader}, docs/api-v2-3d-viewer-data-design.md §6).
  */
 public final class ByteReservations {
 
@@ -61,7 +70,17 @@ public final class ByteReservations {
     private final int retryAfterSeconds;
     private final int anonymousRetryAfterSeconds;
     private final long anonymousCapacity;
+    /** Bytes reserved by reads ({@link #reserved}) plus bytes retained by caches ({@link #retained}): what the budget bounds. */
+    private final AtomicLong used = new AtomicLong();
+    /** Bytes reserved by open reservations. */
     private final AtomicLong reserved = new AtomicLong();
+    /** Bytes retained by caches ({@link #retain}), also counted in {@link #used}. */
+    private final AtomicLong retained = new AtomicLong();
+    /** Asked for retained bytes when a reservation cannot grow; null when no cache retains here. */
+    /** The reclaimers by role, asked in turn when a reservation cannot grow (class comment). */
+    private final ConcurrentHashMap<String, Reclaimer> reclaimers = new ConcurrentHashMap<>();
+    /** The role of {@link #setReclaimer(Reclaimer)}: the table cache's. */
+    static final String DEFAULT_RECLAIMER_ROLE = "tables";
     /** Bytes reserved by anonymous reservations, also counted in {@link #reserved}. */
     private final AtomicLong anonymousReserved = new AtomicLong();
     /** The most bytes reserved at once since the last {@link #resetPeak} (tests compare it with what a read held). */
@@ -196,18 +215,122 @@ public final class ByteReservations {
         return n;
     }
 
-    /** Takes {@code bytes} from the budget if it has them, without waiting. */
+    /** Takes {@code bytes} from the budget for a read if it has them, without waiting. */
     private boolean take(long bytes) {
+        if (!takeUsed(bytes)) {
+            return false;
+        }
+        long now = reserved.addAndGet(bytes);
+        peak.accumulateAndGet(now, Math::max);
+        return true;
+    }
+
+    /** Attempts of {@link #takeOrReclaim} that reclaim only what is missing, before it reclaims everything retained. */
+    static final int RECLAIM_ATTEMPTS = 3;
+
+    /**
+     * Takes {@code bytes} from the budget for a read, asking the reclaimers for retained bytes if it must. A cache may
+     * retain bytes a reclaim just freed, and other reads take bytes concurrently, so it asks again, and at last for
+     * everything retained: a read is refused only when the caches hold nothing they could give up (#review of NS-7).
+     * Each round asks the reclaimers in turn for what is still missing, so one cache is not emptied for bytes another
+     * already gave back.
+     */
+    private boolean takeOrReclaim(long bytes) {
+        for (int attempt = 0; ; attempt++) {
+            if (take(bytes)) {
+                return true;
+            }
+            if (reclaimers.isEmpty() || retained.get() == 0 || attempt > RECLAIM_ATTEMPTS) {
+                return false;
+            }
+            boolean asked = false;
+            for (Reclaimer r : reclaimers.values()) {
+                long missing = attempt < RECLAIM_ATTEMPTS ? used.get() + bytes - capacity : Long.MAX_VALUE;
+                if (missing <= 0 && asked) {
+                    break;   // an earlier reclaimer freed enough
+                }
+                r.reclaim(Math.max(1, missing));
+                asked = true;
+            }
+        }
+    }
+
+    /** Takes {@code bytes} from {@link #used} if the budget has them. */
+    private boolean takeUsed(long bytes) {
         while (true) {
-            long now = reserved.get();
+            long now = used.get();
             if (now + bytes > capacity) {
                 return false;
             }
-            if (reserved.compareAndSet(now, now + bytes)) {
-                peak.accumulateAndGet(now + bytes, Math::max);
+            if (used.compareAndSet(now, now + bytes)) {
                 return true;
             }
         }
+    }
+
+    /** Gives {@code bytes} of a read back to the budget. */
+    private void giveBack(long bytes) {
+        reserved.addAndGet(-bytes);
+        used.addAndGet(-bytes);
+    }
+
+    // ------------------------------------------------------------------ retained bytes (class comment)
+
+    /** Releases retained bytes when reads need the budget: the cache that retains here. */
+    @FunctionalInterface
+    public interface Reclaimer {
+        /**
+         * Releases (through {@link #release}) at least {@code bytes} of what is retained if it can, least valuable
+         * first. Called on a reading thread holding the lock of the reservation being resized: it must not open,
+         * resize or close any reservation (lock order: a reservation, then the reclaimer's own lock).
+         */
+        void reclaim(long bytes);
+    }
+
+    /** Sets the table cache's {@link Reclaimer} ({@value #DEFAULT_RECLAIMER_ROLE}); replaces any earlier one. */
+    public void setReclaimer(Reclaimer reclaimer) {
+        setReclaimer(DEFAULT_RECLAIMER_ROLE, reclaimer);
+    }
+
+    /**
+     * Sets the {@link Reclaimer} of the cache retaining here under {@code role}, replacing any earlier one of that role;
+     * null removes it.
+     */
+    public void setReclaimer(String role, Reclaimer reclaimer) {
+        if (reclaimer == null) {
+            reclaimers.remove(role);
+        } else {
+            reclaimers.put(role, reclaimer);
+        }
+    }
+
+    /**
+     * Retains {@code bytes} of the budget for a cache entry, if the budget has them now; never waits and never reclaims.
+     * The caller {@linkplain #release releases} them when the entry goes.
+     */
+    public boolean retain(long bytes) {
+        if (bytes < 0) {
+            throw new IllegalArgumentException("cannot retain a negative size: " + bytes);
+        }
+        if (!takeUsed(bytes)) {
+            return false;
+        }
+        retained.addAndGet(bytes);
+        return true;
+    }
+
+    /** Releases {@code bytes} {@linkplain #retain retained} earlier. */
+    public void release(long bytes) {
+        if (bytes < 0) {
+            throw new IllegalArgumentException("cannot release a negative size: " + bytes);
+        }
+        retained.addAndGet(-bytes);
+        used.addAndGet(-bytes);
+    }
+
+    /** Bytes retained by caches (not in {@link #reservedBytes}; with it, at most {@link #capacity}). */
+    public long retainedBytes() {
+        return retained.get();
     }
 
     /** Takes {@code bytes} from the anonymous share if it has them, without waiting. */
@@ -277,16 +400,17 @@ public final class ByteReservations {
                     throw new ServiceUnavailableException(DataShare.ANONYMOUS_BUSY_DETAIL,
                             anonymousRetryAfterSeconds, null);
                 }
-                if (!take(delta)) {
+                if (!takeOrReclaim(delta)) {
                     if (anonymous) {
                         anonymousReserved.addAndGet(-delta);
                     }
-                    lg.debug("field reads: {} bytes reserved of {}, refusing {} more for {}", reserved.get(), capacity, delta, what);
+                    lg.debug("field reads: {} bytes reserved and {} retained of {}, refusing {} more for {}", reserved.get(),
+                            retained.get(), capacity, delta, what);
                     throw new ServiceUnavailableException("The server is reading too much data now. Try again later.",
                             retryAfterSeconds, null);
                 }
             } else if (delta < 0) {
-                reserved.addAndGet(delta);
+                giveBack(-delta);
                 if (anonymous) {
                     anonymousReserved.addAndGet(delta);
                 }
@@ -386,7 +510,7 @@ public final class ByteReservations {
                     return;
                 }
                 closed = true;
-                reserved.addAndGet(-bytes);
+                giveBack(bytes);
                 if (share.anonymous()) {
                     anonymousReserved.addAndGet(-bytes);
                 }

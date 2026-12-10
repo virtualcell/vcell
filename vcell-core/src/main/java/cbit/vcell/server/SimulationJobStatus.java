@@ -25,6 +25,7 @@ import java.util.Date;
  */
 @SuppressWarnings("serial")
 public class SimulationJobStatus implements org.vcell.util.Matchable, Serializable {
+	private static final long serialVersionUID = -9727236476929635L;
 	//
 	// mandatory fields - not null
 	//

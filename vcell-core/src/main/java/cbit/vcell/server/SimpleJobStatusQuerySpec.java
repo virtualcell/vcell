@@ -3,6 +3,7 @@ package cbit.vcell.server;
 import java.io.Serializable;
 
 public class SimpleJobStatusQuerySpec implements Serializable {
+	private static final long serialVersionUID = 8443278261975540699L;
 	public Long submitLowMS = null;
 	public Long submitHighMS = null;
 	public Long startLowMS = null;

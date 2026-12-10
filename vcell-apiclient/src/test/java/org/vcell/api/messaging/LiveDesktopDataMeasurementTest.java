@@ -317,7 +317,7 @@ public class LiveDesktopDataMeasurementTest {
                 double last = info.times().get(info.times().size() - 1);
                 List<String[]> items = new ArrayList<>();
                 if (info.format() != org.vcell.api.dto.data.ResultsFormat.CHOMBO) {
-                    items.add(new String[]{"mesh", null});   // a Chombo mesh has no v2 endpoint (FM-8)
+                    items.add(new String[]{"mesh", null});   // a Chombo mesh is M1, measured by LiveThinV2SoakMeasurementTest
                 }
                 for (VariableKind kind : List.of(VariableKind.VOLUME, VariableKind.MEMBRANE)) {
                     info.variables().stream().filter(v -> !v.function() && v.kind() == kind && !v.hidden()).findFirst()
