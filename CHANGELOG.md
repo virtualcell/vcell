@@ -27,6 +27,9 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   2^27 values read (a quarter for signed-out callers). Capability feature `data.time-series`.
 
 ### Changed
+- `/api/v2`: support read access extends to a shared model's simulations and geometry. For a model a user has shared
+  with VCell support, support staff can now also read its simulations' results and run status and its geometry, as
+  any reader of the model can; still read-only (no save, delete, sharing, curation, start or stop).
 - RPC `getSpecialUsers` returns only the caller's own entries (the same type, so every released desktop reads it
   unchanged: both of its callers ask only whether the signed-in user is a power user). Server code that needs every
   user's entries reads them in-process (`docs/api-v2-identity-events-design.md` ID-3).

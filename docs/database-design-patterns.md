@@ -581,12 +581,19 @@ parameters, the same SQL on Oracle and PostgreSQL:
   (`AccessPolicy.isVCellSupport`, cached like `isAdmin`; never a claim on the `User` object) may also **read** a version
   whose group includes the support account, the `vc_userinfo` row whose `userid` is `VCellSupport` (bound by name;
   `userid` is unique): `privacy` neither 0 nor 1 and `EXISTS (… vc_group g WHERE g.groupid = d.privacy AND g.userRef IN
-  (SELECT id FROM vc_userinfo WHERE userid = ?))`. Only `canReadVersion(caller, type, key)` (the documents area's
-  single-version read) and the support-staff caller's `SHARED_WITH_ME` apply it. It is a rule on the version's own row
-  only and grants no reach: `canReadBioModel`, `canReadMathModel`, `canReadGeometry` and `canReadImage`, whose answer
-  opens what a version links (its simulations' run statuses, its geometries), leave it out, as do the results checks,
-  and `isOwner` never includes it. A `vc_group` row for group 1 (private) grants nothing here either. The legacy
-  equivalent is `DatabasePolicySQL.getVTableDirectSelectClause`.
+  (SELECT id FROM vc_userinfo WHERE userid = ?))`. **Extended to reach (decided 2026-12-09):** such a version counts
+  as readable for support staff wherever a readable version counts, so every `canRead…` method applies it
+  (`canReadVersion`, `canReadBioModel`, `canReadMathModel`, `canReadGeometry`, `canReadImage`, `canReadSimulation`,
+  `canReadResults`), along the same links an ordinary reader follows: the simulations a shared BioModel or MathModel
+  links and their results, its geometries and their images, and the image of a shared geometry. The support-staff
+  caller's `SHARED_WITH_ME` lists such versions by their own row (lists have no reach). The SQL is the ordinary
+  readable clause with one more bind: the group-member test becomes `(g.userRef = ? OR g.userRef IN (SELECT id FROM
+  vc_userinfo WHERE userid = ?))`, still inside `privacy <> 1`, so a `vc_group` row for group 1 (private) grants
+  nothing. It runs only after the ordinary decision said no and `isVCellSupport` said yes, so an ordinary caller's
+  queries are unchanged; its decisions are separate cache entries and `accessChanged` forgets them like any other.
+  Every one is a read: `isOwner` never includes it, so support staff never save, delete, share, curate, start or stop
+  through it (those check the row's owner, or the owner or an admin). `canReadFieldData` never includes it (field
+  data has no sharing). The legacy equivalent is `DatabasePolicySQL.getVTableDirectSelectClause`.
 
 The list condition is one `OR` over `ownerRef` and `privacy`, so a full list reads the whole version table. The
 declared schema has no index on `ownerRef` or `privacy` of the four version tables (documents design §12, finding 5);
