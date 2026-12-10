@@ -129,10 +129,10 @@ The options available are:
   is listed in the **Published** folder and on the VCell "Published Models" web page, and its
   permissions can no longer be changed: published versions stay public.
 
-- **Compare With Saved** - allows user to compare models. In the dialog that appears, the user can
+- **Compare with Saved** - allows user to compare models. In the dialog that appears, the user can
   select the model he/she wishes to compare against the selected baseline model and press the
   **Open** button. Please refer to the section
-  [Compare With Saved](../Introduction/CompareWithSaved.md).
+  [Compare Models](../Introduction/CompareModels.md).
 
 Selecting a model of any document type in the VCell Database displays the database information for
 the model in the **Database File Info** tab in the 'Properties' panel on the lower right hand corner
