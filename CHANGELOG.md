@@ -48,6 +48,14 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   `GET /api/v2/users/me` (`getMyAccount`) for the signed-in user's account and VCell roles; `GET
   /api/v1/users/mappedUser` stays for now (`docs/api-v2-identity-events-design.md` ID-9).
 
+### Fixed
+- Desktop results viewer: choosing the "all times" display range on a spatial result without post-processing output
+  (MovingBoundary, FEniCSx, spatial Smoldyn) failed with "Failed to open file 'SimID_…_.hdf5'. Is it a HDF5 file?".
+  It now turns "all times" off with the usual "has no PostProcessing Data" warning, as before 7.5.0.109. The server
+  answers a request for post-processing info with "none" when the run wrote no post-processing file, and a request for
+  its values with "has no post-processing output". Server results are fixed by the server update alone; local
+  (quick-run) results need the new desktop.
+
 ## [8.3.10.01] - 2026-12-09
 
 **Highlights.** Dev and stage desktop installers now read non-spatial results (ODE, stochastic, NFSim, SpringSaLaD)
