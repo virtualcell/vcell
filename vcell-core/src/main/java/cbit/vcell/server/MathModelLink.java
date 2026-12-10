@@ -1,6 +1,7 @@
 package cbit.vcell.server;
 
 public class MathModelLink extends SimulationDocumentLink {
+	private static final long serialVersionUID = -4914064101203826805L;
 	public final static String mmid = "mathModelKey";
 	public final static String mmbranch = "mathModelBranchId";
 	public final static String mmname = "mathModelName";

@@ -23,6 +23,7 @@ import cbit.vcell.solver.SimulationOwner.UnitInfo;
  */
 @SuppressWarnings("serial")
 public class UniformOutputTimeSpec extends OutputTimeSpec implements Cloneable {
+	private static final long serialVersionUID = 5595029838508783763L;
 	private double fieldOutputTimeStep;
 
 /**

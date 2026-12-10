@@ -149,6 +149,9 @@ public final class RpcWireDescriber {
 				int i = 0;
 				for (Object e : col) elements.add(Map.entry("[" + i++ + "]", nullable(e)));
 				elements(path, elements, "[*]", depth);
+			} else if (v instanceof java.util.Date d) {
+				// epoch milliseconds: Date.toString() depends on the JVM's time zone
+				line(path, c.getName() + " " + d.getTime());
 			} else if (c.getName().startsWith("java.") || c.getName().startsWith("javax.")) {
 				line(path, c.getName() + " " + v);
 			} else {

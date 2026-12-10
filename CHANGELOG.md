@@ -20,6 +20,16 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   `…/line-scan/query`, and the same under `/api/v2/data/field-data/{fieldDataId}`; JSON, and Arrow for the first two.
   Finite-volume, Chombo and moving-boundary results. Caps (413): a 1 MB body, 64 series or regions, 65,536 points, 2^24 result values and
   2^27 values read (a quarter for signed-out callers). Capability feature `data.time-series`.
+- Desktop: the 3D viewer's data can be read over `/api/v2` (thin v2 step 10,
+  `docs/api-v2-3d-viewer-data-design.md`), behind a new switch that is **off by default**:
+  `-Dvcell.desktop.dataV2.viewerData=true`. With it on, the FEniCSx bundle reads (file, files, samples, located
+  samples) and the VTU reads of Chombo and moving-boundary results (variables, meshes, field values) go to the v2
+  endpoints instead of RPC, with RPC's answers unchanged (an absent bundle file is still `null`, batched reads still
+  answer a prefix). A signed-out user can then view public Chombo and moving-boundary results in the 3D viewer. With it
+  off (the default) these calls stay on RPC.
+- Desktop: a Chombo result's mesh is read over `/api/v2` (`meshes/{meshId}/chombo-file`) whatever the 3D viewer switch
+  says (lead architect, 2026-12-09); only `-Dvcell.desktop.dataV2=false` sends it to RPC. A signed-out user can open
+  public Chombo results in the 2D viewer with the 3D viewer switch off, as 8.1's guests could.
 
 ### Changed
 - API v2 region statistics follow the statistics contract P-4 (TS-7), so they can differ from the desktop's RPC
@@ -30,10 +40,75 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   On Chombo results the solver's "no value" sentinel is NaN in time series and missing in region statistics (FM-8;
   RPC returned it as the number 1.23456789e300). Moving-boundary time series of small regions, which fail over RPC,
   are served.
+- rest-data: `located-samples/query` (B4, the 3D viewer's located FEniCSx samples) keeps parsed segment meshes for
+  re-reads instead of re-parsing the VTU mesh on every request (new `vcell.api.data.mesh-cache-bytes`, 64 MB, retained
+  from `inflight-bytes` like the non-spatial table cache; `vcell_api_data_mesh_cache_bytes` gauge). The dev soak found
+  it slower than RPC D10 (p50 96 vs 56 ms) on a 23,205-tetrahedron moving mesh; on a mesh of that size a re-read now
+  takes about half the time and allocates 10 MB less. Answers are unchanged.
+- API v2 (`rest-data`, NS-7): re-reads of a non-spatial table (`GET .../jobs/{job}/tables/{table}`, ODE `values` and
+  the SpringSaLaD batch tables) are answered from a per-pod cache of parsed tables instead of re-parsing the results
+  file. The dev soak found re-reads of 173 MB and 612 MB `.ida` results 21x slower than RPC, whose data service caches
+  the parsed block. The cache is keyed by the table's version (the `ETag`'s basis: the files' `stat`s and the task id),
+  so a changed result is never served from it; it holds at most `vcell.api.data.table-cache-bytes` (64 MB), least
+  recently used first, inside the existing `inflight-bytes` memory budget, and gives way to reads that need that
+  budget. Concurrent reads of one table parse it once. A cached read reserves only what its response holds, not the
+  parse's upper bound. RPC and the shared `Cachetable` are unchanged.
 - Desktop installers: prod (`rel`) installers are now built with the browser 3D field viewer and FEniCSx **on**
   (`-Dvcell.fieldViewer.enabled=true`, `-Dvcell.fenics.enabled=true`), like dev and stage; both go live on prod at the
   Jan 5, 2027 cutover (team decision 2026-12-07, superseding #2471's prod default). The per-site gates stay in
   `docker/swarm/serverconfig-uch.sh` as a kill switch. Affects only prod installer builds.
+
+## [8.3.9.01] - 2026-12-08
+
+**Highlights.** Long Langevin (SpringSaLaD) batch runs show their estimated duration as soon as the solver
+reports it, instead of waiting for the first progress, and the progress dialog's Cancel button shows the
+normal arrow cursor while a task runs.
+
+### Fixed
+- Desktop (#2500): a Langevin batch run shows its estimated duration in the simulation status while its
+  progress is still 0. The client used to ignore job events that changed only the estimate, so on a long
+  batch, where progress can stay at 0 for hours, no estimate appeared until progress moved.
+- Desktop (#2500): the Cancel button of the progress dialog shows the arrow cursor; the rest of the window
+  keeps the busy cursor while the task runs.
+
+### Changed
+- Developers (#2501): CLAUDE.md rule to list AI-written help changes in DOCUMENTATION-TO-REVIEW when they
+  are merged.
+
+## [8.3.8.01] - 2026-12-08
+
+**Highlights.** The model editor's tables get a delete (and, where it applies, copy or duplicate) button on each row
+and an Add row at the bottom, in place of the tool-bar buttons. Parameter estimation tasks are listed, and each task
+is a node in the Model Navigator. Server failures are reported in plain words, with the error report offered.
+
+### Changed
+- Desktop (#2499): the Applications & Simulations tab shows the applications above the Run Queue (it was beside
+  it). Each application's row has a copy button (Copy, Copy As) and a trash can that asks before deleting; the last
+  row, **Add Application...**, offers the kinds of application. **Compare Applications...**, **Open Detailed Run
+  View...** and a search share the Run Queue's title line, which counts the runs listed ("2 Running: 5 Total (40%)").
+  Selecting applications lists only their runs; clicking a table's empty space clears its selection.
+- Desktop (#2499): the same row buttons in the Physiology tables (Structures, Reactions, Species, Molecules,
+  Observables: Delete, and Duplicate where a row can be duplicated, each asking before deleting), in Simulations
+  (Copy and Delete, Delete not offered while a simulation runs) and in Parameter Estimation's Parameters (remove a
+  parameter from the estimation). Each table's last row adds an item (e.g. "Add Reaction or Rule...", **Add
+  Simulation**, **Add Parameters...**), replacing the tool bar's New buttons and the Species table's "(add new here)"
+  row. In each of these tables the Delete key deletes the selected rows, and Shift+F10 opens a menu of the row's
+  buttons.
+- Desktop (#2499): Parameter Estimation lists the application's tasks (what each estimates, its data, its best
+  fit), with Copy and Delete on each row and **Add Task...** as the last row; the task combo box and its
+  New/Copy/Delete buttons are gone. Each task is a node under Parameter Estimation in the Model Navigator, with
+  Parameters, Experimental Data Import, Experimental Data Mapping and Run Task under it; choosing a section in the
+  tree opens its tab, and choosing a tab moves the tree. The task, data and run icons are COPASI's (Artistic
+  License 2.0, with a README giving their source).
+- Desktop help (#2499): the Applications, Compare Applications, Simulations, the five Physiology tables and the
+  parameter estimation pages are updated to match.
+
+### Fixed
+- Desktop (#2499): a failure answered by the server is said plainly. A gateway's 502, 503 or 504 reads "The VCell
+  server is not answering right now ... please try again in a few minutes"; any other status shows the status and
+  its page's title, instead of the server's whole HTML page. A server failure (any 5xx) offers the error report.
+- Desktop (#2499): an error dialog that asks the user to tell Virtual Cell about a problem always offers the error
+  report, also when there is no exception to send; the report then says where the dialog was raised.
 
 ## [8.3.7.19] - 2026-12-07
 
@@ -55,6 +130,14 @@ redesigned welcome window and New Application form, and a sign-in left waiting i
   are updated to match.
 
 ### Fixed
+- RPC wire compatibility: the desktop's job list (`getSimpleJobStatus`, still sent over RPC for queries `/api/v2`
+  cannot answer) works again for desktops 8.2.0.09 to 8.3.7.13 when a listed job is running (earlier builds, 8.1 included, have a
+  different `SimulationMessage` UID and are refused at the prod cutover). #2451 had changed the computed
+  `serialVersionUID` of `RunningStateInfo`, so those desktops failed with `InvalidClassException`; it is pinned back to
+  its earlier value (the added `estimatedDurationSec` reads as `null` on either side). `RefinementRoi`, whose UID #2496
+  changed the same way, is pinned back too. `getSimpleJobStatus` now belongs to the wire gate's live scope, which pins
+  the 32 other classes it carries at their current values (wire unchanged). Desktops 8.3.7.14 to 8.3.9.01 (dev and
+  stage builds only) have the changed values and fail on such a job list until they update.
 - Desktop: a sign-in left waiting in the browser no longer blocks the client. Started with a saved sign-in whose
   browser session had expired, VCell waited up to 10 minutes for the browser while holding its task dispatcher, so a
   results viewer opened meanwhile stalled behind a modal "PDEDataViewer Setup..." progress dialog, again at every

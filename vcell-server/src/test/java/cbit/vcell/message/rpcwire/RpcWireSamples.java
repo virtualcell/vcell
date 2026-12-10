@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -17,6 +18,7 @@ import java.util.TreeMap;
 import org.vcell.api.types.rpc.VCellApiRpcBody;
 import org.vcell.api.types.rpc.VCellApiRpcRequest;
 import org.vcell.util.BigString;
+import org.vcell.util.CommentStringTokenizer;
 import org.vcell.util.Coordinate;
 import org.vcell.util.Extent;
 import org.vcell.util.ISize;
@@ -28,6 +30,7 @@ import org.vcell.util.document.TSJobResultsSpaceStats;
 import org.vcell.util.document.TSJobResultsTimeStats;
 import org.vcell.util.document.TimeSeriesJobSpec;
 import org.vcell.util.document.User;
+import org.vcell.util.document.VCellServerID;
 import org.vcell.util.document.VCDataJobID;
 
 import cbit.image.DisplayPreferences;
@@ -55,6 +58,13 @@ import cbit.vcell.math.ODESolverResultSetColumnDescription;
 import cbit.vcell.math.Variable;
 import cbit.vcell.math.VariableType;
 import cbit.vcell.parser.Expression;
+import cbit.vcell.server.BioModelLink;
+import cbit.vcell.server.HtcJobID;
+import cbit.vcell.server.RunningStateInfo;
+import cbit.vcell.server.SimpleJobStatus;
+import cbit.vcell.server.SimulationExecutionStatus;
+import cbit.vcell.server.SimulationJobStatus;
+import cbit.vcell.server.SimulationQueueEntryStatus;
 import cbit.vcell.simdata.LangevinBatchResultSet;
 import cbit.vcell.simdata.ODEDataInfo;
 import cbit.vcell.simdata.OutputContext;
@@ -65,9 +75,12 @@ import cbit.vcell.simdata.SpatialSelection;
 import cbit.vcell.simdata.SpatialSelectionVolume;
 import cbit.vcell.simdata.SpringSaladTrajectory;
 import cbit.vcell.solver.AnnotatedFunction;
+import cbit.vcell.solver.SimulationMetadata;
+import cbit.vcell.solver.SolverTaskDescription;
 import cbit.vcell.solver.VCSimulationDataIdentifier;
 import cbit.vcell.solver.VCSimulationIdentifier;
 import cbit.vcell.solver.ode.ODESimData;
+import cbit.vcell.solver.server.SimulationMessage;
 import cbit.vcell.solver.ode.ODESolverResultSet;
 import cbit.vcell.solvers.CartesianMesh;
 import cbit.vcell.solvers.CartesianMeshChombo;
@@ -173,6 +186,10 @@ final class RpcWireSamples {
 		c.add(new Case("ExportSpecs-raster", "makeRemoteFile argument: NRRD raster export (RasterSpecs), one file per variable",
 				() -> export(ExportFormat.NRRD, new RasterSpecs(ExportEnums.RasterFormats.NRRD_BY_VARIABLE, true),
 						new GeometrySpecs(null, 2, 0, ExportEnums.GeometryMode.GEOMETRY_FULL), null)));
+		// ------------------------------------------------ job queries (sched's SimReqQueue)
+		c.add(new Case("SimpleJobStatus-running", "getSimpleJobStatus reply element: a running job, with the RunningStateInfo sched keeps in its cache, its"
+				+ " SolverTaskDescription parsed from VCML (as the database query does) and a BioModel link",
+				RpcWireSamples::runningJob));
 		// ------------------------------------------------ the request envelope
 		c.add(new Case("VCellApiRpcBody-getTimeSeriesValues", "the request the desktop posts for getTimeSeriesValues: Object[] args {OutputContext, User, VCSimulationDataIdentifier, TimeSeriesJobSpec}",
 				() -> envelope("getTimeSeriesValues", new Object[] {outputContext(), USER, VCDATA_ID, timeSeriesSpecIndices()})));
@@ -182,6 +199,44 @@ final class RpcWireSamples {
 	}
 
 	// ---------------------------------------------------------------- builders
+
+	/** The VCML a SimpleJobStatus's SolverTaskDescription is read from (no Simulation attached, as in the job query). */
+	static final String SOLVER_TASK_VCML = String.join("\n",
+			"SolverTaskDescription {",
+			"TaskType Unsteady",
+			"SolverDescription \"Combined Stiff Solver (IDA/CVODE)\"",
+			"UseSymbolicJacobian false",
+			"TimeBounds {",
+			"   StartingTime 0.0",
+			"   EndingTime 20.0",
+			"}",
+			"TimeStep {",
+			"   DefaultTimeStep 0.1",
+			"   MinimumTimeStep 0.0",
+			"   MaximumTimeStep 0.5",
+			"}",
+			"ErrorTolerance {",
+			"   AbsoluteErrorTol 1.0E-9",
+			"   RelativeErrorTol 1.0E-7",
+			"}",
+			"OutputOptions {",
+			"    OutputTimeStep 0.25",
+			"}",
+			"}");
+
+	static SimpleJobStatus runningJob() throws Exception {
+		VCSimulationIdentifier simId = VCDATA_ID.getVcSimID();
+		SolverTaskDescription taskDesc = new SolverTaskDescription(new CommentStringTokenizer(SOLVER_TASK_VCML));
+		SimulationMetadata metadata = new SimulationMetadata(simId, "Simulation0", USER, taskDesc, null, null, null, 1);
+		BioModelLink link = new BioModelLink("2026120610", "2026120611", "rpcwire-model", "2026120612", "2026120613", "Application0");
+		Date submit = new Date(TIMESTAMP);
+		SimulationJobStatus jobStatus = new SimulationJobStatus(VCellServerID.getServerID("REL"), simId, 0, submit,
+				SimulationJobStatus.SchedulerStatus.RUNNING, 7, SimulationMessage.solverProgress(0.42),
+				new SimulationQueueEntryStatus(new Date(TIMESTAMP + 1000), 2, SimulationJobStatus.SimulationQueueID.QUEUE_ID_NULL),
+				new SimulationExecutionStatus(new Date(TIMESTAMP + 5000), "compute-node-1", new Date(TIMESTAMP + 60000), null, true,
+						new HtcJobID("123456", HtcJobID.BatchSystemType.SLURM)));
+		return new SimpleJobStatus(metadata, link, jobStatus, new RunningStateInfo(0.42, 8.4));
+	}
 
 	static ODESimData odeSimData() throws Exception {
 		ODESolverResultSet rs = new ODESolverResultSet();

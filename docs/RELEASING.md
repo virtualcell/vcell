@@ -254,7 +254,18 @@ the new desktops out of that site until it is.
    unless the site itself reports the version within 15 minutes (`tools/release/check-site-version.sh`).
 
 `tools/release/release-and-deploy.sh` does both runs with the verify between them; `tools/release/publish-installers.sh`
-does the second one alone. `server_only=true` rolls the server and builds no installers, as before. Procedure:
+does the second one alone. **Running CD-sites by hand (from the Actions tab or `gh workflow run`) does only the first run.**
+It ends green with the server rolled out and the installers **not** published, and the site's updater keeps offering
+the previous release. So a hand-run release is always two steps:
+
+```bash
+tools/release/verify-deploy.sh <version> <site>                      # until it reports VERIFIED
+tools/release/publish-installers.sh <version> <site> <cd-run-id>     # <cd-run-id>: the hand-run CD-sites run
+```
+
+Publish within 7 days, while that run's `installers` artifact exists. The CD-sites run's summary carries an
+"Installers not published" warning with the exact command, and `verify-deploy.sh` says (check 7, informational)
+whether `webstart/<Site>/updates.xml` already offers the version. `server_only=true` rolls the server and builds no installers, as before. Procedure:
 [`.claude/skills/deploy/SKILL.md`](../.claude/skills/deploy/SKILL.md); scripts: [`tools/release/`](../tools/release/README.md).
 
 **The minimum client version** (plan D-16, decision C). Each site's vcell-rest has three settings, in vcell-fluxcd
@@ -325,19 +336,26 @@ repo unless otherwise noted.
 
 ## Site notes: stage
 
-**The `vcell-stage` Flux kustomization has been suspended since 2026-09-27** (`flux suspend`, during the Oracle
-password reseal and the RKE2 certificate-expiry outage). Nothing in vcell-fluxcd's `main` reaches stage while it is
-suspended, which includes the `/api/v2/` ingress route and the paging-cursor key. Check with
-`flux get kustomization vcell-stage -n flux-system`.
+**As of 2026-12-09 stage runs 8.3.9.01 in prod's post-cutover shape, and Flux is resumed.** vcell-fluxcd #86
+(`d228a83`) gave stage what draft #75 gives prod: the `rest-data` deployment, the `vcell-api-v2-data-ingress` and
+`vcell-api-v0-ingress` Ingresses, 2 `rest` replicas with the readiness probe, the master-line `rest.env`, and the
+per-family solver images in `submit.env`, with images at 8.3.9.01 (`Test_Version_8.3.9_build_01`). The
+`vcell-stage` Flux kustomization was resumed after it merged and reconciles to Ready (check with
+`flux get kustomization vcell-stage -n flux-system`), so `main` reaches stage again. Stage is the site for the
+cutover rehearsal (~2026-12-30); it shares the database with dev and prod, and keeps its own host, server ID
+(`TEST`), NodePorts and sealed secrets. Its Flux kustomization had been suspended, and its deployments scaled to 0
+by hand, from 2026-09-27 until this repair.
 
-- **Why it shows failed:** one reconcile was already in flight when it was suspended, and its health check timed
-  out on SealedSecrets that were still catching up with the outage. Its status has been frozen on that failure
-  since. The SealedSecrets are `Synced` today and match the last revision Flux attempted, so **no reseal is needed**.
-- **Why a bare resume is wrong:** the 13 stage deployments were scaled to 0 by hand, but the overlay declares 1
-  replica each. A resume scales them all back up, on whatever image tag `main` names, against the shared database.
-- **How to repair:** set the stage replicas to 0 in vcell-fluxcd (a git change, so stage is idle by declaration),
-  then `flux resume kustomization vcell-stage -n flux-system` and confirm it reconciles to Ready. Scale up in git
-  only for a rehearsal. Read `flux diff kustomization vcell-stage` first: it lists everything the resume rolls out.
+Two things to know when releasing to stage:
+
+- **`verify-deploy.sh <ver> test` fails check 1 when the tag reached stage by a PR** (as 8.3.9.01 did, in #86)
+  rather than by CD-sites. Check 1 looks for CD-sites' "Changed image tag of ... to <ver>" commit in vcell-fluxcd;
+  a PR has none. Checks 2-6 (pods on the tag and Ready, the site answers and reports the version) are what matter
+  then, and they pass. The same happens on prod if the cutover PR carries the image bump.
+- **A tag that arrived by PR has no CD-sites run, so no installers to publish.** `webstart/Test` still offers
+  8.3.5.01 on 2026-12-09. To publish stage's 8.3.9.01 desktop, run CD-sites for `test` with 8.3.9.01 (its server
+  rollout should be a no-op: the same tag), then `tools/release/publish-installers.sh 8.3.9.01 test <that run's id>`
+  (see "How the order is enforced" above).
 
 ## Before the first prod release from the master line
 
@@ -353,20 +371,24 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
    the exporter): it must be in prod's `rest-secrets` before *any* prod release from the master line, whether
    or not that release serves `/api/v2`. See step 4 of the release-cut procedure above. Sites on the `dev`
    profile (island) use the fixed development key.
+   _Recorded 2026-12-09:_ prod's key is sealed in vcell-fluxcd #75 (prod's own fresh key, strict scope for
+   `prod/rest-secrets`), which merges at the cutover.
 3. **`VCELL_API_DATA_ANONYMOUS=true` in the cutover change itself** (D-20 decided 2026-12-03, D20-13 in
    [`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md)): the same vcell-fluxcd change as the rollout
    (#75, updated) sets it, with the anonymous limiter in `enforce` (the code default of `VCELL_API_ANONYMOUS_LIMITS`), so
-   desktops that are not signed in keep the result viewing 8.1 guests have from day one. It said before: "`false` until
+   desktops that are not signed in can view public spatial results from day one (non-spatial ones: parity is not met unless the non-spatial desktop switch (NS-6) meets its dev budget before the RC cut (~Dec 29); otherwise a patch follows; see item 13). It said before: "`false` until
    D-20's rate limits exist" (DM-22). Turning it off again alone is always safe (D-20 design §6.2).
 4. **The event-volume measurement:** the event log's rows per minute
    ([`api-v2-run-control-design.md`](api-v2-run-control-design.md) §5.4), recorded in run-control §3.
 5. **The check of sched's 2 s event-insert timeout on the real Oracle path:** whether the route from sched to
    prod's database carries out-of-band breaks
-   ([`sched-event-log-proposal.md`](sched-event-log-proposal.md) §3.7).
+   ([`sched-event-log-proposal.md`](sched-event-log-proposal.md) §3.7). Dev's reading (2026-12-06) is in §3.7,
+   "Read from dev's sched on the real Oracle path" (lines 411–442): no timeouts or lost inserts on dev's route, with
+   the caveat that prod's nodes reach the database from a different network zone.
 6. **`VCELL_SWAGGER_UI_AUDIENCE` in prod's `rest.env`**, with the release that carries #2368 (Swagger UI
    sign-in). It was deliberately left out of vcell-fluxcd #73.
 7. **The Auth0 callback URLs for Swagger UI**, per [`swagger-ui-sign-in.md`](swagger-ui-sign-in.md)
-   (issue #2369).
+   (issue #2369). _Done: #2369 closed 2026-12-04._
 8. **`QUARKUS_OIDC_APPLICATION_TYPE=service` in prod's `rest.env`** (prod runs `hybrid`), so an anonymous request to
    an authenticated `/api/v2` endpoint gets `401`, not a `302` redirect. Dev switched in vcell-fluxcd #74
    (2026-12-02); see [`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md) AA-9.
@@ -389,8 +411,17 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
 12. **The 8.1 cutover** below ("Moving prod to the master line").
 13. **Built: field values steps 7–10 and D-20** (lead architect, 2026-12-03). The desktop's data viewers read over
     `/api/v2` (field values step 9, with dataset-metadata step 7; field data in step 10), and the D-20 limits exist, so
-    prod can set `VCELL_API_DATA_ANONYMOUS=true` and desktops that are not signed in keep viewing public results as 8.1
-    guests do today. D-20 is decided in [`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md) (2026-12-03). Two of its decisions belong
+    prod can set `VCELL_API_DATA_ANONYMOUS=true` and desktops that are not signed in can view public spatial results.
+    _Decided 2026-12-09 (lead architect):_ that includes Chombo results in the desktop's 2D viewer. The Chombo mesh
+    (D5, M1 `chombo-file`) goes over `/api/v2` whatever the 3D viewer data gate (`vcell.desktop.dataV2.viewerData`)
+    says; only `vcell.desktop.dataV2=false` sends it to RPC. 8.1 guests had D5, so this holds with the gate off in
+    prod's installers. The 3D viewer's own reads (VTU, FEniCSx bundles) still follow the gate.
+    _Decided 2026-12-06 (lead architect): signed-out parity with 8.1 guests is **not met** for non-spatial results._
+    _Updated 2026-12-09 (non-spatial design NS-6):_ parity is not met unless the non-spatial desktop switch (NS-6) meets its dev budget before the RC cut (~Dec 29); otherwise a patch follows.
+    Signed-out desktops view public spatial results (v2) but are asked to sign in to view non-spatial (ODE, stochastic,
+    NFSim, SpringSaLaD) results, which have no REST endpoint yet. That stays until the non-spatial results group ships
+    on v2 in a follow-on release (AA-4 in [`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md)).
+    D-20 is decided in [`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md) (2026-12-03). Two of its decisions belong
     to this release:
     - **The dev trial is done; its gate is closed** (D20-12, closed by the lead architect 2026-12-05; the master-line release no longer waits on the trial; results in the D-20 design §4.1.3). Per-address anonymous concurrency is now 64 (was 16). The trial, as run: with field values step 9 deployed on
       dev, scripted anonymous traffic (`tools/d20-trial/`: a 30-desktop classroom from one address must not be refused,
@@ -401,6 +432,11 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
       separate `rest-data` deployment (`VCELL_API_AREAS=data`), on its own Ingress with D-20's per-address limits; the
       `rest` deployment serves the core area only (`VCELL_API_AREAS=core`), so load on the data endpoints cannot take
       down the main ones. The dev vcell-fluxcd PR and the update of #75 are in progress.
+    - _Decided 2026-12-06 (lead architect), G1:_ the nginx per-address guard on the `/api/v2/data/` ingress (D20-10) **is
+      added**, with revised numbers, dev first. `limit-connections` must be at least 64 (the 30-desktop classroom held
+      about 60 requests in flight). _Accepted 2026-12-09 (lead architect), from the dev trial (D-20 design §4.1.4):_
+      40 rps, burst ×5 (200), 96 connections. A class's `429`s from the app's token bucket on dev's single `rest-data`
+      pod are acceptable for this release ("leave it, watch"; prod runs 2 replicas).
 14. **Move the RPC wire-compatibility baseline to the release tag**, once the release is tagged
     ([`rpc-wire-compatibility.md`](rpc-wire-compatibility.md), "Moving the baseline at a release"): set
     `vcell-server/src/test/resources/rpc-wire/baseline-ref` to the tag, rewrite the golden samples from a checkout of
@@ -410,7 +446,11 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
 **Decided for the first master-line release (lead architect, 2026-12-03):**
 
 - **Window:** early to mid January; the date is fixed once item 13 is in sight, and the 8.1 notice (email, broadcast,
-  alert page) starts three weeks before it.
+  alert page) starts three weeks before it. _Decided 2026-12-06 (lead architect):_ **the date is Tuesday 2027-01-05,
+  early morning (about 7:00 ET)**, and the notice plan is replaced (see "Notice plan" below; no 3-week lead).
+- _Decided 2026-12-06 (lead architect):_ **the version is a PATCH cut**, the next PATCH after the 8.3.7.x dev builds
+  (8.3.8.01 and 8.3.9.01 are already dev tags, 2026-12-08), named "VCell 8.3" in the narrative
+  `release-notes/major/8.3.md`, which absorbs 8.2. That file exists (#2479).
 - **Items 4–5 need no prod access:** dev and prod share one Oracle database, and dev's sched already writes the event
   log to it. Item 4 is one read-only count of prod's job status changes per minute in `vc_simulationjob` (prod's
   server ID), run as `vcell_dev`; item 5 is read from dev sched's slow or lost event-insert log lines, with the caveat
@@ -420,7 +460,9 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
   says when the new version will be available.
 - **`VCELL_CLIENT_MINIMUM_VERSION` stays unset** for the first master-line release: no master-line desktop exists on
   prod yet, and 8.1 desktops are handled by the refusal switch.
-- **Stage B (lead architect, 2026-12-03):** `/api/v2/data/` goes to a separate `rest-data` deployment so data load cannot take down the main API (D20-16; dev in vcell-fluxcd #76, prod in #75). Before the cutover, confirm prod's Oracle session limit has room: vcell-rest's ceiling rises from 60 to 80 connections (2×20 `rest`, 2×10 `rest-data`, 20 `export`).
+- **Stage B (lead architect, 2026-12-03):** `/api/v2/data/` goes to a separate `rest-data` deployment so data load cannot take down the main API (D20-16; dev in vcell-fluxcd #76, prod in #75). Before the cutover, confirm prod's Oracle session limit has room: vcell-rest's ceiling rises from 60 to 80 connections (2×20 `rest`, 2×10 `rest-data`, 20 `export`). _Decided 2026-12-06 (lead architect):_ the "80" is
+  wrong: vcell-rest now holds one extra readiness session per pod (#2443), so prod's vcell-rest pods need **84–85**. Dev shares the database
+  (about 53 more), and stage adds its own pools. The session check (Jim, DBA) is still open.
 - **vcell-fluxcd #75's content is approved**; it merges only at the cutover, with the image bump. It also carries
   vcell-fluxcd #52 (`/api/v0/` on its own Ingress, with the crawler refusal), folded in on 2026-12-03.
 - **Prod installers ship with the browser 3D field viewer and FEniCSx turned on** (team decision 2026-12-07,
@@ -462,13 +504,15 @@ server must end in one short message, not a wall of exception text. The mechanis
 - **Each refusal** writes one INFO line from `LegacyClientRefusal` ("refused legacy desktop login", with a running
   count) and the RPC call's telemetry line with `error.type=LegacyClientRefused`.
 
-**Notice plan** (adopted by the lead architect, 2026-12-03, after the dev rehearsal of 2026-12-02/03 with an 8.1.9.03
+**Notice plan** (adopted by the lead architect, 2026-12-03, **replaced 2026-12-06**: VCell users routinely update when
+the server changes, so this is treated as a minor release. One short announcement email, and no reminder email and no
+3-week lead; the alert page, broadcast, updater offer and refusal switch are as in the table. Adopted after the dev rehearsal of 2026-12-02/03 with an 8.1.9.03
 desktop against the master line; evidence kept in the rehearsal worktree `.claude/worktrees/rehearsal-81`, which is
 kept for further rehearsals with 8.1 or older desktops):
 
 | When | Channel | Reaches | How it shows on 8.1 |
 |---|---|---|---|
-| ~3 weeks before, plus a reminder a few days before | Email | registered users | — |
+| 1–2 weeks before (decided 2026-12-06): one email, no reminder, sent by the lead architect | Email | users active in the last 6 months (logged in or ran simulations) | — |
 | Notice period | Broadcast (`tools/release/send-broadcast.sh <ns> "<text>"`, `clear` to remove) | signed-in desktops | a modal info dialog, at once and at every fresh login while set (not on Reconnect); no title on macOS; the URL cannot be clicked. Guests miss it (their `/events` polling fails against master) |
 | Notice period | Alert page `https://vcell.org/webstart/VCell_alert/VCell_Alert.html` | every desktop on every site, guests included | its `<title>` blinks as a red "Administrator Notification" line on the bottom row for about 45 s; clicking it opens the page, which carries the full explanation and the download links. A 404 hides it, so publishing the page reaches prod too: it is an announcement step |
 | Cutover | Updater offer: the new installers published to `webstart/Rel` | everyone who starts the desktop | the standard "New version available" wizard at startup, before login; the user can decline |
@@ -482,16 +526,69 @@ desktops built since, and the refusal keeps 8.1 from reaching those calls.
 
 Steps, each for prod with the lead architect's permission (plan §5.1 rule 1):
 
-1. **Advance notice.** Email (with the date and the download link), the broadcast, and the alert page, as in the
-   table above. Clear the broadcast and take the alert page down after the cutover.
+1. **Advance notice.** The one announcement email (1–2 weeks before; VCell 8.3 on Jan 5, the update is required this
+   time, from now on many server updates will not require a desktop update per
+   [`rpc-wire-compatibility.md`](rpc-wire-compatibility.md), the guest account is gone), the broadcast, and the alert
+   page, as in the table above. Clear the broadcast and take the alert page down after the cutover.
 2. **At the cutover**, with the master-line release: set `VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE` in prod's
    `api.env` in the same change, with the recommended text above. Leave `VCELL_CLIENT_MINIMUM_VERSION` out of this
-   change.
+   change. Merging vcell-fluxcd #75 has two traps, the `/api/v0/` Ingress and the merge order: follow
+   "Merging vcell-fluxcd #75 at the cutover" below.
 3. **Publish the master-line installers** to `webstart/Rel` after the rollout is verified (decision B; "How the order
    is enforced" above), and check that the installer links download.
 4. **Then, if the release needs it, raise `VCELL_CLIENT_MINIMUM_VERSION`** in prod's `rest.env`, in its own
    vcell-fluxcd change (see "Raising the minimum" above).
 5. **Afterwards**, count the refusals in the logs to see how many 8.1 installs are still trying to log in.
+
+### Merging vcell-fluxcd #75 at the cutover
+
+Both traps were found in the stage repair of 2026-12-09 (vcell-fluxcd #86), which gave stage the same shape. Do these
+in this order, with the lead architect's permission for prod.
+
+1. **The merge order and `submit.env`.** If CD-sites' commit "Changed image tag of prod to <ver>" (vcell-fluxcd's
+   `deploy.yaml`, dispatched by the `rel` CD-sites run) lands on vcell-fluxcd `main` before #75 merges,
+   `kustomize/config/prod/submit.env` conflicts: that commit rewrites the `VCELL_HTC_VCELLOPT_APPTAINER_IMAGE` and
+   `VCELL_HTC_VCELLBATCH_APPTAINER_IMAGE` lines, and #75 rewrote the block around them. (`kustomization.yaml` and
+   `shared.env` merge cleanly; reproduced on 2026-12-09 against #75's head `a003049`.) Resolve it by **keeping #75's
+   solver block** (the per-family images; no `VCELLSOLVERS` line, no fvsolver `0.9.7`) **and taking main's batch
+   and opt tags** (the release). On #75's branch:
+
+   ```bash
+   git fetch origin && git checkout prod/master-line-config && git merge origin/main   # conflict in submit.env
+   F=kustomize/config/prod/submit.env; T=<ver>                                          # the release, e.g. 8.3.10.01
+   git checkout --ours $F                                                               # #75's side
+   sed -i '' -E "s#^(VCELL_HTC_VCELL(OPT|BATCH)_APPTAINER_IMAGE=oras://ghcr.io/virtualcell/vcell-(opt|batch)_singularity:).*#\1$T#" $F
+   grep -n 'APPTAINER_IMAGE' $F    # opt and batch on <ver>; fenics, fvsolver, ode, stochastic, nfsim, mbsolver, hy3s, chombo
+   git add $F && git commit --no-edit && git push
+   ```
+
+   (`sed -i ''` is macOS; on Linux, `sed -i`.) If #75 merges first, the CD-sites commit applies on top of it without
+   a conflict and rewrites the two tags itself.
+2. **Take `/api/v0/` off the live `vcell-ingress` before Flux applies #75.** #75 moves `/api/v0/` from
+   `vcell-ingress` to its own Ingress, `vcell-api-v0-ingress`. Flux dry-runs every object against the live cluster
+   before applying any, and ingress-nginx's admission webhook refuses a second Ingress for a host and path another
+   Ingress already has (`/api/v0/` in `prod/vcell-ingress`), so **Flux rejects the whole apply** and nothing of #75
+   reaches prod. Remove the path from the live object first, with Flux suspended (otherwise Flux, still on the old
+   `main`, puts it back at its next reconcile, every 30 minutes):
+
+   ```bash
+   K="kubectl --kubeconfig $HOME/.kube/kubeconfig_vxrails.yaml -n prod"
+   flux suspend kustomization vcell-prod -n flux-system
+   $K get ingress vcell-ingress -o jsonpath='{range .spec.rules[0].http.paths[*]}{.path}{"\n"}{end}' | cat -n
+   # /api/v0/ was 4th on 2026-12-09, i.e. index 3 (the listing counts from 1, the patch from 0).
+   # The "test" op makes the patch refuse if that index is not /api/v0/; fix the index and rerun.
+   $K patch ingress vcell-ingress --type=json -p='[{"op":"test","path":"/spec/rules/0/http/paths/3/path","value":"/api/v0/"},{"op":"remove","path":"/spec/rules/0/http/paths/3"}]'
+   ```
+
+   Checked with `--dry-run=server` against prod on 2026-12-09 (index 3 passes; index 2 is refused). From here until
+   Flux applies #75, `/api/v0/` requests fall through to `/` (the webapp), so do it at the cutover, just before step 3.
+3. **Merge #75** (`gh pr merge 75 --merge`, not squash), then `flux resume kustomization vcell-prod -n flux-system`
+   and `flux reconcile kustomization vcell-prod -n flux-system --with-source`. Confirm it is Ready and that
+   `$K get ingress` lists `vcell-ingress`, `vcell-api-v0-ingress` and `vcell-api-v2-data-ingress`, with `/api/v0/`
+   only in `vcell-api-v0-ingress`.
+
+If Flux already failed on the Ingress (step 2 skipped), nothing of #75 was applied: run step 2's patch, then
+`flux reconcile kustomization vcell-prod -n flux-system --with-source` at once.
 
 ## vcell.org transcription
 

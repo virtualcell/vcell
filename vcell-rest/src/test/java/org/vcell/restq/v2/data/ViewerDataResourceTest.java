@@ -376,6 +376,17 @@ public class ViewerDataResourceTest {
         }
 
         @Override
+        public FenicsLocatedSamples fenicsBundleLocatedSamples(SimResampleInfoProvider id,
+                                                               org.vcell.solver.fenics.FenicsBundle.MeshLoader meshes,
+                                                               String meshPath, String coordsPath, String[] arrays,
+                                                               double[] points, boolean snap, int[] rows, long maxValues,
+                                                               long maxWork) throws DataAccessException {
+            touched.incrementAndGet();
+            return real.fenicsBundleLocatedSamples(fixtureId, meshes, meshPath, coordsPath, arrays, points, snap, rows,
+                    maxValues, maxWork);
+        }
+
+        @Override
         public String postProcessingFingerprint(SimResampleInfoProvider id) {
             touched.incrementAndGet();
             return real.postProcessingFingerprint(fixtureId);
