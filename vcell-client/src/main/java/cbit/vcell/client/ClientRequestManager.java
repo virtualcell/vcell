@@ -4844,6 +4844,7 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 		comparePanel.setXmlTreeDiff(diffTree);
 		comparePanel.setBaselineVersionDescription(baselineDesc);
 		comparePanel.setModifiedVersionDescription(modifiedDesc);
+		org.vcell.documentation.HelpContext.setPage(comparePanel, org.vcell.documentation.HelpIds.COMPARE_MODELS); // F1
 
 		JOptionPane comparePane = new JOptionPane(null, JOptionPane.PLAIN_MESSAGE, 0, null,
 				new Object[] { /* "Apply Changes", */"Close" });

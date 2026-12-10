@@ -36,6 +36,8 @@ import cbit.xml.merge.ChangedNodeInfo;
 import cbit.xml.merge.NodeInfo;
 import cbit.xml.merge.XmlTreeDiff;
 import cbit.xml.merge.XmlTreeDiff.DiffConfiguration;
+import org.vcell.documentation.HelpButton;
+import org.vcell.documentation.HelpIds;
 
 /**
 The panel that processes the XML compare and merge feature of VC
@@ -71,6 +73,15 @@ public class TMLPanel extends javax.swing.JPanel {
 	private String fieldBaselineVersionDescription = new String();
 	private String fieldModifiedVersionDescription = new String();
 	private javax.swing.JScrollPane ivjJScrollPane1 = null;
+	private static final String INTEGRATED_VIEW = "Integrated";
+	private static final String SIDE_BY_SIDE_VIEW = "Side by Side";
+	private static String lastView = INTEGRATED_VIEW; // the view the last comparison was left in, for the next one
+	private final java.awt.CardLayout viewCards = new java.awt.CardLayout();
+	private final javax.swing.JPanel viewPanel = new javax.swing.JPanel(this.viewCards);
+	private final javax.swing.JToggleButton integratedButton = new javax.swing.JToggleButton(INTEGRATED_VIEW);
+	private final javax.swing.JToggleButton sideBySideButton = new javax.swing.JToggleButton(SIDE_BY_SIDE_VIEW);
+	private final HelpButton helpButton = HelpButton.forPage("CompareModelsHelp", "comparing models", HelpIds.COMPARE_MODELS);
+	private SideBySideDiffView sideBySideView = null;
 
 	private class IvjEventHandler implements java.awt.event.ActionListener, java.beans.PropertyChangeListener, javax.swing.event.TreeSelectionListener {
 		public void actionPerformed(java.awt.event.ActionEvent e) {
@@ -1205,6 +1216,52 @@ private javax.swing.JTree getTree() {
  * Called whenever the part throws an exception.
  * @param exception java.lang.Throwable
  */
+// the view switch on the left, the Associate buttons, and help on the right
+private javax.swing.JPanel toolBar() {
+	this.integratedButton.setName("IntegratedViewButton");
+	this.integratedButton.setToolTipText("One tree that merges both models, with marks where they differ");
+	this.sideBySideButton.setName("SideBySideViewButton");
+	this.sideBySideButton.setToolTipText("The baseline on the left and the modified model on the right, row for row");
+	this.integratedButton.putClientProperty("JButton.buttonType", "segmented");
+	this.integratedButton.putClientProperty("JButton.segmentPosition", "first");
+	this.sideBySideButton.putClientProperty("JButton.buttonType", "segmented");
+	this.sideBySideButton.putClientProperty("JButton.segmentPosition", "last");
+	// no ButtonGroup: Swing's Tab order stops only on a group's first toggle button, and toggle buttons have no arrow
+	// keys between them, so the second would be out of the keyboard's reach. showView keeps one of them selected.
+	this.integratedButton.addActionListener(event -> this.showView(INTEGRATED_VIEW));
+	this.sideBySideButton.addActionListener(event -> this.showView(SIDE_BY_SIDE_VIEW));
+	this.helpButton.setExplanation("<html><b>Compare Models</b> shows how two versions of a model differ, item by item."
+			+ "<br><b>Integrated</b>: one tree merging both, marked where they differ."
+			+ "<br><b>Side by Side</b>: the baseline on the left, the modified model on the right, row for row."
+			+ "<br>Select an item to see its value in each model.</html>");
+	javax.swing.JPanel views = new javax.swing.JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEADING, 0, 0));
+	views.add(new javax.swing.JLabel("View: "));
+	views.add(this.integratedButton);
+	views.add(this.sideBySideButton);
+	javax.swing.JPanel toolBar = new javax.swing.JPanel(new java.awt.BorderLayout());
+	toolBar.setName("CompareToolBar");
+	toolBar.setBorder(javax.swing.BorderFactory.createEmptyBorder(4, 4, 4, 4));
+	toolBar.add(views, java.awt.BorderLayout.WEST);
+	toolBar.add(this.getJPanel1(), java.awt.BorderLayout.CENTER);
+	toolBar.add(this.helpButton, java.awt.BorderLayout.EAST);
+	return toolBar;
+}
+
+// shows one of the two views of the same comparison, keeping what is selected and expanded
+private void showView(String view) {
+	TMLPanel.lastView = view;
+	boolean sideBySide = SIDE_BY_SIDE_VIEW.equals(view);
+	if (sideBySide) this.sideBySideView.matchIntegratedExpansion();
+	this.integratedButton.setSelected(!sideBySide);
+	this.sideBySideButton.setSelected(sideBySide);
+	this.viewCards.show(this.viewPanel, view);
+}
+
+/** The help page the "?" button opens, a {@link HelpIds} constant; Compare Models unless set. */
+public void setHelpPage(String pageId) {
+	this.helpButton.setPage(pageId);
+}
+
 private void handleException(java.lang.Throwable exception) {
 	/* Uncomment the following lines to print uncaught exceptions to stdout */
 	System.out.println("--------- UNCAUGHT EXCEPTION ---------");
@@ -1244,22 +1301,19 @@ private void initialize() {
 		// user code begin {1}
 		// user code end
 		setName("TMLPanel");
-		setLayout(new java.awt.GridBagLayout());
-
-		java.awt.GridBagConstraints constraintsJPanel1 = new java.awt.GridBagConstraints();
-		constraintsJPanel1.gridx = 0; constraintsJPanel1.gridy = 0;
-		add(getJPanel1(), constraintsJPanel1);
-
-		java.awt.GridBagConstraints constraintsJScrollPane1 = new java.awt.GridBagConstraints();
-		constraintsJScrollPane1.gridx = 0; constraintsJScrollPane1.gridy = 1;
-		constraintsJScrollPane1.fill = java.awt.GridBagConstraints.BOTH;
-		constraintsJScrollPane1.weightx = 1.0;
-		constraintsJScrollPane1.weighty = 1.0;
-		add(getJScrollPane1(), constraintsJScrollPane1);
-
-		java.awt.GridBagConstraints constraintsJPanel2 = new java.awt.GridBagConstraints();
-		constraintsJPanel2.gridx = 0; constraintsJPanel2.gridy = 2;
-		add(getJPanel2(), constraintsJPanel2);
+		setLayout(new java.awt.BorderLayout());
+		this.add(this.toolBar(), java.awt.BorderLayout.NORTH);
+		javax.swing.JPanel integratedView = new javax.swing.JPanel(new java.awt.BorderLayout());
+		integratedView.add(this.getJScrollPane1(), java.awt.BorderLayout.CENTER);
+		integratedView.add(this.getJPanel2(), java.awt.BorderLayout.SOUTH);
+		this.getBaselineEditorPane().getAccessibleContext().setAccessibleName("Baseline value");
+		this.getModifiedEditorPane().getAccessibleContext().setAccessibleName("Modified value");
+		this.getTree().getAccessibleContext().setAccessibleName("Both models, merged");
+		this.sideBySideView = new SideBySideDiffView(this.getTree());
+		this.viewPanel.add(integratedView, INTEGRATED_VIEW);
+		this.viewPanel.add(this.sideBySideView, SIDE_BY_SIDE_VIEW);
+		this.add(this.viewPanel, java.awt.BorderLayout.CENTER);
+		this.showView(TMLPanel.lastView);
 		initConnections();
 		connEtoC6();
 	} catch (java.lang.Throwable ivjExc) {
@@ -1490,6 +1544,7 @@ private void resetTextFieldAttributes() {
 public void setBaselineVersionDescription(java.lang.String baselineVersionDescription) {
 	String oldValue = fieldBaselineVersionDescription;
 	fieldBaselineVersionDescription = baselineVersionDescription;
+	this.sideBySideView.setDescriptions(baselineVersionDescription, this.fieldModifiedVersionDescription);
 	firePropertyChange("baselineVersionDescription", oldValue, baselineVersionDescription);
 }
 
@@ -1539,6 +1594,7 @@ public void setLineStyle(String linestyle) {
 public void setModifiedVersionDescription(java.lang.String modifiedVersionDescription) {
 	String oldValue = fieldModifiedVersionDescription;
 	fieldModifiedVersionDescription = modifiedVersionDescription;
+	this.sideBySideView.setDescriptions(this.fieldBaselineVersionDescription, modifiedVersionDescription);
 	firePropertyChange("modifiedVersionDescription", oldValue, modifiedVersionDescription);
 }
 
