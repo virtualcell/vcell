@@ -41,6 +41,13 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   values" (`400`) instead of failing to evaluate (`500`).
 
 ### Changed
+- Desktop installers: dev (`alpha`) and stage (`test`) installers are now built with the 3D viewer's data over
+  `/api/v2` **on** (`-Dvcell.desktop.dataV2.viewerData=true`), so a signed-out user of those sites can open public
+  FEniCSx, Chombo and moving-boundary results in the 3D viewer; prod (`rel`) installers keep it **off** until the
+  Dec 29 release candidate decides, after a soak on dev (lead architect, 2026-12-09). A new per-site gate,
+  `_client_datav2_viewerdata_enabled` in `docker/swarm/serverconfig-uch.sh` (site config key
+  `VCELL_DATAV2_VIEWERDATA_ENABLED`, install4j compiler variable `dataV2ViewerDataEnabled`), carries it into the four
+  launcher vmoptions blocks, as the field viewer and FEniCSx gates do; every step falls back to `false`.
 - rest-data: `located-samples/query` (B4, the 3D viewer's located FEniCSx samples) keeps parsed segment meshes for
   re-reads instead of re-parsing the VTU mesh on every request (new `vcell.api.data.mesh-cache-bytes`, 64 MB, retained
   from `inflight-bytes` like the non-spatial table cache; `vcell_api_data_mesh_cache_bytes` gauge). The dev soak found
