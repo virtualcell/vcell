@@ -2,6 +2,7 @@ package org.vcell.restq.v2.support;
 
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.is;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -25,7 +26,6 @@ import com.atlassian.oai.validator.restassured.OpenApiValidationFilter;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.gson.Gson;
 import io.quarkus.mailer.Mail;
-import io.quarkus.mailer.Mailer;
 import io.quarkus.mailer.MockMailbox;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.keycloak.client.KeycloakTestClient;
@@ -217,7 +217,7 @@ public class ErrorReportResourceTest {
         assertTrue(over.contains(ProblemType.REQUEST_TOO_LARGE.type()) && over.contains("\"too-long\""), over);
         assertEquals("timeout", rawResponse(head + "Content-Length: " + max + "\r\n\r\n"), "a body at the limit is read");
 
-        String start = "{\"userMessage\":\"big\",\"clientLog\":\"";
+        String start = "{\"userMessage\":\"big\",\"reportVersion\":2,\"clientLog\":\"";
         String end = "\"}";
         String atLimit = start + "a".repeat((int) max - start.length() - end.length()) + end;
         assertEquals(max, atLimit.getBytes(StandardCharsets.UTF_8).length);
@@ -268,17 +268,58 @@ public class ErrorReportResourceTest {
     /** A mail server that refuses the report is 503 with Retry-After, and the report is not in the exception's message. */
     @Test
     public void aMailFailureIs503() {
-        ErrorReportMailer failing = new ErrorReportMailer();
-        failing.to = "VCell_Support@uchc.edu";
-        failing.mailer = new Mailer() {
-            @Override
-            public void send(Mail... mails) {
-                throw new IllegalStateException("connection refused");
-            }
-        };
+        ErrorReportMailer failing = mailerAnswering(io.smallrye.mutiny.Uni.createFrom()
+                .failure(new IllegalStateException("connection refused")), java.time.Duration.ofSeconds(30));
         ServiceUnavailableException e = assertThrows(ServiceUnavailableException.class, () -> failing.send(layout2("jdoe")));
         assertEquals(60, e.retryAfterSeconds());
         assertTrue(!e.getMessage().contains("jdoe") && !e.getMessage().contains("geometry"), e.getMessage());
+    }
+
+    /** A mail server that never answers is a 503 after the send timeout, not a thread held without end. */
+    @Test
+    public void aStalledMailServerIs503AfterTheTimeout() {
+        ErrorReportMailer stalled = mailerAnswering(io.smallrye.mutiny.Uni.createFrom().nothing(),
+                java.time.Duration.ofMillis(300));
+        long start = System.nanoTime();
+        ServiceUnavailableException e = assertThrows(ServiceUnavailableException.class, () -> stalled.send(layout2("jdoe")));
+        long millis = (System.nanoTime() - start) / 1_000_000;
+        assertEquals(60, e.retryAfterSeconds());
+        assertTrue(millis >= 250 && millis < 5_000, "waited " + millis + " ms");
+    }
+
+    static ErrorReportMailer mailerAnswering(io.smallrye.mutiny.Uni<Void> answer, java.time.Duration timeout) {
+        ErrorReportMailer m = new ErrorReportMailer();
+        m.to = "VCell_Support@uchc.edu";
+        m.sendTimeout = timeout;
+        m.mailer = mails -> answer;
+        return m;
+    }
+
+    /** Layout-2 parts without reportVersion 2 would be left out of the email: 400, nothing mailed. */
+    @Test
+    public void layout2PartsWithoutReportVersion2Are400() {
+        for (String body : new String[]{"{\"userMessage\":\"x\",\"clientLog\":\"log\"}",
+                "{\"modelInfo\":\"m\",\"reportVersion\":1}", "{\"userEvents\":\"e\"}"}) {
+            given().contentType("application/json").body(body).post(PATH).then().statusCode(400)
+                    .body("errors[0].field", is("reportVersion"));
+        }
+        assertEquals(0, mailbox.getTotalMessagesSent());
+        given().contentType("application/json").body("{\"userMessage\":\"x\",\"clientLog\":\"log\",\"reportVersion\":2}")
+                .post(PATH).then().statusCode(202);
+        assertTrue(mailbox.getMailsSentTo("VCell_Support@uchc.edu").get(0).getText().contains("log"));
+    }
+
+    /** The forms of the path the router serves get the body limit too (trailing slash, matrix parameters). */
+    @Test
+    public void pathVariantsGetTheSizeLimit() throws Exception {
+        long max = ErrorReportBodyLimit.DEFAULT_MAX_BYTES;
+        for (String path : new String[]{PATH + "/", PATH + ";x=1"}) {
+            String over = rawResponse("POST " + path + " HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n"
+                    + "Content-Length: " + (max + 1) + "\r\n\r\n");
+            // the router serves a trailing slash (so it must be limited); matrix parameters it may refuse (404)
+            assertTrue(over.startsWith("HTTP/1.1 413") || (path.contains(";") && over.startsWith("HTTP/1.1 404")),
+                    path + ": " + over);
+        }
     }
 
 }

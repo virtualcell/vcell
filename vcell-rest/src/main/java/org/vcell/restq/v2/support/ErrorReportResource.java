@@ -82,6 +82,13 @@ public class ErrorReportResource {
             throw new ProblemException(ProblemType.VALIDATION_FAILED, "The error report is empty.",
                     List.of(new FieldError("body", FieldError.REQUIRED, "Give at least one field of the report.")));
         }
+        if ((report.reportVersion() == null || report.reportVersion() < 2)
+                && Stream.of(report.modelInfo(), report.clientLog(), report.userEvents()).anyMatch(s -> s != null && !s.isBlank())) {
+            // the layout-1 email has no place for them: refused rather than mailed without them
+            throw new ProblemException(ProblemType.VALIDATION_FAILED, "modelInfo, clientLog and userEvents need reportVersion 2.",
+                    List.of(new FieldError("reportVersion", FieldError.REQUIRED,
+                            "Give reportVersion 2 with modelInfo, clientLog or userEvents.")));
+        }
         mailer.send(report);
         return Response.accepted().build();
     }
