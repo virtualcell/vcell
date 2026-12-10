@@ -49,6 +49,7 @@ from vcell_client.models.document_kind import DocumentKind
 from vcell_client.models.document_link import DocumentLink
 from vcell_client.models.domain import Domain
 from vcell_client.models.element_centers import ElementCenters
+from vcell_client.models.element_ranges import ElementRanges
 from vcell_client.models.event import Event
 from vcell_client.models.event_page import EventPage
 from vcell_client.models.export_event import ExportEvent
@@ -84,7 +85,11 @@ from vcell_client.models.hello_world_message import HelloWorldMessage
 from vcell_client.models.htc_job_id import HtcJobID
 from vcell_client.models.human_readable_export_data import HumanReadableExportData
 from vcell_client.models.i_size import ISize
+from vcell_client.models.index_points import IndexPoints
 from vcell_client.models.job_state import JobState
+from vcell_client.models.line_scan import LineScan
+from vcell_client.models.line_scan_query import LineScanQuery
+from vcell_client.models.line_scan_selection import LineScanSelection
 from vcell_client.models.math_model_child_summary import MathModelChildSummary
 from vcell_client.models.math_model_summary import MathModelSummary
 from vcell_client.models.math_type import MathType
@@ -115,6 +120,7 @@ from vcell_client.models.origin import Origin
 from vcell_client.models.parameter_description import ParameterDescription
 from vcell_client.models.particle_species import ParticleSpecies
 from vcell_client.models.particles import Particles
+from vcell_client.models.point_spec import PointSpec
 from vcell_client.models.preference import Preference
 from vcell_client.models.preferences import Preferences
 from vcell_client.models.preview_rep import PreviewRep
@@ -126,6 +132,11 @@ from vcell_client.models.reference_variable import ReferenceVariable
 from vcell_client.models.reference_variable_reference_variable_type import ReferenceVariableReferenceVariableType
 from vcell_client.models.referencing_document import ReferencingDocument
 from vcell_client.models.referencing_document_page import ReferencingDocumentPage
+from vcell_client.models.region_spec import RegionSpec
+from vcell_client.models.region_statistics import RegionStatistics
+from vcell_client.models.region_statistics_query import RegionStatisticsQuery
+from vcell_client.models.region_statistics_request import RegionStatisticsRequest
+from vcell_client.models.region_statistics_values import RegionStatisticsValues
 from vcell_client.models.results_format import ResultsFormat
 from vcell_client.models.run_request_kind import RunRequestKind
 from vcell_client.models.run_request_state import RunRequestState
@@ -158,7 +169,12 @@ from vcell_client.models.standard_export_info import StandardExportInfo
 from vcell_client.models.status import Status
 from vcell_client.models.status_message import StatusMessage
 from vcell_client.models.time_mode import TimeMode
+from vcell_client.models.time_series import TimeSeries
+from vcell_client.models.time_series_query import TimeSeriesQuery
+from vcell_client.models.time_series_request import TimeSeriesRequest
+from vcell_client.models.time_series_values import TimeSeriesValues
 from vcell_client.models.time_specs import TimeSpecs
+from vcell_client.models.time_window import TimeWindow
 from vcell_client.models.user import User
 from vcell_client.models.user_identity_json_safe import UserIdentityJSONSafe
 from vcell_client.models.user_login_info_for_mapping import UserLoginInfoForMapping

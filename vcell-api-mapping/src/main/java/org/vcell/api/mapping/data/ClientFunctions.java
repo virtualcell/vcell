@@ -129,7 +129,18 @@ public final class ClientFunctions {
         if (query.subdomain() != null && query.subdomain().isEmpty()) {
             errors.add(new FieldError(SUBDOMAIN, FieldError.INVALID_VALUE, "Leave subdomain out for the whole mesh instead of sending it empty."));
         }
-        List<FunctionDefinition> functions = query.functions() == null ? List.of() : query.functions();
+        errors.addAll(validateFunctions(query.functions()));
+        return errors;
+    }
+
+    /**
+     * The {@code validation-failed} errors of a query's functions as sent, before anything is resolved or read (the
+     * functions part of {@link #validateQuery}, shared by every query that defines functions: the time-series design's
+     * {@code time-series}, {@code region-statistics} and {@code line-scan} queries). Empty when valid or absent.
+     */
+    public static List<FieldError> validateFunctions(List<FunctionDefinition> functionsOrNull) {
+        List<FieldError> errors = new ArrayList<>();
+        List<FunctionDefinition> functions = functionsOrNull == null ? List.of() : functionsOrNull;
         if (functions.size() > MAX_FUNCTIONS) {
             errors.add(new FieldError(FUNCTIONS, TOO_MANY, "A query may define at most " + MAX_FUNCTIONS
                     + " functions; it defines " + functions.size() + "."));
@@ -471,6 +482,11 @@ public final class ClientFunctions {
      *
      * @param query a query {@link #validateQuery} found valid
      */
+    public static Resolved resolve(DatasetInfo info, List<FunctionDefinition> functions) {
+        return resolve(info, new FieldValuesQuery(null, null, null, functions));
+    }
+
+    /** {@link #resolve(DatasetInfo, List)} of a field-values query's functions. */
     public static Resolved resolve(DatasetInfo info, FieldValuesQuery query) {
         List<FunctionDefinition> defs = query.functions() == null ? List.of() : query.functions();
         List<FieldError> errors = new ArrayList<>();

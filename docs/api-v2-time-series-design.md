@@ -70,6 +70,22 @@ TSJS = `vcell-core/.../org/vcell/util/document/TimeSeriesJobSpec.java`, `{job}` 
 - **TS-9: server and desktop before 2027-01-05** (a variant of (b): the desktop switch aims at the master-line
   release candidate, behind its own data-v2 group flag).
 
+### 0.1 Rulings on the build (lead architect, 2026-12-09, review round 10 of #2511)
+
+- **(a) NOT ACCEPTED: finite-volume only.** Chombo **and** moving-boundary results are served before the 2026-12-29
+  release candidate (the §7.2 fixtures include `chombo/104116603` and `mb/1737498523`). #2511 ships finite volume;
+  its `400 unsupported-format` for Chombo and moving boundary is **temporary**, removed by a follow-up server PR
+  (values, region statistics and line scans; Chombo per FM-8, from the stored block; equivalence with RPC on those
+  fixtures). The desktop switch covers all three formats, and merges only after the server side, Chombo and moving
+  boundary included, has been on dev in a release.
+- **(b) ACCEPTED: several regions in one request** use each region's own weights, element count and region size
+  (§4.2a item 3). An RPC defect corrected: v2 does not reproduce RPC's first-region weights or its
+  `ArrayIndexOutOfBoundsException`.
+- **(c) ACCEPTED: functions of time are evaluated at the selected time** (§4.2a item 4), matching field values. The one
+  case where time-series values differ from RPC; when the desktop switch ships, CHANGELOG [Unreleased] gets "time plots
+  of functions of time are now evaluated at the plotted time".
+- **(d) KEPT: `count` and `missingCount`** in region statistics (§3.3, §8 updated).
+
 ---
 
 ## 1. Today's behaviour
@@ -183,6 +199,11 @@ Fixture data is small; real distributions come from build step 1 (§9), recorded
 | C8 | all n elements | n × frames, up to 10⁵ × 3,001 = 3·10⁸ (the desktop warns above 50 MB) | n × frames | |
 | L1 | ≤ ~1,000 samples | ≤ 1,000 | one block (whole field) | |
 | RPC samples | `VCellApiRpcBody-getTimeSeriesValues` 6,680 B; `TSJobResultsNoStats-points` 602 B; `TSJobResultsSpaceStats-roi` 999 B | | | `rpc-wire/samples` |
+
+**Measured (build step 1, prod Loki, 28 days to 2026-12-08; dev had 6 calls).** 185 `getTimeSeriesValues` jobs; the
+largest held 1,324,400 bytes (82,775 values); 0 refusals by RPC's 20 MB rule ("Job too large"). Data service time:
+median 153 ms, p99 5.4 s, max 9.9 s. `getLineScan`: every call ≤ 14 ms. The caps of §5.2 stand unchanged: the largest
+real job is under 1 % of the result cap and the slowest well under RPC's 120 s.
 
 So **results are small to moderate** (all but C8 under 1.3·10⁶ values, most under 10⁵), while **server work can be
 enormous** (the special path reads one whole field per variable and time, with no cap and RPC's 120 s timeout as the
@@ -301,8 +322,8 @@ record RegionStatisticsValues(String variable, VariableKind kind,
         @Float64OrNull List<Double> integral)                    // RPC's weighted sum (P-4's name); null as weightedMean
 ```
 
-- Names are P-4's (`weightedMean`, `integral`, `regionSize`); the values are exactly RPC's (§4.2, TS-7). P-4's `count`,
-  `missingCount` and `unit` are not here (nothing computes them; additive later). `regionSize` is per region, not per
+- Names are P-4's (`weightedMean`, `integral`, `regionSize`); the values are exactly RPC's (§4.2, TS-7). P-4's `count` and
+  `missingCount` are here as built (§4.2a, kept by §0.1 (d)); `unit` is not (additive later). `regionSize` is per region, not per
   time as P-4 has it: RPC computes one per variable on the fixed mesh (a per-time `regionSizes` is additive).
 - **Arrow**: one row per (region, time): `region` int32 (index into the request), `min`, `max`, `mean`, `sum`
   (float64), `weightedMean`, `integral` (nullable float64); metadata as §3.2 plus `vcell.regions` (`{variable, kind,
@@ -377,6 +398,30 @@ asks whether P-4's text is amended to match.
 refused by v2 except by the caps of §5 (which bound only work RPC could not finish in its 120 s) and the two cleaned-up
 ambiguities (crossings with several series; out-of-range indices).
 
+### 4.2a As built: where v2 differs from RPC (TS-7)
+
+TS-7 ruled P-4 as written, so the "kept from RPC" paragraph above is superseded for **region statistics**; values and
+line scans are RPC's bit for bit. `TimeSeriesEquivalenceTest` (vcell-api-mapping) and `TimeSeriesResourceTest`
+(vcell-rest) assert equality where the two agree and the documented result where they differ:
+
+1. **Domain rule.** Only a region's elements inside its variable's domain count (`FieldValuesMapper.outsideDomain`);
+   `count` and `missingCount` say how many did and did not (kept, §0.1 (d)). RPC averages in the stored values outside the domain. A
+   region with no element in the domain is `400 wrong-domain` (RPC: statistics of out-of-domain values).
+2. **NaN.** A NaN value makes `min` and `max` NaN, as it already made the sums and means (RPC skips NaN in min/max).
+3. **Several regions in one request** (accepted, §0.1 (b)). Each region uses its own variable's weights, element count and region size.
+   RPC uses the first variable's for every region (RPC-W1/W2), and throws `ArrayIndexOutOfBoundsException` when the
+   regions differ in length; v2 answers each region as if it were alone.
+4. **Functions read point by point, from a time other than the first or with a step** (accepted, §0.1 (c); a
+   release-note item when the desktop switch ships). RPC evaluates the i-th selected
+   time of a function with the i-th *saved* time's `t` (`MultiFunctionIndexes.evaluateTimeFunction`), so a function of
+   `t` read from the second saved time is wrong (fv_956955326's laser: 10.29 at t = 0.1 where the field is 0). v2
+   (`TimeSeriesRule.V2`) evaluates it at the selected time itself: equal to the field values (D15) at that time, and a
+   job split into windows (TS-5) equals the same job whole. From the first saved time with a step of 1 the two agree.
+   This applies to time series too, the only case where v2 values differ from RPC's.
+
+Equal to RPC: min/max/mean/sum/weighted mean/integral of a region inside the domain, one region per request; all values
+of stored variables; line scans, with and without membrane crossings.
+
 ### 4.3 Functions (P-5)
 
 Exactly FM's rule, "v2 evaluates functions where RPC evaluates them", which for D16 and D4 is the server:
@@ -407,9 +452,9 @@ the dataset (names, sizes, mesh, window) before any block is read.
 
 | Setting | Default (step 1 confirms) | Applies to | Effect |
 |---|---|---|---|
-| `vcell.api.data.timeseries-body-max-bytes` (new) | 1 MB, by `Content-Length` before reading (`411` without it, as #8) | all three | `400 too-many`. 1 MB holds ~10⁵ indices or ranges, enough for every caller of §1.3 once ROIs travel as ranges |
-| series / regions per request | 64 | D16 | `400 too-many` |
-| points per series | 65,536 (FB's index limit) | time series | `400 too-many` |
+| `vcell.api.data.timeseries-body-max-bytes` (new) | 1 MB, by `Content-Length` before reading (`411` without it, as #8) | all three | as built: `413 request-too-large` (TS-6: every cap answers 413). 1 MB holds ~10⁵ indices or ranges, enough for every caller of §1.3 once ROIs travel as ranges |
+| series / regions per request | 64 | D16 | as built: `413 request-too-large` (TS-6) |
+| points per series | 65,536 (FB's index limit) | time series | as built: `413 request-too-large` (TS-6) |
 | `vcell.api.data.field-max-values` (FM, reused) | 2²⁴ | result values (points × times, summed) | `413 too-large`, pointing to the ASCII export; checked from the request before reading |
 | `vcell.api.data.timeseries-max-work` (new) | 2²⁷ values read (1 GB of float64; ~10 s on dev storage at FM §7.4's rates, to be measured) | work: Σ over series of times × (points on the indexed path, elements of the kind on the special path) × (1 + function arguments) | `413 too-large` with "ask for fewer times or a smaller region": **checked before reading**, using DSI's own path predicate (made callable, step 2) |
 | RPC's `MAX_MEM_USAGE` (20 MB rule) | unchanged, same code | indexed path | `413 too-large` with RPC's text |
@@ -548,7 +593,7 @@ per-request log line records route, series, points, times, path (indexed or spec
 | **P-1** detail: "a mesh element (volume or membrane)" | an index is a position in the variable's own array, so a **region** number for region variables (as RPC and FM's #7 arrays) | **compatible clarification**, not a conflict |
 | **P-2** regions: `subdomain`, `meshRegion`, `elements(meshId, kind, ranges)`; numbered references name their mesh; `409 mesh-changed` | builds `elements` (ranges, order-preserving); `meshId` on every query; `409` | **honoured** for `elements`; **deferred**: `subdomain`, `meshRegion`, per-time region size. The element kind is the variable's (no separate field, so mixing kinds cannot happen) |
 | **P-3** kymographs are time series along a line, no separate endpoint | kymographs (C3) are index points along the line on `time-series/query` | **honoured**; the `line` variant (server-generated samples) **deferred**. D4 gets its own endpoint (TS-4): a line scan is one time over a drawn curve, which P-3 does not address; reusing `time-series/query` would not be bit-equal for functions (§10, TS-4) |
-| **P-4** statistics contract | `min`, `max`, `mean`, `weightedMean`, `sum`, `integral` (= RPC's weighted sum), `regionSize` (= RPC's total space), volume or area weights, `meshId` | **honoured** for names and definitions; **deferred**: `count`, `missingCount`, `unit`, per-time `regionSize`. **Conflicts** (TS-7): P-4 says a non-finite input makes the statistic non-finite (RPC's min/max skip NaN) and that a region applies only to its variable's domain (RPC uses every index given) |
+| **P-4** statistics contract | `min`, `max`, `mean`, `weightedMean`, `sum`, `integral` (= RPC's weighted sum), `regionSize` (= RPC's total space), volume or area weights, `meshId` | **honoured** for names and definitions; **built**: `count`, `missingCount` (§0.1 (d)); **deferred**: `unit`, per-time `regionSize`. **Conflicts** (TS-7): P-4 says a non-finite input makes the statistic non-finite (RPC's min/max skip NaN) and that a region applies only to its variable's domain (RPC uses every index given) |
 | **P-5** functions: saved by name; unsaved only in `POST`, limited; client-side where cheap | both, with FM's as-built `FunctionDefinition` and limits | **honoured** |
 | **TSP §3** two endpoints; time statistics dropped; C8 not a time series; no background flag, "a larger one is a job (D-12)" | two endpoints (TS-1), time statistics refused (TS-2), C8 per frame (TS-8), no flag | **honoured**, except the job: a larger request is `413` and the desktop splits by time window (D-10's option (c), TS-5). **Amends** "a larger one is a job" |
 | **TSP §5** DTO sketches (PROPOSED) | per-variable series and regions (TS-3), batched indices, column-major results | **refines** an undecided sketch |

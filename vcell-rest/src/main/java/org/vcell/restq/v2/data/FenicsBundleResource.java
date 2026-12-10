@@ -456,12 +456,12 @@ public class FenicsBundleResource {
 
     /** A bundle read. */
     @FunctionalInterface
-    private interface Read<T> {
+    interface Read<T> {
         HeldRead<T> read() throws DataAccessException;
     }
 
     /** {@code read}, its reservation released when the response ends (registered before the read reserves anything). */
-    private static <T> HeldRead<T> held(RoutingContext routingContext, Read<T> read) throws DataAccessException {
+    static <T> HeldRead<T> held(RoutingContext routingContext, Read<T> read) throws DataAccessException {
         HttpServerResponse response = routingContext.response();
         AtomicReference<HeldRead<T>> held = new AtomicReference<>();
         routingContext.addEndHandler(ended -> {
@@ -479,7 +479,7 @@ public class FenicsBundleResource {
     }
 
     /** The response of a held read in {@code form}: not cached, the write deadline closing its connection. */
-    private static <T, D> RestResponse<D> answer(RoutingContext routingContext, HeldRead<T> read,
+    static <T, D> RestResponse<D> answer(RoutingContext routingContext, HeldRead<T> read,
                                                  BulkRepresentations.Form form,
                                                  java.util.function.Function<T, ArrowStream> arrow,
                                                  java.util.function.Function<T, D> json) {

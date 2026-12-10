@@ -52,8 +52,20 @@ All URIs are relative to *https://vcell.cam.uchc.edu*
 | [**queryFenicsBundleSamplesWithHttpInfo**](SimulationDataApi.md#queryFenicsBundleSamplesWithHttpInfo) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/fenics-bundle/samples/query | Get some values of some arrays of a job&#39;s FEniCSx results bundle |
 | [**queryFieldDataFieldValues**](SimulationDataApi.md#queryFieldDataFieldValues) | **POST** /api/v2/data/field-data/{fieldDataId}/field-values/query | Get the values of one field data variable at one saved time, with functions of the caller&#39;s own |
 | [**queryFieldDataFieldValuesWithHttpInfo**](SimulationDataApi.md#queryFieldDataFieldValuesWithHttpInfo) | **POST** /api/v2/data/field-data/{fieldDataId}/field-values/query | Get the values of one field data variable at one saved time, with functions of the caller&#39;s own |
+| [**queryFieldDataLineScan**](SimulationDataApi.md#queryFieldDataLineScan) | **POST** /api/v2/data/field-data/{fieldDataId}/line-scan/query | Get the values of field data along a sampled curve at one saved time |
+| [**queryFieldDataLineScanWithHttpInfo**](SimulationDataApi.md#queryFieldDataLineScanWithHttpInfo) | **POST** /api/v2/data/field-data/{fieldDataId}/line-scan/query | Get the values of field data along a sampled curve at one saved time |
+| [**queryFieldDataRegionStatistics**](SimulationDataApi.md#queryFieldDataRegionStatistics) | **POST** /api/v2/data/field-data/{fieldDataId}/region-statistics/query | Get statistics of field data element regions over saved times |
+| [**queryFieldDataRegionStatisticsWithHttpInfo**](SimulationDataApi.md#queryFieldDataRegionStatisticsWithHttpInfo) | **POST** /api/v2/data/field-data/{fieldDataId}/region-statistics/query | Get statistics of field data element regions over saved times |
+| [**queryFieldDataTimeSeries**](SimulationDataApi.md#queryFieldDataTimeSeries) | **POST** /api/v2/data/field-data/{fieldDataId}/time-series/query | Get the values of field data at element indexes over saved times |
+| [**queryFieldDataTimeSeriesWithHttpInfo**](SimulationDataApi.md#queryFieldDataTimeSeriesWithHttpInfo) | **POST** /api/v2/data/field-data/{fieldDataId}/time-series/query | Get the values of field data at element indexes over saved times |
 | [**queryFieldValues**](SimulationDataApi.md#queryFieldValues) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/field-values/query | Get the values of one variable at one saved time, with functions of the caller&#39;s own |
 | [**queryFieldValuesWithHttpInfo**](SimulationDataApi.md#queryFieldValuesWithHttpInfo) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/field-values/query | Get the values of one variable at one saved time, with functions of the caller&#39;s own |
+| [**queryLineScan**](SimulationDataApi.md#queryLineScan) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/line-scan/query | Get the values along a sampled curve at one saved time |
+| [**queryLineScanWithHttpInfo**](SimulationDataApi.md#queryLineScanWithHttpInfo) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/line-scan/query | Get the values along a sampled curve at one saved time |
+| [**queryRegionStatistics**](SimulationDataApi.md#queryRegionStatistics) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/region-statistics/query | Get statistics of element regions over saved times |
+| [**queryRegionStatisticsWithHttpInfo**](SimulationDataApi.md#queryRegionStatisticsWithHttpInfo) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/region-statistics/query | Get statistics of element regions over saved times |
+| [**queryTimeSeries**](SimulationDataApi.md#queryTimeSeries) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/time-series/query | Get the values at element indexes over saved times |
+| [**queryTimeSeriesWithHttpInfo**](SimulationDataApi.md#queryTimeSeriesWithHttpInfo) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/time-series/query | Get the values at element indexes over saved times |
 
 
 
@@ -4283,6 +4295,522 @@ ApiResponse<[**org.vcell.api.dto.data.FieldValues**](org.vcell.api.dto.data.Fiel
 | **503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
 
 
+## queryFieldDataLineScan
+
+> org.vcell.api.dto.data.LineScan queryFieldDataLineScan(fieldDataId, orgVcellApiDtoDataLineScanQuery)
+
+Get the values of field data along a sampled curve at one saved time
+
+Returns the values of a variable, a stored function or one of the body&#39;s functions at one saved time at the elements the client sampled along a drawn curve, in order: volume elements or regions of a volume selection (with, per sample, the membrane element crossed there or -1), membrane elements or regions of a membrane selection. Functions are evaluated over the whole field, as the desktop&#39;s line scans show them. JSON only. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset&#39;s info; not cached. Finite-volume results only. As for a job&#39;s results; Readable by the field data&#39;s owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist.
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.SimulationDataApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
+
+        SimulationDataApi apiInstance = new SimulationDataApi(defaultClient);
+        String fieldDataId = "301234568"; // String | The field data set.
+        org.vcell.api.dto.data.LineScanQuery orgVcellApiDtoDataLineScanQuery = new org.vcell.api.dto.data.LineScanQuery(); // org.vcell.api.dto.data.LineScanQuery | 
+        try {
+            org.vcell.api.dto.data.LineScan result = apiInstance.queryFieldDataLineScan(fieldDataId, orgVcellApiDtoDataLineScanQuery);
+            System.out.println(result);
+        } catch (ApiException e) {
+            System.err.println("Exception when calling SimulationDataApi#queryFieldDataLineScan");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Reason: " + e.getResponseBody());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **fieldDataId** | **String**| The field data set. | |
+| **orgVcellApiDtoDataLineScanQuery** | [**org.vcell.api.dto.data.LineScanQuery**](org.vcell.api.dto.data.LineScanQuery.md)|  | |
+
+### Return type
+
+[**org.vcell.api.dto.data.LineScan**](org.vcell.api.dto.data.LineScan.md)
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: application/json
+- **Accept**: application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The answer. |  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **400** | Problem bad-request: the body is not JSON of this shape. Problem validation-failed: an id in the path is not valid (code invalid-id); meshId, the window, a series, region or sample list, or a variable is missing (code required); an unknown points or region kind or selection, crossings with several series, of the wrong length or on a membrane selection, a range that is not a pair with 0 &lt;&#x3D; start &lt;&#x3D; end, a negative index, or every below 1 (code invalid-value); a time index outside info.times, toTimeIndex before fromTimeIndex, or an index outside the variable&#39;s values (code out-of-range); a name the results do not have (code unknown-name); a variable whose kind does not fit the selection or crossings, or a region with no element in its variable&#39;s domain (code wrong-domain); results that are not finite-volume (codes not-spatial, unsupported-format; for Chombo and moving-boundary results unsupported-format is temporary, they are being added); a variable without element values here (post-processing, contour: code unsupported-variable); more elements in a region than its variable has values, or the field-values query&#39;s function limits (code too-many); and the function codes of queryFieldValues (expression-rejected, duplicate). The field data id is not a number (code invalid-id). |  -  |
+| **401** | Problem not-authenticated: as for the field data&#39;s info. |  * WWW-Authenticate - Bearer <br>  |
+| **403** | Problem forbidden: as for the field data&#39;s info. |  -  |
+| **404** | Problem not-found: no such field data, not field data the caller can read, or no mesh of that meshId. Problem no-results: the field data&#39;s files are missing. |  -  |
+| **406** | Problem about:blank: no representation offered is acceptable. |  -  |
+| **411** | Problem about:blank: the request has no Content-Length (a chunked body); send the body with its length. |  -  |
+| **413** | Problem request-too-large: a body over its limit (1 MB), more than 64 series or regions, or more than 65,536 points a series (code too-many). Problem too-large: the answer would have more values than one response may carry, the request would read more values from storage than one request may (ask for fewer saved times per request), RPC&#39;s own job-size rule, or the JSON form over its limit (ask for application/vnd.apache.arrow.stream). Also when a caller who is not signed in (no token, or a login with no linked VCell account) asks for more than this server reads for such callers at once: sign in. |  -  |
+| **415** | Problem about:blank: the body is not application/json. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+| **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+| **500** | Problem internal-error: unexpected server error, such as stored values that cannot be read. |  -  |
+| **503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+## queryFieldDataLineScanWithHttpInfo
+
+> ApiResponse<org.vcell.api.dto.data.LineScan> queryFieldDataLineScan queryFieldDataLineScanWithHttpInfo(fieldDataId, orgVcellApiDtoDataLineScanQuery)
+
+Get the values of field data along a sampled curve at one saved time
+
+Returns the values of a variable, a stored function or one of the body&#39;s functions at one saved time at the elements the client sampled along a drawn curve, in order: volume elements or regions of a volume selection (with, per sample, the membrane element crossed there or -1), membrane elements or regions of a membrane selection. Functions are evaluated over the whole field, as the desktop&#39;s line scans show them. JSON only. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset&#39;s info; not cached. Finite-volume results only. As for a job&#39;s results; Readable by the field data&#39;s owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist.
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.ApiResponse;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.SimulationDataApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
+
+        SimulationDataApi apiInstance = new SimulationDataApi(defaultClient);
+        String fieldDataId = "301234568"; // String | The field data set.
+        org.vcell.api.dto.data.LineScanQuery orgVcellApiDtoDataLineScanQuery = new org.vcell.api.dto.data.LineScanQuery(); // org.vcell.api.dto.data.LineScanQuery | 
+        try {
+            ApiResponse<org.vcell.api.dto.data.LineScan> response = apiInstance.queryFieldDataLineScanWithHttpInfo(fieldDataId, orgVcellApiDtoDataLineScanQuery);
+            System.out.println("Status code: " + response.getStatusCode());
+            System.out.println("Response headers: " + response.getHeaders());
+            System.out.println("Response body: " + response.getData());
+        } catch (ApiException e) {
+            System.err.println("Exception when calling SimulationDataApi#queryFieldDataLineScan");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            System.err.println("Reason: " + e.getResponseBody());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **fieldDataId** | **String**| The field data set. | |
+| **orgVcellApiDtoDataLineScanQuery** | [**org.vcell.api.dto.data.LineScanQuery**](org.vcell.api.dto.data.LineScanQuery.md)|  | |
+
+### Return type
+
+ApiResponse<[**org.vcell.api.dto.data.LineScan**](org.vcell.api.dto.data.LineScan.md)>
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: application/json
+- **Accept**: application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The answer. |  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **400** | Problem bad-request: the body is not JSON of this shape. Problem validation-failed: an id in the path is not valid (code invalid-id); meshId, the window, a series, region or sample list, or a variable is missing (code required); an unknown points or region kind or selection, crossings with several series, of the wrong length or on a membrane selection, a range that is not a pair with 0 &lt;&#x3D; start &lt;&#x3D; end, a negative index, or every below 1 (code invalid-value); a time index outside info.times, toTimeIndex before fromTimeIndex, or an index outside the variable&#39;s values (code out-of-range); a name the results do not have (code unknown-name); a variable whose kind does not fit the selection or crossings, or a region with no element in its variable&#39;s domain (code wrong-domain); results that are not finite-volume (codes not-spatial, unsupported-format; for Chombo and moving-boundary results unsupported-format is temporary, they are being added); a variable without element values here (post-processing, contour: code unsupported-variable); more elements in a region than its variable has values, or the field-values query&#39;s function limits (code too-many); and the function codes of queryFieldValues (expression-rejected, duplicate). The field data id is not a number (code invalid-id). |  -  |
+| **401** | Problem not-authenticated: as for the field data&#39;s info. |  * WWW-Authenticate - Bearer <br>  |
+| **403** | Problem forbidden: as for the field data&#39;s info. |  -  |
+| **404** | Problem not-found: no such field data, not field data the caller can read, or no mesh of that meshId. Problem no-results: the field data&#39;s files are missing. |  -  |
+| **406** | Problem about:blank: no representation offered is acceptable. |  -  |
+| **411** | Problem about:blank: the request has no Content-Length (a chunked body); send the body with its length. |  -  |
+| **413** | Problem request-too-large: a body over its limit (1 MB), more than 64 series or regions, or more than 65,536 points a series (code too-many). Problem too-large: the answer would have more values than one response may carry, the request would read more values from storage than one request may (ask for fewer saved times per request), RPC&#39;s own job-size rule, or the JSON form over its limit (ask for application/vnd.apache.arrow.stream). Also when a caller who is not signed in (no token, or a login with no linked VCell account) asks for more than this server reads for such callers at once: sign in. |  -  |
+| **415** | Problem about:blank: the body is not application/json. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+| **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+| **500** | Problem internal-error: unexpected server error, such as stored values that cannot be read. |  -  |
+| **503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+
+## queryFieldDataRegionStatistics
+
+> org.vcell.api.dto.data.RegionStatistics queryFieldDataRegionStatistics(fieldDataId, orgVcellApiDtoDataRegionStatisticsQuery)
+
+Get statistics of field data element regions over saved times
+
+Returns, for each region of the body (1 to 64, answered in order: a variable and element ranges [start, end] into its values, order and repeats kept), per saved time of the window: min, max, mean and sum, and, when the mesh&#39;s element sizes are known, weightedMean and integral (weighted by element volume or membrane area) with the region&#39;s size. Only the region&#39;s elements in its variable&#39;s own domain are used (count; the others are missingCount), and a non-finite value makes every statistic of that time non-finite (the statistics contract; these differ from the desktop&#39;s RPC answers where a region crosses compartments or holds NaN). As an Arrow IPC stream (one row per region and time, region-major: &#39;region&#39; int32, &#39;min&#39;, &#39;max&#39;, &#39;mean&#39;, &#39;sum&#39;, nullable &#39;weightedMean&#39; and &#39;integral&#39;; metadata vcell.meshId, vcell.timeIndexes, vcell.times, vcell.regions and vcell.rowCount) or JSON. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset&#39;s info; not cached. Finite-volume results only. As for a job&#39;s results; Readable by the field data&#39;s owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist.
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.SimulationDataApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
+
+        SimulationDataApi apiInstance = new SimulationDataApi(defaultClient);
+        String fieldDataId = "301234568"; // String | The field data set.
+        org.vcell.api.dto.data.RegionStatisticsQuery orgVcellApiDtoDataRegionStatisticsQuery = new org.vcell.api.dto.data.RegionStatisticsQuery(); // org.vcell.api.dto.data.RegionStatisticsQuery | 
+        try {
+            org.vcell.api.dto.data.RegionStatistics result = apiInstance.queryFieldDataRegionStatistics(fieldDataId, orgVcellApiDtoDataRegionStatisticsQuery);
+            System.out.println(result);
+        } catch (ApiException e) {
+            System.err.println("Exception when calling SimulationDataApi#queryFieldDataRegionStatistics");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Reason: " + e.getResponseBody());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **fieldDataId** | **String**| The field data set. | |
+| **orgVcellApiDtoDataRegionStatisticsQuery** | [**org.vcell.api.dto.data.RegionStatisticsQuery**](org.vcell.api.dto.data.RegionStatisticsQuery.md)|  | |
+
+### Return type
+
+[**org.vcell.api.dto.data.RegionStatistics**](org.vcell.api.dto.data.RegionStatistics.md)
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: application/json
+- **Accept**: application/json, application/vnd.apache.arrow.stream, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The answer. |  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **400** | Problem bad-request: the body is not JSON of this shape. Problem validation-failed: an id in the path is not valid (code invalid-id); meshId, the window, a series, region or sample list, or a variable is missing (code required); an unknown points or region kind or selection, crossings with several series, of the wrong length or on a membrane selection, a range that is not a pair with 0 &lt;&#x3D; start &lt;&#x3D; end, a negative index, or every below 1 (code invalid-value); a time index outside info.times, toTimeIndex before fromTimeIndex, or an index outside the variable&#39;s values (code out-of-range); a name the results do not have (code unknown-name); a variable whose kind does not fit the selection or crossings, or a region with no element in its variable&#39;s domain (code wrong-domain); results that are not finite-volume (codes not-spatial, unsupported-format; for Chombo and moving-boundary results unsupported-format is temporary, they are being added); a variable without element values here (post-processing, contour: code unsupported-variable); more elements in a region than its variable has values, or the field-values query&#39;s function limits (code too-many); and the function codes of queryFieldValues (expression-rejected, duplicate). The field data id is not a number (code invalid-id). |  -  |
+| **401** | Problem not-authenticated: as for the field data&#39;s info. |  * WWW-Authenticate - Bearer <br>  |
+| **403** | Problem forbidden: as for the field data&#39;s info. |  -  |
+| **404** | Problem not-found: no such field data, not field data the caller can read, or no mesh of that meshId. Problem no-results: the field data&#39;s files are missing. |  -  |
+| **406** | Problem about:blank: no representation offered is acceptable. |  -  |
+| **411** | Problem about:blank: the request has no Content-Length (a chunked body); send the body with its length. |  -  |
+| **413** | Problem request-too-large: a body over its limit (1 MB), more than 64 series or regions, or more than 65,536 points a series (code too-many). Problem too-large: the answer would have more values than one response may carry, the request would read more values from storage than one request may (ask for fewer saved times per request), RPC&#39;s own job-size rule, or the JSON form over its limit (ask for application/vnd.apache.arrow.stream). Also when a caller who is not signed in (no token, or a login with no linked VCell account) asks for more than this server reads for such callers at once: sign in. |  -  |
+| **415** | Problem about:blank: the body is not application/json. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+| **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+| **500** | Problem internal-error: unexpected server error, such as stored values that cannot be read. |  -  |
+| **503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+## queryFieldDataRegionStatisticsWithHttpInfo
+
+> ApiResponse<org.vcell.api.dto.data.RegionStatistics> queryFieldDataRegionStatistics queryFieldDataRegionStatisticsWithHttpInfo(fieldDataId, orgVcellApiDtoDataRegionStatisticsQuery)
+
+Get statistics of field data element regions over saved times
+
+Returns, for each region of the body (1 to 64, answered in order: a variable and element ranges [start, end] into its values, order and repeats kept), per saved time of the window: min, max, mean and sum, and, when the mesh&#39;s element sizes are known, weightedMean and integral (weighted by element volume or membrane area) with the region&#39;s size. Only the region&#39;s elements in its variable&#39;s own domain are used (count; the others are missingCount), and a non-finite value makes every statistic of that time non-finite (the statistics contract; these differ from the desktop&#39;s RPC answers where a region crosses compartments or holds NaN). As an Arrow IPC stream (one row per region and time, region-major: &#39;region&#39; int32, &#39;min&#39;, &#39;max&#39;, &#39;mean&#39;, &#39;sum&#39;, nullable &#39;weightedMean&#39; and &#39;integral&#39;; metadata vcell.meshId, vcell.timeIndexes, vcell.times, vcell.regions and vcell.rowCount) or JSON. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset&#39;s info; not cached. Finite-volume results only. As for a job&#39;s results; Readable by the field data&#39;s owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist.
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.ApiResponse;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.SimulationDataApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
+
+        SimulationDataApi apiInstance = new SimulationDataApi(defaultClient);
+        String fieldDataId = "301234568"; // String | The field data set.
+        org.vcell.api.dto.data.RegionStatisticsQuery orgVcellApiDtoDataRegionStatisticsQuery = new org.vcell.api.dto.data.RegionStatisticsQuery(); // org.vcell.api.dto.data.RegionStatisticsQuery | 
+        try {
+            ApiResponse<org.vcell.api.dto.data.RegionStatistics> response = apiInstance.queryFieldDataRegionStatisticsWithHttpInfo(fieldDataId, orgVcellApiDtoDataRegionStatisticsQuery);
+            System.out.println("Status code: " + response.getStatusCode());
+            System.out.println("Response headers: " + response.getHeaders());
+            System.out.println("Response body: " + response.getData());
+        } catch (ApiException e) {
+            System.err.println("Exception when calling SimulationDataApi#queryFieldDataRegionStatistics");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            System.err.println("Reason: " + e.getResponseBody());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **fieldDataId** | **String**| The field data set. | |
+| **orgVcellApiDtoDataRegionStatisticsQuery** | [**org.vcell.api.dto.data.RegionStatisticsQuery**](org.vcell.api.dto.data.RegionStatisticsQuery.md)|  | |
+
+### Return type
+
+ApiResponse<[**org.vcell.api.dto.data.RegionStatistics**](org.vcell.api.dto.data.RegionStatistics.md)>
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: application/json
+- **Accept**: application/json, application/vnd.apache.arrow.stream, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The answer. |  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **400** | Problem bad-request: the body is not JSON of this shape. Problem validation-failed: an id in the path is not valid (code invalid-id); meshId, the window, a series, region or sample list, or a variable is missing (code required); an unknown points or region kind or selection, crossings with several series, of the wrong length or on a membrane selection, a range that is not a pair with 0 &lt;&#x3D; start &lt;&#x3D; end, a negative index, or every below 1 (code invalid-value); a time index outside info.times, toTimeIndex before fromTimeIndex, or an index outside the variable&#39;s values (code out-of-range); a name the results do not have (code unknown-name); a variable whose kind does not fit the selection or crossings, or a region with no element in its variable&#39;s domain (code wrong-domain); results that are not finite-volume (codes not-spatial, unsupported-format; for Chombo and moving-boundary results unsupported-format is temporary, they are being added); a variable without element values here (post-processing, contour: code unsupported-variable); more elements in a region than its variable has values, or the field-values query&#39;s function limits (code too-many); and the function codes of queryFieldValues (expression-rejected, duplicate). The field data id is not a number (code invalid-id). |  -  |
+| **401** | Problem not-authenticated: as for the field data&#39;s info. |  * WWW-Authenticate - Bearer <br>  |
+| **403** | Problem forbidden: as for the field data&#39;s info. |  -  |
+| **404** | Problem not-found: no such field data, not field data the caller can read, or no mesh of that meshId. Problem no-results: the field data&#39;s files are missing. |  -  |
+| **406** | Problem about:blank: no representation offered is acceptable. |  -  |
+| **411** | Problem about:blank: the request has no Content-Length (a chunked body); send the body with its length. |  -  |
+| **413** | Problem request-too-large: a body over its limit (1 MB), more than 64 series or regions, or more than 65,536 points a series (code too-many). Problem too-large: the answer would have more values than one response may carry, the request would read more values from storage than one request may (ask for fewer saved times per request), RPC&#39;s own job-size rule, or the JSON form over its limit (ask for application/vnd.apache.arrow.stream). Also when a caller who is not signed in (no token, or a login with no linked VCell account) asks for more than this server reads for such callers at once: sign in. |  -  |
+| **415** | Problem about:blank: the body is not application/json. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+| **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+| **500** | Problem internal-error: unexpected server error, such as stored values that cannot be read. |  -  |
+| **503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+
+## queryFieldDataTimeSeries
+
+> org.vcell.api.dto.data.TimeSeries queryFieldDataTimeSeries(fieldDataId, orgVcellApiDtoDataTimeSeriesQuery)
+
+Get the values of field data at element indexes over saved times
+
+Returns, for each series of the body (1 to 64, answered in order: a variable, a stored function or one of the body&#39;s functions, and up to 65,536 element indexes into its values: volume elements, membrane elements, volume regions or membrane regions by its kind), its values at those elements at each saved time of the window (fromTimeIndex to toTimeIndex, every every-th), as the desktop&#39;s time plots and kymographs read them. A single series may give, per index, the membrane element crossed there (crossingMembraneIndices, -1 for none), whose adjacent value replaces the volume value as the desktop&#39;s line plots show it. Values are in [series][point][time] order. As an Arrow IPC stream (one float64 column &#39;value&#39;; schema metadata vcell.meshId, vcell.timeIndexes, vcell.times, vcell.series and vcell.rowCount, which a reader must check) or JSON. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset&#39;s info; not cached. Finite-volume results only. As for a job&#39;s results; Readable by the field data&#39;s owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist.
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.SimulationDataApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
+
+        SimulationDataApi apiInstance = new SimulationDataApi(defaultClient);
+        String fieldDataId = "301234568"; // String | The field data set.
+        org.vcell.api.dto.data.TimeSeriesQuery orgVcellApiDtoDataTimeSeriesQuery = new org.vcell.api.dto.data.TimeSeriesQuery(); // org.vcell.api.dto.data.TimeSeriesQuery | 
+        try {
+            org.vcell.api.dto.data.TimeSeries result = apiInstance.queryFieldDataTimeSeries(fieldDataId, orgVcellApiDtoDataTimeSeriesQuery);
+            System.out.println(result);
+        } catch (ApiException e) {
+            System.err.println("Exception when calling SimulationDataApi#queryFieldDataTimeSeries");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Reason: " + e.getResponseBody());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **fieldDataId** | **String**| The field data set. | |
+| **orgVcellApiDtoDataTimeSeriesQuery** | [**org.vcell.api.dto.data.TimeSeriesQuery**](org.vcell.api.dto.data.TimeSeriesQuery.md)|  | |
+
+### Return type
+
+[**org.vcell.api.dto.data.TimeSeries**](org.vcell.api.dto.data.TimeSeries.md)
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: application/json
+- **Accept**: application/json, application/vnd.apache.arrow.stream, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The answer. |  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **400** | Problem bad-request: the body is not JSON of this shape. Problem validation-failed: an id in the path is not valid (code invalid-id); meshId, the window, a series, region or sample list, or a variable is missing (code required); an unknown points or region kind or selection, crossings with several series, of the wrong length or on a membrane selection, a range that is not a pair with 0 &lt;&#x3D; start &lt;&#x3D; end, a negative index, or every below 1 (code invalid-value); a time index outside info.times, toTimeIndex before fromTimeIndex, or an index outside the variable&#39;s values (code out-of-range); a name the results do not have (code unknown-name); a variable whose kind does not fit the selection or crossings, or a region with no element in its variable&#39;s domain (code wrong-domain); results that are not finite-volume (codes not-spatial, unsupported-format; for Chombo and moving-boundary results unsupported-format is temporary, they are being added); a variable without element values here (post-processing, contour: code unsupported-variable); more elements in a region than its variable has values, or the field-values query&#39;s function limits (code too-many); and the function codes of queryFieldValues (expression-rejected, duplicate). The field data id is not a number (code invalid-id). |  -  |
+| **401** | Problem not-authenticated: as for the field data&#39;s info. |  * WWW-Authenticate - Bearer <br>  |
+| **403** | Problem forbidden: as for the field data&#39;s info. |  -  |
+| **404** | Problem not-found: no such field data, not field data the caller can read, or no mesh of that meshId. Problem no-results: the field data&#39;s files are missing. |  -  |
+| **406** | Problem about:blank: no representation offered is acceptable. |  -  |
+| **411** | Problem about:blank: the request has no Content-Length (a chunked body); send the body with its length. |  -  |
+| **413** | Problem request-too-large: a body over its limit (1 MB), more than 64 series or regions, or more than 65,536 points a series (code too-many). Problem too-large: the answer would have more values than one response may carry, the request would read more values from storage than one request may (ask for fewer saved times per request), RPC&#39;s own job-size rule, or the JSON form over its limit (ask for application/vnd.apache.arrow.stream). Also when a caller who is not signed in (no token, or a login with no linked VCell account) asks for more than this server reads for such callers at once: sign in. |  -  |
+| **415** | Problem about:blank: the body is not application/json. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+| **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+| **500** | Problem internal-error: unexpected server error, such as stored values that cannot be read. |  -  |
+| **503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+## queryFieldDataTimeSeriesWithHttpInfo
+
+> ApiResponse<org.vcell.api.dto.data.TimeSeries> queryFieldDataTimeSeries queryFieldDataTimeSeriesWithHttpInfo(fieldDataId, orgVcellApiDtoDataTimeSeriesQuery)
+
+Get the values of field data at element indexes over saved times
+
+Returns, for each series of the body (1 to 64, answered in order: a variable, a stored function or one of the body&#39;s functions, and up to 65,536 element indexes into its values: volume elements, membrane elements, volume regions or membrane regions by its kind), its values at those elements at each saved time of the window (fromTimeIndex to toTimeIndex, every every-th), as the desktop&#39;s time plots and kymographs read them. A single series may give, per index, the membrane element crossed there (crossingMembraneIndices, -1 for none), whose adjacent value replaces the volume value as the desktop&#39;s line plots show it. Values are in [series][point][time] order. As an Arrow IPC stream (one float64 column &#39;value&#39;; schema metadata vcell.meshId, vcell.timeIndexes, vcell.times, vcell.series and vcell.rowCount, which a reader must check) or JSON. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset&#39;s info; not cached. Finite-volume results only. As for a job&#39;s results; Readable by the field data&#39;s owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist.
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.ApiResponse;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.SimulationDataApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
+
+        SimulationDataApi apiInstance = new SimulationDataApi(defaultClient);
+        String fieldDataId = "301234568"; // String | The field data set.
+        org.vcell.api.dto.data.TimeSeriesQuery orgVcellApiDtoDataTimeSeriesQuery = new org.vcell.api.dto.data.TimeSeriesQuery(); // org.vcell.api.dto.data.TimeSeriesQuery | 
+        try {
+            ApiResponse<org.vcell.api.dto.data.TimeSeries> response = apiInstance.queryFieldDataTimeSeriesWithHttpInfo(fieldDataId, orgVcellApiDtoDataTimeSeriesQuery);
+            System.out.println("Status code: " + response.getStatusCode());
+            System.out.println("Response headers: " + response.getHeaders());
+            System.out.println("Response body: " + response.getData());
+        } catch (ApiException e) {
+            System.err.println("Exception when calling SimulationDataApi#queryFieldDataTimeSeries");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            System.err.println("Reason: " + e.getResponseBody());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **fieldDataId** | **String**| The field data set. | |
+| **orgVcellApiDtoDataTimeSeriesQuery** | [**org.vcell.api.dto.data.TimeSeriesQuery**](org.vcell.api.dto.data.TimeSeriesQuery.md)|  | |
+
+### Return type
+
+ApiResponse<[**org.vcell.api.dto.data.TimeSeries**](org.vcell.api.dto.data.TimeSeries.md)>
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: application/json
+- **Accept**: application/json, application/vnd.apache.arrow.stream, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The answer. |  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **400** | Problem bad-request: the body is not JSON of this shape. Problem validation-failed: an id in the path is not valid (code invalid-id); meshId, the window, a series, region or sample list, or a variable is missing (code required); an unknown points or region kind or selection, crossings with several series, of the wrong length or on a membrane selection, a range that is not a pair with 0 &lt;&#x3D; start &lt;&#x3D; end, a negative index, or every below 1 (code invalid-value); a time index outside info.times, toTimeIndex before fromTimeIndex, or an index outside the variable&#39;s values (code out-of-range); a name the results do not have (code unknown-name); a variable whose kind does not fit the selection or crossings, or a region with no element in its variable&#39;s domain (code wrong-domain); results that are not finite-volume (codes not-spatial, unsupported-format; for Chombo and moving-boundary results unsupported-format is temporary, they are being added); a variable without element values here (post-processing, contour: code unsupported-variable); more elements in a region than its variable has values, or the field-values query&#39;s function limits (code too-many); and the function codes of queryFieldValues (expression-rejected, duplicate). The field data id is not a number (code invalid-id). |  -  |
+| **401** | Problem not-authenticated: as for the field data&#39;s info. |  * WWW-Authenticate - Bearer <br>  |
+| **403** | Problem forbidden: as for the field data&#39;s info. |  -  |
+| **404** | Problem not-found: no such field data, not field data the caller can read, or no mesh of that meshId. Problem no-results: the field data&#39;s files are missing. |  -  |
+| **406** | Problem about:blank: no representation offered is acceptable. |  -  |
+| **411** | Problem about:blank: the request has no Content-Length (a chunked body); send the body with its length. |  -  |
+| **413** | Problem request-too-large: a body over its limit (1 MB), more than 64 series or regions, or more than 65,536 points a series (code too-many). Problem too-large: the answer would have more values than one response may carry, the request would read more values from storage than one request may (ask for fewer saved times per request), RPC&#39;s own job-size rule, or the JSON form over its limit (ask for application/vnd.apache.arrow.stream). Also when a caller who is not signed in (no token, or a login with no linked VCell account) asks for more than this server reads for such callers at once: sign in. |  -  |
+| **415** | Problem about:blank: the body is not application/json. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+| **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+| **500** | Problem internal-error: unexpected server error, such as stored values that cannot be read. |  -  |
+| **503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+
 ## queryFieldValues
 
 > org.vcell.api.dto.data.FieldValues queryFieldValues(simulationId, jobIndex, orgVcellApiDtoDataFieldValuesQuery)
@@ -4452,6 +4980,534 @@ ApiResponse<[**org.vcell.api.dto.data.FieldValues**](org.vcell.api.dto.data.Fiel
 | **406** | Problem about:blank: neither JSON nor the Arrow stream is acceptable. |  -  |
 | **411** | Problem about:blank: the request has no Content-Length (a chunked body); send the body with its length. |  -  |
 | **413** | Problem too-large: the JSON form would have more values than its limit (ask for application/vnd.apache.arrow.stream, or for one subdomain), or the field more values than one response may carry (export the results instead). Also when a caller who is not signed in (no token, or a login with no linked VCell account) asks for more than this server reads for such callers at once: sign in. |  -  |
+| **415** | Problem about:blank: the body is not application/json. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+| **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+| **500** | Problem internal-error: unexpected server error, such as stored values that cannot be read. |  -  |
+| **503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+
+## queryLineScan
+
+> org.vcell.api.dto.data.LineScan queryLineScan(simulationId, jobIndex, orgVcellApiDtoDataLineScanQuery)
+
+Get the values along a sampled curve at one saved time
+
+Returns the values of a variable, a stored function or one of the body&#39;s functions at one saved time at the elements the client sampled along a drawn curve, in order: volume elements or regions of a volume selection (with, per sample, the membrane element crossed there or -1), membrane elements or regions of a membrane selection. Functions are evaluated over the whole field, as the desktop&#39;s line scans show them. JSON only. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset&#39;s info; not cached. Finite-volume results only.
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.SimulationDataApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
+
+        SimulationDataApi apiInstance = new SimulationDataApi(defaultClient);
+        String simulationId = "301234567"; // String | The simulation.
+        String jobIndex = "0"; // String | The job's index, from 0: its parameter scan point.
+        org.vcell.api.dto.data.LineScanQuery orgVcellApiDtoDataLineScanQuery = new org.vcell.api.dto.data.LineScanQuery(); // org.vcell.api.dto.data.LineScanQuery | 
+        try {
+            org.vcell.api.dto.data.LineScan result = apiInstance.queryLineScan(simulationId, jobIndex, orgVcellApiDtoDataLineScanQuery);
+            System.out.println(result);
+        } catch (ApiException e) {
+            System.err.println("Exception when calling SimulationDataApi#queryLineScan");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Reason: " + e.getResponseBody());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **simulationId** | **String**| The simulation. | |
+| **jobIndex** | **String**| The job&#39;s index, from 0: its parameter scan point. | |
+| **orgVcellApiDtoDataLineScanQuery** | [**org.vcell.api.dto.data.LineScanQuery**](org.vcell.api.dto.data.LineScanQuery.md)|  | |
+
+### Return type
+
+[**org.vcell.api.dto.data.LineScan**](org.vcell.api.dto.data.LineScan.md)
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: application/json
+- **Accept**: application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The values, one per sample. |  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **400** | Problem bad-request: the body is not JSON of this shape. Problem validation-failed: an id in the path is not valid (code invalid-id); meshId, the window, a series, region or sample list, or a variable is missing (code required); an unknown points or region kind or selection, crossings with several series, of the wrong length or on a membrane selection, a range that is not a pair with 0 &lt;&#x3D; start &lt;&#x3D; end, a negative index, or every below 1 (code invalid-value); a time index outside info.times, toTimeIndex before fromTimeIndex, or an index outside the variable&#39;s values (code out-of-range); a name the results do not have (code unknown-name); a variable whose kind does not fit the selection or crossings, or a region with no element in its variable&#39;s domain (code wrong-domain); results that are not finite-volume (codes not-spatial, unsupported-format; for Chombo and moving-boundary results unsupported-format is temporary, they are being added); a variable without element values here (post-processing, contour: code unsupported-variable); more elements in a region than its variable has values, or the field-values query&#39;s function limits (code too-many); and the function codes of queryFieldValues (expression-rejected, duplicate). More samples than the JSON limit (code too-many). |  -  |
+| **401** | Problem not-authenticated: a token was sent but is invalid or expired, or this server does not allow anonymous data reads and the caller is anonymous or its login has no linked VCell account. |  * WWW-Authenticate - Bearer <br>  |
+| **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. |  -  |
+| **404** | Problem not-found: no such simulation, not one the caller can read, or no such job index. Problem no-results: the simulation has no results for this job. Also no mesh of that meshId, and for a line scan no values of the variable at that time. |  -  |
+| **406** | Problem about:blank: JSON is not acceptable. |  -  |
+| **411** | Problem about:blank: the request has no Content-Length (a chunked body); send the body with its length. |  -  |
+| **413** | Problem request-too-large: a body over its limit (1 MB), more than 64 series or regions, or more than 65,536 points a series (code too-many). Problem too-large: the answer would have more values than one response may carry, the request would read more values from storage than one request may (ask for fewer saved times per request), RPC&#39;s own job-size rule, or the JSON form over its limit (ask for application/vnd.apache.arrow.stream). Also when a caller who is not signed in (no token, or a login with no linked VCell account) asks for more than this server reads for such callers at once: sign in. |  -  |
+| **415** | Problem about:blank: the body is not application/json. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+| **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+| **500** | Problem internal-error: unexpected server error, such as stored values that cannot be read. |  -  |
+| **503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+## queryLineScanWithHttpInfo
+
+> ApiResponse<org.vcell.api.dto.data.LineScan> queryLineScan queryLineScanWithHttpInfo(simulationId, jobIndex, orgVcellApiDtoDataLineScanQuery)
+
+Get the values along a sampled curve at one saved time
+
+Returns the values of a variable, a stored function or one of the body&#39;s functions at one saved time at the elements the client sampled along a drawn curve, in order: volume elements or regions of a volume selection (with, per sample, the membrane element crossed there or -1), membrane elements or regions of a membrane selection. Functions are evaluated over the whole field, as the desktop&#39;s line scans show them. JSON only. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset&#39;s info; not cached. Finite-volume results only.
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.ApiResponse;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.SimulationDataApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
+
+        SimulationDataApi apiInstance = new SimulationDataApi(defaultClient);
+        String simulationId = "301234567"; // String | The simulation.
+        String jobIndex = "0"; // String | The job's index, from 0: its parameter scan point.
+        org.vcell.api.dto.data.LineScanQuery orgVcellApiDtoDataLineScanQuery = new org.vcell.api.dto.data.LineScanQuery(); // org.vcell.api.dto.data.LineScanQuery | 
+        try {
+            ApiResponse<org.vcell.api.dto.data.LineScan> response = apiInstance.queryLineScanWithHttpInfo(simulationId, jobIndex, orgVcellApiDtoDataLineScanQuery);
+            System.out.println("Status code: " + response.getStatusCode());
+            System.out.println("Response headers: " + response.getHeaders());
+            System.out.println("Response body: " + response.getData());
+        } catch (ApiException e) {
+            System.err.println("Exception when calling SimulationDataApi#queryLineScan");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            System.err.println("Reason: " + e.getResponseBody());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **simulationId** | **String**| The simulation. | |
+| **jobIndex** | **String**| The job&#39;s index, from 0: its parameter scan point. | |
+| **orgVcellApiDtoDataLineScanQuery** | [**org.vcell.api.dto.data.LineScanQuery**](org.vcell.api.dto.data.LineScanQuery.md)|  | |
+
+### Return type
+
+ApiResponse<[**org.vcell.api.dto.data.LineScan**](org.vcell.api.dto.data.LineScan.md)>
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: application/json
+- **Accept**: application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The values, one per sample. |  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **400** | Problem bad-request: the body is not JSON of this shape. Problem validation-failed: an id in the path is not valid (code invalid-id); meshId, the window, a series, region or sample list, or a variable is missing (code required); an unknown points or region kind or selection, crossings with several series, of the wrong length or on a membrane selection, a range that is not a pair with 0 &lt;&#x3D; start &lt;&#x3D; end, a negative index, or every below 1 (code invalid-value); a time index outside info.times, toTimeIndex before fromTimeIndex, or an index outside the variable&#39;s values (code out-of-range); a name the results do not have (code unknown-name); a variable whose kind does not fit the selection or crossings, or a region with no element in its variable&#39;s domain (code wrong-domain); results that are not finite-volume (codes not-spatial, unsupported-format; for Chombo and moving-boundary results unsupported-format is temporary, they are being added); a variable without element values here (post-processing, contour: code unsupported-variable); more elements in a region than its variable has values, or the field-values query&#39;s function limits (code too-many); and the function codes of queryFieldValues (expression-rejected, duplicate). More samples than the JSON limit (code too-many). |  -  |
+| **401** | Problem not-authenticated: a token was sent but is invalid or expired, or this server does not allow anonymous data reads and the caller is anonymous or its login has no linked VCell account. |  * WWW-Authenticate - Bearer <br>  |
+| **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. |  -  |
+| **404** | Problem not-found: no such simulation, not one the caller can read, or no such job index. Problem no-results: the simulation has no results for this job. Also no mesh of that meshId, and for a line scan no values of the variable at that time. |  -  |
+| **406** | Problem about:blank: JSON is not acceptable. |  -  |
+| **411** | Problem about:blank: the request has no Content-Length (a chunked body); send the body with its length. |  -  |
+| **413** | Problem request-too-large: a body over its limit (1 MB), more than 64 series or regions, or more than 65,536 points a series (code too-many). Problem too-large: the answer would have more values than one response may carry, the request would read more values from storage than one request may (ask for fewer saved times per request), RPC&#39;s own job-size rule, or the JSON form over its limit (ask for application/vnd.apache.arrow.stream). Also when a caller who is not signed in (no token, or a login with no linked VCell account) asks for more than this server reads for such callers at once: sign in. |  -  |
+| **415** | Problem about:blank: the body is not application/json. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+| **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+| **500** | Problem internal-error: unexpected server error, such as stored values that cannot be read. |  -  |
+| **503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+
+## queryRegionStatistics
+
+> org.vcell.api.dto.data.RegionStatistics queryRegionStatistics(simulationId, jobIndex, orgVcellApiDtoDataRegionStatisticsQuery)
+
+Get statistics of element regions over saved times
+
+Returns, for each region of the body (1 to 64, answered in order: a variable and element ranges [start, end] into its values, order and repeats kept), per saved time of the window: min, max, mean and sum, and, when the mesh&#39;s element sizes are known, weightedMean and integral (weighted by element volume or membrane area) with the region&#39;s size. Only the region&#39;s elements in its variable&#39;s own domain are used (count; the others are missingCount), and a non-finite value makes every statistic of that time non-finite (the statistics contract; these differ from the desktop&#39;s RPC answers where a region crosses compartments or holds NaN). As an Arrow IPC stream (one row per region and time, region-major: &#39;region&#39; int32, &#39;min&#39;, &#39;max&#39;, &#39;mean&#39;, &#39;sum&#39;, nullable &#39;weightedMean&#39; and &#39;integral&#39;; metadata vcell.meshId, vcell.timeIndexes, vcell.times, vcell.regions and vcell.rowCount) or JSON. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset&#39;s info; not cached. Finite-volume results only.
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.SimulationDataApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
+
+        SimulationDataApi apiInstance = new SimulationDataApi(defaultClient);
+        String simulationId = "301234567"; // String | The simulation.
+        String jobIndex = "0"; // String | The job's index, from 0: its parameter scan point.
+        org.vcell.api.dto.data.RegionStatisticsQuery orgVcellApiDtoDataRegionStatisticsQuery = new org.vcell.api.dto.data.RegionStatisticsQuery(); // org.vcell.api.dto.data.RegionStatisticsQuery | 
+        try {
+            org.vcell.api.dto.data.RegionStatistics result = apiInstance.queryRegionStatistics(simulationId, jobIndex, orgVcellApiDtoDataRegionStatisticsQuery);
+            System.out.println(result);
+        } catch (ApiException e) {
+            System.err.println("Exception when calling SimulationDataApi#queryRegionStatistics");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Reason: " + e.getResponseBody());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **simulationId** | **String**| The simulation. | |
+| **jobIndex** | **String**| The job&#39;s index, from 0: its parameter scan point. | |
+| **orgVcellApiDtoDataRegionStatisticsQuery** | [**org.vcell.api.dto.data.RegionStatisticsQuery**](org.vcell.api.dto.data.RegionStatisticsQuery.md)|  | |
+
+### Return type
+
+[**org.vcell.api.dto.data.RegionStatistics**](org.vcell.api.dto.data.RegionStatistics.md)
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: application/json
+- **Accept**: application/json, application/vnd.apache.arrow.stream, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The statistics. |  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **400** | Problem bad-request: the body is not JSON of this shape. Problem validation-failed: an id in the path is not valid (code invalid-id); meshId, the window, a series, region or sample list, or a variable is missing (code required); an unknown points or region kind or selection, crossings with several series, of the wrong length or on a membrane selection, a range that is not a pair with 0 &lt;&#x3D; start &lt;&#x3D; end, a negative index, or every below 1 (code invalid-value); a time index outside info.times, toTimeIndex before fromTimeIndex, or an index outside the variable&#39;s values (code out-of-range); a name the results do not have (code unknown-name); a variable whose kind does not fit the selection or crossings, or a region with no element in its variable&#39;s domain (code wrong-domain); results that are not finite-volume (codes not-spatial, unsupported-format; for Chombo and moving-boundary results unsupported-format is temporary, they are being added); a variable without element values here (post-processing, contour: code unsupported-variable); more elements in a region than its variable has values, or the field-values query&#39;s function limits (code too-many); and the function codes of queryFieldValues (expression-rejected, duplicate). |  -  |
+| **401** | Problem not-authenticated: a token was sent but is invalid or expired, or this server does not allow anonymous data reads and the caller is anonymous or its login has no linked VCell account. |  * WWW-Authenticate - Bearer <br>  |
+| **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. |  -  |
+| **404** | Problem not-found: no such simulation, not one the caller can read, or no such job index. Problem no-results: the simulation has no results for this job. Also no mesh of that meshId, and for a line scan no values of the variable at that time. |  -  |
+| **406** | Problem about:blank: neither JSON nor the Arrow stream is acceptable. |  -  |
+| **411** | Problem about:blank: the request has no Content-Length (a chunked body); send the body with its length. |  -  |
+| **413** | Problem request-too-large: a body over its limit (1 MB), more than 64 series or regions, or more than 65,536 points a series (code too-many). Problem too-large: the answer would have more values than one response may carry, the request would read more values from storage than one request may (ask for fewer saved times per request), RPC&#39;s own job-size rule, or the JSON form over its limit (ask for application/vnd.apache.arrow.stream). Also when a caller who is not signed in (no token, or a login with no linked VCell account) asks for more than this server reads for such callers at once: sign in. |  -  |
+| **415** | Problem about:blank: the body is not application/json. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+| **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+| **500** | Problem internal-error: unexpected server error, such as stored values that cannot be read. |  -  |
+| **503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+## queryRegionStatisticsWithHttpInfo
+
+> ApiResponse<org.vcell.api.dto.data.RegionStatistics> queryRegionStatistics queryRegionStatisticsWithHttpInfo(simulationId, jobIndex, orgVcellApiDtoDataRegionStatisticsQuery)
+
+Get statistics of element regions over saved times
+
+Returns, for each region of the body (1 to 64, answered in order: a variable and element ranges [start, end] into its values, order and repeats kept), per saved time of the window: min, max, mean and sum, and, when the mesh&#39;s element sizes are known, weightedMean and integral (weighted by element volume or membrane area) with the region&#39;s size. Only the region&#39;s elements in its variable&#39;s own domain are used (count; the others are missingCount), and a non-finite value makes every statistic of that time non-finite (the statistics contract; these differ from the desktop&#39;s RPC answers where a region crosses compartments or holds NaN). As an Arrow IPC stream (one row per region and time, region-major: &#39;region&#39; int32, &#39;min&#39;, &#39;max&#39;, &#39;mean&#39;, &#39;sum&#39;, nullable &#39;weightedMean&#39; and &#39;integral&#39;; metadata vcell.meshId, vcell.timeIndexes, vcell.times, vcell.regions and vcell.rowCount) or JSON. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset&#39;s info; not cached. Finite-volume results only.
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.ApiResponse;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.SimulationDataApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
+
+        SimulationDataApi apiInstance = new SimulationDataApi(defaultClient);
+        String simulationId = "301234567"; // String | The simulation.
+        String jobIndex = "0"; // String | The job's index, from 0: its parameter scan point.
+        org.vcell.api.dto.data.RegionStatisticsQuery orgVcellApiDtoDataRegionStatisticsQuery = new org.vcell.api.dto.data.RegionStatisticsQuery(); // org.vcell.api.dto.data.RegionStatisticsQuery | 
+        try {
+            ApiResponse<org.vcell.api.dto.data.RegionStatistics> response = apiInstance.queryRegionStatisticsWithHttpInfo(simulationId, jobIndex, orgVcellApiDtoDataRegionStatisticsQuery);
+            System.out.println("Status code: " + response.getStatusCode());
+            System.out.println("Response headers: " + response.getHeaders());
+            System.out.println("Response body: " + response.getData());
+        } catch (ApiException e) {
+            System.err.println("Exception when calling SimulationDataApi#queryRegionStatistics");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            System.err.println("Reason: " + e.getResponseBody());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **simulationId** | **String**| The simulation. | |
+| **jobIndex** | **String**| The job&#39;s index, from 0: its parameter scan point. | |
+| **orgVcellApiDtoDataRegionStatisticsQuery** | [**org.vcell.api.dto.data.RegionStatisticsQuery**](org.vcell.api.dto.data.RegionStatisticsQuery.md)|  | |
+
+### Return type
+
+ApiResponse<[**org.vcell.api.dto.data.RegionStatistics**](org.vcell.api.dto.data.RegionStatistics.md)>
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: application/json
+- **Accept**: application/json, application/vnd.apache.arrow.stream, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The statistics. |  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **400** | Problem bad-request: the body is not JSON of this shape. Problem validation-failed: an id in the path is not valid (code invalid-id); meshId, the window, a series, region or sample list, or a variable is missing (code required); an unknown points or region kind or selection, crossings with several series, of the wrong length or on a membrane selection, a range that is not a pair with 0 &lt;&#x3D; start &lt;&#x3D; end, a negative index, or every below 1 (code invalid-value); a time index outside info.times, toTimeIndex before fromTimeIndex, or an index outside the variable&#39;s values (code out-of-range); a name the results do not have (code unknown-name); a variable whose kind does not fit the selection or crossings, or a region with no element in its variable&#39;s domain (code wrong-domain); results that are not finite-volume (codes not-spatial, unsupported-format; for Chombo and moving-boundary results unsupported-format is temporary, they are being added); a variable without element values here (post-processing, contour: code unsupported-variable); more elements in a region than its variable has values, or the field-values query&#39;s function limits (code too-many); and the function codes of queryFieldValues (expression-rejected, duplicate). |  -  |
+| **401** | Problem not-authenticated: a token was sent but is invalid or expired, or this server does not allow anonymous data reads and the caller is anonymous or its login has no linked VCell account. |  * WWW-Authenticate - Bearer <br>  |
+| **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. |  -  |
+| **404** | Problem not-found: no such simulation, not one the caller can read, or no such job index. Problem no-results: the simulation has no results for this job. Also no mesh of that meshId, and for a line scan no values of the variable at that time. |  -  |
+| **406** | Problem about:blank: neither JSON nor the Arrow stream is acceptable. |  -  |
+| **411** | Problem about:blank: the request has no Content-Length (a chunked body); send the body with its length. |  -  |
+| **413** | Problem request-too-large: a body over its limit (1 MB), more than 64 series or regions, or more than 65,536 points a series (code too-many). Problem too-large: the answer would have more values than one response may carry, the request would read more values from storage than one request may (ask for fewer saved times per request), RPC&#39;s own job-size rule, or the JSON form over its limit (ask for application/vnd.apache.arrow.stream). Also when a caller who is not signed in (no token, or a login with no linked VCell account) asks for more than this server reads for such callers at once: sign in. |  -  |
+| **415** | Problem about:blank: the body is not application/json. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+| **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+| **500** | Problem internal-error: unexpected server error, such as stored values that cannot be read. |  -  |
+| **503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+
+## queryTimeSeries
+
+> org.vcell.api.dto.data.TimeSeries queryTimeSeries(simulationId, jobIndex, orgVcellApiDtoDataTimeSeriesQuery)
+
+Get the values at element indexes over saved times
+
+Returns, for each series of the body (1 to 64, answered in order: a variable, a stored function or one of the body&#39;s functions, and up to 65,536 element indexes into its values: volume elements, membrane elements, volume regions or membrane regions by its kind), its values at those elements at each saved time of the window (fromTimeIndex to toTimeIndex, every every-th), as the desktop&#39;s time plots and kymographs read them. A single series may give, per index, the membrane element crossed there (crossingMembraneIndices, -1 for none), whose adjacent value replaces the volume value as the desktop&#39;s line plots show it. Values are in [series][point][time] order. As an Arrow IPC stream (one float64 column &#39;value&#39;; schema metadata vcell.meshId, vcell.timeIndexes, vcell.times, vcell.series and vcell.rowCount, which a reader must check) or JSON. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset&#39;s info; not cached. Finite-volume results only.
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.SimulationDataApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
+
+        SimulationDataApi apiInstance = new SimulationDataApi(defaultClient);
+        String simulationId = "301234567"; // String | The simulation.
+        String jobIndex = "0"; // String | The job's index, from 0: its parameter scan point.
+        org.vcell.api.dto.data.TimeSeriesQuery orgVcellApiDtoDataTimeSeriesQuery = new org.vcell.api.dto.data.TimeSeriesQuery(); // org.vcell.api.dto.data.TimeSeriesQuery | 
+        try {
+            org.vcell.api.dto.data.TimeSeries result = apiInstance.queryTimeSeries(simulationId, jobIndex, orgVcellApiDtoDataTimeSeriesQuery);
+            System.out.println(result);
+        } catch (ApiException e) {
+            System.err.println("Exception when calling SimulationDataApi#queryTimeSeries");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Reason: " + e.getResponseBody());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **simulationId** | **String**| The simulation. | |
+| **jobIndex** | **String**| The job&#39;s index, from 0: its parameter scan point. | |
+| **orgVcellApiDtoDataTimeSeriesQuery** | [**org.vcell.api.dto.data.TimeSeriesQuery**](org.vcell.api.dto.data.TimeSeriesQuery.md)|  | |
+
+### Return type
+
+[**org.vcell.api.dto.data.TimeSeries**](org.vcell.api.dto.data.TimeSeries.md)
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: application/json
+- **Accept**: application/json, application/vnd.apache.arrow.stream, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The values. |  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **400** | Problem bad-request: the body is not JSON of this shape. Problem validation-failed: an id in the path is not valid (code invalid-id); meshId, the window, a series, region or sample list, or a variable is missing (code required); an unknown points or region kind or selection, crossings with several series, of the wrong length or on a membrane selection, a range that is not a pair with 0 &lt;&#x3D; start &lt;&#x3D; end, a negative index, or every below 1 (code invalid-value); a time index outside info.times, toTimeIndex before fromTimeIndex, or an index outside the variable&#39;s values (code out-of-range); a name the results do not have (code unknown-name); a variable whose kind does not fit the selection or crossings, or a region with no element in its variable&#39;s domain (code wrong-domain); results that are not finite-volume (codes not-spatial, unsupported-format; for Chombo and moving-boundary results unsupported-format is temporary, they are being added); a variable without element values here (post-processing, contour: code unsupported-variable); more elements in a region than its variable has values, or the field-values query&#39;s function limits (code too-many); and the function codes of queryFieldValues (expression-rejected, duplicate). |  -  |
+| **401** | Problem not-authenticated: a token was sent but is invalid or expired, or this server does not allow anonymous data reads and the caller is anonymous or its login has no linked VCell account. |  * WWW-Authenticate - Bearer <br>  |
+| **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. |  -  |
+| **404** | Problem not-found: no such simulation, not one the caller can read, or no such job index. Problem no-results: the simulation has no results for this job. Also no mesh of that meshId, and for a line scan no values of the variable at that time. |  -  |
+| **406** | Problem about:blank: neither JSON nor the Arrow stream is acceptable. |  -  |
+| **411** | Problem about:blank: the request has no Content-Length (a chunked body); send the body with its length. |  -  |
+| **413** | Problem request-too-large: a body over its limit (1 MB), more than 64 series or regions, or more than 65,536 points a series (code too-many). Problem too-large: the answer would have more values than one response may carry, the request would read more values from storage than one request may (ask for fewer saved times per request), RPC&#39;s own job-size rule, or the JSON form over its limit (ask for application/vnd.apache.arrow.stream). Also when a caller who is not signed in (no token, or a login with no linked VCell account) asks for more than this server reads for such callers at once: sign in. |  -  |
+| **415** | Problem about:blank: the body is not application/json. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+| **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+| **500** | Problem internal-error: unexpected server error, such as stored values that cannot be read. |  -  |
+| **503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+## queryTimeSeriesWithHttpInfo
+
+> ApiResponse<org.vcell.api.dto.data.TimeSeries> queryTimeSeries queryTimeSeriesWithHttpInfo(simulationId, jobIndex, orgVcellApiDtoDataTimeSeriesQuery)
+
+Get the values at element indexes over saved times
+
+Returns, for each series of the body (1 to 64, answered in order: a variable, a stored function or one of the body&#39;s functions, and up to 65,536 element indexes into its values: volume elements, membrane elements, volume regions or membrane regions by its kind), its values at those elements at each saved time of the window (fromTimeIndex to toTimeIndex, every every-th), as the desktop&#39;s time plots and kymographs read them. A single series may give, per index, the membrane element crossed there (crossingMembraneIndices, -1 for none), whose adjacent value replaces the volume value as the desktop&#39;s line plots show it. Values are in [series][point][time] order. As an Arrow IPC stream (one float64 column &#39;value&#39;; schema metadata vcell.meshId, vcell.timeIndexes, vcell.times, vcell.series and vcell.rowCount, which a reader must check) or JSON. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset&#39;s info; not cached. Finite-volume results only.
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.ApiResponse;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.SimulationDataApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
+
+        SimulationDataApi apiInstance = new SimulationDataApi(defaultClient);
+        String simulationId = "301234567"; // String | The simulation.
+        String jobIndex = "0"; // String | The job's index, from 0: its parameter scan point.
+        org.vcell.api.dto.data.TimeSeriesQuery orgVcellApiDtoDataTimeSeriesQuery = new org.vcell.api.dto.data.TimeSeriesQuery(); // org.vcell.api.dto.data.TimeSeriesQuery | 
+        try {
+            ApiResponse<org.vcell.api.dto.data.TimeSeries> response = apiInstance.queryTimeSeriesWithHttpInfo(simulationId, jobIndex, orgVcellApiDtoDataTimeSeriesQuery);
+            System.out.println("Status code: " + response.getStatusCode());
+            System.out.println("Response headers: " + response.getHeaders());
+            System.out.println("Response body: " + response.getData());
+        } catch (ApiException e) {
+            System.err.println("Exception when calling SimulationDataApi#queryTimeSeries");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            System.err.println("Reason: " + e.getResponseBody());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **simulationId** | **String**| The simulation. | |
+| **jobIndex** | **String**| The job&#39;s index, from 0: its parameter scan point. | |
+| **orgVcellApiDtoDataTimeSeriesQuery** | [**org.vcell.api.dto.data.TimeSeriesQuery**](org.vcell.api.dto.data.TimeSeriesQuery.md)|  | |
+
+### Return type
+
+ApiResponse<[**org.vcell.api.dto.data.TimeSeries**](org.vcell.api.dto.data.TimeSeries.md)>
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: application/json
+- **Accept**: application/json, application/vnd.apache.arrow.stream, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The values. |  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **400** | Problem bad-request: the body is not JSON of this shape. Problem validation-failed: an id in the path is not valid (code invalid-id); meshId, the window, a series, region or sample list, or a variable is missing (code required); an unknown points or region kind or selection, crossings with several series, of the wrong length or on a membrane selection, a range that is not a pair with 0 &lt;&#x3D; start &lt;&#x3D; end, a negative index, or every below 1 (code invalid-value); a time index outside info.times, toTimeIndex before fromTimeIndex, or an index outside the variable&#39;s values (code out-of-range); a name the results do not have (code unknown-name); a variable whose kind does not fit the selection or crossings, or a region with no element in its variable&#39;s domain (code wrong-domain); results that are not finite-volume (codes not-spatial, unsupported-format; for Chombo and moving-boundary results unsupported-format is temporary, they are being added); a variable without element values here (post-processing, contour: code unsupported-variable); more elements in a region than its variable has values, or the field-values query&#39;s function limits (code too-many); and the function codes of queryFieldValues (expression-rejected, duplicate). |  -  |
+| **401** | Problem not-authenticated: a token was sent but is invalid or expired, or this server does not allow anonymous data reads and the caller is anonymous or its login has no linked VCell account. |  * WWW-Authenticate - Bearer <br>  |
+| **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. |  -  |
+| **404** | Problem not-found: no such simulation, not one the caller can read, or no such job index. Problem no-results: the simulation has no results for this job. Also no mesh of that meshId, and for a line scan no values of the variable at that time. |  -  |
+| **406** | Problem about:blank: neither JSON nor the Arrow stream is acceptable. |  -  |
+| **411** | Problem about:blank: the request has no Content-Length (a chunked body); send the body with its length. |  -  |
+| **413** | Problem request-too-large: a body over its limit (1 MB), more than 64 series or regions, or more than 65,536 points a series (code too-many). Problem too-large: the answer would have more values than one response may carry, the request would read more values from storage than one request may (ask for fewer saved times per request), RPC&#39;s own job-size rule, or the JSON form over its limit (ask for application/vnd.apache.arrow.stream). Also when a caller who is not signed in (no token, or a login with no linked VCell account) asks for more than this server reads for such callers at once: sign in. |  -  |
 | **415** | Problem about:blank: the body is not application/json. |  -  |
 | **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
 | **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |

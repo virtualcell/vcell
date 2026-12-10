@@ -91,6 +91,7 @@ model/document-kind.ts
 model/document-link.ts
 model/domain.ts
 model/element-centers.ts
+model/element-ranges.ts
 model/event-page.ts
 model/event.ts
 model/export-event.ts
@@ -126,7 +127,11 @@ model/hello-world-message.ts
 model/htc-job-id.ts
 model/human-readable-export-data.ts
 model/i-size.ts
+model/index-points.ts
 model/job-state.ts
+model/line-scan-query.ts
+model/line-scan-selection.ts
+model/line-scan.ts
 model/math-model-child-summary.ts
 model/math-model-summary.ts
 model/math-type.ts
@@ -158,6 +163,7 @@ model/origin.ts
 model/parameter-description.ts
 model/particle-species.ts
 model/particles.ts
+model/point-spec.ts
 model/preference.ts
 model/preferences.ts
 model/preview-rep.ts
@@ -169,6 +175,11 @@ model/reference-variable-reference-variable-type.ts
 model/reference-variable.ts
 model/referencing-document-page.ts
 model/referencing-document.ts
+model/region-spec.ts
+model/region-statistics-query.ts
+model/region-statistics-request.ts
+model/region-statistics-values.ts
+model/region-statistics.ts
 model/results-format.ts
 model/run-request-kind.ts
 model/run-request-state.ts
@@ -201,7 +212,12 @@ model/standard-export-info.ts
 model/status-message.ts
 model/status.ts
 model/time-mode.ts
+model/time-series-query.ts
+model/time-series-request.ts
+model/time-series-values.ts
+model/time-series.ts
 model/time-specs.ts
+model/time-window.ts
 model/user-identity-json-safe.ts
 model/user-login-info-for-mapping.ts
 model/user-registration-info.ts

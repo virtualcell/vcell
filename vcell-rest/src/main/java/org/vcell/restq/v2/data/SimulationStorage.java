@@ -22,6 +22,9 @@ import cbit.vcell.simdata.DataSetControllerImpl;
 import cbit.vcell.simdata.LangevinBatchResultSet;
 import cbit.vcell.math.MathException;
 import cbit.vcell.math.RowColumnResultSet;
+import cbit.vcell.math.VariableType;
+import org.vcell.util.document.TimeSeriesJobResults;
+import org.vcell.util.document.TimeSeriesJobSpec;
 import cbit.vcell.simdata.OutputContext;
 import cbit.vcell.simdata.ParticleDataBlock;
 import cbit.vcell.simdata.SimDataBlock;
@@ -342,6 +345,65 @@ public final class SimulationStorage implements DatasetStorage {
             }
             throw new DataAccessException("could not evaluate " + variable + " of " + id.getID() + ": " + e.getMessage(), e);
         }
+    }
+
+    // ------------------------------------------------------------------ time series and line scans (D16, D4)
+
+    @Override
+    public TimeSeriesPlan timeSeriesPlan(SimResampleInfoProvider id, TimeSeriesJobSpec spec, int numTimes,
+                                         AnnotatedFunction[] clientFunctions) throws DataAccessException {
+        DataSetControllerImpl controller = controllerFor(id);
+        OutputContext context = contextOf(clientFunctions);
+        try {
+            return new TimeSeriesPlan(controller.isSpecialTimeSeriesPath(context, id, spec),
+                    controller.timeSeriesMemory(context, id, spec, numTimes));
+        } catch (Exception e) {
+            throw functionOr(e, "could not plan the time series of " + id.getID());
+        }
+    }
+
+    @Override
+    public TimeSeriesJobResults timeSeries(SimResampleInfoProvider id, TimeSeriesJobSpec spec,
+                                           AnnotatedFunction[] clientFunctions,
+                                           DataSetControllerImpl.TimeSeriesRule rule) throws DataAccessException {
+        DataSetControllerImpl controller = controllerFor(id);
+        try {
+            return controller.getTimeSeriesValues(contextOf(clientFunctions), id, spec, rule);
+        } catch (DataAccessException | RuntimeException e) {
+            throw functionOr(e, "could not read the time series of " + id.getID());
+        }
+    }
+
+    @Override
+    public double[] lineScan(SimResampleInfoProvider id, String variable, double time, boolean volumeSelection,
+                             VariableType selectionType, int[] sampledIndexes, int[] crossings,
+                             AnnotatedFunction[] clientFunctions) throws DataAccessException {
+        DataSetControllerImpl controller = controllerFor(id);
+        try {
+            return controller.getLineScanValues(contextOf(clientFunctions), id, variable, time, volumeSelection,
+                    selectionType, sampledIndexes, crossings);
+        } catch (DataAccessException | RuntimeException e) {
+            throw functionOr(e, "could not read the line scan of " + variable + " of " + id.getID());
+        } catch (cbit.vcell.math.MathException e) {
+            throw functionOr(e, "could not read the line scan of " + variable + " of " + id.getID());
+        }
+    }
+
+    private static OutputContext contextOf(AnnotatedFunction[] clientFunctions) {
+        return clientFunctions == null || clientFunctions.length == 0 ? STORED_FUNCTIONS_ONLY
+                : new OutputContext(clientFunctions);
+    }
+
+    /** {@link ClientFunctionException} when an expression failed, else the storage failure as it is. */
+    private static DataAccessException functionOr(Exception e, String message) {
+        cbit.vcell.parser.ExpressionException expression = expressionCause(e);
+        if (expression != null) {
+            return new ClientFunctionException(expression.getMessage(), e);
+        }
+        if (e instanceof DataAccessException dae) {
+            return dae;
+        }
+        return new DataAccessException(message + ": " + e.getMessage(), e);
     }
 
     // ------------------------------------------------------------------ the 3D viewer's data (docs/api-v2-3d-viewer-data-design.md)

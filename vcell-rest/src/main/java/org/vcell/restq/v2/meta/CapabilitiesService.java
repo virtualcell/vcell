@@ -45,7 +45,9 @@ public class CapabilitiesService {
             Map.entry(Capabilities.FEATURE_DATA_NONSPATIAL, Capabilities.AREA_DATA),
             // the 3D viewer's data, thin v2 (docs/api-v2-3d-viewer-data-design.md §4)
             Map.entry(Capabilities.FEATURE_DATA_VTU, Capabilities.AREA_DATA),
-            Map.entry(Capabilities.FEATURE_DATA_FENICS_BUNDLE, Capabilities.AREA_DATA));
+            Map.entry(Capabilities.FEATURE_DATA_FENICS_BUNDLE, Capabilities.AREA_DATA),
+            // time series, region statistics and line scans, thin v2 (docs/api-v2-time-series-design.md §3)
+            Map.entry(Capabilities.FEATURE_DATA_TIME_SERIES, Capabilities.AREA_DATA));
 
     /** The VCell software version, as {@code /api/v0/swversion} reports it ({@code PropertyLoader.vcellSoftwareVersion}). */
     @ConfigProperty(name = "vcell.softwareVersion")

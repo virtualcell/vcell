@@ -22,6 +22,8 @@ import { FenicsSamples } from '../model/models';
 import { FenicsSamplesQuery } from '../model/models';
 import { FieldValues } from '../model/models';
 import { FieldValuesQuery } from '../model/models';
+import { LineScan } from '../model/models';
+import { LineScanQuery } from '../model/models';
 import { Mesh } from '../model/models';
 import { MeshMembraneElements } from '../model/models';
 import { MeshVolumeElements } from '../model/models';
@@ -29,6 +31,10 @@ import { NfsimSpecies } from '../model/models';
 import { NonSpatialTable } from '../model/models';
 import { Particles } from '../model/models';
 import { Problem } from '../model/models';
+import { RegionStatistics } from '../model/models';
+import { RegionStatisticsQuery } from '../model/models';
+import { TimeSeries } from '../model/models';
+import { TimeSeriesQuery } from '../model/models';
 import { VtuFieldValues } from '../model/models';
 import { VtuMeshes } from '../model/models';
 import { VtuVariables } from '../model/models';
@@ -276,6 +282,30 @@ export interface SimulationDataServiceInterface {
     queryFieldDataFieldValues(fieldDataId: string, fieldValuesQuery: FieldValuesQuery, extraHttpRequestParams?: any): Observable<FieldValues>;
 
     /**
+     * Get the values of field data along a sampled curve at one saved time
+     * Returns the values of a variable, a stored function or one of the body\&#39;s functions at one saved time at the elements the client sampled along a drawn curve, in order: volume elements or regions of a volume selection (with, per sample, the membrane element crossed there or -1), membrane elements or regions of a membrane selection. Functions are evaluated over the whole field, as the desktop\&#39;s line scans show them. JSON only. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset\&#39;s info; not cached. Finite-volume results only. As for a job\&#39;s results; Readable by the field data\&#39;s owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist.
+     * @param fieldDataId The field data set.
+     * @param lineScanQuery 
+     */
+    queryFieldDataLineScan(fieldDataId: string, lineScanQuery: LineScanQuery, extraHttpRequestParams?: any): Observable<LineScan>;
+
+    /**
+     * Get statistics of field data element regions over saved times
+     * Returns, for each region of the body (1 to 64, answered in order: a variable and element ranges [start, end] into its values, order and repeats kept), per saved time of the window: min, max, mean and sum, and, when the mesh\&#39;s element sizes are known, weightedMean and integral (weighted by element volume or membrane area) with the region\&#39;s size. Only the region\&#39;s elements in its variable\&#39;s own domain are used (count; the others are missingCount), and a non-finite value makes every statistic of that time non-finite (the statistics contract; these differ from the desktop\&#39;s RPC answers where a region crosses compartments or holds NaN). As an Arrow IPC stream (one row per region and time, region-major: \&#39;region\&#39; int32, \&#39;min\&#39;, \&#39;max\&#39;, \&#39;mean\&#39;, \&#39;sum\&#39;, nullable \&#39;weightedMean\&#39; and \&#39;integral\&#39;; metadata vcell.meshId, vcell.timeIndexes, vcell.times, vcell.regions and vcell.rowCount) or JSON. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset\&#39;s info; not cached. Finite-volume results only. As for a job\&#39;s results; Readable by the field data\&#39;s owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist.
+     * @param fieldDataId The field data set.
+     * @param regionStatisticsQuery 
+     */
+    queryFieldDataRegionStatistics(fieldDataId: string, regionStatisticsQuery: RegionStatisticsQuery, extraHttpRequestParams?: any): Observable<RegionStatistics>;
+
+    /**
+     * Get the values of field data at element indexes over saved times
+     * Returns, for each series of the body (1 to 64, answered in order: a variable, a stored function or one of the body\&#39;s functions, and up to 65,536 element indexes into its values: volume elements, membrane elements, volume regions or membrane regions by its kind), its values at those elements at each saved time of the window (fromTimeIndex to toTimeIndex, every every-th), as the desktop\&#39;s time plots and kymographs read them. A single series may give, per index, the membrane element crossed there (crossingMembraneIndices, -1 for none), whose adjacent value replaces the volume value as the desktop\&#39;s line plots show it. Values are in [series][point][time] order. As an Arrow IPC stream (one float64 column \&#39;value\&#39;; schema metadata vcell.meshId, vcell.timeIndexes, vcell.times, vcell.series and vcell.rowCount, which a reader must check) or JSON. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset\&#39;s info; not cached. Finite-volume results only. As for a job\&#39;s results; Readable by the field data\&#39;s owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist.
+     * @param fieldDataId The field data set.
+     * @param timeSeriesQuery 
+     */
+    queryFieldDataTimeSeries(fieldDataId: string, timeSeriesQuery: TimeSeriesQuery, extraHttpRequestParams?: any): Observable<TimeSeries>;
+
+    /**
      * Get the values of one variable at one saved time, with functions of the caller\&#39;s own
      * Returns what getFieldValues returns, for a variable that may also be one of the functions the body defines: expressions of the dataset\&#39;s variables, its stored functions, t, x, y, z and each other, in VCell\&#39;s infix syntax, evaluated on the server as the desktop\&#39;s own output functions are. Each function may give the compartment or membrane it is defined on (values outside it are missing) and its kind (one value per volume element, membrane element, volume region or membrane region; inferred from its variables when absent). At most 50 functions in a body of at most 64 KB; an expression calls only the built-in math functions and vcRegionVolume, vcRegionArea, normalX, normalY and vcGrad (field data functions are refused); each, with the functions it uses substituted, has at most 10,000 operations 250 levels deep, and its evaluation over the field\&#39;s values is limited in work. Readable by whoever can read the dataset\&#39;s info. A POST is not cached: the response carries the valuesVersion but no ETag, and conditional headers are ignored.
      * @param simulationId The simulation.
@@ -283,5 +313,32 @@ export interface SimulationDataServiceInterface {
      * @param fieldValuesQuery 
      */
     queryFieldValues(simulationId: string, jobIndex: string, fieldValuesQuery: FieldValuesQuery, extraHttpRequestParams?: any): Observable<FieldValues>;
+
+    /**
+     * Get the values along a sampled curve at one saved time
+     * Returns the values of a variable, a stored function or one of the body\&#39;s functions at one saved time at the elements the client sampled along a drawn curve, in order: volume elements or regions of a volume selection (with, per sample, the membrane element crossed there or -1), membrane elements or regions of a membrane selection. Functions are evaluated over the whole field, as the desktop\&#39;s line scans show them. JSON only. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset\&#39;s info; not cached. Finite-volume results only.
+     * @param simulationId The simulation.
+     * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
+     * @param lineScanQuery 
+     */
+    queryLineScan(simulationId: string, jobIndex: string, lineScanQuery: LineScanQuery, extraHttpRequestParams?: any): Observable<LineScan>;
+
+    /**
+     * Get statistics of element regions over saved times
+     * Returns, for each region of the body (1 to 64, answered in order: a variable and element ranges [start, end] into its values, order and repeats kept), per saved time of the window: min, max, mean and sum, and, when the mesh\&#39;s element sizes are known, weightedMean and integral (weighted by element volume or membrane area) with the region\&#39;s size. Only the region\&#39;s elements in its variable\&#39;s own domain are used (count; the others are missingCount), and a non-finite value makes every statistic of that time non-finite (the statistics contract; these differ from the desktop\&#39;s RPC answers where a region crosses compartments or holds NaN). As an Arrow IPC stream (one row per region and time, region-major: \&#39;region\&#39; int32, \&#39;min\&#39;, \&#39;max\&#39;, \&#39;mean\&#39;, \&#39;sum\&#39;, nullable \&#39;weightedMean\&#39; and \&#39;integral\&#39;; metadata vcell.meshId, vcell.timeIndexes, vcell.times, vcell.regions and vcell.rowCount) or JSON. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset\&#39;s info; not cached. Finite-volume results only.
+     * @param simulationId The simulation.
+     * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
+     * @param regionStatisticsQuery 
+     */
+    queryRegionStatistics(simulationId: string, jobIndex: string, regionStatisticsQuery: RegionStatisticsQuery, extraHttpRequestParams?: any): Observable<RegionStatistics>;
+
+    /**
+     * Get the values at element indexes over saved times
+     * Returns, for each series of the body (1 to 64, answered in order: a variable, a stored function or one of the body\&#39;s functions, and up to 65,536 element indexes into its values: volume elements, membrane elements, volume regions or membrane regions by its kind), its values at those elements at each saved time of the window (fromTimeIndex to toTimeIndex, every every-th), as the desktop\&#39;s time plots and kymographs read them. A single series may give, per index, the membrane element crossed there (crossingMembraneIndices, -1 for none), whose adjacent value replaces the volume value as the desktop\&#39;s line plots show it. Values are in [series][point][time] order. As an Arrow IPC stream (one float64 column \&#39;value\&#39;; schema metadata vcell.meshId, vcell.timeIndexes, vcell.times, vcell.series and vcell.rowCount, which a reader must check) or JSON. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset\&#39;s info; not cached. Finite-volume results only.
+     * @param simulationId The simulation.
+     * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
+     * @param timeSeriesQuery 
+     */
+    queryTimeSeries(simulationId: string, jobIndex: string, timeSeriesQuery: TimeSeriesQuery, extraHttpRequestParams?: any): Observable<TimeSeries>;
 
 }

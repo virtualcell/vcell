@@ -20,11 +20,21 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   database (`vc_specialusers`), never from a claim in the sign-in token, and a change shows within a minute. A login
   with no linked VCell account gets `200` with `linked: false` and no roles; anonymous callers get `401`. New feature
   group `users.me` in `GET /api/v2/capabilities` (`docs/api-v2-identity-events-design.md`, build step 1).
+- API v2: time series, region statistics and line scans (docs/api-v2-time-series-design.md):
+  `POST /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/time-series/query`, `…/region-statistics/query` and
+  `…/line-scan/query`, and the same under `/api/v2/data/field-data/{fieldDataId}`; JSON, and Arrow for the first two.
+  Finite-volume results only. Caps (413): a 1 MB body, 64 series or regions, 65,536 points, 2^24 result values and
+  2^27 values read (a quarter for signed-out callers). Capability feature `data.time-series`.
 
 ### Changed
 - RPC `getSpecialUsers` returns only the caller's own entries (the same type, so every released desktop reads it
   unchanged: both of its callers ask only whether the signed-in user is a power user). Server code that needs every
   user's entries reads them in-process (`docs/api-v2-identity-events-design.md` ID-3).
+- API v2 region statistics follow the statistics contract P-4 (TS-7), so they can differ from the desktop's RPC
+  answers: only elements in the variable's own domain count (with `count` and `missingCount`); a NaN value makes `min`
+  and `max` NaN; each region of a request uses its own variable's weights (RPC used the first variable's, and failed when
+  regions differed in length). A function of time read from a time other than the first saved one, or with a step, is
+  evaluated at the time read (RPC evaluated it at the wrong saved time).
 
 ### Removed
 - API consumers: `GET /api/v1/users/me` (`getMe`) is removed, with its `Identity` schema, from the spec and the
