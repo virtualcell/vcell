@@ -55,6 +55,13 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   values" (`400`) instead of failing to evaluate (`500`).
 
 ### Changed
+- Desktop installers: dev (`alpha`) and stage (`test`) installers are now built with non-spatial results over
+  `/api/v2` **on** (`-Dvcell.desktop.dataV2.nonSpatial=true`, NS-6), so a signed-out user of those sites can open and
+  plot public ODE, stochastic, NFSim and SpringSaLaD results; prod (`rel`) installers keep it **off** until the Dec 29
+  release candidate decides. A new per-site gate, `_client_datav2_nonspatial_enabled` in
+  `docker/swarm/serverconfig-uch.sh` (site config key `VCELL_DATAV2_NONSPATIAL_ENABLED`, install4j compiler variable
+  `dataV2NonSpatialEnabled`), carries it into the four launcher vmoptions blocks exactly as the 3D viewer data gate
+  does; every step falls back to `false`.
 - Exports (RPC and `/api/v1/export`): export job ids, which also name the export files, are now random positive
   63-bit values from `SecureRandom`, as decided for v2 exports (EX-4). They stay numeric (`long`), so desktops,
   the event mapper and the desktop's export history are unchanged; ids are now up to 19 digits long.
