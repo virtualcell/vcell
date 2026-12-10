@@ -1853,6 +1853,18 @@ private synchronized void readMesh(File meshFile,File membraneMeshMetricsFile) t
 	//
 	// read meshFile,MembraneMeshMetrics and parse into 'mesh' object
 	//
+	try {
+		parseMesh(meshFile, membraneMeshMetricsFile);
+	} catch (Exception | Error e) {
+		// a failed parse must not stick: the next read at the same modification time parses again rather than
+		// returning early with no mesh (a running solver's results file can be unreadable for a while)
+		mesh = null;
+		meshFileLastModified = 0;
+		throw e;
+	}
+}
+
+private void parseMesh(File meshFile,File membraneMeshMetricsFile) throws Exception {
 	if(isChombo()){
 //		ChomboSimpleSimDataReader_NotUsed simulationDataSpatialHdf5 = new ChomboSimpleSimDataReader_NotUsed(vcDataId,userDirectory,null);
 //		simulationDataSpatialHdf5.readVarAndFunctionDataIdentifiers();
