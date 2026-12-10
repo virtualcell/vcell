@@ -50,4 +50,13 @@ public double[][] getTimesAndValuesForVariable(String variableName) {
 	//
 	return values[getIndexForVarName(variableName)];
 }
+
+
+/**
+ * The times and values of the variable at {@code varIndex} (the layout of {@link #getTimesAndValuesForVariable}): by
+ * position, for a request naming one variable more than once.
+ */
+public double[][] getTimesAndValues(int varIndex) {
+	return values[varIndex];
+}
 }

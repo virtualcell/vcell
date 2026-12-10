@@ -432,6 +432,17 @@ public final class ByteReservations {
             return share;
         }
 
+        /**
+         * Counts {@code bytes} toward the size debit (class comment) besides the bytes this reservation held: a read
+         * whose storage work exceeds what it holds (a time series reads every selected time's block but holds only the
+         * values it answers) is debited by the larger (docs/api-v2-time-series-design.md §5.2, D-20).
+         */
+        public synchronized void countRead(long bytes) {
+            if (bytes > 0) {
+                mostBytes = Math.max(mostBytes, bytes);
+            }
+        }
+
         /** Charges the size debit once (class comment); outside the lock, since the share's limiter is not ours. */
         private void debit() {
             long charged;

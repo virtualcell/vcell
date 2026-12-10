@@ -10,6 +10,7 @@ import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.Response;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.resteasy.reactive.server.ServerRequestFilter;
+import org.vcell.api.dto.problem.FieldError;
 import org.vcell.api.dto.problem.ProblemType;
 import org.vcell.api.mapping.data.ClientFunctions;
 import org.vcell.restq.v2.problems.ProblemResponses;
@@ -29,7 +30,9 @@ import org.vcell.restq.v2.problems.SignInRequiredException;
  * </ol>
  * The read access (resolution) is checked after the body is read, which is then at most 64 KB. The same applies to
  * field data's query ({@code /data/field-data/{fieldDataId}/field-values/query}, docs/api-v2-3d-viewer-data-design.md
- * §4 E2), and, with a limit of {@value FenicsBundleResource#MAX_BODY_BYTES} bytes, to the FEniCSx bundle queries (B2-B4).
+ * §4 E2), with a limit of {@value FenicsBundleResource#MAX_BODY_BYTES} bytes to the FEniCSx bundle queries (B2-B4),
+ * and with {@code vcell.api.data.timeseries-body-max-bytes} (1 MB) to the time-series queries
+ * (docs/api-v2-time-series-design.md §5.2), whose body over it is {@code 413 request-too-large} (TS-6).
  */
 public class FieldValuesQueryBodyLimit {
 
@@ -44,6 +47,9 @@ public class FieldValuesQueryBodyLimit {
 
     @ConfigProperty(name = DatasetInfoResource.ANONYMOUS_SETTING, defaultValue = "true")
     boolean anonymousReads;
+
+    @ConfigProperty(name = TimeSeriesResource.BODY_MAX_SETTING, defaultValue = "1048576")
+    long timeSeriesBodyMaxBytes;
 
     /**
      * Whether {@code path} is the query endpoint's, in any form routing may match it in (#2422 re-review): matrix
@@ -76,6 +82,24 @@ public class FieldValuesQueryBodyLimit {
                 || normalized.endsWith("/fenics-bundle/located-samples/query"));
     }
 
+    /**
+     * The time-series queries (docs/api-v2-time-series-design.md §3, §5.2): {@code time-series/query},
+     * {@code region-statistics/query} and {@code line-scan/query}, of a job or of field data, in any form routing may
+     * match.
+     */
+    static boolean isTimeSeriesQueryPath(String path) {
+        if (path == null) {
+            return false;
+        }
+        String normalized = path.replaceAll(";[^/]*", "");
+        while (normalized.endsWith("/") && normalized.length() > 1) {
+            normalized = normalized.substring(0, normalized.length() - 1);
+        }
+        return (normalized.contains("/data/simulations/") || normalized.contains("/data/field-data/"))
+                && (normalized.endsWith("/time-series/query") || normalized.endsWith("/region-statistics/query")
+                || normalized.endsWith("/line-scan/query"));
+    }
+
     @ServerRequestFilter(preMatching = true)
     public Response limit(ContainerRequestContext request) {
         if (!HttpMethod.POST.equals(request.getMethod())) {
@@ -83,10 +107,12 @@ public class FieldValuesQueryBodyLimit {
         }
         String path = request.getUriInfo().getPath();
         boolean bundle = isBundleQueryPath(path);
-        if (!bundle && !isQueryPath(path)) {
+        boolean timeSeries = !bundle && isTimeSeriesQueryPath(path);
+        if (!bundle && !timeSeries && !isQueryPath(path)) {
             return null;
         }
-        long limit = bundle ? FenicsBundleResource.MAX_BODY_BYTES : ClientFunctions.MAX_BODY_BYTES;
+        long limit = bundle ? FenicsBundleResource.MAX_BODY_BYTES
+                : timeSeries ? timeSeriesBodyMaxBytes : ClientFunctions.MAX_BODY_BYTES;
         // without a token, from the identity alone: whether a login is linked to a VCell account needs the database,
         // which this filter (on the event loop) does not call; the endpoint checks that once the body is read
         if (!anonymousReads && (securityIdentity == null || securityIdentity.isAnonymous())) {
@@ -105,6 +131,11 @@ public class FieldValuesQueryBodyLimit {
         }
         if (bytes <= limit) {
             return null;
+        }
+        if (timeSeries) {
+            // TS-6: every cap of the time-series queries answers 413, the body's as request-too-large
+            FieldError tooLarge = TimeSeriesResource.bodyTooLarge(bytes, limit);
+            return problemResponses.of(ProblemType.REQUEST_TOO_LARGE, tooLarge.message(), List.of(tooLarge), null);
         }
         if (bundle) {
             return problemResponses.of(ProblemType.VALIDATION_FAILED, "The query body is over its limit of " + limit

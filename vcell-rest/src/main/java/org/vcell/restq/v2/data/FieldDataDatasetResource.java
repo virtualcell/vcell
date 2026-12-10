@@ -112,6 +112,9 @@ public class FieldDataDatasetResource {
     @ConfigProperty(name = DatasetInfoResource.ANONYMOUS_SETTING, defaultValue = "true")
     boolean anonymousReads;
 
+    @ConfigProperty(name = TimeSeriesResource.BODY_MAX_SETTING, defaultValue = "1048576")
+    long timeSeriesBodyMaxBytes;
+
     // ------------------------------------------------------------------ #2 info
 
     @GET
@@ -534,6 +537,181 @@ public class FieldDataDatasetResource {
         ResolvedDataset dataset = resolve(fieldDataId, errors);
         FieldRead read = FieldValuesResource.held(routingContext, () -> store.fieldValuesQuery(dataset, query, form));
         return FieldValuesResource.answer(routingContext, read, form, false);
+    }
+
+    // ------------------------------------------------------------------ time series (docs/api-v2-time-series-design.md §3)
+
+    @POST
+    @Path("/time-series/query")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces({MediaType.APPLICATION_JSON, ArrowStream.MEDIA_TYPE})
+    @SecurityRequirementsSet(@SecurityRequirement(name = "openId"))
+    @SecurityRequirementsSet
+    @Operation(operationId = "queryFieldDataTimeSeries", summary = "Get the values of field data at element indexes over saved times",
+            description = TimeSeriesResource.TIME_SERIES_DESCRIPTION + " As for a job's results; " + ACCESS)
+    @Parameter(name = FIELD_DATA_ID, description = "The field data set.",
+            schema = @Schema(type = SchemaType.STRING, example = "301234568"))
+    @org.eclipse.microprofile.openapi.annotations.parameters.RequestBody(required = true,
+            content = @Content(mediaType = MediaType.APPLICATION_JSON,
+                    schema = @Schema(implementation = org.vcell.api.dto.data.TimeSeriesQuery.class)))
+    @APIResponse(responseCode = "200", description = "The answer.",
+            headers = @Header(name = HttpHeaders.CACHE_CONTROL, description = "private, no-cache.",
+                    schema = @Schema(type = SchemaType.STRING)),
+            content = {
+                    @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = org.vcell.api.dto.data.TimeSeries.class)),
+                    @Content(mediaType = ArrowStream.MEDIA_TYPE, schema = @Schema(type = SchemaType.STRING, format = "binary"))})
+    @APIResponse(responseCode = "400", description = TimeSeriesResource.BAD_REQUEST + " The field data id is not a "
+            + "number (code invalid-id).",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "401", description = "Problem not-authenticated: as for the field data's info.",
+            headers = @Header(name = "WWW-Authenticate", description = "Bearer", schema = @Schema(type = SchemaType.STRING)),
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "403", description = "Problem forbidden: as for the field data's info.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "404", description = "Problem not-found: no such field data, not field data the caller "
+            + "can read, or no mesh of that meshId. Problem no-results: the field data's files are missing.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "406", description = "Problem about:blank: no representation offered is acceptable.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "411", description = "Problem about:blank: the request has no Content-Length (a chunked "
+            + "body); send the body with its length.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "413", description = TimeSeriesResource.TOO_LARGE,
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "415", description = "Problem about:blank: the body is not application/json.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "500", description = "Problem internal-error: unexpected server error, such as stored "
+            + "values that cannot be read.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "503", description = VtuResource.UNAVAILABLE,
+            headers = @Header(name = "Retry-After", description = "Seconds to wait before retrying.",
+                    schema = @Schema(type = SchemaType.INTEGER)),
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    public RestResponse<org.vcell.api.dto.data.TimeSeries> queryFieldDataTimeSeries(
+            @PathParam(FIELD_DATA_ID) String fieldDataId,
+            org.vcell.api.dto.data.TimeSeriesQuery query,
+            @Context HttpHeaders headers) throws DataAccessException {
+        BulkRepresentations.Form form = representations.negotiate(headers);
+        List<FieldError> errors = TimeSeriesResource.checked(routingContext, timeSeriesBodyMaxBytes,
+                org.vcell.api.mapping.data.TimeSeriesMapper.validateQuery(query));
+        ResolvedDataset dataset = resolve(fieldDataId, errors);
+        HeldRead<org.vcell.api.dto.data.TimeSeries> read = FenicsBundleResource.held(routingContext,
+                () -> store.timeSeries(dataset, query, form));
+        return FenicsBundleResource.answer(routingContext, read, form, x -> org.vcell.api.mapping.data.TimeSeriesMapper.toArrow(x, ArrowStream.DEFAULT_BATCH_VALUES), x -> x);
+    }
+
+    @POST
+    @Path("/region-statistics/query")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces({MediaType.APPLICATION_JSON, ArrowStream.MEDIA_TYPE})
+    @SecurityRequirementsSet(@SecurityRequirement(name = "openId"))
+    @SecurityRequirementsSet
+    @Operation(operationId = "queryFieldDataRegionStatistics", summary = "Get statistics of field data element regions over saved times",
+            description = TimeSeriesResource.REGION_STATISTICS_DESCRIPTION + " As for a job's results; " + ACCESS)
+    @Parameter(name = FIELD_DATA_ID, description = "The field data set.",
+            schema = @Schema(type = SchemaType.STRING, example = "301234568"))
+    @org.eclipse.microprofile.openapi.annotations.parameters.RequestBody(required = true,
+            content = @Content(mediaType = MediaType.APPLICATION_JSON,
+                    schema = @Schema(implementation = org.vcell.api.dto.data.RegionStatisticsQuery.class)))
+    @APIResponse(responseCode = "200", description = "The answer.",
+            headers = @Header(name = HttpHeaders.CACHE_CONTROL, description = "private, no-cache.",
+                    schema = @Schema(type = SchemaType.STRING)),
+            content = {
+                    @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = org.vcell.api.dto.data.RegionStatistics.class)),
+                    @Content(mediaType = ArrowStream.MEDIA_TYPE, schema = @Schema(type = SchemaType.STRING, format = "binary"))})
+    @APIResponse(responseCode = "400", description = TimeSeriesResource.BAD_REQUEST + " The field data id is not a "
+            + "number (code invalid-id).",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "401", description = "Problem not-authenticated: as for the field data's info.",
+            headers = @Header(name = "WWW-Authenticate", description = "Bearer", schema = @Schema(type = SchemaType.STRING)),
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "403", description = "Problem forbidden: as for the field data's info.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "404", description = "Problem not-found: no such field data, not field data the caller "
+            + "can read, or no mesh of that meshId. Problem no-results: the field data's files are missing.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "406", description = "Problem about:blank: no representation offered is acceptable.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "411", description = "Problem about:blank: the request has no Content-Length (a chunked "
+            + "body); send the body with its length.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "413", description = TimeSeriesResource.TOO_LARGE,
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "415", description = "Problem about:blank: the body is not application/json.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "500", description = "Problem internal-error: unexpected server error, such as stored "
+            + "values that cannot be read.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "503", description = VtuResource.UNAVAILABLE,
+            headers = @Header(name = "Retry-After", description = "Seconds to wait before retrying.",
+                    schema = @Schema(type = SchemaType.INTEGER)),
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    public RestResponse<org.vcell.api.dto.data.RegionStatistics> queryFieldDataRegionStatistics(
+            @PathParam(FIELD_DATA_ID) String fieldDataId,
+            org.vcell.api.dto.data.RegionStatisticsQuery query,
+            @Context HttpHeaders headers) throws DataAccessException {
+        BulkRepresentations.Form form = representations.negotiate(headers);
+        List<FieldError> errors = TimeSeriesResource.checked(routingContext, timeSeriesBodyMaxBytes,
+                org.vcell.api.mapping.data.TimeSeriesMapper.validateQuery(query));
+        ResolvedDataset dataset = resolve(fieldDataId, errors);
+        HeldRead<org.vcell.api.dto.data.RegionStatistics> read = FenicsBundleResource.held(routingContext,
+                () -> store.regionStatistics(dataset, query, form));
+        return FenicsBundleResource.answer(routingContext, read, form, x -> org.vcell.api.mapping.data.TimeSeriesMapper.toArrow(x, ArrowStream.DEFAULT_BATCH_VALUES), x -> x);
+    }
+
+    @POST
+    @Path("/line-scan/query")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    @SecurityRequirementsSet(@SecurityRequirement(name = "openId"))
+    @SecurityRequirementsSet
+    @Operation(operationId = "queryFieldDataLineScan", summary = "Get the values of field data along a sampled curve at one saved time",
+            description = TimeSeriesResource.LINE_SCAN_DESCRIPTION + " As for a job's results; " + ACCESS)
+    @Parameter(name = FIELD_DATA_ID, description = "The field data set.",
+            schema = @Schema(type = SchemaType.STRING, example = "301234568"))
+    @org.eclipse.microprofile.openapi.annotations.parameters.RequestBody(required = true,
+            content = @Content(mediaType = MediaType.APPLICATION_JSON,
+                    schema = @Schema(implementation = org.vcell.api.dto.data.LineScanQuery.class)))
+    @APIResponse(responseCode = "200", description = "The answer.",
+            headers = @Header(name = HttpHeaders.CACHE_CONTROL, description = "private, no-cache.",
+                    schema = @Schema(type = SchemaType.STRING)),
+            content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = org.vcell.api.dto.data.LineScan.class)))
+    @APIResponse(responseCode = "400", description = TimeSeriesResource.BAD_REQUEST + " The field data id is not a "
+            + "number (code invalid-id).",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "401", description = "Problem not-authenticated: as for the field data's info.",
+            headers = @Header(name = "WWW-Authenticate", description = "Bearer", schema = @Schema(type = SchemaType.STRING)),
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "403", description = "Problem forbidden: as for the field data's info.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "404", description = "Problem not-found: no such field data, not field data the caller "
+            + "can read, or no mesh of that meshId. Problem no-results: the field data's files are missing.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "406", description = "Problem about:blank: no representation offered is acceptable.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "411", description = "Problem about:blank: the request has no Content-Length (a chunked "
+            + "body); send the body with its length.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "413", description = TimeSeriesResource.TOO_LARGE,
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "415", description = "Problem about:blank: the body is not application/json.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "500", description = "Problem internal-error: unexpected server error, such as stored "
+            + "values that cannot be read.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "503", description = VtuResource.UNAVAILABLE,
+            headers = @Header(name = "Retry-After", description = "Seconds to wait before retrying.",
+                    schema = @Schema(type = SchemaType.INTEGER)),
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    public RestResponse<org.vcell.api.dto.data.LineScan> queryFieldDataLineScan(
+            @PathParam(FIELD_DATA_ID) String fieldDataId,
+            org.vcell.api.dto.data.LineScanQuery query) throws DataAccessException {
+        List<FieldError> errors = TimeSeriesResource.checked(routingContext, timeSeriesBodyMaxBytes,
+                org.vcell.api.mapping.data.LineScanMapper.validateQuery(query));
+        ResolvedDataset dataset = resolve(fieldDataId, errors);
+        HeldRead<org.vcell.api.dto.data.LineScan> read = FenicsBundleResource.held(routingContext,
+                () -> store.lineScan(dataset, query));
+        return FenicsBundleResource.answer(routingContext, read, BulkRepresentations.Form.JSON, null, x -> x);
     }
 
     // ------------------------------------------------------------------ shared
