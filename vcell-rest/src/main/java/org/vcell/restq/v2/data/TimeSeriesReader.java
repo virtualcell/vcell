@@ -506,7 +506,7 @@ public final class TimeSeriesReader {
         DataStorageWorkers w = workers.get();
         SimResampleInfoProvider id = dataset.dataIdentifier();
         try {
-            return w.call(dataset.share(), what, () -> store.onPrimary(id) ? read.call() : w.onSecondary(what, read));
+            return ResultsInProgress.guard(dataset, () -> w.call(dataset.share(), what, () -> store.onPrimary(id) ? read.call() : w.onSecondary(what, read)));
         } catch (DatasetStorage.ClientFunctionException e) {
             // an expression storage could not evaluate: the client's, so 400, as field-values/query answers it
             throw invalid(List.of(ClientFunctions.notEvaluable("functions", e.getMessage())));

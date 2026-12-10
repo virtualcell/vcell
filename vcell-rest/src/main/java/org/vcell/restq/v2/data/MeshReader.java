@@ -310,6 +310,6 @@ public final class MeshReader {
         DatasetStorage store = storage.get();
         DataStorageWorkers w = workers.get();
         SimResampleInfoProvider id = dataset.dataIdentifier();
-        return w.call(dataset.share(), what, () -> store.onPrimary(id) ? read.call() : w.onSecondary(what, read));
+        return ResultsInProgress.guard(dataset, () -> w.call(dataset.share(), what, () -> store.onPrimary(id) ? read.call() : w.onSecondary(what, read)));
     }
 }

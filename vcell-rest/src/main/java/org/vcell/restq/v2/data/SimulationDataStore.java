@@ -442,6 +442,11 @@ public class SimulationDataStore {
             try {
                 mesh = store.mesh(dataset.dataIdentifier());
             } catch (DataAccessException | RuntimeException e) {
+                if (!dataset.resultsFinal() && ResultsInProgress.isPartialResultsFile(e)) {
+                    // a running solver's file not readable yet: not cached as info without spatial fields (whose version,
+                    // from .log and .functions, would keep it until the log changes); the request answers no-results
+                    throw e;
+                }
                 // the metadata are still the dataset's (#2407 review): it is answered without spatial fields, so the
                 // mesh endpoints answer 404 for it, rather than info becoming a 500
                 lg.warn("{}: its mesh could not be read; info has no spatial fields: {}", dataset, e.getMessage());
@@ -837,7 +842,8 @@ public class SimulationDataStore {
     private <T> T onStorage(DatasetStorage store, ResolvedDataset dataset, String what,
                             java.util.concurrent.Callable<T> read) throws DataAccessException {
         DataStorageWorkers w = workers();
-        return w.call(dataset.share(), what, () -> store.onPrimary(dataset.dataIdentifier()) ? read.call() : w.onSecondary(what, read));
+        return ResultsInProgress.guard(dataset, () -> w.call(dataset.share(), what,
+                () -> store.onPrimary(dataset.dataIdentifier()) ? read.call() : w.onSecondary(what, read)));
     }
 
     private static String version(DatasetStorage store, ResolvedDataset dataset) throws DataAccessException {
