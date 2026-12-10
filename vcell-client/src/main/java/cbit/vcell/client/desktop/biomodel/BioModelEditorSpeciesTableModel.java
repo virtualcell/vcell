@@ -23,6 +23,7 @@ import org.vcell.model.rbm.MolecularComponent;
 import org.vcell.model.rbm.MolecularComponentPattern;
 import org.vcell.model.rbm.MolecularType;
 import org.vcell.model.rbm.MolecularTypePattern;
+import org.vcell.model.rbm.RbmNetworkGenerator.CompartmentMode;
 import org.vcell.model.rbm.RbmUtils;
 import org.vcell.model.rbm.SpeciesPattern;
 import org.vcell.pathway.BioPaxObject;
@@ -41,7 +42,7 @@ import cbit.vcell.parser.AutoCompleteSymbolFilter;
 import cbit.vcell.parser.SymbolTable;
 
 @SuppressWarnings("serial")
-public class BioModelEditorSpeciesTableModel extends BioModelEditorRightSideTableModel<SpeciesContext> {
+public class BioModelEditorSpeciesTableModel extends BioModelEditorRightSideTableModel<SpeciesContext> implements BnglDefinitionProvider {
 	
 	public final static int COLUMN_NAME = 0;
 	public final static int COLUMN_STRUCTURE = 1;	
@@ -104,6 +105,20 @@ public class BioModelEditorSpeciesTableModel extends BioModelEditorRightSideTabl
 			}
 		}
 		return speciesContextList;
+	}
+
+	/**
+	 * The species pattern in BioNetGen syntax, without compartment, e.g. "A(b!1).B(a!1)".
+	 * Same text the BioNetGen Definition column shows for a selected row (unselected rows show it with colored bonds).
+	 * Null for a species without a pattern.
+	 */
+	@Override
+	public String getBnglDefinition(int row) {
+		SpeciesContext speciesContext = getValueAt(row);
+		if(speciesContext == null || !speciesContext.hasSpeciesPattern()) {
+			return null;
+		}
+		return RbmUtils.toBnglString(speciesContext.getSpeciesPattern(), null, CompartmentMode.hide, 0);
 	}
 
 	public Object getValueAt(int row, int column) {

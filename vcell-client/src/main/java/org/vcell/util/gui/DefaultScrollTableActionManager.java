@@ -120,7 +120,10 @@ public class DefaultScrollTableActionManager implements ScrollTableActionManager
 			selectedRows = ownerTable.getSelectedRows();
 		}
 		constructPopupMenu();
-		if (popupMenu != null && popupMenu.getComponents().length > 1) {
+		// show the menu unless it is empty or holds only the label (nothing to choose);
+		// a subclass may add a single item of its own (e.g. Copy), without the label
+		boolean bOnlyLabel = popupMenu != null && popupMenu.getComponentCount() == 1 && popupMenu.getComponent(0) == popupLabel;
+		if (popupMenu != null && popupMenu.getComponentCount() > 0 && !bOnlyLabel) {
 			popupMenu.show(ownerTable,mouseEvent.getX(),mouseEvent.getY());
 		}
 	}

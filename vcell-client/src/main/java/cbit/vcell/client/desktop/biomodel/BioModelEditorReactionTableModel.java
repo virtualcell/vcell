@@ -18,6 +18,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import org.vcell.model.rbm.RbmNetworkGenerator.CompartmentMode;
 import org.vcell.model.rbm.RbmUtils;
 import org.vcell.pathway.BioPaxObject;
 import org.vcell.pathway.Entity;
@@ -32,6 +33,10 @@ import cbit.vcell.model.Model;
 import cbit.vcell.model.Model.RbmModelContainer;
 import cbit.vcell.model.ModelProcess;
 import cbit.vcell.model.ModelProcessDynamics;
+import cbit.vcell.model.Product;
+import cbit.vcell.model.ProductPattern;
+import cbit.vcell.model.Reactant;
+import cbit.vcell.model.ReactantPattern;
 import cbit.vcell.model.ReactionParticipant;
 import cbit.vcell.model.ReactionRule;
 import cbit.vcell.model.ReactionStep;
@@ -42,7 +47,7 @@ import cbit.vcell.parser.AutoCompleteSymbolFilter;
 import cbit.vcell.parser.SymbolTable;
 
 @SuppressWarnings("serial")
-public class BioModelEditorReactionTableModel extends BioModelEditorRightSideTableModel<ModelProcess> {	
+public class BioModelEditorReactionTableModel extends BioModelEditorRightSideTableModel<ModelProcess> implements BnglDefinitionProvider {	
 	public final static int COLUMN_EQUATION = 0;
 	public final static int COLUMN_NAME = 1;
 	public final static int COLUMN_STRUCTURE = 2;
@@ -184,6 +189,84 @@ public class BioModelEditorReactionTableModel extends BioModelEditorRightSideTab
 			e.printStackTrace(System.out);
 			return null;
 		}
+	}
+
+	/**
+	 * The text of the BioNetGen Definition column, plain (the cell renderer in BioModelEditorModelPanel adds the html).
+	 * Reaction rule: the reactant and product patterns, each with its structure, e.g. "@c0:A(b)+@c0:B(a) -> @c0:A(b!1).B(a!1)".
+	 * Plain reaction: the species with their stoichiometry, each written as its species pattern if it has one,
+	 * otherwise by name, e.g. "2s0 + MT0(Site0~state1) -> s2".
+	 */
+	@Override
+	public String getBnglDefinition(int row) {
+		ModelProcess process = getValueAt(row);
+		if(process instanceof ReactionRule) {
+			ReactionRule rr = (ReactionRule)process;
+			String text = "";
+			for(int i=0; i< rr.getReactantPatterns().size(); i++) {
+				ReactantPattern rp = rr.getReactantPattern(i);
+				if(rp.getStructure() != null && !rp.getSpeciesPattern().getMolecularTypePatterns().isEmpty()) {
+					text += "@" + rp.getStructure().getName() + ":";
+				}
+				text += RbmUtils.toBnglString(rp.getSpeciesPattern(), null, CompartmentMode.hide, 0);
+				if(i<rr.getReactantPatterns().size()-1) {
+					text += "+";
+				}
+			}
+			if(rr.isReversible()) {
+				text += " <-> ";
+			} else {
+				text += " -> ";
+			}
+			for(int i=0; i< rr.getProductPatterns().size(); i++) {
+				ProductPattern pp = rr.getProductPattern(i);
+				if(pp.getStructure() != null && !pp.getSpeciesPattern().getMolecularTypePatterns().isEmpty()) {
+					text += "@" + pp.getStructure().getName() + ":";
+				}
+				text += RbmUtils.toBnglString(pp.getSpeciesPattern(), null, CompartmentMode.hide, 0);
+				if(i<rr.getProductPatterns().size()-1) {
+					text += "+";
+				}
+			}
+			return text;
+		} else if(process instanceof ReactionStep) {
+			// a species with a species pattern is written as its pattern (e.g. "MT0(Site0~state1)"), otherwise by name
+			ReactionStep rs = (ReactionStep)process;
+			String text = "";
+			for(int i = 0; i<rs.getNumReactants(); i++) {
+				Reactant p = rs.getReactant(i);
+				if(p.getSpeciesContext().hasSpeciesPattern()) {
+					text += p.getStoichiometry()>1 ? (p.getStoichiometry()+"") : "";
+					text += RbmUtils.toBnglString(p.getSpeciesContext().getSpeciesPattern(), null, CompartmentMode.hide, 0);
+				} else {
+					text += p.getStoichiometry()>1 ? (p.getStoichiometry()+"") : "";
+					text += p.getName();
+				}
+				if(i < rs.getNumReactants()-1) {
+					text += " + ";
+				}
+			}
+			if(rs.isReversible()) {
+				text += " <-> ";
+			} else {
+				text += " -> ";
+			}
+			for(int i = 0; i<rs.getNumProducts(); i++) {
+				Product p = rs.getProduct(i);
+				if(p.getSpeciesContext().hasSpeciesPattern()) {
+					text += p.getStoichiometry()>1 ? (p.getStoichiometry()+"") : "";
+					text += RbmUtils.toBnglString(p.getSpeciesContext().getSpeciesPattern(), null, CompartmentMode.hide, 0);
+				} else {
+					text += p.getStoichiometry()>1 ? (p.getStoichiometry()+"") : "";
+					text += p.getName();
+				}
+				if(i < rs.getNumProducts()-1) {
+					text += " + ";
+				}
+			}
+			return text;
+		}
+		return null;
 	}
 
 	
