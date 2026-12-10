@@ -49,6 +49,12 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   /api/v1/users/mappedUser` stays for now (`docs/api-v2-identity-events-design.md` ID-9).
 
 ### Fixed
+- Desktop results viewer: choosing the "all times" display range on a spatial result without post-processing output
+  (MovingBoundary, FEniCSx, spatial Smoldyn) failed with "Failed to open file 'SimID_…_.hdf5'. Is it a HDF5 file?".
+  It now turns "all times" off with the usual "has no PostProcessing Data" warning, as before 7.5.0.109. The server
+  answers a request for post-processing info with "none" when the run wrote no post-processing file, and a request for
+  its values with "has no post-processing output". Server results are fixed by the server update alone; local
+  (quick-run) results need the new desktop.
 - Data service: showing the results of a running moving-boundary (or Chombo) simulation could fail with "Reading the
   description of simulation … failed: Unexpected server error" (`500` on `/api/v2/data/.../info`). The solver writes
   its HDF5 results file on a batch node, and over NFS the data service can see the file before its header arrives
