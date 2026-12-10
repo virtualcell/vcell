@@ -48,6 +48,7 @@ import org.vcell.util.Extent;
 import org.vcell.util.ISize;
 import org.vcell.util.ObjectNotFoundException;
 import org.vcell.util.Origin;
+import org.vcell.util.ResultsNotAvailableYetException;
 import org.vcell.util.document.ExternalDataIdentifier;
 import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.User;
@@ -984,6 +985,33 @@ public class SimulationDataV2FacadeTest {
         assertEquals(List.of(), rpc.calls);
     }
 
+    /**
+     * A running solver's results file the server cannot read yet (dev 2026-12-10, a moving boundary run): {@code 404
+     * no-results} with the server's "still being written, try again shortly". Every read the desktop makes of it (info,
+     * a field, the mesh, a time series) is a {@link ResultsNotAvailableYetException} carrying the server's words alone,
+     * not "… failed: …", so the desktop shows it as a notice; never repeated, never over RPC, and not cached: once the
+     * file is readable the next call answers.
+     */
+    @Test
+    public void resultsStillBeingWrittenAreNotAvailableYetNotAFailure() throws Exception {
+        String detail = "The results of simulation 123 job 2 are still being written and cannot be read yet. Try again shortly.";
+        ApiException stillWriting = new ApiException(404, "HTTP 404", null, "{\"type\":\"/api/problems/no-results\","
+                + "\"title\":\"No results\",\"status\":404,\"detail\":\"" + detail + "\"}");
+        v2.info = req -> Reply.fail(stillWriting);
+        SimulationDataV2Facade f = facade();
+        DataAccessException e = assertThrows(DataAccessException.class, () -> f.getDataIdentifiers(null, ID));
+        assertInstanceOf(ResultsNotAvailableYetException.class, e);
+        assertEquals(detail, e.getMessage(), "the server's words, without a failure prefix");
+        assertTrue(ResultsNotAvailableYetException.isCause(new RuntimeException(e)), "found through a wrapper");
+        assertInstanceOf(ResultsNotAvailableYetException.class, assertThrows(DataAccessException.class, () -> f.getDataSetTimes(ID)));
+        assertEquals(List.of("info 123/2", "info 123/2"), v2.requests, "each call asked once; the failure was not kept");
+        assertEquals(List.of(), rpc.calls);
+        // a 500 is still an error the user sees as one
+        v2.info = req -> Reply.fail(problem(500, "internal-error"));
+        DataAccessException fault = assertThrows(DataAccessException.class, () -> f.getDataIdentifiers(null, ID));
+        assertFalse(fault instanceof ResultsNotAvailableYetException, fault.toString());
+    }
+
     @Test
     public void everyOtherFailureIsReportedOnceAndNeverRepeatedOverRpc() throws Exception {
         List<ApiException> failures = List.of(problem(500, "internal-error"), problem(503, "service-unavailable"),
@@ -1411,8 +1439,12 @@ public class SimulationDataV2FacadeTest {
                 }, what);
                 boolean notFound = failure.getCode() == 404 && failure.getResponseBody().contains("not-found");
                 assertEquals(notFound, e instanceof ObjectNotFoundException, what);
+                boolean noResults = failure.getCode() == 404 && failure.getResponseBody().contains("no-results");
+                assertEquals(noResults, e instanceof ResultsNotAvailableYetException, what);
                 if (failure.getCode() == 429) {
                     assertEquals(org.vcell.api.mapping.problem.ProblemMapper.SERVER_BUSY, e.getMessage(), what);
+                } else if (noResults) {
+                    assertEquals("detail of no-results", e.getMessage(), what + ": the server's words alone");
                 } else if (!notFound) {
                     assertTrue(e.getMessage().contains("field data 77"), what + ": " + e.getMessage());
                 }

@@ -577,6 +577,35 @@ private SimulationOwner resolveOwnerBySimKey(Simulation viewedSim) throws DataAc
 	return null;
 }
 
+/**
+ * True when every failure to show results is {@link ResultsNotAvailableYetException}: the results are not written yet, or
+ * a running solver is still writing them. Reading again later is the remedy, so that is a notice, not an error.
+ */
+static boolean notAvailableYet(java.util.Collection<Throwable> failures) {
+	for (Throwable failure : failures) {
+		if (!ResultsNotAvailableYetException.isCause(failure)) {
+			return false;
+		}
+	}
+	return !failures.isEmpty();
+}
+
+/** The notice for {@link #notAvailableYet} failures: each simulation's name and the server's words. */
+static String notAvailableYetMessage(java.util.Map<Simulation, Throwable> failures) {
+	StringBuilder message = new StringBuilder();
+	for (java.util.Map.Entry<Simulation, Throwable> e : failures.entrySet()) {
+		Throwable t = e.getValue();
+		while (!(t instanceof ResultsNotAvailableYetException) && t.getCause() != null) {
+			t = t.getCause();
+		}
+		if (message.length() > 0) {
+			message.append("\n\n");
+		}
+		message.append("The results of '").append(e.getKey().getName()).append("' are not available yet.\n").append(t.getMessage());
+	}
+	return message.toString();
+}
+
 private AsynchClientTask[] showSimulationResults0(final boolean isLocal, final ViewerType viewerType) {
 
 	// Create the AsynchClientTasks 
@@ -701,6 +730,11 @@ private AsynchClientTask[] showSimulationResults0(final boolean isLocal, final V
 						newWindow.setLocalState(localState);
 					}
 				}
+			}
+			if (failures != null && !failures.isEmpty() && notAvailableYet(failures.values())) {
+				// results not written yet, or still being written by the running solver: a notice, not an error
+				PopupGenerator.showInfoDialog(ClientSimManager.this.getDocumentWindowManager(), notAvailableYetMessage(failures));
+				return;
 			}
 			StringBuffer failMessage = new StringBuffer();
 			if (failures != null) {

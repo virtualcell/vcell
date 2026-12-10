@@ -55,6 +55,14 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   answers a request for post-processing info with "none" when the run wrote no post-processing file, and a request for
   its values with "has no post-processing output". Server results are fixed by the server update alone; local
   (quick-run) results need the new desktop.
+- Data service: showing the results of a running moving-boundary (or Chombo) simulation could fail with "Reading the
+  description of simulation … failed: Unexpected server error" (`500` on `/api/v2/data/.../info`). The solver writes
+  its HDF5 results file on a batch node, and over NFS the data service can see the file before its header arrives
+  (seen on dev for the first ~30 s of a run). While the run is not done, `/api/v2` info, mesh, field values, time
+  series and the other data reads now answer `404 no-results` ("still being written … Try again shortly") instead of
+  `500`; a run that has ended keeps the `500`. The desktop shows "The results of '…' are not available yet" as a
+  notice, not an error. RPC behaviour change: a failed read of a results mesh file no longer sticks in the data
+  service's cache (a later read at the same modification time parsed nothing and answered no mesh); it is read again.
 
 ## [8.3.10.01] - 2026-12-09
 
