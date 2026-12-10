@@ -289,7 +289,8 @@ public class RestDatabaseService {
 	 */
 	private void requireResultsReadable(User caller, KeyValue simKey) throws ObjectNotFoundException, DataAccessException {
 		if (!canReadResults(caller, simKey)) {
-			lg.info("v0 simdata read refused: caller=" + (caller == null ? null : caller.getName()) + ", simKey=" + simKey);
+			// debug only: crawlers request many simulations that do not exist, and those are answered here too
+			if (lg.isDebugEnabled()) lg.debug("v0 simdata not readable or missing: caller=" + (caller == null ? null : caller.getName()) + ", simKey=" + simKey);
 			throw simulationNotFound(simKey);
 		}
 	}
@@ -361,6 +362,7 @@ public class RestDatabaseService {
 		String simId = resource.getAttribute(VCellApiApplication.SIMDATAID);  // resource.getRequestAttributes().get(VCellApiApplication.SIMDATAID);
 		String jobIndexString = resource.getAttribute(VCellApiApplication.JOBINDEX);  // resource.getRequestAttributes().get(VCellApiApplication.SIMDATAID);
 		KeyValue simKey = new KeyValue(simId);
+		int jobIndex = Integer.parseInt(jobIndexString);   // a malformed request fails alike for every simulation
 		requireResultsReadable(vcellUser, simKey);
 		if (vcellUser==null){
 			vcellUser = VCellApiApplication.DUMMY_USER;
@@ -370,7 +372,6 @@ public class RestDatabaseService {
 		if (simRep == null){
 			throw simulationNotFound(simKey);
 		}
-		int jobIndex = Integer.parseInt(jobIndexString);
 		String variableNames[] = null; // TODO: pass in variables names from the query parameters.
 		User owner = simRep.getOwner();
 		return fetchDataSetTimeSeries(userLoginInfo, simKey, owner, jobIndex, variableNames);

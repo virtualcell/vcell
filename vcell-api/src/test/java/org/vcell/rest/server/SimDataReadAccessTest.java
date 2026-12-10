@@ -70,6 +70,7 @@ public class SimDataReadAccessTest {
 	private static final KeyValue SHARED_SIM = new KeyValue("1002");    // OWNER's, in a model shared with MEMBER
 	private static final KeyValue PUBLIC_SIM = new KeyValue("1003");    // OWNER's, in a public model
 	private static final KeyValue MISSING_SIM = new KeyValue("1009");   // no such simulation
+	private static final KeyValue NO_ROW_SIM = new KeyValue("1008");    // readable by the policy, but no simulation row
 	private static final Set<KeyValue> SIMS = Set.of(PRIVATE_SIM, SHARED_SIM, PUBLIC_SIM);
 
 	/** Every caller the access decision was asked about ("anonymous" for null), and every data service call. */
@@ -99,7 +100,7 @@ public class SimDataReadAccessTest {
 			if (!SIMS.contains(simKey)) {
 				return false;
 			}
-			if (PUBLIC_SIM.equals(simKey)) {
+			if (PUBLIC_SIM.equals(simKey) || NO_ROW_SIM.equals(simKey)) {
 				return true;
 			}
 			if (caller == null) {
@@ -279,6 +280,22 @@ public class SimDataReadAccessTest {
 			assertEquals(missingSeries.getStatus().getCode(), refusedSeries.getStatus().getCode());
 			assertEquals(missingSeries.getStatus().getDescription(), refusedSeries.getStatus().getDescription());
 			assertEquals(text(missingSeries).replace(MISSING_SIM.toString(), "<key>"), text(refusedSeries).replace(PRIVATE_SIM.toString(), "<key>"));
+		}
+		assertEquals(List.of(), fetched);
+	}
+
+	/** The not-found after an allowed check (no simulation row) is the same as a refusal's. */
+	@Test
+	public void aRefusalIsAnsweredAsASimulationWithNoRow() throws Exception {
+		for (String token : new String[]{null, "other-token"}) {
+			for (boolean metadata : new boolean[]{true, false}) {
+				Response refused = get(metadata ? metadata(PRIVATE_SIM) : series(PRIVATE_SIM), token);
+				Response noRow = get(metadata ? metadata(NO_ROW_SIM) : series(NO_ROW_SIM), token);
+				assertEquals(noRow.getStatus().getCode(), refused.getStatus().getCode());
+				assertEquals(noRow.getStatus().getDescription().replace(NO_ROW_SIM.toString(), "<key>"),
+						refused.getStatus().getDescription().replace(PRIVATE_SIM.toString(), "<key>"));
+				assertEquals(text(noRow).replace(NO_ROW_SIM.toString(), "<key>"), text(refused).replace(PRIVATE_SIM.toString(), "<key>"));
+			}
 		}
 		assertEquals(List.of(), fetched);
 	}
