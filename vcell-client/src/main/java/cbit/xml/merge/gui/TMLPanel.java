@@ -73,16 +73,8 @@ public class TMLPanel extends javax.swing.JPanel {
 	private String fieldBaselineVersionDescription = new String();
 	private String fieldModifiedVersionDescription = new String();
 	private javax.swing.JScrollPane ivjJScrollPane1 = null;
-	private static final String INTEGRATED_VIEW = "Integrated";
-	private static final String SIDE_BY_SIDE_VIEW = "Side by Side";
-	private static String lastView = INTEGRATED_VIEW; // the view the last comparison was left in, for the next one
-	private static boolean lastOnlyDifferences = false; // likewise whether it showed only differences
-	private final java.awt.CardLayout viewCards = new java.awt.CardLayout();
-	private final javax.swing.JPanel viewPanel = new javax.swing.JPanel(this.viewCards);
-	private final javax.swing.JToggleButton integratedButton = new javax.swing.JToggleButton(INTEGRATED_VIEW);
-	private final javax.swing.JToggleButton sideBySideButton = new javax.swing.JToggleButton(SIDE_BY_SIDE_VIEW);
+	private static boolean lastOnlyDifferences = false; // whether the last comparison showed only differences, for the next one
 	private final HelpButton helpButton = HelpButton.forPage("CompareModelsHelp", "comparing models", HelpIds.COMPARE_MODELS);
-	private SideBySideDiffView sideBySideView = null;
 	private final javax.swing.JCheckBox onlyDifferencesBox = new javax.swing.JCheckBox("Only differences");
 	// the items open in the trees, opened again after the comparison changes under them (Associate, Only differences)
 	private final java.util.Set<TreePath> openItems = new java.util.LinkedHashSet<>();
@@ -1220,53 +1212,25 @@ private javax.swing.JTree getTree() {
  * Called whenever the part throws an exception.
  * @param exception java.lang.Throwable
  */
-// the view switch on the left, the Associate buttons, and help on the right
+// Only differences on the left, the Associate buttons, and help on the right
 private javax.swing.JPanel toolBar() {
-	this.integratedButton.setName("IntegratedViewButton");
-	this.integratedButton.setToolTipText("One tree that merges both models, with marks where they differ");
-	this.sideBySideButton.setName("SideBySideViewButton");
-	this.sideBySideButton.setToolTipText("The baseline on the left and the modified model on the right, row for row");
-	this.integratedButton.putClientProperty("JButton.buttonType", "segmented");
-	this.integratedButton.putClientProperty("JButton.segmentPosition", "first");
-	this.sideBySideButton.putClientProperty("JButton.buttonType", "segmented");
-	this.sideBySideButton.putClientProperty("JButton.segmentPosition", "last");
-	// no ButtonGroup: Swing's Tab order stops only on a group's first toggle button, and toggle buttons have no arrow
-	// keys between them, so the second would be out of the keyboard's reach. showView keeps one of them selected.
-	this.integratedButton.addActionListener(event -> this.showView(INTEGRATED_VIEW));
-	this.sideBySideButton.addActionListener(event -> this.showView(SIDE_BY_SIDE_VIEW));
 	this.onlyDifferencesBox.setName("OnlyDifferencesBox");
-	this.onlyDifferencesBox.setToolTipText("Hide the items that are the same in both models, in either view");
+	this.onlyDifferencesBox.setToolTipText("Hide the items that are the same in both models");
 	this.onlyDifferencesBox.setSelected(TMLPanel.lastOnlyDifferences);
 	this.onlyDifferencesBox.addActionListener(event -> this.showOnlyDifferences(this.onlyDifferencesBox.isSelected()));
 	// the tooltip says what the window is for; a click shows the key to the trees, and a link to the help page
 	this.helpButton.setExplanation("<html><b>Compare Models</b> shows how two versions of a model differ."
 			+ "<br>Click for a key to the marks and colors.</html>", new DiffKey());
-	javax.swing.JPanel views = new javax.swing.JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEADING, 0, 0));
-	views.add(new javax.swing.JLabel("View: "));
-	views.add(this.integratedButton);
-	views.add(this.sideBySideButton);
-	views.add(javax.swing.Box.createHorizontalStrut(12));
-	views.add(this.onlyDifferencesBox);
 	javax.swing.JPanel toolBar = new javax.swing.JPanel(new java.awt.BorderLayout());
 	toolBar.setName("CompareToolBar");
 	toolBar.setBorder(javax.swing.BorderFactory.createEmptyBorder(4, 4, 4, 4));
-	toolBar.add(views, java.awt.BorderLayout.WEST);
+	toolBar.add(this.onlyDifferencesBox, java.awt.BorderLayout.WEST);
 	toolBar.add(this.getJPanel1(), java.awt.BorderLayout.CENTER);
 	toolBar.add(this.helpButton, java.awt.BorderLayout.EAST);
 	return toolBar;
 }
 
-// shows one of the two views of the same comparison, keeping what is selected and expanded
-private void showView(String view) {
-	TMLPanel.lastView = view;
-	boolean sideBySide = SIDE_BY_SIDE_VIEW.equals(view);
-	if (sideBySide) this.sideBySideView.matchIntegratedExpansion();
-	this.integratedButton.setSelected(!sideBySide);
-	this.sideBySideButton.setSelected(sideBySide);
-	this.viewCards.show(this.viewPanel, view);
-}
-
-// the comparison as the panel changes it: the whole tree, whatever the views show of it
+// the comparison as the panel changes it: the whole tree, whatever the tree shows of it
 private DefaultTreeModel diffModel() {
 	return ((DifferencesTreeModel) this.getTree().getModel()).diffModel();
 }
@@ -1281,7 +1245,6 @@ private void showOnlyDifferences(boolean onlyDifferences) {
 // opens again the items that were open; one no longer there stays forgotten until it is opened again
 private void reopenItems() {
 	for (TreePath path : new java.util.ArrayList<>(this.openItems)) this.getTree().expandPath(path);
-	this.sideBySideView.matchIntegratedExpansion();
 }
 
 /** The help page the "?" button opens, a {@link HelpIds} constant; Compare Models unless set. */
@@ -1330,13 +1293,11 @@ private void initialize() {
 		setName("TMLPanel");
 		setLayout(new java.awt.BorderLayout());
 		this.add(this.toolBar(), java.awt.BorderLayout.NORTH);
-		javax.swing.JPanel integratedView = new javax.swing.JPanel(new java.awt.BorderLayout());
-		integratedView.add(this.getJScrollPane1(), java.awt.BorderLayout.CENTER);
-		integratedView.add(this.getJPanel2(), java.awt.BorderLayout.SOUTH);
+		this.add(this.getJScrollPane1(), java.awt.BorderLayout.CENTER);
+		this.add(this.getJPanel2(), java.awt.BorderLayout.SOUTH);
 		this.getBaselineEditorPane().getAccessibleContext().setAccessibleName("Baseline value");
 		this.getModifiedEditorPane().getAccessibleContext().setAccessibleName("Modified value");
 		this.getTree().getAccessibleContext().setAccessibleName("Both models, merged");
-		this.sideBySideView = new SideBySideDiffView(this.getTree());
 		this.getTree().addTreeExpansionListener(new javax.swing.event.TreeExpansionListener() {
 			public void treeExpanded(javax.swing.event.TreeExpansionEvent event) {
 				TMLPanel.this.openItems.add(event.getPath());
@@ -1345,10 +1306,6 @@ private void initialize() {
 				TMLPanel.this.openItems.remove(event.getPath());
 			}
 		});
-		this.viewPanel.add(integratedView, INTEGRATED_VIEW);
-		this.viewPanel.add(this.sideBySideView, SIDE_BY_SIDE_VIEW);
-		this.add(this.viewPanel, java.awt.BorderLayout.CENTER);
-		this.showView(TMLPanel.lastView);
 		initConnections();
 		connEtoC6();
 	} catch (java.lang.Throwable ivjExc) {
@@ -1579,7 +1536,6 @@ private void resetTextFieldAttributes() {
 public void setBaselineVersionDescription(java.lang.String baselineVersionDescription) {
 	String oldValue = fieldBaselineVersionDescription;
 	fieldBaselineVersionDescription = baselineVersionDescription;
-	this.sideBySideView.setDescriptions(baselineVersionDescription, this.fieldModifiedVersionDescription);
 	firePropertyChange("baselineVersionDescription", oldValue, baselineVersionDescription);
 }
 
@@ -1629,7 +1585,6 @@ public void setLineStyle(String linestyle) {
 public void setModifiedVersionDescription(java.lang.String modifiedVersionDescription) {
 	String oldValue = fieldModifiedVersionDescription;
 	fieldModifiedVersionDescription = modifiedVersionDescription;
-	this.sideBySideView.setDescriptions(this.fieldBaselineVersionDescription, modifiedVersionDescription);
 	firePropertyChange("modifiedVersionDescription", oldValue, modifiedVersionDescription);
 }
 
