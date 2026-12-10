@@ -1,5 +1,7 @@
 package cbit.vcell.client.desktop;
 
+import org.vcell.client.logicalwindow.LWChildDialog;
+import org.vcell.client.logicalwindow.LWContainerHandle;
 import org.vcell.client.undo.RecoveryVersion;
 import org.vcell.documentation.HelpContext;
 import org.vcell.documentation.HelpIds;
@@ -7,7 +9,6 @@ import org.vcell.util.document.VCDocumentInfo;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
-import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
@@ -17,7 +18,6 @@ import javax.swing.ListSelectionModel;
 import javax.swing.table.AbstractTableModel;
 import java.awt.BorderLayout;
 import java.awt.FlowLayout;
-import java.awt.Window;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -34,8 +34,11 @@ import java.util.function.Consumer;
  * A model's Version History: the versions saved to the VCell database (Save New Version keeps them) and the recovery
  * versions VCell kept on this computer by itself, newest first. Either kind can be opened in a window of its own or
  * compared with the model as it is in its window.
+ * <p>
+ * One of VCell's own windows, owned by the model's window: what it opens, its error messages included, is owned by it
+ * in turn and shows in front of it.
  */
-public final class VersionHistoryDialog extends JDialog {
+public final class VersionHistoryDialog extends LWChildDialog {
 	private static final DateTimeFormatter WHEN = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
 			.withZone(ZoneId.systemDefault());
 	private static final String[] COLUMNS = {"When", "Kind", "Name", "Last change"};
@@ -67,15 +70,15 @@ public final class VersionHistoryDialog extends JDialog {
 	private final JButton compareButton = new JButton("Compare with Current");
 
 	/**
-	 * @param owner     the model's window
+	 * @param owner     the model's window, as VCell's windows know it
 	 * @param modelName the model's name, for the title
 	 * @param entries   its versions, any order
 	 * @param opener    opens a version in a window of its own
 	 * @param comparer  compares a version with the model in its window
 	 * @param note      a line under the list (what is missing and why), or null
 	 */
-	public VersionHistoryDialog(Window owner, String modelName, List<Entry> entries, Consumer<Entry> opener, Consumer<Entry> comparer, String note){
-		super(owner, "Version History - " + modelName, ModalityType.MODELESS);
+	public VersionHistoryDialog(LWContainerHandle owner, String modelName, List<Entry> entries, Consumer<Entry> opener, Consumer<Entry> comparer, String note){
+		super(owner, "Version History - " + modelName);
 		this.setName("VersionHistoryDialog");
 		this.entries = new ArrayList<>(entries);
 		this.entries.sort(Comparator.comparing(Entry::when).reversed());
@@ -140,11 +143,10 @@ public final class VersionHistoryDialog extends JDialog {
 		HelpContext.setPage(this.getRootPane(), HelpIds.VERSION_HISTORY); // F1
 		this.getRootPane().registerKeyboardAction(event -> this.dispose(), KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0),
 				javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW);
-		this.setDefaultCloseOperation(DISPOSE_ON_CLOSE);
 		if (!this.entries.isEmpty()) this.table.setRowSelectionInterval(0, 0);
 		this.updateButtons();
 		this.setSize(760, 420);
-		this.setLocationRelativeTo(owner);
+		this.setLocationRelativeTo(null == owner ? null : owner.getWindow());
 	}
 
 	private Entry selectedEntry(){
