@@ -25,6 +25,11 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 - Desktop: a Chombo result's mesh is read over `/api/v2` (`meshes/{meshId}/chombo-file`) whatever the 3D viewer switch
   says (lead architect, 2026-12-09); only `-Dvcell.desktop.dataV2=false` sends it to RPC. A signed-out user can open
   public Chombo results in the 2D viewer with the 3D viewer switch off, as 8.1's guests could.
+- Data service: an optional daily retention sweep for the legacy export directory, **off by default**
+  (`VCELL_EXPORT_LEGACY_RETENTION_ENABLED`). When on, it removes export files (`<id>.<ext>` directly in the directory)
+  older than `VCELL_EXPORT_LEGACY_RETENTION_DAYS` (default 30) by modification time, and is a dry run that only logs
+  counts and bytes unless `VCELL_EXPORT_LEGACY_RETENTION_DRYRUN=false`. Sites that share an export volume enable it on
+  one site only. See `docs/RELEASING.md` (export retention).
 - Desktop: non-spatial results (ODE, stochastic, NFSim, SpringSaLaD) can be read over `/api/v2` (NS-6, desktop step 6
   of `docs/api-v2-nonspatial-results-design.md`), behind a new switch that is **off by default**:
   `-Dvcell.desktop.dataV2.nonSpatial=true`. With it on, opening a non-spatial result reads its table
@@ -50,6 +55,9 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   values" (`400`) instead of failing to evaluate (`500`).
 
 ### Changed
+- Exports (RPC and `/api/v1/export`): export job ids, which also name the export files, are now random positive
+  63-bit values from `SecureRandom`, as decided for v2 exports (EX-4). They stay numeric (`long`), so desktops,
+  the event mapper and the desktop's export history are unchanged; ids are now up to 19 digits long.
 - Desktop installers: dev (`alpha`) and stage (`test`) installers are now built with the 3D viewer's data over
   `/api/v2` **on** (`-Dvcell.desktop.dataV2.viewerData=true`), so a signed-out user of those sites can open public
   FEniCSx, Chombo and moving-boundary results in the 3D viewer; prod (`rel`) installers keep it **off** until the
