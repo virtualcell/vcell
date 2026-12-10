@@ -19,7 +19,6 @@ import org.jdom2.Attribute;
 import org.jdom2.Document;
 import org.jdom2.Element;
 
-import cbit.util.xml.XmlUtil;
 import cbit.vcell.xml.VCMLComparator;
 import cbit.vcell.xml.XMLTags;
 /**
@@ -31,6 +30,8 @@ public class XmlTreeDiff {
 
 	private static final String BASELINE_NODE = "baseline_node";
 	private static final String MODIFIED_NODE = "modified_node";
+	// how alike an unpaired removed item and an unpaired new one must be to be shown as one altered item
+	private static final double LOOK_ALIKE = 0.75;
 	private HashMap<String, String> elementTable = new HashMap<String, String>();
 	private boolean ignoreVersionInfo = false;         //allows ignoring version info from the modified. 
 	private NodeInfo fieldRootNode;
@@ -91,8 +92,8 @@ private NodeInfo createNodes(Element parsed, int status, String nodeSource) {
 			while ( i.hasNext() ) {
 				Attribute atchild = (Attribute) i.next();
 				if (atchild.getName().equals(XMLTags.KeyValueAttrTag) && ignoreVersionInfo) {   //keep the read-only key values for the baseline.
-					if (nodeSource.equals(this.BASELINE_NODE)) {
-						parent.add(new NodeInfo(atchild, NodeInfo.STATUS_NORMAL));
+					if (nodeSource.equals(BASELINE_NODE)) {
+						parent.add(new NodeInfo(atchild, status));
 					} else {
 						continue;                        //ignore all the modified key values.
 					}
@@ -109,8 +110,8 @@ private NodeInfo createNodes(Element parsed, int status, String nodeSource) {
 				Element child = (Element) i.next();
 				//ignore all version info.
 				if (child.getName().equals(XMLTags.VersionTag) && ignoreVersionInfo) {         
-					if (nodeSource.equals(BASELINE_NODE)) {         //keep the baseline versions, but they are all 'normal'
-						temp = createNodes (child, NodeInfo.STATUS_NORMAL, nodeSource);
+					if (nodeSource.equals(BASELINE_NODE)) {         //keep the baseline versions, as their element is
+						temp = createNodes (child, status, nodeSource);
 						parent.add( temp);
 					} else if (nodeSource.equals(MODIFIED_NODE)) {   //ignore version info for the modified. 
 						continue;
@@ -147,6 +148,9 @@ public String getMangledName(Element param) throws java.lang.IllegalArgumentExce
 		//System.out.println(name + "_" + param.getAttributeValue(temp)+"\n");
 		return  (name + "_" + param.getAttributeValue(temp));
 	}
+	//otherwise its Name identifies it, if it has one
+	String elementName = param.getAttributeValue(XMLTags.NameAttrTag);
+	if (null != elementName) return name + "_" + elementName;
 	
 	//just return the name by default
 	return name;
@@ -199,12 +203,9 @@ private cbit.xml.merge.NodeInfo merge(
     if (parsedA == null || parsedB == null) {
         throw new IllegalArgumentException("An invalid NULL argument was received!");
     }
-    String parsedAStr = XmlUtil.xmlToString(parsedA);
-    String parsedBStr = XmlUtil.xmlToString(parsedB);
- //   if (getMangledName(parsedA).equalsIgnoreCase(getMangledName(parsedB))) {
- 	if ( parsedA.getName().equalsIgnoreCase(parsedB.getName()) ) {
+ 	if ( parsedA.getName().equals(parsedB.getName()) ) {
         //ok, they have te same name but...
-        if (parsedA.getTextTrim().equalsIgnoreCase(parsedB.getTextTrim())) {
+        if (parsedA.getTextTrim().equals(parsedB.getTextTrim())) {
             //check if they have the same content
             //they different content
             parent = new NodeInfo(parsedA, NodeInfo.STATUS_NORMAL);
@@ -226,8 +227,6 @@ private cbit.xml.merge.NodeInfo merge(
         }
 
         //check for the subelements
-        templistA = sortElementList(parsedA.getChildren());
-        templistB = sortElementList(parsedB.getChildren());
         templistA = new ArrayList(parsedA.getChildren());
         templistB = new ArrayList(parsedB.getChildren());
         restemp = mergeElementList(templistA, templistB, comparisonSetting);
@@ -349,19 +348,40 @@ private List mergeElementList(List list1, List list2, DiffConfiguration comparis
         }
     }
 
+    //the same database key: one item, whatever else changed, a new name included
+    i = listA.iterator();
+    while (i.hasNext()) {
+        Element temp = (Element) (i.next());
+        int index = XmlTreeDiff.indexOfSameKey(temp, listB);
+        if (index < 0) continue;
+        result.add(this.merge(temp, (Element) listB.remove(index), comparisonSetting));
+        i.remove();
+    }
+
     //try to find similar objects to the remaining in ListA
     i = listA.iterator();
     while (i.hasNext()) {
         Element temp = (Element) (i.next());
         int index = comparator.getsimilarElement(temp, listB);
-        if (index >= 0) {
-            NodeInfo sharedNode = this.merge(temp, (Element) (listB.get(index)), comparisonSetting);
-			result.add(sharedNode);
-            listB.remove(index);
-        } else {
-            //It seems that this Element only exists in ListA
-            result.add(createNodes(temp, NodeInfo.STATUS_REMOVED, BASELINE_NODE));
-        }
+        if (index < 0) continue;
+        result.add(this.merge(temp, (Element) listB.remove(index), comparisonSetting));
+        i.remove();
+    }
+
+    //an item renamed since it was saved has no key yet: pair it with the one new item that is mostly the same
+    i = listA.iterator();
+    while (i.hasNext()) {
+        Element temp = (Element) (i.next());
+        int index = XmlTreeDiff.indexOfLookAlike(temp, listB, listA, comparator);
+        if (index < 0) continue;
+        result.add(this.merge(temp, (Element) listB.remove(index), comparisonSetting));
+        i.remove();
+    }
+
+    //what remains of ListA only exists in it
+    i = listA.iterator();
+    while (i.hasNext()) {
+        result.add(createNodes((Element) i.next(), NodeInfo.STATUS_REMOVED, BASELINE_NODE));
     }
     //
     //Insert the remaining objects of ListB that seems to be unique
@@ -380,6 +400,71 @@ private List mergeElementList(List list1, List list2, DiffConfiguration comparis
 
     return result;
 }
+
+	// the one item of the same kind with the same database key, or -1
+	private static int indexOfSameKey(Element baselineItem, List modifiedItems) {
+		String key = XmlTreeDiff.keyOf(baselineItem);
+		if (null == key) return -1;
+		int found = -1;
+		for (int index = 0; index < modifiedItems.size(); index++) {
+			Element modifiedItem = (Element) modifiedItems.get(index);
+			if (!baselineItem.getName().equals(modifiedItem.getName())) continue;
+			if (!key.equals(XmlTreeDiff.keyOf(modifiedItem))) continue;
+			if (0 <= found) return -1;
+			found = index;
+		}
+		return found;
+	}
+
+	// an element's database key: its own KeyValue, or its Version's
+	private static String keyOf(Element element) {
+		String key = element.getAttributeValue(XMLTags.KeyValueAttrTag);
+		if (null != key) return key;
+		Element version = element.getChild(XMLTags.VersionTag, element.getNamespace());
+		if (null == version) return null;
+		return version.getAttributeValue(XMLTags.KeyValueAttrTag);
+	}
+
+	// the modified item most like the baseline item, if it is alike enough, clearly the most alike,
+	// and no other baseline item is as like it; otherwise -1
+	private static int indexOfLookAlike(Element baselineItem, List modifiedItems, List baselineItems, XmlElementComparator comparator) {
+		if (XmlElementComparator.hasOnlyAName(baselineItem)) return XmlTreeDiff.indexOfLoneNamed(baselineItem, modifiedItems, baselineItems);
+		int bestIndex = -1;
+		double best = 0;
+		double secondBest = 0;
+		for (int index = 0; index < modifiedItems.size(); index++) {
+			double similarity = comparator.similarity(baselineItem, (Element) modifiedItems.get(index));
+			if (similarity <= best) {
+				secondBest = Math.max(secondBest, similarity);
+				continue;
+			}
+			secondBest = best;
+			best = similarity;
+			bestIndex = index;
+		}
+		if (bestIndex < 0 || best < LOOK_ALIKE || best == secondBest) return -1;
+		Element candidate = (Element) modifiedItems.get(bestIndex);
+		for (Object rival : baselineItems) {
+			if (rival == baselineItem) continue;
+			if (comparator.similarity((Element) rival, candidate) >= best) return -1;
+		}
+		return bestIndex;
+	}
+
+	// an item with nothing but a name pairs only when it is the one of its kind left on each side; otherwise -1
+	private static int indexOfLoneNamed(Element baselineItem, List modifiedItems, List baselineItems) {
+		for (Object rival : baselineItems) {
+			if (rival != baselineItem && baselineItem.getName().equals(((Element) rival).getName())) return -1;
+		}
+		int found = -1;
+		for (int index = 0; index < modifiedItems.size(); index++) {
+			Element modifiedItem = (Element) modifiedItems.get(index);
+			if (!baselineItem.getName().equals(modifiedItem.getName())) continue;
+			if (0 <= found || !XmlElementComparator.hasOnlyAName(modifiedItem)) return -1;
+			found = index;
+		}
+		return found;
+	}
 
 	private ArrayList sortElementList(List list) {
 
