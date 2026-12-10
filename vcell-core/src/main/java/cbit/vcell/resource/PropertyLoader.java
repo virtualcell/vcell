@@ -247,6 +247,23 @@ public class PropertyLoader {
 	//public static final String exportBaseDirExternalProperty		= record("vcell.export.baseDir.external",ValueType.GEN);
 	public static final String exportMaxInMemoryLimit		= record("vcell.export.maxInMemoryLimit",ValueType.INT);
 
+	/**
+	 * Retention of the files in the legacy export directory ({@link #exportBaseDirInternalProperty}): whether the
+	 * data service ({@code SimDataServer}) runs a daily sweep that removes legacy export files older than
+	 * {@link #exportLegacyRetentionDays}. Off unless exactly {@code true}.
+	 * <p>
+	 * <b>At most one site sharing an export volume may set this.</b> The sweep is not site-scoped: every file in the
+	 * directory is judged by age alone. See {@code LegacyExportRetention}.
+	 */
+	public static final String exportLegacyRetentionEnabled	= record("vcell.export.legacy.retention.enabled",ValueType.GEN);
+	/** Age, in whole days by file modification time, past which a legacy export file is removed. Default 30. */
+	public static final String exportLegacyRetentionDays	= record("vcell.export.legacy.retention.days",ValueType.GEN);
+	/**
+	 * Whether the sweep only reports what it would remove. Dry run unless exactly {@code false}, so a sweep that is
+	 * switched on for the first time deletes nothing.
+	 */
+	public static final String exportLegacyRetentionDryRun	= record("vcell.export.legacy.retention.dryRun",ValueType.GEN);
+
 	public static final String dbDriverName					= record("vcell.server.dbDriverName",ValueType.GEN);
 	public static final String dbConnectURL					= record("vcell.server.dbConnectURL",ValueType.GEN);
 	public static final String dbUserid						= record("vcell.server.dbUserid",ValueType.GEN);
