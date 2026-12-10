@@ -14,6 +14,14 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+### Changed
+- Desktop: error reports (signed in or not) go to `POST /api/v2/support/error-reports` instead of v0 `/contactus` when
+  `-Dvcell.desktop.errorReportsV2=true` (CD-118). The dev (`alpha`) and stage (`test`) installers are built with it
+  **on**; prod (`rel`) installers keep it **off** until the Dec 29 release candidate decides. New per-site gate
+  `_client_errorreports_v2_enabled` in `docker/swarm/serverconfig-uch.sh` (site config key
+  `VCELL_ERRORREPORTS_V2_ENABLED`, install4j compiler variable `errorReportsV2Enabled`); every step falls back to
+  `false`. A report the server accepts with `202` is no longer logged as a failure.
+
 ## [8.3.11.01] - 2026-12-10
 
 **Highlights.** `/api/v2` now serves time series, region statistics and line scans of finite-volume, Chombo and
