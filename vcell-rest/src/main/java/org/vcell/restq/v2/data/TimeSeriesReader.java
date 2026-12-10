@@ -419,6 +419,19 @@ public final class TimeSeriesReader {
         }
         // the special path holds a whole field per variable at a time besides the answer; the indexed path RPC's estimate
         p.planMemory = plan.special() ? 8 * perTime : plan.memory();
+        // CD-19: a field data set a function reads, resampled on the first time because its resampled file is missing,
+        // is held beside the resampled array (counted in perTime)
+        List<cbit.vcell.field.FieldFunctionArguments> calls = new ArrayList<>();
+        for (String name : distinct) {
+            for (cbit.vcell.field.FieldFunctionArguments call : FieldReader.fieldDataCalls(p.info,
+                    FieldValuesMapper.variableOf(p.info, name))) {
+                if (!calls.contains(call)) {
+                    calls.add(call);
+                }
+            }
+        }
+        long resampling = FieldReader.fieldDataInputs(storage.get(), dataset.dataIdentifier(), calls).resamplingValues();
+        p.planMemory = saturatingAdd(p.planMemory, saturatingMultiply(8, resampling));
         return read;
     }
 

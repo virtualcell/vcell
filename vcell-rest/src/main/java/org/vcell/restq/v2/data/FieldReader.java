@@ -74,7 +74,9 @@ import org.vcell.util.DataAccessException;
  * mask and the mask built while it is read; while a function is evaluated, one block per argument besides
  * ({@link #argumentSizes}: a function of k arguments holds k + 1 arrays, and a membrane function of a volume
  * variable's {@code _INSIDE}/{@code _OUTSIDE} values holds volume-sized ones; dropped after the read, and
- * {@code field-max-values} applies to the largest); a subdomain's copy, mask and element list; a JSON form's boxed
+ * {@code field-max-values} applies to the largest), and for each field data set it resamples because the resampled file
+ * is missing, the set's own block, which may be larger than the mesh (CD-19); a subdomain's copy, mask and element
+ * list; a JSON form's boxed
  * list ({@value #JSON_BYTES_PER_VALUE} bytes a value), and an Arrow form's off-heap record batch
  * ({@link #arrowBatchBytes}: Arrow rounds a 1 M-value batch up to 16 MB). Cache hits reserve the array too: an entry
  * evicted while it is written is still held by the response. The masking itself holds nothing per element beyond the
@@ -255,7 +257,8 @@ public final class FieldReader {
             double time = info.times().get(timeIndex);
             String fingerprint = v.kind() == VariableKind.POSTPROCESSING
                     ? POST_PROCESSING_FINGERPRINT + store.postProcessingFingerprint(dataset.dataIdentifier())
-                    : store.timeFingerprint(dataset.dataIdentifier(), time, v.function());
+                    : fingerprint(store.timeFingerprint(dataset.dataIdentifier(), time, v.function()),
+                            fieldDataInputs(store, dataset.dataIdentifier(), fieldDataCalls(info, v)));
             String block = blockVersion(dataset, variable, timeIndex, time, fingerprint);
             return valuesVersion(block, subdomain, form);
         });
@@ -325,8 +328,12 @@ public final class FieldReader {
                 throw invalid(List.of(ClientFunctions.tooCostly(variable, work, values, functionMaxWork)));
             }
         }
+        // the field data its vcField calls read (CD-19): their version, and the blocks resampling a missing
+        // resampled file holds beside the resampled arrays counted above
+        DatasetStorage.FieldDataInputs fieldData = fieldDataInputs(store, id, fieldDataCalls(info, v));
+        long resamplingBytes = 8 * fieldData.resamplingValues();
         // 3. the version, from stats (and the hash of the query's functions)
-        String fingerprint = store.timeFingerprint(id, time, v.function());
+        String fingerprint = fingerprint(store.timeFingerprint(id, time, v.function()), fieldData);
         String block = blockVersion(dataset, client == null ? variable : variable + "\n" + client.version(variable), timeIndex,
                 time, fingerprint);
         String valuesVersion = valuesVersion(block, subdomain, form);
@@ -340,7 +347,7 @@ public final class FieldReader {
             int n = field.values.length;
             reservation.resize(reservedBytes(n, sub ? selected : n, sub, form));
         } else if (sizeKnown) {
-            reservation.resize(reservedBytes(whole, selected, sub, form) + evaluationBytes(arguments));
+            reservation.resize(reservedBytes(whole, selected, sub, form) + evaluationBytes(arguments) + resamplingBytes);
         } else {
             // a size not known before the read (Chombo, moving boundary non-volume; their meshes cannot tell it without
             // reading what this must not change): the most the read may hold (field-max-values, checked after the
@@ -351,7 +358,7 @@ public final class FieldReader {
             int selectedBound = sub && selected >= 0 ? selected
                     : (form == BulkRepresentations.Form.JSON ? (int) Math.min(bound, jsonMaxValues) : bound);
             reservation.resize(Math.min(unknownSizeReservationCap(reservation),
-                    reservedBytes(bound, selectedBound, sub, form) + evaluationBytes(arguments)));
+                    reservedBytes(bound, selectedBound, sub, form) + evaluationBytes(arguments)) + resamplingBytes);
         }
         if (!fromCache) {
             // a read its request gave up on (the worker timeout) still caches what it read, within the cache's own
@@ -608,7 +615,7 @@ public final class FieldReader {
      */
     static long[] argumentSizes(DatasetInfo info, DatasetVariable function, CartesianMesh mesh, int whole) {
         java.util.Set<String> symbols = new java.util.LinkedHashSet<>();
-        List<Object> fieldData = new java.util.ArrayList<>();
+        List<cbit.vcell.field.FieldFunctionArguments> fieldData = new java.util.ArrayList<>();
         try {
             cbit.vcell.math.VariableType.VariableDomain domain =
                     org.vcell.api.mapping.data.DatasetVariableMapper.toVariableType(function.kind()).getVariableDomain();
@@ -619,7 +626,7 @@ public final class FieldReader {
         long volume = Math.max(expectedValues(mesh, VariableKind.VOLUME), 0);
         long[] sizes = new long[symbols.size() + fieldData.size()];
         int i = 0;
-        for (Object ignored : fieldData) {
+        for (cbit.vcell.field.FieldFunctionArguments ignored : fieldData) {
             sizes[i++] = Math.max(volume, Math.max(whole, 0));
         }
         for (String symbol : symbols) {
@@ -642,6 +649,41 @@ public final class FieldReader {
         return sizes;
     }
 
+    /**
+     * The distinct field data calls ({@code vcField}) {@code v}'s evaluation reads, through the functions it uses too, as
+     * {@link #argumentSizes} counts them; none for a stored variable, or for an expression that cannot be parsed (its
+     * evaluation fails anyway).
+     */
+    static List<cbit.vcell.field.FieldFunctionArguments> fieldDataCalls(DatasetInfo info, DatasetVariable v) {
+        if (!v.function()) {
+            return List.of();
+        }
+        List<cbit.vcell.field.FieldFunctionArguments> calls = new java.util.ArrayList<>();
+        try {
+            cbit.vcell.math.VariableType.VariableDomain domain =
+                    org.vcell.api.mapping.data.DatasetVariableMapper.toVariableType(v.kind()).getVariableDomain();
+            collectArguments(info, v, domain, new java.util.LinkedHashSet<>(), calls, new java.util.HashSet<>());
+        } catch (cbit.vcell.parser.ExpressionException | RuntimeException e) {
+            return List.of();
+        }
+        return calls;
+    }
+
+    /** {@link DatasetStorage#fieldDataInputs}, without touching storage when there are no calls. */
+    static DatasetStorage.FieldDataInputs fieldDataInputs(DatasetStorage store, SimResampleInfoProvider id,
+                                                          List<cbit.vcell.field.FieldFunctionArguments> calls)
+            throws DataAccessException {
+        return calls.isEmpty() ? DatasetStorage.FieldDataInputs.NONE : store.fieldDataInputs(id, calls);
+    }
+
+    /**
+     * A time's storage fingerprint with the version of the field data a function reads (CD-19): unchanged for anything
+     * that reads none, so only those fields' versions changed when this was added.
+     */
+    static String fingerprint(String timeFingerprint, DatasetStorage.FieldDataInputs fieldData) {
+        return fieldData.fingerprint().isEmpty() ? timeFingerprint : timeFingerprint + "|field data|" + fieldData.fingerprint();
+    }
+
     /** {@code t, x, y, z}: evaluation reads no block for them. */
     private static final java.util.Set<String> SPACE_AND_TIME = java.util.Set.of("t", "x", "y", "z");
 
@@ -652,7 +694,7 @@ public final class FieldReader {
      */
     private static void collectArguments(DatasetInfo info, DatasetVariable function,
                                          cbit.vcell.math.VariableType.VariableDomain domain, java.util.Set<String> symbols,
-                                         List<Object> fieldData, java.util.Set<String> expanding)
+                                         List<cbit.vcell.field.FieldFunctionArguments> fieldData, java.util.Set<String> expanding)
             throws cbit.vcell.parser.ExpressionException {
         if (function.expression() == null || !expanding.add(function.name())) {
             return;   // a cycle cannot be evaluated anyway
@@ -738,8 +780,9 @@ public final class FieldReader {
     /**
      * The version of the stored block (or stored function) of one saved time, the field cache's key: a hash of the data
      * simulation, the job index, the latest task id, the variable, the time index and time, and the {@code stat}s of that
-     * time's files (and of {@code .functions} for a function). Not of the results' {@code .log}, so a live run saving
-     * later times does not change it (FM-14).
+     * time's files (and of {@code .functions} for a function, and of the field data its {@code vcField} calls read:
+     * {@link DatasetStorage#fieldDataInputs}, CD-19). Not of the results' {@code .log}, so a live run saving later times
+     * does not change it (FM-14).
      */
     static String blockVersion(ResolvedDataset dataset, String variable, int timeIndex, double time, String timeFingerprint) {
         return hash(BLOCK_VERSION, dataset.storageKey(), Integer.toString(dataset.jobIndex()),
