@@ -663,6 +663,16 @@ public DataOperationResults doDataOperation(DataOperation dataOperation) throws 
 			return null;
 		}
 		File dataProcessingOutputFileHDF5 = ((SimulationData)getVCData(dataOperation.getVCDataIdentifier())).getDataProcessingOutputSourceFileHDF5();
+		if(!dataProcessingOutputFileHDF5.exists()){
+			// Only finite volume (and Chombo) runs write post-processing output; MovingBoundary, FEniCSx and
+			// spatial Smoldyn do not. The info request answers null for "none", as it did before the pure-Java
+			// reader (the desktop's 'all times' range and post-processing tabs rely on it); a request for the
+			// post-processing values themselves cannot be answered.
+			if(dataOperation instanceof DataOperation.DataProcessingOutputInfoOP){
+				return null;
+			}
+			throw new DataAccessException("Simulation '"+dataOperation.getVCDataIdentifier().getID()+"' has no post-processing output ('"+dataProcessingOutputFileHDF5.getName()+"' not found)");
+		}
 		DataOperationResults dataOperationResults;
 		Hdf5DataProcessingReaderPure hdf5DataProcessingReaderPure = new Hdf5DataProcessingReaderPure();
 		if (dataOperation instanceof DataOperation.DataProcessingOutputInfoOP infoOP) {
@@ -4079,6 +4089,9 @@ public DataSetTimeSeries getDataSetTimeSeries(VCDataIdentifier vcdataID, String[
 	}catch (Exception e){
 		System.err.println(e.getMessage());
 		final DataOperationResults.DataProcessingOutputInfo dataProcessingOutputInfo = (DataOperationResults.DataProcessingOutputInfo)doDataOperation(new DataOperation.DataProcessingOutputInfoOP(vcdataID,true,null));
+		if(dataProcessingOutputInfo == null){
+			throw new DataAccessException("Simulation '"+vcdataID.getID()+"' has neither ODE data nor post-processing output", e);
+		}
 		DataSetTimeSeries.DataSetPostProcessData dataSetPostProcessData = new DataSetTimeSeries.DataSetPostProcessData(){
 			@Override
 			public double[] getTimes() {
