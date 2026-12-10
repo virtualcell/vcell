@@ -12,6 +12,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.File;
@@ -26,6 +27,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 @Tag("Fast")
+@ResourceLock("vcellGlobalConfig") // sets vcell.fenics.enabled, which DefaultSolverForMovingBoundaryTest sets and clears
 public class FenicsSolverTest {
 
 	private static final String SIMTASK_RESOURCE = "SimID_274514696_0__0.simtask.xml";
@@ -36,8 +38,14 @@ public class FenicsSolverTest {
 	File userDir;
 
 	private void setProperty(String key, String value) {
-		savedProperties.putIfAbsent(key, System.getProperty(key));
+		saveProperty(key);
 		System.setProperty(key, value);
+	}
+
+	// not putIfAbsent: a saved null (the property was unset) counts as absent there, and would be overwritten by
+	// the next call's value, leaving that value set for the test classes after this one
+	private void saveProperty(String key) {
+		if (!savedProperties.containsKey(key)) savedProperties.put(key, System.getProperty(key));
 	}
 
 	@BeforeEach
@@ -88,8 +96,8 @@ public class FenicsSolverTest {
 	@Test
 	public void testOnByDefault() {
 		// the gate is flipped on: with no property set, FEniCSx is offered and the field viewer enabled
-		savedProperties.putIfAbsent(PropertyLoader.fenicsEnabled, System.getProperty(PropertyLoader.fenicsEnabled));
-		savedProperties.putIfAbsent(PropertyLoader.fieldViewerEnabled, System.getProperty(PropertyLoader.fieldViewerEnabled));
+		saveProperty(PropertyLoader.fenicsEnabled);
+		saveProperty(PropertyLoader.fieldViewerEnabled);
 		System.clearProperty(PropertyLoader.fenicsEnabled);
 		System.clearProperty(PropertyLoader.fieldViewerEnabled);
 		assertTrue(SolverDescription.isFenicsEnabled());

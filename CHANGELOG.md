@@ -41,6 +41,11 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   On Chombo results the solver's "no value" sentinel is NaN in time series and missing in region statistics (FM-8;
   RPC returned it as the number 1.23456789e300). Moving-boundary time series of small regions, which fail over RPC,
   are served.
+- Desktop: a new simulation of moving-boundary math (in a BioModel application or a MathModel) defaults to FEniCSx
+  when FEniCSx is offered (`vcell.fenics.enabled` is not false) and solves it (no refusal: 2D or 3D analytic geometry,
+  one moving membrane, every species diffusing, math stating `Dilution`); otherwise to Moving Boundary, as before. Its
+  settings are those the solver list sets when FEniCSx is picked there. Saved simulations, copies and the database
+  read path keep their solver (`SolverDescription.getDefaultSolverDescription(Simulation)`); no wire or server change.
 
 ### Removed
 - API consumers: `GET /api/v1/users/me` (`getMe`) is removed, with its `Identity` schema, from the spec and the
