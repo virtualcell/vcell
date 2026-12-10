@@ -240,11 +240,14 @@ public class FieldValuesResource {
     }
 
     /** The {@code 413} of the field-values queries (this one and the field data one): every cap answers 413 (CD-106). */
-    static final String QUERY_TOO_LARGE = "Problem request-too-large: a body over 64 KB (code too-many on field body). "
-            + "Problem too-large: evaluating the functions would take more work than one request may (simplify the "
-            + "function), the JSON form would have more values than its limit (ask for "
+    /** {@link #QUERY_TOO_LARGE} without the anonymous clause: field data is never read anonymously (404 instead). */
+    static final String QUERY_TOO_LARGE_SIGNED_IN = "Problem request-too-large: a body over 64 KB (code too-many on "
+            + "field body). Problem too-large: evaluating the functions would take more work than one request may "
+            + "(simplify the function), the JSON form would have more values than its limit (ask for "
             + "application/vnd.apache.arrow.stream, or for one subdomain), or the field more values than one response "
-            + "may carry (export the results instead)." + DataShare.ANONYMOUS_TOO_LARGE_DESCRIPTION;
+            + "may carry (export the results instead).";
+
+    static final String QUERY_TOO_LARGE = QUERY_TOO_LARGE_SIGNED_IN + DataShare.ANONYMOUS_TOO_LARGE_DESCRIPTION;
 
     @POST
     @Path("query")

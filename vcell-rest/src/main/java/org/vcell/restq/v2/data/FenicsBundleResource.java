@@ -336,8 +336,8 @@ public class FenicsBundleResource {
             + "validation-failed: an id in the path is not valid (code invalid-id); arrays, indices or rows is missing "
             + "or empty (code required); more than 16 arrays, 65,536 indices or 1,000 rows (code too-many)"
             + "; an array path is not a plain relative path or names no array of the bundle, indices are not "
-            + "strictly increasing from 0 or lie outside a row, the arrays' rows differ in length, a row is negative, or "
-            + "one row is more values than one reply (code invalid-value); a row is past the arrays' rows (code "
+            + "strictly increasing from 0 or lie outside a row, the arrays' rows differ in length, or a row is "
+            + "negative (code invalid-value); a row is past the arrays' rows (code "
             + "out-of-range); " + NOT_BUNDLE + ".",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "401", description = VtuResource.UNAUTHENTICATED,
@@ -353,7 +353,8 @@ public class FenicsBundleResource {
             + "body); send the body with its length.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "413", description = BODY_TOO_LARGE + "Problem too-large: the samples need more server memory than one "
-            + "read may hold." + DataShare.ANONYMOUS_TOO_LARGE_DESCRIPTION,
+            + "read may hold, or one row of the JSON form is more values than one JSON reply (ask for Arrow)."
+            + DataShare.ANONYMOUS_TOO_LARGE_DESCRIPTION,
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "415", description = "Problem about:blank: the body is not application/json.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))

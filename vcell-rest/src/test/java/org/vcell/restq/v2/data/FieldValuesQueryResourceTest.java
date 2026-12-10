@@ -669,8 +669,9 @@ public class FieldValuesQueryResourceTest {
 
     /**
      * §4.3: a body over 64 KB is {@code 413 request-too-large} (CD-106, lead architect 2026-12-10: every size cap answers
-     * 413; it was {@code 400 too-many}): refused by its {@code Content-Length} before it is read, and, sent without one
-     * (chunked), after it is read by the bytes it took. Just under the limit is read.
+     * 413; it was {@code 400 too-many}): refused by its {@code Content-Length} before it is read; the bytes read are
+     * checked again after the read, in case the length understated the body. A body sent without a length (chunked) is
+     * {@code 411}, never read. Just under the limit is read.
      */
     @Test
     public void aBodyOver64KbIs413() throws Exception {

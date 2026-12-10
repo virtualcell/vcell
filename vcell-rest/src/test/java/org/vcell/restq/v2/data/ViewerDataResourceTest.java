@@ -949,6 +949,15 @@ public class ViewerDataResourceTest {
         samplesJson.then().statusCode(200);
         ViewerDataStorageTest.assertSameSamples(rpcSamples, FenicsBundleMapper.samplesFromDto(objectMapper.readValue(
                 samplesJson.asString(), org.vcell.api.dto.data.FenicsSamples.class)), array + " JSON");
+        // CD-106: one row of the JSON form over the JSON reply's values is a reply-size cap, 413 too-large (it was 400
+        // invalid-value); the Arrow form of the same query is served. A JSON cap of 2 values makes 3 indices too many.
+        store.setBundleLimitsForTesting(128L << 20, FenicsBundleMapper.MAX_FILES_BYTES, (long) FenicsBundle.MAX_SAMPLE_VALUES,
+                0L, 2L);
+        FenicsSamplesQuery oneRow = new FenicsSamplesQuery(List.of(array), indices, List.of(0));
+        Response overJson = post(Caller.BOB, job(sim) + "/fenics-bundle/samples/query", oneRow, "application/json");
+        assertProblem(overJson, 413, ProblemType.TOO_LARGE);
+        post(Caller.BOB, job(sim) + "/fenics-bundle/samples/query", oneRow, ARROW).then().statusCode(200);
+        store.setBundleLimitsForTesting(null, null, null);
         // B4: the moving mesh
         if (fixture == MOVING_TRANSLATE) {
             List<Double> points = new ArrayList<>();

@@ -510,7 +510,7 @@ public class FieldDataDatasetResource {
     @APIResponse(responseCode = "411", description = "Problem about:blank: the request has no Content-Length (a chunked "
             + "body); send the body with its length.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
-    @APIResponse(responseCode = "413", description = FieldValuesResource.QUERY_TOO_LARGE,
+    @APIResponse(responseCode = "413", description = FieldValuesResource.QUERY_TOO_LARGE_SIGNED_IN,
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "415", description = "Problem about:blank: the body is not application/json.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))

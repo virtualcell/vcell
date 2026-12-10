@@ -303,9 +303,14 @@ public final class TimeSeriesReader {
                 if (!errors.isEmpty()) {
                     throw invalid(errors);
                 }
-                // at most MAX_POINTS samples (65,536), refused 413 before this (TS-6); CD-42 dropped the unreachable
-                // 400 too-many against json-max-values (100,000)
+                // at most MAX_POINTS samples (65,536), refused 413 before this (TS-6). The reply is JSON only, so it is
+                // also held to json-max-values: unreachable at the default (100,000), reachable if a site lowers it; a
+                // reply-size cap, so 413 too-large (CD-42, CD-106; it was 400 too-many)
                 int samples = query.samples().indices().size();
+                if (samples > jsonMaxValues) {
+                    throw new ProblemException(ProblemType.TOO_LARGE, "A line scan's reply has at most " + jsonMaxValues
+                            + " samples; this one has " + samples + ". Ask for fewer samples.");
+                }
                 DatasetVariable v = FieldValuesMapper.variableOf(p.info, query.variable());
                 // the block is read whole (a function evaluated over the whole field, its arguments' blocks besides)
                 long read = valuesReadPerTime(p, v);

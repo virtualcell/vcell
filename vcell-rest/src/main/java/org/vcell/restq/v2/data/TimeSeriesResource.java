@@ -120,8 +120,9 @@ public class TimeSeriesResource {
             + "codes of queryFieldValues (expression-rejected, duplicate).";
 
     static final String TOO_LARGE = "Problem request-too-large: a body over its limit (1 MB), more than 64 series or "
-            + "regions, more than 65,536 points a series, or more than 65,536 samples in a line scan (code too-many). Problem too-large: the answer would have "
-            + "more values than one response may carry, the request would read more values from storage than one "
+            + "regions, more than 65,536 points a series, or more than 65,536 samples in a line scan (code too-many). "
+            + "Problem too-large: the answer would have more values than one response may carry (a line scan: more "
+            + "samples than the server's JSON limit), the request would read more values from storage than one "
             + "request may (ask for fewer saved times per request), RPC's own job-size rule, or the JSON form over its "
             + "limit (ask for application/vnd.apache.arrow.stream)." + DataShare.ANONYMOUS_TOO_LARGE_DESCRIPTION;
 
