@@ -121,6 +121,16 @@ public synchronized RpcDataReadAccess getRpcDataReadAccess() {
 	return rpcDataReadAccess;
 }
 
+/**
+ * May {@code caller} read the results of simulation {@code simulationKey}? {@link AccessPolicy#canReadResults}, with this
+ * instance's policy (and its cache).
+ *
+ * @param caller the signed-in user, or null for an anonymous caller (public results only)
+ */
+public boolean canReadResults(User caller, KeyValue simulationKey) throws DataAccessException {
+	return getAccessPolicy().canReadResults(caller, simulationKey);
+}
+
 public TreeMap<SpecialUser.SPECIAL_CLAIM,TreeMap<User,String>> getSpecialUsers(User user) throws DataAccessException{
 	try {
 		return dbTop.getSpecialUsers(user,true);
