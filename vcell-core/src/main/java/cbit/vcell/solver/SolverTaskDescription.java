@@ -141,7 +141,7 @@ public class SolverTaskDescription implements Matchable, java.beans.PropertyChan
         addPropertyChangeListener(this);
         setSimulation(simulation);
         readVCML(tokenizer);
-        resetSolverTaskDescriptionIfNecessary();
+        resetSolverTaskDescriptionIfNecessary(false);
     }
 
     /**
@@ -161,7 +161,7 @@ public class SolverTaskDescription implements Matchable, java.beans.PropertyChan
         super();
         addPropertyChangeListener(this);
         setSimulation(simulation);
-        resetSolverTaskDescriptionIfNecessary();
+        resetSolverTaskDescriptionIfNecessary(true);
     }
 
     /**
@@ -243,7 +243,14 @@ public class SolverTaskDescription implements Matchable, java.beans.PropertyChan
         numProcessors = solverTaskDescription.numProcessors;
     }
 
-    private void resetSolverTaskDescriptionIfNecessary(){
+    /**
+     * Sets the default solver if there is none, or if the one read is not valid for the math.
+     *
+     * @param bNewSimulation a new simulation gets {@link SolverDescription#getDefaultSolverDescription(Simulation)}
+     *                       (which may pick FEniCSx for moving-boundary math); one read from the database whose solver
+     *                       is not valid for its math gets the math's default as before, never FEniCSx in its place
+     */
+    private void resetSolverTaskDescriptionIfNecessary(boolean bNewSimulation){
         final MathDescription md = fieldSimulation.getMathDescription();
         if(fieldSolverDescription != null){
             Collection<SolverDescription> valid = SolverDescription.getSupportingSolverDescriptions(md);
@@ -258,7 +265,9 @@ public class SolverTaskDescription implements Matchable, java.beans.PropertyChan
             }
         }
         try {
-            SolverDescription sd = SolverDescription.getDefaultSolverDescription(md);
+            SolverDescription sd = bNewSimulation
+                    ? SolverDescription.getDefaultSolverDescription(fieldSimulation)
+                    : SolverDescription.getDefaultSolverDescription(md);
             setSolverDescription(sd);
         } catch(PropertyVetoException e){
             throw new RuntimeException("failed to set SolverDescription for simulation " + getSimulation().getName(), e);

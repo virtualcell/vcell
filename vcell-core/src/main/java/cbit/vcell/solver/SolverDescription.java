@@ -728,6 +728,24 @@ public enum SolverDescription {
 		throw new UnsupportedOperationException("Can't get default solver for " + mathDescription);
 	}
 
+	/**
+	 * The default solver for a new {@code simulation}: {@link #getDefaultSolverDescription(ProblemRequirements)} of
+	 * its math, except that moving-boundary math defaults to {@link #FEniCSx} when FEniCSx is offered
+	 * ({@link #isOffered()}: {@code vcell.fenics.enabled} is not false) and solves this simulation
+	 * ({@link org.vcell.solver.fenics.FenicsSolver#refusals} is empty: those checks need the geometry and the
+	 * kinematics, which {@link ProblemRequirements} does not carry); otherwise to {@link #MovingBoundary}, as before.
+	 * For a new simulation only: a saved one keeps the solver it was saved with.
+	 * @throws IllegalStateException if the math has invalid state
+	 */
+	public static SolverDescription getDefaultSolverDescription(Simulation simulation) {
+		SolverDescription solverDescription = getDefaultSolverDescription((ProblemRequirements) simulation.getMathDescription());
+		if (solverDescription == MovingBoundary && FEniCSx.isOffered()
+				&& org.vcell.solver.fenics.FenicsSolver.refusals(simulation).isEmpty()) {
+			return FEniCSx;
+		}
+		return solverDescription;
+	}
+
 	public boolean isChomboSolver()
 	{
 		return this == Chombo;
