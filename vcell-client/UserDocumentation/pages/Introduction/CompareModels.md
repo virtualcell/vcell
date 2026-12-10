@@ -21,27 +21,41 @@ only the modified model has count as **new**, and items only the baseline has as
 [Comparing Applications](../BioModelApplications/CompareApplications.md) uses the same window to
 compare two applications of one BioModel.
 
+## Reading the trees
+
+Click the **?** at the top right for a key to the marks and colors, with a button that opens this
+page:
+
+![](../../images/CompareModelsKey.png)
+
+- A plain icon: the same in both models.
+- **X** on a folder: something inside it differs. Follow the X marks down the tree to the items that
+  changed.
+- **?** and orange text: altered, in both models with a different value.
+- **N** and blue text: new, only in the modified model.
+- **R** and red text: removed, only in the baseline.
+
+Hovering over an item says the same ("New ...", "Removed ...", "Altered ...").
+
+### Only differences
+
+Tick **Only differences** to hide everything that is the same in both models, in either view. What
+stays is each item that differs, the folders that lead to it, and the **Name** of each of those
+folders, so that a changed species still says which species it is. Everything inside a new or
+removed folder stays. Untick it to see the whole model again; what was open stays open.
+
 ## Two views
 
 **View:** at the top left switches between two views of the same comparison. VCell opens the next
-comparison in the view you used last. What is selected and expanded stays as it was when you
-switch.
+comparison in the view, and with the **Only differences** setting, you used last. What is selected
+and expanded stays as it was when you switch.
 
 ### Integrated
 
 ![](../../images/CompareModelsIntegrated.png)
 
-One tree merges both models. The icon beside each item marks how it differs, and hovering over an
-item says so too ("New ...", "Removed ...", "Altered ..."):
-
-- **X** on a folder: something inside it differs. Follow the X marks down the tree to the items that
-  changed.
-- **?** (an altered item): it is in both models, with a different value.
-- **N** (blue text): new, only in the modified model.
-- **R** (red text): removed, only in the baseline.
-- A plain icon: the same in both.
-
-Select an item to see its value in each model in the two areas below the tree, **Baseline** and
+One tree merges both models, each item marked as [Reading the trees](#reading-the-trees) says. Select
+an item to see its value in each model in the two areas below the tree, **Baseline** and
 **Modified**. An area is empty when that model does not have the item.
 
 ### Side by Side
@@ -51,7 +65,8 @@ Select an item to see its value in each model in the two areas below the tree, *
 The baseline is on the left and the modified model on the right, row for row. Something only one
 model has leaves a row in the other that says so, *(not in the baseline)* or *(not in the modified
 model)*, so each row stays beside its counterpart. An altered value shows in both columns, the
-baseline's on the left and the modified model's on the right.
+baseline's on the left and the modified model's on the right. The screenshot shows it with **Only
+differences** ticked.
 
 The two columns scroll together, and expanding a folder on one side expands it on the other.
 Select an item on either side to see its value in each model under its column. Drag the line
@@ -70,6 +85,7 @@ Associating changes only how the comparison is shown, not either model.
 
 ## Using the keyboard
 
-**Tab** moves between the view buttons, the help button, the trees and the value areas. In a tree,
+**Tab** moves between the view buttons, **Only differences**, the help button, the trees and the
+value areas; **Space** ticks **Only differences**. In a tree,
 the arrow keys move between items, and **Right** and **Left** expand and collapse a folder.
 **Escape** closes the window. **F1** opens this page.
