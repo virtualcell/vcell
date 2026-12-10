@@ -48,8 +48,8 @@ vcell_slurm_qos_pu=vcellpu
 # prod: prod is decided at the Dec 29 release candidate, after a soak on dev (lead architect, 2026-12-09).
 # Non-spatial results over /api/v2 (NS-6) likewise: on for dev and stage, OFF for prod until the release
 # candidate decides.
-# Time series over /api/v2 is on for dev (ALPHA) only: off for stage and prod until the lead architect turns
-# it on (the server side must have been on dev in a release first, design §0.1 (a)).
+# Time series over /api/v2 is on for dev and stage (ALPHA, TEST; stage per the lead architect, 2026-12-10)
+# and OFF for prod until the lead architect turns it on (design §0.1 (a)).
 # The REL case sets all five explicitly so prod's values stay visible and act as a kill switch: to turn one
 # off (or on) for prod, change it there, then build and publish rel installers.
 #
@@ -89,6 +89,8 @@ case $VCELL_SITE in
 		;;
 	TEST)
 		_site_port_offset=3
+		# time series over /api/v2: on for stage (lead architect, 2026-12-10)
+		_client_timeseries_v2_enabled=true
 		# VCELL_API_PORT_EXTERNAL=8081
 		VCELL_API_HOST_EXTERNAL=vcell-stage.cam.uchc.edu
 		VCELL_S3_EXPORT_BASEURL=https://vcell-stage.cam.uchc.edu
