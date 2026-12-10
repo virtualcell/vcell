@@ -423,6 +423,6 @@ public final class VtuReader {
     private <T> T onStorage(ResolvedDataset dataset, String what, Callable<T> read) throws DataAccessException {
         DatasetStorage store = storage.get();
         DataStorageWorkers w = workers.get();
-        return w.call(dataset.share(), what, () -> store.onPrimary(dataset.dataIdentifier()) ? read.call() : w.onSecondary(what, read));
+        return ResultsInProgress.guard(dataset, () -> w.call(dataset.share(), what, () -> store.onPrimary(dataset.dataIdentifier()) ? read.call() : w.onSecondary(what, read)));
     }
 }

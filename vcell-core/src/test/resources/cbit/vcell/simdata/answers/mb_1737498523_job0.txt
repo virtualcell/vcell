@@ -42,7 +42,7 @@ vobj_subdomain11_size | vcRegionVolume('subdomain1') | subdomain1 | Volume_Regio
 == D14 getParticleDataExists
 false
 == D19 getDataSetMetadata
-! DataAccessException: Datasetcontrollerimpl.doDataOperation error: Failed to open file '<root>/primary/schaff/SimID_1737498523_0_.hdf5' . Is it a HDF5 file?
+! DataAccessException: Simulation 'SimID_1737498523_0_' has neither ODE data nor post-processing output
 == D24 getVtuTimes
 3 times
 0.0

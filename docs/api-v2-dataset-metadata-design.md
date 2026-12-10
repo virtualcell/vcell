@@ -272,7 +272,7 @@ New catalogue entry (`org.vcell.api.dto.problem.ProblemType`; additive, style §
 
 | Slug | Status | When |
 |---|---|---|
-| `no-results` | 404 | the simulation and job index exist and the caller can read them, but there are no results for that job: it never ran, or wrote nothing yet (§2.7 step 5). Distinct from `not-found` so a client can tell "no such simulation" from "not run yet" |
+| `no-results` | 404 | the simulation and job index exist and the caller can read them, but there are no results for that job: it never ran, or wrote nothing yet (§2.7 step 5). Distinct from `not-found` so a client can tell "no such simulation" from "not run yet". Also (2026-12-10) a run that is not done whose HDF5 results file cannot be parsed yet (a moving boundary or Chombo solver still writing it over NFS: no HDF5 signature yet, or metadata mid-write), on every data read (`ResultsInProgress`); a run that has ended keeps the `500` |
 
 Existing types used:
 
@@ -591,7 +591,8 @@ the same problem as "no such dataset", and there is no id-free endpoint to probe
    server) switches the session to RPC. The `VCell-Api-Areas` response header (§3.2) stays for
    operations, but the desktop no longer decides by it.
 2. **A 404 from the data area is final.** `not-found` and `no-results` map to the `DataAccessException` the
-   viewers already handle for missing data. The facade never repeats a read over RPC that the v2 access policy
+   viewers already handle for missing data (`no-results` since 2026-12-10 as its subclass
+   `ResultsNotAvailableYetException`, with the server's detail alone, which the desktop shows as a notice). The facade never repeats a read over RPC that the v2 access policy
    refused, so both paths give one answer for the same caller.
 3. _Superseded 2026-12-02 (D-25): no per-call fallback; these failures are reported._ **Other failures fall back per call** (reads are safe and repeatable; the pilot's rule): transport errors,
    `5xx`, `503`. `400` is reported, never retried over RPC.
