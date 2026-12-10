@@ -37,7 +37,7 @@ public class AnonymousLimitResponsesFilter implements OASFilter {
 
     static final String TOO_MANY_DESCRIPTION = "Problem too-many-requests: an anonymous caller (no token, or a login with "
             + "no linked VCell account) is over its share of this server, per client address: about 120 requests in a "
-            + "burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The "
+            + "burst, 3 a second and 3,000 an hour, 64 at once (per server instance; heavier requests cost more). The "
             + "member 'reason' says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in.";
     static final String UNAVAILABLE_DESCRIPTION = "Problem service-unavailable: this server's capacity for anonymous "
             + "callers is full. Retry after Retry-After seconds, or sign in.";

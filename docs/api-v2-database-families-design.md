@@ -357,7 +357,10 @@ Existing types used:
   style §9.2 already lists `412`).
 - `internal-error` 500.
 
-`503` is not used (the pilot's rule: no `503` until a failure can be told to be transient). A shared-row race with
+`503` is not used (the pilot's rule: no `503` until a failure can be told to be transient), with one exception, added
+in build step 3: a sharing replace (`PUT …/access`) that waits past `vcell.api.sharing.lock-timeout-seconds` for a
+version row's lock another writer holds, or that the database ends as a deadlock, is `503 service-unavailable` with
+`Retry-After: 2`, nothing written (a lock held elsewhere is transient; §7.2). A shared-row race with
 prod's cleanup (a document deleted between the check and the write, `docs/database-design-patterns.md`, "Shared
 database" rule 5) maps to `404 not-found`.
 
@@ -560,8 +563,10 @@ owner-publish for released clients until RPC retires (Phases 7–8).
     sealed (`org.vcell.restq.v2.CursorCodec`: AES-256-GCM, a fresh nonce, bound to the listing, i.e. the object kind
     and key): opaque and integrity-protected, so a cursor that this deployment did not issue for this listing is `400
     invalid-cursor`. The key is `vcell.api.cursor.key` (deployment `VCELL_API_CURSOR_KEY`, base64 of at least 32 bytes,
-    the same on every replica); unset, the server logs an ERROR and uses a per-process random key, so a cursor then
-    opens only on the pod that issued it. The text sealed is fixed-width
+    the same on every replica). _Since review round 8:_ the vcell-rest build refuses to start without it outside the
+    `dev` and `test` profiles (`CursorKeyCheck`, `CursorCodec.requireKey`); only there, and in the exporter build
+    (which serves no `/api/v2` listing), an unset key logs an ERROR and falls back to a per-process random key, so a
+    cursor then opens only on the pod that issued it. The text sealed is fixed-width
     (`r1|uuuu-MM-dd'T'HH:mm:ss.SSSSSS|<documentId, 19 digits>|<applicationId, 19 digits>`), so every cursor has the
     same length, and only that form opens. _Known limit:_ a position dated before 1970 or after 9999 cannot be sealed; a
     page whose last examined row has such a date ends with `nextCursor` null and a WARN (#2370), as the job queries do

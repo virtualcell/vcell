@@ -326,7 +326,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -393,7 +393,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -455,7 +455,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -523,7 +523,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -590,7 +590,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -1223,7 +1223,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -1291,7 +1291,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -1358,7 +1358,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -1426,7 +1426,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -1481,7 +1481,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -1550,7 +1550,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -1609,7 +1609,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -1677,7 +1677,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -1750,7 +1750,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -1818,7 +1818,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -1934,7 +1934,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -2002,7 +2002,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -2069,7 +2069,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -2137,7 +2137,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -2340,7 +2340,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -2485,7 +2485,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -2664,7 +2664,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -2725,7 +2725,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -2826,7 +2826,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -2992,7 +2992,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -3127,7 +3127,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -3460,7 +3460,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -3575,7 +3575,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -3820,7 +3820,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -4019,7 +4019,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -4124,7 +4124,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -4198,7 +4198,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -4391,7 +4391,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -4546,7 +4546,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -4693,7 +4693,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -4742,10 +4742,10 @@ paths:
         \ or regions of a membrane selection. Functions are evaluated over the whole\
         \ field, as the desktop's line scans show them. JSON only. A safe, side-effect-free\
         \ query: POST only because its body may be long. Readable by whoever can read\
-        \ the dataset's info; not cached. Finite-volume results only. As for a job's\
-        \ results; Readable by the field data's owner and administrators only; anyone\
-        \ else, anonymous callers included, gets 404 (not-found), as for field data\
-        \ that does not exist."
+        \ the dataset's info; not cached. Finite-volume, Chombo and moving-boundary\
+        \ results only. As for a job's results; Readable by the field data's owner\
+        \ and administrators only; anyone else, anonymous callers included, gets 404\
+        \ (not-found), as for field data that does not exist."
       operationId: queryFieldDataLineScan
       parameters:
       - name: fieldDataId
@@ -4867,7 +4867,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -5016,7 +5016,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -5194,7 +5194,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -5361,7 +5361,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -5416,10 +5416,10 @@ paths:
         \ 'sum', nullable 'weightedMean' and 'integral'; metadata vcell.meshId, vcell.timeIndexes,\
         \ vcell.times, vcell.regions and vcell.rowCount) or JSON. A safe, side-effect-free\
         \ query: POST only because its body may be long. Readable by whoever can read\
-        \ the dataset's info; not cached. Finite-volume results only. As for a job's\
-        \ results; Readable by the field data's owner and administrators only; anyone\
-        \ else, anonymous callers included, gets 404 (not-found), as for field data\
-        \ that does not exist."
+        \ the dataset's info; not cached. Finite-volume, Chombo and moving-boundary\
+        \ results only. As for a job's results; Readable by the field data's owner\
+        \ and administrators only; anyone else, anonymous callers included, gets 404\
+        \ (not-found), as for field data that does not exist."
       operationId: queryFieldDataRegionStatistics
       parameters:
       - name: fieldDataId
@@ -5545,7 +5545,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -5600,10 +5600,11 @@ paths:
         \ IPC stream (one float64 column 'value'; schema metadata vcell.meshId, vcell.timeIndexes,\
         \ vcell.times, vcell.series and vcell.rowCount, which a reader must check)\
         \ or JSON. A safe, side-effect-free query: POST only because its body may\
-        \ be long. Readable by whoever can read the dataset's info; not cached. Finite-volume\
-        \ results only. As for a job's results; Readable by the field data's owner\
-        \ and administrators only; anyone else, anonymous callers included, gets 404\
-        \ (not-found), as for field data that does not exist."
+        \ be long. Readable by whoever can read the dataset's info; not cached. Finite-volume,\
+        \ Chombo and moving-boundary results only. As for a job's results; Readable\
+        \ by the field data's owner and administrators only; anyone else, anonymous\
+        \ callers included, gets 404 (not-found), as for field data that does not\
+        \ exist."
       operationId: queryFieldDataTimeSeries
       parameters:
       - name: fieldDataId
@@ -5729,7 +5730,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -5914,7 +5915,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -6089,7 +6090,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -6253,7 +6254,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -6433,7 +6434,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -6652,7 +6653,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -6839,7 +6840,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -6999,7 +7000,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -7165,7 +7166,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -7330,7 +7331,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -7379,7 +7380,8 @@ paths:
         \ or regions of a membrane selection. Functions are evaluated over the whole\
         \ field, as the desktop's line scans show them. JSON only. A safe, side-effect-free\
         \ query: POST only because its body may be long. Readable by whoever can read\
-        \ the dataset's info; not cached. Finite-volume results only."
+        \ the dataset's info; not cached. Finite-volume, Chombo and moving-boundary\
+        \ results only."
       operationId: queryLineScan
       parameters:
       - name: simulationId
@@ -7512,7 +7514,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -7674,7 +7676,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -7843,7 +7845,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -8035,7 +8037,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -8211,7 +8213,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -8375,7 +8377,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -8576,7 +8578,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -8632,7 +8634,8 @@ paths:
         \ 'sum', nullable 'weightedMean' and 'integral'; metadata vcell.meshId, vcell.timeIndexes,\
         \ vcell.times, vcell.regions and vcell.rowCount) or JSON. A safe, side-effect-free\
         \ query: POST only because its body may be long. Readable by whoever can read\
-        \ the dataset's info; not cached. Finite-volume results only."
+        \ the dataset's info; not cached. Finite-volume, Chombo and moving-boundary\
+        \ results only."
       operationId: queryRegionStatistics
       parameters:
       - name: simulationId
@@ -8769,7 +8772,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -8962,7 +8965,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -9017,8 +9020,8 @@ paths:
         \ IPC stream (one float64 column 'value'; schema metadata vcell.meshId, vcell.timeIndexes,\
         \ vcell.times, vcell.series and vcell.rowCount, which a reader must check)\
         \ or JSON. A safe, side-effect-free query: POST only because its body may\
-        \ be long. Readable by whoever can read the dataset's info; not cached. Finite-volume\
-        \ results only."
+        \ be long. Readable by whoever can read the dataset's info; not cached. Finite-volume,\
+        \ Chombo and moving-boundary results only."
       operationId: queryTimeSeries
       parameters:
       - name: simulationId
@@ -9155,7 +9158,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -9365,7 +9368,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -9559,7 +9562,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -9714,7 +9717,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -9929,7 +9932,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -10287,7 +10290,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -10544,7 +10547,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -10789,7 +10792,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -10987,7 +10990,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -11093,7 +11096,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -11285,7 +11288,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
@@ -11496,7 +11499,7 @@ paths:
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
             \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ an hour, 64 at once (per server instance; heavier requests cost more).\
             \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
             \ seconds and retry, or sign in."
           headers:
