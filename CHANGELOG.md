@@ -20,16 +20,6 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   `…/line-scan/query`, and the same under `/api/v2/data/field-data/{fieldDataId}`; JSON, and Arrow for the first two.
   Finite-volume, Chombo and moving-boundary results. Caps (413): a 1 MB body, 64 series or regions, 65,536 points, 2^24 result values and
   2^27 values read (a quarter for signed-out callers). Capability feature `data.time-series`.
-- Desktop: the 3D viewer's data can be read over `/api/v2` (thin v2 step 10,
-  `docs/api-v2-3d-viewer-data-design.md`), behind a new switch that is **off by default**:
-  `-Dvcell.desktop.dataV2.viewerData=true`. With it on, the FEniCSx bundle reads (file, files, samples, located
-  samples) and the VTU reads of Chombo and moving-boundary results (variables, meshes, field values) go to the v2
-  endpoints instead of RPC, with RPC's answers unchanged (an absent bundle file is still `null`, batched reads still
-  answer a prefix). A signed-out user can then view public Chombo and moving-boundary results in the 3D viewer. With it
-  off (the default) these calls stay on RPC.
-- Desktop: a Chombo result's mesh is read over `/api/v2` (`meshes/{meshId}/chombo-file`) whatever the 3D viewer switch
-  says (lead architect, 2026-12-09); only `-Dvcell.desktop.dataV2=false` sends it to RPC. A signed-out user can open
-  public Chombo results in the 2D viewer with the 3D viewer switch off, as 8.1's guests could.
 
 ### Changed
 - API v2 region statistics follow the statistics contract P-4 (TS-7), so they can differ from the desktop's RPC
@@ -40,23 +30,121 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   On Chombo results the solver's "no value" sentinel is NaN in time series and missing in region statistics (FM-8;
   RPC returned it as the number 1.23456789e300). Moving-boundary time series of small regions, which fail over RPC,
   are served.
-- rest-data: `located-samples/query` (B4, the 3D viewer's located FEniCSx samples) keeps parsed segment meshes for
-  re-reads instead of re-parsing the VTU mesh on every request (new `vcell.api.data.mesh-cache-bytes`, 64 MB, retained
-  from `inflight-bytes` like the non-spatial table cache; `vcell_api_data_mesh_cache_bytes` gauge). The dev soak found
-  it slower than RPC D10 (p50 96 vs 56 ms) on a 23,205-tetrahedron moving mesh; on a mesh of that size a re-read now
-  takes about half the time and allocates 10 MB less. Answers are unchanged.
-- API v2 (`rest-data`, NS-7): re-reads of a non-spatial table (`GET .../jobs/{job}/tables/{table}`, ODE `values` and
-  the SpringSaLaD batch tables) are answered from a per-pod cache of parsed tables instead of re-parsing the results
-  file. The dev soak found re-reads of 173 MB and 612 MB `.ida` results 21x slower than RPC, whose data service caches
-  the parsed block. The cache is keyed by the table's version (the `ETag`'s basis: the files' `stat`s and the task id),
-  so a changed result is never served from it; it holds at most `vcell.api.data.table-cache-bytes` (64 MB), least
-  recently used first, inside the existing `inflight-bytes` memory budget, and gives way to reads that need that
-  budget. Concurrent reads of one table parse it once. A cached read reserves only what its response holds, not the
-  parse's upper bound. RPC and the shared `Cachetable` are unchanged.
-- Desktop installers: prod (`rel`) installers are now built with the browser 3D field viewer and FEniCSx **on**
+
+## [8.3.10.01] - 2026-12-09
+
+**Highlights.** Dev and stage desktop installers now read non-spatial results (ODE, stochastic, NFSim, SpringSaLaD)
+and the 3D viewer's data over `/api/v2`, so signed-out users of those sites can open public non-spatial results and
+view public FEniCSx, Chombo and moving-boundary results in the 3D viewer; prod installers keep both switches off until
+the Dec 29 release candidate decides. `rest-data` keeps per-pod caches of parsed non-spatial tables and FEniCSx meshes
+for faster re-reads. RPC data reads and `/api/v0/simdata` check read access by the same rules as `/api/v2`. Export ids
+are now random, and an optional export file retention sweep is available, off by default. FEniCSx gets help pages and
+is listed as "FEniCSx Finite Element". Functions of Chombo results now open in the 3D viewer, and the RPC wire
+pins restore the desktop's job list for running jobs.
+
+### Added
+- Desktop (#2504): the 3D viewer's data can be read over `/api/v2` (thin v2 step 10,
+  `docs/api-v2-3d-viewer-data-design.md`), behind a new switch that is **off by default**:
+  `-Dvcell.desktop.dataV2.viewerData=true`. With it on, the FEniCSx bundle reads (file, files, samples, located
+  samples) and the VTU reads of Chombo and moving-boundary results (variables, meshes, field values) go to the v2
+  endpoints instead of RPC, with RPC's answers unchanged (an absent bundle file is still `null`, batched reads still
+  answer a prefix). A signed-out user can then view public Chombo and moving-boundary results in the 3D viewer. With it
+  off (the default) these calls stay on RPC.
+- Desktop (#2520): a Chombo result's mesh is read over `/api/v2` (`meshes/{meshId}/chombo-file`) whatever the 3D viewer
+  switch says (lead architect, 2026-12-09); only `-Dvcell.desktop.dataV2=false` sends it to RPC. A signed-out user can
+  open public Chombo results in the 2D viewer with the 3D viewer switch off, as 8.1's guests could.
+- Data service (#2523): an optional daily retention sweep for the legacy export directory, **off by default**
+  (`VCELL_EXPORT_LEGACY_RETENTION_ENABLED`). When on, it removes export files (`<id>.<ext>` directly in the directory)
+  older than `VCELL_EXPORT_LEGACY_RETENTION_DAYS` (default 30) by modification time, and is a dry run that only logs
+  counts and bytes unless `VCELL_EXPORT_LEGACY_RETENTION_DRYRUN=false`. Sites that share an export volume enable it on
+  one site only. See `docs/RELEASING.md` (export retention).
+- Desktop (#2521): non-spatial results (ODE, stochastic, NFSim, SpringSaLaD) can be read over `/api/v2` (NS-6, desktop
+  step 6 of `docs/api-v2-nonspatial-results-design.md`), behind a new switch that is **off by default**:
+  `-Dvcell.desktop.dataV2.nonSpatial=true`. With it on, opening a non-spatial result reads its table
+  (`…/tables/values`), the Langevin batch tables, the SpringSaLaD trajectory and the NFSim species from the v2
+  endpoints instead of RPC (`getODEData`, `getLangevinBatchResultSet`, `getLangevinTrajectory`,
+  `getNFSimMolecularConfigurations`), deciding from the dataset's `info` which to read, so an ODE open is two requests
+  instead of four RPCs. A signed-out user can then open and plot public non-spatial results, as 8.1 guests could
+  (`RELEASING.md` item 13). With it off (the default) these calls stay on RPC, and `-Dvcell.desktop.dataV2=false` turns
+  it off too. Failures are reported, never retried over RPC.
+- Help (#2517): pages for the FEniCSx finite-element solver (what it supports and does not, when to choose it), for
+  running it on the servers or as a Docker quick run, and for the browser 3D field viewer. They are linked from the
+  contents, Numerical Solvers, the Simulation Editor, the spatial results overview, Geometry and Kinematics, and the
+  Solver tab's "?" for FEniCSx opens the FEniCSx page.
+- Developers (#2503): the access rules the `/api/v2` documents endpoints will use (`AccessPolicy.isOwner`,
+  `listPredicate`, `canReadVersion`, documents design build step 2). No endpoint and no DDL yet.
+
+### Changed
+- Desktop installers (#2522): dev (`alpha`) and stage (`test`) installers are now built with non-spatial results over
+  `/api/v2` **on** (`-Dvcell.desktop.dataV2.nonSpatial=true`, NS-6), so a signed-out user of those sites can open and
+  plot public ODE, stochastic, NFSim and SpringSaLaD results; prod (`rel`) installers keep it **off** until the Dec 29
+  release candidate decides. A new per-site gate, `_client_datav2_nonspatial_enabled` in
+  `docker/swarm/serverconfig-uch.sh` (site config key `VCELL_DATAV2_NONSPATIAL_ENABLED`, install4j compiler variable
+  `dataV2NonSpatialEnabled`), carries it into the four launcher vmoptions blocks exactly as the 3D viewer data gate
+  does; every step falls back to `false`.
+- Desktop installers (#2509): dev (`alpha`) and stage (`test`) installers are now built with the 3D viewer's data over
+  `/api/v2` **on** (`-Dvcell.desktop.dataV2.viewerData=true`), so a signed-out user of those sites can open public
+  FEniCSx, Chombo and moving-boundary results in the 3D viewer; prod (`rel`) installers keep it **off** until the
+  Dec 29 release candidate decides, after a soak on dev (lead architect, 2026-12-09). A new per-site gate,
+  `_client_datav2_viewerdata_enabled` in `docker/swarm/serverconfig-uch.sh` (site config key
+  `VCELL_DATAV2_VIEWERDATA_ENABLED`, install4j compiler variable `dataV2ViewerDataEnabled`), carries it into the four
+  launcher vmoptions blocks, as the field viewer and FEniCSx gates do; every step falls back to `false`.
+- Desktop installers (#2502): prod (`rel`) installers are now built with the browser 3D field viewer and FEniCSx **on**
   (`-Dvcell.fieldViewer.enabled=true`, `-Dvcell.fenics.enabled=true`), like dev and stage; both go live on prod at the
   Jan 5, 2027 cutover (team decision 2026-12-07, superseding #2471's prod default). The per-site gates stay in
   `docker/swarm/serverconfig-uch.sh` as a kill switch. Affects only prod installer builds.
+- API v2 (`rest-data`, NS-7, #2505): re-reads of a non-spatial table (`GET .../jobs/{job}/tables/{table}`, ODE `values`
+  and the SpringSaLaD batch tables) are answered from a per-pod cache of parsed tables instead of re-parsing the
+  results file. The dev soak found re-reads of 173 MB and 612 MB `.ida` results 21x slower than RPC, whose data service
+  caches the parsed block. The cache is keyed by the table's version (the `ETag`'s basis: the files' `stat`s and the
+  task id), so a changed result is never served from it; it holds at most `vcell.api.data.table-cache-bytes` (64 MB),
+  least recently used first, inside the existing `inflight-bytes` memory budget, and gives way to reads that need that
+  budget. Concurrent reads of one table parse it once. A cached read reserves only what its response holds, not the
+  parse's upper bound. RPC and the shared `Cachetable` are unchanged.
+- rest-data (#2515): `located-samples/query` (B4, the 3D viewer's located FEniCSx samples) keeps parsed segment meshes
+  for re-reads instead of re-parsing the VTU mesh on every request (new `vcell.api.data.mesh-cache-bytes`, 64 MB,
+  retained from `inflight-bytes` like the non-spatial table cache; `vcell_api_data_mesh_cache_bytes` gauge). The dev
+  soak found it slower than RPC D10 (p50 96 vs 56 ms) on a 23,205-tetrahedron moving mesh; on a mesh of that size a
+  re-read now takes about half the time and allocates 10 MB less. Answers are unchanged.
+- Exports (RPC and `/api/v1/export`, #2523): export job ids, which also name the export files, are now random positive
+  63-bit values from `SecureRandom`, as decided for v2 exports (EX-4). They stay numeric (`long`), so desktops,
+  the event mapper and the desktop's export history are unchanged; ids are now up to 19 digits long.
+- Desktop (#2517): the FEniCSx solver is listed as "FEniCSx Finite Element", no longer "(Experimental)". Only the label
+  shown changes; VCML and the database keep the name `FEniCSx`. `/api/v2` job summaries carry the label, so the former
+  one is still recognized when mapped back (`SolverDescription.fromDisplayLabel`).
+
+### Fixed
+- Data service (#2519): functions of Chombo results in the 3D viewer (VTU field values,
+  `/api/v2/data/.../vtu/field-values` and RPC `getVtuMeshData`) failed with `500` ("unable to find data for variable
+  x"): the evaluation looked every name up as a variable stored in the cell's own domain. Functions are now evaluated
+  as the 2D viewer evaluates them: `x`, `y`, `z` are the cell centre, `t` the time, a function of other functions is
+  substituted, and a variable stored only in another domain is NaN there. A function that has no values on the VTU
+  mesh (a size or field function, a Chombo membrane function, which RPC answered as all zeros) is now `400`
+  `unsupported-variable` with the reason, shown by the desktop. Moving-boundary membrane variables answer "no VTU
+  values" (`400`) instead of failing to evaluate (`500`).
+- RPC wire (#2518): the desktop's jobs dialog (`getSimpleJobStatus`) reads job lists that include a running job
+  again. `RunningStateInfo` and `RefinementRoi` are pinned back to their earlier `serialVersionUID`s (equal to
+  8.1.9.03's), and the 32 other classes that reply carries are pinned at their current values (wire unchanged).
+  `getSimpleJobStatus` is now in the wire gate's live scope.
+- Desktop (#2517): each FEniCSx refusal now gives its own remedy instead of "Choose another spatial solver, or use an
+  analytic geometry", which read as if image geometries were refused. A CSG geometry is told to convert to an image or
+  analytic geometry, an image geometry in a moving-boundary application to use an analytic one, and the
+  moving-boundary refusals (more than one moving membrane, non-diffusing species, math without Dilution) get remedies
+  of their own.
+
+### Security
+- Data service (#2524): RPC data reads (results, field data, exports) check read access, by the same rules as `/api/v2`.
+- Legacy API (#2526): `/api/v0/simdata` checks read access to a simulation's results, by the same rules as `/api/v2`.
+
+### Notes for API consumers
+- No `/api/v1/` schema changes in this build. `/api/v1/export` job ids are now random and up to 19 digits long (still
+  a `long`); clients that stored them as 32-bit integers must widen them.
+- `/api/v2` data: VTU field values (`.../vtu/field-values`) of a Chombo function are now answered instead of `500`; a
+  function with no values on the VTU mesh, and a moving-boundary membrane variable, are `400` `unsupported-variable`.
+  Non-spatial table and FEniCSx located-sample answers are unchanged; re-reads are served from per-pod caches.
+- RPC wire: `RunningStateInfo` and `RefinementRoi` return to their earlier `serialVersionUID`s. Dev and stage desktops
+  8.3.7.14 through 8.3.9.01 (8.3.7.19 and later for `RefinementRoi`) fail to read a job list containing a running job
+  until they update to this build; prod (8.1) desktops are unaffected.
 
 ## [8.3.9.01] - 2026-12-08
 

@@ -90,6 +90,8 @@ ENV compiler_updateSiteBaseUrl="update-site-not-set" \
     compiler_bioformatsJarDownloadURL=http://vcell.org/webstart/vcell-bioformats-0.0.9-jar-with-dependencies.jar \
     compiler_applicationId="client-applicationId-not-set" \
     compiler_fieldViewerEnabled=true \
-    compiler_fenicsEnabled=true
+    compiler_fenicsEnabled=true \
+    compiler_dataV2ViewerDataEnabled=false \
+    compiler_dataV2NonSpatialEnabled=false
 
 ENTRYPOINT [ "/config/build_installers.sh" ]

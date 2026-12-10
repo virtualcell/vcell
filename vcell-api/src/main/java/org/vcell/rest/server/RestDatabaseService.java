@@ -98,6 +98,16 @@ public class RestDatabaseService {
 		return databaseUser;
 	}
 
+	/**
+	 * Refuses an RPC call to the data service unless {@code rpcCaller} may read every data set it names
+	 * ({@link org.vcell.access.RpcDataReadAccess}).
+	 *
+	 * @param rpcCaller the user the call acts as, from {@link #getRpcCaller}
+	 */
+	public void requireRpcDataReadable(User rpcCaller, String method, Object[] args) throws DataAccessException {
+		this.databaseServerImpl.getRpcDataReadAccess().requireReadable(rpcCaller, method, args);
+	}
+
 	public SpecialUser.SPECIAL_CLAIM[] getSpecialClaims(User user) throws DataAccessException {
 		SpecialUser userWithClaims = localAdminDbServer.getUser(user.getName());
 		return userWithClaims.getMySpecials();
@@ -260,13 +270,59 @@ public class RestDatabaseService {
 		}
 	}
 
+	/**
+	 * May {@code caller} read the results of simulation {@code simKey}? {@link org.vcell.access.AccessPolicy#canReadResults},
+	 * the rule the RPC data reads and {@code /api/v2} use: the owner, a reader of a document that links the simulation
+	 * (public, or shared through a group), support staff as that policy allows them, administrators.
+	 *
+	 * @param caller the signed-in user, or null for an anonymous caller (public results only)
+	 */
+	protected boolean canReadResults(User caller, KeyValue simKey) throws DataAccessException {
+		return this.databaseServerImpl.canReadResults(caller, simKey);
+	}
+
+	/**
+	 * Refuses unless {@code caller} may read the results of {@code simKey}, with the same not-found as a simulation that
+	 * does not exist.
+	 *
+	 * @param caller the signed-in user, or null for an anonymous caller
+	 */
+	private void requireResultsReadable(User caller, KeyValue simKey) throws ObjectNotFoundException, DataAccessException {
+		if (!canReadResults(caller, simKey)) {
+			// debug only: crawlers request many simulations that do not exist, and those are answered here too
+			if (lg.isDebugEnabled()) lg.debug("v0 simdata not readable or missing: caller=" + (caller == null ? null : caller.getName()) + ", simKey=" + simKey);
+			throw simulationNotFound(simKey);
+		}
+	}
+
+	private static ObjectNotFoundException simulationNotFound(KeyValue simKey) {
+		return new ObjectNotFoundException("Simulation with key "+simKey+" not found");
+	}
+
+	/** The data service's metadata for a data set (an RPC); separate so a test can stand in for the data service. */
+	protected DataSetMetadata fetchDataSetMetadata(UserLoginInfo userLoginInfo, VCDataIdentifier vcdID) throws DataAccessException {
+		try (VCMessageSession rpcSession = vcMessagingService.createProducerSession()) {
+			RpcDataServerProxy rpcDataServerProxy = new RpcDataServerProxy(userLoginInfo, rpcSession);
+			return rpcDataServerProxy.getDataSetMetadata(vcdID);
+		}
+	}
+
+	/** The data service's time series for a data set (an RPC); separate so a test can stand in for the data service. */
+	protected DataSetTimeSeries fetchDataSetTimeSeries(UserLoginInfo userLoginInfo, KeyValue simKey, User owner, int jobIndex, String[] variableNames) throws DataAccessException {
+		return callGetDataSetTimeSeries(vcMessagingService, userLoginInfo, simKey, owner, jobIndex, variableNames);
+	}
+
+	/**
+	 * @param vcellUser the signed-in user, or null for an anonymous caller
+	 */
 	public DataSetMetadata getDataSetMetadata(SimDataServerResource resource, User vcellUser) throws ObjectNotFoundException, DataAccessException, SQLException{
+		String simId = resource.getAttribute(VCellApiApplication.SIMDATAID);  // resource.getRequestAttributes().get(VCellApiApplication.SIMDATAID);
+		KeyValue simKey = new KeyValue(simId);
+		requireResultsReadable(vcellUser, simKey);
 		if (vcellUser==null){
 			vcellUser = VCellApiApplication.DUMMY_USER;
 		}
 		UserLoginInfo userLoginInfo = new UserLoginInfo(vcellUser.getName());
-		String simId = resource.getAttribute(VCellApiApplication.SIMDATAID);  // resource.getRequestAttributes().get(VCellApiApplication.SIMDATAID);
-		KeyValue simKey = new KeyValue(simId);
 		SimulationRep simRep = getSimulationRep(simKey);
 		if (simRep == null){
 			throw new ObjectNotFoundException("Simulation with key "+simKey+" not found");
@@ -294,36 +350,31 @@ public class RestDatabaseService {
 		}
 		User owner = simRep.getOwner();
 		int jobIndex = 0;
-		VCMessageSession rpcSession = vcMessagingService.createProducerSession();
-		try {
-			RpcDataServerProxy rpcDataServerProxy = new RpcDataServerProxy(userLoginInfo, rpcSession);
-			VCSimulationIdentifier vcSimID = new VCSimulationIdentifier(simKey, owner);
-			VCDataIdentifier vcdID = new VCSimulationDataIdentifier(vcSimID, jobIndex);
-			DataSetMetadata dataSetMetadata = rpcDataServerProxy.getDataSetMetadata(vcdID);
-			return dataSetMetadata;
-		}finally{
-			rpcSession.close();
-		}
+		VCSimulationIdentifier vcSimID = new VCSimulationIdentifier(simKey, owner);
+		VCDataIdentifier vcdID = new VCSimulationDataIdentifier(vcSimID, jobIndex);
+		return fetchDataSetMetadata(userLoginInfo, vcdID);
 	}
 
+	/**
+	 * @param vcellUser the signed-in user, or null for an anonymous caller
+	 */
 	public DataSetTimeSeries getDataSetTimeSeries(SimDataValuesServerResource resource, User vcellUser) throws DataAccessException, ObjectNotFoundException, SQLException{
+		String simId = resource.getAttribute(VCellApiApplication.SIMDATAID);  // resource.getRequestAttributes().get(VCellApiApplication.SIMDATAID);
+		String jobIndexString = resource.getAttribute(VCellApiApplication.JOBINDEX);  // resource.getRequestAttributes().get(VCellApiApplication.SIMDATAID);
+		KeyValue simKey = new KeyValue(simId);
+		int jobIndex = Integer.parseInt(jobIndexString);   // a malformed request fails alike for every simulation
+		requireResultsReadable(vcellUser, simKey);
 		if (vcellUser==null){
 			vcellUser = VCellApiApplication.DUMMY_USER;
 		}
 		UserLoginInfo userLoginInfo = new UserLoginInfo(vcellUser.getName());
-		String simId = resource.getAttribute(VCellApiApplication.SIMDATAID);  // resource.getRequestAttributes().get(VCellApiApplication.SIMDATAID);
-		String jobIndexString = resource.getAttribute(VCellApiApplication.JOBINDEX);  // resource.getRequestAttributes().get(VCellApiApplication.SIMDATAID);
-		KeyValue simKey = new KeyValue(simId);
 		SimulationRep simRep = getSimulationRep(simKey);
 		if (simRep == null){
-			throw new ObjectNotFoundException("Simulation with key "+simKey+" not found");
+			throw simulationNotFound(simKey);
 		}
-		int jobIndex = Integer.parseInt(jobIndexString);
 		String variableNames[] = null; // TODO: pass in variables names from the query parameters.
 		User owner = simRep.getOwner();
-		DataSetTimeSeries dataSetTimeSeries = null;
-		dataSetTimeSeries = callGetDataSetTimeSeries(vcMessagingService, userLoginInfo, simKey, owner, jobIndex, variableNames);
-		return dataSetTimeSeries;
+		return fetchDataSetTimeSeries(userLoginInfo, simKey, owner, jobIndex, variableNames);
 	}
 
 	public static DataSetTimeSeries callGetDataSetTimeSeries(

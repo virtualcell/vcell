@@ -177,7 +177,7 @@ htc_vcellfenics_solver_list=FEniCSx
 ```
 
 The FEniCSx pair is optional in `SlurmProxy`: a site that sets neither simply cannot run
-FEniCSx (the job is refused, not run in another image). Unlike vcell-solvers and vcell-fvsolver,
+FEniCSx (the job is refused, not run in another container image). Unlike vcell-solvers and vcell-fvsolver,
 its SIF needs no manual bootstrap: the vcell-fenics repository's `container` workflow publishes
 `oras://ghcr.io/virtualcell/vcell-fenics_singularity:{sha-<commit>,latest}` (amd64, the cluster's
 architecture) on every push to its `main`, alongside the multi-arch Docker image the desktop

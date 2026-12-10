@@ -103,7 +103,11 @@ Rpc{Data,Db,Sim}ServerProxy.rpc()      RpcRestlet.handle()  POST /api/v0/rpc    
 7. Otherwise `bindUserArguments` (`:102-118`) replaces every top-level `User` argument with the
    database's `SpecialUser` for the caller and refuses a different user, then
    forwards over JMS (`:227-234`). The backend checks again in `VCRpcRequest.verifyUserArguments`
-   (`:137-145`).
+   (`:137-145`). A data service call is first checked for read access to every data set it names
+   (`RestDatabaseService.requireRpcDataReadable` → `org.vcell.access.RpcDataReadAccess`, vcell-server): the
+   `/api/v2` rules (`AccessPolicy.canReadResults`, `canReadFieldData`), for the token's user; the owner each
+   data set names must be the database's; a CSV export's further simulations are checked too. A refusal is a
+   500 with a text body, like a data set the data service does not find.
 8. The reply is re-serialized with `DTOModelTransformerV0.toCompressedSerialized`
    (`vcell-api-types/.../utils/DTOModelTransformerV0.java:321`) into one `byte[]` and returned 200.
    Errors are 500 with a text body, except a `ServerRejectedSaveException` cause, which is returned
@@ -300,7 +304,7 @@ Routed in `vcell-api/.../rest/VCellApiApplication.java:280-331`, under prefix `/
 | `/biomodel/{id}/simulation/{simid}` | `BiomodelSimulationServerResource` | optional | public web; crawlers (parses the full model; the 62 MP geometry OOM, 2026-11) | none |
 | `/biomodel/{id}/simulation/{simid}/save`, `/startSimulation`, `/stopSimulation` | `BiomodelSimulation{Save,Start,Stop}ServerResource` | required | old v0 web UI / scripts (no in-repo caller found) | start/stop: yes; save-with-overrides: none |
 | `/simstatus`, `/simtask`, `/simtask/{id}` | `SimulationStatusServerResource`, `SimulationTasks…` | optional / required | old AngularJS pages in `vcell-api/webapp/`, scripts | none |
-| `/simdata/{simid}`, `/simdata/{simid}/jobindex/{n}` | `SimDataServerResource`, `SimDataValuesServerResource` (`RestDatabaseService.java:259-335`) | optional | public; crawlers (issue #1967: 904 of 907 requested sims had no data); a distributed scraper recently hammered `jobindex` | none |
+| `/simdata/{simid}`, `/simdata/{simid}/jobindex/{n}` | `SimDataServerResource`, `SimDataValuesServerResource` (`RestDatabaseService.getDataSetMetadata`, `getDataSetTimeSeries`) | optional; results only to a reader (`AccessPolicy.canReadResults`; anonymous: public results) | public; crawlers (issue #1967: 904 of 907 requested sims had no data); a distributed scraper recently hammered `jobindex` | none |
 | `/publication`, `/publication/{id}` | `Publication(s)ServerResource` | optional | public web, vcell.org links | `GET /api/v1/publications`, `/publications/{id}` |
 | `/health?check=sim\|all` | `HealthRestlet`, `HealthService` | none | Nagios / Better Stack canary (`docs/sim-monitor-warning-2026-06-01.md`); `HealthService` saves and runs a canary model through `DatabaseServerImpl` and the dispatcher | none |
 | `/admin/stats` | `AdminStatsRestlet` | required, admin claim | admins | `GET /api/v1/admin/usage` (PDF, different report; `@RolesAllowed("user")`) |

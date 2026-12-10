@@ -421,6 +421,14 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
     Signed-out desktops view public spatial results (v2) but are asked to sign in to view non-spatial (ODE, stochastic,
     NFSim, SpringSaLaD) results, which have no REST endpoint yet. That stays until the non-spatial results group ships
     on v2 in a follow-on release (AA-4 in [`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md)).
+    _Update 2026-12-09:_ **the desktop switch exists** (NS-6, #2521): `-Dvcell.desktop.dataV2.nonSpatial=true` sends
+    the non-spatial reads (D6, D7, D8, D25) over `/api/v2`, so a signed-out desktop opens and plots public non-spatial
+    results (checked on dev in the real app). **Default off** in code; per site an installer gate,
+    `_client_datav2_nonspatial_enabled` in `docker/swarm/serverconfig-uch.sh` (#2522, built on #2509's pattern):
+    **on for dev (`alpha`) and stage (`test`), off for prod (`rel`)** until the lead architect decides at the Dec 29
+    release candidate (NS-6). Before turning prod on: the signed-in D7/D8 measurement on a private SpringSaLaD run and
+    the re-measurement of the large ODE re-reads after NS-7 (design §7.3); then flip the `REL` line and, if parity is
+    claimed, drop the 8.3 known issue.
     D-20 is decided in [`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md) (2026-12-03). Two of its decisions belong
     to this release:
     - **The dev trial is done; its gate is closed** (D20-12, closed by the lead architect 2026-12-05; the master-line release no longer waits on the trial; results in the D-20 design §4.1.3). Per-address anonymous concurrency is now 64 (was 16). The trial, as run: with field values step 9 deployed on
@@ -442,6 +450,23 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
     `vcell-server/src/test/resources/rpc-wire/baseline-ref` to the tag, rewrite the golden samples from a checkout of
     the tag with `-Drpc.wire.rebaseline=true`, and commit both to master. Until then the reverse check compares against
     master, not against the desktops prod users will run. No prod access needed.
+15. **Decide and announce export retention; enable a dry run on one site first.** Files in the legacy export directory
+    (`VCELL_EXPORT_BASEDIR_INTERNAL`, `/exportdir`: what RPC exports write, `<id>.zip`, `<id>.hdf5`, ...) have never
+    been removed. The data service (`SimDataServer`, the `data` deployment) has a daily retention sweep for them, **off
+    by default** (`LegacyExportRetention` in vcell-server):
+    - `VCELL_EXPORT_LEGACY_RETENTION_ENABLED`: only `true` turns it on (default off);
+    - `VCELL_EXPORT_LEGACY_RETENTION_DAYS`: age by file modification time, whole days, at least 1 (default 30);
+    - `VCELL_EXPORT_LEGACY_RETENTION_DRYRUN`: only `false` lets it delete (default: dry run, which logs counts and
+      bytes and touches nothing).
+
+    It removes only regular files directly in that directory named `<id>.<ext>` or `<id>_<n>.<ext>` (digits; `ext`
+    one of zip, hdf5, mov, gif, jpeg); never directories, symbolic links, N5 containers or any other name. It runs
+    once a day at 03:00 (the pod's time zone) and logs each run's totals ("legacy export retention run").
+    **Dev, stage and prod mount the same export directory** (`nfs-primary-pvc`, PV `cfs09-vcell-<site>-pv` =
+    `cfs09.cam.uchc.edu:/vcell`, subPath `export`, in every site's overlay), so **at most one site may enable it**; it
+    then cleans for all three. Steps, each the lead architect's decision: announce the retention period to users; enable
+    the dry run on one site (dev) and read its log line; only then set `DRYRUN=false` on that same site. Never run it
+    against the real directory by hand.
 
 **Decided for the first master-line release (lead architect, 2026-12-03):**
 
@@ -478,6 +503,15 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
   for themselves by editing their installed `vmoptions` file. Because both are on, the cutover's stage rehearsal and
   prod verification include a FEniCSx run and opening its results, and a finite-volume run, in the 3D field viewer.
   See [`docker/build/installers/README.md`](../docker/build/installers/README.md).
+- **The 3D viewer's data over `/api/v2` (`-Dvcell.desktop.dataV2.viewerData`) is on in dev and stage installers and
+  OFF in prod's** (lead architect, 2026-12-09). It has its own per-site gate, `_client_datav2_viewerdata_enabled` in
+  `docker/swarm/serverconfig-uch.sh` (`true` above the `case`, `false` in `REL`; site config key
+  `VCELL_DATAV2_VIEWERDATA_ENABLED`), carried into the installers like the two above, and changed for prod the same
+  way. **Decision at the Dec 29 release candidate:** turn it on for prod only if the dev soak is clean (no v2 errors
+  on the desktop's 3D viewer reads, the FEniCSx soak's v2 times within RPC's, and signed-out 3D viewing of public
+  Chombo and moving-boundary results working); the lead architect gets a report first. Turning it on is one line,
+  `_client_datav2_viewerdata_enabled=true` in the `REL` case, merged before the candidate is cut. With it on, the
+  8.3 release notes' known issue about signed-out 3D viewing should be reworded to say it is fixed.
 
 ## Moving prod to the master line: retiring 8.1 desktops
 
