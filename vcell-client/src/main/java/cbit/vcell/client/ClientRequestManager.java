@@ -4846,32 +4846,33 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 		comparePanel.setModifiedVersionDescription(modifiedDesc);
 		org.vcell.documentation.HelpContext.setPage(comparePanel, org.vcell.documentation.HelpIds.COMPARE_MODELS); // F1
 
-		JOptionPane comparePane = new JOptionPane(null, JOptionPane.PLAIN_MESSAGE, 0, null,
-				new Object[] { /* "Apply Changes", */"Close" });
-		comparePane.setMessage(comparePanel);
-		JDialog compareDialog = comparePane.createDialog(requester.getComponent(), "Compare Models");
-		compareDialog.setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
-		compareDialog.setResizable(true);
-		compareDialog.pack();
-		compareDialog.setVisible(true);
-		// ZEnforcer.showModalDialogOnTop(compareDialog,JOptionPane.getFrameForComponent(requester.getComponent()));
-		if ("Apply Changes".equals(comparePane.getValue())) {
-			if (!comparePanel.tagsResolved()) {
-				DialogUtils.showErrorDialog(comparePanel,
-						"Please resolve all tagged elements/attributes before proceeding.");
-			} else {
-				GeneralGuiUtils.setCursorThroughout((Container) requester.getComponent(),
-						Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
-				try {
-					processComparisonResult(comparePanel, requester);
-				} catch (RuntimeException e) {
-					throw e;
-				} finally {
-					GeneralGuiUtils.setCursorThroughout((Container) requester.getComponent(),
-							Cursor.getPredefinedCursor(Cursor.DEFAULT_CURSOR));
-				}
+		// a child window of the requester's window, one of VCell's own: so what it opens, its error messages
+		// included, is owned by it and shows in front of it, rather than behind it in the requester's window
+		javax.swing.JPanel compareContent = new javax.swing.JPanel(new java.awt.BorderLayout());
+		compareContent.setName("CompareModelsContent");
+		compareContent.add(comparePanel, java.awt.BorderLayout.CENTER);
+		javax.swing.JButton closeButton = new javax.swing.JButton("Close");
+		closeButton.setName("CompareModelsClose");
+		javax.swing.JPanel closeBar = new javax.swing.JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.TRAILING));
+		closeBar.add(closeButton);
+		compareContent.add(closeBar, java.awt.BorderLayout.SOUTH);
+		ChildWindowManager childWindowManager = ChildWindowManager.findChildWindowManager(requester.getComponent());
+		org.vcell.documentation.HelpContext.setPage(compareContent, org.vcell.documentation.HelpIds.COMPARE_MODELS); // F1, Close included
+		ChildWindowManager.ChildWindow compareWindow = childWindowManager.addChildWindow(compareContent, diffTree, "Compare Models", true);
+		closeButton.addActionListener(event -> compareWindow.close());
+		// Escape closes it, as it did the dialog it was, and so does the close-window shortcut
+		org.vcell.util.gui.ShortcutsWizard.addCloseWindowShortcut(compareContent);
+		compareContent.getInputMap(javax.swing.JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
+				.put(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0), "closeCompareModels");
+		compareContent.getActionMap().put("closeCompareModels", new javax.swing.AbstractAction() {
+			@Override
+			public void actionPerformed(java.awt.event.ActionEvent event) {
+				compareWindow.close();
 			}
-		}
+		});
+		compareWindow.pack();
+		compareWindow.setIsCenteredOnParent();
+		compareWindow.show();
 	}
 
 //public void prepareDocumentToLoad(VCDocument doc) throws Exception {
