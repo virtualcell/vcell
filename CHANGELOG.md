@@ -14,6 +14,16 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+## [8.3.11.01] - 2026-12-10
+
+**Highlights.** `/api/v2` now serves time series, region statistics and line scans of finite-volume, Chombo and
+moving-boundary results (and field data), with JSON and Arrow answers. `GET /api/v2/users/me` returns the signed-in
+user's VCell account and roles, and the unused v1 `getMe` is removed. Support staff can read the simulations, results
+and geometry of models shared with VCell support. A new simulation of a moving-boundary application now defaults to
+FEniCSx where FEniCSx can solve it. While a run is still writing its results, the results show as "not available yet"
+instead of a server error, and the "all times" display range on results without post-processing output turns itself off
+with a warning instead of failing.
+
 ### Added
 - API: `GET /api/v2/users/me` (`getMyAccount`) answers the signed-in user's VCell account: `linked`, `userId`,
   `userName`, `linkedAt` and `roles` (`admin`, `power-user`, `publication-editor`, `support`). Roles come from VCell's
@@ -48,6 +58,15 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   On Chombo results the solver's "no value" sentinel is NaN in time series and missing in region statistics (FM-8;
   RPC returned it as the number 1.23456789e300). Moving-boundary time series of small regions, which fail over RPC,
   are served.
+- API docs (description text only; no contract change): the anonymous `429` text in the spec now gives the real
+  per-address concurrency, 64 at once (was "4 at once"); the time-series, region-statistics and line-scan operations
+  say they serve finite-volume, Chombo and moving-boundary results (was "Finite-volume results only"). Design and
+  config comments brought in line with the code (the fix list of the API v2 contract-defaults ruling sheet, #2537).
+- Desktop: a new simulation of moving-boundary math (in a BioModel application or a MathModel) defaults to FEniCSx
+  when FEniCSx is offered (`vcell.fenics.enabled` is not false) and solves it (no refusal: 2D or 3D analytic geometry,
+  one moving membrane, every species diffusing, math stating `Dilution`); otherwise to Moving Boundary, as before. Its
+  settings are those the solver list sets when FEniCSx is picked there. Saved simulations, copies and the database
+  read path keep their solver (`SolverDescription.getDefaultSolverDescription(Simulation)`); no wire or server change.
 
 ### Fixed
 - Post-processing time plots (the PDE data viewer's "Post Processing" tab, RPC `doDataOperation` time series): a time
@@ -78,6 +97,17 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   `500`; a run that has ended keeps the `500`. The desktop shows "The results of '…' are not available yet" as a
   notice, not an error. RPC behaviour change: a failed read of a results mesh file no longer sticks in the data
   service's cache (a later read at the same modification time parsed nothing and answered no mesh); it is read again.
+
+### Notes for API consumers
+- `/api/v1`: `GET /api/v1/users/me` (`getMe`) and its `Identity` schema are removed from the spec and the generated
+  Java, Python and TypeScript clients; use `GET /api/v2/users/me` (`getMyAccount`). No other `/api/v1/` schema changes
+  in this build.
+- `/api/v2`: new `GET /api/v2/users/me` (capability feature `users.me`) and the time-series, region-statistics and
+  line-scan queries (capability feature `data.time-series`). v2 region statistics follow contract P-4 and can differ
+  from the RPC answers (see Changed).
+- `/api/v2` data: a results file that a running simulation is still writing is now `404` `no-results` instead of
+  `500`; a request for post-processing info on a result with no post-processing file answers "none".
+- RPC: `getSpecialUsers` returns only the caller's own entries (same type; released desktops are unaffected).
 
 ## [8.3.10.01] - 2026-12-09
 

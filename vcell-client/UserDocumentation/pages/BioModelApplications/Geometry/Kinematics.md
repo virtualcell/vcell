@@ -1,12 +1,16 @@
 # Kinematics
 
-Virtual Cell supports moving boundary applications for 2D geometries using a moving boundary solver.
-Specifying a velocity field for objects using the **Kinematics** tab in the Geometry workspace
-automatically invokes use of the moving boundary solver for simulations. Either a constant value or
-a function can be used to describe the velocity of defined spatial objects within the simulation.
+Virtual Cell supports moving boundary applications. Specifying a velocity field for objects using
+the **Kinematics** tab in the Geometry workspace makes the application a moving-boundary
+application, which only the moving-boundary solvers run. Either a constant value or a function can
+be used to describe the velocity of defined spatial objects within the simulation.
 
-The [FEniCSx solver](../Simulations/FEniCSxSolver.md) also runs moving-boundary applications, in
-2D and 3D, on analytic geometries with one moving membrane.
+Two solvers run moving-boundary applications. The [FEniCSx solver](../Simulations/FEniCSxSolver.md)
+runs them in 2D and 3D, on analytic geometries with one moving membrane, and is the default for a
+new simulation of an application it supports. The Moving Boundary solver runs 2D geometries, and is
+the default for a new simulation of the others (see
+[The default for moving-boundary applications](../Simulations/FEniCSxSolver.md#the-default-for-moving-boundary-applications)).
+Saved simulations keep their solver.
 
 ![](../../../images/KinematicsTab.png)
 

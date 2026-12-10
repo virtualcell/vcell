@@ -75,7 +75,8 @@ public class TimeSeriesResource {
     static final String BODY_MAX_SETTING = "vcell.api.data.timeseries-body-max-bytes";
 
     static final String SAFE = " A safe, side-effect-free query: POST only because its body may be long. Readable by "
-            + "whoever can read the dataset's info; not cached. Finite-volume results only.";
+            + "whoever can read the dataset's info; not cached. Finite-volume, Chombo and moving-boundary results "
+            + "only.";
 
     static final String TIME_SERIES_DESCRIPTION = "Returns, for each series of the body (1 to 64, answered in order: a "
             + "variable, a stored function or one of the body's functions, and up to 65,536 element indexes into its "
