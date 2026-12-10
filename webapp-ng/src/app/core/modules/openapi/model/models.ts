@@ -36,6 +36,7 @@ export * from './document-link';
 export * from './domain';
 export * from './element-centers';
 export * from './element-ranges';
+export * from './error-report';
 export * from './event';
 export * from './event-page';
 export * from './export-event';

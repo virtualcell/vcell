@@ -314,6 +314,8 @@ Class | Method | HTTP request | Description
 *SolverResourceApi* | [**getFVSolverInputFromSBMLWithHttpInfo**](docs/SolverResourceApi.md#getFVSolverInputFromSBMLWithHttpInfo) | **POST** /api/v1/solver/getFVSolverInput | Retrieve finite volume input from SBML spatial model.
 *SolverResourceApi* | [**getFVSolverInputFromVCML**](docs/SolverResourceApi.md#getFVSolverInputFromVCML) | **POST** /api/v1/solver/getFVSolverInputFromVCML | Retrieve finite volume input from SBML spatial model.
 *SolverResourceApi* | [**getFVSolverInputFromVCMLWithHttpInfo**](docs/SolverResourceApi.md#getFVSolverInputFromVCMLWithHttpInfo) | **POST** /api/v1/solver/getFVSolverInputFromVCML | Retrieve finite volume input from SBML spatial model.
+*SupportApi* | [**createErrorReport**](docs/SupportApi.md#createErrorReport) | **POST** /api/v2/support/error-reports | Send an error report to VCell support
+*SupportApi* | [**createErrorReportWithHttpInfo**](docs/SupportApi.md#createErrorReportWithHttpInfo) | **POST** /api/v2/support/error-reports | Send an error report to VCell support
 *UsersAccountsApi* | [**getMyAccount**](docs/UsersAccountsApi.md#getMyAccount) | **GET** /api/v2/users/me | Get your VCell account and roles
 *UsersAccountsApi* | [**getMyAccountWithHttpInfo**](docs/UsersAccountsApi.md#getMyAccountWithHttpInfo) | **GET** /api/v2/users/me | Get your VCell account and roles
 *UsersAccountsApi* | [**getMyPreferences**](docs/UsersAccountsApi.md#getMyPreferences) | **GET** /api/v2/users/me/preferences | Get your preferences

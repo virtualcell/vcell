@@ -38,6 +38,7 @@ from vcell_client.api.simulation_resource_api import SimulationResourceApi
 from vcell_client.api.simulation_data_api import SimulationDataApi
 from vcell_client.api.simulations_api import SimulationsApi
 from vcell_client.api.solver_resource_api import SolverResourceApi
+from vcell_client.api.support_api import SupportApi
 from vcell_client.api.users_resource_api import UsersResourceApi
 from vcell_client.api.users_accounts_api import UsersAccountsApi
 from vcell_client.api.vc_image_resource_api import VCImageResourceApi
@@ -93,6 +94,7 @@ from vcell_client.models.document_link import DocumentLink
 from vcell_client.models.domain import Domain
 from vcell_client.models.element_centers import ElementCenters
 from vcell_client.models.element_ranges import ElementRanges
+from vcell_client.models.error_report import ErrorReport
 from vcell_client.models.event import Event
 from vcell_client.models.event_page import EventPage
 from vcell_client.models.export_event import ExportEvent

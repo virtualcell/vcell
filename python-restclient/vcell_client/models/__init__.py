@@ -50,6 +50,7 @@ from vcell_client.models.document_link import DocumentLink
 from vcell_client.models.domain import Domain
 from vcell_client.models.element_centers import ElementCenters
 from vcell_client.models.element_ranges import ElementRanges
+from vcell_client.models.error_report import ErrorReport
 from vcell_client.models.event import Event
 from vcell_client.models.event_page import EventPage
 from vcell_client.models.export_event import ExportEvent
