@@ -3,10 +3,14 @@ package cbit.xml.merge.gui;
 import cbit.vcell.client.laf.VCellColors;
 
 import javax.swing.BorderFactory;
+import javax.swing.Box;
+import javax.swing.Icon;
 import javax.swing.ImageIcon;
+import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import java.awt.Color;
+import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
@@ -29,14 +33,14 @@ final class DiffKey extends JPanel {
 		JLabel title = new JLabel("How to read the comparison");
 		title.setFont(title.getFont().deriveFont(Font.BOLD));
 		this.addWide(title);
-		this.addRow(DiffKey.icon("folder.gif"), "Compartment", null, "the same in both models");
-		this.addRow(DiffKey.icon("badfolder.gif"), "Model", null, "something inside differs: follow these marks down");
-		this.addRow(DiffKey.icon("attribute_changed.gif"), "Name", VCellColors.getWarningForeground(),
-				"altered: in both models, with different values");
-		this.addRow(DiffKey.icon("attribute_new.gif"), "Name : s2", VCellColors.getValueForeground(),
-				"new: only in the modified model");
-		this.addRow(DiffKey.icon("attribute_removed.gif"), "Name : s0", VCellColors.getErrorForeground(),
-				"removed: only in the baseline");
+		this.addRow(DiffKey.folder(BadgedFolderIcon.Badge.NONE), "Compartment", null, "the same in both models");
+		this.addRow(DiffKey.folder(BadgedFolderIcon.Badge.MODIFIED_INSIDE), "Model", null, "something inside differs: follow these marks down");
+		this.addRow(DiffKey.folder(BadgedFolderIcon.Badge.ALTERED), DiffKey.icon("attribute_changed.gif"), "Name",
+				VCellColors.getWarningForeground(), "altered: in both models, with different values");
+		this.addRow(DiffKey.folder(BadgedFolderIcon.Badge.NEW), DiffKey.icon("attribute_new.gif"), "Name : s2",
+				VCellColors.getValueForeground(), "new: only in the modified model");
+		this.addRow(DiffKey.folder(BadgedFolderIcon.Badge.REMOVED), DiffKey.icon("attribute_removed.gif"), "Name : s0",
+				VCellColors.getErrorForeground(), "removed: only in the baseline");
 		JLabel missing = new JLabel("(not in the baseline)");
 		missing.setFont(missing.getFont().deriveFont(Font.ITALIC));
 		missing.setForeground(VCellColors.getDimForeground());
@@ -44,13 +48,25 @@ final class DiffKey extends JPanel {
 		this.addWide(new JLabel("Folders are marked like their items. Select an item to see its value in each model."));
 	}
 
-	private void addRow(ImageIcon icon, String sampleText, Color sampleColor, String meaning){
+	private void addRow(Icon icon, String sampleText, Color sampleColor, String meaning){
 		JLabel sample = new JLabel(sampleText, icon, JLabel.LEADING);
 		if (null != sampleColor) sample.setForeground(sampleColor);
 		this.addRow(sample, meaning);
 	}
 
-	private void addRow(JLabel sample, String meaning){
+	// a folder's mark beside an item's, both meaning the same
+	private void addRow(Icon folderIcon, Icon itemIcon, String sampleText, Color sampleColor, String meaning){
+		JPanel sample = new JPanel(new FlowLayout(FlowLayout.LEADING, 0, 0));
+		sample.setOpaque(false);
+		sample.add(new JLabel(folderIcon));
+		sample.add(Box.createHorizontalStrut(4));
+		JLabel item = new JLabel(sampleText, itemIcon, JLabel.LEADING);
+		item.setForeground(sampleColor);
+		sample.add(item);
+		this.addRow(sample, meaning);
+	}
+
+	private void addRow(JComponent sample, String meaning){
 		GridBagConstraints sampleConstraints = new GridBagConstraints();
 		sampleConstraints.gridx = 0;
 		sampleConstraints.gridy = this.row;
@@ -73,6 +89,10 @@ final class DiffKey extends JPanel {
 		constraints.insets = new Insets(2, 0, 6, 0);
 		this.add(label, constraints);
 		this.row++;
+	}
+
+	private static Icon folder(BadgedFolderIcon.Badge badge){
+		return new BadgedFolderIcon(badge, false, null);
 	}
 
 	private static ImageIcon icon(String fileName){
