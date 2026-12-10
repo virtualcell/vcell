@@ -1,0 +1,85 @@
+$	cbit.vcell.server.SimpleJobStatus
+$.simulationMetadata	cbit.vcell.solver.SimulationMetadata
+$.simulationMetadata.vcSimID	cbit.vcell.solver.VCSimulationIdentifier
+$.simulationMetadata.vcSimID.simulationKey	org.vcell.util.document.KeyValue
+$.simulationMetadata.vcSimID.simulationKey.value	BigDecimal 2026120601
+$.simulationMetadata.vcSimID.owner	org.vcell.util.document.User
+$.simulationMetadata.vcSimID.owner.userName	"rpcwire-sample"
+$.simulationMetadata.vcSimID.owner.key	org.vcell.util.document.KeyValue
+$.simulationMetadata.vcSimID.owner.key.value	BigDecimal 1001
+$.simulationMetadata.vcSimID.owner.mySpecials	null
+$.simulationMetadata.simname	"Simulation0"
+$.simulationMetadata.owner	@$.simulationMetadata.vcSimID.owner
+$.simulationMetadata.solverTaskDesc	cbit.vcell.solver.SolverTaskDescription
+$.simulationMetadata.solverTaskDesc.numTrials	Integer 1
+$.simulationMetadata.solverTaskDesc.fieldTaskType	Integer 0
+$.simulationMetadata.solverTaskDesc.fieldSensitivityParameter	null
+$.simulationMetadata.solverTaskDesc.fieldSimulation	null
+$.simulationMetadata.solverTaskDesc.fieldTimeBounds	cbit.vcell.solver.TimeBounds
+$.simulationMetadata.solverTaskDesc.fieldTimeBounds.fieldStartingTime	Double 0.0
+$.simulationMetadata.solverTaskDesc.fieldTimeBounds.fieldEndingTime	Double 20.0
+$.simulationMetadata.solverTaskDesc.fieldTimeStep	cbit.vcell.solver.TimeStep
+$.simulationMetadata.solverTaskDesc.fieldTimeStep.fieldMinimumTimeStep	Double 0.0
+$.simulationMetadata.solverTaskDesc.fieldTimeStep.fieldDefaultTimeStep	Double 0.1
+$.simulationMetadata.solverTaskDesc.fieldTimeStep.fieldMaximumTimeStep	Double 0.5
+$.simulationMetadata.solverTaskDesc.fieldErrorTolerance	cbit.vcell.solver.ErrorTolerance
+$.simulationMetadata.solverTaskDesc.fieldErrorTolerance.fieldAbsoluteErrorTolerance	Double 1.0E-9
+$.simulationMetadata.solverTaskDesc.fieldErrorTolerance.fieldRelativeErrorTolerance	Double 1.0E-7
+$.simulationMetadata.solverTaskDesc.fieldSolverDescription	enum cbit.vcell.solver.SolverDescription.CombinedSundials
+$.simulationMetadata.solverTaskDesc.fieldUseSymbolicJacobian	Boolean false
+$.simulationMetadata.solverTaskDesc.fieldOutputTimeSpec	cbit.vcell.solver.UniformOutputTimeSpec
+$.simulationMetadata.solverTaskDesc.fieldOutputTimeSpec.fieldOutputTimeStep	Double 0.25
+$.simulationMetadata.solverTaskDesc.fieldNonspatialStochOpt	null
+$.simulationMetadata.solverTaskDesc.fieldNonspatialStochHybridOpt	null
+$.simulationMetadata.solverTaskDesc.stopAtSpatiallyUniformErrorTolerance	null
+$.simulationMetadata.solverTaskDesc.bSerialParameterScan	Boolean false
+$.simulationMetadata.solverTaskDesc.smoldynSimulationOptions	null
+$.simulationMetadata.solverTaskDesc.nfsimSimulationOptions	null
+$.simulationMetadata.solverTaskDesc.langevinSimulationOptions	null
+$.simulationMetadata.solverTaskDesc.sundialsPdeSolverOptions	null
+$.simulationMetadata.solverTaskDesc.chomboSolverSpec	null
+$.simulationMetadata.solverTaskDesc.movingBoundarySolverOptions	null
+$.simulationMetadata.solverTaskDesc.bTimeoutDisabled	Boolean false
+$.simulationMetadata.solverTaskDesc.bBorderExtrapolationDisabled	Boolean false
+$.simulationMetadata.solverTaskDesc.numProcessors	Integer 1
+$.simulationMetadata.meshSpecX	null
+$.simulationMetadata.meshSpecY	null
+$.simulationMetadata.meshSpecZ	null
+$.simulationMetadata.scanCount	Integer 1
+$.simulationDocumentLink	cbit.vcell.server.BioModelLink
+$.simulationDocumentLink.bioModelKey	"2026120610"
+$.simulationDocumentLink.bioModelBranchId	"2026120611"
+$.simulationDocumentLink.bioModelName	"rpcwire-model"
+$.simulationDocumentLink.simContextKey	"2026120612"
+$.simulationDocumentLink.simContextBranchId	"2026120613"
+$.simulationDocumentLink.simContextName	"Application0"
+$.jobStatus	cbit.vcell.server.SimulationJobStatus
+$.jobStatus.fieldTimeDateStamp	null
+$.jobStatus.fieldVCSimID	@$.simulationMetadata.vcSimID
+$.jobStatus.fieldSubmitDate	java.util.Date 1767600000000
+$.jobStatus.fieldSchedulerStatus	enum cbit.vcell.server.SimulationJobStatus$SchedulerStatus.RUNNING
+$.jobStatus.fieldTaskID	Integer 7
+$.jobStatus.fieldSimulationMessage	cbit.vcell.solver.server.SimulationMessage
+$.jobStatus.fieldSimulationMessage.detailedState	enum cbit.vcell.solver.server.SimulationMessage$DetailedState.SOLVEREVENT_PROGRESS
+$.jobStatus.fieldSimulationMessage.message	"0.42"
+$.jobStatus.fieldSimulationMessage.htcJobId	null
+$.jobStatus.fieldServerID	org.vcell.util.document.VCellServerID
+$.jobStatus.fieldServerID.serverID	"REL"
+$.jobStatus.fieldJobIndex	Integer 0
+$.jobStatus.fieldSimulationQueueEntryStatus	cbit.vcell.server.SimulationQueueEntryStatus
+$.jobStatus.fieldSimulationQueueEntryStatus.fieldQueuePriority	Integer 2
+$.jobStatus.fieldSimulationQueueEntryStatus.fieldQueueDate	java.util.Date 1767600001000
+$.jobStatus.fieldSimulationQueueEntryStatus.fieldQueueID	enum cbit.vcell.server.SimulationJobStatus$SimulationQueueID.QUEUE_ID_NULL
+$.jobStatus.fieldSimulationExecutionStatus	cbit.vcell.server.SimulationExecutionStatus
+$.jobStatus.fieldSimulationExecutionStatus.fieldStartDate	java.util.Date 1767600005000
+$.jobStatus.fieldSimulationExecutionStatus.fieldLatestUpdateDate	java.util.Date 1767600060000
+$.jobStatus.fieldSimulationExecutionStatus.fieldEndDate	null
+$.jobStatus.fieldSimulationExecutionStatus.fieldComputeHost	"compute-node-1"
+$.jobStatus.fieldSimulationExecutionStatus.fieldHasData	Boolean true
+$.jobStatus.fieldSimulationExecutionStatus.fieldHtcJobID	cbit.vcell.server.HtcJobID
+$.jobStatus.fieldSimulationExecutionStatus.fieldHtcJobID.jobNumber	Long 123456
+$.jobStatus.fieldSimulationExecutionStatus.fieldHtcJobID.server	null
+$.jobStatus.fieldSimulationExecutionStatus.fieldHtcJobID.batchSystemType	enum cbit.vcell.server.HtcJobID$BatchSystemType.SLURM
+$.stateInfo	cbit.vcell.server.RunningStateInfo
+$.stateInfo.progress	Double 0.42
+$.stateInfo.timepoint	Double 8.4

@@ -382,6 +382,38 @@ jobs:
           -H 'Authorization: Bearer ${{ secrets.ACTION_TOKEN }}' \
           -H 'Content-Type: application/json' \
           --data "@body"
+    # A green run here looks finished, but no run of this kind publishes installers: that is a
+    # second, publish_installers_only run. A hand-run CD-sites used to end without saying so, and
+    # the site was left offering the previous release's desktop. Informational only.
+    - name: say that the installers are not published
+      env:
+        RELEASE: ${{ github.event.inputs.vcell_version }}.${{ github.event.inputs.vcell_build }}
+        SITE: ${{ github.event.inputs.vcell_site }}
+        SERVER_ONLY: ${{ github.event.inputs.server_only }}
+      run: |
+        if [ "$SERVER_ONLY" = "true" ]; then
+          MSG="server_only run: no desktop installers were built or published for $RELEASE on $SITE. webstart still offers the previous installers. To ship this release's desktop, run CD-sites with server_only=false, then publish."
+          echo "::warning title=Installers not published::$MSG"
+          { echo "### Installers not published"; echo; echo "$MSG"; } >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+        fi
+        PUBLISH="tools/release/publish-installers.sh $RELEASE $SITE $GITHUB_RUN_ID"
+        MSG="This run built $RELEASE's installers and rolled the server out, but did NOT publish the installers to webstart. After 'tools/release/verify-deploy.sh $RELEASE $SITE' passes, run: $PUBLISH (within 7 days, while this run's installers artifact exists). Skip this if tools/release/release-and-deploy.sh started this run: it publishes them itself after verifying."
+        echo "::warning title=Installers not published::$MSG"
+        {
+          echo "### Installers not published"
+          echo
+          echo "This run built the desktop installers for **$RELEASE** and rolled the **$SITE** server out. It did **not** publish the installers: the site's updater still offers the previous release until a separate publish run does (docs/RELEASING.md, \"How the order is enforced\")."
+          echo
+          echo "Once the rollout is verified, publish them (within 7 days, while this run's \`installers\` artifact exists):"
+          echo
+          echo '```'
+          echo "tools/release/verify-deploy.sh $RELEASE $SITE"
+          echo "$PUBLISH"
+          echo '```'
+          echo
+          echo "If \`tools/release/release-and-deploy.sh\` started this run, it does both itself."
+        } >> "$GITHUB_STEP_SUMMARY"
 
   # Publish-only run: publish the installers an earlier run built, after its server rollout is
   # verified (docs/RELEASING.md, "Order and rollback"). Dispatched by

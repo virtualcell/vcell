@@ -839,6 +839,9 @@ latest time for every `timeIndex`; and a storage change between two reads (rewri
 
 **Budget:** v2 p50 and p95 wall time ≤ RPC's, and v2 gzip bytes ≤ 1.1 × RPC bytes, per dataset size class. A miss
 blocks step 9 and is brought to the lead architect with the numbers.
+_Amended 2026-12-09 (lead architect, non-spatial design NS-8):_ a time excess under about 50 ms absolute at p50 or
+p95 does not count as a miss. The designs that measure against this budget (non-spatial results, 3D viewer data, time
+series, exports and post-processing) inherit it.
 
 **First run and its misses (2026-12-03, dev 8.3.7.09, 8 public simulations, 20 reads each way).** All reads were
 equivalent to RPC. Misses: (1) a fixed ~60 ms per v2 read, because the desktop's REST client built a new `HttpClient`

@@ -36,6 +36,10 @@ import java.util.TreeMap;
  */
 public interface UserMetaDbServer {
 	
+/**
+ * Special-user entries. Over RPC (answered by the api pod's {@code RpcRestlet}), only the signed-in user's own: for each
+ * claim they hold, a map holding only them and the claim's detail text (docs/api-v2-identity-events-design.md ID-3).
+ */
 TreeMap<SpecialUser.SPECIAL_CLAIM,TreeMap<User,String>> getSpecialUsers() throws DataAccessException;
 
 /**

@@ -550,6 +550,14 @@ owner's `userid`, a bound key, no CLOB read, the same SQL on Oracle and PostgreS
 about access. Tests: `FieldDataDbDriverSqlTest` (Oracle_IT, Oracle and PostgreSQL, with the PostgreSQL plan on both
 primary keys) and vcell-rest's field data endpoint tests (PostgreSQL, `init.sql`).
 
+The legacy RPC data reads use the same decisions (`org.vcell.access.RpcDataReadAccess`, vcell-server, called by vcell-api's
+`RpcRestlet` before a call reaches the data service): `canReadResults` for each simulation a call names (a CSV export's
+further simulations included), `canReadFieldData` for field data. The owner a call names locates the files, so it is
+compared with the database's: for a simulation one primary-key lookup of `vc_simulation` joined to `vc_userinfo`
+(`ownerRef`, `userid`; a bound key, the same SQL on Oracle and PostgreSQL, no new index), for field data
+`FieldDataDbDriver.fieldData`. Owners never change, so they are cached (10 minutes, 10,000 entries) beside the policy's
+own cache. Tests: `RpcDataReadAccessTest` (Fast) and `RpcDataReadAccessSqlTest` (Oracle_IT, Oracle and PostgreSQL).
+
 **Documents: owner, lists and support staff** (`AccessPolicy`; documents design §5.3, Q-12, build step 2). The four
 document types are BioModel, MathModel, geometry and image versions (`vc_biomodel`, `vc_mathmodel`, `vc_geometry`,
 `vc_image`). Everything below reads only the version row and `vc_group`, `vc_specialusers` and `vc_userinfo`, with bind
@@ -621,6 +629,16 @@ checks go through it. Admin status is cached for 60 s, so granting or revoking a
 (accepted by the lead architect 2026-11-30). Sched's per-scan exemption (`RunRequestProcessor.isAdmin`) and v1's usage
 summary (`AdminRestService`) keep their own checks until changed under the sched review gate or retired with v1
 (style guide §10.7).
+
+**Reading the claims for display.** `AccessPolicy.rolesOf` returns every claim a caller holds (for
+`GET /api/v2/users/me`); it shares `isAdmin`'s and `isVCellSupport`'s cache entries (one per caller and claim, read
+with one query on a cold cache) and authorizes nothing. `AccessPolicy.rolesChanged` forgets one user's cached claims in
+this process.
+
+**Who may read the table.** Over RPC (`getSpecialUsers`), a caller gets only their own entries: the api pod's handler
+(`RpcRestlet` → `RestDatabaseService.getSpecialUsers`) filters the table by the caller's key with
+`DbDriver.onlyEntriesOf`. In-process readers (sched's dispatch rules, vcell-admin) still read the whole table through
+`DatabaseServerImpl.getSpecialUsers`, unchanged.
 
 ## Images Shared by Geometries (`vc_image`)
 

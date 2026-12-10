@@ -824,7 +824,7 @@ SYSDBA route after a rehearsal on the Oracle test container (`database-design-pa
 | `simulation-job` (start) | the same writer: each job's `waiting` event commits with that job's row insert | on insert | settled by #2300 (Q1) |
 | `export-job` | the **export pod** (`ServerExportEventController`, where it publishes to AMQP `client-status` today, `:67-68,112`) | start, progress (at most every 10 s), completion, failure | The legacy JMS export path in the data service (`SimDataServer.java:143-146`, `ExportRequestListenerMQ`) gets no writer: decided 2026-12-01, it is treated as unused by `/api/v2`, to be confirmed from telemetry before v0 retires (plan §3.5) |
 | `announcement` | `PUT`/`DELETE /api/v2/admin/announcement` | on change | `ownerRef` NULL. The current text is also kept as a single row in a small `vc_announcement` table, so a client starting later reads it from #10 instead of the 24 h log |
-| `data-job` | the data service, with the Phase 3 port of background time series (D16) | | not in Phase 5 |
+| `data-job` | the data service, with the Phase 3 port of background time series (D16) | | not in Phase 5. _Amended 2026-12-09 (time-series design TS-5):_ no job and no `data-job` events; a request over the caps is `413`; the desktop splits long jobs into synchronous windows; the `Event` union stays open. |
 
 - **Progress is coalesced; transitions never are.** Solvers report every 5 s per job (§1.2), and a large
   parameter scan has hundreds of jobs. The 30 s interval is a starting value to tune on dev against
@@ -917,7 +917,7 @@ of a public model sees its runs' status through #4-#6, not through events.
 |---|---|---|
 | `SimJob` (`SimulationJobStatusEventRepresentation`) | `simulation-job` (`SimulationJobEvent.job` is the same `SimulationJob` record as in #2/#4) | the desktop's mapper rebuilds `SimulationJobStatusEvent` and feeds `ClientDocumentManager.updateServerSimulationStatusFromJobEvent` unchanged. Stale events are already discarded by task id (`SimulationStatus.java:598-606`) |
 | `ExportEvent` (and v1 `/export/status`) | `export-job` | one source instead of two |
-| `DataJob` | `data-job` | Phase 3 |
+| `DataJob` | `data-job` | Phase 3. _Amended 2026-12-09 (time-series design TS-5):_ no job and no `data-job` events; a request over the caps is `413`; the desktop splits long jobs into synchronous windows; the `Event` union stays open. |
 | `Broadcast` | `announcement`, plus #10 for the current text | v0's "replace" and "clear" become `PUT` and `DELETE` |
 | `timestamp` cursor | opaque `nextCursor` | no client clock, no per-pod clock |
 
@@ -1270,6 +1270,8 @@ as 8a. Against a server without `simulations.runs` the desktop does exactly what
   v2 log replaces v1 `/export/status`, which is no longer read, and the **v0 poll keeps running and all its events
   apply**: it is the connection's heartbeat, the only carrier of data-job events (v2 with Phase 3) and of export events
   from the legacy JMS export path (no v2 writer, §3.2), and a second source of job events and broadcasts.
+  _Amended 2026-12-09 (time-series design TS-5):_ no job and no `data-job` events; a request over the caps is `413`;
+  the desktop splits long jobs into synchronous windows; the `Event` union stays open.
   `V2EventSession.merge` delivers v0's events, then v2's:
   - **job events from both feeds are applied.** A v2 session would otherwise depend wholly on sched writing events
     (3b; its kill switch `vcell.eventlog.enabled`, or a sched without the writer), and its running simulations would
@@ -1533,7 +1535,7 @@ request, and sched carries it out. Built in step 2 (2c #2302 moved v1 and delete
 | P5-15 | Cursor expiry | judged by the cursor's issue time; `410` with a head cursor | ids have gaps, so the table cannot tell a deleted row from one that never existed |
 | P5-16 | Progress events | at most one per job per 30 s (tuned by measurement); transitions always | solver progress is every 5 s per job; scans have hundreds of jobs |
 | P5-17 | Event audience | owner only, plus announcements; site-scoped | today's behaviour; other readers use status reads |
-| P5-18 | Event scope in Phase 5 | `simulation-job`, `export-job`, `announcement`; `data-job` with Phase 3 | exports already have a v2-shaped producer; background time series becomes a job in Phase 3 |
+| P5-18 | Event scope in Phase 5 | `simulation-job`, `export-job`, `announcement`; `data-job` with Phase 3 | exports already have a v2-shaped producer; background time series becomes a job in Phase 3. _Amended 2026-12-09 (time-series design TS-5):_ no job and no `data-job` events; a request over the caps is `413`; the desktop splits long jobs into synchronous windows; the `Event` union stays open. |
 | P5-19 | Broadcasts | an `Announcement` singleton (#10/#11) plus an event on change | a client starting after 24 h still sees the current message, as v0 does today |
 | P5-20 | Cleanup | Quarkus `@Scheduled` in vcell-rest, 15 min, batched deletes | idempotent, so multiple replicas need no lock |
 | P5-21 | v1 start/stop | ~~decided 2026-11-28: unchanged~~ **revised 2026-11-30: v1 may change; v1 start/stop go through the request table and the copied state machine is deleted** ([`sched-run-request-proposal.md`](sched-run-request-proposal.md) §3.8) | the transition is fast and dev-only, so compatibility matters less; pyvcell needs no change because v1 status shows `START_REQUESTED` while a request is pending |

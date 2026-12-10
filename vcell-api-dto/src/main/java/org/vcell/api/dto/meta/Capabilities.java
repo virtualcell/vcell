@@ -44,6 +44,12 @@ public record Capabilities(
     public static final String FEATURE_USERS_PREFERENCES = "users.preferences";
 
     /**
+     * {@code GET /api/v2/users/me}: the signed-in user's VCell account and roles (docs/api-v2-identity-events-design.md
+     * §2, build step 1).
+     */
+    public static final String FEATURE_USERS_ME = "users.me";
+
+    /**
      * API v2 Phase 5, as one group (docs/api-v2-run-control-design.md §4.1, added with step 7): simulation run control
      * and run requests, run status (one simulation and a document's simulations), job lists, the event log
      * ({@code /api/v2/users/me/events}) and the announcement. A client uses all of them, or none, for a session.
@@ -135,6 +141,14 @@ public record Capabilities(
      * docs/api-v2-3d-viewer-data-design.md §4 B1-B4, VD-2).
      */
     public static final String FEATURE_DATA_FENICS_BUNDLE = "data.fenics-bundle";
+
+    /**
+     * {@code POST …/jobs/{jobIndex}/time-series/query}, {@code …/region-statistics/query} and {@code …/line-scan/query},
+     * and the same three under {@code /api/v2/data/field-data/{fieldDataId}}: values at element indexes over saved
+     * times, statistics of element regions, and a line scan along client-sampled elements, for finite-volume results
+     * (area {@code data}; docs/api-v2-time-series-design.md §3, TS-1, TS-4).
+     */
+    public static final String FEATURE_DATA_TIME_SERIES = "data.time-series";
 
     /** True if this server serves the given area. */
     public boolean servesArea(String area) {

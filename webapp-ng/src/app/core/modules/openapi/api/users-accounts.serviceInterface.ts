@@ -14,6 +14,7 @@ import { HttpHeaders }                                       from '@angular/comm
 import { Observable }                                        from 'rxjs';
 
 import { EventPage } from '../model/models';
+import { MyAccount } from '../model/models';
 import { Preferences } from '../model/models';
 import { Problem } from '../model/models';
 
@@ -25,6 +26,12 @@ import { Configuration }                                     from '../configurat
 export interface UsersAccountsServiceInterface {
     defaultHeaders: HttpHeaders;
     configuration: Configuration;
+
+    /**
+     * Get your VCell account and roles
+     * Returns the VCell account linked to the signed-in login: its user id and name, when it was linked, and the VCell roles it holds. Roles come from VCell\&#39;s database, never from a claim in the sign-in token; a change of roles shows within a minute. A login with no linked VCell account gets 200 with linked false and no roles. Anonymous callers get 401 (not-authenticated).
+     */
+    getMyAccount(extraHttpRequestParams?: any): Observable<MyAccount>;
 
     /**
      * Get your preferences

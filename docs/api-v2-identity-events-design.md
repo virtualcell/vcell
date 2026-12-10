@@ -192,9 +192,14 @@ enum VCellRole { ADMIN("admin"), POWER_USER("power-user"), PUBLICATION_EDITOR("p
 - **Roles** come from `vc_specialusers` through a new `AccessPolicy.rolesOf(User)`: the same `SPECIAL_CLAIMS` query as
   `isAdmin` (AP:570, one indexed read by `USERREF`), cached 60 s per caller like every `AccessPolicy` decision. An
   unknown claim value grants and shows nothing, as in `queryIsAdmin`. `isAdmin` stays the single admin check; this is
-  a read for display, never used to authorize (ID-8).
+  a read for display, never used to authorize (ID-8). _As built (#2508):_ the identity lookup before it
+  (`UserDbDriver.getUserIdentitiesFromSubjectAndIssuer`) and the whole-table read (`DbDriver.getSpecialUsers`) still
+  throw on an unknown claim value, as they did before, so such a row makes every v2 call of that user (and the RPC
+  B1 answer, and sched's read) fail with `500` rather than show nothing. Not changed here: the whole-table read is
+  under sched, and making those parsers skip unknown values is a separate change.
 - **No token claim is read** for roles (style §10.7).
-- `Cache-Control: no-store` (`@NoCache`, as `users/me/preferences`). Revoking a role shows within 60 s.
+- `Cache-Control: no-cache` (`@NoCache`, as `users/me/preferences`; corrected from "no-store" as built in #2508).
+  Revoking a role shows within 60 s.
 - Errors: problem+json (style §9); `500 internal-error` if the mapping or the claims cannot be read.
 
 ---
@@ -321,9 +326,12 @@ Each one PR.
 
 1. **Server.** `MyAccount`, `VCellRole` (vcell-api-dto), `MyAccountMapper` (vcell-api-mapping),
    `AccessPolicy.rolesOf`, `MyAccountResource` (`GET /api/v2/users/me`) in `org.vcell.restq.v2.users`; `users.me` in
-   capabilities; §7's server tests; v1 `getMe` removed (ID-9); spec and the three clients regenerated.
+   capabilities; §7's server tests; v1 `getMe` removed (ID-9); spec and the three clients regenerated. **Built in
+   #2508.**
 2. **RPC B1 narrowed** (ID-3, decided): `RpcRestlet` answers B1 with the caller's own entries only (same type,
-   wire-compatible), so released desktops behave the same.
+   wire-compatible), so released desktops behave the same. **Built in #2508** in the RPC handler
+   (`RestDatabaseService.getSpecialUsers`, which `RpcRestlet` calls), filtering by user key; `DatabaseServerImpl` and
+   sched are unchanged.
 3. **Desktop identity facade** (§6): sign-in, connection user (ID-6), `getSpecialUsers`.
 4. **webapp-ng** (§6.1): `users/me` for the identity pages and the role gates.
 5. **Auth0 roles unread** (ID-3): the augmentor stops copying `vcellapi.cam.uchc.edu/roles` into the identity (it keeps

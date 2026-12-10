@@ -253,6 +253,44 @@ public class FieldDataDatasetResourceTest {
             return real.read(id);
         }
 
+        /** Time series, statistics and line scans read (docs/api-v2-time-series-design.md, build step 4). */
+        final AtomicInteger timeSeriesReads = new AtomicInteger();
+        /** When set, reading a time series or line scan fails the test's request: the caps come before reading. */
+        volatile boolean refuseTimeSeriesReads;
+
+        @Override
+        public TimeSeriesPlan timeSeriesPlan(SimResampleInfoProvider id, org.vcell.util.document.TimeSeriesJobSpec spec,
+                                             int numTimes, cbit.vcell.solver.AnnotatedFunction[] clientFunctions)
+                throws DataAccessException {
+            touched.incrementAndGet();
+            return real.timeSeriesPlan(id, spec, numTimes, clientFunctions);
+        }
+
+        @Override
+        public org.vcell.util.document.TimeSeriesJobResults timeSeries(SimResampleInfoProvider id,
+                org.vcell.util.document.TimeSeriesJobSpec spec, cbit.vcell.solver.AnnotatedFunction[] clientFunctions,
+                cbit.vcell.simdata.DataSetControllerImpl.TimeSeriesRule rule) throws DataAccessException {
+            touched.incrementAndGet();
+            timeSeriesReads.incrementAndGet();
+            if (refuseTimeSeriesReads) {
+                throw new AssertionError("a time series was read");
+            }
+            return real.timeSeries(id, spec, clientFunctions, rule);
+        }
+
+        @Override
+        public double[] lineScan(SimResampleInfoProvider id, String variable, double time, boolean volumeSelection,
+                                 cbit.vcell.math.VariableType selectionType, int[] sampledIndexes, int[] crossings,
+                                 cbit.vcell.solver.AnnotatedFunction[] clientFunctions) throws DataAccessException {
+            touched.incrementAndGet();
+            timeSeriesReads.incrementAndGet();
+            if (refuseTimeSeriesReads) {
+                throw new AssertionError("a line scan was read");
+            }
+            return real.lineScan(id, variable, time, volumeSelection, selectionType, sampledIndexes, crossings,
+                    clientFunctions);
+        }
+
         @Override
         public CartesianMesh mesh(SimResampleInfoProvider id) throws DataAccessException {
             touched.incrementAndGet();
@@ -388,6 +426,86 @@ public class FieldDataDatasetResourceTest {
         }
         assertEquals(0, reservations.reservedBytes(), "reserved bytes after the responses ended");
         assertEquals(0, reservations.openCount(), "open reservations after the responses ended");
+    }
+
+    // ------------------------------------------------------------------ time series, statistics, line scans (TS-1)
+
+    /**
+     * The three POSTs under {@code /field-data/{id}}: a time series of field data copied from FV_2D_101 is its field
+     * values at those elements, time by time; region statistics and a line scan answer 200; another user's is 404
+     * before storage.
+     */
+    @Test
+    public void timeSeriesOfFieldDataAreItsFieldValues() throws Exception {
+        ExternalDataIdentifier edi = copied(NAGIOS, MeshResourceTest.FV_2D_101);
+        DatasetInfo info = infoOf(Caller.BOB, edi);
+        DatasetVariable v = info.variables().stream().filter(x -> !x.function() && x.kind() == VariableKind.VOLUME)
+                .findFirst().orElseThrow();
+        String meshId = info.meshes().get(0).meshId();
+        int last = info.times().size() - 1;
+        // three elements inside the variable's domain (one twice) and one outside, from its field at time 0
+        List<Double> first = valuesOf(edi, v.name(), 0, null, "application/json").values();
+        List<Integer> in = new java.util.ArrayList<>();
+        Integer out = null;
+        for (int i = 0; i < first.size() && (in.size() < 3 || out == null); i += 37) {
+            if (first.get(i) != null && in.size() < 3) {
+                in.add(i);
+            } else if (first.get(i) == null && out == null) {
+                out = i;
+            }
+        }
+        assertEquals(3, in.size(), "elements inside the domain");
+        List<Integer> points = out == null ? List.of(in.get(0), in.get(1), in.get(0), in.get(2))
+                : List.of(in.get(0), out, in.get(0), in.get(2));
+        var window = new org.vcell.api.dto.data.TimeWindow(0, last, 1);
+        var q = new org.vcell.api.dto.data.TimeSeriesQuery(meshId, window, List.of(new org.vcell.api.dto.data.TimeSeriesRequest(
+                v.name(), new org.vcell.api.dto.data.IndexPoints(org.vcell.api.dto.data.IndexPoints.KIND, points, null))), null);
+        String base = "/api/v2/data/field-data/" + edi.getKey() + "/";
+        Response r = as(Caller.BOB).contentType("application/json").body(objectMapper.writeValueAsString(q))
+                .post(base + "time-series/query");
+        assertEquals(200, r.statusCode(), r.asString());
+        var ts = objectMapper.readValue(r.asString(), org.vcell.api.dto.data.TimeSeries.class);
+        List<Double> values = ts.series().get(0).values();
+        int times = last + 1;
+        int compared = 0;
+        for (int t = 0; t <= last; t++) {
+            List<Double> field = valuesOf(edi, v.name(), t, null, "application/json").values();
+            for (int p = 0; p < points.size(); p++) {
+                Double f = field.get(points.get(p));
+                // outside the variable's domain field values are null (FM-5); a time series gives the stored value, as RPC
+                if (f != null) {
+                    assertEquals(f, values.get(p * times + t), v.name() + " point " + p + " time " + t);
+                    compared++;
+                } else {
+                    assertTrue(values.get(p * times + t) != null, "a time series has a value outside the domain too");
+                }
+            }
+        }
+        assertTrue(compared >= 3 * times, compared + " in-domain comparisons");
+        int a = in.get(0);
+        var rq = new org.vcell.api.dto.data.RegionStatisticsQuery(meshId, window, List.of(
+                new org.vcell.api.dto.data.RegionStatisticsRequest(v.name(), new org.vcell.api.dto.data.ElementRanges(
+                        org.vcell.api.dto.data.ElementRanges.KIND, List.of(List.of(in.get(0), in.get(2)))))), null);
+        as(Caller.BOB).contentType("application/json").body(objectMapper.writeValueAsString(rq))
+                .post(base + "region-statistics/query").then().statusCode(200);
+        var lq = new org.vcell.api.dto.data.LineScanQuery(meshId, last, v.name(), org.vcell.api.dto.data.LineScanSelection.VOLUME,
+                new org.vcell.api.dto.data.IndexPoints(org.vcell.api.dto.data.IndexPoints.KIND, List.of(a, a + 1, a + 2), null), null);
+        Response line = as(Caller.BOB).contentType("application/json").body(objectMapper.writeValueAsString(lq))
+                .post(base + "line-scan/query");
+        assertEquals(200, line.statusCode(), line.asString());
+        List<Double> field = valuesOf(edi, v.name(), last, null, "application/json").values();
+        List<Double> scanned = objectMapper.readValue(line.asString(), org.vcell.api.dto.data.LineScan.class).values();
+        for (int j = 0; j < 3; j++) {
+            if (field.get(a + j) != null) {
+                assertEquals(field.get(a + j), scanned.get(j), "line scan sample " + j);
+            }
+        }
+        ExternalDataIdentifier others = copied(OTHER_OWNER, MeshResourceTest.FV_2D_101);
+        int before = storage.touched.get();
+        assertProblem(as(Caller.BOB).contentType("application/json").body(objectMapper.writeValueAsString(q))
+                .post("/api/v2/data/field-data/" + others.getKey() + "/time-series/query"), 404, ProblemType.NOT_FOUND);
+        assertEquals(before, storage.touched.get(), "another's field data: refused before storage");
+        assertReservationsReleased();
     }
 
     // ------------------------------------------------------------------ the access matrix (DM §2.5 row 2, DM-17)

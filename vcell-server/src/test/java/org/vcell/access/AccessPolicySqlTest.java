@@ -15,6 +15,7 @@ import org.vcell.db.DatabaseSyntax;
 import org.vcell.db.KeyFactory;
 import org.vcell.util.DataAccessException;
 import org.vcell.util.document.KeyValue;
+import org.vcell.util.document.SpecialUser.SPECIAL_CLAIM;
 import org.vcell.util.document.User;
 
 import java.sql.Connection;
@@ -26,6 +27,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
@@ -52,8 +54,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * <p>The tables are stand-ins with only the columns the policy reads, under their real names, plus the indexes
  * {@code SQLCreateAllTables} creates for it. Fixture keys:
  * <pre>
- *   users   OWNER 101, MEMBER 102 (in group 500), OTHER 103 (publicationEditors + an unknown claim),
- *           ADMIN 104 ('admins'), LEGACY_ADMIN 105 ('special0', the old admin value), STRAY 106 (in vc_group 1)
+ *   users   OWNER 101, MEMBER 102 (in group 500; 'special1', the old powerUsers value), OTHER 103
+ *           (publicationEditors + an unknown claim), ADMIN 104 ('admins'), LEGACY_ADMIN 105 ('special0', the old
+ *           admin value, and 'publication', the old publicationEditors value), STRAY 106 (in vc_group 1)
  *   group   500 = {MEMBER}; 0 and 1 belong to the void user, as in production
  * </pre>
  * Documents are owned by OWNER unless noted; privacy 1 = private, 0 = public, 500 = shared with group 500.
@@ -336,12 +339,14 @@ public class AccessPolicySqlTest {
 		checkGeometryMatchesLegacy(db, policy, failures);
 		checkFieldData(policy, failures);
 		checkAdmin(policy, failures);
+		checkRoles(policy, failures);
 		assertTrue(failures.isEmpty(), label + ": " + failures.size() + " rows wrong:\n  " + String.join("\n  ", failures));
 
 		cacheKeepsADecisionForTheTtlOnly(db);
 		accessChangedForgetsTheDecisionsItCanChange(db);
 		anAccessChangeDuringALoadDoesNotKeepTheStaleDecision(db);
 		databaseFailureIsThrownAndNotCached(db);
+		rolesShareTheClaimCacheAndRolesChangedForgetsThem(db);
 	}
 
 	// ------------------------------------------------------------------------------------------------------
@@ -664,6 +669,32 @@ public class AccessPolicySqlTest {
 						new org.vcell.util.document.SpecialUser.SPECIAL_CLAIM[]{org.vcell.util.document.SpecialUser.SPECIAL_CLAIM.admins})), false);
 	}
 
+	/** {@link AccessPolicy#rolesOf}: every claim from the database, old values included; never from the User object. */
+	private static void checkRoles(AccessPolicy p, List<String> f) throws DataAccessException {
+		roles(f, "admins claim", p.rolesOf(ADMIN), EnumSet.of(SPECIAL_CLAIM.admins));
+		roles(f, "old 'special0' and 'publication' values", p.rolesOf(LEGACY_ADMIN),
+				EnumSet.of(SPECIAL_CLAIM.admins, SPECIAL_CLAIM.publicationEditors));
+		roles(f, "old 'special1' value", p.rolesOf(MEMBER), EnumSet.of(SPECIAL_CLAIM.powerUsers));
+		roles(f, "a known and an unknown claim: the unknown one is left out", p.rolesOf(OTHER),
+				EnumSet.of(SPECIAL_CLAIM.publicationEditors));
+		roles(f, "no claim", p.rolesOf(OWNER), EnumSet.noneOf(SPECIAL_CLAIM.class));
+		roles(f, "anonymous", p.rolesOf(ANONYMOUS), EnumSet.noneOf(SPECIAL_CLAIM.class));
+		roles(f, "claims on the User object are ignored",
+				p.rolesOf(new org.vcell.util.document.SpecialUser("owner", new KeyValue("101"),
+						new SPECIAL_CLAIM[]{SPECIAL_CLAIM.admins, SPECIAL_CLAIM.powerUsers})), EnumSet.noneOf(SPECIAL_CLAIM.class));
+		for (User u : new User[]{OWNER, MEMBER, OTHER, ADMIN, LEGACY_ADMIN, STRAY, ANONYMOUS}) {
+			String who = u == null ? "anonymous" : u.getName();
+			check(f, "rolesOf agrees with isAdmin: " + who, p.rolesOf(u).contains(SPECIAL_CLAIM.admins), p.isAdmin(u));
+			check(f, "rolesOf agrees with isVCellSupport: " + who, p.rolesOf(u).contains(SPECIAL_CLAIM.vcellSupport), p.isVCellSupport(u));
+		}
+	}
+
+	private static void roles(List<String> f, String row, Set<SPECIAL_CLAIM> actual, Set<SPECIAL_CLAIM> expected) {
+		if (!actual.equals(expected)) {
+			f.add("rolesOf: " + row + ": expected " + expected + ", got " + actual);
+		}
+	}
+
 	private static void results(AccessPolicy p, List<String> f, String row, User caller, int sim, boolean expected) throws DataAccessException {
 		check(f, "results: " + row, p.canReadResults(caller, new KeyValue(Integer.toString(sim))), expected);
 	}
@@ -912,11 +943,56 @@ public class AccessPolicySqlTest {
 		assertTrue(policy.canReadImage(MEMBER, image), label + "image: the failure was not cached");
 	}
 
+	/**
+	 * {@link AccessPolicy#rolesOf} uses {@link AccessPolicy#isAdmin}'s cache (ID-8): a cold cache is one query for every
+	 * claim, a second read none, and {@code isAdmin} is then answered from the same entry; within the TTL a revoked
+	 * claim still shows, and {@link AccessPolicy#rolesChanged} forgets that user's claims (and only theirs) at once.
+	 */
+	private static void rolesShareTheClaimCacheAndRolesChangedForgetsThem(TestConnections db) throws Exception {
+		AtomicInteger connections = new AtomicInteger();
+		ConnectionFactory counting = new TestConnections(db.url, db.user, db.password, db.syntax) {
+			@Override
+			public Connection getConnection(Object lock) throws SQLException {
+				connections.incrementAndGet();
+				return super.getConnection(lock);
+			}
+		};
+		Ticker frozen = new Ticker() {
+			@Override public long read() { return 0; }
+		};
+		AccessPolicy policy = new AccessPolicy(counting, Duration.ofSeconds(60), 100, frozen);
+		String label = db.syntax + ": ";
+
+		assertEquals(EnumSet.of(SPECIAL_CLAIM.admins), policy.rolesOf(ADMIN), label + "admin's roles");
+		assertEquals(1, connections.get(), label + "a cold cache reads every claim in one query");
+		assertEquals(EnumSet.of(SPECIAL_CLAIM.admins), policy.rolesOf(ADMIN), label + "admin's roles again");
+		assertTrue(policy.isAdmin(ADMIN), label + "isAdmin");
+		assertEquals(1, connections.get(), label + "the second read and isAdmin are answered from the cache");
+		assertEquals(EnumSet.of(SPECIAL_CLAIM.publicationEditors), policy.rolesOf(OTHER), label + "another user's roles");
+		try (Connection con = db.open(); Statement stmt = con.createStatement()) {
+			stmt.executeUpdate("DELETE FROM vc_specialusers WHERE userRef IN (103, 104)");
+		}
+		try {
+			assertEquals(EnumSet.of(SPECIAL_CLAIM.admins), policy.rolesOf(ADMIN), label + "within the TTL the cached claims stand");
+			policy.rolesChanged(ADMIN);
+			assertEquals(EnumSet.noneOf(SPECIAL_CLAIM.class), policy.rolesOf(ADMIN), label + "rolesChanged: the claims are re-read");
+			assertFalse(policy.isAdmin(ADMIN), label + "rolesChanged: isAdmin is re-read too (the same entry)");
+			assertEquals(EnumSet.of(SPECIAL_CLAIM.publicationEditors), policy.rolesOf(OTHER),
+					label + "rolesChanged forgets only that user's claims");
+		} finally {
+			try (Connection con = db.open(); Statement stmt = con.createStatement()) {
+				stmt.executeUpdate("INSERT INTO vc_specialusers VALUES (60, 'admins', 104)");
+				stmt.executeUpdate("INSERT INTO vc_specialusers VALUES (62, 'publicationEditors', 103)");
+				stmt.executeUpdate("INSERT INTO vc_specialusers VALUES (63, 'someFutureClaim', 103)");
+			}
+		}
+	}
+
 	// ------------------------------------------------------------------------------------------------------
 	// fixtures
 	// ------------------------------------------------------------------------------------------------------
 
-	private static void createTables(Connection con, DatabaseSyntax syntax) throws SQLException {
+	static void createTables(Connection con, DatabaseSyntax syntax) throws SQLException {
 		// as init.sql: bigint keys on PostgreSQL, NUMBER on Oracle
 		String n = syntax == DatabaseSyntax.ORACLE ? "NUMBER" : "BIGINT";
 		String v = syntax == DatabaseSyntax.ORACLE ? "VARCHAR2(255)" : "VARCHAR(255)";
@@ -949,7 +1025,7 @@ public class AccessPolicySqlTest {
 		}
 	}
 
-	private static void insertFixtures(Connection con) throws SQLException {
+	static void insertFixtures(Connection con) throws SQLException {
 		try (Statement s = con.createStatement()) {
 			for (int u : new int[]{0, 101, 102, 103, 104, 105, 106}) {
 				s.executeUpdate("INSERT INTO vc_userinfo VALUES (" + u + ")");
@@ -963,6 +1039,9 @@ public class AccessPolicySqlTest {
 			s.executeUpdate("INSERT INTO vc_specialusers VALUES (61, 'special0', 105)");
 			s.executeUpdate("INSERT INTO vc_specialusers VALUES (62, 'publicationEditors', 103)");
 			s.executeUpdate("INSERT INTO vc_specialusers VALUES (63, 'someFutureClaim', 103)");
+			// old claim values: they show in rolesOf, and authorize nothing in this policy
+			s.executeUpdate("INSERT INTO vc_specialusers VALUES (64, 'special1', 102)");
+			s.executeUpdate("INSERT INTO vc_specialusers VALUES (65, 'publication', 105)");
 
 			// simulations (owner OWNER; privacy deliberately PUBLIC on all of them: the column is not used)
 			for (int sim : new int[]{1001, 1002, 1003, 1004, 1005, 1006, 1008, 1011, 1012, 1013, 1014, 1016}) {

@@ -2366,6 +2366,258 @@ public class SimulationDataApi {
     return localVarRequestBuilder;
   }
   /**
+   * Get the values of field data along a sampled curve at one saved time
+   * Returns the values of a variable, a stored function or one of the body&#39;s functions at one saved time at the elements the client sampled along a drawn curve, in order: volume elements or regions of a volume selection (with, per sample, the membrane element crossed there or -1), membrane elements or regions of a membrane selection. Functions are evaluated over the whole field, as the desktop&#39;s line scans show them. JSON only. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset&#39;s info; not cached. Finite-volume results only. As for a job&#39;s results; Readable by the field data&#39;s owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist.
+   * @param fieldDataId The field data set. (required)
+   * @param orgVcellApiDtoDataLineScanQuery  (required)
+   * @return org.vcell.api.dto.data.LineScan
+   * @throws ApiException if fails to make API call
+   */
+  public org.vcell.api.dto.data.LineScan queryFieldDataLineScan(String fieldDataId, org.vcell.api.dto.data.LineScanQuery orgVcellApiDtoDataLineScanQuery) throws ApiException {
+    ApiResponse<org.vcell.api.dto.data.LineScan> localVarResponse = queryFieldDataLineScanWithHttpInfo(fieldDataId, orgVcellApiDtoDataLineScanQuery);
+    return localVarResponse.getData();
+  }
+
+  /**
+   * Get the values of field data along a sampled curve at one saved time
+   * Returns the values of a variable, a stored function or one of the body&#39;s functions at one saved time at the elements the client sampled along a drawn curve, in order: volume elements or regions of a volume selection (with, per sample, the membrane element crossed there or -1), membrane elements or regions of a membrane selection. Functions are evaluated over the whole field, as the desktop&#39;s line scans show them. JSON only. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset&#39;s info; not cached. Finite-volume results only. As for a job&#39;s results; Readable by the field data&#39;s owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist.
+   * @param fieldDataId The field data set. (required)
+   * @param orgVcellApiDtoDataLineScanQuery  (required)
+   * @return ApiResponse&lt;org.vcell.api.dto.data.LineScan&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<org.vcell.api.dto.data.LineScan> queryFieldDataLineScanWithHttpInfo(String fieldDataId, org.vcell.api.dto.data.LineScanQuery orgVcellApiDtoDataLineScanQuery) throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = queryFieldDataLineScanRequestBuilder(fieldDataId, orgVcellApiDtoDataLineScanQuery);
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("queryFieldDataLineScan", localVarResponse);
+        }
+        return new ApiResponse<org.vcell.api.dto.data.LineScan>(
+          localVarResponse.statusCode(),
+          localVarResponse.headers().map(),
+          localVarResponse.body() == null ? null : memberVarObjectMapper.readValue(localVarResponse.body(), new TypeReference<org.vcell.api.dto.data.LineScan>() {}) // closes the InputStream
+        );
+      } finally {
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder queryFieldDataLineScanRequestBuilder(String fieldDataId, org.vcell.api.dto.data.LineScanQuery orgVcellApiDtoDataLineScanQuery) throws ApiException {
+    // verify the required parameter 'fieldDataId' is set
+    if (fieldDataId == null) {
+      throw new ApiException(400, "Missing the required parameter 'fieldDataId' when calling queryFieldDataLineScan");
+    }
+    // verify the required parameter 'orgVcellApiDtoDataLineScanQuery' is set
+    if (orgVcellApiDtoDataLineScanQuery == null) {
+      throw new ApiException(400, "Missing the required parameter 'orgVcellApiDtoDataLineScanQuery' when calling queryFieldDataLineScan");
+    }
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/api/v2/data/field-data/{fieldDataId}/line-scan/query"
+        .replace("{fieldDataId}", ApiClient.urlEncode(fieldDataId.toString()));
+
+    localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+
+    localVarRequestBuilder.header("Content-Type", "application/json");
+    localVarRequestBuilder.header("Accept", "application/json, application/problem+json");
+
+    try {
+      byte[] localVarPostBody = memberVarObjectMapper.writeValueAsBytes(orgVcellApiDtoDataLineScanQuery);
+      localVarRequestBuilder.method("POST", HttpRequest.BodyPublishers.ofByteArray(localVarPostBody));
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
+  /**
+   * Get statistics of field data element regions over saved times
+   * Returns, for each region of the body (1 to 64, answered in order: a variable and element ranges [start, end] into its values, order and repeats kept), per saved time of the window: min, max, mean and sum, and, when the mesh&#39;s element sizes are known, weightedMean and integral (weighted by element volume or membrane area) with the region&#39;s size. Only the region&#39;s elements in its variable&#39;s own domain are used (count; the others are missingCount), and a non-finite value makes every statistic of that time non-finite (the statistics contract; these differ from the desktop&#39;s RPC answers where a region crosses compartments or holds NaN). As an Arrow IPC stream (one row per region and time, region-major: &#39;region&#39; int32, &#39;min&#39;, &#39;max&#39;, &#39;mean&#39;, &#39;sum&#39;, nullable &#39;weightedMean&#39; and &#39;integral&#39;; metadata vcell.meshId, vcell.timeIndexes, vcell.times, vcell.regions and vcell.rowCount) or JSON. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset&#39;s info; not cached. Finite-volume results only. As for a job&#39;s results; Readable by the field data&#39;s owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist.
+   * @param fieldDataId The field data set. (required)
+   * @param orgVcellApiDtoDataRegionStatisticsQuery  (required)
+   * @return org.vcell.api.dto.data.RegionStatistics
+   * @throws ApiException if fails to make API call
+   */
+  public org.vcell.api.dto.data.RegionStatistics queryFieldDataRegionStatistics(String fieldDataId, org.vcell.api.dto.data.RegionStatisticsQuery orgVcellApiDtoDataRegionStatisticsQuery) throws ApiException {
+    ApiResponse<org.vcell.api.dto.data.RegionStatistics> localVarResponse = queryFieldDataRegionStatisticsWithHttpInfo(fieldDataId, orgVcellApiDtoDataRegionStatisticsQuery);
+    return localVarResponse.getData();
+  }
+
+  /**
+   * Get statistics of field data element regions over saved times
+   * Returns, for each region of the body (1 to 64, answered in order: a variable and element ranges [start, end] into its values, order and repeats kept), per saved time of the window: min, max, mean and sum, and, when the mesh&#39;s element sizes are known, weightedMean and integral (weighted by element volume or membrane area) with the region&#39;s size. Only the region&#39;s elements in its variable&#39;s own domain are used (count; the others are missingCount), and a non-finite value makes every statistic of that time non-finite (the statistics contract; these differ from the desktop&#39;s RPC answers where a region crosses compartments or holds NaN). As an Arrow IPC stream (one row per region and time, region-major: &#39;region&#39; int32, &#39;min&#39;, &#39;max&#39;, &#39;mean&#39;, &#39;sum&#39;, nullable &#39;weightedMean&#39; and &#39;integral&#39;; metadata vcell.meshId, vcell.timeIndexes, vcell.times, vcell.regions and vcell.rowCount) or JSON. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset&#39;s info; not cached. Finite-volume results only. As for a job&#39;s results; Readable by the field data&#39;s owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist.
+   * @param fieldDataId The field data set. (required)
+   * @param orgVcellApiDtoDataRegionStatisticsQuery  (required)
+   * @return ApiResponse&lt;org.vcell.api.dto.data.RegionStatistics&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<org.vcell.api.dto.data.RegionStatistics> queryFieldDataRegionStatisticsWithHttpInfo(String fieldDataId, org.vcell.api.dto.data.RegionStatisticsQuery orgVcellApiDtoDataRegionStatisticsQuery) throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = queryFieldDataRegionStatisticsRequestBuilder(fieldDataId, orgVcellApiDtoDataRegionStatisticsQuery);
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("queryFieldDataRegionStatistics", localVarResponse);
+        }
+        return new ApiResponse<org.vcell.api.dto.data.RegionStatistics>(
+          localVarResponse.statusCode(),
+          localVarResponse.headers().map(),
+          localVarResponse.body() == null ? null : memberVarObjectMapper.readValue(localVarResponse.body(), new TypeReference<org.vcell.api.dto.data.RegionStatistics>() {}) // closes the InputStream
+        );
+      } finally {
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder queryFieldDataRegionStatisticsRequestBuilder(String fieldDataId, org.vcell.api.dto.data.RegionStatisticsQuery orgVcellApiDtoDataRegionStatisticsQuery) throws ApiException {
+    // verify the required parameter 'fieldDataId' is set
+    if (fieldDataId == null) {
+      throw new ApiException(400, "Missing the required parameter 'fieldDataId' when calling queryFieldDataRegionStatistics");
+    }
+    // verify the required parameter 'orgVcellApiDtoDataRegionStatisticsQuery' is set
+    if (orgVcellApiDtoDataRegionStatisticsQuery == null) {
+      throw new ApiException(400, "Missing the required parameter 'orgVcellApiDtoDataRegionStatisticsQuery' when calling queryFieldDataRegionStatistics");
+    }
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/api/v2/data/field-data/{fieldDataId}/region-statistics/query"
+        .replace("{fieldDataId}", ApiClient.urlEncode(fieldDataId.toString()));
+
+    localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+
+    localVarRequestBuilder.header("Content-Type", "application/json");
+    localVarRequestBuilder.header("Accept", "application/json, application/vnd.apache.arrow.stream, application/problem+json");
+
+    try {
+      byte[] localVarPostBody = memberVarObjectMapper.writeValueAsBytes(orgVcellApiDtoDataRegionStatisticsQuery);
+      localVarRequestBuilder.method("POST", HttpRequest.BodyPublishers.ofByteArray(localVarPostBody));
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
+  /**
+   * Get the values of field data at element indexes over saved times
+   * Returns, for each series of the body (1 to 64, answered in order: a variable, a stored function or one of the body&#39;s functions, and up to 65,536 element indexes into its values: volume elements, membrane elements, volume regions or membrane regions by its kind), its values at those elements at each saved time of the window (fromTimeIndex to toTimeIndex, every every-th), as the desktop&#39;s time plots and kymographs read them. A single series may give, per index, the membrane element crossed there (crossingMembraneIndices, -1 for none), whose adjacent value replaces the volume value as the desktop&#39;s line plots show it. Values are in [series][point][time] order. As an Arrow IPC stream (one float64 column &#39;value&#39;; schema metadata vcell.meshId, vcell.timeIndexes, vcell.times, vcell.series and vcell.rowCount, which a reader must check) or JSON. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset&#39;s info; not cached. Finite-volume results only. As for a job&#39;s results; Readable by the field data&#39;s owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist.
+   * @param fieldDataId The field data set. (required)
+   * @param orgVcellApiDtoDataTimeSeriesQuery  (required)
+   * @return org.vcell.api.dto.data.TimeSeries
+   * @throws ApiException if fails to make API call
+   */
+  public org.vcell.api.dto.data.TimeSeries queryFieldDataTimeSeries(String fieldDataId, org.vcell.api.dto.data.TimeSeriesQuery orgVcellApiDtoDataTimeSeriesQuery) throws ApiException {
+    ApiResponse<org.vcell.api.dto.data.TimeSeries> localVarResponse = queryFieldDataTimeSeriesWithHttpInfo(fieldDataId, orgVcellApiDtoDataTimeSeriesQuery);
+    return localVarResponse.getData();
+  }
+
+  /**
+   * Get the values of field data at element indexes over saved times
+   * Returns, for each series of the body (1 to 64, answered in order: a variable, a stored function or one of the body&#39;s functions, and up to 65,536 element indexes into its values: volume elements, membrane elements, volume regions or membrane regions by its kind), its values at those elements at each saved time of the window (fromTimeIndex to toTimeIndex, every every-th), as the desktop&#39;s time plots and kymographs read them. A single series may give, per index, the membrane element crossed there (crossingMembraneIndices, -1 for none), whose adjacent value replaces the volume value as the desktop&#39;s line plots show it. Values are in [series][point][time] order. As an Arrow IPC stream (one float64 column &#39;value&#39;; schema metadata vcell.meshId, vcell.timeIndexes, vcell.times, vcell.series and vcell.rowCount, which a reader must check) or JSON. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset&#39;s info; not cached. Finite-volume results only. As for a job&#39;s results; Readable by the field data&#39;s owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist.
+   * @param fieldDataId The field data set. (required)
+   * @param orgVcellApiDtoDataTimeSeriesQuery  (required)
+   * @return ApiResponse&lt;org.vcell.api.dto.data.TimeSeries&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<org.vcell.api.dto.data.TimeSeries> queryFieldDataTimeSeriesWithHttpInfo(String fieldDataId, org.vcell.api.dto.data.TimeSeriesQuery orgVcellApiDtoDataTimeSeriesQuery) throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = queryFieldDataTimeSeriesRequestBuilder(fieldDataId, orgVcellApiDtoDataTimeSeriesQuery);
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("queryFieldDataTimeSeries", localVarResponse);
+        }
+        return new ApiResponse<org.vcell.api.dto.data.TimeSeries>(
+          localVarResponse.statusCode(),
+          localVarResponse.headers().map(),
+          localVarResponse.body() == null ? null : memberVarObjectMapper.readValue(localVarResponse.body(), new TypeReference<org.vcell.api.dto.data.TimeSeries>() {}) // closes the InputStream
+        );
+      } finally {
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder queryFieldDataTimeSeriesRequestBuilder(String fieldDataId, org.vcell.api.dto.data.TimeSeriesQuery orgVcellApiDtoDataTimeSeriesQuery) throws ApiException {
+    // verify the required parameter 'fieldDataId' is set
+    if (fieldDataId == null) {
+      throw new ApiException(400, "Missing the required parameter 'fieldDataId' when calling queryFieldDataTimeSeries");
+    }
+    // verify the required parameter 'orgVcellApiDtoDataTimeSeriesQuery' is set
+    if (orgVcellApiDtoDataTimeSeriesQuery == null) {
+      throw new ApiException(400, "Missing the required parameter 'orgVcellApiDtoDataTimeSeriesQuery' when calling queryFieldDataTimeSeries");
+    }
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/api/v2/data/field-data/{fieldDataId}/time-series/query"
+        .replace("{fieldDataId}", ApiClient.urlEncode(fieldDataId.toString()));
+
+    localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+
+    localVarRequestBuilder.header("Content-Type", "application/json");
+    localVarRequestBuilder.header("Accept", "application/json, application/vnd.apache.arrow.stream, application/problem+json");
+
+    try {
+      byte[] localVarPostBody = memberVarObjectMapper.writeValueAsBytes(orgVcellApiDtoDataTimeSeriesQuery);
+      localVarRequestBuilder.method("POST", HttpRequest.BodyPublishers.ofByteArray(localVarPostBody));
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
+  /**
    * Get the values of one variable at one saved time, with functions of the caller&#39;s own
    * Returns what getFieldValues returns, for a variable that may also be one of the functions the body defines: expressions of the dataset&#39;s variables, its stored functions, t, x, y, z and each other, in VCell&#39;s infix syntax, evaluated on the server as the desktop&#39;s own output functions are. Each function may give the compartment or membrane it is defined on (values outside it are missing) and its kind (one value per volume element, membrane element, volume region or membrane region; inferred from its variables when absent). At most 50 functions in a body of at most 64 KB; an expression calls only the built-in math functions and vcRegionVolume, vcRegionArea, normalX, normalY and vcGrad (field data functions are refused); each, with the functions it uses substituted, has at most 10,000 operations 250 levels deep, and its evaluation over the field&#39;s values is limited in work. Readable by whoever can read the dataset&#39;s info. A POST is not cached: the response carries the valuesVersion but no ETag, and conditional headers are ignored.
    * @param simulationId The simulation. (required)
@@ -2444,6 +2696,279 @@ public class SimulationDataApi {
 
     try {
       byte[] localVarPostBody = memberVarObjectMapper.writeValueAsBytes(orgVcellApiDtoDataFieldValuesQuery);
+      localVarRequestBuilder.method("POST", HttpRequest.BodyPublishers.ofByteArray(localVarPostBody));
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
+  /**
+   * Get the values along a sampled curve at one saved time
+   * Returns the values of a variable, a stored function or one of the body&#39;s functions at one saved time at the elements the client sampled along a drawn curve, in order: volume elements or regions of a volume selection (with, per sample, the membrane element crossed there or -1), membrane elements or regions of a membrane selection. Functions are evaluated over the whole field, as the desktop&#39;s line scans show them. JSON only. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset&#39;s info; not cached. Finite-volume results only.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param orgVcellApiDtoDataLineScanQuery  (required)
+   * @return org.vcell.api.dto.data.LineScan
+   * @throws ApiException if fails to make API call
+   */
+  public org.vcell.api.dto.data.LineScan queryLineScan(String simulationId, String jobIndex, org.vcell.api.dto.data.LineScanQuery orgVcellApiDtoDataLineScanQuery) throws ApiException {
+    ApiResponse<org.vcell.api.dto.data.LineScan> localVarResponse = queryLineScanWithHttpInfo(simulationId, jobIndex, orgVcellApiDtoDataLineScanQuery);
+    return localVarResponse.getData();
+  }
+
+  /**
+   * Get the values along a sampled curve at one saved time
+   * Returns the values of a variable, a stored function or one of the body&#39;s functions at one saved time at the elements the client sampled along a drawn curve, in order: volume elements or regions of a volume selection (with, per sample, the membrane element crossed there or -1), membrane elements or regions of a membrane selection. Functions are evaluated over the whole field, as the desktop&#39;s line scans show them. JSON only. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset&#39;s info; not cached. Finite-volume results only.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param orgVcellApiDtoDataLineScanQuery  (required)
+   * @return ApiResponse&lt;org.vcell.api.dto.data.LineScan&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<org.vcell.api.dto.data.LineScan> queryLineScanWithHttpInfo(String simulationId, String jobIndex, org.vcell.api.dto.data.LineScanQuery orgVcellApiDtoDataLineScanQuery) throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = queryLineScanRequestBuilder(simulationId, jobIndex, orgVcellApiDtoDataLineScanQuery);
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("queryLineScan", localVarResponse);
+        }
+        return new ApiResponse<org.vcell.api.dto.data.LineScan>(
+          localVarResponse.statusCode(),
+          localVarResponse.headers().map(),
+          localVarResponse.body() == null ? null : memberVarObjectMapper.readValue(localVarResponse.body(), new TypeReference<org.vcell.api.dto.data.LineScan>() {}) // closes the InputStream
+        );
+      } finally {
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder queryLineScanRequestBuilder(String simulationId, String jobIndex, org.vcell.api.dto.data.LineScanQuery orgVcellApiDtoDataLineScanQuery) throws ApiException {
+    // verify the required parameter 'simulationId' is set
+    if (simulationId == null) {
+      throw new ApiException(400, "Missing the required parameter 'simulationId' when calling queryLineScan");
+    }
+    // verify the required parameter 'jobIndex' is set
+    if (jobIndex == null) {
+      throw new ApiException(400, "Missing the required parameter 'jobIndex' when calling queryLineScan");
+    }
+    // verify the required parameter 'orgVcellApiDtoDataLineScanQuery' is set
+    if (orgVcellApiDtoDataLineScanQuery == null) {
+      throw new ApiException(400, "Missing the required parameter 'orgVcellApiDtoDataLineScanQuery' when calling queryLineScan");
+    }
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/line-scan/query"
+        .replace("{simulationId}", ApiClient.urlEncode(simulationId.toString()))
+        .replace("{jobIndex}", ApiClient.urlEncode(jobIndex.toString()));
+
+    localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+
+    localVarRequestBuilder.header("Content-Type", "application/json");
+    localVarRequestBuilder.header("Accept", "application/json, application/problem+json");
+
+    try {
+      byte[] localVarPostBody = memberVarObjectMapper.writeValueAsBytes(orgVcellApiDtoDataLineScanQuery);
+      localVarRequestBuilder.method("POST", HttpRequest.BodyPublishers.ofByteArray(localVarPostBody));
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
+  /**
+   * Get statistics of element regions over saved times
+   * Returns, for each region of the body (1 to 64, answered in order: a variable and element ranges [start, end] into its values, order and repeats kept), per saved time of the window: min, max, mean and sum, and, when the mesh&#39;s element sizes are known, weightedMean and integral (weighted by element volume or membrane area) with the region&#39;s size. Only the region&#39;s elements in its variable&#39;s own domain are used (count; the others are missingCount), and a non-finite value makes every statistic of that time non-finite (the statistics contract; these differ from the desktop&#39;s RPC answers where a region crosses compartments or holds NaN). As an Arrow IPC stream (one row per region and time, region-major: &#39;region&#39; int32, &#39;min&#39;, &#39;max&#39;, &#39;mean&#39;, &#39;sum&#39;, nullable &#39;weightedMean&#39; and &#39;integral&#39;; metadata vcell.meshId, vcell.timeIndexes, vcell.times, vcell.regions and vcell.rowCount) or JSON. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset&#39;s info; not cached. Finite-volume results only.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param orgVcellApiDtoDataRegionStatisticsQuery  (required)
+   * @return org.vcell.api.dto.data.RegionStatistics
+   * @throws ApiException if fails to make API call
+   */
+  public org.vcell.api.dto.data.RegionStatistics queryRegionStatistics(String simulationId, String jobIndex, org.vcell.api.dto.data.RegionStatisticsQuery orgVcellApiDtoDataRegionStatisticsQuery) throws ApiException {
+    ApiResponse<org.vcell.api.dto.data.RegionStatistics> localVarResponse = queryRegionStatisticsWithHttpInfo(simulationId, jobIndex, orgVcellApiDtoDataRegionStatisticsQuery);
+    return localVarResponse.getData();
+  }
+
+  /**
+   * Get statistics of element regions over saved times
+   * Returns, for each region of the body (1 to 64, answered in order: a variable and element ranges [start, end] into its values, order and repeats kept), per saved time of the window: min, max, mean and sum, and, when the mesh&#39;s element sizes are known, weightedMean and integral (weighted by element volume or membrane area) with the region&#39;s size. Only the region&#39;s elements in its variable&#39;s own domain are used (count; the others are missingCount), and a non-finite value makes every statistic of that time non-finite (the statistics contract; these differ from the desktop&#39;s RPC answers where a region crosses compartments or holds NaN). As an Arrow IPC stream (one row per region and time, region-major: &#39;region&#39; int32, &#39;min&#39;, &#39;max&#39;, &#39;mean&#39;, &#39;sum&#39;, nullable &#39;weightedMean&#39; and &#39;integral&#39;; metadata vcell.meshId, vcell.timeIndexes, vcell.times, vcell.regions and vcell.rowCount) or JSON. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset&#39;s info; not cached. Finite-volume results only.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param orgVcellApiDtoDataRegionStatisticsQuery  (required)
+   * @return ApiResponse&lt;org.vcell.api.dto.data.RegionStatistics&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<org.vcell.api.dto.data.RegionStatistics> queryRegionStatisticsWithHttpInfo(String simulationId, String jobIndex, org.vcell.api.dto.data.RegionStatisticsQuery orgVcellApiDtoDataRegionStatisticsQuery) throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = queryRegionStatisticsRequestBuilder(simulationId, jobIndex, orgVcellApiDtoDataRegionStatisticsQuery);
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("queryRegionStatistics", localVarResponse);
+        }
+        return new ApiResponse<org.vcell.api.dto.data.RegionStatistics>(
+          localVarResponse.statusCode(),
+          localVarResponse.headers().map(),
+          localVarResponse.body() == null ? null : memberVarObjectMapper.readValue(localVarResponse.body(), new TypeReference<org.vcell.api.dto.data.RegionStatistics>() {}) // closes the InputStream
+        );
+      } finally {
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder queryRegionStatisticsRequestBuilder(String simulationId, String jobIndex, org.vcell.api.dto.data.RegionStatisticsQuery orgVcellApiDtoDataRegionStatisticsQuery) throws ApiException {
+    // verify the required parameter 'simulationId' is set
+    if (simulationId == null) {
+      throw new ApiException(400, "Missing the required parameter 'simulationId' when calling queryRegionStatistics");
+    }
+    // verify the required parameter 'jobIndex' is set
+    if (jobIndex == null) {
+      throw new ApiException(400, "Missing the required parameter 'jobIndex' when calling queryRegionStatistics");
+    }
+    // verify the required parameter 'orgVcellApiDtoDataRegionStatisticsQuery' is set
+    if (orgVcellApiDtoDataRegionStatisticsQuery == null) {
+      throw new ApiException(400, "Missing the required parameter 'orgVcellApiDtoDataRegionStatisticsQuery' when calling queryRegionStatistics");
+    }
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/region-statistics/query"
+        .replace("{simulationId}", ApiClient.urlEncode(simulationId.toString()))
+        .replace("{jobIndex}", ApiClient.urlEncode(jobIndex.toString()));
+
+    localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+
+    localVarRequestBuilder.header("Content-Type", "application/json");
+    localVarRequestBuilder.header("Accept", "application/json, application/vnd.apache.arrow.stream, application/problem+json");
+
+    try {
+      byte[] localVarPostBody = memberVarObjectMapper.writeValueAsBytes(orgVcellApiDtoDataRegionStatisticsQuery);
+      localVarRequestBuilder.method("POST", HttpRequest.BodyPublishers.ofByteArray(localVarPostBody));
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
+  /**
+   * Get the values at element indexes over saved times
+   * Returns, for each series of the body (1 to 64, answered in order: a variable, a stored function or one of the body&#39;s functions, and up to 65,536 element indexes into its values: volume elements, membrane elements, volume regions or membrane regions by its kind), its values at those elements at each saved time of the window (fromTimeIndex to toTimeIndex, every every-th), as the desktop&#39;s time plots and kymographs read them. A single series may give, per index, the membrane element crossed there (crossingMembraneIndices, -1 for none), whose adjacent value replaces the volume value as the desktop&#39;s line plots show it. Values are in [series][point][time] order. As an Arrow IPC stream (one float64 column &#39;value&#39;; schema metadata vcell.meshId, vcell.timeIndexes, vcell.times, vcell.series and vcell.rowCount, which a reader must check) or JSON. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset&#39;s info; not cached. Finite-volume results only.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param orgVcellApiDtoDataTimeSeriesQuery  (required)
+   * @return org.vcell.api.dto.data.TimeSeries
+   * @throws ApiException if fails to make API call
+   */
+  public org.vcell.api.dto.data.TimeSeries queryTimeSeries(String simulationId, String jobIndex, org.vcell.api.dto.data.TimeSeriesQuery orgVcellApiDtoDataTimeSeriesQuery) throws ApiException {
+    ApiResponse<org.vcell.api.dto.data.TimeSeries> localVarResponse = queryTimeSeriesWithHttpInfo(simulationId, jobIndex, orgVcellApiDtoDataTimeSeriesQuery);
+    return localVarResponse.getData();
+  }
+
+  /**
+   * Get the values at element indexes over saved times
+   * Returns, for each series of the body (1 to 64, answered in order: a variable, a stored function or one of the body&#39;s functions, and up to 65,536 element indexes into its values: volume elements, membrane elements, volume regions or membrane regions by its kind), its values at those elements at each saved time of the window (fromTimeIndex to toTimeIndex, every every-th), as the desktop&#39;s time plots and kymographs read them. A single series may give, per index, the membrane element crossed there (crossingMembraneIndices, -1 for none), whose adjacent value replaces the volume value as the desktop&#39;s line plots show it. Values are in [series][point][time] order. As an Arrow IPC stream (one float64 column &#39;value&#39;; schema metadata vcell.meshId, vcell.timeIndexes, vcell.times, vcell.series and vcell.rowCount, which a reader must check) or JSON. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset&#39;s info; not cached. Finite-volume results only.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param orgVcellApiDtoDataTimeSeriesQuery  (required)
+   * @return ApiResponse&lt;org.vcell.api.dto.data.TimeSeries&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<org.vcell.api.dto.data.TimeSeries> queryTimeSeriesWithHttpInfo(String simulationId, String jobIndex, org.vcell.api.dto.data.TimeSeriesQuery orgVcellApiDtoDataTimeSeriesQuery) throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = queryTimeSeriesRequestBuilder(simulationId, jobIndex, orgVcellApiDtoDataTimeSeriesQuery);
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("queryTimeSeries", localVarResponse);
+        }
+        return new ApiResponse<org.vcell.api.dto.data.TimeSeries>(
+          localVarResponse.statusCode(),
+          localVarResponse.headers().map(),
+          localVarResponse.body() == null ? null : memberVarObjectMapper.readValue(localVarResponse.body(), new TypeReference<org.vcell.api.dto.data.TimeSeries>() {}) // closes the InputStream
+        );
+      } finally {
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder queryTimeSeriesRequestBuilder(String simulationId, String jobIndex, org.vcell.api.dto.data.TimeSeriesQuery orgVcellApiDtoDataTimeSeriesQuery) throws ApiException {
+    // verify the required parameter 'simulationId' is set
+    if (simulationId == null) {
+      throw new ApiException(400, "Missing the required parameter 'simulationId' when calling queryTimeSeries");
+    }
+    // verify the required parameter 'jobIndex' is set
+    if (jobIndex == null) {
+      throw new ApiException(400, "Missing the required parameter 'jobIndex' when calling queryTimeSeries");
+    }
+    // verify the required parameter 'orgVcellApiDtoDataTimeSeriesQuery' is set
+    if (orgVcellApiDtoDataTimeSeriesQuery == null) {
+      throw new ApiException(400, "Missing the required parameter 'orgVcellApiDtoDataTimeSeriesQuery' when calling queryTimeSeries");
+    }
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/time-series/query"
+        .replace("{simulationId}", ApiClient.urlEncode(simulationId.toString()))
+        .replace("{jobIndex}", ApiClient.urlEncode(jobIndex.toString()));
+
+    localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+
+    localVarRequestBuilder.header("Content-Type", "application/json");
+    localVarRequestBuilder.header("Accept", "application/json, application/vnd.apache.arrow.stream, application/problem+json");
+
+    try {
+      byte[] localVarPostBody = memberVarObjectMapper.writeValueAsBytes(orgVcellApiDtoDataTimeSeriesQuery);
       localVarRequestBuilder.method("POST", HttpRequest.BodyPublishers.ofByteArray(localVarPostBody));
     } catch (IOException e) {
       throw new ApiException(e);

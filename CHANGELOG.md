@@ -15,22 +15,205 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 ## [Unreleased]
 
 ### Added
-- Desktop: the 3D viewer's data can be read over `/api/v2` (thin v2 step 10,
-  `docs/api-v2-3d-viewer-data-design.md`), behind a new switch that is **off by default**:
-  `-Dvcell.desktop.dataV2.viewerData=true`. With it on, the FEniCSx bundle reads (file, files, samples, located
-  samples), the VTU reads of Chombo and moving-boundary results (variables, meshes, field values) and Chombo meshes go to
-  the v2 endpoints instead of RPC, with RPC's answers unchanged (an absent bundle file is still `null`, batched reads
-  still answer a prefix). A signed-out user can then view public Chombo and moving-boundary results in the 3D viewer.
-  With it off (the default) these calls stay on RPC.
+- API: `GET /api/v2/users/me` (`getMyAccount`) answers the signed-in user's VCell account: `linked`, `userId`,
+  `userName`, `linkedAt` and `roles` (`admin`, `power-user`, `publication-editor`, `support`). Roles come from VCell's
+  database (`vc_specialusers`), never from a claim in the sign-in token, and a change shows within a minute. A login
+  with no linked VCell account gets `200` with `linked: false` and no roles; anonymous callers get `401`. New feature
+  group `users.me` in `GET /api/v2/capabilities` (`docs/api-v2-identity-events-design.md`, build step 1).
+- API v2: time series, region statistics and line scans (docs/api-v2-time-series-design.md):
+  `POST /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/time-series/query`, `…/region-statistics/query` and
+  `…/line-scan/query`, and the same under `/api/v2/data/field-data/{fieldDataId}`; JSON, and Arrow for the first two.
+  Finite-volume, Chombo and moving-boundary results. Caps (413): a 1 MB body, 64 series or regions, 65,536 points, 2^24 result values and
+  2^27 values read (a quarter for signed-out callers). Capability feature `data.time-series`.
 
 ### Changed
 - `/api/v2`: support read access extends to a shared model's simulations and geometry. For a model a user has shared
   with VCell support, support staff can now also read its simulations' results and run status and its geometry, as
   any reader of the model can; still read-only (no save, delete, sharing, curation, start or stop).
-- Desktop installers: prod (`rel`) installers are now built with the browser 3D field viewer and FEniCSx **on**
+- RPC `getSpecialUsers` returns only the caller's own entries (the same type, so every released desktop reads it
+  unchanged: both of its callers ask only whether the signed-in user is a power user). Server code that needs every
+  user's entries reads them in-process (`docs/api-v2-identity-events-design.md` ID-3).
+- API v2 region statistics follow the statistics contract P-4 (TS-7), so they can differ from the desktop's RPC
+  answers: only elements in the variable's own domain count (with `count` and `missingCount`); a NaN value makes `min`
+  and `max` NaN; each region of a request uses its own variable's weights (RPC used the first variable's, and failed when
+  regions differed in length). A function of time read from a time other than the first saved one, or with a step, is
+  evaluated at the time read (RPC evaluated it at the wrong saved time).
+  On Chombo results the solver's "no value" sentinel is NaN in time series and missing in region statistics (FM-8;
+  RPC returned it as the number 1.23456789e300). Moving-boundary time series of small regions, which fail over RPC,
+  are served.
+
+### Removed
+- API consumers: `GET /api/v1/users/me` (`getMe`) is removed, with its `Identity` schema, from the spec and the
+  generated Java, Python and TypeScript clients (`UsersResourceApi.getMe`, `get_me`). No VCell client called it. Use
+  `GET /api/v2/users/me` (`getMyAccount`) for the signed-in user's account and VCell roles; `GET
+  /api/v1/users/mappedUser` stays for now (`docs/api-v2-identity-events-design.md` ID-9).
+
+## [8.3.10.01] - 2026-12-09
+
+**Highlights.** Dev and stage desktop installers now read non-spatial results (ODE, stochastic, NFSim, SpringSaLaD)
+and the 3D viewer's data over `/api/v2`, so signed-out users of those sites can open public non-spatial results and
+view public FEniCSx, Chombo and moving-boundary results in the 3D viewer; prod installers keep both switches off until
+the Dec 29 release candidate decides. `rest-data` keeps per-pod caches of parsed non-spatial tables and FEniCSx meshes
+for faster re-reads. RPC data reads and `/api/v0/simdata` check read access by the same rules as `/api/v2`. Export ids
+are now random, and an optional export file retention sweep is available, off by default. FEniCSx gets help pages and
+is listed as "FEniCSx Finite Element". Functions of Chombo results now open in the 3D viewer, and the RPC wire
+pins restore the desktop's job list for running jobs.
+
+### Added
+- Desktop (#2504): the 3D viewer's data can be read over `/api/v2` (thin v2 step 10,
+  `docs/api-v2-3d-viewer-data-design.md`), behind a new switch that is **off by default**:
+  `-Dvcell.desktop.dataV2.viewerData=true`. With it on, the FEniCSx bundle reads (file, files, samples, located
+  samples) and the VTU reads of Chombo and moving-boundary results (variables, meshes, field values) go to the v2
+  endpoints instead of RPC, with RPC's answers unchanged (an absent bundle file is still `null`, batched reads still
+  answer a prefix). A signed-out user can then view public Chombo and moving-boundary results in the 3D viewer. With it
+  off (the default) these calls stay on RPC.
+- Desktop (#2520): a Chombo result's mesh is read over `/api/v2` (`meshes/{meshId}/chombo-file`) whatever the 3D viewer
+  switch says (lead architect, 2026-12-09); only `-Dvcell.desktop.dataV2=false` sends it to RPC. A signed-out user can
+  open public Chombo results in the 2D viewer with the 3D viewer switch off, as 8.1's guests could.
+- Data service (#2523): an optional daily retention sweep for the legacy export directory, **off by default**
+  (`VCELL_EXPORT_LEGACY_RETENTION_ENABLED`). When on, it removes export files (`<id>.<ext>` directly in the directory)
+  older than `VCELL_EXPORT_LEGACY_RETENTION_DAYS` (default 30) by modification time, and is a dry run that only logs
+  counts and bytes unless `VCELL_EXPORT_LEGACY_RETENTION_DRYRUN=false`. Sites that share an export volume enable it on
+  one site only. See `docs/RELEASING.md` (export retention).
+- Desktop (#2521): non-spatial results (ODE, stochastic, NFSim, SpringSaLaD) can be read over `/api/v2` (NS-6, desktop
+  step 6 of `docs/api-v2-nonspatial-results-design.md`), behind a new switch that is **off by default**:
+  `-Dvcell.desktop.dataV2.nonSpatial=true`. With it on, opening a non-spatial result reads its table
+  (`…/tables/values`), the Langevin batch tables, the SpringSaLaD trajectory and the NFSim species from the v2
+  endpoints instead of RPC (`getODEData`, `getLangevinBatchResultSet`, `getLangevinTrajectory`,
+  `getNFSimMolecularConfigurations`), deciding from the dataset's `info` which to read, so an ODE open is two requests
+  instead of four RPCs. A signed-out user can then open and plot public non-spatial results, as 8.1 guests could
+  (`RELEASING.md` item 13). With it off (the default) these calls stay on RPC, and `-Dvcell.desktop.dataV2=false` turns
+  it off too. Failures are reported, never retried over RPC.
+- Help (#2517): pages for the FEniCSx finite-element solver (what it supports and does not, when to choose it), for
+  running it on the servers or as a Docker quick run, and for the browser 3D field viewer. They are linked from the
+  contents, Numerical Solvers, the Simulation Editor, the spatial results overview, Geometry and Kinematics, and the
+  Solver tab's "?" for FEniCSx opens the FEniCSx page.
+- Developers (#2503): the access rules the `/api/v2` documents endpoints will use (`AccessPolicy.isOwner`,
+  `listPredicate`, `canReadVersion`, documents design build step 2). No endpoint and no DDL yet.
+
+### Changed
+- Desktop installers (#2522): dev (`alpha`) and stage (`test`) installers are now built with non-spatial results over
+  `/api/v2` **on** (`-Dvcell.desktop.dataV2.nonSpatial=true`, NS-6), so a signed-out user of those sites can open and
+  plot public ODE, stochastic, NFSim and SpringSaLaD results; prod (`rel`) installers keep it **off** until the Dec 29
+  release candidate decides. A new per-site gate, `_client_datav2_nonspatial_enabled` in
+  `docker/swarm/serverconfig-uch.sh` (site config key `VCELL_DATAV2_NONSPATIAL_ENABLED`, install4j compiler variable
+  `dataV2NonSpatialEnabled`), carries it into the four launcher vmoptions blocks exactly as the 3D viewer data gate
+  does; every step falls back to `false`.
+- Desktop installers (#2509): dev (`alpha`) and stage (`test`) installers are now built with the 3D viewer's data over
+  `/api/v2` **on** (`-Dvcell.desktop.dataV2.viewerData=true`), so a signed-out user of those sites can open public
+  FEniCSx, Chombo and moving-boundary results in the 3D viewer; prod (`rel`) installers keep it **off** until the
+  Dec 29 release candidate decides, after a soak on dev (lead architect, 2026-12-09). A new per-site gate,
+  `_client_datav2_viewerdata_enabled` in `docker/swarm/serverconfig-uch.sh` (site config key
+  `VCELL_DATAV2_VIEWERDATA_ENABLED`, install4j compiler variable `dataV2ViewerDataEnabled`), carries it into the four
+  launcher vmoptions blocks, as the field viewer and FEniCSx gates do; every step falls back to `false`.
+- Desktop installers (#2502): prod (`rel`) installers are now built with the browser 3D field viewer and FEniCSx **on**
   (`-Dvcell.fieldViewer.enabled=true`, `-Dvcell.fenics.enabled=true`), like dev and stage; both go live on prod at the
   Jan 5, 2027 cutover (team decision 2026-12-07, superseding #2471's prod default). The per-site gates stay in
   `docker/swarm/serverconfig-uch.sh` as a kill switch. Affects only prod installer builds.
+- API v2 (`rest-data`, NS-7, #2505): re-reads of a non-spatial table (`GET .../jobs/{job}/tables/{table}`, ODE `values`
+  and the SpringSaLaD batch tables) are answered from a per-pod cache of parsed tables instead of re-parsing the
+  results file. The dev soak found re-reads of 173 MB and 612 MB `.ida` results 21x slower than RPC, whose data service
+  caches the parsed block. The cache is keyed by the table's version (the `ETag`'s basis: the files' `stat`s and the
+  task id), so a changed result is never served from it; it holds at most `vcell.api.data.table-cache-bytes` (64 MB),
+  least recently used first, inside the existing `inflight-bytes` memory budget, and gives way to reads that need that
+  budget. Concurrent reads of one table parse it once. A cached read reserves only what its response holds, not the
+  parse's upper bound. RPC and the shared `Cachetable` are unchanged.
+- rest-data (#2515): `located-samples/query` (B4, the 3D viewer's located FEniCSx samples) keeps parsed segment meshes
+  for re-reads instead of re-parsing the VTU mesh on every request (new `vcell.api.data.mesh-cache-bytes`, 64 MB,
+  retained from `inflight-bytes` like the non-spatial table cache; `vcell_api_data_mesh_cache_bytes` gauge). The dev
+  soak found it slower than RPC D10 (p50 96 vs 56 ms) on a 23,205-tetrahedron moving mesh; on a mesh of that size a
+  re-read now takes about half the time and allocates 10 MB less. Answers are unchanged.
+- Exports (RPC and `/api/v1/export`, #2523): export job ids, which also name the export files, are now random positive
+  63-bit values from `SecureRandom`, as decided for v2 exports (EX-4). They stay numeric (`long`), so desktops,
+  the event mapper and the desktop's export history are unchanged; ids are now up to 19 digits long.
+- Desktop (#2517): the FEniCSx solver is listed as "FEniCSx Finite Element", no longer "(Experimental)". Only the label
+  shown changes; VCML and the database keep the name `FEniCSx`. `/api/v2` job summaries carry the label, so the former
+  one is still recognized when mapped back (`SolverDescription.fromDisplayLabel`).
+
+### Fixed
+- Data service (#2519): functions of Chombo results in the 3D viewer (VTU field values,
+  `/api/v2/data/.../vtu/field-values` and RPC `getVtuMeshData`) failed with `500` ("unable to find data for variable
+  x"): the evaluation looked every name up as a variable stored in the cell's own domain. Functions are now evaluated
+  as the 2D viewer evaluates them: `x`, `y`, `z` are the cell centre, `t` the time, a function of other functions is
+  substituted, and a variable stored only in another domain is NaN there. A function that has no values on the VTU
+  mesh (a size or field function, a Chombo membrane function, which RPC answered as all zeros) is now `400`
+  `unsupported-variable` with the reason, shown by the desktop. Moving-boundary membrane variables answer "no VTU
+  values" (`400`) instead of failing to evaluate (`500`).
+- RPC wire (#2518): the desktop's jobs dialog (`getSimpleJobStatus`) reads job lists that include a running job
+  again. `RunningStateInfo` and `RefinementRoi` are pinned back to their earlier `serialVersionUID`s (equal to
+  8.1.9.03's), and the 32 other classes that reply carries are pinned at their current values (wire unchanged).
+  `getSimpleJobStatus` is now in the wire gate's live scope.
+- Desktop (#2517): each FEniCSx refusal now gives its own remedy instead of "Choose another spatial solver, or use an
+  analytic geometry", which read as if image geometries were refused. A CSG geometry is told to convert to an image or
+  analytic geometry, an image geometry in a moving-boundary application to use an analytic one, and the
+  moving-boundary refusals (more than one moving membrane, non-diffusing species, math without Dilution) get remedies
+  of their own.
+
+### Security
+- Data service (#2524): RPC data reads (results, field data, exports) check read access, by the same rules as `/api/v2`.
+- Legacy API (#2526): `/api/v0/simdata` checks read access to a simulation's results, by the same rules as `/api/v2`.
+
+### Notes for API consumers
+- No `/api/v1/` schema changes in this build. `/api/v1/export` job ids are now random and up to 19 digits long (still
+  a `long`); clients that stored them as 32-bit integers must widen them.
+- `/api/v2` data: VTU field values (`.../vtu/field-values`) of a Chombo function are now answered instead of `500`; a
+  function with no values on the VTU mesh, and a moving-boundary membrane variable, are `400` `unsupported-variable`.
+  Non-spatial table and FEniCSx located-sample answers are unchanged; re-reads are served from per-pod caches.
+- RPC wire: `RunningStateInfo` and `RefinementRoi` return to their earlier `serialVersionUID`s. Dev and stage desktops
+  8.3.7.14 through 8.3.9.01 (8.3.7.19 and later for `RefinementRoi`) fail to read a job list containing a running job
+  until they update to this build; prod (8.1) desktops are unaffected.
+
+## [8.3.9.01] - 2026-12-08
+
+**Highlights.** Long Langevin (SpringSaLaD) batch runs show their estimated duration as soon as the solver
+reports it, instead of waiting for the first progress, and the progress dialog's Cancel button shows the
+normal arrow cursor while a task runs.
+
+### Fixed
+- Desktop (#2500): a Langevin batch run shows its estimated duration in the simulation status while its
+  progress is still 0. The client used to ignore job events that changed only the estimate, so on a long
+  batch, where progress can stay at 0 for hours, no estimate appeared until progress moved.
+- Desktop (#2500): the Cancel button of the progress dialog shows the arrow cursor; the rest of the window
+  keeps the busy cursor while the task runs.
+
+### Changed
+- Developers (#2501): CLAUDE.md rule to list AI-written help changes in DOCUMENTATION-TO-REVIEW when they
+  are merged.
+
+## [8.3.8.01] - 2026-12-08
+
+**Highlights.** The model editor's tables get a delete (and, where it applies, copy or duplicate) button on each row
+and an Add row at the bottom, in place of the tool-bar buttons. Parameter estimation tasks are listed, and each task
+is a node in the Model Navigator. Server failures are reported in plain words, with the error report offered.
+
+### Changed
+- Desktop (#2499): the Applications & Simulations tab shows the applications above the Run Queue (it was beside
+  it). Each application's row has a copy button (Copy, Copy As) and a trash can that asks before deleting; the last
+  row, **Add Application...**, offers the kinds of application. **Compare Applications...**, **Open Detailed Run
+  View...** and a search share the Run Queue's title line, which counts the runs listed ("2 Running: 5 Total (40%)").
+  Selecting applications lists only their runs; clicking a table's empty space clears its selection.
+- Desktop (#2499): the same row buttons in the Physiology tables (Structures, Reactions, Species, Molecules,
+  Observables: Delete, and Duplicate where a row can be duplicated, each asking before deleting), in Simulations
+  (Copy and Delete, Delete not offered while a simulation runs) and in Parameter Estimation's Parameters (remove a
+  parameter from the estimation). Each table's last row adds an item (e.g. "Add Reaction or Rule...", **Add
+  Simulation**, **Add Parameters...**), replacing the tool bar's New buttons and the Species table's "(add new here)"
+  row. In each of these tables the Delete key deletes the selected rows, and Shift+F10 opens a menu of the row's
+  buttons.
+- Desktop (#2499): Parameter Estimation lists the application's tasks (what each estimates, its data, its best
+  fit), with Copy and Delete on each row and **Add Task...** as the last row; the task combo box and its
+  New/Copy/Delete buttons are gone. Each task is a node under Parameter Estimation in the Model Navigator, with
+  Parameters, Experimental Data Import, Experimental Data Mapping and Run Task under it; choosing a section in the
+  tree opens its tab, and choosing a tab moves the tree. The task, data and run icons are COPASI's (Artistic
+  License 2.0, with a README giving their source).
+- Desktop help (#2499): the Applications, Compare Applications, Simulations, the five Physiology tables and the
+  parameter estimation pages are updated to match.
+
+### Fixed
+- Desktop (#2499): a failure answered by the server is said plainly. A gateway's 502, 503 or 504 reads "The VCell
+  server is not answering right now ... please try again in a few minutes"; any other status shows the status and
+  its page's title, instead of the server's whole HTML page. A server failure (any 5xx) offers the error report.
+- Desktop (#2499): an error dialog that asks the user to tell Virtual Cell about a problem always offers the error
+  report, also when there is no exception to send; the report then says where the dialog was raised.
 
 ## [8.3.7.19] - 2026-12-07
 
@@ -52,6 +235,14 @@ redesigned welcome window and New Application form, and a sign-in left waiting i
   are updated to match.
 
 ### Fixed
+- RPC wire compatibility: the desktop's job list (`getSimpleJobStatus`, still sent over RPC for queries `/api/v2`
+  cannot answer) works again for desktops 8.2.0.09 to 8.3.7.13 when a listed job is running (earlier builds, 8.1 included, have a
+  different `SimulationMessage` UID and are refused at the prod cutover). #2451 had changed the computed
+  `serialVersionUID` of `RunningStateInfo`, so those desktops failed with `InvalidClassException`; it is pinned back to
+  its earlier value (the added `estimatedDurationSec` reads as `null` on either side). `RefinementRoi`, whose UID #2496
+  changed the same way, is pinned back too. `getSimpleJobStatus` now belongs to the wire gate's live scope, which pins
+  the 32 other classes it carries at their current values (wire unchanged). Desktops 8.3.7.14 to 8.3.9.01 (dev and
+  stage builds only) have the changed values and fail on such a job list until they update.
 - Desktop: a sign-in left waiting in the browser no longer blocks the client. Started with a saved sign-in whose
   browser session had expired, VCell waited up to 10 minutes for the browser while holding its task dispatcher, so a
   results viewer opened meanwhile stalled behind a modal "PDEDataViewer Setup..." progress dialog, again at every

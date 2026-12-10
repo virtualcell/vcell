@@ -74,6 +74,10 @@ public abstract class SpatialSelection implements java.io.Serializable, org.vcel
 				lengths[i] = accumDist;
 			}
 		}
+		/** The variable type the samples were taken for (the selection's): which elements the indexes number. */
+		public VariableType getVariableType(){
+			return varType;
+		}
 		public int[] getMembraneIndexesInOut(){
 			return membraneIndexesInOut;
 		}

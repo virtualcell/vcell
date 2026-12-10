@@ -149,6 +149,19 @@ Notes:
   the client. RPC trusted the client's `VtuVarInfo.functionExpression`, and Chombo evaluates it
   (`ChomboVtkFileWriter.evaluateFunction`). The Facade refuses a non-empty `OutputContext` with a
   `DataAccessException` before sending any request. No caller sends one.
+- **Functions on VTU meshes** (added 2026-12-09). Chombo evaluates a volume function per VTU cell
+  (`ChomboVtkFileWriter.evaluateFunction`) as the cartesian path does on a Chombo mesh: a variable stored in the cell's
+  domain is its value, `x`/`y`/`z` the cell centre on its level (`origin + (i + ½)·extent/N`), `t` the time, a variable
+  stored only in another domain NaN; functions of functions are substituted first (`DataSetControllerImpl`). Until
+  then every name was looked up as a variable of the cell's domain, so every function of `x` or of another domain's
+  variable was a `500` (dev, a two-domain run, 8.3.9.01). What the writers do not evaluate throws
+  `VtuFunctionNotEvaluatedException`, which V3 answers `400 validation-failed`, code `unsupported-variable`, with the
+  reason in the detail: a function calling `vcRegionVolume`, `vcRegionArea` or a field, a name that is no variable of
+  the results, and a Chombo membrane function (RPC answered all zeros). RPC keeps the message. A moving boundary lists
+  its functions without an expression and evaluates them on its mesh (`getSimDataBlock`); its membrane variables have
+  no VTU values, now answered `null` (`400`) without evaluating them, where `normalX()` functions failed (`500`).
+  Chombo's D23 still lists only functions without a domain (a domain-scoped function's domain, `subdomain1`, never
+  equals the VTU domain name, `subdomain1.vol0`); not changed here.
 - **Finite volume and COMSOL VTU are refused** with `400 validation-failed`, code `unsupported-format`. Finite volume
   VTU needs Python, and no live caller reads it: FVS builds finite-volume grids from #4-#6. COMSOL is dead
   (FM §1.3).
@@ -239,6 +252,20 @@ reserved (D20-5). For B3 and B4 the reservation counts the values **decoded** (r
 only the values sent, so heavy samples cost more. A FEniCSx open costs about 5-10 requests (manifest, meshes,
 first rows). A MovingBoundary scrub costs 2 requests per time (mesh and field).
 
+**B4's mesh cache** (added 2026-12-09 after the FEniCSx dev soak). The soak (3D moving run 326268289:0, 23,205
+tetrahedra, 64 points × 2 rows, 20 reps) found B4 at p50 96 / p95 185 ms against RPC D10's 56 / 92 ms, the one
+FEniCSx read slower on v2. Both run the same `FenicsBundle.locate`; measured in the pods with the same JVM and files,
+it takes 26-29 ms in each, 11 ms of it the DOM parse of the segment's 1.4 MB VTU mesh, which also makes about 10 MB
+of the request's 18 MB of garbage. rest-data's JVM runs ParallelGC with `MaxHeapFreeRatio=20` (the image's
+`run-java` defaults), so its heap stays near its live set (50 MB committed on dev) and that garbage is collected
+during the request, full collections included (43 of them, 39 ms on average, in its first 21 hours); the data
+service's JVM has none of those flags and an 8 GB limit. So B4 keeps parsed meshes for re-reads
+(`vcell.api.data.mesh-cache-bytes`, 64 MB, `FenicsBundleReader`), keyed by the mesh file's version (path and `stat`,
+read before and after the parse), least recently used evicted, its bytes retained from `inflight-bytes` and given
+back to reads like the non-spatial table cache's (one reclaimer per cache). A missing or unreadable mesh is not
+cached and fails as before; the answer is the grid RPC parses from the same bytes. RPC is unchanged. What remains
+per request is the per-row work (positions decoded, a cell locator built on each row's moved mesh).
+
 ## 7. Errors and caching
 
 **Problems** (catalogue unchanged except one new `validation-failed` code):
@@ -293,6 +320,12 @@ B1 `404 not-found` is confirmed with a one-path B2 (a null row is an absent file
 simulation), since `info` has no FEniCSx format to confirm readability with; and `400 unsupported-format` or
 `404 no-results` on B1 and B2 is RPC's `null` (no bundle yet). Not built in this step: the facade's VTU mesh and field
 caches (FVS keeps its own grid cache; RPC had none), E1 and E2, and FVS `StageTimer` stages._
+
+_Amended 2026-12-09 (lead architect): Chombo's D5 (M1) is taken out of the group switch._ The facade reads a Chombo
+mesh over M1 whenever `vcell.desktop.dataV2` is on, whatever `vcell.desktop.dataV2.viewerData` says (field data stays
+on RPC; M1 serves simulations only). The mesh is also what the 2D viewer needs to open Chombo results, so a desktop
+that is not signed in can open public Chombo results there even with the group switch off in prod's installers, as
+8.1's guests could over RPC. The group switch governs D9-D12 and D21-D23 only.
 
 **Tests** (style §3):
 
@@ -349,7 +382,8 @@ Server first. Each step is one PR unless noted.
    architect), as the non-spatial design's NS-8:_ a time excess under about 50 ms absolute at p50 or p95 does not
    count as a miss. _Exception (2026-12-09, lead architect):_ M1's bytes (§9.1, miss 1) are accepted.
 10. **Desktop switch.** The Facade for the seven methods plus M1, E1, E2. Tests §8 item 4. Ships only after step 9
-    meets the budget.
+    meets the budget. _Amended 2026-12-09 (lead architect):_ M1 is outside the group switch (§8); it goes over v2
+    whenever `vcell.desktop.dataV2` is on.
 11. **Wire scope unchanged (VD-6).** `docs/rpc-wire-compatibility.md` and `RpcWireConfig` are **not** edited: D5 (Chombo `getMesh`), D9-D12 and D21-D23 stay in the gate's live scope after the desktop switch. Update plan Phase 6 status. The dated amendment notes on FM-8, FM-9, HV-6, HV-7, DM-5 and the plan's D-7 note (as superseded for the desktop) are already recorded with this design.
 
 ### 9.1 Step 9 dev soak (2026-12-07, dev 8.3.7.17)
@@ -404,13 +438,27 @@ Run the same way, the same day, as the non-spatial soak ([`api-v2-nonspatial-res
 
 Miss 3 is fixed by #2491 (`400 unsupported-format`, with `info.outputs.vtu`; §12.1). Miss 4 stands: the signed-in re-run still gates step 10.
 
+**FEniCSx, signed in (measured 2026-12-09 on dev).** Sim 326268289 job 0, 20 reps each way, signed in, so RPC D9-D12
+were called as the owner. Every item was **EQUAL** (v2's answer equal to RPC's):
+
+| Read | RPC p50 / p95 | v2 p50 / p95 |
+|---|---|---|
+| B1 `.zattrs` | 24.2 / 1156.7 ms | 19.9 / 23.0 ms |
+| B1 `mesh/Cyt.vtu` (1.4 MB) | 357 / 416 ms | 74 / 92 ms |
+| B2 / D12, 25 files, 24.8 MB | 24.0 / 31.2 s | 3.48 / 3.98 s |
+| B3 samples | 20.8 / 229 ms | 15.7 / 29.1 ms, bytes 417 vs 234 |
+| B4 located samples, 64 points × 2 rows | 56 / 92 ms | **96 / 185 ms, a miss; a fix is in progress** |
+
+B4 is the one miss (over RPC by more than NS-8's about 50 ms at p95). The re-measurement after the next dev release is
+listed in plan §5.1, "Jan 5 scope".
+
 **To re-run** with the same harness, `LiveThinV2SoakMeasurementTest` (vcell-apiclient; how to run it, and its gate, are in the non-spatial design §7.3): items `chombo:113755016:0:DCResasco:14570623:S`, `chombo:103522094:0:DCResasco:14570623:L`, `mb:165035137:0:ZixiangLuo:160437509:S`, `mb:241783082:0:tutorial:2088465:L`. With `VCELL_API_TOKEN` it also calls RPC D23 and compares it with V1. **RPC D21 and D22 write VTU files into the results' storage directory** (§2), so the harness calls them, and compares them with V2 and V3, only when `VCELL_SOAK_RPC_VTU=1` is also set. Decide on that before running it against shared storage. The harness does not yet cover B1-B4 (FEniCSx); add them when a readable bundle is chosen.
 
 ## 10. The facade's other RPC edges
 
 | Edge (Facade line) | Disposition |
 |---|---|
-| D5 Chombo mesh (:496-498) | **here**, M1 (VD-4) |
+| D5 Chombo mesh (:496-498) | **here**, M1 (VD-4). _Amended 2026-12-09 (lead architect):_ not behind the group switch; v2 whenever `vcell.desktop.dataV2` is on (§8) |
 | D5 finite volume mesh answered `400 unsupported-mesh` (contour elements, no regions; :528-529) | **refused cleanly** unless step 1 finds any: the Facade raises RPC's message without a call. No live solver writes contour elements (FM §3) |
 | D15 post-processing variables and stored post-processing functions (:731-734) | **here**, E1 (VD-5). DSI's `getSimDataBlock` answers them today, on their own per-variable mesh |
 | D15 contour variables | refused cleanly (as above) |

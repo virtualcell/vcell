@@ -1,6 +1,6 @@
 # API v2 Phase 3: non-spatial results, thin v2 (design)
 
-Status: **proposed 2026-12-06, decided 2026-12-06** (lead architect, NS-1 to NS-6 all accepted as recommended; §9). **Server side (build steps 2-4) built in #2483**; the desktop switch (step 6) waits for the dev soak and measurement (step 5); step 1's dev counts are not yet recorded. It designs the non-spatial part of the plan's
+Status: **proposed 2026-12-06, decided 2026-12-06** (lead architect, NS-1 to NS-6 all accepted as recommended; §9). **Server side (build steps 2-4) built in #2483**; dev soak (step 5) done 2026-12-07 (§7.3); **the desktop switch (step 6) built in #2521**, behind `vcell.desktop.dataV2.nonSpatial`, default off in code (§6, §8 step 6); step 1's dev counts are not yet recorded. It designs the non-spatial part of the plan's
 **Bulk results** group ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §4, Phase 3): RPC D6
 `getODEData`, D7 `getLangevinBatchResultSet`, D8 `getLangevinTrajectory` and D25 `getNFSimMolecularConfigurations`
 ([`api-v0-rpc-inventory.md`](api-v0-rpc-inventory.md) §3). The rest of that group is not here: D9 and D12 (FEniCSx
@@ -238,15 +238,46 @@ non-spatial form, so there is no `{fd}` variant.
 | `vcell.api.data.json-max-values` | 100,000 | the table's JSON cap (FM-2) |
 | `vcell.api.data.file-max-bytes` (new) | 256 MB | the trajectory and NFSim species files: `413` from the file's length, before it is read. NS-5 |
 | `vcell.api.data.inflight-bytes` (FM §4.3, reused) | as `rest-data` | a table read reserves its parsed form (the row arrays, about 1.2 × 8 × values) plus one Arrow batch buffer; a file stream reserves its copy buffer only |
+| `vcell.api.data.table-cache-bytes` (new, NS-7) | 64 MB | parsed tables kept for re-reads, **inside** `inflight-bytes` (retained from it, not added to it); 0 keeps none |
 
 - **Streaming**: tables are written in batches from the parsed rows; files are streamed from storage
   (`StreamingOutput`), never loaded whole, so their memory does not grow with their size.
-- **Caching**: the server parses a table on each read, as D7 does today. **The shared `Cachetable` must not hold v2
-  table reads**: D6's reader caches there whatever the block flag (DSI:2450-2462), and on `rest-data`'s 500,000-byte
-  budget that evicts datasets or skips the cache (the FM-13 finding). Step 3 reads through a v2 path that bypasses it;
-  a repeat is answered by `304`. _Amended 2026-12-09 (lead architect), NS-7:_ the shared `Cachetable` stays bypassed,
-  but `rest-data` keeps a small per-pod cache of parsed tables of its own, keyed by the table's version and charged
-  to the D-20 memory reservation (§7.3, dev soak miss 1).
+- **Caching** (_as amended 2026-12-09 by NS-7; built in the table-cache PR_). **The shared `Cachetable` must not hold
+  v2 table reads**: D6's reader caches there whatever the block flag (DSI:2450-2462), and on `rest-data`'s
+  500,000-byte budget that evicts datasets or skips the cache (the FM-13 finding). Step 3 reads through a v2 path that
+  bypasses it. Instead, `rest-data` keeps **its own per-pod cache of parsed tables** (`TableCache`, in
+  `NonSpatialReader`), because the dev soak (§7.3, miss 1) found re-reads of large `.ida` results 21× RPC's p50:
+  - **Key**: the table's `ETag` basis (§5.5) without the representation: data simulation, job, latest task id, table,
+    and the `stat`s (length, modification time) of the table's file, `.functions` and the data file. One entry answers
+    both forms. A changed file or a re-run is a new key, so a changed dataset is never answered from the cache; old keys
+    age out. The limit is the `ETag`'s own: a file rewritten in place with the same length and modification time is the
+    same key (and the same `ETag`), which the tests show as a negative control.
+  - **Bound**: `table-cache-bytes` (64 MB), least recently used evicted first; a table over a quarter of it is not
+    kept. An entry weighs what the read's reservation counts for the parsed table (8 bytes a value, 32 a row, 256 KB
+    for columns and expressions). The soak's 173 MB and 612 MB results parse to 605×24 and 647×85 tables, about 0.4 MB
+    and 0.7 MB.
+  - **D-20 accounting**: the cache's bytes are **retained from `inflight-bytes`**, the budget reads reserve from, so
+    reads and cache together never pass it and the pod's memory budget does not grow. Retained bytes have no share and
+    no deadline. The cache gives way to reads: a reservation that cannot grow asks the cache to evict (least recently
+    used first, again until the cache holds nothing it could give up) before a read is refused; a table the budget
+    cannot take now is simply not kept. So signed-in reads keep their `inflight-bytes` minus the anonymous share
+    (D20-6), and anonymous reads cannot use the cache to hold memory outside their share for long.
+  - **What a read is charged**: a parse reserves the table's upper bound while it parses (at most a quarter of the
+    budget, as before). A table answered from the cache, or by waiting on a concurrent read's parse, reserves **only what
+    its response holds**: the table's rows and its serialization (the JSON form's boxed values, or the Arrow form's
+    record batch), never the parse's bound. The rows are counted again although the entry counts them too, because an
+    entry evicted while a response is written stays live until the response ends (as `FieldReader` counts its cache
+    hits). The D-20 size debit (D20-5) follows the reservation, so a cached re-read of a large file costs an anonymous
+    caller 1 token, not 1 + bound / 8 MB.
+  - **Single flight**: concurrent reads of one key wait for the one parse. A waiter whose loader was refused for its own
+    reasons (a `503` of its reservation or share) parses once itself; a parse error reaches every waiter and is not
+    cached. A waiter holds its storage worker while it waits, as a field-cache waiter does.
+  - **Sharing**: a cached `RowColumnResultSet` is shared by concurrent responses and never changed (the mappers only
+    read it); its one lazily built field, the column array, is built before the table is published.
+  - **Langevin batch tables** (D7) share the cache: they are read through the same `readTable` and keyed by table id.
+    Trajectory files and the NFSim species list are not cached (streamed, or cheap to parse).
+  - **RPC is unaffected**: the data service and the shared `Cachetable` are not touched. Gauge
+    `vcell_api_data_table_cache_bytes`.
 - The read and the worker timeout are FM §4.2's (16 workers, 30 s); write deadlines FM §4.3's.
 
 ### 5.3 D-20 weights
@@ -302,6 +333,13 @@ identifiers are untouched.
 - **Gains, without changing the interfaces**: an ODE open makes 2 requests instead of 4 RPCs; a scan job change no
   longer reads the trajectory of a run that has none.
 - **Arrow** as FM §6.1 (`--add-opens`, `ArrowStream.read` checks `vcell.rowCount`).
+- **The switch, as built (#2521):** the JVM system property `vcell.desktop.dataV2.nonSpatial` (the design named
+  none; it follows the 3D viewer data group's `vcell.desktop.dataV2.viewerData`), read on every call, **default off**
+  (RPC); `vcell.desktop.dataV2=false` turns it off too. All four methods switch together: D7 is the first call of every
+  non-spatial open, so a signed-out desktop opens nothing unless D7 is on v2 as well (for a result without batch tables
+  the facade answers it from `info`, without a table request). Per site it is an installer vmoption, as the 3D viewer
+  data group's (#2509): on for dev (`alpha`) and stage (`test`) installers, off for prod (`rel`) until the lead
+  architect decides at the release candidate (#2522).
 - **Gate and release (NS-6, decided)**: the switch ships only after §7.3's measurement meets the budget, after a dev soak (§8). The Jan 5, 2027 release is aimed at but not held: if the desktop switch meets its dev budget before the release-candidate cut (about Dec 29) it ships in that release; otherwise Jan 5 ships with "Sign in to view results" (AA-4) for non-spatial results, and a patch follows.
 
 ---
@@ -428,8 +466,26 @@ Each is one PR; server first, desktop after a dev soak.
    (`ApiV2ArchitectureTest` allows it only for endpoints producing no JSON or Arrow); every read of a streamed file (open, each 64 KB chunk, close) runs on a storage worker with the request's share and, on secondary storage, a secondary permit (DM-9; #2483 review), only the writing on the request's thread; a table reserves 12 bytes a value at its bound before the
    parse, a species list 6 bytes a byte of its file.
 5. **Dev deploy and soak**; §7.3's live measurement recorded here.
+   _5a. Table cache (NS-7, decided 2026-12-09), built in the table-cache PR:_ `TableCache` and
+   `ByteReservations`' retained bytes (§5.2, Caching); `NonSpatialTableCacheTest` (Fast) covers hits equal to a parse
+   and to RPC on every fixture table in both forms, invalidation (file, `.functions`, task id), eviction by bytes,
+   accounting (inside `inflight-bytes`, reads reclaim, a hit charged its response), single flight, and negative
+   controls. Micro-measurement (a workstation, p50 to a usable Arrow body): a synthetic 18 MB IDA file keeping its last
+   600 rows, parse 466 ms against 0.44 ms cached (about 1,000×); the largest committed fixture (the batch's 46 KB
+   `std-dev` table) 1.6 ms against 0.56 ms. **Re-measure on dev** after the next dev release (§7.3's harness, the same
+   public items): the 173 MB and 612 MB results' warm p50 should fall from about 4 s and 10.6 s to RPC's 0.2-0.5 s
+   range.
 6. **Desktop facade** (§6) and `ODEDataManager`-level equivalence; ships only within budget, and in the Jan 5, 2027 release only if it is ready before the release-candidate cut (about Dec 29), else in a patch (NS-6). Desktop help: a
    signed-out user can now open non-spatial public results.
+   _Built in #2521 (2026-12-09)_: `SimulationDataV2Facade` sends D6, D7, D8 and D25 of a `VCSimulationDataIdentifier`
+   to v2 behind `vcell.desktop.dataV2.nonSpatial` (default off; per-site installer gate #2522: dev and stage on,
+   prod off until the release candidate). Tests: `SimulationDataV2FacadeNonSpatialTest` (fakes; the switch off sends
+   all four to RPC; failures never go to RPC) and `DesktopNonSpatialFacadeEquivalenceTest` (@QuarkusTest: the facade
+   over HTTP equals `DataServerImpl` on the ODE, IDA scan, NFSim and Langevin batch fixtures, signed in and signed out,
+   per method and at the `ODEDataManager` level). **Still open before prod turns it on:** §7.3's signed-in D7/D8
+   measurement on a private SpringSaLaD run (no public one exists), and NS-7's re-measurement of the large ODE re-reads.
+   The desktop help already says signing in is needed only "where the VCell server requires it"; the 8.3 known issue
+   stays until prod's gate is on.
 7. **pyvcell** (its repository), if wanted: `get_nonspatial_table` with pyarrow.
 
 The RPC handlers stay, wire-compatible, until telemetry shows no use (D-24, Phase 7).

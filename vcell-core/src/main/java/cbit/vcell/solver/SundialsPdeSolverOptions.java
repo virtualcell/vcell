@@ -20,6 +20,7 @@ import cbit.vcell.math.VCML;
 
 @SuppressWarnings("serial")
 public class SundialsPdeSolverOptions implements Matchable, Serializable {
+	private static final long serialVersionUID = -1572075268787455605L;
 	private final static int DEFAULT_MAX_ORDER_ADVECTION = 2;
 	
 	private int maxOrderAdvection = DEFAULT_MAX_ORDER_ADVECTION;

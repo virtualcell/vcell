@@ -274,8 +274,20 @@ Class | Method | HTTP request | Description
 *SimulationDataApi* | [**queryFenicsBundleSamplesWithHttpInfo**](docs/SimulationDataApi.md#queryFenicsBundleSamplesWithHttpInfo) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/fenics-bundle/samples/query | Get some values of some arrays of a job&#39;s FEniCSx results bundle
 *SimulationDataApi* | [**queryFieldDataFieldValues**](docs/SimulationDataApi.md#queryFieldDataFieldValues) | **POST** /api/v2/data/field-data/{fieldDataId}/field-values/query | Get the values of one field data variable at one saved time, with functions of the caller&#39;s own
 *SimulationDataApi* | [**queryFieldDataFieldValuesWithHttpInfo**](docs/SimulationDataApi.md#queryFieldDataFieldValuesWithHttpInfo) | **POST** /api/v2/data/field-data/{fieldDataId}/field-values/query | Get the values of one field data variable at one saved time, with functions of the caller&#39;s own
+*SimulationDataApi* | [**queryFieldDataLineScan**](docs/SimulationDataApi.md#queryFieldDataLineScan) | **POST** /api/v2/data/field-data/{fieldDataId}/line-scan/query | Get the values of field data along a sampled curve at one saved time
+*SimulationDataApi* | [**queryFieldDataLineScanWithHttpInfo**](docs/SimulationDataApi.md#queryFieldDataLineScanWithHttpInfo) | **POST** /api/v2/data/field-data/{fieldDataId}/line-scan/query | Get the values of field data along a sampled curve at one saved time
+*SimulationDataApi* | [**queryFieldDataRegionStatistics**](docs/SimulationDataApi.md#queryFieldDataRegionStatistics) | **POST** /api/v2/data/field-data/{fieldDataId}/region-statistics/query | Get statistics of field data element regions over saved times
+*SimulationDataApi* | [**queryFieldDataRegionStatisticsWithHttpInfo**](docs/SimulationDataApi.md#queryFieldDataRegionStatisticsWithHttpInfo) | **POST** /api/v2/data/field-data/{fieldDataId}/region-statistics/query | Get statistics of field data element regions over saved times
+*SimulationDataApi* | [**queryFieldDataTimeSeries**](docs/SimulationDataApi.md#queryFieldDataTimeSeries) | **POST** /api/v2/data/field-data/{fieldDataId}/time-series/query | Get the values of field data at element indexes over saved times
+*SimulationDataApi* | [**queryFieldDataTimeSeriesWithHttpInfo**](docs/SimulationDataApi.md#queryFieldDataTimeSeriesWithHttpInfo) | **POST** /api/v2/data/field-data/{fieldDataId}/time-series/query | Get the values of field data at element indexes over saved times
 *SimulationDataApi* | [**queryFieldValues**](docs/SimulationDataApi.md#queryFieldValues) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/field-values/query | Get the values of one variable at one saved time, with functions of the caller&#39;s own
 *SimulationDataApi* | [**queryFieldValuesWithHttpInfo**](docs/SimulationDataApi.md#queryFieldValuesWithHttpInfo) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/field-values/query | Get the values of one variable at one saved time, with functions of the caller&#39;s own
+*SimulationDataApi* | [**queryLineScan**](docs/SimulationDataApi.md#queryLineScan) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/line-scan/query | Get the values along a sampled curve at one saved time
+*SimulationDataApi* | [**queryLineScanWithHttpInfo**](docs/SimulationDataApi.md#queryLineScanWithHttpInfo) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/line-scan/query | Get the values along a sampled curve at one saved time
+*SimulationDataApi* | [**queryRegionStatistics**](docs/SimulationDataApi.md#queryRegionStatistics) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/region-statistics/query | Get statistics of element regions over saved times
+*SimulationDataApi* | [**queryRegionStatisticsWithHttpInfo**](docs/SimulationDataApi.md#queryRegionStatisticsWithHttpInfo) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/region-statistics/query | Get statistics of element regions over saved times
+*SimulationDataApi* | [**queryTimeSeries**](docs/SimulationDataApi.md#queryTimeSeries) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/time-series/query | Get the values at element indexes over saved times
+*SimulationDataApi* | [**queryTimeSeriesWithHttpInfo**](docs/SimulationDataApi.md#queryTimeSeriesWithHttpInfo) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/time-series/query | Get the values at element indexes over saved times
 *SimulationResourceApi* | [**getSimulationStatus**](docs/SimulationResourceApi.md#getSimulationStatus) | **GET** /api/v1/Simulation/{simID}/simulationStatus | Get the status of simulation running
 *SimulationResourceApi* | [**getSimulationStatusWithHttpInfo**](docs/SimulationResourceApi.md#getSimulationStatusWithHttpInfo) | **GET** /api/v1/Simulation/{simID}/simulationStatus | Get the status of simulation running
 *SimulationResourceApi* | [**startSimulation**](docs/SimulationResourceApi.md#startSimulation) | **POST** /api/v1/Simulation/{simID}/startSimulation | Start a simulation.
@@ -302,6 +314,8 @@ Class | Method | HTTP request | Description
 *SolverResourceApi* | [**getFVSolverInputFromSBMLWithHttpInfo**](docs/SolverResourceApi.md#getFVSolverInputFromSBMLWithHttpInfo) | **POST** /api/v1/solver/getFVSolverInput | Retrieve finite volume input from SBML spatial model.
 *SolverResourceApi* | [**getFVSolverInputFromVCML**](docs/SolverResourceApi.md#getFVSolverInputFromVCML) | **POST** /api/v1/solver/getFVSolverInputFromVCML | Retrieve finite volume input from SBML spatial model.
 *SolverResourceApi* | [**getFVSolverInputFromVCMLWithHttpInfo**](docs/SolverResourceApi.md#getFVSolverInputFromVCMLWithHttpInfo) | **POST** /api/v1/solver/getFVSolverInputFromVCML | Retrieve finite volume input from SBML spatial model.
+*UsersAccountsApi* | [**getMyAccount**](docs/UsersAccountsApi.md#getMyAccount) | **GET** /api/v2/users/me | Get your VCell account and roles
+*UsersAccountsApi* | [**getMyAccountWithHttpInfo**](docs/UsersAccountsApi.md#getMyAccountWithHttpInfo) | **GET** /api/v2/users/me | Get your VCell account and roles
 *UsersAccountsApi* | [**getMyPreferences**](docs/UsersAccountsApi.md#getMyPreferences) | **GET** /api/v2/users/me/preferences | Get your preferences
 *UsersAccountsApi* | [**getMyPreferencesWithHttpInfo**](docs/UsersAccountsApi.md#getMyPreferencesWithHttpInfo) | **GET** /api/v2/users/me/preferences | Get your preferences
 *UsersAccountsApi* | [**listMyEvents**](docs/UsersAccountsApi.md#listMyEvents) | **GET** /api/v2/users/me/events | Poll your events
@@ -316,8 +330,6 @@ Class | Method | HTTP request | Description
 *UsersResourceApi* | [**getLegacyApiTokenWithHttpInfo**](docs/UsersResourceApi.md#getLegacyApiTokenWithHttpInfo) | **POST** /api/v1/users/bearerToken | Get token for legacy API
 *UsersResourceApi* | [**getMappedUser**](docs/UsersResourceApi.md#getMappedUser) | **GET** /api/v1/users/mappedUser | Get mapped VCell identity
 *UsersResourceApi* | [**getMappedUserWithHttpInfo**](docs/UsersResourceApi.md#getMappedUserWithHttpInfo) | **GET** /api/v1/users/mappedUser | Get mapped VCell identity
-*UsersResourceApi* | [**getMe**](docs/UsersResourceApi.md#getMe) | **GET** /api/v1/users/me | Get current user
-*UsersResourceApi* | [**getMeWithHttpInfo**](docs/UsersResourceApi.md#getMeWithHttpInfo) | **GET** /api/v1/users/me | Get current user
 *UsersResourceApi* | [**mapNewUser**](docs/UsersResourceApi.md#mapNewUser) | **POST** /api/v1/users/newUser | create vcell user
 *UsersResourceApi* | [**mapNewUserWithHttpInfo**](docs/UsersResourceApi.md#mapNewUserWithHttpInfo) | **POST** /api/v1/users/newUser | create vcell user
 *UsersResourceApi* | [**mapUser**](docs/UsersResourceApi.md#mapUser) | **POST** /api/v1/users/mapUser | map vcell user
@@ -385,7 +397,6 @@ Class | Method | HTTP request | Description
  - [HtcJobID](docs/HtcJobID.md)
  - [HumanReadableExportData](docs/HumanReadableExportData.md)
  - [ISize](docs/ISize.md)
- - [Identity](docs/Identity.md)
  - [MathModelChildSummary](docs/MathModelChildSummary.md)
  - [MathModelSummary](docs/MathModelSummary.md)
  - [MathType](docs/MathType.md)

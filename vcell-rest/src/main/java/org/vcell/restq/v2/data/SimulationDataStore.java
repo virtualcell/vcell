@@ -176,11 +176,34 @@ public class SimulationDataStore {
     long fieldCacheBytes;
 
     /**
+     * The most bytes of parsed non-spatial tables kept for re-reads (docs/api-v2-nonspatial-results-design.md §5.2,
+     * NS-7): 64 MB, retained from {@code inflight-bytes}, not added to it, and given back to reads that need it. 0 keeps
+     * none.
+     */
+    @ConfigProperty(name = "vcell.api.data.table-cache-bytes", defaultValue = "67108864")
+    long tableCacheBytes;
+
+    /**
+     * The most bytes of parsed FEniCSx segment meshes B4 keeps for re-reads ({@link FenicsBundleReader}): 64 MB, retained
+     * from {@code inflight-bytes} like the table cache, and given back to reads that need it. 0 keeps none.
+     */
+    @ConfigProperty(name = "vcell.api.data.mesh-cache-bytes", defaultValue = "67108864")
+    long meshCacheBytes;
+
+    /**
      * The most work, operations × values, the client's functions of one {@code field-values/query} may take to evaluate
      * (build step 7; {@link FieldReader#DEFAULT_FUNCTION_MAX_WORK}).
      */
     @ConfigProperty(name = "vcell.api.data.function-max-work", defaultValue = "500000000")
     long functionMaxWork;
+
+    /**
+     * The most values one time-series, region-statistics or line-scan request may read from storage
+     * (docs/api-v2-time-series-design.md §5.2, TS-6): 2^27, a quarter of it for anonymous readers. Its answer is capped
+     * by {@code field-max-values}.
+     */
+    @ConfigProperty(name = "vcell.api.data.timeseries-max-work", defaultValue = "134217728")
+    long timeSeriesMaxWork;
 
     /**
      * The anonymous share of the storage workers (docs/api-v2-anonymous-limits-design.md §3.3, D20-6): 4 of 16.
@@ -268,6 +291,7 @@ public class SimulationDataStore {
     private volatile VtuReader vtuReader;
     private volatile FenicsBundleReader bundleReader;
     private volatile NonSpatialReader nonSpatialReader;
+    private volatile TimeSeriesReader timeSeriesReader;
     private volatile boolean metricsRegistered;
     /**
      * {@code vcell.primarySimdatadir.internal}, read when first needed from MicroProfile Config (the environment,
@@ -551,6 +575,24 @@ public class SimulationDataStore {
     public String vtuFieldValuesVersion(ResolvedDataset dataset, String variable, String domain, int timeIndex,
                                         BulkRepresentations.Form form) throws DataAccessException {
         return vtuReader().fieldValuesVersion(dataset, variable, domain, timeIndex, form);
+    }
+
+    /** Values at points over saved times (docs/api-v2-time-series-design.md §3.2; RPC D16). */
+    public HeldRead<org.vcell.api.dto.data.TimeSeries> timeSeries(ResolvedDataset dataset,
+            org.vcell.api.dto.data.TimeSeriesQuery query, BulkRepresentations.Form form) throws DataAccessException {
+        return timeSeriesReader().timeSeries(dataset, query, form);
+    }
+
+    /** Statistics of element regions over saved times (§3.3; RPC D16 with space statistics). */
+    public HeldRead<org.vcell.api.dto.data.RegionStatistics> regionStatistics(ResolvedDataset dataset,
+            org.vcell.api.dto.data.RegionStatisticsQuery query, BulkRepresentations.Form form) throws DataAccessException {
+        return timeSeriesReader().regionStatistics(dataset, query, form);
+    }
+
+    /** Values along a sampled curve at one saved time (§3.4; RPC D4). */
+    public HeldRead<org.vcell.api.dto.data.LineScan> lineScan(ResolvedDataset dataset,
+            org.vcell.api.dto.data.LineScanQuery query) throws DataAccessException {
+        return timeSeriesReader().lineScan(dataset, query);
     }
 
     /** One file of the dataset's FEniCSx bundle (§4 B1), streamed ({@link FileRead}). */
@@ -990,6 +1032,30 @@ public class SimulationDataStore {
         return r;
     }
 
+    /**
+     * The time-series reader: the same storage, workers and {@code DatasetInfo} reads as fields, the field reader's
+     * memory reservations, and the time-series caps (TS-6).
+     */
+    private TimeSeriesReader timeSeriesReader() {
+        TimeSeriesReader r = timeSeriesReader;
+        if (r == null) {
+            synchronized (this) {
+                if (timeSeriesReader == null) {
+                    timeSeriesReader = newTimeSeriesReader(fieldMaxValues, timeSeriesMaxWork, jsonMaxValues);
+                    lg.info("data area: time series with at most {} values an answer and {} values read a request",
+                            fieldMaxValues, timeSeriesMaxWork);
+                }
+                r = timeSeriesReader;
+            }
+        }
+        return r;
+    }
+
+    private TimeSeriesReader newTimeSeriesReader(long maxValues, long maxWork, long jsonMax) {
+        return new TimeSeriesReader(this::storage, this::workers, () -> fieldReader().reservations(),
+                dataset -> infoOnWorker(storage(), dataset), maxValues, maxWork, jsonMax, ArrowStream.DEFAULT_BATCH_VALUES);
+    }
+
     /** The FEniCSx bundle reader: the same storage, workers and reservations as fields. */
     private FenicsBundleReader bundleReader() {
         FenicsBundleReader r = bundleReader;
@@ -997,7 +1063,7 @@ public class SimulationDataStore {
             synchronized (this) {
                 if (bundleReader == null) {
                     bundleReader = new FenicsBundleReader(this::storage, this::workers, () -> fieldReader().reservations(),
-                            bundleFileMaxBytes, jsonMaxValues);
+                            bundleFileMaxBytes, jsonMaxValues, meshCacheBytes);
                 }
                 r = bundleReader;
             }
@@ -1006,8 +1072,19 @@ public class SimulationDataStore {
     }
 
     private NonSpatialReader newNonSpatialReader(long maxValues, long jsonMax, long fileMax, int batchValues) {
+        return newNonSpatialReader(maxValues, jsonMax, fileMax, batchValues, tableCacheBytes);
+    }
+
+    private NonSpatialReader newNonSpatialReader(long maxValues, long jsonMax, long fileMax, int batchValues,
+                                                 long tableCache) {
+        NonSpatialReader previous = nonSpatialReader;
+        if (previous != null) {
+            previous.clearTableCache();   // gives its retained bytes back before a replacement keeps its own
+        }
+        lg.info("data area: non-spatial tables at most {} values, files at most {} bytes, a {} byte table cache "
+                + "(retained from inflight-bytes)", maxValues, fileMax, tableCache);
         return new NonSpatialReader(this::storage, this::workers, () -> fieldReader().reservations(),
-                dataset -> infoOnWorker(storage(), dataset), maxValues, jsonMax, fileMax, batchValues);
+                dataset -> infoOnWorker(storage(), dataset), maxValues, jsonMax, fileMax, batchValues, tableCache);
     }
 
     private DataStorageWorkers workers() {
@@ -1067,6 +1144,14 @@ public class SimulationDataStore {
         metrics.gauge(Metadata.builder().withName("vcell_api_data_field_cache_bytes")
                         .withDescription("Bytes held by the field cache (vcell.api.data.field-cache-bytes).").build(),
                 () -> fieldReader == null ? 0 : fieldReader.cachedBytes());
+        metrics.gauge(Metadata.builder().withName("vcell_api_data_table_cache_bytes")
+                        .withDescription("Bytes held by the non-spatial table cache (vcell.api.data.table-cache-bytes), "
+                                + "retained from vcell.api.data.inflight-bytes.").build(),
+                () -> nonSpatialReader == null ? 0 : nonSpatialReader.tableCacheBytes());
+        metrics.gauge(Metadata.builder().withName("vcell_api_data_mesh_cache_bytes")
+                        .withDescription("Bytes held by the FEniCSx mesh cache of located samples "
+                                + "(vcell.api.data.mesh-cache-bytes), retained from vcell.api.data.inflight-bytes.").build(),
+                () -> bundleReader == null ? 0 : bundleReader.meshCacheBytes());
     }
 
     private DatasetStorage storage() {
@@ -1187,6 +1272,14 @@ public class SimulationDataStore {
         if (v != null) {
             v.clearCache();
         }
+        NonSpatialReader n = nonSpatialReader;
+        if (n != null) {
+            n.clearTableCache();
+        }
+        FenicsBundleReader b = bundleReader;
+        if (b != null) {
+            b.clearMeshCache();
+        }
     }
 
     /**
@@ -1207,6 +1300,14 @@ public class SimulationDataStore {
     public FieldReader setFieldLimitsForTesting(Long inflight, Long cacheBytes, Long maxValues, long jsonMax,
                                                 Integer batchValues, long maxWork) {
         synchronized (this) {
+            NonSpatialReader tables = nonSpatialReader;
+            if (tables != null) {
+                tables.clearTableCache();   // its entries are retained from the reservations being replaced
+            }
+            FenicsBundleReader bundles = bundleReader;
+            if (bundles != null) {
+                bundles.clearMeshCache();   // so are its
+            }
             fieldReader = inflight == null ? null
                     : newFieldReader(inflight, cacheBytes, maxValues, jsonMax, batchValues, maxWork);
             return fieldReader;
@@ -1276,10 +1377,27 @@ public class SimulationDataStore {
      * use): the largest file, B2's byte budget and B3's Arrow values budget.
      */
     public void setBundleLimitsForTesting(Long fileMaxBytes, Long filesMaxBytes, Long sampleMaxValues) {
+        setBundleLimitsForTesting(fileMaxBytes, filesMaxBytes, sampleMaxValues, meshCacheBytes);
+    }
+
+    /** {@link #setBundleLimitsForTesting(Long, Long, Long)} with a {@code mesh-cache-bytes} of its own; the new reader. */
+    public FenicsBundleReader setBundleLimitsForTesting(Long fileMaxBytes, Long filesMaxBytes, Long sampleMaxValues,
+                                                        long meshCache) {
         synchronized (this) {
+            FenicsBundleReader previous = bundleReader;
+            if (previous != null) {
+                previous.clearMeshCache();   // gives its retained bytes back before a replacement keeps its own
+            }
             bundleReader = fileMaxBytes == null ? null : new FenicsBundleReader(this::storage, this::workers,
-                    () -> fieldReader().reservations(), fileMaxBytes, jsonMaxValues, filesMaxBytes, sampleMaxValues);
+                    () -> fieldReader().reservations(), fileMaxBytes, jsonMaxValues, filesMaxBytes, sampleMaxValues,
+                    meshCache);
+            return bundleReader;
         }
+    }
+
+    /** The bundle reader in use (built on first use; tests). */
+    FenicsBundleReader bundleReaderForTesting() {
+        return bundleReader();
     }
 
     /** Sets {@code bundle-file-max-bytes} of the Chombo mesh file (null: the configured one). */
@@ -1295,9 +1413,30 @@ public class SimulationDataStore {
      * next use); it shares the field reader's reservations.
      */
     public void setNonSpatialLimitsForTesting(Long maxValues, Long jsonMaxValues, Long fileMaxBytes, Integer batchValues) {
+        setNonSpatialLimitsForTesting(maxValues, jsonMaxValues, fileMaxBytes, batchValues, tableCacheBytes);
+    }
+
+    /** {@link #setNonSpatialLimitsForTesting(Long, Long, Long, Integer)} with a {@code table-cache-bytes} of its own. */
+    public NonSpatialReader setNonSpatialLimitsForTesting(Long maxValues, Long jsonMaxValues, Long fileMaxBytes,
+                                                          Integer batchValues, long tableCache) {
         synchronized (this) {
+            NonSpatialReader previous = nonSpatialReader;
+            if (maxValues == null && previous != null) {
+                previous.clearTableCache();
+            }
             nonSpatialReader = maxValues == null ? null
-                    : newNonSpatialReader(maxValues, jsonMaxValues, fileMaxBytes, batchValues);
+                    : newNonSpatialReader(maxValues, jsonMaxValues, fileMaxBytes, batchValues, tableCache);
+            return nonSpatialReader;
+        }
+    }
+
+    /**
+     * Replaces the time-series reader with one of these caps (null {@code maxValues}: the configured ones, built on
+     * next use); it shares the field reader's reservations.
+     */
+    public void setTimeSeriesLimitsForTesting(Long maxValues, Long maxWork, Long jsonMaxValues) {
+        synchronized (this) {
+            timeSeriesReader = maxValues == null ? null : newTimeSeriesReader(maxValues, maxWork, jsonMaxValues);
         }
     }
 

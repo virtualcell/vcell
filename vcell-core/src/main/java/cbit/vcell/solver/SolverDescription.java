@@ -157,7 +157,7 @@ public enum SolverDescription {
 	   // FEniCSx finite-element solver (virtualcell/vcell-fenics): runs in a container, reads the
 	   // SimulationTask XML directly, writes a VTU + zarr results bundle. No native executable.
 	   // Offered unless vcell.fenics.enabled=false - see docs/plan-fenics.md.
-	   FEniCSx(TimeStep.CONSTANT, ErrorTol.NO, TimeSpecCreated.UNIFORM, "FEniCSx", "FEniCSx Finite Element (Experimental)", "FEniCSx",
+	   FEniCSx(TimeStep.CONSTANT, ErrorTol.NO, TimeSpecCreated.UNIFORM, "FEniCSx", "FEniCSx Finite Element", "FEniCSx",
 	      SolverLongDesc.FENICSX, 1, SupportedTimeSpec.DEFAULT_EXPLICIT_UNIFORM,
 	      // Feature_Moving: it also runs VCell moving-boundary math (2D and 3D, one moving membrane; diffusing
 	      // species in any compartment and on that membrane, which dilute with it) on a mesh that follows the
@@ -513,6 +513,10 @@ public enum SolverDescription {
 
 	//package access for JUnit testing
 	static final String ALTERNATE_CVODE_Description = "LSODA (Variable Order, Variable Time Step)"; // backward compatibility
+	// FEniCSx's display label until 8.3 (2026-12-09). Display labels are not stored (VCML and the database use the
+	// database name, "FEniCSx"), but /api/v2 job summaries carry the label and the client maps it back with
+	// fromDisplayLabel, so a client and server on either side of the rename still recognize each other's.
+	static final String FORMER_FENICSX_DISPLAY_LABEL = "FEniCSx Finite Element (Experimental)";
 	private static final Map<String,SolverDescription> displayNameMap = new HashMap<String, SolverDescription>();
 	private static final Map<String,SolverDescription> dbNameMap = new HashMap<String, SolverDescription>();
 	//load up the maps
@@ -523,6 +527,7 @@ public enum SolverDescription {
 		}
 		//backward compatibility special case
 		dbNameMap.put(ALTERNATE_CVODE_Description,CVODE);
+		displayNameMap.put(FORMER_FENICSX_DISPLAY_LABEL, FEniCSx);
 	}
 
 	/**

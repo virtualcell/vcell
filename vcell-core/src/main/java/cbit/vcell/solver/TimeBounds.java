@@ -20,6 +20,7 @@ import cbit.vcell.math.VCML;
  * @author: 
  */
 public class TimeBounds implements java.io.Serializable, org.vcell.util.Matchable {
+	private static final long serialVersionUID = 3232357741383879600L;
 	private double fieldStartingTime = 0.0;
 	private double fieldEndingTime = 1.0;
 /**
