@@ -136,6 +136,7 @@ public final class HelpIds {
 	public static final String MEMBRANE_SPECIFICATIONS = "MembraneSpecifications";
 	public static final String LANGEVIN_SOLVER_OPTIONS = "LangevinSolverOptions";
 	public static final String SMOLDYN_SOLVER_OPTIONS = "SmoldynSolverOptions";
+	public static final String FENICSX_SOLVER = "FEniCSxSolver";
 	public static final String MASS_CONSERVATION_REDUCTION = "MassConservationReduction";
 	public static final String SIMULATION_TIME_LIMIT = "SimulationTimeLimit";
 

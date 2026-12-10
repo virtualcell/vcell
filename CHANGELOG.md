@@ -30,11 +30,32 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   database (`vc_specialusers`), never from a claim in the sign-in token, and a change shows within a minute. A login
   with no linked VCell account gets `200` with `linked: false` and no roles; anonymous callers get `401`. New feature
   group `users.me` in `GET /api/v2/capabilities` (`docs/api-v2-identity-events-design.md`, build step 1).
+- Help: pages for the FEniCSx finite-element solver (what it supports and does not, when to choose it), for
+  running it on the servers or as a Docker quick run, and for the browser 3D field viewer. They are linked from the
+  contents, Numerical Solvers, the Simulation Editor, the spatial results overview, Geometry and Kinematics, and the
+  Solver tab's "?" for FEniCSx opens the FEniCSx page.
+
+### Fixed
+- Data service: functions of Chombo results in the 3D viewer (VTU field values,
+  `/api/v2/data/.../vtu/field-values` and RPC `getVtuMeshData`) failed with `500` ("unable to find data for variable
+  x"): the evaluation looked every name up as a variable stored in the cell's own domain. Functions are now evaluated
+  as the 2D viewer evaluates them: `x`, `y`, `z` are the cell centre, `t` the time, a function of other functions is
+  substituted, and a variable stored only in another domain is NaN there. A function that has no values on the VTU
+  mesh (a size or field function, a Chombo membrane function, which RPC answered as all zeros) is now `400`
+  `unsupported-variable` with the reason, shown by the desktop. Moving-boundary membrane variables answer "no VTU
+  values" (`400`) instead of failing to evaluate (`500`).
 
 ### Changed
 - RPC `getSpecialUsers` returns only the caller's own entries (the same type, so every released desktop reads it
   unchanged: both of its callers ask only whether the signed-in user is a power user). Server code that needs every
   user's entries reads them in-process (`docs/api-v2-identity-events-design.md` ID-3).
+- Desktop installers: dev (`alpha`) and stage (`test`) installers are now built with the 3D viewer's data over
+  `/api/v2` **on** (`-Dvcell.desktop.dataV2.viewerData=true`), so a signed-out user of those sites can open public
+  FEniCSx, Chombo and moving-boundary results in the 3D viewer; prod (`rel`) installers keep it **off** until the
+  Dec 29 release candidate decides, after a soak on dev (lead architect, 2026-12-09). A new per-site gate,
+  `_client_datav2_viewerdata_enabled` in `docker/swarm/serverconfig-uch.sh` (site config key
+  `VCELL_DATAV2_VIEWERDATA_ENABLED`, install4j compiler variable `dataV2ViewerDataEnabled`), carries it into the four
+  launcher vmoptions blocks, as the field viewer and FEniCSx gates do; every step falls back to `false`.
 - rest-data: `located-samples/query` (B4, the 3D viewer's located FEniCSx samples) keeps parsed segment meshes for
   re-reads instead of re-parsing the VTU mesh on every request (new `vcell.api.data.mesh-cache-bytes`, 64 MB, retained
   from `inflight-bytes` like the non-spatial table cache; `vcell_api_data_mesh_cache_bytes` gauge). The dev soak found
@@ -52,6 +73,15 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   (`-Dvcell.fieldViewer.enabled=true`, `-Dvcell.fenics.enabled=true`), like dev and stage; both go live on prod at the
   Jan 5, 2027 cutover (team decision 2026-12-07, superseding #2471's prod default). The per-site gates stay in
   `docker/swarm/serverconfig-uch.sh` as a kill switch. Affects only prod installer builds.
+- Desktop: the FEniCSx solver is listed as "FEniCSx Finite Element", no longer "(Experimental)". Only the label
+  shown changes; VCML and the database keep the name `FEniCSx`. `/api/v2` job summaries carry the label, so the former
+  one is still recognized when mapped back (`SolverDescription.fromDisplayLabel`).
+
+### Fixed
+- Desktop: each FEniCSx refusal now gives its own remedy instead of "Choose another spatial solver, or use an analytic
+  geometry", which read as if image geometries were refused. A CSG geometry is told to convert to an image or analytic
+  geometry, an image geometry in a moving-boundary application to use an analytic one, and the moving-boundary
+  refusals (more than one moving membrane, non-diffusing species, math without Dilution) get remedies of their own.
 
 ### Removed
 - API consumers: `GET /api/v1/users/me` (`getMe`) is removed, with its `Identity` schema, from the spec and the
