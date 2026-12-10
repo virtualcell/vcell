@@ -178,6 +178,23 @@ public class FenicsSolverTest {
 		assertTrue(fenicsIssues(image).isEmpty());
 	}
 
+	@Test
+	public void testACsgGeometryIsRefusedWithItsOwnRemedy() throws Exception {
+		// a CSG subvolume is refused; the tip says to convert it, not that image geometries are refused
+		SimulationTask simTask = fenicsSimTask();
+		cbit.vcell.geometry.Geometry geometry = simTask.getSimulation().getMathDescription().getGeometry();
+		int handle = java.util.Arrays.stream(geometry.getGeometrySpec().getSubVolumes()).mapToInt(cbit.vcell.geometry.SubVolume::getHandle).max().orElse(0) + 1;
+		geometry.getGeometrySpec().addSubVolume(new cbit.vcell.geometry.CSGObject(null, "csg", handle), false);
+		List<FenicsSolver.Refusal> refusals = FenicsSolver.refusals(simTask.getSimulation());
+		assertEquals(1, refusals.size(), refusals.toString());
+		assertTrue(refusals.get(0).reason().contains("'csg' of geometry"), refusals.get(0).reason());
+		assertTrue(refusals.get(0).reason().endsWith("is CSG."), refusals.get(0).reason());
+		assertEquals(FenicsSolver.REMEDY_CSG, refusals.get(0).remedy());
+		List<org.vcell.util.Issue> issues = fenicsIssues(simTask);
+		assertEquals(1, issues.size(), issues.toString());
+		assertEquals(FenicsSolver.REMEDY_CSG, issues.get(0).getTooltip());
+	}
+
 	private static final String MOVING = "moving_SimID_274641196_0__0.simtask.xml";
 
 	@Test
@@ -230,7 +247,9 @@ public class FenicsSolverTest {
 		List<String> reasons = FenicsSolver.unsupportedReasons(simTask.getSimulation());
 		assertEquals(1, reasons.size(), reasons.toString());
 		assertTrue(reasons.get(0).contains("'ec' has non-diffusing E_ec"), reasons.get(0));
-		assertEquals(1, fenicsIssues(simTask).size());
+		List<org.vcell.util.Issue> issues = fenicsIssues(simTask);
+		assertEquals(1, issues.size());
+		assertEquals(FenicsSolver.REMEDY_DIFFUSE, issues.get(0).getTooltip(), "the tip is about diffusion, not the geometry");
 	}
 
 	@Test
@@ -246,6 +265,8 @@ public class FenicsSolverTest {
 		java.util.function.Predicate<String> image = r -> r.contains("moving-boundary simulations on image-based geometries");
 		List<String> imageOnly = FenicsSolver.unsupportedReasons(simulation);
 		assertTrue(!imageOnly.isEmpty() && imageOnly.stream().allMatch(image), imageOnly.toString());
+		assertTrue(FenicsSolver.refusals(simulation).stream().allMatch(r -> r.remedy().equals(FenicsSolver.REMEDY_IMAGE_MOVING)),
+				"an image in a moving-boundary application: use an analytic geometry");
 
 		// math that predates the construct (the stored math, or a math model without it) is refused, not run undiluted
 		java.util.Collections.list(math.getSubDomains()).stream()
@@ -254,6 +275,8 @@ public class FenicsSolverTest {
 		List<String> reasons = FenicsSolver.unsupportedReasons(simulation).stream().filter(image.negate()).toList();
 		assertEquals(1, reasons.size(), reasons.toString());
 		assertTrue(reasons.get(0).contains("does not state Dilution"), reasons.get(0));
+		assertTrue(FenicsSolver.refusals(simulation).stream().anyMatch(r -> r.reason().contains("does not state Dilution")
+				&& r.remedy().equals(FenicsSolver.REMEDY_DILUTION)));
 	}
 
 	private static final String MOVING_3D = "moving3d_furrow_SimID_516481304_0__0.simtask.xml";

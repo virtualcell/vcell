@@ -1181,7 +1181,9 @@ private javax.swing.JButton getQuestionButton() {
 
 private void displayHelpInfo()
 {
-	DialogUtils.showInfoDialog(this, "Solver Help", this.getTornOffSolverTaskDescription().getSolverDescription().getFullDescription(), HelpIds.NUMERICAL_SOLVERS);
+	SolverDescription solver = this.getTornOffSolverTaskDescription().getSolverDescription();
+	DialogUtils.showInfoDialog(this, "Solver Help", solver.getFullDescription(),
+			solver.isFenicsSolver() ? HelpIds.FENICSX_SOLVER : HelpIds.NUMERICAL_SOLVERS);
 }
 
 private void onPropertyChange_solverDescription() {
