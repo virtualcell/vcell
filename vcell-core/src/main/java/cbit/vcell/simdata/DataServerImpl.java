@@ -47,23 +47,12 @@ public DataServerImpl (DataSetControllerImpl dsControllerImpl, ExportServiceImpl
 
 
 /**
- * Insert the method's description here.
- * Creation date: (8/5/2001 10:29:59 PM)
- * @param simInfo cbit.vcell.solver.SimulationInfo
+ * Nothing to check here: this class has no database. Read access for RPC callers is decided at the RPC entry, where
+ * the caller is known (vcell-api's RpcRestlet, with org.vcell.access.RpcDataReadAccess), before a call reaches the
+ * data service. In-process callers (the export service's own reads, the desktop's local data, tests) read without a
+ * check.
  */
 private void checkReadAccess(User user, VCDataIdentifier vcdID) throws PermissionException {
-//	//
-//	// throw PermissionException if current user doesn't own Simulation and it isn't public.
-//	//
-//	if (!simInfo.getVersion().getOwner().compareEqual(getUser()) &&
-//		!simInfo.getVersion().getGroupAccess().isMember(getUser())){
-//		throw new PermissionException("PermissionException: simulation="+simInfo.toString());
-//	}
-
-	//
-	// DON'T PROHIBIT ACCESS AT THIS LEVEL FOR READ-ONLY 
-	// (access is by reachability, the Simulation.Version doesn't have enough information).
-	//
 }
 
 

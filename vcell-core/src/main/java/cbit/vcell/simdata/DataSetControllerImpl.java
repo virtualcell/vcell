@@ -4342,13 +4342,57 @@ public ComsolSimFiles getComsolSimFiles(VCDataIdentifier vcdataID) throws DataAc
 					: (vcdataID instanceof LocalVCDataIdentifier local)
 					? local.getLocalDirectory() // a desktop (quick) run: no server data directory
 					: getUserDataDirectory(vcdataID);
-			double[] vtuData = chomboVTKFileWriter.getVtuMeshData(chomboFiles, outputContext, userDataDirectory, time, var, timeIndex);
+			VtuVarInfo evaluated = withFunctionsSubstituted(var, outputContext, vcdataID);
+			double[] vtuData = chomboVTKFileWriter.getVtuMeshData(chomboFiles, outputContext, userDataDirectory, time, evaluated, timeIndex);
 			return vtuData;
 		}catch (Exception e){
 			throw new DataAccessException("failed to retrieve VTK files: "+e.getMessage(),e);
 		}
 	}
 	
+	/** The most functions one VTU function may be substituted through (a guard against a cycle). */
+	private static final int MAX_VTU_FUNCTION_SUBSTITUTIONS = 100;
+
+	/**
+	 * {@code var} with each function its expression names replaced by that function's expression, repeatedly, so that
+	 * it names only variables, {@code x}, {@code y}, {@code z} and {@code t} (the cartesian path binds those to the
+	 * dataset and evaluates them in turn, {@link #evaluateFunction}). {@code var} itself when it is not a function.
+	 */
+	private VtuVarInfo withFunctionsSubstituted(VtuVarInfo var, OutputContext outputContext, VCDataIdentifier vcdataID)
+			throws DataAccessException, IOException, ExpressionException {
+		if (var.functionExpression == null){
+			return var;
+		}
+		Expression exp = new Expression(var.functionExpression);
+		VCData vcData = null;
+		int substitutions = 0;
+		for (;; substitutions++){
+			String[] symbols = exp.getSymbols();
+			boolean substituted = false;
+			for (int i = 0; symbols != null && i < symbols.length; i++){
+				if (vcData == null){
+					vcData = getVCData(vcdataID);
+				}
+				AnnotatedFunction f = vcData.getFunction(outputContext, symbols[i]);
+				if (f != null){
+					if (substitutions >= MAX_VTU_FUNCTION_SUBSTITUTIONS){
+						throw new VtuFunctionNotEvaluatedException("function '" + var.name + "' refers to functions more than "
+								+ MAX_VTU_FUNCTION_SUBSTITUTIONS + " deep (a cycle?)");
+					}
+					exp.substituteInPlace(new Expression(symbols[i]), new Expression(f.getExpression()));
+					substituted = true;
+				}
+			}
+			if (!substituted){
+				break;
+			}
+		}
+		if (substitutions == 0){
+			return var; // names no function: evaluated exactly as given
+		}
+		return new VtuVarInfo(var.name, var.displayName, var.domainName, var.variableDomain, exp.infix(), var.dataType, var.bMeshVariable);
+	}
+
 	public double[] getVtuMeshData(MovingBoundarySimFiles movingBoundarySimFiles, OutputContext outputContext, VCDataIdentifier vcdataID, VtuVarInfo var, double time) throws DataAccessException {
 		return getVtuMeshData(movingBoundarySimFiles, outputContext, vcdataID, var, time, null);
 	}
@@ -4370,6 +4414,11 @@ public ComsolSimFiles getComsolSimFiles(VCDataIdentifier vcdataID) throws DataAc
 			}
 			if (timeIndex<0){
 				throw new DataAccessException("data for dataset "+vcdataID+" not found at time "+time);
+			}
+			if (var.variableDomain == VariableDomain.VARIABLEDOMAIN_MEMBRANE){
+				// the writer has no membrane values (null), so the block is not read: a membrane function such as
+				// normalX() cannot be evaluated on the run's mesh, and failed here before the writer answered null
+				return null;
 			}
 			//VCData simulationData = getVCData(vcdataID);
 			SimDataBlock simDataBlock = getSimDataBlock(outputContext, vcdataID, var.name, time);
