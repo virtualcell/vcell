@@ -270,6 +270,18 @@ public interface DatasetStorage {
         throw new UnsupportedOperationException(getClass().getSimpleName() + " has no post-processing data");
     }
 
+    /**
+     * RPC D18 {@code doDataOperation} for this dataset, exactly as the data service answers it
+     * ({@code DataSetControllerImpl.doDataOperation}: the post-processing file read by {@code Hdf5DataProcessingReaderPure};
+     * null for results that are not a simulation's own data); the post-processing endpoints' only storage read
+     * (docs/api-v2-exports-postprocessing-design.md §5). Opens the file on every call: no shared cache (§5.3).
+     */
+    default cbit.vcell.simdata.DataOperationResults postProcessing(SimResampleInfoProvider id,
+                                                                   cbit.vcell.simdata.DataOperation operation)
+            throws DataAccessException {
+        throw new UnsupportedOperationException(getClass().getSimpleName() + " has no post-processing data");
+    }
+
     /** {@link #particleFile}'s answer (a class, not a record: no records in v2 code outside the DTOs). */
     final class ParticleFile {
         private final String fingerprint;
@@ -468,6 +480,11 @@ public interface DatasetStorage {
          * boundary results.
          */
         final boolean vtu;
+        /**
+         * Whether the run saved post-processing results: the file RPC D18 ({@code doDataOperation}) reads
+         * (docs/api-v2-exports-postprocessing-design.md §5.1).
+         */
+        final boolean postProcessing;
 
         public StoredMetadata(ResultsFormat format, double[] times, DataIdentifier[] identifiers, AnnotatedFunction[] functions,
                               boolean particles, boolean nfsimMolecularConfigurations) {
@@ -485,6 +502,13 @@ public interface DatasetStorage {
         public StoredMetadata(ResultsFormat format, double[] times, DataIdentifier[] identifiers, AnnotatedFunction[] functions,
                               boolean particles, boolean nfsimMolecularConfigurations, Set<NonSpatialTableId> batchTables,
                               boolean langevinTrajectory, boolean langevinSiteIds, boolean vtu) {
+            this(format, times, identifiers, functions, particles, nfsimMolecularConfigurations, batchTables,
+                    langevinTrajectory, langevinSiteIds, vtu, false);
+        }
+
+        public StoredMetadata(ResultsFormat format, double[] times, DataIdentifier[] identifiers, AnnotatedFunction[] functions,
+                              boolean particles, boolean nfsimMolecularConfigurations, Set<NonSpatialTableId> batchTables,
+                              boolean langevinTrajectory, boolean langevinSiteIds, boolean vtu, boolean postProcessing) {
             this.format = format;
             this.times = times;
             this.identifiers = identifiers;
@@ -495,6 +519,7 @@ public interface DatasetStorage {
             this.langevinTrajectory = langevinTrajectory;
             this.langevinSiteIds = langevinSiteIds;
             this.vtu = vtu;
+            this.postProcessing = postProcessing;
         }
     }
 }

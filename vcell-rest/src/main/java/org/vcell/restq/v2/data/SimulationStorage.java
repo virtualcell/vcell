@@ -189,8 +189,11 @@ public final class SimulationStorage implements DatasetStorage {
                 }
             }
             ResultsFormat format = DatasetInfoMapper.formatOf(nonSpatial, chombo, movingBoundary, comsol);
+            // the file RPC D18 reads (DataSetControllerImpl.doDataOperation): a simulation's own data only
+            boolean postProcessing = vcData instanceof SimulationData sd
+                    && sd.getDataProcessingOutputSourceFileHDF5().isFile();
             return new StoredMetadata(format, times, identifiers, functions, particles, nfsim, batchTables, trajectory,
-                    siteIds, hasVtu(id, format, vcData));
+                    siteIds, hasVtu(id, format, vcData), postProcessing);
         } catch (DataAccessException e) {
             throw e;
         } catch (IOException | RuntimeException | cbit.vcell.parser.ExpressionBindingException e) {
@@ -516,6 +519,13 @@ public final class SimulationStorage implements DatasetStorage {
                                                            long maxWork) throws DataAccessException {
         return primaryFirst.getFenicsBundleLocatedSamples(id, meshes, meshPath, coordsPath, arrays, points, snap, rows,
                 maxValues, maxWork);
+    }
+
+    @Override
+    public cbit.vcell.simdata.DataOperationResults postProcessing(SimResampleInfoProvider id,
+                                                                  cbit.vcell.simdata.DataOperation operation)
+            throws DataAccessException {
+        return controllerFor(id).doDataOperation(operation);
     }
 
     @Override

@@ -47,7 +47,9 @@ public class CapabilitiesService {
             Map.entry(Capabilities.FEATURE_DATA_VTU, Capabilities.AREA_DATA),
             Map.entry(Capabilities.FEATURE_DATA_FENICS_BUNDLE, Capabilities.AREA_DATA),
             // time series, region statistics and line scans, thin v2 (docs/api-v2-time-series-design.md §3)
-            Map.entry(Capabilities.FEATURE_DATA_TIME_SERIES, Capabilities.AREA_DATA));
+            Map.entry(Capabilities.FEATURE_DATA_TIME_SERIES, Capabilities.AREA_DATA),
+            // post-processing results, thin v2 (docs/api-v2-exports-postprocessing-design.md §5), while switched on
+            Map.entry(Capabilities.FEATURE_DATA_POST_PROCESSING, Capabilities.AREA_DATA));
 
     /** The VCell software version, as {@code /api/v0/swversion} reports it ({@code PropertyLoader.vcellSoftwareVersion}). */
     @ConfigProperty(name = "vcell.softwareVersion")
@@ -61,6 +63,10 @@ public class CapabilitiesService {
     @Inject
     ApiAreas apiAreas;
 
+    /** {@code vcell.api.data.post-processing}: off, {@code data.post-processing} is not listed (its endpoints answer 404). */
+    @ConfigProperty(name = "vcell.api.data.post-processing", defaultValue = "true")
+    boolean postProcessingServed;
+
     /** The API areas this site serves, sorted: {@code vcell.api.site-areas}, by default {@code vcell.api.areas} (D-22). */
     public List<String> servedAreas() {
         return apiAreas.siteAreas();
@@ -71,6 +77,7 @@ public class CapabilitiesService {
         List<String> areas = servedAreas();
         return FEATURE_GROUPS.entrySet().stream()
                 .filter(e -> areas.contains(e.getValue()))
+                .filter(e -> postProcessingServed || !e.getKey().equals(Capabilities.FEATURE_DATA_POST_PROCESSING))
                 .map(Map.Entry::getKey)
                 .sorted()
                 .toList();

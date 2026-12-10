@@ -265,8 +265,14 @@ public class ViewerDataResourceTest {
         final java.util.concurrent.atomic.AtomicInteger touched = new java.util.concurrent.atomic.AtomicInteger();
 
         ViewerStorage(File primary, String simKey) throws Exception {
+            this(primary, simKey, 0);
+        }
+
+        /** Every dataset answered with job {@code jobIndex} of the fixture. */
+        ViewerStorage(File primary, String simKey, int jobIndex) throws Exception {
             this.primary = primary;
-            this.fixtureId = new VCSimulationDataIdentifier(new VCSimulationIdentifier(new KeyValue(simKey), FIXTURE_OWNER), 0);
+            this.fixtureId = new VCSimulationDataIdentifier(new VCSimulationIdentifier(new KeyValue(simKey), FIXTURE_OWNER),
+                    jobIndex);
             this.real = new SimulationStorage(primary, null, new Cachetable(20 * Cachetable.minute, 10_000_000L));
         }
 
@@ -405,6 +411,32 @@ public class ViewerDataResourceTest {
             touched.incrementAndGet();
             return real.postProcessingFingerprint(fixtureId);
         }
+
+        @Override
+        public cbit.vcell.simdata.DataOperationResults postProcessing(SimResampleInfoProvider id,
+                                                                      cbit.vcell.simdata.DataOperation operation)
+                throws DataAccessException {
+            touched.incrementAndGet();
+            return real.postProcessing(fixtureId, retarget(operation, fixtureId));
+        }
+    }
+
+    /** The same post-processing operation, for the fixture's identifier (the operation names its dataset). */
+    static cbit.vcell.simdata.DataOperation retarget(cbit.vcell.simdata.DataOperation op,
+                                                     cbit.vcell.solver.VCSimulationDataIdentifier id) {
+        if (op instanceof cbit.vcell.simdata.DataOperation.DataProcessingOutputInfoOP i) {
+            return new cbit.vcell.simdata.DataOperation.DataProcessingOutputInfoOP(id, i.shouldIncludeStatValuesInInfo(),
+                    i.getOutputContext());
+        }
+        if (op instanceof cbit.vcell.simdata.DataOperation.DataProcessingOutputDataValuesOP v) {
+            return new cbit.vcell.simdata.DataOperation.DataProcessingOutputDataValuesOP(id, v.getVariableName(),
+                    v.getTimePointHelper(), v.getDataIndexHelper(), v.getOutputContext(), v.getVCDataJobID());
+        }
+        if (op instanceof cbit.vcell.simdata.DataOperation.DataProcessingOutputTimeSeriesOP t) {
+            return new cbit.vcell.simdata.DataOperation.DataProcessingOutputTimeSeriesOP(id, t.getTimeSeriesJobSpec(),
+                    t.getOutputContext(), t.getAllDatasetTimes());
+        }
+        throw new IllegalArgumentException("not a post-processing operation: " + op);
     }
 
     // ------------------------------------------------------------------ callers and documents
