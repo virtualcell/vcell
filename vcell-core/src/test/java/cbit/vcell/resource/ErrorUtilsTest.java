@@ -201,7 +201,7 @@ public class ErrorUtilsTest {
                 "user message, model, events and log each say (none): " + text);
     }
 
-    /** The dedupe of a layout-1 report is linear: a crafted near-repeat of a long log takes no time (a naive search took minutes). */
+    /** The dedupe of a layout-1 report takes time linear in the report's size. */
     @Test
     @Tag("Fast")
     public void aLayout1ReportOfACraftedLogIsLaidOutQuickly() {

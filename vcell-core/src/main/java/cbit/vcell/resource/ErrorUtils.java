@@ -149,9 +149,8 @@ public class ErrorUtils {
         }
 
         /**
-         * {@code text} with every occurrence of {@code target} replaced, in time linear in their lengths (Knuth-Morris-
-         * Pratt). {@code String.contains}/{@code replace} search naively, which takes minutes on a crafted report of a few
-         * megabytes (a long log nearly repeated in the trace), and the report is mailed from a public endpoint.
+         * {@code text} with every occurrence of {@code target} replaced, as {@code String.replace} does, in time linear in
+         * their lengths (Knuth-Morris-Pratt), whatever the report holds.
          */
         static String replaceAll(String text, String target, String replacement){
             int m = target.length();
