@@ -76,12 +76,16 @@ public class TMLPanel extends javax.swing.JPanel {
 	private static final String INTEGRATED_VIEW = "Integrated";
 	private static final String SIDE_BY_SIDE_VIEW = "Side by Side";
 	private static String lastView = INTEGRATED_VIEW; // the view the last comparison was left in, for the next one
+	private static boolean lastOnlyDifferences = false; // likewise whether it showed only differences
 	private final java.awt.CardLayout viewCards = new java.awt.CardLayout();
 	private final javax.swing.JPanel viewPanel = new javax.swing.JPanel(this.viewCards);
 	private final javax.swing.JToggleButton integratedButton = new javax.swing.JToggleButton(INTEGRATED_VIEW);
 	private final javax.swing.JToggleButton sideBySideButton = new javax.swing.JToggleButton(SIDE_BY_SIDE_VIEW);
 	private final HelpButton helpButton = HelpButton.forPage("CompareModelsHelp", "comparing models", HelpIds.COMPARE_MODELS);
 	private SideBySideDiffView sideBySideView = null;
+	private final javax.swing.JCheckBox onlyDifferencesBox = new javax.swing.JCheckBox("Only differences");
+	// the items open in the trees, opened again after the comparison changes under them (Associate, Only differences)
+	private final java.util.Set<TreePath> openItems = new java.util.LinkedHashSet<>();
 
 	private class IvjEventHandler implements java.awt.event.ActionListener, java.beans.PropertyChangeListener, javax.swing.event.TreeSelectionListener {
 		public void actionPerformed(java.awt.event.ActionEvent e) {
@@ -160,7 +164,7 @@ private void associate() {
 				}
 				if (result!= null) {
 					//erase the original nodes
-					DefaultTreeModel defaultTreeModel = (DefaultTreeModel)(getTree().getModel());
+					DefaultTreeModel defaultTreeModel = this.diffModel();
 					defaultTreeModel.removeNodeFromParent(firstNode);
 					defaultTreeModel.removeNodeFromParent(secondNode);
 					//add the resulting node
@@ -635,11 +639,11 @@ private void disassociate(Object lastSelected) {
 		NodeInfo modifiednode = extract(selected, NodeInfo.STATUS_NEW);
 		//erase the original one
 		NodeInfo parent = (NodeInfo)selected.getParent();
-		((DefaultTreeModel)(getTree().getModel())).removeNodeFromParent(selected);
+		this.diffModel().removeNodeFromParent(selected);
 		//add the two new nodes
 		parent.add(baseLineNode);
 		parent.add(modifiednode);
-		((DefaultTreeModel)(getTree().getModel())).reload(parent);
+		this.diffModel().reload(parent);
 		
 	}
 }
@@ -1230,14 +1234,19 @@ private javax.swing.JPanel toolBar() {
 	// keys between them, so the second would be out of the keyboard's reach. showView keeps one of them selected.
 	this.integratedButton.addActionListener(event -> this.showView(INTEGRATED_VIEW));
 	this.sideBySideButton.addActionListener(event -> this.showView(SIDE_BY_SIDE_VIEW));
-	this.helpButton.setExplanation("<html><b>Compare Models</b> shows how two versions of a model differ, item by item."
-			+ "<br><b>Integrated</b>: one tree merging both, marked where they differ."
-			+ "<br><b>Side by Side</b>: the baseline on the left, the modified model on the right, row for row."
-			+ "<br>Select an item to see its value in each model.</html>");
+	this.onlyDifferencesBox.setName("OnlyDifferencesBox");
+	this.onlyDifferencesBox.setToolTipText("Hide the items that are the same in both models, in either view");
+	this.onlyDifferencesBox.setSelected(TMLPanel.lastOnlyDifferences);
+	this.onlyDifferencesBox.addActionListener(event -> this.showOnlyDifferences(this.onlyDifferencesBox.isSelected()));
+	// the tooltip says what the window is for; a click shows the key to the trees, and a link to the help page
+	this.helpButton.setExplanation("<html><b>Compare Models</b> shows how two versions of a model differ."
+			+ "<br>Click for a key to the marks and colors.</html>", new DiffKey());
 	javax.swing.JPanel views = new javax.swing.JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEADING, 0, 0));
 	views.add(new javax.swing.JLabel("View: "));
 	views.add(this.integratedButton);
 	views.add(this.sideBySideButton);
+	views.add(javax.swing.Box.createHorizontalStrut(12));
+	views.add(this.onlyDifferencesBox);
 	javax.swing.JPanel toolBar = new javax.swing.JPanel(new java.awt.BorderLayout());
 	toolBar.setName("CompareToolBar");
 	toolBar.setBorder(javax.swing.BorderFactory.createEmptyBorder(4, 4, 4, 4));
@@ -1255,6 +1264,24 @@ private void showView(String view) {
 	this.integratedButton.setSelected(!sideBySide);
 	this.sideBySideButton.setSelected(sideBySide);
 	this.viewCards.show(this.viewPanel, view);
+}
+
+// the comparison as the panel changes it: the whole tree, whatever the views show of it
+private DefaultTreeModel diffModel() {
+	return ((DifferencesTreeModel) this.getTree().getModel()).diffModel();
+}
+
+// hides or shows the items that are the same in both models, keeping open what was open
+private void showOnlyDifferences(boolean onlyDifferences) {
+	TMLPanel.lastOnlyDifferences = onlyDifferences;
+	if (!(this.getTree().getModel() instanceof DifferencesTreeModel shownModel)) return;
+	shownModel.setOnlyDifferences(onlyDifferences);
+}
+
+// opens again the items that were open; one no longer there stays forgotten until it is opened again
+private void reopenItems() {
+	for (TreePath path : new java.util.ArrayList<>(this.openItems)) this.getTree().expandPath(path);
+	this.sideBySideView.matchIntegratedExpansion();
 }
 
 /** The help page the "?" button opens, a {@link HelpIds} constant; Compare Models unless set. */
@@ -1310,6 +1337,14 @@ private void initialize() {
 		this.getModifiedEditorPane().getAccessibleContext().setAccessibleName("Modified value");
 		this.getTree().getAccessibleContext().setAccessibleName("Both models, merged");
 		this.sideBySideView = new SideBySideDiffView(this.getTree());
+		this.getTree().addTreeExpansionListener(new javax.swing.event.TreeExpansionListener() {
+			public void treeExpanded(javax.swing.event.TreeExpansionEvent event) {
+				TMLPanel.this.openItems.add(event.getPath());
+			}
+			public void treeCollapsed(javax.swing.event.TreeExpansionEvent event) {
+				TMLPanel.this.openItems.remove(event.getPath());
+			}
+		});
 		this.viewPanel.add(integratedView, INTEGRATED_VIEW);
 		this.viewPanel.add(this.sideBySideView, SIDE_BY_SIDE_VIEW);
 		this.add(this.viewPanel, java.awt.BorderLayout.CENTER);
@@ -1350,7 +1385,7 @@ private void keepBaseLine(Object object) {
     if (object !=null & object instanceof NodeInfo) {
         NodeInfo currentNode = (NodeInfo) object;
  
-        DefaultTreeModel defaultTreeModel = (DefaultTreeModel) (getTree().getModel());
+        DefaultTreeModel defaultTreeModel = this.diffModel();
 		if (currentNode.getStatus() != NodeInfo.STATUS_NEW) {
             //process himself 
             currentNode.setStatus(NodeInfo.STATUS_NORMAL);
@@ -1405,7 +1440,7 @@ private void keepModified(Object object) {
 	            ((ChangedNodeInfo)currentNode).setValue( ((ChangedNodeInfo)currentNode).getModified() );
 	            ((ChangedNodeInfo)currentNode).setModified(temp);
             }
-            ((javax.swing.tree.DefaultTreeModel) (getTree().getModel())).nodeChanged(currentNode);
+            this.diffModel().nodeChanged(currentNode);
             //process its subnodes
             LinkedList subNodes = new LinkedList();
             for (Enumeration enumNodes = currentNode.children();enumNodes.hasMoreElements();) {
@@ -1430,7 +1465,7 @@ private void keepModified(Object object) {
             updateParents(parentNode, currentNode);
             
             //eliminate that node and its subtree (remove the node of interest, not the parent one).
-            ((DefaultTreeModel)(getTree().getModel())).removeNodeFromParent(currentNode);
+            this.diffModel().removeNodeFromParent(currentNode);
         }
     } else {
         throw new IllegalArgumentException(
@@ -1636,7 +1671,19 @@ private void setNodeInfo(NodeInfo nodeInfo) {
 	getTree().getSelectionModel().setSelectionMode(TreeSelectionModel.DISCONTIGUOUS_TREE_SELECTION);
 	
 	if (nodeInfo!=null){
-		getTree().setModel(new DefaultTreeModel(getNodeInfo(), false));
+		// the views show the comparison through a filter; the buttons change the comparison itself
+		DifferencesTreeModel shownModel = new DifferencesTreeModel(new DefaultTreeModel(getNodeInfo(), false));
+		shownModel.setOnlyDifferences(this.onlyDifferencesBox.isSelected());
+		this.openItems.clear();
+		getTree().setModel(shownModel);
+		shownModel.addTreeModelListener(new javax.swing.event.TreeModelListener() {
+			public void treeNodesChanged(javax.swing.event.TreeModelEvent event) { }
+			public void treeNodesInserted(javax.swing.event.TreeModelEvent event) { }
+			public void treeNodesRemoved(javax.swing.event.TreeModelEvent event) { }
+			public void treeStructureChanged(javax.swing.event.TreeModelEvent event) {
+				javax.swing.SwingUtilities.invokeLater(TMLPanel.this::reopenItems);
+			}
+		});
 	}else{
 		getTree().setModel(null);
 	}
@@ -1710,7 +1757,7 @@ private void setnodeInfo1(NodeInfo newValue) {
         //If evrything is OK, then change the status to Normal
         if (ok) {
             ((NodeInfo) parentnode).setStatus(NodeInfo.STATUS_NORMAL);
-            ((javax.swing.tree.DefaultTreeModel) (getTree().getModel())).nodeChanged(parentnode);
+            this.diffModel().nodeChanged(parentnode);
             updateParents(parentnode.getParent(), parentnode);
         }
 	}

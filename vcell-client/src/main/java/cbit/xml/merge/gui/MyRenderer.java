@@ -81,7 +81,7 @@ public java.awt.Component getTreeCellRendererComponent(JTree tree, Object value,
 					break;
 				case NodeInfo.STATUS_CHANGED:
 					component.setIcon(this.fieldChangedAttributeIcon);
-					component.setForeground(VCellColors.getDimForeground());
+					component.setForeground(VCellColors.getWarningForeground());
 					setToolTipText("Altered " + nodeInfo.getName());
 					break;
 				default:
@@ -107,7 +107,7 @@ public java.awt.Component getTreeCellRendererComponent(JTree tree, Object value,
 					break;
 				case NodeInfo.STATUS_CHANGED:
 					component.setIcon(this.fieldChangedFolderIcon);
-					component.setForeground(VCellColors.getDimForeground());
+					component.setForeground(VCellColors.getWarningForeground());
 					setToolTipText("Altered " + nodeInfo.getName());
 					break;
 				default:
