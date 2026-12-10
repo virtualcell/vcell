@@ -222,8 +222,9 @@ record BioModelVersionPage(List<BioModelVersionSummary> items, String nextCursor
 - **Media type `application/xml`** for #3 and for the request and response of #5 and #6 (Q-9). Generated clients
   treat it as a string. pyvcell already asks for XML (`Accept: text/xml`, `utils.py:414`). The server also accepts
   `text/xml` on requests.
-  - `application/xml` is **not** in `quarkus.http.compress-media-types` today (`application.properties:54` lists
-    `text/xml`), so step 4 adds it.
+  - `application/xml` is in `quarkus.http.compress-media-types` (`application.properties:56`), so VCML responses are
+    compressed. _It was not when this was written (only `text/xml` was listed) and step 4 was to add it; it was added
+    for the VTU meshes of FEniCSx bundles (3D viewer design §6)._
 - **Inline, no `Content-Disposition`.** A download name is a browser concern of the public-pages track.
 - **Request compression.** `Content-Encoding: gzip` is accepted on #5 and #6. This needs
   `quarkus.http.enable-decompression`, which is not set today. Step 7 verifies that `max-body-size`

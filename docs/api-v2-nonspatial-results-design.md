@@ -114,7 +114,7 @@ Feature group `data.nonspatial` (for pyvcell and other clients; the desktop read
 |---|---|---|---|
 | D6 `getODEData` | `GET {job}/tables/values` | `getNonSpatialTable` | Arrow; JSON under the cap |
 | D7 `getLangevinBatchResultSet` | `GET {job}/tables/{table}`, `table` ∈ `mean`, `min`, `max`, `std-dev`, `cluster-counts`, `cluster-mean`, `cluster-overall` (one request per table present, NS-2) | `getNonSpatialTable` | Arrow; JSON under the cap |
-| D8 `getLangevinTrajectory` | `GET {job}/langevin-trajectory` (the viewer file) and `GET {job}/langevin-trajectory/site-ids` (`SiteIDs.csv`), NS-3 | `getLangevinTrajectory`, `getLangevinSiteIds` | `text/plain; charset=utf-8`, `text/csv` |
+| D8 `getLangevinTrajectory` | `GET {job}/langevin-trajectory` (the viewer file) and `GET {job}/langevin-trajectory/site-ids` (`SiteIDs.csv`), NS-3 | `getLangevinTrajectory`, `getLangevinSiteIds` | `text/plain; charset=utf-8`, `text/csv; charset=utf-8` |
 | D25 `getNFSimMolecularConfigurations` | `GET {job}/nfsim-species` | `getNfsimSpecies` | JSON |
 | (existence of each, today learnt by calling) | `GET {job}/info`, additive `outputs` fields (§3.4) | `getDatasetInfo` | JSON |
 
@@ -176,8 +176,9 @@ enum NonSpatialColumnKind { DATA, FUNCTION, UNKNOWN }
 ### 3.2 Trajectory (D8)
 
 - `GET {job}/langevin-trajectory`: the viewer file's bytes, `text/plain; charset=utf-8`, gzip.
-- `GET {job}/langevin-trajectory/site-ids`: `SiteIDs.csv`, `text/csv` (added to `quarkus.http.compress-media-types`,
-  which lacks it, `application.properties:54`).
+- `GET {job}/langevin-trajectory/site-ids`: `SiteIDs.csv`, `text/csv; charset=utf-8`
+  (`LangevinTrajectoryResource.SITE_IDS_TYPE`); `text/csv` is in `quarkus.http.compress-media-types`
+  (`application.properties:56`).
 - The desktop builds the same object: `SpringSaladTrajectory.parse` then `withSiteIdentities(parseSiteIdentities(…))`,
   including today's rule that an unreadable site-ids file costs only the names (DSI:2722-2729).
 - The format is documented ([`salad-3d-renderer-design.md`](salad-3d-renderer-design.md) §5), so other clients can read
