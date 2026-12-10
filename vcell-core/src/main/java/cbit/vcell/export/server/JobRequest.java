@@ -10,7 +10,7 @@
 
 package cbit.vcell.export.server;
 
-import java.util.Random;
+import java.security.SecureRandom;
 
 import org.vcell.util.document.User;
 /**
@@ -20,7 +20,14 @@ import org.vcell.util.document.User;
  */
 public class JobRequest {
 	public static final int EXPORT_JOB = 1000;
-	private static Random random = new Random();
+	/**
+	 * Export job ids are random positive 63-bit values from a {@link SecureRandom}, the same rule as the v2 export
+	 * ids (docs/api-v2-exports-postprocessing-design.md, EX-4). The id names the output file in the export directory
+	 * ({@code <id>.zip}, {@code <id>.hdf5}, ...), so it must not be predictable from earlier ids, and two jobs must not
+	 * share one. It stays a {@code long}: the desktop's {@code ExportEvent.jobID}, the event mapper and the desktop's
+	 * de-duplication are unchanged.
+	 */
+	private static final SecureRandom random = new SecureRandom();
 	private User user = null;
 	private long jobID;
 	private int jobType;
@@ -33,7 +40,18 @@ public class JobRequest {
 private JobRequest(User user, int jobType) {
 	this.user = user;
 	this.jobType = jobType;
-	this.jobID = random.nextInt() + 5000000000L;
+	this.jobID = newExportJobId();
+}
+
+/**
+ * A new export job id: uniformly random in {@code [1, Long.MAX_VALUE]}.
+ */
+static long newExportJobId() {
+	long id;
+	do {
+		id = random.nextLong() & Long.MAX_VALUE;
+	} while (id == 0L);
+	return id;
 }
 private JobRequest(User user, int jobType, long jobID) {
 	this.user = user;

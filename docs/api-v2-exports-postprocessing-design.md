@@ -910,7 +910,8 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
   pod's AMQP consumer concurrency is a setting (start at 2), and the data pod keeps serving baseline desktops.
 - **Two directories for a while.** The legacy directory keeps growing (no cleanup found, §2.3) while baseline
   desktops export over RPC; v2's has a retention rule. Cleaning the legacy one is an operations decision outside this
-  design.
+  design. _Update 2026-12-09:_ the data service now has a retention sweep for the legacy directory, off by default and
+  enabled per site (`RELEASING.md`, export retention); the legacy ids also come from `SecureRandom` now (EX-4's rule).
 - **A new share and a new table** both need prod changes (vcell-fluxcd, DDL); each needs the lead architect's
   permission, and both precede the desktop switch.
 - **Event ordering.** The row is inserted before the message is published, and the export pod updates it after
