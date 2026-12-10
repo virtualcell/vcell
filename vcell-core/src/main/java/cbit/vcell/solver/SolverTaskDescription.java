@@ -246,7 +246,8 @@ public class SolverTaskDescription implements Matchable, java.beans.PropertyChan
     /**
      * Sets the default solver if there is none, or if the one read is not valid for the math.
      *
-     * @param bNewSimulation a new simulation gets {@link SolverDescription#getDefaultSolverDescription(Simulation)}
+     * @param bNewSimulation a new task description (a new simulation, or one whose math changed between compartmental
+     *                       and spatial) gets {@link SolverDescription#getDefaultSolverDescription(Simulation)}
      *                       (which may pick FEniCSx for moving-boundary math); one read from the database whose solver
      *                       is not valid for its math gets the math's default as before, never FEniCSx in its place
      */

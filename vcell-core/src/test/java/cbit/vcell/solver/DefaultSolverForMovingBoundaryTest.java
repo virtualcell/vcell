@@ -12,6 +12,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.vcell.solver.fenics.FenicsSolver;
 import org.vcell.util.CommentStringTokenizer;
 
@@ -28,6 +29,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * Moving Boundary solver; saved simulations keep their solver; every other math keeps its default.
  */
 @Tag("Fast")
+@ResourceLock("vcellGlobalConfig") // sets vcell.fenics.enabled, which FenicsSolverTest sets and clears
 public class DefaultSolverForMovingBoundaryTest {
 
 	private static final String FENICS = "/org/vcell/solver/fenics/";
