@@ -37,6 +37,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jdom2.Element;
 import org.vcell.access.AccessPolicy;
+import org.vcell.access.RpcDataReadAccess;
 import org.vcell.db.ConnectionFactory;
 import org.vcell.db.KeyFactory;
 import org.vcell.util.BigString;
@@ -61,6 +62,7 @@ public class DatabaseServerImpl {
 	private AdminDBTopLevel adminDbTop = null;
 	private final ConnectionFactory conFactory;
 	private AccessPolicy accessPolicy = null;   // created on first use: few instances ever need it
+	private RpcDataReadAccess rpcDataReadAccess = null;   // likewise
 	private ServerDocumentManager serverDocumentManager = new ServerDocumentManager(this);
 
 	public enum OrderBy {
@@ -107,6 +109,16 @@ private synchronized AccessPolicy getAccessPolicy() {
 		accessPolicy = new AccessPolicy(conFactory);
 	}
 	return accessPolicy;
+}
+
+/**
+ * Read access for the data service's RPC methods, decided with this instance's {@link AccessPolicy} (and its cache).
+ */
+public synchronized RpcDataReadAccess getRpcDataReadAccess() {
+	if (rpcDataReadAccess == null) {
+		rpcDataReadAccess = new RpcDataReadAccess(getAccessPolicy(), conFactory);
+	}
+	return rpcDataReadAccess;
 }
 
 public TreeMap<SpecialUser.SPECIAL_CLAIM,TreeMap<User,String>> getSpecialUsers(User user) throws DataAccessException{

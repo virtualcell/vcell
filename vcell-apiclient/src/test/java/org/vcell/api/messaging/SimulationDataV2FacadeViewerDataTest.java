@@ -254,15 +254,45 @@ public class SimulationDataV2FacadeViewerDataTest {
             assertSame(rpc.files, f.getFenicsBundleFiles(ID, new String[]{".zattrs"}));
             assertSame(rpc.samples, f.getFenicsBundleSamples(ID, new String[]{"a"}, new int[]{0}, new int[]{0}));
             f.getFenicsBundleLocatedSamples(ID, "m.vtu", "c", new String[0], new double[3], false, new int[]{0});
-            v2.info = req -> SimulationDataV2FacadeTest.Reply.ok(info(ResultsFormat.CHOMBO), "\"i\"");
-            f.getMesh(ID);
         } catch (DataAccessException e) {
             throw new AssertionError(e);
         }
         assertEquals(List.of("getVtuVarInfos", "getEmptyVtuMeshFiles", "getVtuMeshData", "getFenicsBundleFile",
                 "getFenicsBundleFiles", "getFenicsBundleSamples", "getFenicsBundleLocatedSamples"), rpc.calls3d);
-        assertEquals(List.of("getMesh"), rpc.calls, "a Chombo mesh is RPC's");
         assertEquals(List.of(), v2.requests3d, "no 3D viewer data request");
+    }
+
+    // ------------------------------------------------------------------ Chombo's D5, outside the group
+
+    /** Lead architect, 2026-12-09: a Chombo mesh is M1 whatever the group switch says (signed-out desktops, 8.1's D5). */
+    @Test
+    public void withTheGroupSwitchOffAChomboMeshIsStillM1() throws Exception {
+        byte[] file = Files.readAllBytes(CHOMBO_MESH);
+        viewerData = false;
+        SimulationDataV2Facade f = facade();
+        v2.info = req -> SimulationDataV2FacadeTest.Reply.ok(info(ResultsFormat.CHOMBO), "\"i\"");
+        v2.chombo = r -> SimulationDataV2FacadeTest.Reply.ok(file, "\"m1\"");
+        assertTrue(f.getMesh(ID) instanceof CartesianMeshChombo);
+        assertEquals(List.of("chombo-file 123/2/0"), v2.requests3d);
+        assertEquals(List.of(), rpc.calls, "no RPC getMesh");
+        // ... while the group's own methods stay on RPC
+        f.getVtuVarInfos(NONE, ID);
+        assertEquals(List.of("getVtuVarInfos"), rpc.calls3d);
+        assertEquals(List.of("chombo-file 123/2/0"), v2.requests3d);
+    }
+
+    /** Negative control: the master switch {@value SimulationDataV2Facade#SWITCH_PROPERTY} still sends it to RPC. */
+    @Test
+    public void withTheMasterSwitchOffAChomboMeshIsRpcs() throws Exception {
+        for (boolean group : new boolean[]{true, false}) {
+            Rpc r = new Rpc();
+            V2 c = new V2();
+            c.info = req -> SimulationDataV2FacadeTest.Reply.ok(info(ResultsFormat.CHOMBO), "\"i\"");
+            new SimulationDataV2Facade(r, c, () -> true, () -> false, () -> group, now::get).getMesh(ID);
+            assertEquals(List.of("getMesh"), r.calls, "group switch " + group);
+            assertEquals(List.of(), c.requests, "no description asked for");
+            assertEquals(List.of(), c.requests3d, "no chombo-file");
+        }
     }
 
     // ------------------------------------------------------------------ VTU (V1-V3)
@@ -338,6 +368,28 @@ public class SimulationDataV2FacadeViewerDataTest {
         DataAccessException e = assertThrows(DataAccessException.class, () -> f.getVtuMeshData(NONE, ID, VAR, 0.5));
         assertTrue(e.getMessage().contains("changed while reading"), e.getMessage());
         assertEquals(List.of(), rpc.calls3d);
+    }
+
+    /**
+     * A function the server does not evaluate on the VTU mesh (a size function, a Chombo membrane function) is a
+     * {@code 400 unsupported-variable} whose detail says why; the desktop's message carries that reason (the viewer
+     * shows it), not a server error.
+     */
+    @Test
+    public void aVtuFunctionTheServerDoesNotEvaluateSaysWhy() {
+        SimulationDataV2Facade f = facade();
+        v2.info = req -> SimulationDataV2FacadeTest.Reply.ok(info(ResultsFormat.CHOMBO), "\"i\"");
+        String reason = "Function 'C' has no values on the VTU mesh of subdomain1: function 'C' calls vcRegionVolume(),"
+                + " which is not evaluated on Chombo VTU meshes.";
+        String body = "{\"type\":\"/api/problems/validation-failed\",\"title\":\"The request failed validation\","
+                + "\"status\":400,\"detail\":\"" + reason + "\",\"errors\":[{\"field\":\"variable\",\"code\":\""
+                + FieldValuesMapper.UNSUPPORTED_VARIABLE + "\",\"message\":\"" + reason + "\"}]}";
+        v2.vtu = r -> SimulationDataV2FacadeTest.Reply.fail(new ApiException(400, "HTTP 400", null, body));
+        DataAccessException e = assertThrows(DataAccessException.class, () -> f.getVtuMeshData(NONE, ID, VAR, 0.5));
+        assertTrue(e.getMessage().contains("calls vcRegionVolume(), which is not evaluated on Chombo VTU meshes"), e.getMessage());
+        assertTrue(e.getMessage().startsWith("Reading C of "), e.getMessage());
+        assertFalse(e.getMessage().toLowerCase(java.util.Locale.ROOT).contains("internal"), e.getMessage());
+        assertEquals(List.of(), rpc.calls3d, "never RPC");
     }
 
     @Test

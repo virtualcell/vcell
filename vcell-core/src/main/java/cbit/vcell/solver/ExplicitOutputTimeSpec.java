@@ -21,6 +21,7 @@ import cbit.vcell.solver.SimulationOwner.UnitInfo;
  */
 @SuppressWarnings("serial")
 public class ExplicitOutputTimeSpec extends OutputTimeSpec {
+	private static final long serialVersionUID = 4407028850928466761L;
 	private double[] fieldOutputTimes = null;
 
 /**

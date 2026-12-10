@@ -1,6 +1,9 @@
 package cbit.vcell.server;
 
 public class RunningStateInfo extends StateInfo {
+	// the value the class computed before estimatedDurationSec (#2451, 8.3.7.14) changed it: desktops up to 8.3.7.13 have it,
+	// and an added field is compatible both ways (docs/rpc-wire-compatibility.md)
+	private static final long serialVersionUID = 2536080454675987159L;
 	public final double progress;
 	public final double timepoint;
 	// estimated total duration of the job in seconds, not remaining time! null = unknown

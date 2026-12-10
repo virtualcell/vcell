@@ -230,7 +230,11 @@ public class NonSpatialResourceTest {
 
     /** The fixture's files under {@code root/<n>/primary/<owner>}, answered for every dataset. */
     private FixtureStorage install(Fixture f) throws Exception {
-        Path base = Files.createDirectories(root.resolve("s" + (++documents)));
+        return install(Files.createDirectories(root.resolve("s" + (++documents))), f);
+    }
+
+    /** The fixture's files under {@code base/primary/<owner>}, answered for every dataset. */
+    static FixtureStorage install(Path base, Fixture f) throws Exception {
         Path userDir = Files.createDirectories(base.resolve("primary").resolve(FIXTURE_OWNER.getName()));
         String prefix = "SimID_" + f.simKey() + "_";
         try (Stream<Path> files = Files.list(f.files())) {
@@ -480,6 +484,14 @@ public class NonSpatialResourceTest {
 
     /** The difference between two tables as the desktop reads them, or null when equal (bit for bit). */
     static String difference(ODESimData expected, ODESimData actual) throws Exception {
+        return difference(expected, actual, true);
+    }
+
+    /**
+     * {@link #difference(ODESimData, ODESimData)}, the {@code mathName} compared only when {@code mathName} (a table read
+     * for another dataset id than RPC's, as the desktop facade's over a test document, has that id's).
+     */
+    static String difference(ODESimData expected, ODESimData actual, boolean mathName) throws Exception {
         if (expected == null || actual == null) {
             return expected == actual ? null : "one table is missing: v2 " + actual + ", RPC " + expected;
         }
@@ -508,7 +520,7 @@ public class NonSpatialResourceTest {
                 }
             }
         }
-        return Objects.equals(expected.getMathName(), actual.getMathName()) ? null
+        return !mathName || Objects.equals(expected.getMathName(), actual.getMathName()) ? null
                 : "mathName " + actual.getMathName() + " vs RPC " + expected.getMathName();
     }
 

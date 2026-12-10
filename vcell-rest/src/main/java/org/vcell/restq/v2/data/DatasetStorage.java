@@ -248,6 +248,17 @@ public interface DatasetStorage {
     }
 
     /**
+     * {@link #fenicsBundleLocatedSamples(SimResampleInfoProvider, String, String, String[], double[], boolean, int[], long,
+     * long)} with the segment's mesh from {@code meshes} (B4's mesh cache, {@link FenicsBundleReader}); by default the
+     * mesh is read and parsed as RPC reads it.
+     */
+    default org.vcell.solver.fenics.FenicsLocatedSamples fenicsBundleLocatedSamples(SimResampleInfoProvider id,
+            org.vcell.solver.fenics.FenicsBundle.MeshLoader meshes, String meshPath, String coordsPath, String[] arrays,
+            double[] points, boolean snap, int[] rows, long maxValues, long maxWork) throws DataAccessException {
+        return fenicsBundleLocatedSamples(id, meshPath, coordsPath, arrays, points, snap, rows, maxValues, maxWork);
+    }
+
+    /**
      * The storage part of a post-processing variable's version (design VD-5): the {@code stat}s of the results'
      * post-processing file, which holds every post-processing variable at every time.
      */

@@ -16,6 +16,9 @@ import cbit.vcell.parser.SimpleSymbolTable;
 import cbit.vcell.solver.Simulation;
 
 public class RefinementRoi implements Serializable, Matchable {
+	// the value the class computed before getLegacyTagsGrow() (#2496, 8.3.7.19) changed it, with the same serialized fields:
+	// desktops up to 8.3.7.18 (and 8.1) have it (docs/rpc-wire-compatibility.md)
+	private static final long serialVersionUID = 3024107315149238791L;
 	public enum RoiType
 	{
 		Membrane,
