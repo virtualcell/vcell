@@ -349,6 +349,14 @@ public class MeshResourceTest {
         }
 
         @Override
+        public FieldDataInputs fieldDataInputs(SimResampleInfoProvider id,
+                                               java.util.List<cbit.vcell.field.FieldFunctionArguments> calls)
+                throws DataAccessException {
+            touched.incrementAndGet();
+            return real.fieldDataInputs(fixtureId, calls);
+        }
+
+        @Override
         public DatasetStorage.StoredField readField(SimResampleInfoProvider id, String variable, double time, boolean function)
                 throws DataAccessException {
             touched.incrementAndGet();

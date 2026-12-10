@@ -311,6 +311,14 @@ public class FieldDataDatasetResourceTest {
         }
 
         @Override
+        public FieldDataInputs fieldDataInputs(SimResampleInfoProvider id,
+                                               java.util.List<cbit.vcell.field.FieldFunctionArguments> calls)
+                throws DataAccessException {
+            touched.incrementAndGet();
+            return real.fieldDataInputs(id, calls);
+        }
+
+        @Override
         public StoredField readField(SimResampleInfoProvider id, String variable, double time, boolean function)
                 throws DataAccessException {
             touched.incrementAndGet();

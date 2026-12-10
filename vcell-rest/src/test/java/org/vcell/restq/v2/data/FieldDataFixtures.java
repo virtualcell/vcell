@@ -79,8 +79,12 @@ final class FieldDataFixtures {
 
     /** A {@code vc_externaldata} row of {@code owner}, as {@code FieldDataService} writes one; no files. */
     ExternalDataIdentifier row(User owner) throws Exception {
-        ExternalDataIdentifier edi = databaseServer().saveFieldDataEDI(
-                new FieldDataExternalDataIDEntry(owner, "fdtest" + (++names) + "_" + System.nanoTime(), "test"));
+        return row(owner, "fdtest" + (++names) + "_" + System.nanoTime());
+    }
+
+    /** {@link #row(User)} named {@code name}. */
+    ExternalDataIdentifier row(User owner, String name) throws Exception {
+        ExternalDataIdentifier edi = databaseServer().saveFieldDataEDI(new FieldDataExternalDataIDEntry(owner, name, "test"));
         rows.add(edi.getKey());
         return edi;
     }
@@ -95,6 +99,11 @@ final class FieldDataFixtures {
      * field data" does): the source files under the fixture's owner, the copy under {@code owner}.
      */
     ExternalDataIdentifier copied(User owner, String[] fixture) throws Exception {
+        return copied(owner, fixture, null);
+    }
+
+    /** {@link #copied(User, String[])} named {@code name} (null for a generated name). */
+    ExternalDataIdentifier copied(User owner, String[] fixture, String setName) throws Exception {
         Path sourceDir = Files.createDirectories(primary.toPath().resolve(FIXTURE_OWNER.getName()));
         try (Stream<Path> files = Files.list(Paths.get(fixture[0]))) {
             for (Path p : (Iterable<Path>) files::iterator) {
@@ -104,7 +113,7 @@ final class FieldDataFixtures {
                 }
             }
         }
-        ExternalDataIdentifier edi = row(owner);
+        ExternalDataIdentifier edi = setName == null ? row(owner) : row(owner, setName);
         writer().fieldDataCopySim(new KeyValue(fixture[1]), FIXTURE_OWNER, edi, 0, owner);
         return edi;
     }
@@ -147,6 +156,36 @@ final class FieldDataFixtures {
         fieldData.cartesianMesh = CartesianMesh.createSimpleCartesianMesh(origin, extent, IMAGE_SIZE,
                 new RegionImage(new VCImageUncompressed(null, new byte[n], extent, IMAGE_SIZE.getX(), IMAGE_SIZE.getY(),
                         IMAGE_SIZE.getZ()), 0, null, null, RegionImage.NO_SMOOTHING));
+        writer().fieldDataAdd(fieldData, edi);
+        return edi;
+    }
+
+    /**
+     * Field data of {@code owner} named {@code name} from an image ({@code fieldDataAdd}): one volume channel,
+     * {@code value} at every element and time, on a grid of {@code size} over {@code extent} from the origin.
+     */
+    ExternalDataIdentifier uniform(User owner, String name, String channel, List<Double> times, ISize size, Extent extent,
+                                   double value) throws Exception {
+        ExternalDataIdentifier edi = row(owner, name);
+        int n = size.getXYZ();
+        double[][][] data = new double[times.size()][1][n];
+        for (double[][] t : data) {
+            java.util.Arrays.fill(t[0], value);
+        }
+        Origin origin = new Origin(0.0, 0.0, 0.0);
+        FieldData fieldData = new FieldData();
+        fieldData.doubleData = data;
+        fieldData.channelNames = List.of(channel);
+        fieldData.variableTypes = new VariableType[]{VariableType.VOLUME};
+        fieldData.times = times;
+        fieldData.owner = owner;
+        fieldData.origin = origin;
+        fieldData.extent = extent;
+        fieldData.iSize = size;
+        fieldData.annotation = "test";
+        fieldData.cartesianMesh = CartesianMesh.createSimpleCartesianMesh(origin, extent, size,
+                new RegionImage(new VCImageUncompressed(null, new byte[n], extent, size.getX(), size.getY(), size.getZ()),
+                        0, null, null, RegionImage.NO_SMOOTHING));
         writer().fieldDataAdd(fieldData, edi);
         return edi;
     }
