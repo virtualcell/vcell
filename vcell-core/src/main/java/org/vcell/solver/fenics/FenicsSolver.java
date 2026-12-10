@@ -248,41 +248,70 @@ public class FenicsSolver extends SimpleCompiledSolver {
 	}
 
 	/**
+	 * One thing in a simulation the FEniCSx solver cannot solve yet: {@code reason} says what and where,
+	 * {@code remedy} what the user can do about this particular case (shown as the issue's tip).
+	 */
+	public record Refusal(String reason, String remedy) {
+	}
+
+	static final String REMEDY_OTHER_SOLVER = "Choose another spatial solver: FEniCSx runs 2D and 3D geometries only.";
+	static final String REMEDY_CSG = "Convert the geometry to an image geometry (Edit Image in the application's Geometry view) "
+			+ "or describe it with analytic expressions, or choose another spatial solver.";
+	static final String REMEDY_IMAGE_MOVING = "Use an analytic geometry: moving-boundary simulations run on analytic "
+			+ "geometries only. Image geometries run in applications without moving boundaries.";
+	static final String REMEDY_ONE_MOVING_MEMBRANE = "Give only one membrane a velocity in the geometry's Kinematics.";
+	static final String REMEDY_DIFFUSE = "Give each of these species a diffusion coefficient greater than zero.";
+	static final String REMEDY_DILUTION = "In a BioModel, regenerate the application's math with this version of VCell; "
+			+ "in a MathModel, add 'Dilution true' to the moving membrane's subdomain.";
+
+	/**
 	 * What in {@code simulation} the FEniCSx solver cannot solve yet, as user-facing sentences; empty if
-	 * it can. Mirrors the solver's own refusals (vcell-fenics {@code backend/realize.py}): a 2D or 3D
-	 * geometry whose subvolumes are all analytic. Checked before a run (see
-	 * {@link cbit.vcell.solver.Simulation#gatherIssues}) so the user is told without starting a container.
+	 * it can. See {@link #refusals}.
 	 */
 	public static java.util.List<String> unsupportedReasons(cbit.vcell.solver.Simulation simulation) {
-		java.util.List<String> reasons = new ArrayList<>();
+		return refusals(simulation).stream().map(Refusal::reason).toList();
+	}
+
+	/**
+	 * What in {@code simulation} the FEniCSx solver cannot solve yet, each with its own remedy; empty if it
+	 * can. Mirrors the solver's own refusals (vcell-fenics {@code backend/realize.py} and
+	 * {@code simtask._check_moving_boundary}): a 2D or 3D geometry with no CSG subvolume, and in a
+	 * moving-boundary simulation an analytic geometry and what {@link #movingBoundaryRefusals} checks. Checked
+	 * before a run (see {@link cbit.vcell.solver.Simulation#gatherIssues}) so the user is told without starting
+	 * a container. Region variables in a one-subdomain model are refused by the solver itself, at its start.
+	 */
+	public static java.util.List<Refusal> refusals(cbit.vcell.solver.Simulation simulation) {
+		java.util.List<Refusal> refusals = new ArrayList<>();
 		cbit.vcell.math.MathDescription math = simulation.getMathDescription();
 		cbit.vcell.geometry.Geometry geometry = math == null ? null : math.getGeometry();
 		if (geometry == null) {
-			return reasons;
+			return refusals;
 		}
 		int dim = geometry.getDimension();
 		if (dim != 2 && dim != 3) {
-			reasons.add("The FEniCSx solver supports 2D and 3D geometries; this one is " + dim + "D.");
-			return reasons;
+			refusals.add(new Refusal("The FEniCSx solver supports 2D and 3D geometries; this one is " + dim + "D.",
+					REMEDY_OTHER_SOLVER));
+			return refusals;
 		}
 		if (math.isMovingMembrane()) {
-			reasons.addAll(movingBoundaryReasons(math, dim));
+			refusals.addAll(movingBoundaryRefusals(math, dim));
 		}
 		// Analytic and image subvolumes are realized (image geometries body-fitted from their smoothed label
 		// field: vcell-fenics ADR 012); CSG is not yet.
 		for (cbit.vcell.geometry.SubVolume subVolume : geometry.getGeometrySpec().getSubVolumes()) {
 			if (subVolume instanceof cbit.vcell.geometry.ImageSubVolume) {
 				if (math.isMovingMembrane()) {
-					reasons.add("The FEniCSx solver does not yet run moving-boundary simulations on image-based geometries; "
-							+ "subvolume '" + subVolume.getName() + "' of geometry '" + geometry.getName() + "' is image-based.");
+					refusals.add(new Refusal("The FEniCSx solver does not yet run moving-boundary simulations on image-based geometries; "
+							+ "subvolume '" + subVolume.getName() + "' of geometry '" + geometry.getName() + "' is image-based.",
+							REMEDY_IMAGE_MOVING));
 				}
 			} else if (!(subVolume instanceof cbit.vcell.geometry.AnalyticSubVolume)) {
 				String kind = subVolume instanceof cbit.vcell.geometry.CSGObject ? "CSG" : "non-analytic";
-				reasons.add("The FEniCSx solver supports analytic and image-based geometries; subvolume '"
-						+ subVolume.getName() + "' of geometry '" + geometry.getName() + "' is " + kind + ".");
+				refusals.add(new Refusal("The FEniCSx solver supports analytic and image-based geometries; subvolume '"
+						+ subVolume.getName() + "' of geometry '" + geometry.getName() + "' is " + kind + ".", REMEDY_CSG));
 			}
 		}
-		return reasons;
+		return refusals;
 	}
 
 	/**
@@ -292,10 +321,11 @@ public class FenicsSolver extends SimpleCompiledSolver {
 	 * ADR 014), and in any compartment, each compartment's material at rest; every species must diffuse
 	 * (pure advection needs stabilization).
 	 */
-	private static java.util.List<String> movingBoundaryReasons(cbit.vcell.math.MathDescription math, int dim) {
-		java.util.List<String> reasons = new ArrayList<>();
+	private static java.util.List<Refusal> movingBoundaryRefusals(cbit.vcell.math.MathDescription math, int dim) {
+		java.util.List<Refusal> refusals = new ArrayList<>();
 		if (dim != 2 && dim != 3) {
-			reasons.add("The FEniCSx solver runs moving-boundary simulations in 2D and 3D; this geometry is " + dim + "D.");
+			refusals.add(new Refusal("The FEniCSx solver runs moving-boundary simulations in 2D and 3D; this geometry is " + dim + "D.",
+					REMEDY_OTHER_SOLVER));
 		}
 		java.util.List<cbit.vcell.math.MembraneSubDomain> moving = new ArrayList<>();
 		for (cbit.vcell.math.SubDomain subDomain : java.util.Collections.list(math.getSubDomains())) {
@@ -304,31 +334,33 @@ public class FenicsSolver extends SimpleCompiledSolver {
 			}
 		}
 		if (moving.size() != 1) {
-			reasons.add("The FEniCSx solver moves one membrane; this model moves " + moving.size() + ".");
-			return reasons;
+			refusals.add(new Refusal("The FEniCSx solver moves one membrane; this model moves " + moving.size() + ".",
+					REMEDY_ONE_MOVING_MEMBRANE));
+			return refusals;
 		}
 		cbit.vcell.math.MembraneSubDomain front = moving.get(0);
 		java.util.List<String> frontOdes = odeVariables(front);
 		if (!frontOdes.isEmpty()) {
-			reasons.add("The FEniCSx solver solves diffusing species only on a moving membrane (pure advection needs "
-					+ "stabilization); '" + front.getName() + "' has non-diffusing " + String.join(", ", frontOdes) + ".");
+			refusals.add(new Refusal("The FEniCSx solver solves diffusing species only on a moving membrane (pure advection needs "
+					+ "stabilization); '" + front.getName() + "' has non-diffusing " + String.join(", ", frontOdes) + ".",
+					REMEDY_DIFFUSE));
 		}
 		boolean frontPdes = front.getEquationCollection().stream().anyMatch(e -> e instanceof cbit.vcell.math.PdeEquation);
 		if (frontPdes && !front.isDilution()) {
-			reasons.add("The species on the moving membrane '" + front.getName() + "' dilute with it, but its math does "
-					+ "not state Dilution: the math predates it; regenerate it with this VCell.");
+			refusals.add(new Refusal("The species on the moving membrane '" + front.getName() + "' dilute with it, but its math does "
+					+ "not state Dilution: the math predates it; regenerate it with this VCell.", REMEDY_DILUTION));
 		}
 		for (cbit.vcell.math.SubDomain subDomain : java.util.Collections.list(math.getSubDomains())) {
 			if (subDomain instanceof cbit.vcell.math.CompartmentSubDomain compartment) {
 				java.util.List<String> odes = odeVariables(compartment);
 				if (!odes.isEmpty()) {
-					reasons.add("The FEniCSx solver solves diffusing species only in a moving-boundary simulation (pure "
+					refusals.add(new Refusal("The FEniCSx solver solves diffusing species only in a moving-boundary simulation (pure "
 							+ "advection needs stabilization); '" + compartment.getName() + "' has non-diffusing "
-							+ String.join(", ", odes) + ".");
+							+ String.join(", ", odes) + ".", REMEDY_DIFFUSE));
 				}
 			}
 		}
-		return reasons;
+		return refusals;
 	}
 
 	private static java.util.List<String> odeVariables(cbit.vcell.math.SubDomain subDomain) {

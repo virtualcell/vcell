@@ -25,6 +25,10 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 - Desktop: a Chombo result's mesh is read over `/api/v2` (`meshes/{meshId}/chombo-file`) whatever the 3D viewer switch
   says (lead architect, 2026-12-09); only `-Dvcell.desktop.dataV2=false` sends it to RPC. A signed-out user can open
   public Chombo results in the 2D viewer with the 3D viewer switch off, as 8.1's guests could.
+- Help: pages for the FEniCSx finite-element solver (what it supports and does not, when to choose it), for
+  running it on the servers or as a Docker quick run, and for the browser 3D field viewer. They are linked from the
+  contents, Numerical Solvers, the Simulation Editor, the spatial results overview, Geometry and Kinematics, and the
+  Solver tab's "?" for FEniCSx opens the FEniCSx page.
 
 ### Changed
 - rest-data: `located-samples/query` (B4, the 3D viewer's located FEniCSx samples) keeps parsed segment meshes for
@@ -44,6 +48,15 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   (`-Dvcell.fieldViewer.enabled=true`, `-Dvcell.fenics.enabled=true`), like dev and stage; both go live on prod at the
   Jan 5, 2027 cutover (team decision 2026-12-07, superseding #2471's prod default). The per-site gates stay in
   `docker/swarm/serverconfig-uch.sh` as a kill switch. Affects only prod installer builds.
+- Desktop: the FEniCSx solver is listed as "FEniCSx Finite Element", no longer "(Experimental)". Only the label
+  shown changes; VCML and the database keep the name `FEniCSx`. `/api/v2` job summaries carry the label, so the former
+  one is still recognized when mapped back (`SolverDescription.fromDisplayLabel`).
+
+### Fixed
+- Desktop: each FEniCSx refusal now gives its own remedy instead of "Choose another spatial solver, or use an analytic
+  geometry", which read as if image geometries were refused. A CSG geometry is told to convert to an image or analytic
+  geometry, an image geometry in a moving-boundary application to use an analytic one, and the moving-boundary
+  refusals (more than one moving membrane, non-diffusing species, math without Dilution) get remedies of their own.
 
 ### Security
 - Data service: RPC data reads (results, field data, exports) check read access, by the same rules as `/api/v2`.
