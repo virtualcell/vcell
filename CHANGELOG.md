@@ -77,6 +77,7 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ### Security
 - Data service: RPC data reads (results, field data, exports) check read access, by the same rules as `/api/v2`.
+- Legacy API: `/api/v0/simdata` checks read access to a simulation's results, by the same rules as `/api/v2`.
 
 ## [8.3.9.01] - 2026-12-08
 
