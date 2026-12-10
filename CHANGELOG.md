@@ -14,6 +14,13 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+### Fixed
+- API v2: a function that reads field data (`vcField`), stored with the results or defined in a query, now reserves
+  the memory of resampling a field data set larger than the results' mesh (GET and `POST …/field-values/query`, and
+  time series), and its cached values and `ETag` change when the field data set it reads is replaced under the same
+  name. Before, the resampled set's own block was not counted, and a replaced set could be served from the field cache
+  for up to 20 minutes (CD-19).
+
 ## [8.3.11.01] - 2026-12-10
 
 **Highlights.** `/api/v2` now serves time series, region statistics and line scans of finite-volume, Chombo and
