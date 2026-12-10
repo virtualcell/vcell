@@ -120,8 +120,13 @@ public class Hdf5DataProcessingReaderPure {
                 timeIndices.add(i);
             }
         }
-        // if step is not one, trim timeIndices to only include every step-th index
-        if (step != 1) {
+        // step 0 (or less) asks for the start time only, as DataSetControllerImpl.getTimeSeriesValues reads it (a step
+        // below 1 used to loop forever here)
+        if (step < 1) {
+            timeIndices = timeIndices.isEmpty() ? timeIndices : new ArrayList<>(List.of(timeIndices.get(0)));
+        }
+        // if step is more than one, trim timeIndices to only include every step-th index
+        else if (step != 1) {
             List<Integer> newTimeIndices = new ArrayList<>();
             for (int i = 0; i < timeIndices.size(); i += step) {
                 newTimeIndices.add(timeIndices.get(i));
@@ -131,11 +136,13 @@ public class Hdf5DataProcessingReaderPure {
         // extract the time points
         double[] timePoints = timeIndices.stream().map(i -> allTimes[i]).mapToDouble(d -> d).toArray();
         // loop over varNames and timeIndices to extract the data
-        double[][][] timeSeriesFormatedValuesArr = new double[varNames.length][meshIndices[0].length + 1][timePoints.length];
+        double[][][] timeSeriesFormatedValuesArr = new double[varNames.length][][];
         for (int varIndex = 0; varIndex < varNames.length; varIndex++) {
             String varName = varNames[varIndex];
             Hdf5PostProcessor.ImageMetadata imageMetadata = postProcessing.imageMetadata.stream().filter(im -> im.name.equals(varName)).findFirst().orElse(null);
 
+            // each variable has rows for its own indices (they were all sized by the first variable's)
+            timeSeriesFormatedValuesArr[varIndex] = new double[meshIndices[varIndex].length + 1][timePoints.length];
             // add time array as the first element of the values array for this variable
             timeSeriesFormatedValuesArr[varIndex][0] = timePoints;
 

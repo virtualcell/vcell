@@ -831,7 +831,7 @@ Spectral and oasdiff (additive).
 ### 7.3 Wire gate (EX-10, PP-5)
 
 - `makeRemoteFile` and `doDataOperation` **stay in `RpcWireConfig.LIVE_METHODS`** after the switch: Jan 5 desktops
-  call them (VD-6's reasoning). `docs/rpc-wire-compatibility.md` is not edited.
+  call them (VD-6's reasoning). `docs/rpc-wire-compatibility.md`'s policy is not edited (its list of strong-tier cases grows by PP-5's).
 - **New strong-tier cases** (PP-5), added before the baseline is cut, written on a commit whose wire code is the
   baseline's: `DataOperation-info`, `-values`, `-time-series` (requests) and `DataProcessingOutputInfo-fv3d`,
   `DataProcessingOutputDataValues-fv3d`, `DataProcessingOutputTimeSeriesValues-fv3d` (results), and an
@@ -863,7 +863,9 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
    Recorded in §2.5 and §3.5.
    _Post-processing part built 2026-12-10:_ the window fix (4 of 5 windows in `Hdf5DataProcessingReaderPureTest`
    threw `ArrayIndexOutOfBoundsException` before it; RPC answered a `DataAccessException`, now it answers values; the
-   whole window is unchanged), PP-5's six cases (§7.3), and PP-2's static `DataProcessingOutputInfo.withFunctionMap`
+   whole window is unchanged), two more reader fixes found in review (variables with different numbers of indices were
+   all sized by the first one's: an exception or trailing rows of zeros; a step below 1 looped forever, now the start
+   time only, as `DataSetControllerImpl` answers), PP-5's six cases (§7.3), and PP-2's static `DataProcessingOutputInfo.withFunctionMap`
    (§5.2). The dev counts of post-processing files are taken with step 10's measurement, after the server is on dev;
    the exports' counts with the exports.
 2. **Job table.** `vc_exportjob` DDL (approved 2026-12-09, EX-3; rehearsed on dev first, prod only with the lead

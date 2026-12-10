@@ -43,9 +43,11 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   are served.
 
 ### Fixed
-- Post-processing time plots (the PDE data viewer's "Post Processing" tab, RPC `doDataOperation` time series) over a
-  time window that does not start at the first post-processing time, or with a time step other than 1, failed with an
-  error; they now answer each selected time's values. The whole-window answer is unchanged
+- Post-processing time plots (the PDE data viewer's "Post Processing" tab, RPC `doDataOperation` time series): a time
+  window that does not start at the first post-processing time, or a time step above 1, failed with an error; a request
+  whose variables have different numbers of points failed, or gave extra rows of zeros; a step of 0 never answered.
+  They now answer each selected time's values at each variable's own points (step 0: the start time only, as other
+  time series). The whole window with step 1 and one point count is unchanged
   (`docs/api-v2-exports-postprocessing-design.md` §3.4).
 
 ### Removed
