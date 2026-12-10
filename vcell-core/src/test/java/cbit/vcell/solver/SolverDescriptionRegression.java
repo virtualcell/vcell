@@ -319,6 +319,10 @@ public class SolverDescriptionRegression {
 		for (SolverDescription sd : SolverDescription.values( )) {
             assertSame(SolverDescription.fromDisplayLabel(sd.getDisplayLabel()), sd);
 		}
+		assertEquals("FEniCSx Finite Element", SolverDescription.FEniCSx.getDisplayLabel());
+		assertSame(SolverDescription.FEniCSx, SolverDescription.fromDisplayLabel(SolverDescription.FORMER_FENICSX_DISPLAY_LABEL),
+				"a job summary from a server or client before the rename still names FEniCSx");
+		assertSame(SolverDescription.FEniCSx, SolverDescription.fromDatabaseName("FEniCSx"), "the stored name is unchanged");
 	}
 	
 	@Test

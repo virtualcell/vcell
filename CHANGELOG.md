@@ -34,6 +34,20 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   instead of four RPCs. A signed-out user can then open and plot public non-spatial results, as 8.1 guests could
   (`RELEASING.md` item 13). With it off (the default) these calls stay on RPC, and `-Dvcell.desktop.dataV2=false` turns
   it off too. Failures are reported, never retried over RPC.
+- Help: pages for the FEniCSx finite-element solver (what it supports and does not, when to choose it), for
+  running it on the servers or as a Docker quick run, and for the browser 3D field viewer. They are linked from the
+  contents, Numerical Solvers, the Simulation Editor, the spatial results overview, Geometry and Kinematics, and the
+  Solver tab's "?" for FEniCSx opens the FEniCSx page.
+
+### Fixed
+- Data service: functions of Chombo results in the 3D viewer (VTU field values,
+  `/api/v2/data/.../vtu/field-values` and RPC `getVtuMeshData`) failed with `500` ("unable to find data for variable
+  x"): the evaluation looked every name up as a variable stored in the cell's own domain. Functions are now evaluated
+  as the 2D viewer evaluates them: `x`, `y`, `z` are the cell centre, `t` the time, a function of other functions is
+  substituted, and a variable stored only in another domain is NaN there. A function that has no values on the VTU
+  mesh (a size or field function, a Chombo membrane function, which RPC answered as all zeros) is now `400`
+  `unsupported-variable` with the reason, shown by the desktop. Moving-boundary membrane variables answer "no VTU
+  values" (`400`) instead of failing to evaluate (`500`).
 
 ### Changed
 - rest-data: `located-samples/query` (B4, the 3D viewer's located FEniCSx samples) keeps parsed segment meshes for
@@ -53,6 +67,18 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   (`-Dvcell.fieldViewer.enabled=true`, `-Dvcell.fenics.enabled=true`), like dev and stage; both go live on prod at the
   Jan 5, 2027 cutover (team decision 2026-12-07, superseding #2471's prod default). The per-site gates stay in
   `docker/swarm/serverconfig-uch.sh` as a kill switch. Affects only prod installer builds.
+- Desktop: the FEniCSx solver is listed as "FEniCSx Finite Element", no longer "(Experimental)". Only the label
+  shown changes; VCML and the database keep the name `FEniCSx`. `/api/v2` job summaries carry the label, so the former
+  one is still recognized when mapped back (`SolverDescription.fromDisplayLabel`).
+
+### Fixed
+- Desktop: each FEniCSx refusal now gives its own remedy instead of "Choose another spatial solver, or use an analytic
+  geometry", which read as if image geometries were refused. A CSG geometry is told to convert to an image or analytic
+  geometry, an image geometry in a moving-boundary application to use an analytic one, and the moving-boundary
+  refusals (more than one moving membrane, non-diffusing species, math without Dilution) get remedies of their own.
+
+### Security
+- Data service: RPC data reads (results, field data, exports) check read access, by the same rules as `/api/v2`.
 
 ## [8.3.9.01] - 2026-12-08
 
