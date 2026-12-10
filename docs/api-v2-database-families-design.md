@@ -587,9 +587,10 @@ owner-publish for released clients until RPC retires (Phases 7–8).
     offset from the JVM's zone), never through `java.sql.Timestamp`. Pods run with
     `-Duser.timezone=America/New_York` (#2335); a version saved in the spring-forward gap would otherwise move by an
     hour and repeat or skip rows (`ReferencingDocumentsSqlTest.daylightSavingGap`, under `@ResourceLock
-    ("jvmDefaultTimeZone")`, which `EventLogSqlTest` takes too). The response's `savedAt` is that wall-clock time in the
-    server's zone (`atZone(ZoneId.systemDefault())`), as the API converts database times elsewhere, still without
-    `java.sql.Timestamp`.
+    ("jvmDefaultTimeZone")`, which `EventLogSqlTest` takes too). The response's `savedAt` is that wall-clock time read in the
+    server's zone and sent **in UTC** (`ReferencingDocumentMapper`: `toInstant().atOffset(ZoneOffset.UTC)`), still
+    without `java.sql.Timestamp`. _Corrected 2026-12-10 (lead architect, contract defaults CD-66: the shape defaults
+    are kept; this text said the server's zone)._
 - **No orphan sweep on `GET`** (P4-10). #14 reports such rows through `hasUnlinkedReferences`; the sweep stays in the
   RPC handler for released clients and in the daily cleanup.
 

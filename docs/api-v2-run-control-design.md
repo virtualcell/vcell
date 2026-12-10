@@ -511,7 +511,8 @@ path and its checks. Where it differs from §2.1–§2.5, or settles what they l
   from the database's owner, and the mapper refuses a run without them.
 - **A stored request of a kind or state this server does not know** (a newer writer's row) reads `unknown` on #12
   instead of failing (style §2.2 rule 1). `unknown` is therefore listed in the `RunRequestKind` and
-  `RunRequestState` schemas: the server sends it, unlike the other enums' client-only `UNKNOWN`.
+  `RunRequestState` schemas: the server sends it, unlike the other enums' client-only `UNKNOWN`. _Decided 2026-12-10
+  (lead architect, CD-85): kept, as a documented exception in style §2.2: a new stored value fails soft._
 - **The per-scan admin exemption is asked only for a scan over the limit** (`SimulationRestService.AdminCheck`), as
   before the shared writer, so an ordinary start makes no admin query.
 - `SimulationStatusMapper.toRunDto` takes the run id from job 0 (P5-1a), not from the highest task, and gives it to
@@ -1514,6 +1515,13 @@ request, and sched carries it out. Built in step 2 (2c #2302 moved v1 and delete
 ## 6. Decisions
 
 ### 6.1 Recommended defaults
+
+_Confirmed 2026-12-10 by the lead architect (contract defaults CD-82): P5-1 to P5-23 below are decided, as built. The
+events contract (CD-75 to CD-77) is confirmed with them: the event poll's `limit` (default 500, max 1000), the
+envelope `{type, eventId, occurredAt}` with the types `simulation-job`, `export-job` and `announcement` (no
+`data-job`), the page `{items, nextCursor, hasMore}`, and `410 cursor-expired` with a head `cursor` for an expired or
+unopenable event cursor, while job and reference listings keep `400 invalid-cursor`. The run enums' values (CD-85)
+are confirmed too, the server-sent `unknown` included (§2.6, style §2.2's exception)._
 
 | # | Decision | Default | Why |
 |---|---|---|---|
