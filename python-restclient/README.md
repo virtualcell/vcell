@@ -177,7 +177,13 @@ Class | Method | HTTP request | Description
 *SimulationDataApi* | [**query_fenics_bundle_located_samples**](docs/SimulationDataApi.md#query_fenics_bundle_located_samples) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/fenics-bundle/located-samples/query | Locate points in a job&#39;s moving FEniCSx mesh row by row
 *SimulationDataApi* | [**query_fenics_bundle_samples**](docs/SimulationDataApi.md#query_fenics_bundle_samples) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/fenics-bundle/samples/query | Get some values of some arrays of a job&#39;s FEniCSx results bundle
 *SimulationDataApi* | [**query_field_data_field_values**](docs/SimulationDataApi.md#query_field_data_field_values) | **POST** /api/v2/data/field-data/{fieldDataId}/field-values/query | Get the values of one field data variable at one saved time, with functions of the caller&#39;s own
+*SimulationDataApi* | [**query_field_data_line_scan**](docs/SimulationDataApi.md#query_field_data_line_scan) | **POST** /api/v2/data/field-data/{fieldDataId}/line-scan/query | Get the values of field data along a sampled curve at one saved time
+*SimulationDataApi* | [**query_field_data_region_statistics**](docs/SimulationDataApi.md#query_field_data_region_statistics) | **POST** /api/v2/data/field-data/{fieldDataId}/region-statistics/query | Get statistics of field data element regions over saved times
+*SimulationDataApi* | [**query_field_data_time_series**](docs/SimulationDataApi.md#query_field_data_time_series) | **POST** /api/v2/data/field-data/{fieldDataId}/time-series/query | Get the values of field data at element indexes over saved times
 *SimulationDataApi* | [**query_field_values**](docs/SimulationDataApi.md#query_field_values) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/field-values/query | Get the values of one variable at one saved time, with functions of the caller&#39;s own
+*SimulationDataApi* | [**query_line_scan**](docs/SimulationDataApi.md#query_line_scan) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/line-scan/query | Get the values along a sampled curve at one saved time
+*SimulationDataApi* | [**query_region_statistics**](docs/SimulationDataApi.md#query_region_statistics) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/region-statistics/query | Get statistics of element regions over saved times
+*SimulationDataApi* | [**query_time_series**](docs/SimulationDataApi.md#query_time_series) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/time-series/query | Get the values at element indexes over saved times
 *SimulationsApi* | [**get_simulation_run**](docs/SimulationsApi.md#get_simulation_run) | **GET** /api/v2/simulations/{simulationId}/runs/{runId} | Get a run of a simulation
 *SimulationsApi* | [**get_simulation_run_request**](docs/SimulationsApi.md#get_simulation_run_request) | **GET** /api/v2/simulations/{simulationId}/run-requests/{requestId} | Get a run request
 *SimulationsApi* | [**get_simulation_run_status**](docs/SimulationsApi.md#get_simulation_run_status) | **GET** /api/v2/simulations/{simulationId}/run-status | Get a simulation&#39;s run status
@@ -192,12 +198,12 @@ Class | Method | HTTP request | Description
 *UsersResourceApi* | [**get_guest_legacy_api_token**](docs/UsersResourceApi.md#get_guest_legacy_api_token) | **POST** /api/v1/users/guestBearerToken | Method to get legacy tokens for guest users
 *UsersResourceApi* | [**get_legacy_api_token**](docs/UsersResourceApi.md#get_legacy_api_token) | **POST** /api/v1/users/bearerToken | Get token for legacy API
 *UsersResourceApi* | [**get_mapped_user**](docs/UsersResourceApi.md#get_mapped_user) | **GET** /api/v1/users/mappedUser | Get mapped VCell identity
-*UsersResourceApi* | [**get_me**](docs/UsersResourceApi.md#get_me) | **GET** /api/v1/users/me | Get current user
 *UsersResourceApi* | [**map_new_user**](docs/UsersResourceApi.md#map_new_user) | **POST** /api/v1/users/newUser | create vcell user
 *UsersResourceApi* | [**map_user**](docs/UsersResourceApi.md#map_user) | **POST** /api/v1/users/mapUser | map vcell user
 *UsersResourceApi* | [**process_magic_link**](docs/UsersResourceApi.md#process_magic_link) | **GET** /api/v1/users/processMagicLink | Process the magic link and map the user
 *UsersResourceApi* | [**request_recovery_email**](docs/UsersResourceApi.md#request_recovery_email) | **POST** /api/v1/users/requestRecoveryEmail | request a recovery email to link a VCell account.
 *UsersResourceApi* | [**unmap_user**](docs/UsersResourceApi.md#unmap_user) | **PUT** /api/v1/users/unmapUser/{userName} | remove vcell identity mapping
+*UsersAccountsApi* | [**get_my_account**](docs/UsersAccountsApi.md#get_my_account) | **GET** /api/v2/users/me | Get your VCell account and roles
 *UsersAccountsApi* | [**get_my_preferences**](docs/UsersAccountsApi.md#get_my_preferences) | **GET** /api/v2/users/me/preferences | Get your preferences
 *UsersAccountsApi* | [**list_my_events**](docs/UsersAccountsApi.md#list_my_events) | **GET** /api/v2/users/me/events | Poll your events
 *UsersAccountsApi* | [**replace_my_preferences**](docs/UsersAccountsApi.md#replace_my_preferences) | **PUT** /api/v2/users/me/preferences | Replace your preferences
@@ -248,6 +254,7 @@ Class | Method | HTTP request | Description
  - [DocumentLink](docs/DocumentLink.md)
  - [Domain](docs/Domain.md)
  - [ElementCenters](docs/ElementCenters.md)
+ - [ElementRanges](docs/ElementRanges.md)
  - [Event](docs/Event.md)
  - [EventPage](docs/EventPage.md)
  - [ExportEvent](docs/ExportEvent.md)
@@ -283,8 +290,11 @@ Class | Method | HTTP request | Description
  - [HtcJobID](docs/HtcJobID.md)
  - [HumanReadableExportData](docs/HumanReadableExportData.md)
  - [ISize](docs/ISize.md)
- - [Identity](docs/Identity.md)
+ - [IndexPoints](docs/IndexPoints.md)
  - [JobState](docs/JobState.md)
+ - [LineScan](docs/LineScan.md)
+ - [LineScanQuery](docs/LineScanQuery.md)
+ - [LineScanSelection](docs/LineScanSelection.md)
  - [MathModelChildSummary](docs/MathModelChildSummary.md)
  - [MathModelSummary](docs/MathModelSummary.md)
  - [MathType](docs/MathType.md)
@@ -297,6 +307,7 @@ Class | Method | HTTP request | Description
  - [MeshSummary](docs/MeshSummary.md)
  - [MeshVolumeElements](docs/MeshVolumeElements.md)
  - [ModelType](docs/ModelType.md)
+ - [MyAccount](docs/MyAccount.md)
  - [N5ExportRequest](docs/N5ExportRequest.md)
  - [NfsimSpecies](docs/NfsimSpecies.md)
  - [NfsimSpeciesCount](docs/NfsimSpeciesCount.md)
@@ -314,6 +325,7 @@ Class | Method | HTTP request | Description
  - [ParameterDescription](docs/ParameterDescription.md)
  - [ParticleSpecies](docs/ParticleSpecies.md)
  - [Particles](docs/Particles.md)
+ - [PointSpec](docs/PointSpec.md)
  - [Preference](docs/Preference.md)
  - [Preferences](docs/Preferences.md)
  - [PreviewRep](docs/PreviewRep.md)
@@ -325,6 +337,11 @@ Class | Method | HTTP request | Description
  - [ReferenceVariableReferenceVariableType](docs/ReferenceVariableReferenceVariableType.md)
  - [ReferencingDocument](docs/ReferencingDocument.md)
  - [ReferencingDocumentPage](docs/ReferencingDocumentPage.md)
+ - [RegionSpec](docs/RegionSpec.md)
+ - [RegionStatistics](docs/RegionStatistics.md)
+ - [RegionStatisticsQuery](docs/RegionStatisticsQuery.md)
+ - [RegionStatisticsRequest](docs/RegionStatisticsRequest.md)
+ - [RegionStatisticsValues](docs/RegionStatisticsValues.md)
  - [ResultsFormat](docs/ResultsFormat.md)
  - [RunRequestKind](docs/RunRequestKind.md)
  - [RunRequestState](docs/RunRequestState.md)
@@ -357,7 +374,12 @@ Class | Method | HTTP request | Description
  - [Status](docs/Status.md)
  - [StatusMessage](docs/StatusMessage.md)
  - [TimeMode](docs/TimeMode.md)
+ - [TimeSeries](docs/TimeSeries.md)
+ - [TimeSeriesQuery](docs/TimeSeriesQuery.md)
+ - [TimeSeriesRequest](docs/TimeSeriesRequest.md)
+ - [TimeSeriesValues](docs/TimeSeriesValues.md)
  - [TimeSpecs](docs/TimeSpecs.md)
+ - [TimeWindow](docs/TimeWindow.md)
  - [User](docs/User.md)
  - [UserIdentityJSONSafe](docs/UserIdentityJSONSafe.md)
  - [UserLoginInfoForMapping](docs/UserLoginInfoForMapping.md)
@@ -367,6 +389,7 @@ Class | Method | HTTP request | Description
  - [VCInfoContainerSummary](docs/VCInfoContainerSummary.md)
  - [VCSimulationIdentifier](docs/VCSimulationIdentifier.md)
  - [VCellHTTPError](docs/VCellHTTPError.md)
+ - [VCellRole](docs/VCellRole.md)
  - [VariableDomain](docs/VariableDomain.md)
  - [VariableKind](docs/VariableKind.md)
  - [VariableMode](docs/VariableMode.md)

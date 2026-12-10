@@ -87,6 +87,71 @@ public class UsersAccountsApi {
   }
 
   /**
+   * Get your VCell account and roles
+   * Returns the VCell account linked to the signed-in login: its user id and name, when it was linked, and the VCell roles it holds. Roles come from VCell&#39;s database, never from a claim in the sign-in token; a change of roles shows within a minute. A login with no linked VCell account gets 200 with linked false and no roles. Anonymous callers get 401 (not-authenticated).
+   * @return org.vcell.api.dto.users.MyAccount
+   * @throws ApiException if fails to make API call
+   */
+  public org.vcell.api.dto.users.MyAccount getMyAccount() throws ApiException {
+    ApiResponse<org.vcell.api.dto.users.MyAccount> localVarResponse = getMyAccountWithHttpInfo();
+    return localVarResponse.getData();
+  }
+
+  /**
+   * Get your VCell account and roles
+   * Returns the VCell account linked to the signed-in login: its user id and name, when it was linked, and the VCell roles it holds. Roles come from VCell&#39;s database, never from a claim in the sign-in token; a change of roles shows within a minute. A login with no linked VCell account gets 200 with linked false and no roles. Anonymous callers get 401 (not-authenticated).
+   * @return ApiResponse&lt;org.vcell.api.dto.users.MyAccount&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<org.vcell.api.dto.users.MyAccount> getMyAccountWithHttpInfo() throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = getMyAccountRequestBuilder();
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("getMyAccount", localVarResponse);
+        }
+        return new ApiResponse<org.vcell.api.dto.users.MyAccount>(
+          localVarResponse.statusCode(),
+          localVarResponse.headers().map(),
+          localVarResponse.body() == null ? null : memberVarObjectMapper.readValue(localVarResponse.body(), new TypeReference<org.vcell.api.dto.users.MyAccount>() {}) // closes the InputStream
+        );
+      } finally {
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder getMyAccountRequestBuilder() throws ApiException {
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/api/v2/users/me";
+
+    localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+
+    localVarRequestBuilder.header("Accept", "application/json, application/problem+json");
+
+    localVarRequestBuilder.method("GET", HttpRequest.BodyPublishers.noBody());
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
+  /**
    * Get your preferences
    * Returns all preferences stored for the signed-in user, sorted by key; an empty list if there are none. Requires a signed-in user with a linked VCell account, and acts on that user&#39;s own preferences only. Anonymous callers get 401 (not-authenticated): anonymous desktop users keep preferences locally. A login with no linked VCell account gets 403 (account-not-linked).
    * @return org.vcell.api.dto.users.Preferences

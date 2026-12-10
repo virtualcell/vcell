@@ -19,22 +19,22 @@ import re  # noqa: F401
 import json
 
 
-from typing import Any, ClassVar, Dict, List, Optional
+from typing import Any, ClassVar, Dict, List
 from pydantic import BaseModel, StrictStr
+from pydantic import Field
+from vcell_client.models.point_spec import PointSpec
 try:
     from typing import Self
 except ImportError:
     from typing_extensions import Self
 
-class Identity(BaseModel):
+class TimeSeriesRequest(BaseModel):
     """
-    Identity
+    One series: a variable, stored function or function of the query, and its points.
     """ # noqa: E501
-    principal_name: Optional[StrictStr] = None
-    roles: Optional[List[StrictStr]] = None
-    attributes: Optional[List[StrictStr]] = None
-    credentials: Optional[List[StrictStr]] = None
-    __properties: ClassVar[List[str]] = ["principal_name", "roles", "attributes", "credentials"]
+    variable: StrictStr = Field(description="The variable, a function stored with the results, or one of the query's functions.")
+    points: PointSpec
+    __properties: ClassVar[List[str]] = ["variable", "points"]
 
     model_config = {
         "populate_by_name": True,
@@ -53,7 +53,7 @@ class Identity(BaseModel):
 
     @classmethod
     def from_json(cls, json_str: str) -> Self:
-        """Create an instance of Identity from a JSON string"""
+        """Create an instance of TimeSeriesRequest from a JSON string"""
         return cls.from_dict(json.loads(json_str))
 
     def to_dict(self) -> Dict[str, Any]:
@@ -72,11 +72,14 @@ class Identity(BaseModel):
             },
             exclude_none=True,
         )
+        # override the default output from pydantic by calling `to_dict()` of points
+        if self.points:
+            _dict['points'] = self.points.to_dict()
         return _dict
 
     @classmethod
     def from_dict(cls, obj: Dict) -> Self:
-        """Create an instance of Identity from a dict"""
+        """Create an instance of TimeSeriesRequest from a dict"""
         if obj is None:
             return None
 
@@ -86,13 +89,11 @@ class Identity(BaseModel):
         # raise errors for additional fields in the input
         for _key in obj.keys():
             if _key not in cls.__properties:
-                raise ValueError("Error due to additional fields (not defined in Identity) in the input: " + _key)
+                raise ValueError("Error due to additional fields (not defined in TimeSeriesRequest) in the input: " + _key)
 
         _obj = cls.model_validate({
-            "principal_name": obj.get("principal_name"),
-            "roles": obj.get("roles"),
-            "attributes": obj.get("attributes"),
-            "credentials": obj.get("credentials")
+            "variable": obj.get("variable"),
+            "points": PointSpec.from_dict(obj.get("points")) if obj.get("points") is not None else None
         })
         return _obj
 

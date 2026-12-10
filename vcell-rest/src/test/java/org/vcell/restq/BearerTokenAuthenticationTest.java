@@ -20,11 +20,11 @@ public class BearerTokenAuthenticationTest {
     @Test
     public void testUserAccess() {
         RestAssured.given().auth().oauth2(getAccessToken("alice"))
-                .when().get("/api/v1/users/me")
+                .when().get("/api/v1/users/mappedUser")
                 .then()
                 .statusCode(200);
         RestAssured.given().auth().oauth2(getAccessToken("bob"))
-                .when().get("/api/v1/users/me")
+                .when().get("/api/v1/users/mappedUser")
                 .then()
                 .statusCode(200);
     }

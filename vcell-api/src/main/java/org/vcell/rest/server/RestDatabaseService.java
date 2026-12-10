@@ -147,7 +147,24 @@ public class RestDatabaseService {
 		return databaseServerImpl.getAdminDBTopLevel().getBasicStatistics();
 	}
 
+	/**
+	 * RPC B1 {@code getSpecialUsers}, as {@code RpcRestlet} answers it for the signed-in caller: the caller's own
+	 * entries only, for each claim they hold a map holding them and the row's detail text
+	 * (docs/api-v2-identity-events-design.md ID-3). The same type as before, so released desktops read it unchanged;
+	 * their two callers only ask whether the signed-in user holds {@code powerUsers}. In-process readers of the whole
+	 * table (sched, vcell-admin) call {@code DatabaseServerImpl} directly and are not affected.
+	 *
+	 * @param user the signed-in caller; null answers an empty map
+	 */
 	public TreeMap<SpecialUser.SPECIAL_CLAIM,TreeMap<User,String>> getSpecialUsers(User user) throws DataAccessException{
+		if (user == null) {
+			return new TreeMap<>();
+		}
+		return DbDriver.onlyEntriesOf(allSpecialUsers(user), user);
+	}
+
+	/** The whole special-users table; a seam for tests. */
+	protected TreeMap<SpecialUser.SPECIAL_CLAIM,TreeMap<User,String>> allSpecialUsers(User user) throws DataAccessException{
 		return databaseServerImpl.getSpecialUsers(user);
 	}
 

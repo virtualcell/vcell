@@ -4,6 +4,8 @@ All URIs are relative to *https://vcell.cam.uchc.edu*
 
 | Method | HTTP request | Description |
 |------------- | ------------- | -------------|
+| [**getMyAccount**](UsersAccountsApi.md#getMyAccount) | **GET** /api/v2/users/me | Get your VCell account and roles |
+| [**getMyAccountWithHttpInfo**](UsersAccountsApi.md#getMyAccountWithHttpInfo) | **GET** /api/v2/users/me | Get your VCell account and roles |
 | [**getMyPreferences**](UsersAccountsApi.md#getMyPreferences) | **GET** /api/v2/users/me/preferences | Get your preferences |
 | [**getMyPreferencesWithHttpInfo**](UsersAccountsApi.md#getMyPreferencesWithHttpInfo) | **GET** /api/v2/users/me/preferences | Get your preferences |
 | [**listMyEvents**](UsersAccountsApi.md#listMyEvents) | **GET** /api/v2/users/me/events | Poll your events |
@@ -11,6 +13,150 @@ All URIs are relative to *https://vcell.cam.uchc.edu*
 | [**replaceMyPreferences**](UsersAccountsApi.md#replaceMyPreferences) | **PUT** /api/v2/users/me/preferences | Replace your preferences |
 | [**replaceMyPreferencesWithHttpInfo**](UsersAccountsApi.md#replaceMyPreferencesWithHttpInfo) | **PUT** /api/v2/users/me/preferences | Replace your preferences |
 
+
+
+## getMyAccount
+
+> org.vcell.api.dto.users.MyAccount getMyAccount()
+
+Get your VCell account and roles
+
+Returns the VCell account linked to the signed-in login: its user id and name, when it was linked, and the VCell roles it holds. Roles come from VCell&#39;s database, never from a claim in the sign-in token; a change of roles shows within a minute. A login with no linked VCell account gets 200 with linked false and no roles. Anonymous callers get 401 (not-authenticated).
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.UsersAccountsApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
+
+        UsersAccountsApi apiInstance = new UsersAccountsApi(defaultClient);
+        try {
+            org.vcell.api.dto.users.MyAccount result = apiInstance.getMyAccount();
+            System.out.println(result);
+        } catch (ApiException e) {
+            System.err.println("Exception when calling UsersAccountsApi#getMyAccount");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Reason: " + e.getResponseBody());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+This endpoint does not need any parameter.
+
+### Return type
+
+[**org.vcell.api.dto.users.MyAccount**](org.vcell.api.dto.users.MyAccount.md)
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The caller&#39;s account, or linked false for a login with no linked VCell account. |  -  |
+| **401** | Problem not-authenticated: no valid sign-in. |  -  |
+| **403** | Problem forbidden: the login is linked to more than one VCell account. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+| **500** | Problem internal-error: unexpected server error. |  -  |
+
+## getMyAccountWithHttpInfo
+
+> ApiResponse<org.vcell.api.dto.users.MyAccount> getMyAccount getMyAccountWithHttpInfo()
+
+Get your VCell account and roles
+
+Returns the VCell account linked to the signed-in login: its user id and name, when it was linked, and the VCell roles it holds. Roles come from VCell&#39;s database, never from a claim in the sign-in token; a change of roles shows within a minute. A login with no linked VCell account gets 200 with linked false and no roles. Anonymous callers get 401 (not-authenticated).
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.ApiResponse;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.UsersAccountsApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
+
+        UsersAccountsApi apiInstance = new UsersAccountsApi(defaultClient);
+        try {
+            ApiResponse<org.vcell.api.dto.users.MyAccount> response = apiInstance.getMyAccountWithHttpInfo();
+            System.out.println("Status code: " + response.getStatusCode());
+            System.out.println("Response headers: " + response.getHeaders());
+            System.out.println("Response body: " + response.getData());
+        } catch (ApiException e) {
+            System.err.println("Exception when calling UsersAccountsApi#getMyAccount");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            System.err.println("Reason: " + e.getResponseBody());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+This endpoint does not need any parameter.
+
+### Return type
+
+ApiResponse<[**org.vcell.api.dto.users.MyAccount**](org.vcell.api.dto.users.MyAccount.md)>
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The caller&#39;s account, or linked false for a login with no linked VCell account. |  -  |
+| **401** | Problem not-authenticated: no valid sign-in. |  -  |
+| **403** | Problem forbidden: the login is linked to more than one VCell account. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+| **500** | Problem internal-error: unexpected server error. |  -  |
 
 
 ## getMyPreferences

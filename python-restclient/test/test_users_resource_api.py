@@ -55,13 +55,6 @@ class TestUsersResourceApi(unittest.TestCase):
         """
         pass
 
-    def test_get_me(self) -> None:
-        """Test case for get_me
-
-        Get current user
-        """
-        pass
-
     def test_map_new_user(self) -> None:
         """Test case for map_new_user
 
