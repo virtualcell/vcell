@@ -26,9 +26,9 @@ Clicking the File menu displays a popup menu with the following choices:
 - [Save As...](SaveAs.md) (**Cmd+Shift+S** on macOS, **Ctrl+Shift+S** on Windows and Linux) - saves
   copy of document to database with new name.
 - [Revert To Saved](RevertToSaved.md)
-- **Compare With Saved** - compares the currently open document with its latest saved version in the
-  database and displays the result in a separate window. Refer to the section on
-  [Compare With Saved](CompareWithSaved.md) for further information.
+- **Compare with Saved** - compares the currently open document with its latest saved version in the
+  database and displays the result in a separate window. See
+  [Compare Models](CompareModels.md) for further information.
 - [Permissions...](Permissions.md)
 - [Field Data...](FieldData.md)
 - [Import...](Import.md)

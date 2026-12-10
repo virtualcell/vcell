@@ -51,5 +51,6 @@ and a similar one as new), you can pair them yourself:
 Associating and disassociating only change how the comparison is shown. They do not change either
 application.
 
-See also [Compare With Saved](../Introduction/CompareWithSaved.md), which compares a whole model
-with its saved version in the same way.
+The window can also show the two applications side by side, the baseline on the left and the
+modified one on the right: see [Compare Models](../Introduction/CompareModels.md#two-views), which
+describes both views and compares whole models in the same way.
