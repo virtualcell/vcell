@@ -29,6 +29,11 @@ public class SimNameSimDataID implements Matchable, Serializable {
         return new VCSimulationDataIdentifier(vcSimulationIdentifier, paramScanJobIndex);
     }
 
+    /** The simulation whose results this names (every job of it), as the request sent it. */
+    public VCSimulationIdentifier getVCSimulationIdentifier() {
+        return vcSimulationIdentifier;
+    }
+
     public int getDefaultJobIndex() {
         return (exportParamScanInfo == null ? 0 : exportParamScanInfo.getDefaultParamScanJobIndex());
     }

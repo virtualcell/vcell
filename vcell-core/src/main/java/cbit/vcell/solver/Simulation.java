@@ -978,9 +978,10 @@ public void vetoableChange(java.beans.PropertyChangeEvent evt) throws java.beans
 			issueList.add(new Issue(this, issueContext, IssueCategory.Simulation_Override_NotFound, msg, tip, Issue.Severity.ERROR));
 		}
 		if (getSolverTaskDescription().getSolverDescription() == SolverDescription.FEniCSx) {
-			for (String reason : org.vcell.solver.fenics.FenicsSolver.unsupportedReasons(this)) {
-				issueList.add(new Issue(this, issueContext, IssueCategory.FEniCSx_Geometry_NotSupported, reason,
-						"Choose another spatial solver, or use an analytic geometry.", Issue.Severity.ERROR));
+			// each refusal carries its own remedy: an image geometry is refused only in a moving-boundary application
+			for (org.vcell.solver.fenics.FenicsSolver.Refusal refusal : org.vcell.solver.fenics.FenicsSolver.refusals(this)) {
+				issueList.add(new Issue(this, issueContext, IssueCategory.FEniCSx_Geometry_NotSupported, refusal.reason(),
+						refusal.remedy(), Issue.Severity.ERROR));
 			}
 		}
 		if (getSolverTaskDescription().getSolverDescription() == SolverDescription.MovingBoundary
