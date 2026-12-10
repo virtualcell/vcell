@@ -25,6 +25,13 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   `…/line-scan/query`, and the same under `/api/v2/data/field-data/{fieldDataId}`; JSON, and Arrow for the first two.
   Finite-volume, Chombo and moving-boundary results. Caps (413): a 1 MB body, 64 series or regions, 65,536 points, 2^24 result values and
   2^27 values read (a quarter for signed-out callers). Capability feature `data.time-series`.
+- API v2: post-processing results, thin v2 of RPC `doDataOperation` (docs/api-v2-exports-postprocessing-design.md §5):
+  `GET /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/post-processing` (times, statistics with their values,
+  image grids), `…/post-processing/images/{variable}?timeIndex=` (one image, JSON or Arrow) and
+  `POST …/post-processing/time-series/query` (values at pixels over a window of post-processing times, JSON or Arrow).
+  Answers equal RPC's; public results readable signed out. `info.outputs.postProcessing` says whether a run has them
+  (`400 no-output` otherwise). Capability feature `data.post-processing`; `vcell.api.data.post-processing=false`
+  turns the endpoints off.
 
 ### Changed
 - `/api/v2`: support read access extends to a shared model's simulations and geometry. For a model a user has shared
