@@ -25,6 +25,11 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 - Desktop: a Chombo result's mesh is read over `/api/v2` (`meshes/{meshId}/chombo-file`) whatever the 3D viewer switch
   says (lead architect, 2026-12-09); only `-Dvcell.desktop.dataV2=false` sends it to RPC. A signed-out user can open
   public Chombo results in the 2D viewer with the 3D viewer switch off, as 8.1's guests could.
+- Data service: an optional daily retention sweep for the legacy export directory, **off by default**
+  (`VCELL_EXPORT_LEGACY_RETENTION_ENABLED`). When on, it removes export files (`<id>.<ext>` directly in the directory)
+  older than `VCELL_EXPORT_LEGACY_RETENTION_DAYS` (default 30) by modification time, and is a dry run that only logs
+  counts and bytes unless `VCELL_EXPORT_LEGACY_RETENTION_DRYRUN=false`. Sites that share an export volume enable it on
+  one site only. See `docs/RELEASING.md` (export retention).
 - Desktop: non-spatial results (ODE, stochastic, NFSim, SpringSaLaD) can be read over `/api/v2` (NS-6, desktop step 6
   of `docs/api-v2-nonspatial-results-design.md`), behind a new switch that is **off by default**:
   `-Dvcell.desktop.dataV2.nonSpatial=true`. With it on, opening a non-spatial result reads its table
@@ -57,6 +62,9 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   `docker/swarm/serverconfig-uch.sh` (site config key `VCELL_DATAV2_NONSPATIAL_ENABLED`, install4j compiler variable
   `dataV2NonSpatialEnabled`), carries it into the four launcher vmoptions blocks exactly as the 3D viewer data gate
   does; every step falls back to `false`.
+- Exports (RPC and `/api/v1/export`): export job ids, which also name the export files, are now random positive
+  63-bit values from `SecureRandom`, as decided for v2 exports (EX-4). They stay numeric (`long`), so desktops,
+  the event mapper and the desktop's export history are unchanged; ids are now up to 19 digits long.
 - Desktop installers: dev (`alpha`) and stage (`test`) installers are now built with the 3D viewer's data over
   `/api/v2` **on** (`-Dvcell.desktop.dataV2.viewerData=true`), so a signed-out user of those sites can open public
   FEniCSx, Chombo and moving-boundary results in the 3D viewer; prod (`rel`) installers keep it **off** until the
@@ -93,6 +101,7 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ### Security
 - Data service: RPC data reads (results, field data, exports) check read access, by the same rules as `/api/v2`.
+- Legacy API: `/api/v0/simdata` checks read access to a simulation's results, by the same rules as `/api/v2`.
 
 ## [8.3.9.01] - 2026-12-08
 

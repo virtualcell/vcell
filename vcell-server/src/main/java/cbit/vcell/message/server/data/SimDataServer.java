@@ -27,6 +27,8 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import java.io.File;
+import java.nio.file.Path;
+import java.util.concurrent.ScheduledExecutorService;
 
 /**
  * Insert the type's description here.
@@ -51,6 +53,7 @@ public class SimDataServer implements ExportListener, DataJobListener {
 	private VCPooledQueueConsumer pooledQueueConsumer = null;
 	private VCMessageSession sharedProducerSession = null;
 	private HttpServer server;
+	private ScheduledExecutorService legacyExportRetention = null;
 
 
 public SimDataServer() throws Exception {
@@ -115,6 +118,14 @@ public void init(SimDataServiceType serviceType) throws Exception {
 	rpcConsumer = new VCQueueConsumer(VCellQueue.DataRequestQueue, pooledQueueConsumer, selector, serviceType.name()+" RPC Server Thread", MessageConstants.PREFETCH_LIMIT_DATA_REQUEST);
 
 	vcMessagingService_int.addMessageConsumer(rpcConsumer);
+
+	// Retention of the legacy export directory: off unless VCELL_EXPORT_LEGACY_RETENTION_ENABLED=true, and a dry
+	// run unless VCELL_EXPORT_LEGACY_RETENTION_DRYRUN=false. Only the roles that write export files run it; at most
+	// one site sharing an export volume may enable it (see LegacyExportRetention).
+	if (serviceType != SimDataServiceType.SimDataOnly) {
+		this.legacyExportRetention = LegacyExportRetention.startIfEnabled(
+				Path.of(PropertyLoader.getRequiredProperty(PropertyLoader.exportBaseDirInternalProperty)));
+	}
 }
 
 /**
