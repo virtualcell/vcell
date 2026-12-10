@@ -72,7 +72,7 @@ TSJS = `vcell-core/.../org/vcell/util/document/TimeSeriesJobSpec.java`, `{job}` 
 
 ### 0.1 Rulings on the build (lead architect, 2026-12-09, review round 10 of #2511)
 
-- **(a) NOT ACCEPTED: finite-volume only.** Chombo **and** moving-boundary results are served before the 2026-12-29
+- **(a) NOT ACCEPTED: finite-volume only.** *Done in the follow-up to #2511: §4.2a items 5-7.* Chombo **and** moving-boundary results are served before the 2026-12-29
   release candidate (the §7.2 fixtures include `chombo/104116603` and `mb/1737498523`). #2511 ships finite volume;
   its `400 unsupported-format` for Chombo and moving boundary is **temporary**, removed by a follow-up server PR
   (values, region statistics and line scans; Chombo per FM-8, from the stored block; equivalence with RPC on those
@@ -421,6 +421,37 @@ line scans are RPC's bit for bit. `TimeSeriesEquivalenceTest` (vcell-api-mapping
 
 Equal to RPC: min/max/mean/sum/weighted mean/integral of a region inside the domain, one region per request; all values
 of stored variables; line scans, with and without membrane crossings.
+
+**Chombo and moving boundary** (design §0.1 (a), approved 2026-12-09):
+
+5. **Chombo, values (FM-8).** The solver's sentinel (1.23456789e300, an element with no value) is NaN, as v2 field
+   values and RPC's own D15 (`getSimDataBlock`) make it. RPC's D16 indexed read (`SimulationData.getSimDataTimeSeries0`)
+   returns the raw sentinel, so **RPC is inconsistent with its own D15**; v2 is consistent with both D15 and FM-8.
+   Equal to RPC everywhere else (`chomboValuesAreTheFieldsWithTheSentinelNaN`). **Functions** of Chombo results are
+   read a whole block at a time (`getSimDataBlock`, D15), whose arguments' sentinel is NaN: RPC's indexed read
+   evaluates them from the raw sentinel and returns a plausible wrong number there (`2*(S-S) = 0`, `S-Inf =
+   -Infinity`); v2 returns D15's NaN (`chomboFunctionsAreTheirFieldValues`, found by the follow-up's review).
+6. **Chombo, region statistics (FM-8).** Sentinel elements are missing: left out and counted in `missingCount`, like
+   elements outside the domain (`TimeSeriesMapper.missingElements`); for a function, the elements where its field
+   values (D15) are NaN. The server reads each stored variable's sentinel
+   elements once, from the stored block (never the cached block, which holds NaN there), at the window's first time;
+   the embedded boundary does not move and VCell's Chombo mesh is one for all times (no regridding of the element
+   set), and the test checks the sentinel set is the same at every saved time. Each variable's mask is read once per
+   request and counted once in the work cap; one array is held at a time. RPC sums
+   the sentinel in as a number (indexed path) or skips it as NaN in min/max (whole-block path). v2's statistics equal
+   RPC's of the region's held elements (`chomboStatisticsLeaveOutTheSentinel`).
+7. **Moving boundary: RPC's D16 fails for small regions.** Below a fifth of the mesh (and 10,000 indices) RPC reads
+   indexed, and `SimulationData.getSimDataTimeSeries0` (SimulationData.java:1229) has `SimDataReader`
+   (SimDataReader.java:264) open the results by a bare file name: `Error reading SimData: SimID_…_0_.h5 (No such file
+   or directory)`. RPC is **not** fixed (its arithmetic is unchanged). v2 (`TimeSeriesRule.V2`) reads moving-boundary
+   results a whole block at a time (`isSpecialTimeSeriesPath(…, V2)`), as their field values are: equal to the field
+   values at every point and time, and to RPC's answer wherever RPC answers (large regions, line scans; D4 reads a
+   whole block and works). Production (Loki, namespace prod, container data, 30 days to 2026-12-09): no occurrence
+   of the failure's signature.
+
+Line scans on Chombo are RPC's bit for bit. The desktop's sampler (`SpatialSelectionVolume.resampleMeshBoundaries`,
+:445, "Couldn't adjust for corners") throws on a corner-to-corner diagonal of a 3D Chombo mesh; it runs on the client
+for RPC and v2 alike, so this is not a v2 difference.
 
 ### 4.3 Functions (P-5)
 

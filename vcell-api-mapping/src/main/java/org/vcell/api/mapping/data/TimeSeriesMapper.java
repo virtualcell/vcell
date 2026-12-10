@@ -493,10 +493,6 @@ public final class TimeSeriesMapper {
         return n;
     }
 
-    /**
-     * P-4's domain rule (§0, TS-7): the elements of {@code indices} in the variable's own domain, in order ({@code outside}
-     * is {@link FieldValuesMapper#outsideDomain}'s mask for the variable).
-     */
     /** A validation error, built here: vcell-rest constructs no DTO (ApiV2ArchitectureTest). */
     public static FieldError fieldError(String field, String code, String message) {
         return new FieldError(field, code, message);
@@ -509,6 +505,25 @@ public final class TimeSeriesMapper {
                 new org.vcell.api.dto.data.FieldValuesQuery(null, null, null, functions));
     }
 
+    /**
+     * The elements of a variable that hold no value, which region statistics leave out and count in {@code missingCount}:
+     * those outside its domain (FM-5) and {@code noValue}, on Chombo results (FM-8) the elements where a stored variable
+     * holds the solver's sentinel or a function evaluates to NaN (null for other formats). The sentinel marks elements
+     * covered by the embedded boundary, which does not move, on a mesh that is one for all times, so one time tells them.
+     */
+    public static java.util.BitSet missingElements(CartesianMesh mesh, VariableKind kind, String domain,
+                                                   java.util.BitSet noValue) {
+        java.util.BitSet missing = FieldValuesMapper.outsideDomain(mesh, kind, domain);
+        if (noValue != null) {
+            missing.or(noValue);
+        }
+        return missing;
+    }
+
+    /**
+     * P-4's domain rule (§0, TS-7): the elements of {@code indices} in the variable's own domain, in order ({@code outside}
+     * is {@link FieldValuesMapper#outsideDomain}'s mask for the variable).
+     */
     public static int[] inDomain(int[] indices, BitSet outside) {
         if (outside == null || outside.isEmpty()) {
             return indices;

@@ -63,10 +63,15 @@ import cbit.vcell.solvers.CartesianMesh;
  * <p><b>D-20</b>: an anonymous read is debited by the larger of the bytes it held and the bytes it read
  * ({@link ByteReservations.Reservation#countRead}).
  *
- * <p>Only finite-volume results are served for now; Chombo, moving-boundary and other formats are {@code 400
- * unsupported-format}. For Chombo and moving boundary this is temporary (design §0.1 (a)): a follow-up adds them.
+ * <p>Finite-volume, Chombo and moving-boundary results are served (design §0.1 (a)); other formats are {@code 400
+ * unsupported-format}. Chombo (FM-8): the sentinel is NaN in values and missing in region statistics. Moving boundary:
+ * read a whole block at a time ({@code TimeSeriesRule.V2}), where RPC's indexed read fails (design §4.2a).
  */
 public final class TimeSeriesReader {
+
+    /** The formats served: those whose field values are (FieldValuesMapper), design §0.1 (a). */
+    static final java.util.Set<ResultsFormat> SERVED_FORMATS =
+            java.util.EnumSet.of(ResultsFormat.FINITE_VOLUME, ResultsFormat.CHOMBO, ResultsFormat.MOVING_BOUNDARY);
 
     private static final Logger lg = LogManager.getLogger(TimeSeriesReader.class);
 
@@ -203,15 +208,45 @@ public final class TimeSeriesReader {
                     perTime = saturatingAdd(perTime, valuesReadPerTime(p, FieldValuesMapper.variableOf(p.info, r.variable())));
                     elements = saturatingAdd(elements, TimeSeriesMapper.elementCount((ElementRanges) r.region()));
                 }
-                requireWorkWithin(saturatingMultiply(perTime, timeIndexes.length), dataset.share());
-                reservation.resize(saturatingMultiply(REGION_BYTES_PER_ELEMENT, elements));
+                // FM-8: on Chombo results each variable's no-value elements are read once per request, at the window's
+                // first time: a stored variable's sentinel, from storage (the cached block has NaN there); a function's
+                // NaN, from its field values (D15: evaluated from arguments whose sentinel is NaN). One array is held at
+                // a time; only its mask is kept.
+                boolean chombo = p.info.format() == ResultsFormat.CHOMBO;
+                java.util.Set<String> noValueVariables = new java.util.HashSet<>();
+                long noValueRead = 0;
+                long largest = 0;
+                if (chombo) {
+                    for (RegionStatisticsRequest r : query.regions()) {
+                        DatasetVariable v = FieldValuesMapper.variableOf(p.info, r.variable());
+                        if (noValueVariables.add(v.name())) {
+                            long size = valuesReadPerTime(p, v);
+                            noValueRead = saturatingAdd(noValueRead, size);
+                            largest = Math.max(largest, size);
+                        }
+                    }
+                }
+                requireWorkWithin(saturatingAdd(saturatingMultiply(perTime, timeIndexes.length), noValueRead),
+                        dataset.share());
+                reservation.resize(saturatingAdd(saturatingMultiply(REGION_BYTES_PER_ELEMENT, elements),
+                        saturatingMultiply(8, largest)));
+                java.util.Map<String, BitSet> noValue = new java.util.HashMap<>();
+                double firstTime = p.info.times().get(timeIndexes[0]);
                 // P-4's domain rule (TS-7), counted before the region is decoded: a region is at most its array's size
                 for (int i = 0; i < n; i++) {
                     RegionStatisticsRequest r = query.regions().get(i);
                     DatasetVariable v = FieldValuesMapper.variableOf(p.info, r.variable());
                     ElementRanges ranges = (ElementRanges) r.region();
                     int[] all = TimeSeriesMapper.indices(ranges);
-                    BitSet outside = FieldValuesMapper.outsideDomain(p.mesh, v.kind(), v.domain());
+                    BitSet noValueOfV = null;
+                    if (chombo) {
+                        noValueOfV = noValue.get(v.name());
+                        if (noValueOfV == null) {
+                            noValueOfV = chomboNoValue(dataset, p, v, firstTime);
+                            noValue.put(v.name(), noValueOfV);
+                        }
+                    }
+                    BitSet outside = TimeSeriesMapper.missingElements(p.mesh, v.kind(), v.domain(), noValueOfV);
                     indices[i] = TimeSeriesMapper.inDomain(all, outside);
                     counts[i] = indices[i].length;
                     missing[i] = all.length - counts[i];
@@ -225,6 +260,9 @@ public final class TimeSeriesReader {
                     variables.add(r.variable());
                     kinds.add(v.kind());
                 }
+                noValue.clear();
+                // the masks' arrays are gone: only the regions' memory is held through the read
+                reservation.resize(saturatingMultiply(REGION_BYTES_PER_ELEMENT, elements));
                 long values = (long) STATISTICS * n * timeIndexes.length;
                 requireResultWithin(values, form);
                 TimeSeriesJobSpec spec = TimeSeriesMapper.toStatisticsJobSpec(names, indices, query.window(),
@@ -240,7 +278,7 @@ public final class TimeSeriesReader {
                             + (results == null ? "nothing" : results.getClass().getSimpleName()));
                 }
                 RegionStatistics rs = TimeSeriesMapper.toDto(r, query.meshId(), timeIndexes, kinds, counts, missing);
-                reservation.countRead(8 * read);
+                reservation.countRead(8 * saturatingAdd(read, noValueRead));
                 reservation.resize(heldBytes(values, form));
                 lg.info("region statistics of {}: {} regions x {} times, {} values read, {} ({} ms)", dataset, n,
                         timeIndexes.length, read, form, (System.nanoTime() - started) / 1_000_000);
@@ -314,12 +352,12 @@ public final class TimeSeriesReader {
             throws DataAccessException {
         Prepared p = new Prepared();
         DatasetInfo info = infos.info(dataset);
-        if (info.format() != ResultsFormat.FINITE_VOLUME) {
+        if (!SERVED_FORMATS.contains(info.format())) {
             String code = info.format() == ResultsFormat.NONSPATIAL ? FieldValuesMapper.NOT_SPATIAL
                     : org.vcell.api.mapping.data.VtuMapper.UNSUPPORTED_FORMAT;
             throw invalid(List.of(TimeSeriesMapper.fieldError("simulationId", code, "Time series, region statistics and line scans "
-                    + "are served for finite-volume results so far (Chombo and moving boundary are coming); these are "
-                    + info.format().value() + ".")));
+                    + "are served for finite-volume, Chombo and moving-boundary results; these are " + info.format().value()
+                    + ".")));
         }
         if (info.meshes() == null || info.meshes().stream().map(MeshSummary::meshId).noneMatch(meshId::equals)) {
             throw new ProblemException(ProblemType.NOT_FOUND, dataset.describe() + " has no mesh '" + meshId
@@ -385,6 +423,32 @@ public final class TimeSeriesReader {
     }
 
     /** The values one saved time of {@code v} reads: its whole block, and for a function each argument's block. */
+    /**
+     * FM-8: the elements of {@code v} with no value on Chombo results, at {@code time}: a stored variable's sentinel in
+     * its stored values (read from storage, a new array), a function's NaN in its field values (D15, whose arguments'
+     * sentinel is NaN). The embedded boundary does not move and the mesh is one for all times, so one time tells them.
+     */
+    private BitSet chomboNoValue(ResolvedDataset dataset, Prepared p, DatasetVariable v, double time)
+            throws DataAccessException {
+        if (!v.function()) {
+            return FieldValuesMapper.chomboSentinel(storage.get().readField(dataset.dataIdentifier(), v.name(), time, false)
+                    .values());
+        }
+        double[] values;
+        try {
+            values = storage.get().readField(dataset.dataIdentifier(), v.name(), time, p.functions).values();
+        } catch (DatasetStorage.ClientFunctionException e) {
+            throw invalid(List.of(ClientFunctions.notEvaluable(v.name(), e.getMessage())));
+        }
+        BitSet nan = new BitSet(values.length);
+        for (int i = 0; i < values.length; i++) {
+            if (Double.isNaN(values[i])) {
+                nan.set(i);
+            }
+        }
+        return nan;
+    }
+
     private static long valuesReadPerTime(Prepared p, DatasetVariable v) {
         int whole = Math.max(TimeSeriesMapper.arraySize(p.mesh, v.kind()), 0);
         long read = whole;

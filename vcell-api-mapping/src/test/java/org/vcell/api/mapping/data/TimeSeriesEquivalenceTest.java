@@ -215,19 +215,52 @@ public class TimeSeriesEquivalenceTest {
     static BitSet outside(Dataset d, String name, OutputContext context) {
         for (DataIdentifier di : d.identifiers()) {
             if (di.getName().equals(name)) {
-                return FieldValuesMapper.outsideDomain(d.mesh(), DatasetVariableMapper.kindOf(di.getVariableType()),
-                        di.getDomain() == null ? null : di.getDomain().getName());
+                return TimeSeriesMapper.missingElements(d.mesh(), DatasetVariableMapper.kindOf(di.getVariableType()),
+                        di.getDomain() == null ? null : di.getDomain().getName(), chomboNoValue(d, name, di.isFunction(), context));
             }
         }
         if (context != null) {
             for (AnnotatedFunction f : context.getOutputFunctions()) {
                 if (f.getName().equals(name)) {
-                    return FieldValuesMapper.outsideDomain(d.mesh(), DatasetVariableMapper.kindOf(f.getFunctionType()),
-                            f.getDomain() == null ? null : f.getDomain().getName());
+                    return TimeSeriesMapper.missingElements(d.mesh(), DatasetVariableMapper.kindOf(f.getFunctionType()),
+                            f.getDomain() == null ? null : f.getDomain().getName(), chomboNoValue(d, name, true, context));
                 }
             }
         }
         throw new IllegalArgumentException(name);
+    }
+
+    /** As the server's {@code chomboNoValue}: null off Chombo; a stored variable's sentinel; a function's NaN (D15). */
+    static BitSet chomboNoValue(Dataset d, String name, boolean function, OutputContext context) {
+        if (!d.mesh().isChomboMesh()) {
+            return null;
+        }
+        if (!function) {
+            return FieldValuesMapper.chomboSentinel(stored(d, name, d.times()[0]));
+        }
+        try {
+            double[] v = d.controller().getSimDataBlock(context == null ? new OutputContext(new AnnotatedFunction[0]) : context,
+                    d.server().id(), name, d.times()[0]).getData();
+            BitSet nan = new BitSet(v.length);
+            for (int i = 0; i < v.length; i++) {
+                if (Double.isNaN(v[i])) {
+                    nan.set(i);
+                }
+            }
+            return nan;
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** A stored variable's values as stored (the server's {@code readField} of a non-function): the Chombo sentinel kept. */
+    static double[] stored(Dataset d, String name, double time) {
+        try {
+            return d.controller().getVCData(d.server().id())
+                    .getSimDataBlock(new OutputContext(new AnnotatedFunction[0]), name, time).getData();
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     TSJobResultsNoStats rpcValues(Dataset d, TimeSeriesJobSpec spec, OutputContext context) throws Exception {
@@ -645,4 +678,280 @@ public class TimeSeriesEquivalenceTest {
         assertArrayEquals(h.getSampledIndexes(), LineScanMapper.sampledIndexes(q));
     }
 
+
+    // ------------------------------------------------------------------ Chombo (FM-8) and moving boundary (design §0.1 (a))
+
+    /** Every 7th element of each stored volume variable: the indexed path (under 20 %), where RPC keeps the sentinel. */
+    static TimeSeriesJobSpec sparse(Dataset d, List<DataIdentifier> variables, int start, int step) {
+        String[] names = variables.stream().map(DataIdentifier::getName).toArray(String[]::new);
+        int[][] lists = variables.stream().map(v -> every(d.sizeOf(v), 7, 0)).toArray(int[][]::new);
+        return new TimeSeriesJobSpec(names, lists, null, d.times()[start], step, d.times()[d.times().length - 1], JOB);
+    }
+
+    /**
+     * Chombo, values: v2 is the field values (D15, the sentinel NaN) at every point and time, in every windowing; RPC's
+     * indexed read returns the sentinel itself there (TS-7 difference, RPC inconsistent with its own D15) and equals v2
+     * everywhere else. Negative control: RPC does return the raw sentinel on this fixture.
+     */
+    @Test
+    public void chomboValuesAreTheFieldsWithTheSentinelNaN() throws Exception {
+        Dataset d = open(DataFixtures.CHOMBO);
+        List<DataIdentifier> variables = d.stored(VariableType.VOLUME);
+        TimeSeriesJobSpec spec = sparse(d, variables, 0, 1);
+        TSJobResultsNoStats rpc = rpcValues(d, spec, null);
+        int sentinels = 0;
+        OutputContext none = new OutputContext(new AnnotatedFunction[0]);
+        for (int window : new int[]{1000, 2}) {
+            TSJobResultsNoStats v2 = v2Values(d, spec, null, window);
+            assertBitEqual(rpc.getTimes(), v2.getTimes(), "times");
+            for (int v = 0; v < variables.size(); v++) {
+                String name = variables.get(v).getName();
+                int[] list = spec.getIndices()[v];
+                double[][] e = rpc.getTimesAndValues(v);
+                double[][] a = v2.getTimesAndValues(v);
+                for (int t = 0; t < v2.getTimes().length; t++) {
+                    double[] field = d.controller().getSimDataBlock(none, d.server().id(), name, v2.getTimes()[t]).getData();
+                    for (int p = 0; p < list.length; p++) {
+                        String what = name + " point " + p + " time " + t + " windows of " + window;
+                        assertEquals(Double.doubleToLongBits(field[list[p]]), Double.doubleToLongBits(a[p + 1][t]), what + ": the field");
+                        if (e[p + 1][t] == DataSetControllerImpl.CHOMBO_SENTINEL) {
+                            assertTrue(Double.isNaN(a[p + 1][t]), what + ": the sentinel is NaN");
+                            sentinels++;
+                        } else {
+                            assertEquals(Double.doubleToLongBits(e[p + 1][t]), Double.doubleToLongBits(a[p + 1][t]), what + ": RPC's");
+                        }
+                    }
+                }
+            }
+        }
+        assertTrue(sentinels > 0, "negative control: RPC returns the raw sentinel on this fixture");
+    }
+
+    /**
+     * Chombo, region statistics: the sentinel elements are missing (left out, counted in missingCount), so v2's
+     * statistics of a region are RPC's of its elements that hold values. The sentinel elements are the same at every
+     * time (the embedded boundary does not move), which is what lets the server read them once. Negative control: RPC's
+     * statistics of the same region, sentinel elements included, differ.
+     */
+    @Test
+    public void chomboStatisticsLeaveOutTheSentinel() throws Exception {
+        Dataset d = open(DataFixtures.CHOMBO);
+        DataIdentifier v = d.firstStored();
+        int size = d.sizeOf(v);
+        BitSet sentinel = FieldValuesMapper.chomboSentinel(stored(d, v.getName(), d.times()[0]));
+        assertTrue(sentinel.cardinality() > 0 && sentinel.cardinality() < size, "the fixture has sentinel elements");
+        for (double t : d.times()) {
+            assertEquals(sentinel, FieldValuesMapper.chomboSentinel(stored(d, v.getName(), t)), "the same sentinel at " + t);
+        }
+        // a sparse region, so RPC reads it indexed (the sentinel raw) as the desktop's small ROIs are
+        BitSet roi = new BitSet();
+        for (int i : every(size, 7, 0)) {
+            roi.set(i);
+        }
+        BitSet held = (BitSet) roi.clone();
+        held.andNot(sentinel);
+        assertTrue(held.cardinality() < roi.cardinality(), "the region has sentinel elements");
+        TimeSeriesJobSpec spec = new TimeSeriesJobSpec(new String[]{v.getName()}, new BitSet[]{roi}, d.times()[0], 1,
+                d.times()[d.times().length - 1], true, false, JOB);
+        TimeSeriesJobSpec heldOnly = new TimeSeriesJobSpec(new String[]{v.getName()}, new BitSet[]{held}, d.times()[0], 1,
+                d.times()[d.times().length - 1], true, false, JOB);
+        TSJobResultsSpaceStats rpcHeld = rpcStatistics(d, heldOnly, null);
+        for (int window : new int[]{1000, 3}) {
+            assertSameStatistics(rpcHeld, v2Statistics(d, spec, null, window), 0, 0, "chombo region, windows of " + window);
+        }
+        TSJobResultsSpaceStats rpcAll = rpcStatistics(d, spec, null);
+        assertFalse(bitEqual(rpcAll.getUnweightedSum()[0], rpcHeld.getUnweightedSum()[0]),
+                "negative control: RPC sums the sentinel elements in");
+    }
+
+    /** Chombo, line scans: RPC's (which already turns NaN into 0), on an axis-aligned line through the middle. */
+    @Test
+    public void chomboLineScansAreRpcs() throws Exception {
+        Dataset d = open(DataFixtures.CHOMBO);
+        CartesianMesh mesh = d.mesh();
+        Coordinate a = mesh.getCoordinateFromVolumeIndex(0);
+        Coordinate b = mesh.getCoordinateFromVolumeIndex(mesh.getNumVolumeElements() - 1);
+        double y = (a.getY() + b.getY()) / 2 + 1e-3;
+        double z = (a.getZ() + b.getZ()) / 2 + 1e-3;
+        Coordinate[] line = {new Coordinate(a.getX(), y, z), new Coordinate(b.getX(), y, z)};
+        for (DataIdentifier v : d.stored(VariableType.VOLUME)) {
+            for (double time : new double[]{d.times()[0], d.times()[d.times().length - 1]}) {
+                PlotData rpc = DataFixtures.overRpc(d.server().rpc().getLineScan(null, DataFixtures.OWNER, d.server().id(),
+                        v.getName(), time, new SpatialSelectionVolume(new CurveSelectionInfo(new PolyLine(line)),
+                                VariableType.VOLUME, mesh)));
+                double[] values = v2LineScan(d, v.getName(), time, line);
+                assertBitEqual(rpc.getDependent(), values, "chombo " + v.getName() + " at " + time);
+            }
+        }
+    }
+
+    /** The facade's sampling and the server's {@code getLineScanValues}, as {@link #lineScansAreRpcs} runs them. */
+    static double[] v2LineScan(Dataset d, String name, double time, Coordinate[] line) throws Exception {
+        SpatialSelection.SSHelper h = new SpatialSelectionVolume(new CurveSelectionInfo(new PolyLine(line)),
+                VariableType.VOLUME, d.mesh()).getIndexSamples(0, 1);
+        int timeIndex = d.timeList().indexOf(time);
+        var q = LineScanMapper.toQuery("0", timeIndex, name, true, h, List.of());
+        assertEquals(List.of(), LineScanMapper.validateQuery(q));
+        OutputContext none = new OutputContext(new AnnotatedFunction[0]);
+        return d.controller().getLineScanValues(none, d.server().id(), name, time, LineScanMapper.volumeSelection(q),
+                LineScanMapper.selectionType(VariableKind.VOLUME), LineScanMapper.sampledIndexes(q), LineScanMapper.crossings(q));
+    }
+
+    /**
+     * Moving boundary: RPC's D16 fails for it whenever it reads indexed, below a fifth of the mesh
+     * (SimulationData.getSimDataTimeSeries0 opens the results by a bare file name), the negative control here; above
+     * that RPC reads whole blocks and answers, and v2 equals it. v2 reads it a whole block at a time: its values are the field values at
+     * every point and time, in every windowing; its statistics are those of the field values.
+     */
+    @Test
+    public void movingBoundaryIsServedWhereRpcFails() throws Exception {
+        Dataset d = open(DataFixtures.MOVING_BOUNDARY);
+        List<DataIdentifier> variables = d.stored(VariableType.VOLUME);
+        assertFalse(variables.isEmpty(), "MB has volume variables");
+        TimeSeriesJobSpec spec = sparse(d, variables, Math.min(1, d.times().length - 1), 1);
+        org.vcell.util.DataAccessException rpcFails = assertThrows(org.vcell.util.DataAccessException.class,
+                () -> rpcValues(d, spec, null));
+        assertTrue(rpcFails.getMessage().contains("No such file"), rpcFails.getMessage());
+        OutputContext none = new OutputContext(new AnnotatedFunction[0]);
+        TSJobResultsNoStats whole = null;
+        for (int window : new int[]{1000, 2}) {
+            TSJobResultsNoStats v2 = v2Values(d, spec, null, window);
+            for (int v = 0; v < variables.size(); v++) {
+                int[] list = spec.getIndices()[v];
+                double[][] a = v2.getTimesAndValues(v);
+                for (int t = 0; t < v2.getTimes().length; t++) {
+                    double[] field = d.controller().getSimDataBlock(none, d.server().id(), variables.get(v).getName(),
+                            v2.getTimes()[t]).getData();
+                    for (int p = 0; p < list.length; p++) {
+                        assertEquals(Double.doubleToLongBits(field[list[p]]), Double.doubleToLongBits(a[p + 1][t]),
+                                "MB " + variables.get(v).getName() + " point " + p + " time " + t + " windows of " + window);
+                    }
+                }
+            }
+            if (whole == null) {
+                whole = v2;
+            } else {
+                for (int v = 0; v < variables.size(); v++) {
+                    for (int p = 0; p < whole.getTimesAndValues(v).length; p++) {
+                        assertBitEqual(whole.getTimesAndValues(v)[p], v2.getTimesAndValues(v)[p], "windows equal whole");
+                    }
+                }
+            }
+        }
+        // statistics: those of the field values over the region (unweighted ones computed here)
+        DataIdentifier v = variables.get(0);
+        BitSet roi = new BitSet();
+        for (int i : every(d.sizeOf(v), 5, 0)) {
+            roi.set(i);
+        }
+        roi.andNot(outside(d, v.getName(), null));
+        TimeSeriesJobSpec stats = new TimeSeriesJobSpec(new String[]{v.getName()}, new BitSet[]{roi}, d.times()[0], 1,
+                d.times()[d.times().length - 1], true, false, JOB);
+        // over a fifth of the mesh RPC reads whole blocks too, and answers: v2 is its answer bit for bit
+        TSJobResultsSpaceStats s = v2Statistics(d, stats, null, 1000);
+        assertSameStatistics(rpcStatistics(d, stats, null), s, 0, 0, "MB statistics of a large region");
+        // a small region RPC reads indexed, and fails
+        BitSet small = new BitSet();
+        for (int i : every(d.sizeOf(v), 9, 0)) {
+            small.set(i);
+        }
+        small.andNot(outside(d, v.getName(), null));
+        TimeSeriesJobSpec smallStats = new TimeSeriesJobSpec(new String[]{v.getName()}, new BitSet[]{small}, d.times()[0], 1,
+                d.times()[d.times().length - 1], true, false, JOB);
+        assertThrows(org.vcell.util.DataAccessException.class, () -> rpcStatistics(d, smallStats, null),
+                "RPC fails for a small region");
+        v2Statistics(d, smallStats, null, 1000);
+        for (int t = 0; t < d.times().length; t++) {
+            double[] field = d.controller().getSimDataBlock(none, d.server().id(), v.getName(), d.times()[t]).getData();
+            double min = Double.POSITIVE_INFINITY, max = Double.NEGATIVE_INFINITY, sum = 0;
+            for (int i = roi.nextSetBit(0); i >= 0; i = roi.nextSetBit(i + 1)) {
+                min = Math.min(min, field[i]);
+                max = Math.max(max, field[i]);
+                sum += field[i];
+            }
+            assertEquals(min, s.getMinimums()[0][t], 0.0, "min at " + t);
+            assertEquals(max, s.getMaximums()[0][t], 0.0, "max at " + t);
+            assertEquals(sum, s.getUnweightedSum()[0][t], Math.abs(sum) * 1e-12, "sum at " + t);
+        }
+        // line scans: RPC's D4 reads a whole block and works; v2 equals it and the field values
+        CartesianMesh mesh = d.mesh();
+        Coordinate a = mesh.getCoordinateFromVolumeIndex(0);
+        Coordinate b = mesh.getCoordinateFromVolumeIndex(mesh.getNumVolumeElements() - 1);
+        double y = (a.getY() + b.getY()) / 2 + 1e-3;
+        Coordinate[] line = {new Coordinate(a.getX(), y, a.getZ()), new Coordinate(b.getX(), y, a.getZ())};
+        double time = d.times()[d.times().length - 1];
+        PlotData rpcScan = DataFixtures.overRpc(d.server().rpc().getLineScan(null, DataFixtures.OWNER, d.server().id(),
+                v.getName(), time, new SpatialSelectionVolume(new CurveSelectionInfo(new PolyLine(line)), VariableType.VOLUME, mesh)));
+        double[] scan = v2LineScan(d, v.getName(), time, line);
+        assertBitEqual(rpcScan.getDependent(), scan, "MB line scan: RPC's (D4 reads a whole block)");
+        SpatialSelection.SSHelper h = new SpatialSelectionVolume(new CurveSelectionInfo(new PolyLine(line)),
+                VariableType.VOLUME, mesh).getIndexSamples(0, 1);
+        double[] field = d.controller().getSimDataBlock(none, d.server().id(), v.getName(), time).getData();
+        for (int i = 0; i < scan.length; i++) {
+            assertEquals(Double.doubleToLongBits(field[h.getSampledIndexes()[i]]), Double.doubleToLongBits(scan[i]), "sample " + i);
+        }
+    }
+
+    /**
+     * Chombo functions (review of the Chombo/MB follow-up, finding 1): a stored function of the sentinel (J_flux0 =
+     * 2*(RanC_cyt - RanC_nuc), 2*(S-S) = 0 on the indexed path) and a desktop function are their field values (D15),
+     * NaN where their arguments have no value, on a sparse request RPC reads indexed. Negative control: RPC's are not
+     * (a plausible 0.0 or an infinity there). Their region statistics leave the NaN elements out (missing).
+     */
+    @Test
+    public void chomboFunctionsAreTheirFieldValues() throws Exception {
+        Dataset d = open(DataFixtures.CHOMBO);
+        DataIdentifier stored = d.firstStored();
+        String domain = stored.getDomain() == null ? null : stored.getDomain().getName();
+        OutputContext context = new OutputContext(new AnnotatedFunction[]{
+                function("twice", stored.getName() + " * 2", domain, VariableType.VOLUME)});
+        List<String> names = new ArrayList<>();
+        for (DataIdentifier di : d.identifiers()) {
+            if (di.isFunction() && di.getVariableType().equals(VariableType.VOLUME)) {
+                names.add(di.getName());
+            }
+        }
+        names.add("twice");
+        boolean rpcDiffers = false;
+        for (String name : names) {
+            int size = d.mesh().getNumVolumeElements();
+            TimeSeriesJobSpec spec = new TimeSeriesJobSpec(new String[]{name}, new int[][]{every(size, 7, 0)}, null,
+                    d.times()[0], 1, d.times()[d.times().length - 1], JOB);
+            TSJobResultsNoStats v2 = v2Values(d, spec, context, 1000);
+            TSJobResultsNoStats rpc = rpcValues(d, spec, context);
+            int[] list = spec.getIndices()[0];
+            for (int t = 0; t < v2.getTimes().length; t++) {
+                double[] field = d.controller().getSimDataBlock(context, d.server().id(), name, v2.getTimes()[t]).getData();
+                for (int p = 0; p < list.length; p++) {
+                    assertEquals(Double.doubleToLongBits(field[list[p]]), Double.doubleToLongBits(v2.getTimesAndValues(0)[p + 1][t]),
+                            name + " point " + p + " time " + t);
+                    rpcDiffers |= Double.doubleToLongBits(field[list[p]]) != Double.doubleToLongBits(rpc.getTimesAndValues(0)[p + 1][t]);
+                }
+            }
+            // statistics: the elements with a value, as the server masks them
+            BitSet roi = new BitSet();
+            for (int i : list) {
+                roi.set(i);
+            }
+            BitSet held = (BitSet) roi.clone();
+            held.andNot(outside(d, name, context));
+            if (held.isEmpty()) {
+                continue;
+            }
+            TimeSeriesJobSpec stats = new TimeSeriesJobSpec(new String[]{name}, new BitSet[]{roi}, d.times()[0], 1,
+                    d.times()[d.times().length - 1], true, false, JOB);
+            TSJobResultsSpaceStats s = v2Statistics(d, stats, context, 1000);
+            for (int t = 0; t < d.times().length; t++) {
+                double[] field = d.controller().getSimDataBlock(context, d.server().id(), name, d.times()[t]).getData();
+                double min = Double.POSITIVE_INFINITY, max = Double.NEGATIVE_INFINITY;
+                for (int i = held.nextSetBit(0); i >= 0; i = held.nextSetBit(i + 1)) {
+                    min = Math.min(min, field[i]);
+                    max = Math.max(max, field[i]);
+                }
+                assertEquals(min, s.getMinimums()[0][t], 0.0, name + " min at " + t);
+                assertEquals(max, s.getMaximums()[0][t], 0.0, name + " max at " + t);
+            }
+        }
+        assertTrue(rpcDiffers, "negative control: RPC's indexed read of a Chombo function is not its field values");
+    }
 }

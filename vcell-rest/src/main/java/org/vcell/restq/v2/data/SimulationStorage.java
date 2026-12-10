@@ -355,7 +355,7 @@ public final class SimulationStorage implements DatasetStorage {
         DataSetControllerImpl controller = controllerFor(id);
         OutputContext context = contextOf(clientFunctions);
         try {
-            return new TimeSeriesPlan(controller.isSpecialTimeSeriesPath(context, id, spec),
+            return new TimeSeriesPlan(controller.isSpecialTimeSeriesPath(context, id, spec, DataSetControllerImpl.TimeSeriesRule.V2),
                     controller.timeSeriesMemory(context, id, spec, numTimes));
         } catch (Exception e) {
             throw functionOr(e, "could not plan the time series of " + id.getID());

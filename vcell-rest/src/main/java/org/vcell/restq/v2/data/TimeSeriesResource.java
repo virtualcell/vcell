@@ -112,8 +112,8 @@ public class TimeSeriesResource {
             + "outside info.times, toTimeIndex before fromTimeIndex, or an index outside the variable's values (code "
             + "out-of-range); a name the results do not have (code unknown-name); a variable whose kind does not fit "
             + "the selection or crossings, or a region with no element in its variable's domain (code wrong-domain); "
-            + "results that are not finite-volume (codes not-spatial, unsupported-format; for Chombo and moving-boundary "
-            + "results unsupported-format is temporary, they are being added); a variable without element "
+            + "results that are not spatial or of another format than finite volume, Chombo or moving boundary (codes "
+            + "not-spatial, unsupported-format); a variable without element "
             + "values here (post-processing, contour: code unsupported-variable); more elements in a region than its "
             + "variable has values, or the field-values query's function limits (code too-many); and the function "
             + "codes of queryFieldValues (expression-rejected, duplicate).";

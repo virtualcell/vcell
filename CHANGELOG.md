@@ -18,7 +18,7 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 - API v2: time series, region statistics and line scans (docs/api-v2-time-series-design.md):
   `POST /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/time-series/query`, `…/region-statistics/query` and
   `…/line-scan/query`, and the same under `/api/v2/data/field-data/{fieldDataId}`; JSON, and Arrow for the first two.
-  Finite-volume results only. Caps (413): a 1 MB body, 64 series or regions, 65,536 points, 2^24 result values and
+  Finite-volume, Chombo and moving-boundary results. Caps (413): a 1 MB body, 64 series or regions, 65,536 points, 2^24 result values and
   2^27 values read (a quarter for signed-out callers). Capability feature `data.time-series`.
 
 ### Changed
@@ -27,6 +27,9 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   and `max` NaN; each region of a request uses its own variable's weights (RPC used the first variable's, and failed when
   regions differed in length). A function of time read from a time other than the first saved one, or with a step, is
   evaluated at the time read (RPC evaluated it at the wrong saved time).
+  On Chombo results the solver's "no value" sentinel is NaN in time series and missing in region statistics (FM-8;
+  RPC returned it as the number 1.23456789e300). Moving-boundary time series of small regions, which fail over RPC,
+  are served.
 
 ## [8.3.10.01] - 2026-12-09
 
