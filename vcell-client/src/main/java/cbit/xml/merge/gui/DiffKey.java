@@ -41,10 +41,6 @@ final class DiffKey extends JPanel {
 				VCellColors.getValueForeground(), "new: only in the modified model");
 		this.addRow(DiffKey.folder(BadgedFolderIcon.Badge.REMOVED), DiffKey.icon("attribute_removed.gif"), "Name : s0",
 				VCellColors.getErrorForeground(), "removed: only in the baseline");
-		JLabel missing = new JLabel("(not in the baseline)");
-		missing.setFont(missing.getFont().deriveFont(Font.ITALIC));
-		missing.setForeground(VCellColors.getDimForeground());
-		this.addRow(missing, "Side by Side: the item is only in the other model");
 		this.addWide(new JLabel("Folders are marked like their items. Select an item to see its value in each model."));
 	}
 
