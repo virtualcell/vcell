@@ -41,6 +41,7 @@ import org.vcell.api.dto.data.VariableKind;
 import org.vcell.api.mapping.data.DatasetInfoMapper;
 import org.vcell.api.mapping.data.DatasetVariableMapper;
 import org.vcell.api.mapping.data.FieldValuesMapper;
+import org.vcell.solver.fenics.FenicsBundle;
 import org.vcell.solver.fenics.FenicsLocatedSamples;
 import org.vcell.solver.fenics.FenicsSamples;
 import org.vcell.api.mapping.data.NonSpatialTableMapper;
@@ -504,8 +505,17 @@ public final class SimulationStorage implements DatasetStorage {
     public FenicsLocatedSamples fenicsBundleLocatedSamples(SimResampleInfoProvider id, String meshPath, String coordsPath,
                                                            String[] arrays, double[] points, boolean snap, int[] rows,
                                                            long maxValues, long maxWork) throws DataAccessException {
-        return primaryFirst.getFenicsBundleLocatedSamples(id, meshPath, coordsPath, arrays, points, snap, rows, maxValues,
-                maxWork);
+        return fenicsBundleLocatedSamples(id, FenicsBundle::readMesh, meshPath, coordsPath, arrays, points, snap, rows,
+                maxValues, maxWork);
+    }
+
+    @Override
+    public FenicsLocatedSamples fenicsBundleLocatedSamples(SimResampleInfoProvider id, FenicsBundle.MeshLoader meshes,
+                                                           String meshPath, String coordsPath, String[] arrays,
+                                                           double[] points, boolean snap, int[] rows, long maxValues,
+                                                           long maxWork) throws DataAccessException {
+        return primaryFirst.getFenicsBundleLocatedSamples(id, meshes, meshPath, coordsPath, arrays, points, snap, rows,
+                maxValues, maxWork);
     }
 
     @Override

@@ -15,6 +15,11 @@
 #   5. the site answers HTTP 200
 #   6. the server itself reports <version>: GET /api/v2/version's serverVersion, or
 #      /api/v0/swversion on a server older than that endpoint (check-site-version.sh)
+#   7. (informational only) whether webstart/<Site>/updates.xml already offers <version>; if not,
+#      it prints the publish-installers.sh command to run once this passes
+#
+# Check 1 fails when the tag reached vcell-fluxcd by a PR (e.g. a cutover PR that carries the image
+# bump) rather than by CD-sites' commit; checks 2-6 are then the ones that matter.
 #
 # Passing is what allows the release's desktop installers to be published
 # (docs/RELEASING.md, "Order and rollback"; release-and-deploy.sh then runs
@@ -38,9 +43,9 @@ if [ -z "$VERSION" ] || [ -z "$SITE" ]; then
 fi
 
 case "$SITE" in
-	alpha) NS=dev;   URL=https://vcell-dev.cam.uchc.edu/ ;;
-	test)  NS=stage; URL=https://vcell-stage.cam.uchc.edu/ ;;
-	rel)   NS=prod;  URL=https://vcell.cam.uchc.edu/ ;;
+	alpha) NS=dev;   URL=https://vcell-dev.cam.uchc.edu/;   WEBSTART=Alpha ;;
+	test)  NS=stage; URL=https://vcell-stage.cam.uchc.edu/; WEBSTART=Test ;;
+	rel)   NS=prod;  URL=https://vcell.cam.uchc.edu/;       WEBSTART=Rel ;;
 	*) echo "site must be alpha, test or rel; got: $SITE" >&2; exit 2 ;;
 esac
 
@@ -136,6 +141,25 @@ echo "== 6. the server reports $VERSION"
 # string comes from the site's configuration (vcell-fluxcd's swversion), and the desktop reads it
 # here before it will connect. Give the ingress a few minutes to route to the new pods.
 "$HERE/check-site-version.sh" "$VERSION" "$SITE" --wait 300 || FAILED=1
+
+echo "== 7. desktop installers on webstart/$WEBSTART (informational; does not affect the result)"
+# A CD-sites run never publishes installers: publishing is a second, publish_installers_only run
+# (publish-installers.sh), and a hand-run CD-sites leaves it undone without failing. Say so here,
+# where the next step is decided. updates.xml is what the desktop's updater reads.
+UPDATES_URL="https://vcell.org/webstart/$WEBSTART/updates.xml"
+if ! UPDATES=$(curl -sf --max-time 30 "$UPDATES_URL"); then
+	echo "   could not read $UPDATES_URL; check by hand whether $VERSION's installers are published"
+else
+	PUBLISHED=$(printf '%s\n' "$UPDATES" | grep -o 'newVersion="[^"]*"' | sed 's/newVersion="\(.*\)"/\1/' | sort -u | paste -sd ' ' -)
+	if printf '%s\n' "$UPDATES" | grep -qF "newVersion=\"$VERSION\""; then
+		echo "   published: updates.xml offers $VERSION"
+	else
+		echo "   NOT PUBLISHED: updates.xml offers ${PUBLISHED:-nothing}, not $VERSION"
+		echo "   Once this script reports VERIFIED, publish them with the id of the CD-sites run that built them:"
+		echo "     tools/release/publish-installers.sh $VERSION $SITE <cd-run-id>"
+		echo "   (find the run: gh run list --repo virtualcell/vcell --workflow=site_deploy.yml --limit 10)"
+	fi
+fi
 
 echo
 if [ "$FAILED" = "0" ]; then

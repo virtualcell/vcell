@@ -27,6 +27,7 @@ import cbit.vcell.math.VCML;
 
 @SuppressWarnings("serial")
 public class SmoldynSimulationOptions implements Serializable, Matchable, VetoableChangeListener {
+	private static final long serialVersionUID = 4883365636261907341L;
 
 	private Integer randomSeed = null;
 	private double accuracy = 10.0;

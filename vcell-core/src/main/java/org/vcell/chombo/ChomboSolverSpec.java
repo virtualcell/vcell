@@ -29,6 +29,7 @@ import cbit.vcell.solver.SolverUtilities;
 
 @SuppressWarnings("serial")
 public class ChomboSolverSpec implements Matchable, Serializable, VetoableChangeListener {
+	private static final long serialVersionUID = -3636591282362700458L;
 	private static final Logger lg = LogManager.getLogger(ChomboSolverSpec.class);
 	
 	public static final int defaultRefineRatio = 2;

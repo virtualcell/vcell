@@ -20,6 +20,7 @@ import cbit.vcell.math.VCML;
  * @author: 
  */
 public class ErrorTolerance implements java.io.Serializable, org.vcell.util.Matchable {
+	private static final long serialVersionUID = -7905910469158837256L;
 	
 	public enum ErrorToleranceDescription {
 		Absolute("KISAO:0000211", "Absolute Tolerance"),
