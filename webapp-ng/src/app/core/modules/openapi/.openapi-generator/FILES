@@ -127,7 +127,6 @@ model/hello-world-message.ts
 model/htc-job-id.ts
 model/human-readable-export-data.ts
 model/i-size.ts
-model/identity.ts
 model/index-points.ts
 model/job-state.ts
 model/line-scan-query.ts
@@ -146,6 +145,7 @@ model/mesh-volume-elements.ts
 model/mesh.ts
 model/model-type.ts
 model/models.ts
+model/my-account.ts
 model/n5-export-request.ts
 model/nfsim-species-count.ts
 model/nfsim-species.ts
@@ -224,6 +224,7 @@ model/user-registration-info.ts
 model/user-rep.ts
 model/user.ts
 model/v-cell-http-error.ts
+model/v-cell-role.ts
 model/variable-domain.ts
 model/variable-kind.ts
 model/variable-mode.ts

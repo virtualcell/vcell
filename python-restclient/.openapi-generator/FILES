@@ -84,7 +84,6 @@ docs/HelloWorldMessage.md
 docs/HtcJobID.md
 docs/HumanReadableExportData.md
 docs/ISize.md
-docs/Identity.md
 docs/ImagesApi.md
 docs/IndexPoints.md
 docs/JobState.md
@@ -105,6 +104,7 @@ docs/MeshSubdomain.md
 docs/MeshSummary.md
 docs/MeshVolumeElements.md
 docs/ModelType.md
+docs/MyAccount.md
 docs/N5ExportRequest.md
 docs/NfsimSpecies.md
 docs/NfsimSpeciesCount.md
@@ -197,6 +197,7 @@ docs/VCInfoContainerResourceApi.md
 docs/VCInfoContainerSummary.md
 docs/VCSimulationIdentifier.md
 docs/VCellHTTPError.md
+docs/VCellRole.md
 docs/VariableDomain.md
 docs/VariableKind.md
 docs/VariableMode.md
@@ -336,7 +337,6 @@ vcell_client/models/hello_world_message.py
 vcell_client/models/htc_job_id.py
 vcell_client/models/human_readable_export_data.py
 vcell_client/models/i_size.py
-vcell_client/models/identity.py
 vcell_client/models/index_points.py
 vcell_client/models/job_state.py
 vcell_client/models/line_scan.py
@@ -354,6 +354,7 @@ vcell_client/models/mesh_subdomain.py
 vcell_client/models/mesh_summary.py
 vcell_client/models/mesh_volume_elements.py
 vcell_client/models/model_type.py
+vcell_client/models/my_account.py
 vcell_client/models/n5_export_request.py
 vcell_client/models/nfsim_species.py
 vcell_client/models/nfsim_species_count.py
@@ -432,6 +433,7 @@ vcell_client/models/user_login_info_for_mapping.py
 vcell_client/models/user_registration_info.py
 vcell_client/models/user_rep.py
 vcell_client/models/v_cell_http_error.py
+vcell_client/models/v_cell_role.py
 vcell_client/models/variable_domain.py
 vcell_client/models/variable_kind.py
 vcell_client/models/variable_mode.py

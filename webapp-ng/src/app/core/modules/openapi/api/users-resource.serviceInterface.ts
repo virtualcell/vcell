@@ -14,7 +14,6 @@ import { HttpHeaders }                                       from '@angular/comm
 import { Observable }                                        from 'rxjs';
 
 import { AccesTokenRepresentationRecord } from '../model/models';
-import { Identity } from '../model/models';
 import { Problem } from '../model/models';
 import { UserIdentityJSONSafe } from '../model/models';
 import { UserLoginInfoForMapping } from '../model/models';
@@ -54,12 +53,6 @@ export interface UsersResourceServiceInterface {
      * 
      */
     getMappedUser(extraHttpRequestParams?: any): Observable<UserIdentityJSONSafe>;
-
-    /**
-     * Get current user
-     * 
-     */
-    getMe(extraHttpRequestParams?: any): Observable<Identity>;
 
     /**
      * create vcell user

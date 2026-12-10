@@ -52,7 +52,6 @@ docs/HelloWorldMessage.md
 docs/HtcJobID.md
 docs/HumanReadableExportData.md
 docs/ISize.md
-docs/Identity.md
 docs/ImagesApi.md
 docs/MathModelChildSummary.md
 docs/MathModelResourceApi.md
@@ -199,7 +198,6 @@ src/main/java/org/vcell/restclient/model/HelloWorldMessage.java
 src/main/java/org/vcell/restclient/model/HtcJobID.java
 src/main/java/org/vcell/restclient/model/HumanReadableExportData.java
 src/main/java/org/vcell/restclient/model/ISize.java
-src/main/java/org/vcell/restclient/model/Identity.java
 src/main/java/org/vcell/restclient/model/MathModelChildSummary.java
 src/main/java/org/vcell/restclient/model/MathModelSummary.java
 src/main/java/org/vcell/restclient/model/MathType.java

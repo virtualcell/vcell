@@ -15,6 +15,11 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 ## [Unreleased]
 
 ### Added
+- API: `GET /api/v2/users/me` (`getMyAccount`) answers the signed-in user's VCell account: `linked`, `userId`,
+  `userName`, `linkedAt` and `roles` (`admin`, `power-user`, `publication-editor`, `support`). Roles come from VCell's
+  database (`vc_specialusers`), never from a claim in the sign-in token, and a change shows within a minute. A login
+  with no linked VCell account gets `200` with `linked: false` and no roles; anonymous callers get `401`. New feature
+  group `users.me` in `GET /api/v2/capabilities` (`docs/api-v2-identity-events-design.md`, build step 1).
 - API v2: time series, region statistics and line scans (docs/api-v2-time-series-design.md):
   `POST /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/time-series/query`, `…/region-statistics/query` and
   `…/line-scan/query`, and the same under `/api/v2/data/field-data/{fieldDataId}`; JSON, and Arrow for the first two.
@@ -22,6 +27,9 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   2^27 values read (a quarter for signed-out callers). Capability feature `data.time-series`.
 
 ### Changed
+- RPC `getSpecialUsers` returns only the caller's own entries (the same type, so every released desktop reads it
+  unchanged: both of its callers ask only whether the signed-in user is a power user). Server code that needs every
+  user's entries reads them in-process (`docs/api-v2-identity-events-design.md` ID-3).
 - API v2 region statistics follow the statistics contract P-4 (TS-7), so they can differ from the desktop's RPC
   answers: only elements in the variable's own domain count (with `count` and `missingCount`); a NaN value makes `min`
   and `max` NaN; each region of a request uses its own variable's weights (RPC used the first variable's, and failed when
@@ -30,6 +38,12 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   On Chombo results the solver's "no value" sentinel is NaN in time series and missing in region statistics (FM-8;
   RPC returned it as the number 1.23456789e300). Moving-boundary time series of small regions, which fail over RPC,
   are served.
+
+### Removed
+- API consumers: `GET /api/v1/users/me` (`getMe`) is removed, with its `Identity` schema, from the spec and the
+  generated Java, Python and TypeScript clients (`UsersResourceApi.getMe`, `get_me`). No VCell client called it. Use
+  `GET /api/v2/users/me` (`getMyAccount`) for the signed-in user's account and VCell roles; `GET
+  /api/v1/users/mappedUser` stays for now (`docs/api-v2-identity-events-design.md` ID-9).
 
 ## [8.3.10.01] - 2026-12-09
 

@@ -128,7 +128,6 @@ from vcell_client.models.hello_world_message import HelloWorldMessage
 from vcell_client.models.htc_job_id import HtcJobID
 from vcell_client.models.human_readable_export_data import HumanReadableExportData
 from vcell_client.models.i_size import ISize
-from vcell_client.models.identity import Identity
 from vcell_client.models.index_points import IndexPoints
 from vcell_client.models.job_state import JobState
 from vcell_client.models.line_scan import LineScan
@@ -146,6 +145,7 @@ from vcell_client.models.mesh_subdomain import MeshSubdomain
 from vcell_client.models.mesh_summary import MeshSummary
 from vcell_client.models.mesh_volume_elements import MeshVolumeElements
 from vcell_client.models.model_type import ModelType
+from vcell_client.models.my_account import MyAccount
 from vcell_client.models.n5_export_request import N5ExportRequest
 from vcell_client.models.nfsim_species import NfsimSpecies
 from vcell_client.models.nfsim_species_count import NfsimSpeciesCount
@@ -227,6 +227,7 @@ from vcell_client.models.vc_image_summary import VCImageSummary
 from vcell_client.models.vc_info_container_summary import VCInfoContainerSummary
 from vcell_client.models.vc_simulation_identifier import VCSimulationIdentifier
 from vcell_client.models.v_cell_http_error import VCellHTTPError
+from vcell_client.models.v_cell_role import VCellRole
 from vcell_client.models.variable_domain import VariableDomain
 from vcell_client.models.variable_kind import VariableKind
 from vcell_client.models.variable_mode import VariableMode

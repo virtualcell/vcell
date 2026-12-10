@@ -15,7 +15,6 @@ package org.vcell.restclient.api;
 
 import org.vcell.restclient.ApiException;
 import org.vcell.restclient.model.AccesTokenRepresentationRecord;
-import org.vcell.restclient.model.Identity;
 import org.vcell.restclient.model.UserIdentityJSONSafe;
 import org.vcell.restclient.model.UserLoginInfoForMapping;
 import org.vcell.restclient.model.UserRegistrationInfo;
@@ -100,22 +99,6 @@ public class UsersResourceApiTest {
     public void getMappedUserTest() throws ApiException {
         UserIdentityJSONSafe response = 
         api.getMappedUser();
-        
-        // TODO: test validations
-    }
-    
-    /**
-     * Get current user
-     *
-     * 
-     *
-     * @throws ApiException
-     *          if the Api call fails
-     */
-    @Test
-    public void getMeTest() throws ApiException {
-        Identity response = 
-        api.getMe();
         
         // TODO: test validations
     }

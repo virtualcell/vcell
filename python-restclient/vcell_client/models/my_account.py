@@ -18,23 +18,26 @@ import pprint
 import re  # noqa: F401
 import json
 
-
+from datetime import datetime
 from typing import Any, ClassVar, Dict, List, Optional
-from pydantic import BaseModel, StrictStr
+from pydantic import BaseModel, StrictBool, StrictStr
+from pydantic import Field
+from vcell_client.models.v_cell_role import VCellRole
 try:
     from typing import Self
 except ImportError:
     from typing_extensions import Self
 
-class Identity(BaseModel):
+class MyAccount(BaseModel):
     """
-    Identity
+    The signed-in user's VCell account and roles. For a login with no linked VCell account, 'linked' is false, 'roles' is empty and the other fields are absent.
     """ # noqa: E501
-    principal_name: Optional[StrictStr] = None
-    roles: Optional[List[StrictStr]] = None
-    attributes: Optional[List[StrictStr]] = None
-    credentials: Optional[List[StrictStr]] = None
-    __properties: ClassVar[List[str]] = ["principal_name", "roles", "attributes", "credentials"]
+    linked: StrictBool = Field(description="Whether this login is linked to a VCell account.")
+    user_id: Optional[StrictStr] = Field(default=None, description="The VCell user's id. Absent when not linked.", alias="userId")
+    user_name: Optional[StrictStr] = Field(default=None, description="The VCell user name. Absent when not linked.", alias="userName")
+    roles: List[VCellRole] = Field(description="The VCell roles this user holds, from VCell's database (never from a claim in the sign-in token), sorted; empty when none or not linked.")
+    linked_at: Optional[datetime] = Field(default=None, alias="linkedAt")
+    __properties: ClassVar[List[str]] = ["linked", "userId", "userName", "roles", "linkedAt"]
 
     model_config = {
         "populate_by_name": True,
@@ -53,7 +56,7 @@ class Identity(BaseModel):
 
     @classmethod
     def from_json(cls, json_str: str) -> Self:
-        """Create an instance of Identity from a JSON string"""
+        """Create an instance of MyAccount from a JSON string"""
         return cls.from_dict(json.loads(json_str))
 
     def to_dict(self) -> Dict[str, Any]:
@@ -76,7 +79,7 @@ class Identity(BaseModel):
 
     @classmethod
     def from_dict(cls, obj: Dict) -> Self:
-        """Create an instance of Identity from a dict"""
+        """Create an instance of MyAccount from a dict"""
         if obj is None:
             return None
 
@@ -86,13 +89,14 @@ class Identity(BaseModel):
         # raise errors for additional fields in the input
         for _key in obj.keys():
             if _key not in cls.__properties:
-                raise ValueError("Error due to additional fields (not defined in Identity) in the input: " + _key)
+                raise ValueError("Error due to additional fields (not defined in MyAccount) in the input: " + _key)
 
         _obj = cls.model_validate({
-            "principal_name": obj.get("principal_name"),
+            "linked": obj.get("linked"),
+            "userId": obj.get("userId"),
+            "userName": obj.get("userName"),
             "roles": obj.get("roles"),
-            "attributes": obj.get("attributes"),
-            "credentials": obj.get("credentials")
+            "linkedAt": obj.get("linkedAt")
         })
         return _obj
 

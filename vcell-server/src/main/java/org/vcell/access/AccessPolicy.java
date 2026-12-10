@@ -37,12 +37,15 @@ import java.sql.SQLException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * The object-level authorization policy of {@code /api/v2} (docs/api-style-guide.md §10.2): who may read a
@@ -127,6 +130,7 @@ public class AccessPolicy {
 	public static final long DEFAULT_MAX_ENTRIES = 10_000;
 
 	private enum Kind { RESULTS, SIMULATION, BIOMODEL, MATHMODEL, GEOMETRY, IMAGE, FIELD_DATA, ADMIN, SUPPORT,
+		POWER_USER, PUBLICATION_EDITOR,
 		BIOMODEL_SUPPORT, MATHMODEL_SUPPORT, GEOMETRY_SUPPORT, IMAGE_SUPPORT,
 		SIMULATION_EXISTS, BIOMODEL_EXISTS, MATHMODEL_EXISTS, GEOMETRY_EXISTS, IMAGE_EXISTS, FIELD_DATA_EXISTS;
 
@@ -134,6 +138,21 @@ public class AccessPolicy {
 		boolean reachesThroughOthers() {
 			return this == RESULTS || this == SIMULATION || this == GEOMETRY || this == IMAGE
 					|| this == GEOMETRY_SUPPORT || this == IMAGE_SUPPORT;
+		}
+
+		/** The claim kind of each {@code vc_specialusers} claim: whether the caller holds it ({@link #rolesOf}). */
+		static Kind ofClaim(SpecialUser.SPECIAL_CLAIM claim) {
+			return switch (claim) {
+				case admins -> ADMIN;
+				case vcellSupport -> SUPPORT;
+				case powerUsers -> POWER_USER;
+				case publicationEditors -> PUBLICATION_EDITOR;
+			};
+		}
+
+		/** Whether the caller holds a {@code vc_specialusers} claim. */
+		boolean isClaim() {
+			return this == ADMIN || this == SUPPORT || this == POWER_USER || this == PUBLICATION_EDITOR;
 		}
 
 		/**
@@ -518,6 +537,52 @@ public class AccessPolicy {
 		return decide(new Key(Kind.ADMIN, callerKey, null));
 	}
 
+	/**
+	 * The claims {@code caller} holds in the database's special users ({@code vc_specialusers}): {@code admins},
+	 * {@code powerUsers}, {@code publicationEditors}, {@code vcellSupport} (old values read as {@link #isAdmin} reads
+	 * them). Claims on the {@link User} object or in a token are never used. Empty for anonymous; a claim value this
+	 * software does not know is left out.
+	 *
+	 * <p><b>For display only</b> ({@code GET /api/v2/users/me}, docs/api-v2-identity-events-design.md ID-8): it never
+	 * authorizes anything; {@link #isAdmin} stays the single admin check. It shares {@link #isAdmin}'s and
+	 * {@link #isVCellSupport}'s cache entries (one per caller and claim, {@link #DEFAULT_TTL}), so the two always agree
+	 * within the TTL; a cold cache costs one query for all four claims.
+	 */
+	public Set<SpecialUser.SPECIAL_CLAIM> rolesOf(User caller) throws DataAccessException {
+		EnumSet<SpecialUser.SPECIAL_CLAIM> roles = EnumSet.noneOf(SpecialUser.SPECIAL_CLAIM.class);
+		KeyValue callerKey = callerKey(caller);
+		if (callerKey == null) {
+			return roles;
+		}
+		// one query for every claim not cached, shared by the loaders of this call
+		AtomicReference<Set<SpecialUser.SPECIAL_CLAIM>> held = new AtomicReference<>();
+		for (SpecialUser.SPECIAL_CLAIM claim : SpecialUser.SPECIAL_CLAIM.values()) {
+			Callable<Boolean> loader = () -> {
+				if (held.get() == null) {
+					held.set(queryClaims(callerKey));
+				}
+				return held.get().contains(claim);
+			};
+			if (decide(new Key(Kind.ofClaim(claim), callerKey, null), loader)) {
+				roles.add(claim);
+			}
+		}
+		return roles;
+	}
+
+	/**
+	 * Forgets, in this process, the cached claims of {@code user} ({@link #isAdmin}, {@link #isVCellSupport},
+	 * {@link #rolesOf}), so a change of their {@code vc_specialusers} rows shows here at once rather than within the
+	 * TTL. Nothing in VCell changes those rows through this process today; tests that change them call it. A load of
+	 * those claims already running when this is called is not covered (Guava's removal skips an entry still loading,
+	 * and claims are not tracked by the access generation), so a writer that relies on this must also make no
+	 * concurrent read, or add that tracking.
+	 */
+	public void rolesChanged(User user) {
+		KeyValue key = callerKey(Objects.requireNonNull(user, "user"));
+		decisions.asMap().keySet().removeIf(k -> k.kind().isClaim() && key.equals(k.caller()));
+	}
+
 	private static KeyValue callerKey(User caller) {
 		if (caller == null) {
 			return null;
@@ -530,9 +595,13 @@ public class AccessPolicy {
 	}
 
 	private boolean decide(Key key) throws DataAccessException {
+		return decide(key, () -> query(key));
+	}
+
+	private boolean decide(Key key, Callable<Boolean> loader) throws DataAccessException {
 		try {
 			long generation = accessGeneration.get();
-			boolean decision = decisions.get(key, () -> query(key));
+			boolean decision = decisions.get(key, loader);
 			if (key.kind().dependsOnAccess() && accessGeneration.get() != generation) {
 				// an access change happened while this was loaded (or before it was found): it may be stale, so it is
 				// not kept; this caller, whose request began before the change, still gets it
@@ -556,6 +625,8 @@ public class AccessPolicy {
 			return switch (key.kind()) {
 				case ADMIN -> queryHasClaim(con, key.caller(), SpecialUser.SPECIAL_CLAIM.admins);
 				case SUPPORT -> queryHasClaim(con, key.caller(), SpecialUser.SPECIAL_CLAIM.vcellSupport);
+				case POWER_USER -> queryHasClaim(con, key.caller(), SpecialUser.SPECIAL_CLAIM.powerUsers);
+				case PUBLICATION_EDITOR -> queryHasClaim(con, key.caller(), SpecialUser.SPECIAL_CLAIM.publicationEditors);
 				case RESULTS -> queryCanReadResults(con, key.caller(), key.object());
 				case SIMULATION -> queryCanReadSimulation(con, key.caller(), key.object());
 				case BIOMODEL -> queryCanReadDocument(con, key.caller(), key.object(), BIOMODEL_READABLE_ANONYMOUS, BIOMODEL_READABLE);
@@ -927,16 +998,43 @@ public class AccessPolicy {
 		return binds;
 	}
 
-	/** The claim query; called only for {@link #isAdmin}'s and {@link #isVCellSupport}'s cache entries. */
+	/** The claim query for one claim; called only for the claim kinds' cache entries. */
 	private static boolean queryHasClaim(Connection con, KeyValue callerKey, SpecialUser.SPECIAL_CLAIM claim) throws SQLException {
+		return queryClaims(con, callerKey).contains(claim);
+	}
+
+	/** Every claim the caller holds, in one query on its own connection; for {@link #rolesOf}'s cache loads. */
+	private Set<SpecialUser.SPECIAL_CLAIM> queryClaims(KeyValue callerKey) throws DataAccessException {
+		Object lock = new Object();
+		Connection con = null;
+		try {
+			con = connectionFactory.getConnection(lock);
+			return queryClaims(con, callerKey);
+		} catch (SQLException e) {
+			lg.error("reading the claims of user " + callerKey + " failed: " + e.getMessage(), e);
+			throw new DataAccessException("access check failed: " + e.getMessage(), e);
+		} finally {
+			if (con != null) {
+				try {
+					connectionFactory.release(con, lock);
+				} catch (SQLException e) {
+					lg.warn("releasing a connection failed: " + e.getMessage(), e);
+				}
+			}
+		}
+	}
+
+	/** The claims the caller holds; a claim value this software does not know is left out (it grants nothing). */
+	private static Set<SpecialUser.SPECIAL_CLAIM> queryClaims(Connection con, KeyValue callerKey) throws SQLException {
+		EnumSet<SpecialUser.SPECIAL_CLAIM> claims = EnumSet.noneOf(SpecialUser.SPECIAL_CLAIM.class);
 		try (PreparedStatement ps = con.prepareStatement(SPECIAL_CLAIMS)) {
 			bindKeys(ps, toLong(callerKey));
 			try (ResultSet rs = ps.executeQuery()) {
 				while (rs.next()) {
 					String value = rs.getString(1);
 					try {
-						if (value != null && SpecialUser.SPECIAL_CLAIM.fromDatabase(value) == claim) {
-							return true;
+						if (value != null) {
+							claims.add(SpecialUser.SPECIAL_CLAIM.fromDatabase(value));
 						}
 					} catch (IllegalArgumentException e) {
 						// a claim this software does not know grants nothing
@@ -944,7 +1042,7 @@ public class AccessPolicy {
 				}
 			}
 		}
-		return false;
+		return claims;
 	}
 
 	private static boolean exists(Connection con, String sql, KeyValue key) throws SQLException {

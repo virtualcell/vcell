@@ -4,10 +4,85 @@ All URIs are relative to *https://vcell.cam.uchc.edu*
 
 Method | HTTP request | Description
 ------------- | ------------- | -------------
+[**get_my_account**](UsersAccountsApi.md#get_my_account) | **GET** /api/v2/users/me | Get your VCell account and roles
 [**get_my_preferences**](UsersAccountsApi.md#get_my_preferences) | **GET** /api/v2/users/me/preferences | Get your preferences
 [**list_my_events**](UsersAccountsApi.md#list_my_events) | **GET** /api/v2/users/me/events | Poll your events
 [**replace_my_preferences**](UsersAccountsApi.md#replace_my_preferences) | **PUT** /api/v2/users/me/preferences | Replace your preferences
 
+
+# **get_my_account**
+> MyAccount get_my_account()
+
+Get your VCell account and roles
+
+Returns the VCell account linked to the signed-in login: its user id and name, when it was linked, and the VCell roles it holds. Roles come from VCell's database, never from a claim in the sign-in token; a change of roles shows within a minute. A login with no linked VCell account gets 200 with linked false and no roles. Anonymous callers get 401 (not-authenticated).
+
+### Example
+
+* OAuth Authentication (openId):
+```python
+import time
+import os
+import vcell_client
+from vcell_client.models.my_account import MyAccount
+from vcell_client.rest import ApiException
+from pprint import pprint
+
+# Defining the host is optional and defaults to https://vcell.cam.uchc.edu
+# See configuration.py for a list of all supported configuration parameters.
+configuration = vcell_client.Configuration(
+    host = "https://vcell.cam.uchc.edu"
+)
+
+# The client must configure the authentication and authorization parameters
+# in accordance with the API server security policy.
+# Examples for each auth method are provided below, use the example that
+# satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
+
+# Enter a context with an instance of the API client
+with vcell_client.ApiClient(configuration) as api_client:
+    # Create an instance of the API class
+    api_instance = vcell_client.UsersAccountsApi(api_client)
+
+    try:
+        # Get your VCell account and roles
+        api_response = api_instance.get_my_account()
+        print("The response of UsersAccountsApi->get_my_account:\n")
+        pprint(api_response)
+    except Exception as e:
+        print("Exception when calling UsersAccountsApi->get_my_account: %s\n" % e)
+```
+
+
+
+### Parameters
+This endpoint does not need any parameter.
+
+### Return type
+
+[**MyAccount**](MyAccount.md)
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+ - **Content-Type**: Not defined
+ - **Accept**: application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+**200** | The caller&#39;s account, or linked false for a login with no linked VCell account. |  -  |
+**401** | Problem not-authenticated: no valid sign-in. |  -  |
+**403** | Problem forbidden: the login is linked to more than one VCell account. |  -  |
+**426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+**500** | Problem internal-error: unexpected server error. |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
 
 # **get_my_preferences**
 > Preferences get_my_preferences()
