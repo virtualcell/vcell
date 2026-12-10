@@ -61,6 +61,14 @@ with a warning instead of failing.
   settings are those the solver list sets when FEniCSx is picked there. Saved simulations, copies and the database
   read path keep their solver (`SolverDescription.getDefaultSolverDescription(Simulation)`); no wire or server change.
 
+### Fixed
+- Post-processing time plots (the PDE data viewer's "Post Processing" tab, RPC `doDataOperation` time series): a time
+  window that does not start at the first post-processing time, or a time step above 1, failed with an error; a request
+  whose variables have different numbers of points failed, or gave extra rows of zeros; a step of 0 never answered.
+  They now answer each selected time's values at each variable's own points (step 0: the start time only, as other
+  time series). The whole window with step 1 and one point count is unchanged
+  (`docs/api-v2-exports-postprocessing-design.md` §3.4).
+
 ### Removed
 - API consumers: `GET /api/v1/users/me` (`getMe`) is removed, with its `Identity` schema, from the spec and the
   generated Java, Python and TypeScript clients (`UsersResourceApi.getMe`, `get_me`). No VCell client called it. Use

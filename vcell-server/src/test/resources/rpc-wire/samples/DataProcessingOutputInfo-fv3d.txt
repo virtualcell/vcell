@@ -1,0 +1,192 @@
+$	cbit.vcell.simdata.DataOperationResults$DataProcessingOutputInfo
+$.variableNames	java.lang.String[22]
+$.variableNames[0]	"C_cyt_average"
+$.variableNames[1]	"C_cyt_total"
+$.variableNames[2]	"C_cyt_min"
+$.variableNames[3]	"C_cyt_max"
+$.variableNames[4]	"Ran_cyt_average"
+$.variableNames[5]	"Ran_cyt_total"
+$.variableNames[6]	"Ran_cyt_min"
+$.variableNames[7]	"Ran_cyt_max"
+$.variableNames[8]	"RanC_cyt_average"
+$.variableNames[9]	"RanC_cyt_total"
+$.variableNames[10]	"RanC_cyt_min"
+$.variableNames[11]	"RanC_cyt_max"
+$.variableNames[12]	"RanC_nuc_average"
+$.variableNames[13]	"RanC_nuc_total"
+$.variableNames[14]	"RanC_nuc_min"
+$.variableNames[15]	"RanC_nuc_max"
+$.variableNames[16]	"s2_average"
+$.variableNames[17]	"s2_total"
+$.variableNames[18]	"s2_min"
+$.variableNames[19]	"s2_max"
+$.variableNames[20]	"projectionZ"
+$.variableNames[21]	"fluor"
+$.variableISize	org.vcell.util.ISize[22]
+$.variableISize[0]	null
+$.variableISize[1]	null
+$.variableISize[2]	null
+$.variableISize[3]	null
+$.variableISize[4]	null
+$.variableISize[5]	null
+$.variableISize[6]	null
+$.variableISize[7]	null
+$.variableISize[8]	null
+$.variableISize[9]	null
+$.variableISize[10]	null
+$.variableISize[11]	null
+$.variableISize[12]	null
+$.variableISize[13]	null
+$.variableISize[14]	null
+$.variableISize[15]	null
+$.variableISize[16]	null
+$.variableISize[17]	null
+$.variableISize[18]	null
+$.variableISize[19]	null
+$.variableISize[20]	org.vcell.util.ISize
+$.variableISize[20].x	Integer 71
+$.variableISize[20].y	Integer 71
+$.variableISize[20].z	Integer 1
+$.variableISize[21]	org.vcell.util.ISize
+$.variableISize[21].x	Integer 71
+$.variableISize[21].y	Integer 71
+$.variableISize[21].z	Integer 1
+$.variableExtents	org.vcell.util.Extent[22]
+$.variableExtents[0]	null
+$.variableExtents[1]	null
+$.variableExtents[2]	null
+$.variableExtents[3]	null
+$.variableExtents[4]	null
+$.variableExtents[5]	null
+$.variableExtents[6]	null
+$.variableExtents[7]	null
+$.variableExtents[8]	null
+$.variableExtents[9]	null
+$.variableExtents[10]	null
+$.variableExtents[11]	null
+$.variableExtents[12]	null
+$.variableExtents[13]	null
+$.variableExtents[14]	null
+$.variableExtents[15]	null
+$.variableExtents[16]	null
+$.variableExtents[17]	null
+$.variableExtents[18]	null
+$.variableExtents[19]	null
+$.variableExtents[20]	org.vcell.util.Extent
+$.variableExtents[20].x	Double 74.23999786376953
+$.variableExtents[20].y	Double 74.23999786376953
+$.variableExtents[20].z	Double 26.0
+$.variableExtents[21]	org.vcell.util.Extent
+$.variableExtents[21].x	Double 74.23999786376953
+$.variableExtents[21].y	Double 74.23999786376953
+$.variableExtents[21].z	Double 26.0
+$.variableOrigins	org.vcell.util.Origin[22]
+$.variableOrigins[0]	null
+$.variableOrigins[1]	null
+$.variableOrigins[2]	null
+$.variableOrigins[3]	null
+$.variableOrigins[4]	null
+$.variableOrigins[5]	null
+$.variableOrigins[6]	null
+$.variableOrigins[7]	null
+$.variableOrigins[8]	null
+$.variableOrigins[9]	null
+$.variableOrigins[10]	null
+$.variableOrigins[11]	null
+$.variableOrigins[12]	null
+$.variableOrigins[13]	null
+$.variableOrigins[14]	null
+$.variableOrigins[15]	null
+$.variableOrigins[16]	null
+$.variableOrigins[17]	null
+$.variableOrigins[18]	null
+$.variableOrigins[19]	null
+$.variableOrigins[20]	org.vcell.util.Origin
+$.variableOrigins[20].x	Double 0.0
+$.variableOrigins[20].y	Double 0.0
+$.variableOrigins[20].z	Double 0.0
+$.variableOrigins[21]	org.vcell.util.Origin
+$.variableOrigins[21].x	Double 0.0
+$.variableOrigins[21].y	Double 0.0
+$.variableOrigins[21].z	Double 0.0
+$.variableTimePoints	double[3] [0.0, 0.1, 0.2]
+$.variableUnits	java.lang.String[22]
+$.variableUnits[0]	"uM"
+$.variableUnits[1]	"molecules"
+$.variableUnits[2]	"uM"
+$.variableUnits[3]	"uM"
+$.variableUnits[4]	"uM"
+$.variableUnits[5]	"molecules"
+$.variableUnits[6]	"uM"
+$.variableUnits[7]	"uM"
+$.variableUnits[8]	"uM"
+$.variableUnits[9]	"molecules"
+$.variableUnits[10]	"uM"
+$.variableUnits[11]	"uM"
+$.variableUnits[12]	"uM"
+$.variableUnits[13]	"molecules"
+$.variableUnits[14]	"uM"
+$.variableUnits[15]	"uM"
+$.variableUnits[16]	"molecules.um-2"
+$.variableUnits[17]	"molecules"
+$.variableUnits[18]	"uM"
+$.variableUnits[19]	"uM"
+$.variableUnits[20]	null
+$.variableUnits[21]	null
+$.postProcessDataTypes	cbit.vcell.simdata.DataOperationResults$DataProcessingOutputInfo$PostProcessDataType[22]
+$.postProcessDataTypes[0]	enum cbit.vcell.simdata.DataOperationResults$DataProcessingOutputInfo$PostProcessDataType.statistic
+$.postProcessDataTypes[1]	enum cbit.vcell.simdata.DataOperationResults$DataProcessingOutputInfo$PostProcessDataType.statistic
+$.postProcessDataTypes[2]	enum cbit.vcell.simdata.DataOperationResults$DataProcessingOutputInfo$PostProcessDataType.statistic
+$.postProcessDataTypes[3]	enum cbit.vcell.simdata.DataOperationResults$DataProcessingOutputInfo$PostProcessDataType.statistic
+$.postProcessDataTypes[4]	enum cbit.vcell.simdata.DataOperationResults$DataProcessingOutputInfo$PostProcessDataType.statistic
+$.postProcessDataTypes[5]	enum cbit.vcell.simdata.DataOperationResults$DataProcessingOutputInfo$PostProcessDataType.statistic
+$.postProcessDataTypes[6]	enum cbit.vcell.simdata.DataOperationResults$DataProcessingOutputInfo$PostProcessDataType.statistic
+$.postProcessDataTypes[7]	enum cbit.vcell.simdata.DataOperationResults$DataProcessingOutputInfo$PostProcessDataType.statistic
+$.postProcessDataTypes[8]	enum cbit.vcell.simdata.DataOperationResults$DataProcessingOutputInfo$PostProcessDataType.statistic
+$.postProcessDataTypes[9]	enum cbit.vcell.simdata.DataOperationResults$DataProcessingOutputInfo$PostProcessDataType.statistic
+$.postProcessDataTypes[10]	enum cbit.vcell.simdata.DataOperationResults$DataProcessingOutputInfo$PostProcessDataType.statistic
+$.postProcessDataTypes[11]	enum cbit.vcell.simdata.DataOperationResults$DataProcessingOutputInfo$PostProcessDataType.statistic
+$.postProcessDataTypes[12]	enum cbit.vcell.simdata.DataOperationResults$DataProcessingOutputInfo$PostProcessDataType.statistic
+$.postProcessDataTypes[13]	enum cbit.vcell.simdata.DataOperationResults$DataProcessingOutputInfo$PostProcessDataType.statistic
+$.postProcessDataTypes[14]	enum cbit.vcell.simdata.DataOperationResults$DataProcessingOutputInfo$PostProcessDataType.statistic
+$.postProcessDataTypes[15]	enum cbit.vcell.simdata.DataOperationResults$DataProcessingOutputInfo$PostProcessDataType.statistic
+$.postProcessDataTypes[16]	enum cbit.vcell.simdata.DataOperationResults$DataProcessingOutputInfo$PostProcessDataType.statistic
+$.postProcessDataTypes[17]	enum cbit.vcell.simdata.DataOperationResults$DataProcessingOutputInfo$PostProcessDataType.statistic
+$.postProcessDataTypes[18]	enum cbit.vcell.simdata.DataOperationResults$DataProcessingOutputInfo$PostProcessDataType.statistic
+$.postProcessDataTypes[19]	enum cbit.vcell.simdata.DataOperationResults$DataProcessingOutputInfo$PostProcessDataType.statistic
+$.postProcessDataTypes[20]	enum cbit.vcell.simdata.DataOperationResults$DataProcessingOutputInfo$PostProcessDataType.image
+$.postProcessDataTypes[21]	enum cbit.vcell.simdata.DataOperationResults$DataProcessingOutputInfo$PostProcessDataType.image
+$.variableStatValues	java.util.HashMap size 20
+$.variableStatValues{"C_cyt_average"}	double[3] [0.0, 3.247267578019876E-7, 1.157436383474519E-6]
+$.variableStatValues{"C_cyt_max"}	double[3] [2.2250738585072014E-308, 5.354725363749479E-6, 1.2714878555267806E-5]
+$.variableStatValues{"C_cyt_min"}	double[3] [0.0, 0.0, 0.0]
+$.variableStatValues{"C_cyt_total"}	double[3] [0.0, 2.904828643372015, 10.353795241129717]
+$.variableStatValues{"RanC_cyt_average"}	double[3] [0.0, 6.1395215397295145E-6, 1.0393722480519033E-5]
+$.variableStatValues{"RanC_cyt_max"}	double[3] [2.2250738585072014E-308, 1.1081327473635568E-4, 1.3323343970699238E-4]
+$.variableStatValues{"RanC_cyt_min"}	double[3] [0.0, 0.0, 0.0]
+$.variableStatValues{"RanC_cyt_total"}	double[3] [0.0, 54.920814490073006, 92.97657814537703]
+$.variableStatValues{"RanC_nuc_average"}	double[3] [4.500000000000469E-4, 4.2385463487089456E-4, 4.03280064090395E-4]
+$.variableStatValues{"RanC_nuc_max"}	double[3] [4.5E-4, 4.4995893024923585E-4, 4.4903795996736174E-4]
+$.variableStatValues{"RanC_nuc_min"}	double[3] [4.5E-4, 3.3978454673954425E-4, 2.8071477976005405E-4]
+$.variableStatValues{"RanC_nuc_total"}	double[3] [995.2639514331112, 937.4383082996595, 891.9335780462364]
+$.variableStatValues{"Ran_cyt_average"}	double[3] [0.0, 3.247267578019876E-7, 1.157436383474519E-6]
+$.variableStatValues{"Ran_cyt_max"}	double[3] [2.2250738585072014E-308, 5.354725363749479E-6, 1.2714878555267806E-5]
+$.variableStatValues{"Ran_cyt_min"}	double[3] [0.0, 0.0, 0.0]
+$.variableStatValues{"Ran_cyt_total"}	double[3] [0.0, 2.904828643372015, 10.353795241129717]
+$.variableStatValues{"s2_average"}	double[3] [0.0, 0.0, 0.0]
+$.variableStatValues{"s2_max"}	double[3] [2.2250738585072014E-308, 2.2250738585072014E-308, 2.2250738585072014E-308]
+$.variableStatValues{"s2_min"}	double[3] [0.0, 0.0, 0.0]
+$.variableStatValues{"s2_total"}	double[3] [0.0, 0.0, 0.0]
+$.mapFunctionNameToStateVarName	java.util.HashMap size 1
+$.mapFunctionNameToStateVarName{"fluor_scaled"}	"fluor"
+$.vcDataIdentifier	cbit.vcell.solver.VCSimulationDataIdentifier
+$.vcDataIdentifier.vcSimID	cbit.vcell.solver.VCSimulationIdentifier
+$.vcDataIdentifier.vcSimID.simulationKey	org.vcell.util.document.KeyValue
+$.vcDataIdentifier.vcSimID.simulationKey.value	BigDecimal 2026120601
+$.vcDataIdentifier.vcSimID.owner	org.vcell.util.document.User
+$.vcDataIdentifier.vcSimID.owner.userName	"rpcwire-sample"
+$.vcDataIdentifier.vcSimID.owner.key	org.vcell.util.document.KeyValue
+$.vcDataIdentifier.vcSimID.owner.key.value	BigDecimal 1001
+$.vcDataIdentifier.vcSimID.owner.mySpecials	null
+$.vcDataIdentifier.jobIndex	Integer 0
+$.vcDataIdentifier.type	"VCSimulationDataIdentifier"
