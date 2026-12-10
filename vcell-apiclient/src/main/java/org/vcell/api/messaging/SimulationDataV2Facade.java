@@ -1,5 +1,6 @@
 package org.vcell.api.messaging;
 
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -15,6 +16,9 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.vcell.api.dto.data.DatasetInfo;
 import org.vcell.api.dto.data.DatasetVariable;
+import org.vcell.api.dto.data.FenicsBundleFilesQuery;
+import org.vcell.api.dto.data.FenicsLocatedSamplesQuery;
+import org.vcell.api.dto.data.FenicsSamplesQuery;
 import org.vcell.api.dto.data.FieldValuesQuery;
 import org.vcell.api.dto.data.FunctionOrigin;
 import org.vcell.api.dto.data.Mesh;
@@ -31,20 +35,27 @@ import org.vcell.api.dto.data.TimeWindow;
 import org.vcell.api.dto.data.VariableKind;
 import org.vcell.api.mapping.data.LineScanMapper;
 import org.vcell.api.mapping.data.TimeSeriesMapper;
+import org.vcell.api.dto.data.VtuVariables;
 import org.vcell.api.dto.problem.FieldError;
 import org.vcell.api.dto.problem.Problem;
 import org.vcell.api.mapping.arrow.ArrowStream;
 import org.vcell.api.mapping.data.DatasetInfoMapper;
+import org.vcell.api.mapping.data.FenicsBundleMapper;
 import org.vcell.api.mapping.data.FieldValuesMapper;
 import org.vcell.api.mapping.data.MeshMapper;
 import org.vcell.api.mapping.data.ParticlesMapper;
+import org.vcell.api.mapping.data.VtuMapper;
 import org.vcell.api.mapping.problem.ProblemMapper;
 import org.vcell.restclient.ApiException;
 import org.vcell.restclient.RetryAfterHttpClient;
+import org.vcell.solver.fenics.FenicsLocatedSamples;
+import org.vcell.solver.fenics.FenicsSamples;
 import org.vcell.util.DataAccessException;
 import org.vcell.util.ObjectNotFoundException;
 import org.vcell.util.document.ExternalDataIdentifier;
 import org.vcell.util.document.VCDataIdentifier;
+import org.vcell.vis.io.VtuFileContainer;
+import org.vcell.vis.io.VtuVarInfo;
 
 import cbit.vcell.parser.ExpressionException;
 import cbit.vcell.simdata.DataIdentifier;
@@ -55,6 +66,7 @@ import cbit.vcell.simdata.SimDataBlock;
 import cbit.vcell.solver.AnnotatedFunction;
 import cbit.vcell.solver.VCSimulationDataIdentifier;
 import cbit.vcell.solvers.CartesianMesh;
+import cbit.vcell.solvers.CartesianMeshChombo;
 
 /**
  * The desktop's reads of simulation results and field data over {@code /api/v2/data} (field values step 9 with dataset
@@ -84,9 +96,29 @@ import cbit.vcell.solvers.CartesianMesh;
  * {@code {fd}} (FM §2.1), so D15 of an {@code OutputContext} function not stored with the field data (the field data
  * viewer's output functions) and D13 stay on RPC, their only path.
  *
+ * <p><b>The 3D viewer's data</b> (docs/api-v2-3d-viewer-data-design.md §8, build step 10), for a
+ * {@link VCSimulationDataIdentifier} and only while the group switch {@value #VIEWER_DATA_PROPERTY} is on (default
+ * off: RPC, as before):
+ * <ul>
+ *   <li>VTU: D23 {@link #getVtuVarInfos} V1, D21 {@link #getEmptyVtuMeshFiles} V2 (Arrow), D22 {@link #getVtuMeshData}
+ *       V3 (Arrow, the time matched exactly against {@code info.times}, Chombo's sentinel filled back). V1 and V3 take
+ *       no {@code OutputContext} functions: a non-empty one is refused before any request (design §4 notes);</li>
+ *   <li>FEniCSx bundles: D9 {@link #getFenicsBundleFile} B1, D12 {@link #getFenicsBundleFiles} B2 (Arrow), D11
+ *       {@link #getFenicsBundleSamples} B3 (Arrow, RPC's 2²⁰-value budget), D10 {@link #getFenicsBundleLocatedSamples}
+ *       B4 (JSON). B2-B4 answer a prefix of what they are asked, as RPC does, and the caller asks again
+ *       ({@code DataServerBundleStore}). Where RPC answers {@code null} (an absent file, or no bundle at all) v2
+ *       answers {@code 404} or {@code 400 unsupported-format}; both are {@code null} here again;</li>
+ * </ul>
+ * With the group switch off these seven methods go to RPC.
+ *
+ * <p><b>Outside the group</b> (lead architect, 2026-12-09): D5 {@link #getMesh} of Chombo results is M1 whenever
+ * {@value #SWITCH_PROPERTY} is on, whatever the group switch says: the {@code .mesh.hdf5} streamed to a temporary file
+ * and read by the server's own {@link CartesianMeshChombo#readMeshFile}, cached with its {@code ETag} like the other
+ * meshes. A desktop that is not signed in opens Chombo results in the 2D viewer this way (8.1's guests had D5 over RPC).
+ *
  * <p><b>What stays on RPC</b>, its only path (no v2 endpoint serves it): every other identifier (merged datasets,
  * DM-16; old-style identifiers), results formats without fields or a mesh here
- * (COMSOL, non-spatial results), Chombo meshes (FM-8), variables of kinds without field values here (post-processing,
+ * (COMSOL, non-spatial results), variables of kinds without field values here (post-processing,
  * contour, and the rest outside {@link FieldValuesMapper#FIELD_KINDS}) and stored post-processing functions, and a
  * finite volume mesh the server answers {@code 400 unsupported-mesh} for (contour elements, no regions: FM §2.6). The
  * facade decides from the cached {@code DatasetInfo} (its {@code format}, a variable's {@code kind} and
@@ -133,6 +165,17 @@ public final class SimulationDataV2Facade {
 
     /** The measurement switch (see the class comment): {@code false} sends these methods to RPC. Default true. */
     public static final String SWITCH_PROPERTY = "vcell.desktop.dataV2";
+
+    /**
+     * The 3D viewer data group's switch (docs/api-v2-3d-viewer-data-design.md §8): {@code true} sends D9-D12 and D21-D23
+     * over v2 (Chombo's D5 is not in the group: it goes over v2 whenever {@value #SWITCH_PROPERTY} is on); anything else (the default) keeps them on RPC. Read on each call, so it can be turned on
+     * per site (an installer vmoption) or per user (the launcher's {@code vmoptions} file) without the other groups.
+     * {@value #SWITCH_PROPERTY} {@code false} turns it off too.
+     */
+    public static final String VIEWER_DATA_PROPERTY = "vcell.desktop.dataV2.viewerData";
+
+    /** What V1 and V3 refuse: they take no {@code OutputContext} functions (design §4 notes). */
+    static final String NO_OUTPUT_FUNCTIONS = "The 3D viewer's VTU data takes no OutputContext functions over /api/v2";
 
     /** {@code true}: the per-call timing lines at info level instead of debug. */
     public static final String TIMING_PROPERTY = "vcell.desktop.dataV2.timing";
@@ -213,12 +256,47 @@ public final class SimulationDataV2Facade {
                 double time, cbit.vcell.simdata.SpatialSelection selection) throws DataAccessException {
             throw new UnsupportedOperationException("getLineScan");
         }
+
+        // the 3D viewer's data: refused unless implemented (a fake of the methods above need not have them)
+
+        default VtuVarInfo[] getVtuVarInfos(OutputContext outputContext, VCDataIdentifier id) throws DataAccessException {
+            throw new UnsupportedOperationException("getVtuVarInfos");
+        }
+
+        default VtuFileContainer getEmptyVtuMeshFiles(VCDataIdentifier id, int timeIndex) throws DataAccessException {
+            throw new UnsupportedOperationException("getEmptyVtuMeshFiles");
+        }
+
+        default double[] getVtuMeshData(OutputContext outputContext, VCDataIdentifier id, VtuVarInfo variable, double time)
+                throws DataAccessException {
+            throw new UnsupportedOperationException("getVtuMeshData");
+        }
+
+        default byte[] getFenicsBundleFile(VCDataIdentifier id, String relativePath) throws DataAccessException {
+            throw new UnsupportedOperationException("getFenicsBundleFile");
+        }
+
+        default byte[][] getFenicsBundleFiles(VCDataIdentifier id, String[] relativePaths) throws DataAccessException {
+            throw new UnsupportedOperationException("getFenicsBundleFiles");
+        }
+
+        default FenicsSamples getFenicsBundleSamples(VCDataIdentifier id, String[] arrayPaths, int[] indices, int[] rows)
+                throws DataAccessException {
+            throw new UnsupportedOperationException("getFenicsBundleSamples");
+        }
+
+        default FenicsLocatedSamples getFenicsBundleLocatedSamples(VCDataIdentifier id, String meshPath, String coordsPath,
+                                                                   String[] arrayPaths, double[] points, boolean snap,
+                                                                   int[] rows) throws DataAccessException {
+            throw new UnsupportedOperationException("getFenicsBundleLocatedSamples");
+        }
     }
 
     private final Legacy rpc;
     private final SimulationDataClient v2;
     private final BooleanSupplier arrowAvailable;
     private final BooleanSupplier enabled;
+    private final BooleanSupplier viewerData;
     private final LongSupplier clock;
 
     /** What a dataset is on the server: a simulation job's results, or field data (FM §9 row 10). */
@@ -271,17 +349,32 @@ public final class SimulationDataV2Facade {
 
     /** The facade of a connection: the session's generated client, Arrow as this JVM has it, the switch, the clock. */
     public SimulationDataV2Facade(Legacy rpc, SimulationDataClient v2) {
-        this(rpc, v2, ArrowStream::available,
-                () -> Boolean.parseBoolean(System.getProperty(SWITCH_PROPERTY, "true")), System::currentTimeMillis);
+        this(rpc, v2, () -> Boolean.parseBoolean(System.getProperty(VIEWER_DATA_PROPERTY, "false")));
     }
 
-    /** For tests: Arrow's availability, the switch and the clock as given. */
+    /**
+     * The facade of a connection with the 3D viewer data group switched by {@code viewerData} instead of
+     * {@value #VIEWER_DATA_PROPERTY} (tests, which must not set a JVM-wide property).
+     */
+    public SimulationDataV2Facade(Legacy rpc, SimulationDataClient v2, BooleanSupplier viewerData) {
+        this(rpc, v2, ArrowStream::available,
+                () -> Boolean.parseBoolean(System.getProperty(SWITCH_PROPERTY, "true")), viewerData, System::currentTimeMillis);
+    }
+
+    /** For tests: Arrow's availability, the switch and the clock as given; the 3D viewer data group off. */
     SimulationDataV2Facade(Legacy rpc, SimulationDataClient v2, BooleanSupplier arrowAvailable, BooleanSupplier enabled,
                            LongSupplier clock) {
+        this(rpc, v2, arrowAvailable, enabled, () -> false, clock);
+    }
+
+    /** For tests: Arrow's availability, both switches and the clock as given. */
+    SimulationDataV2Facade(Legacy rpc, SimulationDataClient v2, BooleanSupplier arrowAvailable, BooleanSupplier enabled,
+                           BooleanSupplier viewerData, LongSupplier clock) {
         this.rpc = rpc;
         this.v2 = v2;
         this.arrowAvailable = arrowAvailable;
         this.enabled = enabled;
+        this.viewerData = viewerData;
         this.clock = clock;
     }
 
@@ -504,7 +597,10 @@ public final class SimulationDataV2Facade {
 
     // ------------------------------------------------------------------ mesh (#4-#6)
 
-    /** D5: #4, and for a finite volume mesh #5 and #6 with every column; Chombo stays on RPC (FM-8). */
+    /**
+     * D5: #4, and for a finite volume mesh #5 and #6 with every column; Chombo's M1 whatever the 3D viewer data group's
+     * switch says (lead architect, 2026-12-09), except for field data; otherwise RPC.
+     */
     public CartesianMesh getMesh(VCDataIdentifier id) throws DataAccessException {
         DatasetKey key = v2Dataset(id);
         if (key == null) {
@@ -512,6 +608,9 @@ public final class SimulationDataV2Facade {
         }
         Trace trace = new Trace("getMesh", key);
         DatasetInfo info = info(key, Revalidate.NEVER, trace);
+        if (info.format() == ResultsFormat.CHOMBO && !key.fieldData()) {
+            return chomboMesh(key, trace);
+        }
         if (!DatasetInfoMapper.MESH_FORMATS.contains(info.format()) || info.format() == ResultsFormat.CHOMBO) {
             trace.done("RPC: " + info.format().value() + " results");
             return rpc.getMesh(id);
@@ -960,6 +1059,348 @@ public final class SimulationDataV2Facade {
                         + " failed: the server answered another time for its index (the results changed while reading)");
             }
             info = info(key, Revalidate.ALWAYS, trace);
+        }
+    }
+
+    // ------------------------------------------------------------------ the 3D viewer's data (V1-V3, B1-B4, M1)
+
+    /** The dataset over v2 for the 3D viewer data group: a simulation's, with both switches on; else null (RPC). */
+    private DatasetKey viewerDataset(VCDataIdentifier id) {
+        if (!viewerData.getAsBoolean()) {
+            return null;
+        }
+        DatasetKey key = v2Dataset(id);
+        return key == null || key.fieldData() ? null : key;   // no VTU or bundle endpoints under {fd}
+    }
+
+    private static void refuseOutputFunctions(OutputContext outputContext) throws DataAccessException {
+        if (outputContext != null && outputContext.getOutputFunctions() != null
+                && outputContext.getOutputFunctions().length > 0) {
+            throw new DataAccessException(NO_OUTPUT_FUNCTIONS + " (got " + outputContext.getOutputFunctions().length + ")");
+        }
+    }
+
+    /** D23: V1. */
+    public VtuVarInfo[] getVtuVarInfos(OutputContext outputContext, VCDataIdentifier id) throws DataAccessException {
+        DatasetKey key = viewerDataset(id);
+        if (key == null) {
+            return rpc.getVtuVarInfos(outputContext, id);
+        }
+        refuseOutputFunctions(outputContext);
+        Trace trace = new Trace("getVtuVarInfos", key);
+        SimulationDataClient.Answer<VtuVariables> answer;
+        try {
+            answer = v2.getVtuVariables(key.id(), key.jobIndex());
+        } catch (ApiException e) {
+            throw failure("Reading the VTU variables of " + describe(key) + " failed", e);
+        }
+        trace.request(answer.wireBytes());
+        VtuVarInfo[] infos = VtuMapper.fromDto(answer.body());
+        trace.done(infos.length + " variables");
+        return infos;
+    }
+
+    /** D21: V2 as Arrow, the VTU bytes per domain unchanged. */
+    public VtuFileContainer getEmptyVtuMeshFiles(VCDataIdentifier id, int timeIndex) throws DataAccessException {
+        DatasetKey key = viewerDataset(id);
+        if (key == null) {
+            return rpc.getEmptyVtuMeshFiles(id, timeIndex);
+        }
+        requireArrow();
+        Trace trace = new Trace("getEmptyVtuMeshFiles t#" + timeIndex, key);
+        SimulationDataClient.Answer<VtuFileContainer> answer;
+        try {
+            answer = v2.getVtuMeshes(key.id(), key.jobIndex(), timeIndex, VtuMapper::meshesFromArrow);
+        } catch (ApiException e) {
+            throw failure("Reading the VTU meshes of " + describe(key) + " at time index " + timeIndex + " failed", e);
+        }
+        trace.request(answer.wireBytes());
+        trace.done(answer.body().getVtuMeshes().size() + " meshes");
+        return answer.body();
+    }
+
+    /**
+     * D22: V3 as Arrow at the index of {@code time} in {@code info.times} (exact equality, as RPC matches it), with the
+     * results format's missing values filled back as RPC answered them.
+     */
+    public double[] getVtuMeshData(OutputContext outputContext, VCDataIdentifier id, VtuVarInfo variable, double time)
+            throws DataAccessException {
+        DatasetKey key = viewerDataset(id);
+        if (key == null) {
+            return rpc.getVtuMeshData(outputContext, id, variable, time);
+        }
+        refuseOutputFunctions(outputContext);
+        requireArrow();
+        Trace trace = new Trace("getVtuMeshData " + variable.name + "@" + variable.domainName + " t=" + time, key);
+        DatasetInfo info = info(key, Revalidate.NEVER, trace);
+        for (int attempt = 0; ; attempt++) {
+            int timeIndex = vtuTimeIndex(info, time);
+            if (timeIndex < 0 && attempt == 0) {
+                info = info(key, Revalidate.ALWAYS, trace);
+                attempt++;
+                timeIndex = vtuTimeIndex(info, time);
+            }
+            if (timeIndex < 0) {
+                // RPC's own text (DataSetControllerImpl.getVtuMeshData)
+                throw new DataAccessException("data for dataset " + id + " not found at time " + time);
+            }
+            double fill = VtuMapper.fillFor(info.format());
+            SimulationDataClient.Answer<VtuMapper.TimedField> answer;
+            try {
+                answer = v2.getVtuFieldValues(key.id(), key.jobIndex(), variable.name, variable.domainName, timeIndex,
+                        in -> VtuMapper.timedFieldFromArrow(in, fill));
+            } catch (ApiException e) {
+                throw failure("Reading " + variable.name + " of " + describe(key) + " at t=" + time + " failed", e);
+            }
+            trace.request(answer.wireBytes());
+            if (answer.body().time() == time) {
+                trace.done(answer.body().values().length + " values");
+                return answer.body().values();
+            }
+            // the index came from a stale info (the results changed since): look the time up again, once
+            if (attempt > 0) {
+                throw new DataAccessException("Reading " + variable.name + " of " + describe(key) + " at t=" + time
+                        + " failed: the server answered t=" + answer.body().time() + " for its index (the results changed"
+                        + " while reading)");
+            }
+            info = info(key, Revalidate.ALWAYS, trace);
+        }
+    }
+
+    /** The index of {@code time} by {@code ==}, as RPC's VTU reads match it (DataSetControllerImpl); -1 if none. */
+    static int vtuTimeIndex(DatasetInfo info, double time) {
+        List<Double> times = info.times();
+        for (int i = 0; times != null && i < times.size(); i++) {
+            if (times.get(i) == time) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * Whether a bundle read's failure is what RPC answers {@code null} for, there being no bundle: {@code 400
+     * unsupported-format} (results without a bundle directory), or {@code 404 no-results} (no results written yet).
+     * {@code 404 not-found} is not one: it is an absent file or a simulation the caller cannot read, which only
+     * {@link #getFenicsBundleFile} tells apart.
+     */
+    private static boolean noBundle(ApiException e) {
+        Problem problem = SimulationControllerV2Facade.problemOf(e);
+        if (e.getCode() == 400) {
+            return hasErrorCode(problem, VtuMapper.UNSUPPORTED_FORMAT);
+        }
+        return e.getCode() == 404 && problem != null
+                && org.vcell.api.dto.problem.ProblemType.fromType(problem.type()) == org.vcell.api.dto.problem.ProblemType.NO_RESULTS;
+    }
+
+    private static boolean notFound(ApiException e) {
+        Problem problem = SimulationControllerV2Facade.problemOf(e);
+        return e.getCode() == 404 && problem != null
+                && org.vcell.api.dto.problem.ProblemType.fromType(problem.type()) == org.vcell.api.dto.problem.ProblemType.NOT_FOUND;
+    }
+
+    private static boolean hasErrorCode(Problem problem, String code) {
+        if (problem == null || problem.errors() == null) {
+            return false;
+        }
+        for (FieldError error : problem.errors()) {
+            if (code.equals(error.code())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * D9: B1, the file's bytes as RPC answered them (read once into the array, as RPC's reply was); null if absent, or
+     * if there is no bundle. B1's {@code 404 not-found} means an absent file or a simulation the caller cannot read;
+     * the file is then asked for once more through B2, which answers an absent file of readable results as a null row
+     * (and the file itself, should it have been written in between), and the simulation's own {@code 404} otherwise.
+     */
+    public byte[] getFenicsBundleFile(VCDataIdentifier id, String relativePath) throws DataAccessException {
+        DatasetKey key = viewerDataset(id);
+        if (key == null) {
+            return rpc.getFenicsBundleFile(id, relativePath);
+        }
+        Trace trace = new Trace("getFenicsBundleFile " + relativePath, key);
+        SimulationDataClient.Answer<byte[]> answer;
+        try {
+            answer = v2.getFenicsBundleFile(key.id(), key.jobIndex(), relativePath, InputStream::readAllBytes);
+        } catch (ApiException e) {
+            if (noBundle(e)) {
+                trace.done("no bundle");
+                return null;
+            }
+            if (notFound(e)) {
+                // an absent file and an unreadable simulation are both B1's 404: only B2 tells them apart, and B2
+                // is Arrow (B1 itself is not), so without Arrow this fails as every other Arrow read does
+                requireArrow();
+                byte[][] confirmed;
+                try {
+                    SimulationDataClient.Answer<byte[][]> again = v2.queryFenicsBundleFiles(key.id(), key.jobIndex(),
+                            new FenicsBundleFilesQuery(List.of(relativePath)), FenicsBundleMapper::filesFromArrow);
+                    trace.request(again.wireBytes());
+                    confirmed = again.body();
+                } catch (ApiException notReadable) {
+                    if (noBundle(notReadable)) {
+                        // the bundle went away between the two requests (a re-run): RPC's null for no bundle
+                        trace.done("no bundle");
+                        return null;
+                    }
+                    throw failure("Reading " + relativePath + " of the FEniCSx results of " + describe(key) + " failed",
+                            notReadable);
+                }
+                if (confirmed.length != 1) {
+                    throw new DataAccessException("Reading " + relativePath + " of the FEniCSx results of " + describe(key)
+                            + " failed: the server answered " + confirmed.length + " files for one");
+                }
+                trace.done(confirmed[0] == null ? "absent" : "written since: " + confirmed[0].length + " bytes");
+                return confirmed[0];
+            }
+            throw failure("Reading " + relativePath + " of the FEniCSx results of " + describe(key) + " failed", e);
+        }
+        trace.request(answer.wireBytes());
+        trace.done(answer.body().length + " bytes");
+        return answer.body();
+    }
+
+    /** D12: B2 as Arrow, a prefix of {@code relativePaths} (null for an absent file), as RPC answers. */
+    public byte[][] getFenicsBundleFiles(VCDataIdentifier id, String[] relativePaths) throws DataAccessException {
+        DatasetKey key = viewerDataset(id);
+        if (key == null) {
+            return rpc.getFenicsBundleFiles(id, relativePaths);
+        }
+        if (relativePaths == null || relativePaths.length == 0) {
+            return new byte[0][];   // as RPC, without a request (B2 takes 1 to 256 paths)
+        }
+        requireArrow();
+        Trace trace = new Trace("getFenicsBundleFiles " + relativePaths.length + " paths", key);
+        SimulationDataClient.Answer<byte[][]> answer;
+        try {
+            answer = v2.queryFenicsBundleFiles(key.id(), key.jobIndex(), new FenicsBundleFilesQuery(List.of(relativePaths)),
+                    FenicsBundleMapper::filesFromArrow);
+        } catch (ApiException e) {
+            if (noBundle(e)) {
+                trace.done("no bundle");
+                return new byte[relativePaths.length][];   // RPC: every file absent
+            }
+            throw failure("Reading " + relativePaths.length + " files of the FEniCSx results of " + describe(key) + " failed", e);
+        }
+        trace.request(answer.wireBytes());
+        trace.done(answer.body().length + " of " + relativePaths.length + " files");
+        return answer.body();
+    }
+
+    /** D11: B3 as Arrow, a prefix of {@code rows} within RPC's budget, as RPC answers. */
+    public FenicsSamples getFenicsBundleSamples(VCDataIdentifier id, String[] arrayPaths, int[] indices, int[] rows)
+            throws DataAccessException {
+        DatasetKey key = viewerDataset(id);
+        if (key == null) {
+            return rpc.getFenicsBundleSamples(id, arrayPaths, indices, rows);
+        }
+        requireArrow();
+        Trace trace = new Trace("getFenicsBundleSamples " + arrayPaths.length + " arrays, " + rows.length + " rows", key);
+        SimulationDataClient.Answer<FenicsSamples> answer;
+        try {
+            answer = v2.queryFenicsBundleSamples(key.id(), key.jobIndex(),
+                    new FenicsSamplesQuery(List.of(arrayPaths), boxed(indices), boxed(rows)), FenicsBundleMapper::samplesFromArrow);
+        } catch (ApiException e) {
+            throw failure("Sampling the FEniCSx results of " + describe(key) + " failed", e);
+        }
+        trace.request(answer.wireBytes());
+        trace.done(answer.body().rows.length + " of " + rows.length + " rows");
+        return answer.body();
+    }
+
+    /** D10: B4 (JSON), a prefix of {@code rows} within RPC's budgets, as RPC answers. */
+    public FenicsLocatedSamples getFenicsBundleLocatedSamples(VCDataIdentifier id, String meshPath, String coordsPath,
+                                                              String[] arrayPaths, double[] points, boolean snap, int[] rows)
+            throws DataAccessException {
+        DatasetKey key = viewerDataset(id);
+        if (key == null) {
+            return rpc.getFenicsBundleLocatedSamples(id, meshPath, coordsPath, arrayPaths, points, snap, rows);
+        }
+        Trace trace = new Trace("getFenicsBundleLocatedSamples " + points.length / 3 + " points, " + rows.length + " rows", key);
+        List<Double> pointList = new ArrayList<>(points.length);
+        for (double p : points) {
+            pointList.add(p);
+        }
+        SimulationDataClient.Answer<org.vcell.api.dto.data.FenicsLocatedSamples> answer;
+        try {
+            answer = v2.queryFenicsBundleLocatedSamples(key.id(), key.jobIndex(), new FenicsLocatedSamplesQuery(meshPath,
+                    coordsPath, List.of(arrayPaths), pointList, snap, boxed(rows)));
+        } catch (ApiException e) {
+            throw failure("Locating points in the FEniCSx results of " + describe(key) + " failed", e);
+        }
+        trace.request(answer.wireBytes());
+        FenicsLocatedSamples located;
+        try {
+            located = FenicsBundleMapper.locatedFromDto(answer.body());
+        } catch (RuntimeException e) {
+            throw new DataAccessException("Locating points in the FEniCSx results of " + describe(key)
+                    + " failed: the answer could not be read (" + e.getMessage() + ")", e);
+        }
+        trace.done((located.rows == null ? 0 : located.rows.length) + " of " + rows.length + " rows");
+        return located;
+    }
+
+    private static List<Integer> boxed(int[] values) {
+        List<Integer> list = new ArrayList<>(values.length);
+        for (int v : values) {
+            list.add(v);
+        }
+        return list;
+    }
+
+    /**
+     * D5 of Chombo results: M1, revalidated against the mesh cache's {@code ETag}; the {@code .mesh.hdf5} goes to a
+     * temporary file (deleted after), never whole into memory, and is read by the server's own reader.
+     */
+    private CartesianMesh chomboMesh(DatasetKey key, Trace trace) throws DataAccessException {
+        CachedMesh cached;
+        synchronized (meshes) {
+            cached = meshes.get(key);
+        }
+        SimulationDataClient.Answer<CartesianMeshChombo> answer;
+        try {
+            answer = v2.getChomboMeshFile(key.id(), key.jobIndex(), MeshMapper.MESH_ID, cached == null ? null : cached.eTag(),
+                    SimulationDataV2Facade::readChomboMesh);
+        } catch (ApiException e) {
+            throw failure("Reading the Chombo mesh of " + describe(key) + " failed", e);
+        }
+        trace.request(answer.wireBytes());
+        if (answer.notModified()) {
+            if (cached == null) {
+                throw new DataAccessException("Reading the Chombo mesh of " + describe(key)
+                        + " failed: the server answered 304 to a request without If-None-Match");
+            }
+            trace.done("304, cached Chombo mesh");
+            return cached.mesh();
+        }
+        // the parsed mesh weighed as a few times its file: the cache's budget, not a measurement
+        rememberMesh(key, new CachedMesh(answer.eTag(), answer.body(), 4 * answer.wireBytes() + 4096));
+        trace.done("Chombo mesh, " + answer.wireBytes() + " bytes");
+        return answer.body();
+    }
+
+    /** M1's body: copied to a temporary file and read with {@link CartesianMeshChombo#readMeshFile}, as the server does. */
+    static CartesianMeshChombo readChomboMesh(InputStream in) throws java.io.IOException {
+        java.nio.file.Path file = java.nio.file.Files.createTempFile("vcell-chombo-", ".mesh.hdf5");
+        try {
+            java.nio.file.Files.copy(in, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            return CartesianMeshChombo.readMeshFile(file.toFile());
+        } catch (java.io.IOException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new java.io.IOException("the Chombo mesh file could not be read: " + e.getMessage(), e);
+        } finally {
+            try {
+                java.nio.file.Files.deleteIfExists(file);
+            } catch (java.io.IOException e) {
+                // Windows refuses to delete a file a reader still has mapped (jhdf maps contiguous datasets) until the
+                // mapping is collected: never let that discard a mesh already read
+                file.toFile().deleteOnExit();
+            }
         }
     }
 

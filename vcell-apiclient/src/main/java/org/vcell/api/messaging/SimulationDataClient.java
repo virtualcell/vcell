@@ -15,8 +15,13 @@ import java.util.zip.GZIPInputStream;
 
 import org.vcell.api.client.VCellApiClient;
 import org.vcell.api.dto.data.DatasetInfo;
+import org.vcell.api.dto.data.FenicsBundleFilesQuery;
+import org.vcell.api.dto.data.FenicsLocatedSamples;
+import org.vcell.api.dto.data.FenicsLocatedSamplesQuery;
+import org.vcell.api.dto.data.FenicsSamplesQuery;
 import org.vcell.api.dto.data.FieldValuesQuery;
 import org.vcell.api.dto.data.Mesh;
+import org.vcell.api.dto.data.VtuVariables;
 import org.vcell.api.mapping.arrow.ArrowStream;
 import org.vcell.api.mapping.arrow.ArrowUnavailableException;
 import org.vcell.restclient.ApiClient;
@@ -139,6 +144,57 @@ public interface SimulationDataClient {
         throw new UnsupportedOperationException("json");
     }
 
+    // the 3D viewer's data (docs/api-v2-3d-viewer-data-design.md §4: V1-V3, B1-B4, M1). Defaults refuse, so a test
+    // fake of the calls above need not implement these; the HTTP implementation does.
+
+    /** V1 {@code GET …/vtu/variables}. */
+    default Answer<VtuVariables> getVtuVariables(String simulationId, int jobIndex) throws ApiException {
+        throw new UnsupportedOperationException("getVtuVariables");
+    }
+
+    /** V2 {@code GET …/vtu/meshes?timeIndex=} as Arrow. */
+    default <T> Answer<T> getVtuMeshes(String simulationId, int jobIndex, int timeIndex, Decoder<T> arrow) throws ApiException {
+        throw new UnsupportedOperationException("getVtuMeshes");
+    }
+
+    /** V3 {@code GET …/vtu/field-values?variable=&domain=&timeIndex=} as Arrow. */
+    default <T> Answer<T> getVtuFieldValues(String simulationId, int jobIndex, String variable, String domain, int timeIndex,
+                                            Decoder<T> arrow) throws ApiException {
+        throw new UnsupportedOperationException("getVtuFieldValues");
+    }
+
+    /**
+     * M1 {@code GET …/meshes/{meshId}/chombo-file}: the Chombo {@code .mesh.hdf5}, read as it arrives by {@code file}
+     * (not gzipped, §6), with {@code If-None-Match} when not null.
+     */
+    default <T> Answer<T> getChomboMeshFile(String simulationId, int jobIndex, String meshId, String ifNoneMatch,
+                                            Decoder<T> file) throws ApiException {
+        throw new UnsupportedOperationException("getChomboMeshFile");
+    }
+
+    /** B1 {@code GET …/fenics-bundle/file?path=}: the file's bytes, whatever its media type (§5). */
+    default <T> Answer<T> getFenicsBundleFile(String simulationId, int jobIndex, String path, Decoder<T> file) throws ApiException {
+        throw new UnsupportedOperationException("getFenicsBundleFile");
+    }
+
+    /** B2 {@code POST …/fenics-bundle/files/query} as Arrow. */
+    default <T> Answer<T> queryFenicsBundleFiles(String simulationId, int jobIndex, FenicsBundleFilesQuery query,
+                                                 Decoder<T> arrow) throws ApiException {
+        throw new UnsupportedOperationException("queryFenicsBundleFiles");
+    }
+
+    /** B3 {@code POST …/fenics-bundle/samples/query} as Arrow (RPC's budget of 2²⁰ values; JSON's is smaller, §5). */
+    default <T> Answer<T> queryFenicsBundleSamples(String simulationId, int jobIndex, FenicsSamplesQuery query,
+                                                   Decoder<T> arrow) throws ApiException {
+        throw new UnsupportedOperationException("queryFenicsBundleSamples");
+    }
+
+    /** B4 {@code POST …/fenics-bundle/located-samples/query} (JSON only, §5). */
+    default Answer<FenicsLocatedSamples> queryFenicsBundleLocatedSamples(String simulationId, int jobIndex,
+                                                                         FenicsLocatedSamplesQuery query) throws ApiException {
+        throw new UnsupportedOperationException("queryFenicsBundleLocatedSamples");
+    }
+
     /** The session's generated client, with gzip. */
     static SimulationDataClient of(VCellApiClient apiClient) {
         return over(apiClient::getApiClient, true);
@@ -161,6 +217,10 @@ public interface SimulationDataClient {
     /** The HTTP implementation. */
     final class Http implements SimulationDataClient {
         static final String JSON = "application/json";
+        /** M1's media type (the server's {@code SimulationDataStore.CHOMBO_MESH_MEDIA_TYPE}). */
+        static final String CHOMBO_MESH = "application/x-hdf5";
+        /** B1's media types: by the file's name, which only decides gzip (design §5). */
+        static final List<String> BUNDLE_FILE = List.of("application/octet-stream", "application/xml", JSON);
         private final Function<Duration, ApiClient> clients;
         private final boolean gzip;
         private final Duration bodyStall;
@@ -273,17 +333,75 @@ public interface SimulationDataClient {
         }
 
         @Override
+        public Answer<VtuVariables> getVtuVariables(String simulationId, int jobIndex) throws ApiException {
+            ApiClient c = clients.apply(METADATA_TIMEOUT);
+            return send(c, "GET", job(simulationId, jobIndex) + "/vtu/variables", JSON, null, null,
+                    in -> c.getObjectMapper().readValue(in, VtuVariables.class));
+        }
+
+        @Override
+        public <T> Answer<T> getVtuMeshes(String simulationId, int jobIndex, int timeIndex, Decoder<T> arrow) throws ApiException {
+            return send(clients.apply(DATA_TIMEOUT), "GET", job(simulationId, jobIndex) + "/vtu/meshes?timeIndex=" + timeIndex,
+                    ArrowStream.MEDIA_TYPE, null, null, arrow);
+        }
+
+        @Override
+        public <T> Answer<T> getVtuFieldValues(String simulationId, int jobIndex, String variable, String domain, int timeIndex,
+                                               Decoder<T> arrow) throws ApiException {
+            return send(clients.apply(DATA_TIMEOUT), "GET", job(simulationId, jobIndex) + "/vtu/field-values?variable="
+                    + encode(variable) + "&domain=" + encode(domain) + "&timeIndex=" + timeIndex,
+                    ArrowStream.MEDIA_TYPE, null, null, arrow);
+        }
+
+        @Override
+        public <T> Answer<T> getChomboMeshFile(String simulationId, int jobIndex, String meshId, String ifNoneMatch,
+                                               Decoder<T> file) throws ApiException {
+            return send(clients.apply(DATA_TIMEOUT), "GET", job(simulationId, jobIndex) + "/meshes/" + encode(meshId)
+                    + "/chombo-file", List.of(CHOMBO_MESH), ifNoneMatch, null, file);
+        }
+
+        @Override
+        public <T> Answer<T> getFenicsBundleFile(String simulationId, int jobIndex, String path, Decoder<T> file)
+                throws ApiException {
+            return send(clients.apply(DATA_TIMEOUT), "GET", job(simulationId, jobIndex) + "/fenics-bundle/file?path="
+                    + encode(path), BUNDLE_FILE, null, null, file);
+        }
+
+        @Override
+        public <T> Answer<T> queryFenicsBundleFiles(String simulationId, int jobIndex, FenicsBundleFilesQuery query,
+                                                    Decoder<T> arrow) throws ApiException {
+            return post(simulationId, jobIndex, "/fenics-bundle/files/query", query, ArrowStream.MEDIA_TYPE, arrow);
+        }
+
+        @Override
+        public <T> Answer<T> queryFenicsBundleSamples(String simulationId, int jobIndex, FenicsSamplesQuery query,
+                                                      Decoder<T> arrow) throws ApiException {
+            return post(simulationId, jobIndex, "/fenics-bundle/samples/query", query, ArrowStream.MEDIA_TYPE, arrow);
+        }
+
+        @Override
+        public Answer<FenicsLocatedSamples> queryFenicsBundleLocatedSamples(String simulationId, int jobIndex,
+                                                                            FenicsLocatedSamplesQuery query) throws ApiException {
+            ApiClient c = clients.apply(DATA_TIMEOUT);
+            return post(c, simulationId, jobIndex, "/fenics-bundle/located-samples/query", query, JSON,
+                    in -> c.getObjectMapper().readValue(in, FenicsLocatedSamples.class));
+        }
+
+        private <T> Answer<T> post(String simulationId, int jobIndex, String path, Object query, String accept,
+                                   Decoder<T> decoder) throws ApiException {
+            return post(clients.apply(DATA_TIMEOUT), simulationId, jobIndex, path, query, accept, decoder);
+        }
+
+        private <T> Answer<T> post(ApiClient c, String simulationId, int jobIndex, String path, Object query, String accept,
+                                   Decoder<T> decoder) throws ApiException {
+            return postJson(c, job(simulationId, jobIndex) + path, query, accept, decoder);
+        }
+
+        @Override
         public <T> Answer<T> query(boolean fieldData, String id, int jobIndex, String what, Object query, String accept,
                                    Decoder<T> decoder) throws ApiException {
-            ApiClient c = clients.apply(DATA_TIMEOUT);
-            byte[] body;
-            try {
-                body = c.getObjectMapper().writeValueAsBytes(query);
-            } catch (IOException e) {
-                throw new ApiException(e);
-            }
             String dataset = fieldData ? fieldData(id) : job(id, jobIndex);
-            return send(c, "POST", dataset + "/" + what + "/query", accept, null, body, decoder);
+            return postJson(clients.apply(DATA_TIMEOUT), dataset + "/" + what + "/query", query, accept, decoder);
         }
 
         @Override
@@ -292,15 +410,32 @@ public interface SimulationDataClient {
             return in -> c.getObjectMapper().readValue(in, type);
         }
 
-        /**
-         * One request: {@code accept} as the only acceptable type, gzip when asked, {@code If-None-Match} when given, a
-         * JSON body for a POST. A {@code 2xx} body of another type than {@code accept} is refused (code 0), as is one the
-         * decoder cannot read.
-         */
+        /** A POST of {@code query} as JSON, answered as {@code accept}. */
+        private <T> Answer<T> postJson(ApiClient c, String path, Object query, String accept, Decoder<T> decoder)
+                throws ApiException {
+            byte[] body;
+            try {
+                body = c.getObjectMapper().writeValueAsBytes(query);
+            } catch (IOException e) {
+                throw new ApiException(e);
+            }
+            return send(c, "POST", path, accept, null, body, decoder);
+        }
+
         private <T> Answer<T> send(ApiClient c, String method, String pathAndQuery, String accept, String ifNoneMatch,
                                    byte[] jsonBody, Decoder<T> decoder) throws ApiException {
+            return send(c, method, pathAndQuery, List.of(accept), ifNoneMatch, jsonBody, decoder);
+        }
+
+        /**
+         * One request: {@code accepts} as the only acceptable types, gzip when asked, {@code If-None-Match} when given, a
+         * JSON body for a POST. A {@code 2xx} body of another type than those is refused (code 0), as is one the decoder
+         * cannot read.
+         */
+        private <T> Answer<T> send(ApiClient c, String method, String pathAndQuery, List<String> accepts, String ifNoneMatch,
+                                   byte[] jsonBody, Decoder<T> decoder) throws ApiException {
             HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(c.getBaseUri() + pathAndQuery));
-            b.header("Accept", accept);
+            b.header("Accept", String.join(", ", accepts));
             if (gzip) {
                 b.header("Accept-Encoding", "gzip");
             }
@@ -350,9 +485,10 @@ public interface SimulationDataClient {
                     throw new ApiException(status, method + " " + pathAndQuery + " answered " + status + " - " + text,
                             r.headers(), text);
                 }
-                String type = r.headers().firstValue("Content-Type").orElse("");
-                if (!type.toLowerCase().startsWith(accept)) {
-                    throw new ApiException(0, method + " " + pathAndQuery + " answered " + type + ", not " + accept);
+                String type = r.headers().firstValue("Content-Type").orElse("").toLowerCase();
+                if (accepts.stream().noneMatch(type::startsWith)) {
+                    throw new ApiException(0, method + " " + pathAndQuery + " answered " + type + ", not "
+                            + String.join(" or ", accepts));
                 }
                 // a decoder may close what it reads (Jackson does): the stream is closed here, after it is counted
                 T body = decoder.read(new FilterInputStream(in) {

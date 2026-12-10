@@ -16,6 +16,7 @@ import org.vcell.util.Matchable;
 import cbit.vcell.math.VCML;
 
 public class NonspatialStochSimOptions implements java.io.Serializable, Matchable {
+	private static final long serialVersionUID = -603378216101263008L;
 	protected boolean useCustomSeed = false;
 	protected int customSeed = 0;
 	protected long numOfTrials = 1;

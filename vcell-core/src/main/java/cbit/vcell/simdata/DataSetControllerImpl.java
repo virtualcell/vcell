@@ -2750,8 +2750,16 @@ public org.vcell.solver.fenics.FenicsLocatedSamples getFenicsBundleLocatedSample
 
 /** {@link #getFenicsBundleLocatedSamples(VCDataIdentifier, String, String, String[], double[], boolean, int[])} with budgets */
 public org.vcell.solver.fenics.FenicsLocatedSamples getFenicsBundleLocatedSamples(VCDataIdentifier vcdID, String meshPath, String coordsPath, String[] arrayPaths, double[] points, boolean snap, int[] rows, long maxValues, long maxWork) throws DataAccessException {
+	return getFenicsBundleLocatedSamples(vcdID, org.vcell.solver.fenics.FenicsBundle::readMesh, meshPath, coordsPath, arrayPaths, points, snap, rows, maxValues, maxWork);
+}
+
+/**
+ * {@link #getFenicsBundleLocatedSamples(VCDataIdentifier, String, String, String[], double[], boolean, int[], long, long)}
+ * with the segment's mesh from {@code meshes} (the /api/v2 data area keeps parsed meshes; RPC reads each one)
+ */
+public org.vcell.solver.fenics.FenicsLocatedSamples getFenicsBundleLocatedSamples(VCDataIdentifier vcdID, org.vcell.solver.fenics.FenicsBundle.MeshLoader meshes, String meshPath, String coordsPath, String[] arrayPaths, double[] points, boolean snap, int[] rows, long maxValues, long maxWork) throws DataAccessException {
 	try {
-		return org.vcell.solver.fenics.FenicsBundle.locate(fenicsBundleStore(vcdID), meshPath, coordsPath, arrayPaths, points, snap, rows, maxValues, maxWork);
+		return org.vcell.solver.fenics.FenicsBundle.locate(fenicsBundleStore(vcdID), meshes, meshPath, coordsPath, arrayPaths, points, snap, rows, maxValues, maxWork);
 	} catch (IOException e) {
 		throw new DataAccessException("locating points in FEniCSx results of " + vcdID.getID() + ": " + e.getMessage(), e);
 	}

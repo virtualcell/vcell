@@ -6,6 +6,7 @@ import org.vcell.util.Matchable;
 
 @SuppressWarnings("serial")
 public final class HtcJobID implements Serializable, Matchable {
+	private static final long serialVersionUID = 1702041936352295757L;
 
 	public enum BatchSystemType {
 		PBS,

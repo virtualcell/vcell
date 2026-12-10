@@ -26,6 +26,7 @@ import org.vcell.util.Matchable;
 import cbit.vcell.math.VCML;
 
 public class LangevinSimulationOptions implements Serializable, Matchable, VetoableChangeListener {
+	private static final long serialVersionUID = -6124785148035167307L;
 
 	public final static int DefaultTotalNumberOfJobs = 20;		// arbitrary number of simulations (excluding the watchdog)
 	public final static int MaxTotalNumberOfJobs = 200;			// arbitrary limit to prevent excessive use of cluster resources

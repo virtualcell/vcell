@@ -19,6 +19,7 @@ import cbit.vcell.solver.SimulationOwner.UnitInfo;
  */
 @SuppressWarnings("serial")
 public class DefaultOutputTimeSpec extends OutputTimeSpec {
+	private static final long serialVersionUID = -5959650952905927872L;
 	public static final int DEFAULT_KEEP_AT_MOST = 1000;
 	private int fieldKeepEvery;
 	private int fieldKeepAtMost;	

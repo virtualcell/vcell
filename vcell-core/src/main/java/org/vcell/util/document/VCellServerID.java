@@ -16,6 +16,7 @@ package org.vcell.util.document;
  */
 @SuppressWarnings("serial")
 public class VCellServerID implements java.io.Serializable {
+	private static final long serialVersionUID = -3973458865354149764L;
 	private java.lang.String serverID = null;
 
 /**
