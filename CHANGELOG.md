@@ -44,7 +44,7 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 - API docs (description text only; no contract change): the anonymous `429` text in the spec now gives the real
   per-address concurrency, 64 at once (was "4 at once"); the time-series, region-statistics and line-scan operations
   say they serve finite-volume, Chombo and moving-boundary results (was "Finite-volume results only"). Design and
-  config comments brought in line with the code (`docs/api-v2-contract-defaults.md`, "Fix regardless of the rulings").
+  config comments brought in line with the code (the fix list of the API v2 contract-defaults ruling sheet, #2537).
 
 ### Removed
 - API consumers: `GET /api/v1/users/me` (`getMe`) is removed, with its `Identity` schema, from the spec and the

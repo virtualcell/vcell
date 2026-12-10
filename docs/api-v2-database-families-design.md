@@ -359,8 +359,8 @@ Existing types used:
 
 `503` is not used (the pilot's rule: no `503` until a failure can be told to be transient), with one exception, added
 in build step 3: a sharing replace (`PUT …/access`) that waits past `vcell.api.sharing.lock-timeout-seconds` for a
-version row's lock another writer holds is `503 service-unavailable` with `Retry-After: 2`, nothing written (a lock
-held elsewhere is transient; §7.2). A shared-row race with
+version row's lock another writer holds, or that the database ends as a deadlock, is `503 service-unavailable` with
+`Retry-After: 2`, nothing written (a lock held elsewhere is transient; §7.2). A shared-row race with
 prod's cleanup (a document deleted between the check and the write, `docs/database-design-patterns.md`, "Shared
 database" rule 5) maps to `404 not-found`.
 

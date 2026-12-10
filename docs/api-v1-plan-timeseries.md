@@ -6,8 +6,8 @@
 
 > **Superseded for what is built, 2026-12-09.** The endpoints and request shapes were decided in the thin-v2
 > [time-series design](api-v2-time-series-design.md) (lead architect, 2026-12-09, TS-1 to TS-9; plan §4 Phase 3).
-> TS-3 supersedes this document's §5 DTO sketches. §3 and P-1 to P-5 stay decided; the time-series design's §8 says,
-> per decision, what it honours and what it defers.
+> TS-3 supersedes this document's §5 DTO sketches, and TS-5 amends §3's job bullet (see §3). §3 otherwise and P-1 to
+> P-5 stay decided; the time-series design's §8 says, per decision, what it honours and what it defers.
 
 Status: **superseded for what is built** (above); updated 2026-11-28. §3 (decomposition) and §4 (P-1 to P-5) are
 **decided** (P-1 to P-5 confirmed by the lead architect 2026-11-28); the DTO sketches were PROPOSED and are superseded
