@@ -168,8 +168,10 @@ public class Hdf5DataProcessingReaderPure {
             // add time array as the first element of the values array for this variable
             timeSeriesFormatedValuesArr[varIndex][0] = timePoints;
 
-            // loop over time indices to extract the images for each time point
-            for (int timeIndex : timeIndices) {
+            // loop over time indices to extract the images for each time point; column t of the answer is the t-th
+            // selected time (not timeIndex, the index into all post-processing times: docs/api-v2-exports-postprocessing-design.md §3.4)
+            for (int t = 0; t < timeIndices.size(); t++) {
+                int timeIndex = timeIndices.get(t);
                 double[][][] values3D = postProcessing.readImageData(imageMetadata, timeIndex);
                 // flatten 3D array into 1D array
                 double[] values1D = new double[values3D.length * values3D[0].length * values3D[0][0].length];
@@ -184,7 +186,7 @@ public class Hdf5DataProcessingReaderPure {
                 // loop over the 1D indices to set the values for this time point and variable
                 for (int i=0; i < meshIndices[varIndex].length; i++){
                     int meshIndex = meshIndices[varIndex][i];
-                    timeSeriesFormatedValuesArr[varIndex][i + 1][timeIndex] = values1D[meshIndex];
+                    timeSeriesFormatedValuesArr[varIndex][i + 1][t] = values1D[meshIndex];
                 }
             }
         }
