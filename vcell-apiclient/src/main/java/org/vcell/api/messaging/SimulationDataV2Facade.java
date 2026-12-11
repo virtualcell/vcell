@@ -1945,6 +1945,24 @@ public final class SimulationDataV2Facade {
     }
 
     /**
+     * The {@code OutputContext} functions an export of {@code names} needs (each and those it uses; null for none), for
+     * {@link ExportsV2Facade}: as #8 sends them (exports design §6), the dataset's info read through this facade's cache.
+     */
+    List<org.vcell.api.dto.data.FunctionDefinition> exportFunctions(VCSimulationDataIdentifier id,
+            OutputContext outputContext, String[] names) throws DataAccessException {
+        if (outputContext == null || outputContext.getOutputFunctions() == null
+                || outputContext.getOutputFunctions().length == 0) {
+            return null;
+        }
+        DatasetKey key = new DatasetKey(Kind.SIMULATION, id.getSimulationKey().toString(), id.getJobIndex());
+        Trace trace = new Trace("exportFunctions", key);
+        List<org.vcell.api.dto.data.FunctionDefinition> functions =
+                functionsFor(info(key, Revalidate.IF_STALE, trace), outputContext, names, key);
+        trace.done((functions == null ? 0 : functions.size()) + " function(s)");
+        return functions;
+    }
+
+    /**
      * The {@code OutputContext} functions the named variables need (each and those it uses), as
      * {@link #getSimDataBlock} sends them; null for none. A name the {@code OutputContext} defines after a refused one
      * fails as RPC does.
