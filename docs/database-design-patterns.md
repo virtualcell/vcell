@@ -558,6 +558,16 @@ compared with the database's: for a simulation one primary-key lookup of `vc_sim
 `FieldDataDbDriver.fieldData`. Owners never change, so they are cached (10 minutes, 10,000 entries) beside the policy's
 own cache. Tests: `RpcDataReadAccessTest` (Fast) and `RpcDataReadAccessSqlTest` (Oracle_IT, Oracle and PostgreSQL).
 
+The legacy RPC dictionary methods that return saved model content use the same decisions as their `/api/v2`
+counterparts (`org.vcell.access.RpcDictionaryReadAccess`, vcell-server, called by `DatabaseServerImpl`):
+`getReactionStepAsModel` returns a reaction's model only when `canReadPhysiology` allows the model the reaction belongs
+to (one primary-key lookup of `vc_reactstep.modelRef`, then the policy), and otherwise answers as for an unknown
+reaction; the species-name search of `getDatabaseSpecies` lists only the BioModel versions `listPredicate` (every scope)
+allows, in one statement with an `EXISTS` per pattern on `vc_modelsc` (bound values, the same SQL on Oracle and
+PostgreSQL, no new index). `getUserReactionDescriptions` and `getReactionStepInfos` apply the version's own access in
+their SQL (`enforceOwnershipSelect` with the permission check on). Tests: `RpcDictionaryReadAccessSqlTest` (Oracle_IT,
+Oracle and PostgreSQL) and vcell-rest's `RpcDictionaryReadAccessTest` (PostgreSQL, `init.sql`).
+
 **Documents: owner, lists and support staff** (`AccessPolicy`; documents design §5.3, Q-12, build step 2). The four
 document types are BioModel, MathModel, geometry and image versions (`vc_biomodel`, `vc_mathmodel`, `vc_geometry`,
 `vc_image`). Everything below reads only the version row and `vc_group`, `vc_specialusers` and `vc_userinfo`, with bind
