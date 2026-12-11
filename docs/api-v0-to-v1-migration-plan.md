@@ -68,7 +68,11 @@ before any is built. So this plan:
   rest of the 23; their designs are decided, §5 Phase 3), the species/reaction dictionary, the testing framework and
   the simulation document (B15), the last three deferred (Phase 4).
 - Still v0-only and used by the desktop: `/events`, `/contactus` (error reports, `ErrorUtils`). `/swversion` left the
-  desktop with `GET /api/v2/version` (D-16, decision C; #2402); it stays on the server for older clients.
+  desktop with `GET /api/v2/version` (D-16, decision C; #2402); it stays on the server for older clients. _Decided
+  2026-12-10 (lead architect, contract-defaults sheet CD-118):_ error reports get a v2 destination,
+  `POST /api/v2/support/error-reports` (public, feature group `support.error-reports`), the same report mailed to VCell
+  support as `/contactus` mails it; the desktop moves to it behind a per-site installer gate once the endpoint has
+  shipped on dev, and `/contactus` stays on the server for released desktops until Phase 8.
 - _Goal set 2026-12-10 (lead architect):_ the Jan 5, 2027 master-line desktop makes no `/api/v0` call, RPC included;
   RPC remains only as a group's fallback (§5.1.1, with the audit of every remaining call site).
 - v0-only and used by the public / monitoring: model pages and downloads (SBML/OMEX/BNGL/diagram
@@ -710,7 +714,8 @@ _Status 2026-12-01:_ steps 1, 2 (2a–2c; `vc_simrunrequest` DDL applied), 4, 5a
 Switch any remaining facades, `GET /api/v2/version` for current clients; v0 `/swversion` stays for old clients
 (D-16, decision C), stop requesting legacy
 tokens, ship a client release, and keep the v0 server path. The desktop's v0 calls still made are `/events`
-and `/contactus` (error reports from `ErrorUtils`; §2); `/swversion` was replaced by `/api/v2/version` (#2402). The desktop's guest login gives way to a session that is
+and `/contactus` (error reports from `ErrorUtils`; §2; its v2 destination is `POST /api/v2/support/error-reports`,
+CD-118, which the desktop uses behind the `_client_errorreports_v2_enabled` installer gate); `/swversion` was replaced by `/api/v2/version` (#2402). The desktop's guest login gives way to a session that is
 not signed in ([`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md) §4, §7 steps 3–6; the hold
 until review round 9 ended with that round, 2026-12-03). Coordinate with the clientgen/installer
 release (desktop installers must match server version).

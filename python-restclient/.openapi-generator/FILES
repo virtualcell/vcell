@@ -52,6 +52,7 @@ docs/DocumentLink.md
 docs/Domain.md
 docs/ElementCenters.md
 docs/ElementRanges.md
+docs/ErrorReport.md
 docs/Event.md
 docs/EventPage.md
 docs/ExportDisplay.md
@@ -224,6 +225,7 @@ docs/Spline.md
 docs/StandardExportInfo.md
 docs/Status.md
 docs/StatusMessage.md
+docs/SupportApi.md
 docs/TableDataType.md
 docs/TableExportRequest.md
 docs/TableSimulation.md
@@ -294,6 +296,7 @@ vcell_client/api/simulation_data_api.py
 vcell_client/api/simulation_resource_api.py
 vcell_client/api/simulations_api.py
 vcell_client/api/solver_resource_api.py
+vcell_client/api/support_api.py
 vcell_client/api/users_accounts_api.py
 vcell_client/api/users_resource_api.py
 vcell_client/api/vc_image_resource_api.py
@@ -349,6 +352,7 @@ vcell_client/models/document_link.py
 vcell_client/models/domain.py
 vcell_client/models/element_centers.py
 vcell_client/models/element_ranges.py
+vcell_client/models/error_report.py
 vcell_client/models/event.py
 vcell_client/models/event_page.py
 vcell_client/models/export_display.py

@@ -38,7 +38,7 @@ public class CapabilitiesApiTest {
                     Capabilities.FEATURE_DOCUMENTS_ACCESS,
                     Capabilities.FEATURE_DOCUMENTS_CURATION, Capabilities.FEATURE_DOCUMENTS_GEOMETRIES,
                     Capabilities.FEATURE_DOCUMENTS_REFERENCES, Capabilities.FEATURE_SIMULATIONS_RUNS,
-                    Capabilities.FEATURE_USERS_ME, Capabilities.FEATURE_USERS_PREFERENCES));
+                    Capabilities.FEATURE_SUPPORT_ERROR_REPORTS, Capabilities.FEATURE_USERS_ME, Capabilities.FEATURE_USERS_PREFERENCES));
 
     @ConfigProperty(name = "quarkus.http.test-port")
     Integer testPort;

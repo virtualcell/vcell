@@ -23,6 +23,7 @@ from vcell_client.api.simulation_resource_api import SimulationResourceApi
 from vcell_client.api.simulation_data_api import SimulationDataApi
 from vcell_client.api.simulations_api import SimulationsApi
 from vcell_client.api.solver_resource_api import SolverResourceApi
+from vcell_client.api.support_api import SupportApi
 from vcell_client.api.users_resource_api import UsersResourceApi
 from vcell_client.api.users_accounts_api import UsersAccountsApi
 from vcell_client.api.vc_image_resource_api import VCImageResourceApi
