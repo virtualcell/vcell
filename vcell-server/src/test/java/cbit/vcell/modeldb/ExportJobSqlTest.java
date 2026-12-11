@@ -119,6 +119,7 @@ public class ExportJobSqlTest {
 			keylessRequestsNeverCollide(con, db, s);
 			idempotencyKey(con, db, s);
 			takenIdIsDrawnAgain(con, db, s);
+			concurrentSameKeyIsReplayed(con, db, s);
 			referenceGone(con, db, s);
 			activeLimit(con, db, s);
 			finalIsFinal(con, db, s);
@@ -199,7 +200,31 @@ public class ExportJobSqlTest {
 		created(db.create(new NewJob(SITE_B, 1, 10, 10, 0, "csv", "{}", hash("{}"), null), 100, STALE, DAY, ids(302)), s);
 		ExportJobRecord third = created(db.create(job(1, 10, null, "{}"), 100, STALE, DAY, ids(301, 302, 0, 303)), s);
 		assertEquals(303, third.id(), s);
-		assertThrows(Exception.class, () -> db.create(job(1, 10, null, "{}"), 100, STALE, DAY, ids(301, 301, 301, 301, 301, 301)), s);
+		Exception noId = assertThrows(Exception.class, () -> db.create(job(1, 10, null, "{}"), 100, STALE, DAY, ids(301, 301, 301, 301, 301, 301)), s);
+		assertTrue(String.valueOf(noId.getMessage()).contains("no free export job id"), s + ": " + noId);
+		deleteAll(con);
+	}
+
+	/**
+	 * A create with the same key that commits between this create's key lookup and its insert: the insert collides on
+	 * the unique key, and the create answers the other job. Reaches the savepoint path: on PostgreSQL the lookup after
+	 * the failed insert fails unless the transaction was rolled back to the savepoint.
+	 */
+	private static void concurrentSameKeyIsReplayed(Connection con, ExportJobDBTopLevel db, String s) throws Exception {
+		LongSupplier racingIds = () -> {
+			try {
+				// another request with the same owner, site and key commits first (con is in autocommit)
+				exec(con, "INSERT INTO vc_exportjob (id, serverID, ownerRef, simRef, dataSimRef, jobIndex, format, state, request,"
+						+ " requestHash, idempotencyKey, createDate, updateDate) VALUES (351, '" + SITE_A + "', 1, 10, 10, 0, 'csv',"
+						+ " 'assembling', '{}', 'h', 'race-key', current_timestamp, current_timestamp)");
+			} catch (SQLException e) {
+				throw new IllegalStateException(e);
+			}
+			return 352;
+		};
+		CreateResult result = db.create(job(1, 10, "race-key", "{}"), 100, STALE, DAY, racingIds);
+		assertEquals(351, assertInstanceOf(CreateResult.Replayed.class, result, s).job().id(), s);
+		assertEquals(List.of(351L), ids(con), s + ": no second row");
 		deleteAll(con);
 	}
 
@@ -251,6 +276,16 @@ public class ExportJobSqlTest {
 		assertNotNull(done.expireDate(), s);
 		long days = Duration.between(done.updateDate(), done.expireDate()).toDays();
 		assertTrue(days >= 29 && days <= 30, s + ": expires 30 days after completion, " + days);
+		assertEquals(List.of(), db.getExpired(SITE_A, 10), s + ": not expired yet");
+		exec(con, "UPDATE vc_exportjob SET expireDate = expireDate - " + (isOracle(s) ? "31" : "INTERVAL '31 days'") + " WHERE id = 601");
+		assertEquals(601, db.getExpired(SITE_A, 10).get(0).id(), s);
+		assertEquals(List.of(), db.getExpired(SITE_B, 10), s + ": another site's");
+		assertFalse(db.markFileRemoved(601, "other.hdf5"), s + ": another file name");
+		assertTrue(db.markFileRemoved(601, "601.hdf5"), s);
+		assertNull(db.get(601, SITE_A).fileName(), s);
+		assertNotNull(db.get(601, SITE_A).expireDate(), s + ": kept, for the 410");
+		assertEquals(List.of(), db.getExpired(SITE_A, 10), s + ": the sweep moves on");
+		exec(con, "UPDATE vc_exportjob SET fileName = '601.hdf5' WHERE id = 601");
 		assertFalse(db.updateProgress(601, ExportJobRecord.State.PROGRESS, 0.9), s + ": a late progress");
 		assertFalse(db.fail(601, "late"), s);
 		assertFalse(db.complete(601, "other", 1, Duration.ofDays(1)), s);
@@ -294,6 +329,7 @@ public class ExportJobSqlTest {
 				+ " WHERE id IN (901, 902, 903, 906)");
 		assertEquals(3, db.deleteCreatedBefore(SITE_A, Duration.ofDays(90), 2), s + ": two batches");
 		assertEquals(List.of(904L, 905L, 906L), ids(con), s + ": the new rows, and the other site's old row");
+		assertThrows(IllegalArgumentException.class, () -> db.deleteCreatedBefore(SITE_A, Duration.ofDays(90), 0), s);
 
 		created(db.create(job(2, 11, null, "{}"), 100, STALE, DAY, ids(907)), s);
 		created(db.create(new NewJob(SITE_A, 2, 12, 11, 0, "csv", "{}", hash("{}"), null), 100, STALE, DAY, ids(908)), s);

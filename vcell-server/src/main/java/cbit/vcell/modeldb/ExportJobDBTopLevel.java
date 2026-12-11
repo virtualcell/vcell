@@ -173,6 +173,16 @@ public class ExportJobDBTopLevel extends AbstractDBTopLevel {
 		return inTransaction("fail", con -> driver.fail(con, id, problem));
 	}
 
+	/** See {@link ExportJobDbDriver#getExpired}; {@code now} is the database clock. */
+	public java.util.List<ExportJobRecord> getExpired(String serverID, int limit) throws SQLException, DataAccessException {
+		return inTransaction("getExpired", con -> driver.getExpired(con, serverID, driver.databaseNow(con), limit));
+	}
+
+	/** See {@link ExportJobDbDriver#markFileRemoved}. */
+	public boolean markFileRemoved(long id, String fileName) throws SQLException, DataAccessException {
+		return inTransaction("markFileRemoved", con -> driver.markFileRemoved(con, id, fileName));
+	}
+
 	/** The database clock, as a wall-clock time of the JVM's zone (as the date columns hold it). */
 	public LocalDateTime databaseNow() throws SQLException, DataAccessException {
 		return inTransaction("databaseNow", driver::databaseNow);
@@ -185,6 +195,9 @@ public class ExportJobDBTopLevel extends AbstractDBTopLevel {
 	 * @return the number of rows deleted
 	 */
 	public int deleteCreatedBefore(String serverID, Duration age, int batchSize) throws SQLException, DataAccessException {
+		if (batchSize < 1) {
+			throw new IllegalArgumentException("batchSize " + batchSize);
+		}
 		LocalDateTime cutoff = databaseNow().minus(age);
 		int total = 0;
 		while (true) {

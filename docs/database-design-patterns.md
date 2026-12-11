@@ -1021,6 +1021,15 @@ moves it through `started`/`progress` to `completed` or `failed`, and the status
   (`deleteCreatedBefore`, 90 days, EX-9) uses `exportjob_site_created` and `ROWNUM` on Oracle, as the event log's.
 - **Every foreign key cascades and is indexed** (rule 3): `ownerRef` by the unique index's leading column, `simRef`
   and `dataSimRef` by their own.
+- **Retention support, for a sweep not yet built (and never run without the lead architect's OK).** `getExpired` lists
+  completed rows past `expireDate` that still have a `fileName`; `markFileRemoved` clears the name (keeping
+  `expireDate`, so the download answers `410`), so the next call reaches the following rows. A row deleted before its
+  file (a cascade, or the 90-day cleanup) is not listed, so a sweep must also walk the directory for files without a
+  row.
+- **Windows are wall-clock arithmetic** in America/New_York (the zone-less `DATE` rule above): across a daylight-saving
+  change the 24 h key window lasts 23 or 25 real hours, and the 5 h stale time 4 or 6. Accepted.
+- **Progress is not forced forward.** Only final states are guarded; the export pod sends each job's updates from one
+  writer thread, in order.
 
 ### Access tokens (vc_apiaccesstoken)
 

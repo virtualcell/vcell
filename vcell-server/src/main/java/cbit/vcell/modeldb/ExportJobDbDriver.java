@@ -228,8 +228,28 @@ public class ExportJobDbDriver {
 	}
 
 	/**
+	 * Records that a completed job's output was removed: clears {@code fileName}, keeps {@code expireDate} (so the
+	 * download answers {@code 410}). Guarded on the state and the file name, so it never touches another output.
+	 *
+	 * @return false if the job is not completed with that file name
+	 */
+	public boolean markFileRemoved(Connection con, long id, String fileName) throws SQLException {
+		String sql = "UPDATE " + t.getTableName() + " SET " + col(t.fileName) + " = NULL, " + col(t.updateDate) + " = current_timestamp"
+				+ " WHERE " + col(t.id) + " = ? AND " + col(t.state) + " = ? AND " + col(t.fileName) + " = ?";
+		try (PreparedStatement ps = con.prepareStatement(sql)) {
+			ps.setLong(1, id);
+			ps.setString(2, ExportJobRecord.State.COMPLETED.dbValue);
+			ps.setString(3, fileName);
+			return ps.executeUpdate() == 1;
+		}
+	}
+
+	/**
 	 * Up to {@code limit} completed jobs of site {@code serverID} whose output expired before {@code now} and still has
-	 * a file name, oldest first: what a retention sweep would remove. Read-only.
+	 * a file name, oldest first: what a retention sweep would remove next. Read-only; a sweep that removes a file
+	 * records it with {@link #markFileRemoved}, so the next call reaches the following rows. Rows deleted before their
+	 * file (a cascade from a deleted user or simulation, or the 90-day row cleanup) are not listed: a sweep must also
+	 * walk the directory for files without a row.
 	 */
 	public List<ExportJobRecord> getExpired(Connection con, String serverID, LocalDateTime now, int limit) throws SQLException {
 		String sql = "SELECT " + SELECT_COLUMNS + " FROM " + t.getTableName()
