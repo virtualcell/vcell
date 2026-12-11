@@ -214,7 +214,7 @@ public class ErrorReportResourceTest {
         String head = "POST " + PATH + " HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n";
         String over = rawResponse(head + "Content-Length: " + (max + 1) + "\r\n\r\n");
         assertTrue(over.startsWith("HTTP/1.1 413"), over);
-        assertTrue(over.contains(ProblemType.REQUEST_TOO_LARGE.type()) && over.contains("\"too-long\""), over);
+        assertTrue(over.contains(ProblemType.REQUEST_TOO_LARGE.type()) && over.contains("\"too-many\""), over);
         assertEquals("timeout", rawResponse(head + "Content-Length: " + max + "\r\n\r\n"), "a body at the limit is read");
 
         String start = "{\"userMessage\":\"big\",\"reportVersion\":2,\"clientLog\":\"";

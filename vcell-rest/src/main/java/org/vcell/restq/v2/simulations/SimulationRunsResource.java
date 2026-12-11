@@ -253,7 +253,8 @@ public class SimulationRunsResource {
                     + "scheduler carries it out (within a few seconds), then 'accepted' (a start carries the run it "
                     + "created), 'rejected' (with a problem: simulation-running, too-many-jobs, wrong-site, not-found "
                     + "or internal-error), or 'cancelled' (a start that a stop overtook while it was pending). "
-                    + "Decided requests are kept for about a day. The simulation's owner and administrators may read "
+                    + "Decided requests are kept for at least 24 hours (removed within the hour after); then reading "
+                    + "one is 404 (not-found). The simulation's owner and administrators may read "
                     + "it; another user who can read the simulation's results (through a public or group-shared "
                     + "document) gets 403 (forbidden), and a caller who cannot see it 404 (not-found)." + WHO)
     @Parameter(name = "simulationId", description = "The simulation.",

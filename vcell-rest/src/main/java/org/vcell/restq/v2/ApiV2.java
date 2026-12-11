@@ -1,5 +1,7 @@
 package org.vcell.restq.v2;
 
+import java.util.List;
+
 /**
  * Constants shared by the {@code /api/v2} endpoints (docs/api-style-guide.md). Everything under
  * {@code org.vcell.restq.v2} serves {@code /api/v2} only; v1 code never depends on it, except the one
@@ -42,6 +44,15 @@ public final class ApiV2 {
 
     /** Swagger tag of operations for VCell administrators only (style guide §5.1 and §5.4: "Admin", last). */
     public static final String TAG_ADMIN = "Admin";
+
+    /**
+     * The order the v2 tags are declared in at the top of the spec, which Swagger UI keeps (style guide §5.1; CD-108,
+     * lead architect 2026-12-10): core documents first, simulation results after simulations, admin last;
+     * Support (CD-118) added before Server.
+     * {@code TagOrderFilter} applies it; tags not listed (v1's) follow in the order the scan found them.
+     */
+    public static final List<String> TAG_ORDER = List.of(TAG_BIOMODELS, TAG_MATHMODELS, TAG_GEOMETRIES, TAG_IMAGES,
+            TAG_SIMULATIONS, TAG_SIMULATION_DATA, TAG_FIELD_DATA, TAG_USERS, TAG_SUPPORT, TAG_SERVER, TAG_ADMIN);
 
     private ApiV2() {
     }

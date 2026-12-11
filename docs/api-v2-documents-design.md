@@ -167,7 +167,7 @@ avoid the question). Other types follow the same pattern: `listMathModels`, `get
 
 | Endpoint | Parameters |
 |---|---|
-| #1 | `scope` (repeated; `mine`, `shared-with-me`, `public`; default all three; an anonymous caller gets `public` only, and asking for the others is `400` code `scope-requires-sign-in`), `latest` (boolean, default `false`: every version, which the desktop's tree needs; `true`: the newest version of each branch), `ownerName` (exact), `nameContains` (case-insensitive substring, at least 3 characters), `limit` (default 500, max 2000), `cursor` |
+| #1 | `scope` (repeated; `mine`, `shared-with-me`, `public`; default all three; an anonymous caller gets `public` only, and asking for the others is `400` code `scope-requires-sign-in`), `latest` (boolean, default `false`: every version, which the desktop's tree needs; `true`: the newest version of each branch; _decided 2026-12-10 (lead architect, CD-51):_ **a signed-out caller's default is `true`**, and `latest=false` sent explicitly still lists every version; a signed-in caller's default stays `false`), `ownerName` (exact), `nameContains` (case-insensitive substring, at least 3 characters), `limit` (default 500, max 2000), `cursor` |
 | #4 | `limit` (default 100, max 1000), `cursor` |
 
 - **Keyset paging, newest first,** by `(savedAt, id)` (style §1.2). The cursor is sealed with `VCELL_API_CURSOR_KEY`.
@@ -196,10 +196,12 @@ record DocumentVersion(                 // common header of every summary
         String softwareVersion)         // VCell version that saved it; null if unknown
 record BioModelVersionSummary(DocumentVersion version, List<ApplicationSummary> applications,
         List<PublicationLink> publications)
-record ApplicationSummary(String name, String description, String mathType, String geometryName,
+record ApplicationSummary(String name, String description, MathType mathType, String geometryName,
         int dimension, List<SimulationSummary> simulations)
+// MathType (CD-52, lead architect 2026-12-10): an enum, not a free string, with UNKNOWN for a value a client does
+// not know (style §2.2); its wire values are fixed with the endpoint, from the math types VCell has
 record SimulationSummary(String name, String description)
-record MathModelVersionSummary(DocumentVersion version, String mathType, String geometryName, int dimension,
+record MathModelVersionSummary(DocumentVersion version, MathType mathType, String geometryName, int dimension,
         List<SimulationSummary> simulations, List<PublicationLink> publications)
 record GeometryVersionSummary(DocumentVersion version, int dimension, Extent3 extent, Origin3 origin,
         String imageId /* null if analytic */)
@@ -386,7 +388,7 @@ Then the version row is deleted. Its link rows, cached VCML **and publication li
 - **Refusals, each its own problem type:**
   - `409 document-published`, an existing type;
   - `409 document-archived` (new);
-  - `409 document-in-use` (new): a geometry or image still used, or a version another version branched from. The
+  - `409 document-in-use` (new): a geometry or image still used. The
     `detail` points to `…/referencing-documents` (Phase 4 #13);
   - `409 document-in-publication` (new, Q-7 (a)): a version that a publication links. Today the link is silently
     deleted with it.
@@ -600,13 +602,13 @@ anonymous-access design expects of "a v2 listing, when one exists".
 |---|---|---|
 | DOC-1 | Core area; tags per type; DTOs in `org.vcell.api.dto.documents` | as Phase 4 |
 | DOC-2 | Summary records of §4.1; no group members on the wire | P4-4; no domain types on the wire (D-5) |
-| DOC-3 | List order newest first, keyset `(savedAt, id)`; `limit` 500/2000 (#1), 100/1000 (#4) | style §1.2; the desktop pages every version at login |
+| DOC-3 | List order newest first, keyset `(savedAt, id)`; `limit` 500/2000 (#1), 100/1000 (#4). _Decided 2026-12-10 (lead architect, CD-50): the per-list sizes stay as they are._ | style §1.2; the desktop pages every version at login |
 | DOC-4 | List membership by own access; reach only for single reads | a library is what the caller owns or was given; v1 does the same |
 | DOC-5 | Image preview as its own resource (#29, `image/gif` as stored) | keeps list pages small |
 | DOC-6 | Weak `ETag` over (key, `privacy`, `versionFlag`), split as Phase 4; `private, no-cache`; `304` | content immutable; access can change |
 | DOC-7 | `nameContains` needs 3+ characters; `ownerName` exact | bounds vcell-ai's search queries |
 | DOC-8 | Feature groups `documents.library`, `documents.saves` | style §6.3 naming |
-| DOC-9 | A save over the base's lock wait (`WAIT 5`) is `503` with `Retry-After: 2` | Phase 4's lock pattern |
+| DOC-9 | A save over the base's lock wait is `503` with `Retry-After: 2`. _Decided 2026-12-10 (lead architect, CD-56): the wait is **10 s** (`WAIT 10`), as sharing's (`vcell.api.sharing.lock-timeout-seconds`); it was 5 s._ | Phase 4's lock pattern |
 | DOC-10 | At most 4 concurrent saves per pod; over it `503` | heap safety; tuned after step 7's measurement |
 | DOC-11 | Admin reads any document version, changes nothing | P4-24 |
 
@@ -653,6 +655,9 @@ _Decided 2026-12-06 (lead architect): (A). A stale base on #6 is refused with `4
 its existing `ServerRejectedSaveException` handling.
 
 _Decided 2026-12-06 (lead architect): (A). An unchanged save on #6 returns `200` with the base's VCML and creates nothing._
+_2026-12-10 (lead architect, CD-62): a document whose stored math carries old physical-constant values is never
+"unchanged" (§12.1 item 1), so its save is a `201` and a new version, by design: the stored math description is
+authoritative for stored simulations, and re-saving or re-running such a model gives it a new math description._
 
 **Q-5. Atomicity.**
 - (A) keep the incremental child commits and make the final step one guarded transaction (§4.4).
@@ -816,7 +821,10 @@ path RPC and v1 share and v2 #5–#7 will call. Step 7 reruns them against v2 as
    holds only for math generated with the current constants; step 7's equivalence tests must use a stable fixture.
    How many stored documents carry the old constants was not measured; how simulation results follow the re-keyed
    simulations was not checked. A decision for the lead architect, not changed here (the save path is a plan §5.2
-   risky area).
+   risky area). _Decided 2026-12-10 (lead architect, contract defaults CD-62): kept as is, intentionally. The stored
+   math description is authoritative for stored simulations; a model whose math carries old physical-constant values
+   gets a new math description when re-saved or re-run, on purpose, so it correctly never compares as "unchanged"
+   (Q-4)._
 2. **No document version records a branch point.** A new document's `versionPRef` is null, and a new version copies
    its base's (null) value, not the base's key (`DbDriver.java` `insertVersionableInit`, `updateVersionableInit`).
    So §5.1's "a later row's `versionPRef` points at it" refusal, and the matching part of `document-in-use` (§5.2),
@@ -920,4 +928,12 @@ Choices where the design was not explicit (open to the lead architect):
 3. **`SHARED_WITH_ME` excludes the caller's own versions** (they are `MINE`), so the scopes are disjoint except that
    `PUBLIC` includes the caller's own public versions.
 4. **An admin's list is a user's list** (§5.3's table). The admin read of every version applies to single reads only.
+
+_Decided 2026-12-10 (lead architect, contract defaults CD-58): choices 2, 3 and 4 are kept as written._ Checked the same
+day: a list asking for several scopes shows each version once. `listPredicate` joins the scopes as one
+`(… OR … OR …)` condition on the version row, and reads group membership with `EXISTS`, not a join, so a version
+matching two scopes (the caller's own public version: `mine` and `public`) is still one row. The list endpoint (step 5)
+must keep the predicate a `WHERE` condition on the version table: a join to `vc_group` would repeat a version once per
+matching member. No test checks for a repeated row yet (`DocumentAccessSqlTest.list` collects into a set); step 5's
+list test should.
 

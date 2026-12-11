@@ -2,7 +2,7 @@
 
 VCell API
 
-- API version: 1.0.1
+- API version: 2.0.0
 
 VCell API
 

@@ -170,7 +170,7 @@ public class FieldValuesResource {
             + "than one VCell account.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "404", description = "Problem not-found: no such simulation, not one the caller can "
-            + "read, or no such job index. Problem no-results: the simulation has no results for this job.",
+            + "read, or no such job index. " + DatasetInfoResource.NO_RESULTS,
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "406", description = "Problem about:blank: neither JSON nor the Arrow stream is acceptable.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
@@ -239,6 +239,16 @@ public class FieldValuesResource {
         return answer(routingContext, read, form, true);
     }
 
+    /** The {@code 413} of the field-values queries (this one and the field data one): every cap answers 413 (CD-106). */
+    /** {@link #QUERY_TOO_LARGE} without the anonymous clause: field data is never read anonymously (404 instead). */
+    static final String QUERY_TOO_LARGE_SIGNED_IN = "Problem request-too-large: a body over 64 KB (code too-many on "
+            + "field body). Problem too-large: evaluating the functions would take more work than one request may "
+            + "(simplify the function), the JSON form would have more values than its limit (ask for "
+            + "application/vnd.apache.arrow.stream, or for one subdomain), or the field more values than one response "
+            + "may carry (export the results instead).";
+
+    static final String QUERY_TOO_LARGE = QUERY_TOO_LARGE_SIGNED_IN + DataShare.ANONYMOUS_TOO_LARGE_DESCRIPTION;
+
     @POST
     @Path("query")
     @Consumes(MediaType.APPLICATION_JSON)
@@ -277,8 +287,7 @@ public class FieldValuesResource {
             + "two functions, or a function and the results, have the same name (code duplicate); a function does not "
             + "parse, calls a function it may not call, uses a name that is neither the results' nor the query's, uses "
             + "functions in a cycle, or cannot be evaluated on these results (code expression-rejected); more than 50 "
-            + "functions, a body over 64 KB, an expression too large or too deep, or an evaluation over the work limit "
-            + "(code too-many); and, as for getFieldValues, out-of-range, unknown-name (also for a function's domain), "
+            + "functions, or an expression too large or too deep (code too-many); and, as for getFieldValues, out-of-range, unknown-name (also for a function's domain), "
             + "wrong-domain, unsupported-variable and not-spatial.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "401", description = "Problem not-authenticated: a token was sent but is invalid or "
@@ -290,14 +299,11 @@ public class FieldValuesResource {
             + "than one VCell account.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "404", description = "Problem not-found: no such simulation, not one the caller can "
-            + "read, or no such job index. Problem no-results: the simulation has no results for this job.",
+            + "read, or no such job index. " + DatasetInfoResource.NO_RESULTS,
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "406", description = "Problem about:blank: neither JSON nor the Arrow stream is acceptable.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
-    @APIResponse(responseCode = "413", description = "Problem too-large: the JSON form would have more values than its "
-            + "limit (ask for application/vnd.apache.arrow.stream, or for one subdomain), or the field more values "
-            + "than one response may carry (export the results instead)."
-            + DataShare.ANONYMOUS_TOO_LARGE_DESCRIPTION,
+    @APIResponse(responseCode = "413", description = QUERY_TOO_LARGE,
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "411", description = "Problem about:blank: the request has no Content-Length (a chunked "
             + "body); send the body with its length.",
@@ -322,8 +328,10 @@ public class FieldValuesResource {
         // the body as received: FieldValuesQueryBodyLimit has refused a chunked one and a Content-Length over the limit
         // before reading; this holds if a length understated the body
         long bodyBytes = routingContext.request().bytesRead();
-        List<FieldError> errors = bodyBytes > ClientFunctions.MAX_BODY_BYTES
-                ? List.of(ClientFunctions.bodyTooLarge(bodyBytes)) : ClientFunctions.validateQuery(query);
+        if (bodyBytes > ClientFunctions.MAX_BODY_BYTES) {
+            throw TimeSeriesResource.requestTooLarge(List.of(ClientFunctions.bodyTooLarge(bodyBytes)));
+        }
+        List<FieldError> errors = ClientFunctions.validateQuery(query);
         ResolvedDataset dataset = resolve(simulationId, jobIndex, errors);
         FieldRead read = held(routingContext, () -> store.fieldValuesQuery(dataset, query, form));
         // a POST is not cacheable (design §5.2): the valuesVersion is in the body, and no ETag is sent

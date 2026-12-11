@@ -62,7 +62,7 @@ public class ErrorReportBodyLimit {
         if (bytes <= maxBytes) {
             return null;
         }
-        FieldError tooLarge = new FieldError("body", FieldError.TOO_LONG,
+        FieldError tooLarge = new FieldError("body", FieldError.TOO_MANY,
                 "The report is " + bytes + " bytes, over the limit of " + maxBytes + ". Shorten the client log.");
         return problemResponses.of(ProblemType.REQUEST_TOO_LARGE, tooLarge.message(), List.of(tooLarge), null);
     }

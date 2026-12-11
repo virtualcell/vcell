@@ -48,7 +48,7 @@ public final class DatasetVariableMapper {
         if (type.equals(VariableType.CONTOUR_REGION)) return VariableKind.CONTOUR_REGION;
         if (type.equals(VariableType.NONSPATIAL)) return VariableKind.NONSPATIAL;
         if (type.equals(VariableType.POINT_VARIABLE)) return VariableKind.POINT;
-        if (type.equals(VariableType.POSTPROCESSING)) return VariableKind.POSTPROCESSING;
+        if (type.equals(VariableType.POSTPROCESSING)) return VariableKind.POST_PROCESSING;
         if (type.equals(VariableType.UNKNOWN)) return VariableKind.UNDETERMINED;
         throw new IllegalArgumentException("unexpected variable type " + type.getTypeName());
     }
@@ -71,7 +71,7 @@ public final class DatasetVariableMapper {
             case CONTOUR_REGION -> VariableType.CONTOUR_REGION;
             case NONSPATIAL -> VariableType.NONSPATIAL;
             case POINT -> VariableType.POINT_VARIABLE;
-            case POSTPROCESSING -> VariableType.POSTPROCESSING;
+            case POST_PROCESSING -> VariableType.POSTPROCESSING;
             case UNDETERMINED, UNKNOWN -> VariableType.UNKNOWN;
         };
     }
