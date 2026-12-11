@@ -29,6 +29,9 @@ tags:
   description: "Simulation data: the results of simulation runs."
 - name: Field data
   description: "Field data: a user's stored data sets and the documents that use them."
+- name: Dictionary
+  description: "Dictionary: reference compounds, enzymes and proteins, and the reactions\
+    \ saved in BioModels you can read."
 - name: Users & accounts
   description: The signed-in user's account and own settings.
 - name: Server
@@ -8785,7 +8788,8 @@ paths:
         \ The post-processing times can differ from info.times; the images and time\
         \ series of the post-processing results are indexed by these. Readable by\
         \ whoever can read the dataset's info. The ETag depends on the post-processing\
-        \ file; send it back in If-None-Match to get 304 while it has not changed."
+        \ file; send it back in If-None-Match to get 304 while it has not changed.\
+        \ Statistics too many for one response are read a page at a time with statisticsFromTimeIndex."
       operationId: getPostProcessingInfo
       parameters:
       - name: simulationId
@@ -8802,6 +8806,20 @@ paths:
         schema:
           type: string
           example: "0"
+      - name: statisticsFromTimeIndex
+        in: query
+        description: "Optional. The statistics' values start at this post-processing\
+          \ time index and carry as many whole times as fit in one response: every\
+          \ statistic has the same number n of values, those of times from to from\
+          \ + n - 1, so the next page starts at from + n; check that every page has\
+          \ the same postProcessingVersion (the results did not change between pages).\
+          \ At or past the last time, the statistics' names and units without values\
+          \ (the times and images alone). Absent: every value, or 413 if they do not\
+          \ fit."
+        schema:
+          minimum: 0
+          type: integer
+          example: 0
       - name: If-None-Match
         in: header
         description: The ETag of a copy the caller already has; 304 if it has not
@@ -8842,8 +8860,10 @@ paths:
                 type: string
         "400":
           description: "Problem validation-failed: an id in the path is not valid\
-            \ (code invalid-id). The dataset has no post-processing results (code\
-            \ no-output; info.outputs.postProcessing says whether it does)."
+            \ (code invalid-id); statisticsFromTimeIndex is repeated or not a whole\
+            \ number from 0 (code invalid-value). The dataset has no post-processing\
+            \ results (code no-output; info.outputs.postProcessing says whether it\
+            \ does)."
           content:
             application/problem+json:
               schema:
@@ -8888,10 +8908,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         "413":
-          description: "Problem too-large: the statistics have more values than the\
-            \ JSON limit (export the results instead). Also when a caller who is not\
-            \ signed in (no token, or a login with no linked VCell account) asks for\
-            \ more than this server reads for such callers at once: sign in."
+          description: "Problem too-large: without statisticsFromTimeIndex, the statistics\
+            \ have more values than the JSON limit (ask for them a page at a time);\
+            \ with it, more statistics than the limit at a single time (export the\
+            \ results instead). Also when a caller who is not signed in (no token,\
+            \ or a login with no linked VCell account) asks for more than this server\
+            \ reads for such callers at once: sign in."
           content:
             application/problem+json:
               schema:
@@ -10521,6 +10543,649 @@ paths:
       security:
       - openId: []
       - {}
+  /api/v2/dictionary/compounds:
+    get:
+      tags:
+      - Dictionary
+      summary: Search the dictionary's compounds
+      description: "Searches the reference dictionary's compounds whose chosen fields\
+        \ match a name pattern. 'scope' chooses the entries: 'all' (default), 'bound'\
+        \ (only entries linked to a species in some saved model; each item then carries\
+        \ its 'bindingId'), or 'mine' (only entries linked in the caller's own models).\
+        \ Results come in the order of their entry ids. The search reads at most 'limit'\
+        \ names, and an entry has one or more, so when 'truncated' is true the last\
+        \ entry may lack some of its names and more may match. Requires a signed-in\
+        \ user with a linked VCell account: anonymous callers get 401 (not-authenticated),\
+        \ a login with no linked account 403 (account-not-linked)."
+      operationId: listDictionaryCompounds
+      parameters:
+      - name: field
+        in: query
+        description: "The fields to match, repeated (field=name&field=formula); default\
+          \ all. One of: 'name', 'kegg-id', 'cas-id', 'formula'."
+        schema:
+          type: array
+          items:
+            type: string
+      - name: limit
+        in: query
+        description: "At most this many names are read, from 1 to 1000; default 200."
+        schema:
+          format: int32
+          default: 200
+          maximum: 1000
+          minimum: 1
+          type: integer
+      - name: pattern
+        in: query
+        description: "A name pattern in SQL LIKE syntax, compared without regard to\
+          \ case: '%' matches any run of characters, '_' any one character, and '/'\
+          \ makes the next character literal ('/%' is a percent sign, '//' a slash;\
+          \ any other character after '/' is refused). The desktop turns a typed '*'\
+          \ into '%' and searches for the text anywhere when it has no wildcard."
+        required: true
+        schema:
+          maxLength: 255
+          type: string
+          example: '%atp%'
+      - name: scope
+        in: query
+        description: "Which entries: 'all' (default), 'bound' or 'mine'."
+        schema:
+          default: all
+          enum:
+          - all
+          - bound
+          - mine
+          type: string
+      responses:
+        "200":
+          description: The compounds found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DictionaryCompounds'
+        "400":
+          description: "Problem validation-failed, with errors[] naming each invalid\
+            \ parameter: 'pattern' (required, too-long, invalid-value: a '/' not before\
+            \ '%', '_' or '/'), 'field' or 'scope' (invalid-value), 'limit' (invalid-value,\
+            \ out-of-range)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: no valid sign-in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem account-not-linked: the login has no linked VCell\
+            \ account; or forbidden: the login is linked to more than one VCell account."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "426":
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+  /api/v2/dictionary/enzymes:
+    get:
+      tags:
+      - Dictionary
+      summary: Search the dictionary's enzymes
+      description: "Searches the reference dictionary's enzymes whose chosen fields\
+        \ match a name pattern. 'scope' chooses the entries: 'all' (default), 'bound'\
+        \ (only entries linked to a species in some saved model; each item then carries\
+        \ its 'bindingId'), or 'mine' (only entries linked in the caller's own models).\
+        \ Results come in the order of their entry ids. The search reads at most 'limit'\
+        \ names, and an entry has one or more, so when 'truncated' is true the last\
+        \ entry may lack some of its names and more may match. Requires a signed-in\
+        \ user with a linked VCell account: anonymous callers get 401 (not-authenticated),\
+        \ a login with no linked account 403 (account-not-linked)."
+      operationId: listDictionaryEnzymes
+      parameters:
+      - name: field
+        in: query
+        description: "The fields to match, repeated (field=name&field=formula); default\
+          \ all. One of: 'name', 'ec-number', 'systematic-name', 'reaction', 'cas-id'."
+        schema:
+          type: array
+          items:
+            type: string
+      - name: limit
+        in: query
+        description: "At most this many names are read, from 1 to 1000; default 200."
+        schema:
+          format: int32
+          default: 200
+          maximum: 1000
+          minimum: 1
+          type: integer
+      - name: pattern
+        in: query
+        description: "A name pattern in SQL LIKE syntax, compared without regard to\
+          \ case: '%' matches any run of characters, '_' any one character, and '/'\
+          \ makes the next character literal ('/%' is a percent sign, '//' a slash;\
+          \ any other character after '/' is refused). The desktop turns a typed '*'\
+          \ into '%' and searches for the text anywhere when it has no wildcard."
+        required: true
+        schema:
+          maxLength: 255
+          type: string
+          example: '%kinase%'
+      - name: scope
+        in: query
+        description: "Which entries: 'all' (default), 'bound' or 'mine'."
+        schema:
+          default: all
+          enum:
+          - all
+          - bound
+          - mine
+          type: string
+      responses:
+        "200":
+          description: The enzymes found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DictionaryEnzymes'
+        "400":
+          description: "Problem validation-failed, with errors[] naming each invalid\
+            \ parameter: 'pattern' (required, too-long, invalid-value: a '/' not before\
+            \ '%', '_' or '/'), 'field' or 'scope' (invalid-value), 'limit' (invalid-value,\
+            \ out-of-range)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: no valid sign-in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem account-not-linked: the login has no linked VCell\
+            \ account; or forbidden: the login is linked to more than one VCell account."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "426":
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+  /api/v2/dictionary/proteins:
+    get:
+      tags:
+      - Dictionary
+      summary: Search the dictionary's proteins
+      description: "Searches the reference dictionary's proteins whose chosen fields\
+        \ match a name pattern. 'scope' chooses the entries: 'all' (default), 'bound'\
+        \ (only entries linked to a species in some saved model; each item then carries\
+        \ its 'bindingId'), or 'mine' (only entries linked in the caller's own models).\
+        \ Results come in the order of their entry ids. The search reads at most 'limit'\
+        \ names, and an entry has one or more, so when 'truncated' is true the last\
+        \ entry may lack some of its names and more may match. Requires a signed-in\
+        \ user with a linked VCell account: anonymous callers get 401 (not-authenticated),\
+        \ a login with no linked account 403 (account-not-linked)."
+      operationId: listDictionaryProteins
+      parameters:
+      - name: field
+        in: query
+        description: "The fields to match, repeated (field=name&field=formula); default\
+          \ all. One of: 'name', 'organism', 'accession', 'swiss-prot-id', 'keyword',\
+          \ 'description'."
+        schema:
+          type: array
+          items:
+            type: string
+      - name: limit
+        in: query
+        description: "At most this many names are read, from 1 to 1000; default 200."
+        schema:
+          format: int32
+          default: 200
+          maximum: 1000
+          minimum: 1
+          type: integer
+      - name: pattern
+        in: query
+        description: "A name pattern in SQL LIKE syntax, compared without regard to\
+          \ case: '%' matches any run of characters, '_' any one character, and '/'\
+          \ makes the next character literal ('/%' is a percent sign, '//' a slash;\
+          \ any other character after '/' is refused). The desktop turns a typed '*'\
+          \ into '%' and searches for the text anywhere when it has no wildcard."
+        required: true
+        schema:
+          maxLength: 255
+          type: string
+          example: '%actin%'
+      - name: scope
+        in: query
+        description: "Which entries: 'all' (default), 'bound' or 'mine'."
+        schema:
+          default: all
+          enum:
+          - all
+          - bound
+          - mine
+          type: string
+      responses:
+        "200":
+          description: The proteins found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DictionaryProteins'
+        "400":
+          description: "Problem validation-failed, with errors[] naming each invalid\
+            \ parameter: 'pattern' (required, too-long, invalid-value: a '/' not before\
+            \ '%', '_' or '/'), 'field' or 'scope' (invalid-value), 'limit' (invalid-value,\
+            \ out-of-range)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: no valid sign-in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem account-not-linked: the login has no linked VCell\
+            \ account; or forbidden: the login is linked to more than one VCell account."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "426":
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+  /api/v2/dictionary/reaction-sources:
+    get:
+      tags:
+      - Dictionary
+      summary: List BioModels containing reactions
+      description: "For each given reaction, the BioModel versions the caller can\
+        \ read that contain it: the reaction's name and structure type, and the version's\
+        \ name, owner and save day. A reaction no readable version contains, or that\
+        \ does not exist, is left out. Requires a signed-in user with a linked VCell\
+        \ account: anonymous callers get 401 (not-authenticated), a login with no\
+        \ linked account 403 (account-not-linked)."
+      operationId: listReactionSources
+      parameters:
+      - name: reactionId
+        in: query
+        description: "A reaction id, repeated, 1 to 200."
+        required: true
+        schema:
+          type: array
+          items:
+            type: string
+      responses:
+        "200":
+          description: The versions that contain the reactions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReactionSources'
+        "400":
+          description: "Problem validation-failed, with errors[] naming 'reactionId'\
+            \ (required, too-many, invalid-id)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: no valid sign-in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem account-not-linked: the login has no linked VCell\
+            \ account; or forbidden: the login is linked to more than one VCell account."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "426":
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+  /api/v2/dictionary/reactions:
+    get:
+      tags:
+      - Dictionary
+      summary: Search reactions in saved models
+      description: "Searches the reactions saved in BioModel versions the caller can\
+        \ read (their own, shared with them, or public): one item per reaction and\
+        \ version, by reaction id. A search names species either for any participant\
+        \ ('participantName', 'participantDictionaryId') or by role (reactant or flux,\
+        \ catalyst, product), not both; within a role a name and an entry match either,\
+        \ and roles must all match. A search that names nothing returns every readable\
+        \ reaction, up to 'limit'. Administrators search as users do. Requires a signed-in\
+        \ user with a linked VCell account: anonymous callers get 401 (not-authenticated),\
+        \ a login with no linked account 403 (account-not-linked)."
+      operationId: listModelReactions
+      parameters:
+      - name: catalystDictionaryId
+        in: query
+        description: "A catalyst's dictionary entry: a compound, enzyme or protein\
+          \ id, matched against the species bound to it."
+        schema:
+          type: string
+          example: "1004"
+      - name: catalystName
+        in: query
+        description: "A catalyst's name pattern. A name pattern in SQL LIKE syntax,\
+          \ compared without regard to case: '%' matches any run of characters and\
+          \ '_' any one character. There is no escape character: every other character,\
+          \ '/' included, is literal."
+        schema:
+          maxLength: 255
+          type: string
+      - name: limit
+        in: query
+        description: "At most this many reactions, from 1 to 5000; default 1000."
+        schema:
+          format: int32
+          default: 1000
+          maximum: 5000
+          minimum: 1
+          type: integer
+      - name: participantDictionaryId
+        in: query
+        description: "Any participant's dictionary entry: a compound, enzyme or protein\
+          \ id, matched against the species bound to it."
+        schema:
+          type: string
+          example: "1004"
+      - name: participantName
+        in: query
+        description: "Any participant's name pattern. A name pattern in SQL LIKE syntax,\
+          \ compared without regard to case: '%' matches any run of characters and\
+          \ '_' any one character. There is no escape character: every other character,\
+          \ '/' included, is literal."
+        schema:
+          maxLength: 255
+          type: string
+      - name: productDictionaryId
+        in: query
+        description: "A product's dictionary entry: a compound, enzyme or protein\
+          \ id, matched against the species bound to it."
+        schema:
+          type: string
+          example: "1004"
+      - name: productName
+        in: query
+        description: "A product's name pattern. A name pattern in SQL LIKE syntax,\
+          \ compared without regard to case: '%' matches any run of characters and\
+          \ '_' any one character. There is no escape character: every other character,\
+          \ '/' included, is literal."
+        schema:
+          maxLength: 255
+          type: string
+      - name: reactantDictionaryId
+        in: query
+        description: "A reactant's (or a flux's) dictionary entry: a compound, enzyme\
+          \ or protein id, matched against the species bound to it."
+        schema:
+          type: string
+          example: "1004"
+      - name: reactantName
+        in: query
+        description: "A reactant's (or a flux's) name pattern. A name pattern in SQL\
+          \ LIKE syntax, compared without regard to case: '%' matches any run of characters\
+          \ and '_' any one character. There is no escape character: every other character,\
+          \ '/' included, is literal."
+        schema:
+          maxLength: 255
+          type: string
+      responses:
+        "200":
+          description: The reactions found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelReactions'
+        "400":
+          description: "Problem validation-failed, with errors[] naming each invalid\
+            \ parameter: a name (too-long), a dictionary id (invalid-id), 'participantName'\
+            \ or 'participantDictionaryId' (invalid-value: given with a role), 'limit'\
+            \ (invalid-value, out-of-range)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: no valid sign-in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem account-not-linked: the login has no linked VCell\
+            \ account; or forbidden: the login is linked to more than one VCell account."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "426":
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+  /api/v2/dictionary/reactions/{reactionId}/model:
+    get:
+      tags:
+      - Dictionary
+      summary: Get a reaction's model as VCML
+      description: "Returns, as a VCML <Model> element, the whole physiology (species,\
+        \ structures and reactions) of the BioModel that contains the reaction, so\
+        \ a client can copy the reaction with its kinetics. Readable when the caller\
+        \ can read a BioModel version that contains it (its owner, members of the\
+        \ group it is shared with, anyone when it is public, administrators); anyone\
+        \ else gets 404 (not-found), as for a reaction that does not exist. Requires\
+        \ a signed-in user with a linked VCell account: anonymous callers get 401\
+        \ (not-authenticated), a login with no linked account 403 (account-not-linked)."
+      operationId: getModelReactionModelVcml
+      parameters:
+      - name: reactionId
+        in: path
+        description: The reaction.
+        required: true
+        schema:
+          type: string
+          example: "91347998"
+      responses:
+        "200":
+          description: "The physiology, as VCML."
+          content:
+            application/xml:
+              schema:
+                type: string
+        "400":
+          description: "Problem validation-failed: the reaction id is not a number\
+            \ (errors[] code invalid-id)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: no valid sign-in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem account-not-linked: the login has no linked VCell\
+            \ account; or forbidden: the login is linked to more than one VCell account."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "404":
+          description: "Problem not-found: no such reaction, or not one the caller\
+            \ can read."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "426":
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+  /api/v2/dictionary/species-name-matches:
+    get:
+      tags:
+      - Dictionary
+      summary: Find BioModels by species names
+      description: "Returns the BioModel versions the caller can read (their own,\
+        \ shared with them, or public) that have, for every 'speciesName' pattern,\
+        \ a species whose name matches it, newest first, at most 'limit'. Requires\
+        \ a signed-in user with a linked VCell account: anonymous callers get 401\
+        \ (not-authenticated), a login with no linked account 403 (account-not-linked)."
+      operationId: listSpeciesNameMatches
+      parameters:
+      - name: limit
+        in: query
+        description: "At most this many versions, from 1 to 10000; default 1000."
+        schema:
+          format: int32
+          default: 1000
+          maximum: 10000
+          minimum: 1
+          type: integer
+      - name: speciesName
+        in: query
+        description: "A species name pattern, repeated, 1 to 20; every one must match\
+          \ a species of the BioModel. A name pattern in SQL LIKE syntax, compared\
+          \ without regard to case: '%' matches any run of characters, '_' any one\
+          \ character, and '/' makes the next character literal ('/%' is a percent\
+          \ sign, '//' a slash; any other character after '/' is refused). The desktop\
+          \ turns a typed '*' into '%' and searches for the text anywhere when it\
+          \ has no wildcard."
+        required: true
+        schema:
+          type: array
+          items:
+            type: string
+      responses:
+        "200":
+          description: The matching BioModel versions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SpeciesNameMatches'
+        "400":
+          description: "Problem validation-failed, with errors[] naming each invalid\
+            \ parameter: 'speciesName' (required, too-many, too-long, invalid-value:\
+            \ a '/' not before '%', '_' or '/'), 'limit' (invalid-value, out-of-range)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: no valid sign-in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem account-not-linked: the login has no linked VCell\
+            \ account; or forbidden: the login is linked to more than one VCell account."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "426":
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
   /api/v2/field-data/{fieldDataId}/referencing-documents:
     get:
       tags:
@@ -13610,6 +14275,183 @@ components:
       - WORKEREVENT_FAILURE
       - JOB_FAILED
       type: string
+    DictionaryCompound:
+      description: A compound of the reference dictionary (KEGG).
+      required:
+      - compoundId
+      - keggId
+      - names
+      type: object
+      properties:
+        compoundId:
+          description: The dictionary entry's id.
+          type: string
+          example: "1004"
+        keggId:
+          description: The KEGG compound id.
+          type: string
+          example: C00002
+        names:
+          description: "The compound's names, the preferred name first. Never empty."
+          type: array
+          items:
+            type: string
+        formula:
+          description: The chemical formula.
+          type: string
+          example: C10H16N5O13P3
+        casId:
+          description: The CAS registry number.
+          type: string
+          example: 56-65-5
+        bindingId:
+          description: "The binding that links this entry to species in saved models,\
+            \ when the search asked for bound entries (scope 'bound' or 'mine'); null\
+            \ otherwise."
+          type: string
+          example: "1200345"
+    DictionaryCompounds:
+      description: "The compounds a dictionary search found, in the order of their\
+        \ entry ids. The search reads at most 'limit' names (one entry has one or\
+        \ more names), so when 'truncated' is true the last entry may lack some of\
+        \ its names and more entries may match: narrow the pattern."
+      required:
+      - items
+      - truncated
+      type: object
+      properties:
+        items:
+          description: The entries found; an empty list when none.
+          type: array
+          items:
+            $ref: '#/components/schemas/DictionaryCompound'
+        truncated:
+          description: "True when the search stopped at 'limit' names: there may be\
+            \ more matches, and the last entry may lack some of its names."
+          type: boolean
+    DictionaryEnzyme:
+      description: An enzyme of the reference dictionary (KEGG).
+      required:
+      - enzymeId
+      - ecNumber
+      - names
+      type: object
+      properties:
+        enzymeId:
+          description: The dictionary entry's id.
+          type: string
+          example: "2017"
+        ecNumber:
+          description: The EC number.
+          type: string
+          example: 2.7.1.1
+        names:
+          description: "The enzyme's names, the preferred name first. Never empty."
+          type: array
+          items:
+            type: string
+        reaction:
+          description: "The reaction the enzyme catalyses, as KEGG writes it."
+          type: string
+        systematicName:
+          description: The systematic name.
+          type: string
+          example: ATP:D-hexose 6-phosphotransferase
+        casId:
+          description: The CAS registry number.
+          type: string
+          example: 9001-51-8
+        bindingId:
+          description: "The binding that links this entry to species in saved models,\
+            \ when the search asked for bound entries (scope 'bound' or 'mine'); null\
+            \ otherwise."
+          type: string
+          example: "1200346"
+    DictionaryEnzymes:
+      description: "The enzymes a dictionary search found, in the order of their entry\
+        \ ids. The search reads at most 'limit' names (one entry has one or more names),\
+        \ so when 'truncated' is true the last entry may lack some of its names and\
+        \ more entries may match: narrow the pattern."
+      required:
+      - items
+      - truncated
+      type: object
+      properties:
+        items:
+          description: The entries found; an empty list when none.
+          type: array
+          items:
+            $ref: '#/components/schemas/DictionaryEnzyme'
+        truncated:
+          description: "True when the search stopped at 'limit' names: there may be\
+            \ more matches, and the last entry may lack some of its names."
+          type: boolean
+    DictionaryProtein:
+      description: A protein of the reference dictionary (Swiss-Prot).
+      required:
+      - proteinId
+      - swissProtId
+      - names
+      type: object
+      properties:
+        proteinId:
+          description: The dictionary entry's id.
+          type: string
+          example: "3051"
+        swissProtId:
+          description: The Swiss-Prot entry name.
+          type: string
+          example: KHK_HUMAN
+        names:
+          description: "The protein's names, the preferred name first. Never empty."
+          type: array
+          items:
+            type: string
+        organism:
+          description: The organism.
+          type: string
+          example: Homo sapiens (Human)
+        accession:
+          description: The accession number.
+          type: string
+          example: P50053
+        keywords:
+          description: "The keywords, as Swiss-Prot lists them."
+          type: string
+        description:
+          description: The description.
+          type: string
+        molecularWeight:
+          format: double
+          description: The molecular weight in daltons; null when the dictionary does
+            not record it.
+          type: number
+          example: 32713
+        bindingId:
+          description: "The binding that links this entry to species in saved models,\
+            \ when the search asked for bound entries (scope 'bound' or 'mine'); null\
+            \ otherwise."
+          type: string
+          example: "1200347"
+    DictionaryProteins:
+      description: "The proteins a dictionary search found, in the order of their\
+        \ entry ids. The search reads at most 'limit' names (one entry has one or\
+        \ more names), so when 'truncated' is true the last entry may lack some of\
+        \ its names and more entries may match: narrow the pattern."
+      required:
+      - items
+      - truncated
+      type: object
+      properties:
+        items:
+          description: The entries found; an empty list when none.
+          type: array
+          items:
+            $ref: '#/components/schemas/DictionaryProtein'
+        truncated:
+          description: "True when the search stopped at 'limit' names: there may be\
+            \ more matches, and the last entry may lack some of its names."
+          type: boolean
     DocumentAccess:
       description: "Who may read a document version. The same body is read and written:\
         \ a replace sets the whole setting at once."
@@ -14686,6 +15528,10 @@ components:
       - volume
       - membrane
       type: string
+    LocalDate:
+      format: date
+      type: string
+      example: 2022-03-10
     MathModelChildSummary:
       type: object
       properties:
@@ -15095,6 +15941,93 @@ components:
           items:
             format: int32
             type: integer
+    ModelReaction:
+      description: "A reaction saved in a BioModel version: one item per reaction\
+        \ and BioModel version that contains it."
+      required:
+      - reactionId
+      - name
+      - bioModelId
+      - structureId
+      - participants
+      type: object
+      properties:
+        reactionId:
+          description: The reaction's id.
+          type: string
+          example: "91347998"
+        name:
+          description: The reaction's name.
+          type: string
+          example: r0
+        type:
+          description: The kind of reaction; null when the database records none that
+            this server knows.
+          type: string
+          allOf:
+          - $ref: '#/components/schemas/ModelReactionType'
+        bioModelId:
+          description: The BioModel version that contains the reaction.
+          type: string
+          example: "201234567"
+        structureId:
+          description: The id of the structure (compartment or membrane) the reaction
+            is in.
+          type: string
+          example: "91347990"
+        participants:
+          description: "The reaction's species, fluxes first, then by role and name."
+          type: array
+          items:
+            $ref: '#/components/schemas/ModelReactionParticipant'
+    ModelReactionParticipant:
+      description: One species of a saved reaction.
+      required:
+      - speciesContextName
+      - role
+      - stoichiometry
+      type: object
+      properties:
+        speciesContextName:
+          description: The species' name in the model (its species context).
+          type: string
+          example: Ca_cyt
+        role:
+          description: The species' role in the reaction.
+          type: string
+          allOf:
+          - $ref: '#/components/schemas/ReactionParticipantRole'
+        stoichiometry:
+          format: int32
+          description: "The stoichiometry: at least 1 for a reactant or product, 0\
+            \ for a catalyst, 1 for a flux."
+          type: integer
+          example: 1
+    ModelReactionType:
+      description: "The kind of reaction: a simple reaction or a flux across a membrane,\
+        \ reversible or not. A client must accept values it does not know."
+      enum:
+      - simple-reversible
+      - simple-irreversible
+      - flux-reversible
+      - flux-irreversible
+      type: string
+    ModelReactions:
+      description: "The saved reactions a search found, by reaction id and then BioModel\
+        \ version id, at most 'limit'."
+      required:
+      - items
+      - truncated
+      type: object
+      properties:
+        items:
+          description: The reactions found; an empty list when none.
+          type: array
+          items:
+            $ref: '#/components/schemas/ModelReaction'
+        truncated:
+          description: "True when more reactions match than 'limit': narrow the search."
+          type: boolean
     ModelType:
       enum:
       - BIOMODEL
@@ -15914,6 +16847,72 @@ components:
           items:
             format: int64
             type: integer
+    ReactionParticipantRole:
+      description: "The role of a species in a reaction: 'flux' is the species a flux\
+        \ carries across a membrane. A client must accept values it does not know."
+      enum:
+      - reactant
+      - product
+      - catalyst
+      - flux
+      type: string
+    ReactionSource:
+      description: A BioModel version the caller can read that contains a saved reaction.
+      required:
+      - reactionId
+      - reactionName
+      - structureType
+      - bioModelName
+      - ownerId
+      - ownerName
+      - bioModelSavedOn
+      type: object
+      properties:
+        reactionId:
+          description: The reaction's id.
+          type: string
+          example: "91347998"
+        reactionName:
+          description: The reaction's name.
+          type: string
+          example: r0
+        structureType:
+          description: "The kind of structure the reaction is in, as stored: 'feature'\
+            \ (a compartment), 'membrane' or 'contour'."
+          type: string
+          example: feature
+        bioModelName:
+          description: The BioModel's name.
+          type: string
+          example: Calcium wave
+        ownerId:
+          description: The id of the BioModel's owner.
+          type: string
+          example: "7"
+        ownerName:
+          description: The user name of the BioModel's owner.
+          type: string
+          example: jdoe
+        bioModelSavedOn:
+          description: The day the BioModel version was saved.
+          type: string
+          allOf:
+          - $ref: '#/components/schemas/LocalDate'
+          example: 2026-03-01
+    ReactionSources:
+      description: "The BioModel versions the caller can read that contain the asked-for\
+        \ reactions, by reaction id. A reaction no readable version contains is left\
+        \ out."
+      required:
+      - items
+      type: object
+      properties:
+        items:
+          description: One item per reaction and BioModel version; an empty list when
+            none.
+          type: array
+          items:
+            $ref: '#/components/schemas/ReactionSource'
     ReferenceVariable:
       type: object
       properties:
@@ -16809,6 +17808,22 @@ components:
           default: Volume
           type: string
         symmetric:
+          type: boolean
+    SpeciesNameMatches:
+      description: "The BioModel versions the caller can read that have, for every\
+        \ pattern, a species whose name matches it. Newest first, at most 'limit'."
+      required:
+      - bioModelIds
+      - truncated
+      type: object
+      properties:
+        bioModelIds:
+          description: The BioModel version ids; an empty list when none.
+          type: array
+          items:
+            type: string
+        truncated:
+          description: True when there are more matching versions than 'limit'.
           type: boolean
     Spline:
       required:

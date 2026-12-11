@@ -35,6 +35,13 @@ docs/DatasetInfo.md
 docs/DatasetOutputs.md
 docs/DatasetVariable.md
 docs/DetailedState.md
+docs/DictionaryApi.md
+docs/DictionaryCompound.md
+docs/DictionaryCompounds.md
+docs/DictionaryEnzyme.md
+docs/DictionaryEnzymes.md
+docs/DictionaryProtein.md
+docs/DictionaryProteins.md
 docs/DocumentAccess.md
 docs/DocumentGeometries.md
 docs/DocumentGeometry.md
@@ -103,6 +110,10 @@ docs/MeshMembraneElements.md
 docs/MeshSubdomain.md
 docs/MeshSummary.md
 docs/MeshVolumeElements.md
+docs/ModelReaction.md
+docs/ModelReactionParticipant.md
+docs/ModelReactionType.md
+docs/ModelReactions.md
 docs/ModelType.md
 docs/MyAccount.md
 docs/N5ExportRequest.md
@@ -139,6 +150,9 @@ docs/Publication.md
 docs/PublicationInfoRep.md
 docs/PublicationResourceApi.md
 docs/PublishModelsRequest.md
+docs/ReactionParticipantRole.md
+docs/ReactionSource.md
+docs/ReactionSources.md
 docs/ReferenceVariable.md
 docs/ReferenceVariableReferenceVariableType.md
 docs/ReferencingDocument.md
@@ -180,6 +194,7 @@ docs/SpatialSelection.md
 docs/SpatialSelectionContour.md
 docs/SpatialSelectionMembrane.md
 docs/SpatialSelectionVolume.md
+docs/SpeciesNameMatches.md
 docs/Spline.md
 docs/StandardExportInfo.md
 docs/Status.md
@@ -237,6 +252,7 @@ vcell_client/api/admin_api.py
 vcell_client/api/admin_resource_api.py
 vcell_client/api/bio_model_resource_api.py
 vcell_client/api/bio_models_api.py
+vcell_client/api/dictionary_api.py
 vcell_client/api/export_resource_api.py
 vcell_client/api/field_data_api.py
 vcell_client/api/field_data_resource_api.py
@@ -292,6 +308,12 @@ vcell_client/models/dataset_info.py
 vcell_client/models/dataset_outputs.py
 vcell_client/models/dataset_variable.py
 vcell_client/models/detailed_state.py
+vcell_client/models/dictionary_compound.py
+vcell_client/models/dictionary_compounds.py
+vcell_client/models/dictionary_enzyme.py
+vcell_client/models/dictionary_enzymes.py
+vcell_client/models/dictionary_protein.py
+vcell_client/models/dictionary_proteins.py
 vcell_client/models/document_access.py
 vcell_client/models/document_geometries.py
 vcell_client/models/document_geometry.py
@@ -351,6 +373,10 @@ vcell_client/models/mesh_membrane_elements.py
 vcell_client/models/mesh_subdomain.py
 vcell_client/models/mesh_summary.py
 vcell_client/models/mesh_volume_elements.py
+vcell_client/models/model_reaction.py
+vcell_client/models/model_reaction_participant.py
+vcell_client/models/model_reaction_type.py
+vcell_client/models/model_reactions.py
 vcell_client/models/model_type.py
 vcell_client/models/my_account.py
 vcell_client/models/n5_export_request.py
@@ -385,6 +411,9 @@ vcell_client/models/problem.py
 vcell_client/models/publication.py
 vcell_client/models/publication_info_rep.py
 vcell_client/models/publish_models_request.py
+vcell_client/models/reaction_participant_role.py
+vcell_client/models/reaction_source.py
+vcell_client/models/reaction_sources.py
 vcell_client/models/reference_variable.py
 vcell_client/models/reference_variable_reference_variable_type.py
 vcell_client/models/referencing_document.py
@@ -421,6 +450,7 @@ vcell_client/models/spatial_selection_contour.py
 vcell_client/models/spatial_selection_membrane.py
 vcell_client/models/spatial_selection_volume.py
 vcell_client/models/specialclaim.py
+vcell_client/models/species_name_matches.py
 vcell_client/models/spline.py
 vcell_client/models/standard_export_info.py
 vcell_client/models/status.py

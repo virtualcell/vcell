@@ -903,6 +903,13 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
    time; and a body over 64 KB (field `body`, code `too-many`) is reached long before the 65,536-index limit (each
    index takes at least two bytes of JSON; about 20,000 small indices fit). _Conformed 2026-12-10 to CD-48 with
    CD-106:_ the body, 16 variables and 65,536 indices each answer `413 request-too-large` (they were `400 too-many`).
+   _Added 2026-12-11 (coordinator default, for Jim to confirm):_ P1 takes an optional `statisticsFromTimeIndex`. The
+   statistics' values start at that time and carry as many whole times as fit within `json-max-values`; at or past the
+   last time, the statistics' names and units without values. So the facade reads the times and images without the
+   statistics, and an info operation pages through statistics RPC answers but one response cannot carry (§5.3's
+   P1 cap made every post-processing operation of such a run fail over v2). One optional parameter on the existing
+   operation, no DTO change: the smaller contract change than a statistics endpoint or a variable-subset filter (a
+   subset would still exceed the cap for one channel over many times). Absent, P1 answers as before.
 7. **Clients and contract.** `tools/openapi-clients.sh --update-spec`, the three clients, `mvn compile test-compile
    -pl vcell-rest -am`; manifest: v1 `exportN5` → `replaced` by `createN5Export`, `exportStatus` → `replaced` by
    `getExport` (with `listMyEvents`); the "v2 operations that replace v0 or RPC" rows for D17 and D18.

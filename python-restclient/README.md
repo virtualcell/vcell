@@ -104,6 +104,13 @@ Class | Method | HTTP request | Description
 *BioModelResourceApi* | [**get_bio_model_summary**](docs/BioModelResourceApi.md#get_bio_model_summary) | **GET** /api/v1/bioModel/{bioModelID}/summary | All of the text based information about a BioModel (summary, version, publication status, etc...), but not the actual BioModel itself.
 *BioModelResourceApi* | [**get_bio_model_vcml**](docs/BioModelResourceApi.md#get_bio_model_vcml) | **GET** /api/v1/bioModel/{bioModelID}/vcml_download | Get the BioModel in VCML format.
 *BioModelResourceApi* | [**save_bio_model**](docs/BioModelResourceApi.md#save_bio_model) | **POST** /api/v1/bioModel | Save&#39;s the given BioModel. Optional parameters of name and simulations to update due to math changes. Returns saved BioModel as VCML.
+*DictionaryApi* | [**get_model_reaction_model_vcml**](docs/DictionaryApi.md#get_model_reaction_model_vcml) | **GET** /api/v2/dictionary/reactions/{reactionId}/model | Get a reaction&#39;s model as VCML
+*DictionaryApi* | [**list_dictionary_compounds**](docs/DictionaryApi.md#list_dictionary_compounds) | **GET** /api/v2/dictionary/compounds | Search the dictionary&#39;s compounds
+*DictionaryApi* | [**list_dictionary_enzymes**](docs/DictionaryApi.md#list_dictionary_enzymes) | **GET** /api/v2/dictionary/enzymes | Search the dictionary&#39;s enzymes
+*DictionaryApi* | [**list_dictionary_proteins**](docs/DictionaryApi.md#list_dictionary_proteins) | **GET** /api/v2/dictionary/proteins | Search the dictionary&#39;s proteins
+*DictionaryApi* | [**list_model_reactions**](docs/DictionaryApi.md#list_model_reactions) | **GET** /api/v2/dictionary/reactions | Search reactions in saved models
+*DictionaryApi* | [**list_reaction_sources**](docs/DictionaryApi.md#list_reaction_sources) | **GET** /api/v2/dictionary/reaction-sources | List BioModels containing reactions
+*DictionaryApi* | [**list_species_name_matches**](docs/DictionaryApi.md#list_species_name_matches) | **GET** /api/v2/dictionary/species-name-matches | Find BioModels by species names
 *ExportResourceApi* | [**export_n5**](docs/ExportResourceApi.md#export_n5) | **POST** /api/v1/export/N5 | 
 *ExportResourceApi* | [**export_status**](docs/ExportResourceApi.md#export_status) | **GET** /api/v1/export/status | 
 *FieldDataResourceApi* | [**advanced_create**](docs/FieldDataResourceApi.md#advanced_create) | **POST** /api/v1/fieldData/advancedCreate | Create Field Data with granular detail in one request.The following files are accepted: .tif and .zip.
@@ -250,6 +257,12 @@ Class | Method | HTTP request | Description
  - [DatasetOutputs](docs/DatasetOutputs.md)
  - [DatasetVariable](docs/DatasetVariable.md)
  - [DetailedState](docs/DetailedState.md)
+ - [DictionaryCompound](docs/DictionaryCompound.md)
+ - [DictionaryCompounds](docs/DictionaryCompounds.md)
+ - [DictionaryEnzyme](docs/DictionaryEnzyme.md)
+ - [DictionaryEnzymes](docs/DictionaryEnzymes.md)
+ - [DictionaryProtein](docs/DictionaryProtein.md)
+ - [DictionaryProteins](docs/DictionaryProteins.md)
  - [DocumentAccess](docs/DocumentAccess.md)
  - [DocumentGeometries](docs/DocumentGeometries.md)
  - [DocumentGeometry](docs/DocumentGeometry.md)
@@ -309,6 +322,10 @@ Class | Method | HTTP request | Description
  - [MeshSubdomain](docs/MeshSubdomain.md)
  - [MeshSummary](docs/MeshSummary.md)
  - [MeshVolumeElements](docs/MeshVolumeElements.md)
+ - [ModelReaction](docs/ModelReaction.md)
+ - [ModelReactionParticipant](docs/ModelReactionParticipant.md)
+ - [ModelReactionType](docs/ModelReactionType.md)
+ - [ModelReactions](docs/ModelReactions.md)
  - [ModelType](docs/ModelType.md)
  - [MyAccount](docs/MyAccount.md)
  - [N5ExportRequest](docs/N5ExportRequest.md)
@@ -343,6 +360,9 @@ Class | Method | HTTP request | Description
  - [Publication](docs/Publication.md)
  - [PublicationInfoRep](docs/PublicationInfoRep.md)
  - [PublishModelsRequest](docs/PublishModelsRequest.md)
+ - [ReactionParticipantRole](docs/ReactionParticipantRole.md)
+ - [ReactionSource](docs/ReactionSource.md)
+ - [ReactionSources](docs/ReactionSources.md)
  - [ReferenceVariable](docs/ReferenceVariable.md)
  - [ReferenceVariableReferenceVariableType](docs/ReferenceVariableReferenceVariableType.md)
  - [ReferencingDocument](docs/ReferencingDocument.md)
@@ -379,6 +399,7 @@ Class | Method | HTTP request | Description
  - [SpatialSelectionContour](docs/SpatialSelectionContour.md)
  - [SpatialSelectionMembrane](docs/SpatialSelectionMembrane.md)
  - [SpatialSelectionVolume](docs/SpatialSelectionVolume.md)
+ - [SpeciesNameMatches](docs/SpeciesNameMatches.md)
  - [Spline](docs/Spline.md)
  - [StandardExportInfo](docs/StandardExportInfo.md)
  - [Status](docs/Status.md)
