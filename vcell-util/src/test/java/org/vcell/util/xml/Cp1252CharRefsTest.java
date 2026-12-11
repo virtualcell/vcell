@@ -60,11 +60,12 @@ public class Cp1252CharRefsTest {
 		}
 	}
 
-	/** An unpaired surrogate is not a character a document can hold; it is passed through, not turned into a reference. */
+	/** Characters no XML document can hold are passed through, not turned into references a parser would reject. */
 	@Test
-	public void unpairedSurrogatesArePassedThrough() {
+	public void nonXmlCharactersArePassedThrough() {
 		assertEquals("a\uD83Db &#8315;", Cp1252CharRefs.escape("a\uD83Db \u207B"));
 		assertEquals("a\uDE00", Cp1252CharRefs.escape("a\uDE00"));
+		assertEquals("\uFFFE\uFFFF &#65533; &#64976;", Cp1252CharRefs.escape("\uFFFE\uFFFF \uFFFD \uFDD0"));
 	}
 
 	/** A parser turns the references back into the original text, in element text and in attribute values. */

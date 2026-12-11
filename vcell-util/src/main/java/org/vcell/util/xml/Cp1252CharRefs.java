@@ -65,7 +65,9 @@ public final class Cp1252CharRefs {
 	/**
 	 * Writes every character that Windows-1252 lacks as a decimal XML numeric character reference.
 	 * A supplementary character (a surrogate pair, e.g. an emoji) becomes one reference to its code point.
-	 * An unpaired surrogate, which no XML document can contain, is left as it is.
+	 * The input is expected to be XML text (as JDOM writes it): characters no XML document may contain, an
+	 * unpaired surrogate or U+FFFE/U+FFFF, are left as they are, because a reference to them would make the
+	 * document unparseable.
 	 *
 	 * @param xml an XML document or fragment, may be null
 	 * @return {@code xml} itself if it holds only Windows-1252 characters, otherwise an escaped copy
@@ -91,7 +93,7 @@ public final class Cp1252CharRefs {
 			} else if (Character.isHighSurrogate(ch) && i + 1 < length && Character.isLowSurrogate(xml.charAt(i + 1))) {
 				sb.append("&#").append(Character.toCodePoint(ch, xml.charAt(i + 1))).append(';');
 				i++;
-			} else if (Character.isSurrogate(ch)) {
+			} else if (Character.isSurrogate(ch) || ch == '\uFFFE' || ch == '\uFFFF') {
 				sb.append(ch);
 			} else {
 				sb.append("&#").append((int) ch).append(';');

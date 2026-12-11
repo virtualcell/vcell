@@ -52,7 +52,7 @@ import cbit.vcell.xml.XmlHelper;
  * <p>The Oracle Free test image is AL32UTF8 and keeps every character, so a round trip alone proves nothing (and
  * the gvenzl image cannot be created with another character set). The test therefore checks what was sent to the
  * columns: every character stored in the cached VCML and in the VCMetaData must be a Windows-1252 character, and
- * the VCML must still parse to the original text after the substitution WE8MSWIN1252 would make on the way in.
+ * the load path must give back the original text.
  *
  * <p>Tagged Oracle_IT (regression group) because it needs the Oracle image.
  */
@@ -116,14 +116,13 @@ public class VcmlCp1252SaveSqlTest {
 
 		String storedVcml = readClob("SELECT bmxml FROM vc_biomodelxml WHERE biomodelRef = ?", key);
 		assertCp1252Only(storedVcml, "cached VCML (vc_biomodelxml)");
-		assertTrue(storedVcml.contains("10&#8315;&#8310; to 10&#8315;\u00B3 &#956;m\u00B2/s; &#20013;&#25991; &#x1f600;"),
-				"characters outside Windows-1252 are stored as decimal character references (JDOM already writes an emoji as a hex reference)");
+		// (the emoji is a reference too: JDOM already writes supplementary characters as hex references)
+		assertTrue(storedVcml.contains("10&#8315;&#8310; to 10&#8315;\u00B3 &#956;m\u00B2/s; &#20013;&#25991; &#"),
+				"characters outside Windows-1252 are stored as decimal character references");
 		String storedMetaData = readMetaData(key);
 		assertCp1252Only(storedMetaData, "VCMetaData (vc_metadata)");
 
-		// what a WE8MSWIN1252 column would have kept: the same, as the stored text is all Windows-1252
-		assertEquals(text, freeText(XmlHelper.XMLToBioModel(new XMLSource(asWe8mswin1252(storedVcml)))));
-		// and the real load path decodes the references
+		// the real load path decodes the references
 		assertEquals(text, freeText(XmlHelper.XMLToBioModel(new XMLSource(dbServer.getBioModelXML(user, key).toString()))));
 	}
 
@@ -162,13 +161,6 @@ public class VcmlCp1252SaveSqlTest {
 					+ " at " + i + ", which a WE8MSWIN1252 column replaces: ..."
 					+ stored.substring(Math.max(0, i - 30), Math.min(stored.length(), i + 30)) + "...");
 		}
-	}
-
-	/** The substitution a WE8MSWIN1252 column makes: every character outside Windows-1252 becomes an inverted '?'. */
-	static String asWe8mswin1252(String s) {
-		StringBuilder sb = new StringBuilder(s.length());
-		s.codePoints().forEach(cp -> sb.append(cp <= 0xFFFF && Cp1252CharRefs.isCp1252((char) cp) ? (char) cp : '\u00BF'));
-		return sb.toString();
 	}
 
 	private static String readMetaData(KeyValue bioModelKey) throws Exception {

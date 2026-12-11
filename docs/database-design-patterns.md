@@ -873,6 +873,9 @@ reader decodes:
   is stored byte for byte as before. Apply it on the Oracle branch only: PostgreSQL is UTF-8.
   Written this way: the cached VCML (`DbDriver.insertVersionableXML`) and the VCMetaData
   (`VCMetaDataTable.insertVCMetaData`). Test: `VcmlCp1252SaveSqlTest` (`Oracle_IT`).
+  Not yet: the smaller XML fragments in relational columns (application components, analysis tasks, output
+  functions, diagrams, rule-based model XML). They hold mostly identifiers, but a save re-reads them into the cached
+  VCML, and a cache rebuild reads them, so free text in them is still lost.
 - **JSON**: escape non-ASCII as `\uXXXX`.
 - **Plain text** (names, version annotations, publication fields, …): no escaping yet. These columns lose characters
   outside Windows-1252 today, and a save re-reads several of them (the version annotation, i.e. the description,
