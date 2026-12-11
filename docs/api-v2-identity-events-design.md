@@ -271,9 +271,14 @@ _As built (EV-1, 2026-12-10), behind the desktop switch `vcell.desktop.eventsV2`
 
   Otherwise no `/api/v0/events` request is made. Only those events are delivered (not v0's job events or
   broadcasts). Starting a demand, v0's backlog (its cursor starts at 0 and v0 keeps a day) is read once and
-  discarded. If that read fails, the next poll discards once more first. On-demand v0 reads time out after 30 s and
-  are never made while holding the lock that registers an RPC, so an RPC that needs no v0 events never waits for
-  one. A v0 failure is logged at most once a minute and never counted. This is fallback rule 5 of plan §5.1.1
+  discarded. If that read fails, an export is not sent (the user sees an error and can try again: v0 `/events` and
+  `/rpc` are the same api pod, and discarding later could discard the export's own completion); a background time
+  series goes ahead, as its new job id cannot match an earlier event. A poll's read is filtered under the same lock
+  that registers an RPC, so an export registered after a read is never matched against it. On-demand v0 reads time
+  out after 30 s (per read, not in total; they share the RPCs' connection pool) and are never made while holding
+  the lock that registers an RPC needing no v0 events, so such an RPC never waits for one. A v0 failure is logged
+  at most once a minute and never counted. With no v2 feed in a poll (no connection's controller), the poll is a
+  failed heartbeat. This is fallback rule 5 of plan §5.1.1
   made exact: with the export and time-series switches on and no edge case that falls back to RPC (time-series
   design §6.3a), the session makes no v0 request; with either off, v0 is read only while such an RPC is outstanding,
   and also for the time-series switch's RPC edge cases with the switch on.
