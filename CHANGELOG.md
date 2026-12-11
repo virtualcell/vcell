@@ -14,22 +14,61 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+## [8.3.12.01] - 2026-12-11
+
+**Highlights.** The server side of several more `/api/v2` areas: a species and reaction dictionary, post-processing
+results, moving-boundary point variables, error reports for VCell support, and exports (built, but off until a site
+turns them on). Functions that read field data now see a replaced field data set at once. VCML saved to the VCell
+database keeps characters outside Windows-1252 (superscripts, Greek letters, other scripts) instead of losing them.
+On dev and stage, the desktop reads time plots, region statistics and line scans, its events, and its signed-in
+identity over `/api/v2`; these switches are off in prod installers. The desktop's testing framework is removed.
+VirtualFRAP imports VCell post-processing data again.
+
 ### Added
-- API: `POST /api/v2/support/error-reports` (`createErrorReport`, tag *Support*) takes an error report for VCell
-  support, from a desktop signed in or not, and mails it as `POST /api/v0/contactus` does (same address, subject and
-  layout); `202` once the mail server has it, `503` with `Retry-After` when it cannot or does not answer within
-  30 s (`vcell.api.support.error-report-send-timeout`); `400` for layout-2 parts without `reportVersion` 2. Public; for callers who are not
-  signed in it costs the heavy anonymous weight (10 tokens, as each report is an email). The body is at most 4 MB
-  (`vcell.api.support.error-report-max-bytes`; `411` without `Content-Length`, `413 request-too-large`, code `too-many`, over it); nothing of a report is
-  logged. New feature group `support.error-reports`. The desktop moves to it in a later release; `/api/v0/contactus`
-  stays for released desktops (CD-118).
+- API v2: the species and reaction dictionary (tag **Dictionary**, feature groups `dictionary.species` and
+  `dictionary.reactions`), a thin v2 of RPC `getDatabaseSpecies`, `getUserReactionDescriptions`,
+  `getReactionStepInfos` and `getReactionStepAsModel`. The endpoints are listed under Notes for API consumers.
+  (#2555)
+- API v2: post-processing results, thin v2 of RPC `doDataOperation` (docs/api-v2-exports-postprocessing-design.md §5):
+  `GET /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/post-processing` (times, statistics with their values,
+  image grids), `…/post-processing/images/{variable}?timeIndex=` (one image, JSON or Arrow) and
+  `POST …/post-processing/time-series/query` (values at pixels over a window of post-processing times, JSON or Arrow).
+  Answers equal RPC's; public results readable signed out. `info.outputs.postProcessing` says whether a run has them
+  (`400 no-output` otherwise). Capability feature `data.post-processing`; `vcell.api.data.post-processing=false`
+  turns the endpoints off. (#2536)
+- API v2 `GET …/post-processing`: optional `statisticsFromTimeIndex` reads the statistics a page at a time (as many
+  whole times as fit within `json-max-values`); at or past the last time, the times and images without statistic
+  values, which are not held to the page limit. Without it, P1 is unchanged (`413` when the statistics do not fit).
+  (#2557, #2566)
+- API: `POST /api/v2/support/error-reports` (`createErrorReport`, tag **Support**) takes an error report for VCell
+  support, from a desktop signed in or not, and mails it as `POST /api/v0/contactus` does (same address, sender
+  `vcellserver`, subject and layout); `202` once the mail server has it, `503` with `Retry-After` when it cannot or does not answer within
+  30 s (`vcell.api.support.error-report-send-timeout`); `400` for layout-2 parts without `reportVersion` 2. Public; for
+  callers who are not signed in it costs the heavy anonymous weight (10 tokens, as each report is an email). The body
+  is at most 4 MB (`vcell.api.support.error-report-max-bytes`; `411` without `Content-Length`, `413
+  request-too-large`, code `too-many`, over it); nothing of a report is logged. New feature group
+  `support.error-reports`. The desktop moves to it in a later release; `/api/v0/contactus` stays for released
+  desktops (CD-118). The sender is `vcell.api.support.error-report-from` (default `vcellserver`). (#2545, #2576)
+- API v2 exports (docs/api-v2-exports-postprocessing-design.md §4), **off by default**: twelve
+  `POST /api/v2/data/exports/{format}` (`csv`, `hdf5`, `n5`, `nrrd`, `gif`, `animated-gif`, `jpeg`, `quicktime`,
+  `ply`, `ucd`, `vtk-image`, `vtk-unstructured`; tag **Exports**), `GET /api/v2/data/exports/{exportJobId}` and
+  `GET …/{exportJobId}/file/{fileName}`, a thin v2 of RPC `makeRemoteFile`. A request takes an `Idempotency-Key`, is
+  checked whole (read access on every simulation it names, times, variables, options) before anything is queued, and
+  a user has at most 4 active exports (`429`). Only the creator reads a job and downloads its file, which re-checks
+  read access and supports `Range`. The job is a row in the new table `vc_exportjob` (additive DDL, applied to the
+  shared database 2026-12-11; request and problem text stored as ASCII); the export pod runs it from its own Artemis
+  address, `export.request.v2`, separate from v1's `export.request.queue`. v1 exports are unchanged. Turned on by
+  `vcell.api.data.exports.enabled` (`VCELL_API_DATA_EXPORTS_ENABLED`); off, every endpoint answers `404` and
+  `data.exports` is not listed in the capabilities. Not yet: display masks for image and animation exports, N5 (a v2
+  N5 job fails with a clear problem), and the retention sweeper. (#2550, #2561, #2562, #2569, #2570, #2573)
 
 ### Changed
 - API v2 data: a moving boundary point object's position variables (kind `point`) are served by field values (one
   value, `kind: point`; a `subdomain` is `400 invalid-value`) and by the time-series query (`indices: [0]`), equal to
   RPC's blocks. Generated clients: only the `FieldValues` and `IndexPoints.indices` descriptions change (FM-20).
-- Generated clients (Java, Python, Angular): `getPostProcessingInfo` takes the optional `statisticsFromTimeIndex`
-  (#2557); the Java client's method gains an `Integer` parameter before `ifNoneMatch`.
+  (#2572)
+- Generated clients (Java, Python, Angular): `getPostProcessingInfo` takes the optional `statisticsFromTimeIndex`;
+  the Java client's method gains an `Integer` parameter before `ifNoneMatch`. (#2565)
 - FEniCSx: moving-boundary applications on image-based geometries are offered (vcell-fenics ADR 025;
   vcell-fenics 0.3.0, to which the FEniCSx image pins move).
   In 2D as on an analytic geometry; in 3D only with every species inside the moving compartment, which VCell checks
@@ -37,81 +76,109 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   The Moving Boundary solver's refusals now send the user to FEniCSx, and the error dialog shows each FEniCSx or
   Moving Boundary refusal's remedy under its message. (#2262)
 - The desktop's default FEniCSx image is `vcell-fenics:0.3.0` (was `0.2.0`). The servers' pin
-  (`htc_vcellfenics_apptainer_image`, vcell-fluxcd) moves to `vcell-fenics_singularity:0.3.0` in the same release.
-- Desktop: with the new events switch on (`vcell.desktop.eventsV2`; installer gate `VCELL_EVENTS_V2_ENABLED`, on for
-  dev and stage, off for prod until the release candidate decides), a signed-in session's connection check is its
-  `/api/v2` event poll, and it reads `/api/v0/events` only while an export or background time series it sent over
-  RPC waits for its events. With every other `/api/v2` switch on, it makes no `/api/v0/events` request. Notices to
-  these desktops go through the `/api/v2` announcement; `send-broadcast.sh` no longer reaches them (EV-1).
-- Desktop: with the new identity switch on (`vcell.desktop.identityV2`; installer gate `VCELL_IDENTITY_V2_ENABLED`,
-  on for dev and stage, off for prod until the release candidate decides), a signed-in connection learns its user
-  from `GET /api/v2/users/me` and the power-user checks read it there instead of RPC `getSpecialUsers`; the legacy
-  `/api/v0` token is requested only when an RPC or a v0 `/events` read first needs it (G8, G9).
+  (`htc_vcellfenics_apptainer_image`) is `vcell-fenics_singularity:0.3.0` on dev and stage (vcell-fluxcd #89). (#2578)
 - Desktop: time plots, region-statistics plots, kymographs and line scans read results over API v2 when
-  `-Dvcell.desktop.dataV2.timeSeries=true` (on in dev and stage installers; off on prod until the switch is
-  turned on there). Long jobs are read in time windows with progress and can be cancelled between windows; time
-  statistics are not offered over v2. The surface movie reads one frame at a time. **Release notes:** time plots of
-  functions of time are now evaluated at the plotted time (RPC used the wrong time when plotting from a later saved
-  time or with a step); region statistics count only elements in the variable's domain, and a NaN value makes min and
-  max NaN; on Chombo results "no value" is NaN instead of 1.23456789e300; moving-boundary time plots of small regions,
-  which failed, work.
+  `-Dvcell.desktop.dataV2.timeSeries=true` (installer gate `VCELL_TIMESERIES_V2_ENABLED`: on in dev and stage
+  installers, off for prod until the lead architect turns it on). Long jobs are read in time windows with progress and
+  can be cancelled between windows; time statistics are not offered over v2. The surface movie reads one frame at a
+  time. **Release notes:** time plots of functions of time are now evaluated at the plotted time (RPC used the wrong
+  time when plotting from a later saved time or with a step); region statistics count only elements in the variable's
+  domain, and a NaN value makes min and max NaN; on Chombo results "no value" is NaN instead of 1.23456789e300;
+  moving-boundary time plots of small regions, which failed, work. (#2528)
 - Desktop, time series over API v2 (switch on): a request over one query's limits (more than 64 series, more than
   65,536 points in a series, or a large index list) is split into several v2 queries instead of going to RPC, and
   statistics of a volume-region or membrane-region variable are computed in the desktop from its v2 values, equal to
   RPC's. Only other result formats, contour selections and kymographs or line scans across a membrane on a
-  volume-region variable still use RPC.
+  volume-region variable still use RPC. (#2553)
+- Desktop: with the new events switch on (`vcell.desktop.eventsV2`; installer gate `VCELL_EVENTS_V2_ENABLED`, on for
+  dev and stage, off for prod until the release candidate decides), a signed-in session's connection check is its
+  `/api/v2` event poll, and it reads `/api/v0/events` only while an export or background time series it sent over
+  RPC waits for its events. With every other `/api/v2` switch on, it makes no `/api/v0/events` request. Notices to
+  these desktops go through the `/api/v2` announcement; `send-broadcast.sh --to legacy` does not reach them (EV-1).
+  (#2552)
+- Desktop: with the new identity switch on (`vcell.desktop.identityV2`; installer gate `VCELL_IDENTITY_V2_ENABLED`,
+  on for dev and stage, off for prod until the release candidate decides), a signed-in connection learns its user
+  from `GET /api/v2/users/me` and the power-user checks read it there instead of RPC `getSpecialUsers`; the legacy
+  `/api/v0` token is requested only when an RPC or a v0 `/events` read first needs it (G8, G9). (#2560)
 - `/api/v2` contract rulings of 2026-12-10 (`docs/api-v2-contract-defaults.md`, PR #2537): the contract's open
-  defaults are settled before it freezes for the Jan 5 release. Wire changes are listed under Notes for API consumers.
+  defaults are settled before it freezes for the Jan 5 release. Wire changes are listed under Notes for API
+  consumers. (#2543, #2547, #2548)
 - `/api/v2` data: outside its domain, a Chombo function's value is now missing (`null` in JSON, a cleared Arrow
   validity bit), as on finite-volume results; it was NaN. Chombo results cannot tell that from a NaN the expression
-  produces inside the domain, so every NaN of a Chombo function is sent as missing (stated in the schema). The desktop is unaffected (it fills missing Chombo values
-  with NaN, as RPC returns them).
+  produces inside the domain, so every NaN of a Chombo function is sent as missing (stated in the schema). The desktop
+  is unaffected (it fills missing Chombo values with NaN, as RPC returns them). (#2543, #2548)
+- API docs (description text only; no contract change): the anonymous `429` text in the spec now gives the real
+  per-address concurrency, 64 at once (was "4 at once"); the time-series, region-statistics and line-scan operations
+  say they serve finite-volume, Chombo and moving-boundary results (was "Finite-volume results only"). Design and
+  config comments brought in line with the code (the fix list of the API v2 contract-defaults ruling sheet, #2537).
+  (#2538)
 - Operator tooling: `tools/release/send-broadcast.sh` gains `--to legacy|v2|both` (default `legacy`, as before).
   `--to v2` sets, shows or clears the site's `/api/v2` announcement as a VCell administrator (token from
   `--token-file` or `VCELL_API_TOKEN`, never printed); `--to both` sends one notice both ways, v2 first, so it reaches
   8.1 desktops and desktops with the events switch on alike. `--dry-run` prints the requests with the token redacted.
-  Sending to prod now needs `--confirm-prod`. Usage and how to get an admin token: `tools/release/README.md`.
+  Sending to prod now needs `--confirm-prod`. Usage and how to get an admin token: `tools/release/README.md`. (#2571)
 
 ### Removed
 - Desktop: the numerics testing framework (File > Testing Framework..., shown only to the VCell test account) is
   removed, with its window and the client calls it alone made (`getTestSuite`, `getTestSuiteInfos`,
   `getSimulationXML` and the test-suite operations of `doTestSuiteOP`). The server's RPC handlers, their allowlist
   entries and the testing framework's database tables and rows are kept (plan D-21, amended 2026-12-10). Picking a
-  geometry from another model is unaffected (it goes over `/api/v2`).
+  geometry from another model is unaffected (it goes over `/api/v2`). (#2551)
 - Desktop: the Simulation Jobs dialog no longer sends any query over RPC (`getSimpleJobStatus`). Its queries all go
   over `/api/v2`; one that `/api/v2` cannot answer, or one made while not signed in, is refused with a message ("Sign
   in to VCell to view your simulation jobs."), and the dialog now shows a failed query's own error (it used to show
-  a NullPointerException) (plan §5.1.1, G12).
+  a NullPointerException) (plan §5.1.1, G12). (#2551)
 
 ### Fixed
-- API v2 `GET …/post-processing?statisticsFromTimeIndex=` at or past the last time (the times and images without
-  statistic values) no longer answers `413` for runs with many times: #2557's page limit no longer applies to a
-  page with no values.
+- VCML saved to the VCell database (the stored model XML and its metadata) keeps characters that Windows-1252 lacks
+  (superscripts, Greek letters, CJK and the like): on Oracle they are written as XML character references, which load
+  as the original text. Before, the database replaced each with `¿` or a lookalike, and the original was lost.
+  Windows-1252 text is stored byte for byte as before; names and other plain-text columns are not covered yet. (#2563)
 - VirtualFRAP's import of a VCell simulation's post-processing data failed ("Call isAllTimePoints or
   isSpecificTimePoints before using this method"), and a 3D image would have imported its first plane rather than the
   chosen slice: the post-processing reader again answers every time for an all-times request, and one slice or
   specific indexes when asked (as before it was rewritten). Time series of post-processing variables read through
   `SimulationData` get the values at their indexes again, not whole images. A post-processing image that is not
   square again reports its width as x and its height as y (they were swapped, shearing the image in the
-  post-processing viewer, VirtualFRAP and exports; API v2's post-processing image sizes too).
+  post-processing viewer, VirtualFRAP and exports; API v2's post-processing image sizes too). (#2558)
+- Post-processing time plots (the PDE data viewer's "Post Processing" tab, RPC `doDataOperation` time series): a time
+  window that does not start at the first post-processing time, or a time step above 1, failed with an error; a request
+  whose variables have different numbers of points failed, or gave extra rows of zeros; a step of 0 never answered.
+  They now answer each selected time's values at each variable's own points (step 0: the start time only, as other
+  time series). The whole window with step 1 and one point count is unchanged
+  (`docs/api-v2-exports-postprocessing-design.md` §3.4). (#2532)
 - API v2: a function that reads field data (`vcField`), stored with the results or defined in a query, now reserves
   the memory of resampling a field data set larger than the results' mesh (GET and `POST …/field-values/query`, time
-  series and line scans), and its cached values and `ETag` change when the field data set it reads is replaced under the same
-  name. Before, the resampled set's own block was not counted, and a replaced set could be served from the field cache
-  for up to 20 minutes (CD-19).
+  series and line scans), and its cached values and `ETag` change when the field data set it reads is replaced under
+  the same name. Before, the resampled set's own block was not counted, and a replaced set could be served from the
+  field cache for up to 20 minutes (CD-19). (#2544)
+- API v2 non-spatial results: a request waiting on another request's read of the same results table could, when that
+  read failed, answer the other request's `503` as its own instead of reading the table itself; it now reads it
+  itself. (#2575)
 
 ### Security
-- Database service: the RPC dictionary methods `getReactionStepAsModel` and the species-name search of
-  `getDatabaseSpecies` check read access, by the same rules as `/api/v2`.
+- Database service: improved access checks. (#2567)
+- Error reports: performance hardening. (#2545)
 
 ### Notes for API consumers
-- `/api/v2` (additive): the species and reaction dictionary, a new tag **Dictionary** with feature
-  groups `dictionary.species` and `dictionary.reactions`: `GET /api/v2/dictionary/compounds`, `…/enzymes`,
-  `…/proteins`, `…/species-name-matches`, `…/reactions`, `…/reaction-sources` and `…/reactions/{reactionId}/model`
-  (thin v2 of the RPC methods `getDatabaseSpecies`, `getUserReactionDescriptions`, `getReactionStepInfos` and
-  `getReactionStepAsModel`). Signed-in callers with a linked account only, as over RPC. Compared with RPC, the
-  BioModel species-name search lists only versions the caller can read and ignores case, and a reaction's model is
-  readable when the caller can read a BioModel that contains it.
+- No `/api/v1/` schema changes in this build.
+- `/api/v2` (additive): new tags **Dictionary**, **Support** and **Exports**, and new capability feature groups
+  `dictionary.species`, `dictionary.reactions`, `support.error-reports`, `data.post-processing` and `data.exports`
+  (the last listed only on a site with exports turned on).
+- `/api/v2` (additive): the species and reaction dictionary: `GET /api/v2/dictionary/compounds`, `…/enzymes`,
+  `…/proteins`, `…/species-name-matches`, `…/reactions`, `…/reaction-sources` and `…/reactions/{reactionId}/model`.
+  Signed-in callers with a linked account only, as over RPC. Compared with RPC, the BioModel species-name search lists
+  only versions the caller can read and ignores case, and a reaction's model is readable when the caller can read a
+  BioModel that contains it.
+- `/api/v2` (additive): `POST /api/v2/support/error-reports` (public; see Added).
+- `/api/v2` (additive): post-processing results under `…/jobs/{jobIndex}/post-processing` (see Added), and
+  `statisticsFromTimeIndex` on `getPostProcessingInfo` (the Java client's method gains an `Integer` parameter).
+- `/api/v2` exports are in the spec and the generated clients but **stay disabled** (every endpoint `404`, no
+  `data.exports` capability) until a site sets `vcell.api.data.exports.enabled=true`. New problem types
+  `not-complete` (409), `export-expired` (410) and `idempotency-key-reused` (422); new `errors[].code` values
+  `invalid-options` and `unsupported-selection`.
+- `/api/v2` data: a moving boundary point variable (kind `point`) is served by field values and the time-series query
+  (see Changed).
 - `/api/v2` (breaking, dev and stage only): `VariableKind`'s value `postprocessing` is now `post-processing`, spelled
   as in `FunctionOrigin` and `VtuDomainKind`. A client built before this reads the new value as `unknown`. An older
   8.3.x dev or stage desktop then lists a simulation's post-processing variables as variables of unknown type in the
@@ -123,18 +190,25 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   values than one JSON reply are now `413 too-large` (were `400 too-many` and `400 invalid-value`). So are a client
   function over the complexity limit (10,000 operations or 250 levels with its functions substituted; `errors` still
   names the function with code `too-many`) and a located-samples query whose first row is more values than one reply
-  (were `400`). `400
-  too-many` remains for counts inside a request of valid size (more than 50 functions, too many indices). A line
-  scan over the server's JSON limit (`json-max-values`, unreachable at the default 100,000) is now `413 too-large`.
+  (were `400`). `400 too-many` remains for counts inside a request of valid size (more than 50 functions, too many
+  indices). A line scan over the server's JSON limit (`json-max-values`, unreachable at the default 100,000) is now
+  `413 too-large`.
 - `/api/v2`: the `errors[].code` values are catalogued (`FieldError` constants; the full list is in the spec's
   `FieldError.code` description and style guide §9.3). No code changed.
 - `/api/v2`: the anonymous `429` text no longer quotes numbers; the member `reason` (`rate`, `hourly`, `concurrency`)
   says which limit applied.
 - Spec: `info.version` is now `2.0.0` (was `1.0.1`; style guide §6.1's scheme) and the placeholder `termsOfService`
   is removed. Generated clients show it in their READMEs and file headers only; their package versions are unchanged.
-  The ten v2 tags keep their names (they are class names in the generated clients) and are declared in a fixed order,
-  Simulation data after Simulations and Admin last. Description text added: `no-results` 404s, JSON or Arrow
-  negotiation on bulk reads, `FieldValues.kind`, short pages on job and reference listings, run-request retention.
+  The v2 tags keep their names (they are class names in the generated clients) and are declared in a fixed order,
+  Simulation data after Simulations. Description text added: `no-results` 404s, JSON or Arrow negotiation on bulk
+  reads, `FieldValues.kind`, short pages on job and reference listings, run-request retention.
+- `/api/v2` anonymous limits (CD-116, ruled 2026-12-11): the anonymous share of in-flight bytes stays 96 MiB of
+  256 MiB, so functions with field arguments on public 3D results above roughly 3.5-5M elements need sign-in; stored
+  variables and functions without field arguments of every public spatial result measured on dev read signed out.
+  No setting changed. (#2576)
+- Desktop switches: the new events (`VCELL_EVENTS_V2_ENABLED`), identity (`VCELL_IDENTITY_V2_ENABLED`) and time-series
+  (`VCELL_TIMESERIES_V2_ENABLED`) installer gates default off and are off for prod; dev and stage installers turn them
+  on.
 
 ## [8.3.11.01] - 2026-12-10
 
@@ -147,9 +221,6 @@ instead of a server error, and the "all times" display range on results without 
 with a warning instead of failing.
 
 ### Added
-- API v2 `GET …/post-processing`: optional `statisticsFromTimeIndex` reads the statistics a page at a time (as many
-  whole times as fit within `json-max-values`); at or past the last time, the times and images without statistic
-  values. Without it, P1 is unchanged (`413` when the statistics do not fit).
 - API: `GET /api/v2/users/me` (`getMyAccount`) answers the signed-in user's VCell account: `linked`, `userId`,
   `userName`, `linkedAt` and `roles` (`admin`, `power-user`, `publication-editor`, `support`). Roles come from VCell's
   database (`vc_specialusers`), never from a claim in the sign-in token, and a change shows within a minute. A login
@@ -160,13 +231,6 @@ with a warning instead of failing.
   `…/line-scan/query`, and the same under `/api/v2/data/field-data/{fieldDataId}`; JSON, and Arrow for the first two.
   Finite-volume, Chombo and moving-boundary results. Caps (413): a 1 MB body, 64 series or regions, 65,536 points, 2^24 result values and
   2^27 values read (a quarter for signed-out callers). Capability feature `data.time-series`.
-- API v2: post-processing results, thin v2 of RPC `doDataOperation` (docs/api-v2-exports-postprocessing-design.md §5):
-  `GET /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/post-processing` (times, statistics with their values,
-  image grids), `…/post-processing/images/{variable}?timeIndex=` (one image, JSON or Arrow) and
-  `POST …/post-processing/time-series/query` (values at pixels over a window of post-processing times, JSON or Arrow).
-  Answers equal RPC's; public results readable signed out. `info.outputs.postProcessing` says whether a run has them
-  (`400 no-output` otherwise). Capability feature `data.post-processing`; `vcell.api.data.post-processing=false`
-  turns the endpoints off.
 
 ### Changed
 - `/api/v2`: support read access extends to a shared model's simulations and geometry. For a model a user has shared
@@ -183,23 +247,11 @@ with a warning instead of failing.
   On Chombo results the solver's "no value" sentinel is NaN in time series and missing in region statistics (FM-8;
   RPC returned it as the number 1.23456789e300). Moving-boundary time series of small regions, which fail over RPC,
   are served.
-- API docs (description text only; no contract change): the anonymous `429` text in the spec now gives the real
-  per-address concurrency, 64 at once (was "4 at once"); the time-series, region-statistics and line-scan operations
-  say they serve finite-volume, Chombo and moving-boundary results (was "Finite-volume results only"). Design and
-  config comments brought in line with the code (the fix list of the API v2 contract-defaults ruling sheet, #2537).
 - Desktop: a new simulation of moving-boundary math (in a BioModel application or a MathModel) defaults to FEniCSx
   when FEniCSx is offered (`vcell.fenics.enabled` is not false) and solves it (no refusal: 2D or 3D analytic geometry,
   one moving membrane, every species diffusing, math stating `Dilution`); otherwise to Moving Boundary, as before. Its
   settings are those the solver list sets when FEniCSx is picked there. Saved simulations, copies and the database
   read path keep their solver (`SolverDescription.getDefaultSolverDescription(Simulation)`); no wire or server change.
-
-### Fixed
-- Post-processing time plots (the PDE data viewer's "Post Processing" tab, RPC `doDataOperation` time series): a time
-  window that does not start at the first post-processing time, or a time step above 1, failed with an error; a request
-  whose variables have different numbers of points failed, or gave extra rows of zeros; a step of 0 never answered.
-  They now answer each selected time's values at each variable's own points (step 0: the start time only, as other
-  time series). The whole window with step 1 and one point count is unchanged
-  (`docs/api-v2-exports-postprocessing-design.md` §3.4).
 
 ### Removed
 - API consumers: `GET /api/v1/users/me` (`getMe`) is removed, with its `Identity` schema, from the spec and the
