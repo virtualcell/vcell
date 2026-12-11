@@ -15,14 +15,12 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 ## [Unreleased]
 
 ### Changed
-<<<<<<< HEAD
 - Desktop: error reports (signed in or not) go to `POST /api/v2/support/error-reports` instead of v0 `/contactus` when
   `-Dvcell.desktop.errorReportsV2=true` (CD-118). The dev (`alpha`) and stage (`test`) installers are built with it
   **on**; prod (`rel`) installers keep it **off** until the Dec 29 release candidate decides. New per-site gate
   `_client_errorreports_v2_enabled` in `docker/swarm/serverconfig-uch.sh` (site config key
   `VCELL_ERRORREPORTS_V2_ENABLED`, install4j compiler variable `errorReportsV2Enabled`); every step falls back to
   `false`. A report the server accepts with `202` is no longer logged as a failure.
-=======
 - `/api/v2` contract rulings of 2026-12-10 (`docs/api-v2-contract-defaults.md`, PR #2537): the contract's open
   defaults are settled before it freezes for the Jan 5 release. Wire changes are listed under Notes for API consumers.
 - `/api/v2` data: outside its domain, a Chombo function's value is now missing (`null` in JSON, a cleared Arrow
@@ -61,7 +59,6 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   The ten v2 tags keep their names (they are class names in the generated clients) and are declared in a fixed order,
   Simulation data after Simulations and Admin last. Description text added: `no-results` 404s, JSON or Arrow
   negotiation on bulk reads, `FieldValues.kind`, short pages on job and reference listings, run-request retention.
->>>>>>> origin/master
 
 ## [8.3.11.01] - 2026-12-10
 
