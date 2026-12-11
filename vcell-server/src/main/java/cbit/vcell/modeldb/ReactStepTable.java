@@ -594,6 +594,69 @@ public String getSQLValueList(ReactionStep reactionStep, KeyValue modelKey, KeyV
 }
 
 
+/**
+ * The reactions of {@link #getUserReactionList(java.sql.ResultSet)}, read up to {@code maxReactions} (one per reaction
+ * and BioModel version, in the query's order), for the bounded v2 search ({@code GET /api/v2/dictionary/reactions}).
+ * {@code truncated} is true when the rows held more.
+ */
+public record UserReactionList(ReactionDescription[] reactions, boolean truncated) {
+}
+
+
+/**
+ * As {@link #getUserReactionList(java.sql.ResultSet)}, but stops after {@code maxReactions} reactions; the rows of
+ * one reaction are consecutive (the query orders by reaction id, then BioModel id), so every reaction returned has
+ * all its participants. {@code reactions} is null when there are none, as there.
+ */
+public UserReactionList getUserReactionList(java.sql.ResultSet rset, int maxReactions) throws java.sql.SQLException {
+	if (maxReactions < 1) {
+		throw new IllegalArgumentException("maxReactions must be at least 1");
+	}
+	java.util.List<ReactionDescription> result = new java.util.ArrayList<>();
+	java.math.BigDecimal rxid = null;
+	java.math.BigDecimal bmid = null;
+	ReactionDescription dbfr = null;
+	boolean truncated = false;
+	while (rset.next()) {
+		java.math.BigDecimal currRXID = rset.getBigDecimal(ReactStepTable.table.id.toString());
+		java.math.BigDecimal currBMID = rset.getBigDecimal(BMID_NAME);
+		if (dbfr == null || !rxid.equals(currRXID) || !bmid.equals(currBMID)) {
+			if (result.size() == maxReactions) {
+				truncated = true;
+				break;
+			}
+			rxid = currRXID;
+			bmid = currBMID;
+			ReactionType rxType = ReactionType.fromDatabaseName(rset.getString(ReactStepTable.table.reactType.toString()));
+			String rxName = rset.getString(ReactStepTable.table.name.toString());
+			java.math.BigDecimal currStructID = rset.getBigDecimal(ReactStepTable.table.structRef.toString());
+			dbfr = new ReactionDescription(rxName, rxType, new KeyValue(rxid), new KeyValue(bmid), new KeyValue(currStructID));
+			result.add(dbfr);
+		}
+		String name = rset.getString(SPECCONT_NAME);
+		String partRole = rset.getString(ReactPartTable.table.role.toString());
+		char partRoleType;
+		if (partRole.equals("reactant")) {
+			partRoleType = ReactionDescription.RX_ELEMENT_REACTANT;
+		} else if (partRole.equals("flux")) {
+			partRoleType = ReactionDescription.RX_ELEMENT_FLUX;
+		} else if (partRole.equals("catalyst")) {
+			partRoleType = ReactionDescription.RX_ELEMENT_CATALYST;
+		} else if (partRole.equals("product")) {
+			partRoleType = ReactionDescription.RX_ELEMENT_PRODUCT;
+		} else {
+			throw new RuntimeException("Unknown role in UserList Query results");
+		}
+		int stoich = rset.getInt(ReactPartTable.table.stoich.toString());
+		dbfr.addReactionElement(new DBNonFormalUnboundSpecies(name), stoich, partRoleType);
+		if (partRole.equals("flux")) {
+			dbfr.addReactionElement(new DBNonFormalUnboundSpecies(name), stoich, partRoleType);
+		}
+	}
+	return new UserReactionList(result.isEmpty() ? null : result.toArray(new ReactionDescription[0]), truncated);
+}
+
+
 public ReactionDescription[] getUserReactionList(java.sql.ResultSet rset)throws java.sql.SQLException {
 
 	java.util.Vector resultV = new java.util.Vector();

@@ -607,6 +607,13 @@ public class SimulationDataStore {
         return postProcessingReader().info(dataset);
     }
 
+    /** P1 a page of statistics at a time ({@code statisticsFromTimeIndex}). */
+    public HeldRead<org.vcell.api.dto.data.PostProcessingInfo> postProcessingInfo(ResolvedDataset dataset,
+                                                                                   Integer statisticsFrom)
+            throws DataAccessException {
+        return postProcessingReader().info(dataset, statisticsFrom);
+    }
+
     /** P1's {@code ETag}, from {@code stat}s. */
     public String postProcessingInfoVersion(ResolvedDataset dataset) throws DataAccessException {
         return postProcessingReader().infoVersion(dataset);

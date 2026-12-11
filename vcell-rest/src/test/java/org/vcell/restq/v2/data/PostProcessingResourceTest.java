@@ -54,6 +54,7 @@ import org.vcell.api.dto.data.DatasetInfo;
 import org.vcell.api.dto.data.PostProcessingImage;
 import org.vcell.api.dto.data.PostProcessingImageValues;
 import org.vcell.api.dto.data.PostProcessingInfo;
+import org.vcell.api.dto.data.PostProcessingStatistic;
 import org.vcell.api.dto.data.PostProcessingTimeSeries;
 import org.vcell.api.dto.data.PostProcessingTimeSeriesQuery;
 import org.vcell.api.dto.problem.FieldError;
@@ -696,6 +697,71 @@ public class PostProcessingResourceTest {
         assertProblem(r, 413, ProblemType.REQUEST_TOO_LARGE);
         assertFieldError(r, "body", ClientFunctions.TOO_MANY);
         assertEquals(0, storage.touched.get(), "refused before storage");
+    }
+
+    /**
+     * Statistics over the JSON limit, a page at a time ({@code statisticsFromTimeIndex}): the pages put together are the
+     * whole answer; past the last time, the times and images without statistic values. Negative control: without the
+     * parameter the same limit is {@code 413}.
+     */
+    @ParameterizedTest
+    @MethodSource("fixtures")
+    public void statisticsOverTheLimitAreReadAPageAtATime(String name) throws Exception {
+        use(install(FIXTURES.get(name), false));
+        KeyValue sim = bobsSimulation();
+        PostProcessingInfo whole = objectMapper.readValue(as(Caller.BOB).get(info(sim)).asString(), PostProcessingInfo.class);
+        int channels = whole.statistics().size();
+        int times = whole.times().size();
+        String param = "?" + PostProcessingMapper.STATISTICS_FROM_PARAM + "=";
+        // past the last time: no values, the rest as whole
+        PostProcessingInfo bare = objectMapper.readValue(as(Caller.BOB).get(info(sim) + param + times).asString(),
+                PostProcessingInfo.class);
+        assertEquals(whole.times(), bare.times());
+        assertEquals(whole.images(), bare.images());
+        assertEquals(whole.postProcessingVersion(), bare.postProcessingVersion());
+        assertEquals(whole.statistics().stream().map(PostProcessingStatistic::name).toList(),
+                bare.statistics().stream().map(PostProcessingStatistic::name).toList());
+        assertTrue(bare.statistics().stream().allMatch(st -> st.values().isEmpty()), name);
+        if (channels == 0 || times < 2) {
+            return;
+        }
+        // a limit of the times plus a bit more than two times' values: pages of two times
+        long limit = times + 2L * channels + 1;
+        store.setPostProcessingLimitsForTesting(1L << 40, 1L << 40, limit);
+        if ((long) channels * times > limit) {
+            // the negative control: without the parameter the same limit refuses
+            assertProblem(as(Caller.BOB).get(info(sim)), 413, ProblemType.TOO_LARGE);
+        }
+        List<List<Double>> merged = new ArrayList<>();
+        whole.statistics().forEach(st -> merged.add(new ArrayList<>()));
+        int pages = 0;
+        for (int from = 0; from < times; pages++) {
+            PostProcessingInfo page = objectMapper.readValue(as(Caller.BOB).get(info(sim) + param + from).asString(),
+                    PostProcessingInfo.class);
+            int n = page.statistics().get(0).values().size();
+            assertEquals(Math.min(2, times - from), n, name + " page at " + from);
+            assertEquals(whole.postProcessingVersion(), page.postProcessingVersion());
+            int pageSize = n;
+            assertTrue(page.statistics().stream().allMatch(st -> st.values().size() == pageSize), name);
+            for (int c = 0; c < channels; c++) {
+                merged.get(c).addAll(page.statistics().get(c).values());
+            }
+            from += n;
+        }
+        assertEquals((times + 1) / 2, pages, name);
+        for (int c = 0; c < channels; c++) {
+            assertEquals(whole.statistics().get(c).values(), merged.get(c), name + " " + whole.statistics().get(c).name());
+        }
+        // the times and one time's statistics over the limit: 413 even a page at a time
+        store.setPostProcessingLimitsForTesting(1L << 40, 1L << 40, times + channels - 1L);
+        assertProblem(as(Caller.BOB).get(info(sim) + param + "0"), 413, ProblemType.TOO_LARGE);
+        store.setPostProcessingLimitsForTesting(null, null, null);
+        for (String bad : List.of("-1", "x", "1.5")) {
+            Response r = as(Caller.BOB).get(info(sim) + param + bad);
+            assertProblem(r, 400, ProblemType.VALIDATION_FAILED);
+            assertFieldError(r, PostProcessingMapper.STATISTICS_FROM_PARAM, FieldError.INVALID_VALUE);
+        }
+        assertReservationsReleased();
     }
 
     // ------------------------------------------------------------------ caps
