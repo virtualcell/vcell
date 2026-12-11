@@ -134,8 +134,13 @@ never ruled. Ruled on 2026-12-10, each as the sheet recommended unless noted:
   `unknown`), CD-56 (a save waits 10 s for the row lock, as sharing does).
 - **Ruled, built elsewhere:** CD-19, CD-116 and CD-118 (in progress in other PRs). CD-93 (4 active exports a user,
   the 256 KB body cap, the `429` `reason` `active-exports`) is recorded in the exports design, not built.
-- **Still open:** CD-32, CD-39, CD-45, CD-46, CD-62, CD-65, CD-72, CD-78, CD-79, CD-98 and CD-100 (`decide`), CD-48's
-  Arrow form for P1, and the `change` rows CD-43 and CD-112.
+- **Ruled later the same day** (records only): CD-46 (hosted viewer §4.1–4.2's limits superseded by the time-series
+  design), CD-62 (old-constant math never "unchanged", intentionally), CD-65 (strict `If-Match` kept; no ingress
+  compresses, prod checked), CD-78 (settle 5 s, retention 23 h 59 min, export progress ≤ every 10 s; the per-job
+  progress interval waits for the event-volume measurement).
+- **Still open:** CD-32, CD-39 and CD-45 (at the release candidate), CD-79 (after Jan 5), CD-98 (documents step 9),
+  CD-100 (the retention sweep, per site), CD-72 (scheduled after Jan 5, #2531), CD-78's per-job progress interval,
+  CD-48's Arrow form for P1, and the `change` rows CD-43 and CD-112.
 
 **D-25. The desktop has no RPC fallback.** _Decided 2026-12-02 by the lead architect._
 
