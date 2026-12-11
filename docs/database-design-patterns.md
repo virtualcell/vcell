@@ -898,7 +898,8 @@ reader decodes:
 - **Plain text in existing columns** (names, version annotations, publication fields, …): no escaping yet. These columns lose characters
   outside Windows-1252 today, and a save re-reads several of them (the version annotation, i.e. the description,
   among others) into the cached VCML it writes. Escaping them needs a decode on every read path and room for the
-  longer text in `VARCHAR2(4000)` columns; it is an open item, not a pattern to copy.
+  longer text in `VARCHAR2(4000)` columns; it is an open item, not a pattern to copy. _Deferred to after Jan 5
+  (lead architect, 2026-12-11; #2568)._
 - A new column that must hold arbitrary Unicode can instead be `NVARCHAR2`/`NCLOB` (a schema change: rule 4).
 
 Byte-length checks against Oracle are in Windows-1252 bytes (one per character). The `Oracle_IT` image

@@ -577,6 +577,8 @@ Spectral enforces: an `@Tag` on every operation that is declared at the top leve
   covers both while v1 exists. It feeds no package version: the generated clients' versions are set in
   their own configuration (`tools/java-config.yaml`, `tools/python-config.yaml`, pyvcell's
   `pyproject.toml`); `info.version` reaches only their README, file headers and Python's debug report.
+  _Coordinator default 2026-12-10, overturnable by the lead architect:_ `info.version` stays `2.0.0` until the
+  2027-01-05 cutover; the minor-bump rule applies from the first addition after it.
 
 ### 6.2 Major versions: `/api/v2` is the clean break
 
