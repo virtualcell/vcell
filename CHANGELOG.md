@@ -29,8 +29,8 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   geometry from another model is unaffected (it goes over `/api/v2`).
 - Desktop: the Simulation Jobs dialog no longer sends any query over RPC (`getSimpleJobStatus`). Its queries all go
   over `/api/v2`; one that `/api/v2` cannot answer, or one made while not signed in, is refused with a message ("Sign
-  in to VCell to view your simulation jobs."), and the dialog now shows a failed query's error instead of an empty
-  list (plan §5.1.1, G12).
+  in to VCell to view your simulation jobs."), and the dialog now shows a failed query's own error (it used to show
+  a NullPointerException) (plan §5.1.1, G12).
 
 ### Fixed
 - API v2: a function that reads field data (`vcField`), stored with the results or defined in a query, now reserves
