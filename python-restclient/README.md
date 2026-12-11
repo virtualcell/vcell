@@ -218,6 +218,7 @@ Class | Method | HTTP request | Description
 *SimulationsApi* | [**stop_simulation_run**](docs/SimulationsApi.md#stop_simulation_run) | **POST** /api/v2/simulations/{simulationId}/runs/{runId}/stop | Stop a run of a simulation
 *SolverResourceApi* | [**get_fv_solver_input_from_sbml**](docs/SolverResourceApi.md#get_fv_solver_input_from_sbml) | **POST** /api/v1/solver/getFVSolverInput | Retrieve finite volume input from SBML spatial model.
 *SolverResourceApi* | [**get_fv_solver_input_from_vcml**](docs/SolverResourceApi.md#get_fv_solver_input_from_vcml) | **POST** /api/v1/solver/getFVSolverInputFromVCML | Retrieve finite volume input from SBML spatial model.
+*SupportApi* | [**create_error_report**](docs/SupportApi.md#create_error_report) | **POST** /api/v2/support/error-reports | Send an error report to VCell support
 *UsersResourceApi* | [**forgot_legacy_password**](docs/UsersResourceApi.md#forgot_legacy_password) | **POST** /api/v1/users/forgotLegacyPassword | The end user has forgotten the legacy password they used for VCell, so they will be emailed it.
 *UsersResourceApi* | [**get_guest_legacy_api_token**](docs/UsersResourceApi.md#get_guest_legacy_api_token) | **POST** /api/v1/users/guestBearerToken | Method to get legacy tokens for guest users
 *UsersResourceApi* | [**get_legacy_api_token**](docs/UsersResourceApi.md#get_legacy_api_token) | **POST** /api/v1/users/bearerToken | Get token for legacy API
@@ -287,6 +288,7 @@ Class | Method | HTTP request | Description
  - [Domain](docs/Domain.md)
  - [ElementCenters](docs/ElementCenters.md)
  - [ElementRanges](docs/ElementRanges.md)
+ - [ErrorReport](docs/ErrorReport.md)
  - [Event](docs/Event.md)
  - [EventPage](docs/EventPage.md)
  - [ExportDisplay](docs/ExportDisplay.md)

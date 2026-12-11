@@ -46,6 +46,8 @@ api/simulations.service.ts
 api/simulations.serviceInterface.ts
 api/solver-resource.service.ts
 api/solver-resource.serviceInterface.ts
+api/support.service.ts
+api/support.serviceInterface.ts
 api/users-accounts.service.ts
 api/users-accounts.serviceInterface.ts
 api/users-resource.service.ts
@@ -104,6 +106,7 @@ model/document-link.ts
 model/domain.ts
 model/element-centers.ts
 model/element-ranges.ts
+model/error-report.ts
 model/event-page.ts
 model/event.ts
 model/export-display.ts

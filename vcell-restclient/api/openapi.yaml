@@ -33,6 +33,8 @@ tags:
   name: Dictionary
 - description: The signed-in user's account and own settings.
   name: Users & accounts
+- description: "Reports sent to the VCell team, such as the desktop's error reports."
+  name: Support
 - description: What this server is and what it serves.
   name: Server
 - description: Operations for VCell administrators only.
@@ -16361,6 +16363,109 @@ paths:
       tags:
       - Simulations
       x-accepts: application/json
+  /api/v2/support/error-reports:
+    post:
+      description: "Delivers an error report to VCell support by email, as the VCell\
+        \ desktop sends it when the user agrees to report an error. Public: no sign-in\
+        \ is needed. The user name is the one the client reports; the server does\
+        \ not verify it. The body is at most 4194304 bytes by default and must have\
+        \ a Content-Length. A token that is sent but invalid or expired gets 401 (not-authenticated)."
+      operationId: createErrorReport
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ErrorReport'
+        required: true
+      responses:
+        "202":
+          description: The report was handed to the mail server for VCell support.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem validation-failed: the report is empty (errors[] names\
+            \ the body), modelInfo, clientLog or userEvents is given without reportVersion\
+            \ 2 (errors[] names reportVersion), or the body is not a valid report."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired."
+        "411":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the request has no Content-Length."
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem request-too-large: the body is over the size limit."
+        "415":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the request body is not application/json."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: the mail server could not take\
+            \ the report. Retry after Retry-After seconds. Also when this server's\
+            \ capacity for anonymous callers is full (sign in, or retry after Retry-After\
+            \ seconds)."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+      summary: Send an error report to VCell support
+      tags:
+      - Support
+      x-content-type: application/json
+      x-accepts: application/problem+json
   /api/v2/users/me:
     get:
       description: "Returns the VCell account linked to the signed-in login: its user\
@@ -18479,6 +18584,59 @@ components:
       required:
       - kind
       - ranges
+      type: object
+    ErrorReport:
+      description: "An error report for the VCell team, as the VCell desktop sends\
+        \ it when the user agrees to report an error. Delivered to VCell support by\
+        \ email. Every field is optional, but a report must have at least one."
+      properties:
+        userName:
+          description: The VCell user name the client says it is signed in as; absent
+            when it is not signed in. Not verified by the server.
+          example: jdoe
+          nullable: true
+          type: string
+        userMessage:
+          description: What the user wrote about the error.
+          nullable: true
+          type: string
+        exceptionMessage:
+          description: "The exception: its type and message."
+          example: "java.lang.NullPointerException: geometry is null"
+          nullable: true
+          type: string
+        stackTrace:
+          description: The exception's stack trace.
+          nullable: true
+          type: string
+        softwareVersion:
+          description: The client's VCell software version.
+          example: Rel_Version_8.3.7_build_07
+          nullable: true
+          type: string
+        platform:
+          description: The client's Java and operating system.
+          nullable: true
+          type: string
+        reportVersion:
+          description: "The report's layout: absent or 1, the client log is in exceptionMessage\
+            \ and at the head of stackTrace; 2, each part has its own field."
+          example: 2
+          format: int32
+          nullable: true
+          type: integer
+        modelInfo:
+          description: "Layout 2: the model the user was working on."
+          nullable: true
+          type: string
+        clientLog:
+          description: "Layout 2: the client's recent log."
+          nullable: true
+          type: string
+        userEvents:
+          description: "Layout 2: the user's recorded actions before the error."
+          nullable: true
+          type: string
       type: object
     Event:
       description: "One event: a notification that a resource changed. Branch on 'type'\

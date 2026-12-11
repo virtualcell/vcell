@@ -1396,14 +1396,15 @@ private DataValueSurfaceViewer createDataValueSurfaceViewer(ClientTaskStatusSupp
 		for (int i = 0; i < meshRegionSurfaces.getSurfaceCollection().getSurfaceCount(); i++){
 			MembraneElement me = //Get the first element, any will do, all have same inside/outside volumeIndex
 				cartesianMesh.getMembraneElements()[meshRegionSurfaces.getMembraneIndexForPolygon(i,0)];
-			if(getSimulationModelInfo() != null){
-				surfaceNames[i] = getSimulationModelInfo().getMembraneName(
+			String membraneName = null;
+			if(null != this.getSimulationModelInfo()){
+				membraneName = this.getSimulationModelInfo().getMembraneName(
 					cartesianMesh.getSubVolumeFromVolumeIndex(me.getInsideVolumeIndex()),
 					cartesianMesh.getSubVolumeFromVolumeIndex(me.getOutsideVolumeIndex()), false
 				);
-			}else{
-				surfaceNames[i] = i+"";
 			}
+			// the surface viewer's region list and area-of-interest picks need a name for every surface
+			surfaceNames[i] = (null == membraneName ? i+"" : membraneName);
 		}
 
 		//SurfaceAreas

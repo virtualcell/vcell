@@ -68,7 +68,11 @@ before any is built. So this plan:
   rest of the 23; their designs are decided, §5 Phase 3), the species/reaction dictionary, the testing framework and
   the simulation document (B15), the last three deferred (Phase 4).
 - Still v0-only and used by the desktop: `/events`, `/contactus` (error reports, `ErrorUtils`). `/swversion` left the
-  desktop with `GET /api/v2/version` (D-16, decision C; #2402); it stays on the server for older clients.
+  desktop with `GET /api/v2/version` (D-16, decision C; #2402); it stays on the server for older clients. _Decided
+  2026-12-10 (lead architect, contract-defaults sheet CD-118):_ error reports get a v2 destination,
+  `POST /api/v2/support/error-reports` (public, feature group `support.error-reports`), the same report mailed to VCell
+  support as `/contactus` mails it; the desktop moves to it behind a per-site installer gate once the endpoint has
+  shipped on dev, and `/contactus` stays on the server for released desktops until Phase 8.
 - _Goal set 2026-12-10 (lead architect):_ the Jan 5, 2027 master-line desktop makes no `/api/v0` call, RPC included;
   RPC remains only as a group's fallback (§5.1.1, with the audit of every remaining call site).
 - v0-only and used by the public / monitoring: model pages and downloads (SBML/OMEX/BNGL/diagram
@@ -135,7 +139,9 @@ never ruled. Ruled on 2026-12-10, each as the sheet recommended unless noted:
 - **Recorded in designs not yet built:** CD-48 (post-processing P3's caps answer `413 request-too-large`), CD-51 (a
   signed-out caller's document list defaults to `latest=true`), CD-52 (`ApplicationSummary.mathType` an enum with
   `unknown`), CD-56 (a save waits 10 s for the row lock, as sharing does).
-- **Ruled, built elsewhere:** CD-19, CD-116 and CD-118 (in progress in other PRs). CD-93 (4 active exports a user,
+- **Ruled, built elsewhere:** CD-19 (#2544) and CD-118 (#2545; the desktop switch in draft #2546; the email's sender
+  `vcellserver`, as v0's, lead architect 2026-12-11). CD-116 (2026-12-11): the anonymous byte share stays 96 MiB and the
+  parity gap is accepted (D-20 design §3.3 and D20-6, `RELEASING.md` item 13). CD-93 (4 active exports a user,
   the 256 KB body cap, the `429` `reason` `active-exports`) is recorded in the exports design, not built.
 - **Ruled later the same day** (records only): CD-46 (hosted viewer §4.1–4.2's limits superseded by the time-series
   design), CD-62 (old-constant math never "unchanged", intentionally), CD-65 (strict `If-Match` kept; no ingress
@@ -710,7 +716,8 @@ _Status 2026-12-01:_ steps 1, 2 (2a–2c; `vc_simrunrequest` DDL applied), 4, 5a
 Switch any remaining facades, `GET /api/v2/version` for current clients; v0 `/swversion` stays for old clients
 (D-16, decision C), stop requesting legacy
 tokens, ship a client release, and keep the v0 server path. The desktop's v0 calls still made are `/events`
-and `/contactus` (error reports from `ErrorUtils`; §2); `/swversion` was replaced by `/api/v2/version` (#2402). The desktop's guest login gives way to a session that is
+and `/contactus` (error reports from `ErrorUtils`; §2; its v2 destination is `POST /api/v2/support/error-reports`,
+CD-118, which the desktop uses behind the `_client_errorreports_v2_enabled` installer gate); `/swversion` was replaced by `/api/v2/version` (#2402). The desktop's guest login gives way to a session that is
 not signed in ([`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md) §4, §7 steps 3–6; the hold
 until review round 9 ended with that round, 2026-12-03). Coordinate with the clientgen/installer
 release (desktop installers must match server version).
