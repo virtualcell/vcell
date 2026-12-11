@@ -152,6 +152,34 @@ Class | Method | HTTP request | Description
 *ExportResourceApi* | [**exportN5WithHttpInfo**](docs/ExportResourceApi.md#exportN5WithHttpInfo) | **POST** /api/v1/export/N5 | 
 *ExportResourceApi* | [**exportStatus**](docs/ExportResourceApi.md#exportStatus) | **GET** /api/v1/export/status | 
 *ExportResourceApi* | [**exportStatusWithHttpInfo**](docs/ExportResourceApi.md#exportStatusWithHttpInfo) | **GET** /api/v1/export/status | 
+*ExportsApi* | [**createAnimatedGifExport**](docs/ExportsApi.md#createAnimatedGifExport) | **POST** /api/v2/data/exports/animated-gif | Export an animated GIF
+*ExportsApi* | [**createAnimatedGifExportWithHttpInfo**](docs/ExportsApi.md#createAnimatedGifExportWithHttpInfo) | **POST** /api/v2/data/exports/animated-gif | Export an animated GIF
+*ExportsApi* | [**createCsvExport**](docs/ExportsApi.md#createCsvExport) | **POST** /api/v2/data/exports/csv | Export tables as CSV
+*ExportsApi* | [**createCsvExportWithHttpInfo**](docs/ExportsApi.md#createCsvExportWithHttpInfo) | **POST** /api/v2/data/exports/csv | Export tables as CSV
+*ExportsApi* | [**createGifExport**](docs/ExportsApi.md#createGifExport) | **POST** /api/v2/data/exports/gif | Export images as GIF
+*ExportsApi* | [**createGifExportWithHttpInfo**](docs/ExportsApi.md#createGifExportWithHttpInfo) | **POST** /api/v2/data/exports/gif | Export images as GIF
+*ExportsApi* | [**createHdf5Export**](docs/ExportsApi.md#createHdf5Export) | **POST** /api/v2/data/exports/hdf5 | Export tables as HDF5
+*ExportsApi* | [**createHdf5ExportWithHttpInfo**](docs/ExportsApi.md#createHdf5ExportWithHttpInfo) | **POST** /api/v2/data/exports/hdf5 | Export tables as HDF5
+*ExportsApi* | [**createJpegExport**](docs/ExportsApi.md#createJpegExport) | **POST** /api/v2/data/exports/jpeg | Export images as JPEG
+*ExportsApi* | [**createJpegExportWithHttpInfo**](docs/ExportsApi.md#createJpegExportWithHttpInfo) | **POST** /api/v2/data/exports/jpeg | Export images as JPEG
+*ExportsApi* | [**createN5Export**](docs/ExportsApi.md#createN5Export) | **POST** /api/v2/data/exports/n5 | Export an N5 dataset
+*ExportsApi* | [**createN5ExportWithHttpInfo**](docs/ExportsApi.md#createN5ExportWithHttpInfo) | **POST** /api/v2/data/exports/n5 | Export an N5 dataset
+*ExportsApi* | [**createNrrdExport**](docs/ExportsApi.md#createNrrdExport) | **POST** /api/v2/data/exports/nrrd | Export NRRD volumes
+*ExportsApi* | [**createNrrdExportWithHttpInfo**](docs/ExportsApi.md#createNrrdExportWithHttpInfo) | **POST** /api/v2/data/exports/nrrd | Export NRRD volumes
+*ExportsApi* | [**createPlyExport**](docs/ExportsApi.md#createPlyExport) | **POST** /api/v2/data/exports/ply | Export PLY surfaces
+*ExportsApi* | [**createPlyExportWithHttpInfo**](docs/ExportsApi.md#createPlyExportWithHttpInfo) | **POST** /api/v2/data/exports/ply | Export PLY surfaces
+*ExportsApi* | [**createQuicktimeExport**](docs/ExportsApi.md#createQuicktimeExport) | **POST** /api/v2/data/exports/quicktime | Export a QuickTime movie
+*ExportsApi* | [**createQuicktimeExportWithHttpInfo**](docs/ExportsApi.md#createQuicktimeExportWithHttpInfo) | **POST** /api/v2/data/exports/quicktime | Export a QuickTime movie
+*ExportsApi* | [**createUcdExport**](docs/ExportsApi.md#createUcdExport) | **POST** /api/v2/data/exports/ucd | Export UCD meshes
+*ExportsApi* | [**createUcdExportWithHttpInfo**](docs/ExportsApi.md#createUcdExportWithHttpInfo) | **POST** /api/v2/data/exports/ucd | Export UCD meshes
+*ExportsApi* | [**createVtkImageExport**](docs/ExportsApi.md#createVtkImageExport) | **POST** /api/v2/data/exports/vtk-image | Export VTK image data
+*ExportsApi* | [**createVtkImageExportWithHttpInfo**](docs/ExportsApi.md#createVtkImageExportWithHttpInfo) | **POST** /api/v2/data/exports/vtk-image | Export VTK image data
+*ExportsApi* | [**createVtkUnstructuredExport**](docs/ExportsApi.md#createVtkUnstructuredExport) | **POST** /api/v2/data/exports/vtk-unstructured | Export VTK unstructured meshes
+*ExportsApi* | [**createVtkUnstructuredExportWithHttpInfo**](docs/ExportsApi.md#createVtkUnstructuredExportWithHttpInfo) | **POST** /api/v2/data/exports/vtk-unstructured | Export VTK unstructured meshes
+*ExportsApi* | [**getExport**](docs/ExportsApi.md#getExport) | **GET** /api/v2/data/exports/{exportJobId} | Get an export job
+*ExportsApi* | [**getExportWithHttpInfo**](docs/ExportsApi.md#getExportWithHttpInfo) | **GET** /api/v2/data/exports/{exportJobId} | Get an export job
+*ExportsApi* | [**getExportFile**](docs/ExportsApi.md#getExportFile) | **GET** /api/v2/data/exports/{exportJobId}/file/{fileName} | Download an export&#39;s file
+*ExportsApi* | [**getExportFileWithHttpInfo**](docs/ExportsApi.md#getExportFileWithHttpInfo) | **GET** /api/v2/data/exports/{exportJobId}/file/{fileName} | Download an export&#39;s file
 *FieldDataApi* | [**listFieldDataReferencingDocuments**](docs/FieldDataApi.md#listFieldDataReferencingDocuments) | **GET** /api/v2/field-data/{fieldDataId}/referencing-documents | List documents that use field data
 *FieldDataApi* | [**listFieldDataReferencingDocumentsWithHttpInfo**](docs/FieldDataApi.md#listFieldDataReferencingDocumentsWithHttpInfo) | **GET** /api/v2/field-data/{fieldDataId}/referencing-documents | List documents that use field data
 *FieldDataResourceApi* | [**advancedCreate**](docs/FieldDataResourceApi.md#advancedCreate) | **POST** /api/v1/fieldData/advancedCreate | Create Field Data with granular detail in one request.The following files are accepted: .tif and .zip.
