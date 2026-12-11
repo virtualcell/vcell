@@ -942,16 +942,20 @@ public class ExportsResourceTest {
     // ------------------------------------------------------------------ the queue, for real
 
     /**
-     * Through the test broker: the real publisher sends the message and the 202 follows; the export pod's v1 consumer
-     * (this build has it) leaves the v2 message alone (step 4 adds the v2 consumer), so the job stays assembling.
+     * Through the test broker: the real publisher sends the message and the 202 follows, and the export pod's consumer
+     * (this test build has it) takes the job: it leaves {@code assembling}. The fixture's results are not where the
+     * export pod reads, so the export fails; {@link ExportV2RunnerTest} runs one to completion.
      */
     @Test
     public void theRealPublisherQueuesTheJob() throws Exception {
         KeyValue sim = bobsSimulation();
         Response r = post(Caller.BOB, "gif", image(sim, variable(sim), SLICE, RENDERING, null));
         assertEquals(202, r.statusCode(), r.asString());
-        Thread.sleep(1000);
-        assertEquals(ExportJobRecord.State.ASSEMBLING,
-                db().get(Long.parseLong(r.jsonPath().getString("exportJobId")), SITE).state());
+        long id = Long.parseLong(r.jsonPath().getString("exportJobId"));
+        long until = System.currentTimeMillis() + 30_000;
+        while (db().get(id, SITE).state() == ExportJobRecord.State.ASSEMBLING && System.currentTimeMillis() < until) {
+            Thread.sleep(100);
+        }
+        assertNotEquals(ExportJobRecord.State.ASSEMBLING, db().get(id, SITE).state(), "the export pod took the job");
     }
 }
