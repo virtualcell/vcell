@@ -1066,6 +1066,10 @@ moves it through `started`/`progress` to `completed` or `failed`, and the status
   user's concurrent requests.
 - **Final is final.** `completed` and `failed` are guarded in the `UPDATE`'s WHERE clause ("Conditional UPDATE"), so a
   late progress never moves a finished job back. An unknown stored state reads as `UNKNOWN`.
+- **The export pod claims a job before running it.** `claim` moves a row from `assembling` to `started` only if it is
+  still `assembling` (a conditional update; one row or none), and the pod runs the export only when its claim moved
+  the row. So of two deliveries of one request only one runs, and a job that rest-data failed meanwhile (its request
+  could not be queued in time, but the broker delivered it later) is never run.
 - **Inserts lose races with prod's cleanup as "not found".** A foreign-key failure on insert (the user or a simulation
   deleted meanwhile, ORA-02291 / `23503`) is `ReferenceGone`, never an internal error (rule 5).
 - **`request` is a CLOB** (`text` on PostgreSQL), written with `setCharacterStream`. It holds the request body (at most

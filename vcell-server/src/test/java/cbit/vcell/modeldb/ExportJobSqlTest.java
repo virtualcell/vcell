@@ -124,6 +124,7 @@ public class ExportJobSqlTest {
 			referenceGone(con, db, s);
 			activeLimit(con, db, s);
 			finalIsFinal(con, db, s);
+			claimOnce(con, db, s);
 			largeRequestAndProblem(con, db, driver, s);
 			unknownState(con, db, driver, s);
 			cleanupAndCascades(con, db, s);
@@ -295,6 +296,19 @@ public class ExportJobSqlTest {
 		assertNull(db.get(601, SITE_B), s + ": another site's read");
 		assertFalse(db.updateProgress(999, ExportJobRecord.State.STARTED, null), s + ": no such job");
 		assertThrows(IllegalArgumentException.class, () -> db.updateProgress(601, ExportJobRecord.State.COMPLETED, null), s);
+		deleteAll(con);
+	}
+
+	private static void claimOnce(Connection con, ExportJobDBTopLevel db, String s) throws Exception {
+		created(db.create(job(1, 10, null, "{}"), 100, STALE, DAY, ids(701)), s);
+		assertTrue(db.claim(701), s + ": an assembling job is claimed");
+		assertEquals(ExportJobRecord.State.STARTED, db.get(701, SITE_A).state(), s);
+		assertFalse(db.claim(701), s + ": a second delivery does not claim it again");
+		created(db.create(job(1, 10, null, "{}"), 100, STALE, DAY, ids(702)), s);
+		assertTrue(db.fail(702, "The export could not be queued."), s);
+		assertFalse(db.claim(702), s + ": a job failed before delivery is never run");
+		assertEquals(ExportJobRecord.State.FAILED, db.get(702, SITE_A).state(), s);
+		assertFalse(db.claim(999), s + ": no such job");
 		deleteAll(con);
 	}
 

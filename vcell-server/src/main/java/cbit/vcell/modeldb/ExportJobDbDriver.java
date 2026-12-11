@@ -167,6 +167,25 @@ public class ExportJobDbDriver {
 	}
 
 	/**
+	 * Claims an {@code assembling} job for the export pod that will run it: moves it to {@code started} only if it is
+	 * still {@code assembling} (a conditional update), so of two deliveries of one request only one runs it, and a job
+	 * failed meanwhile (its request could not be queued in time) is never run.
+	 *
+	 * @return true if this call moved the job
+	 */
+	public boolean claim(Connection con, long id) throws SQLException {
+		String sql = "UPDATE " + t.getTableName() + " SET " + col(t.state) + " = ?, "
+				+ col(t.updateDate) + " = current_timestamp"
+				+ " WHERE " + col(t.id) + " = ? AND " + col(t.state) + " = ?";
+		try (PreparedStatement ps = con.prepareStatement(sql)) {
+			ps.setString(1, ExportJobRecord.State.STARTED.dbValue);
+			ps.setLong(2, id);
+			ps.setString(3, ExportJobRecord.State.ASSEMBLING.dbValue);
+			return ps.executeUpdate() == 1;
+		}
+	}
+
+	/**
 	 * Moves a job that is not final to {@code state} ({@code started} or {@code progress}) with its progress (null keeps
 	 * it), and stamps {@code updateDate}.
 	 *

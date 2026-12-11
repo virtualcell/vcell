@@ -160,6 +160,11 @@ public class ExportJobDBTopLevel extends AbstractDBTopLevel {
 		return inTransaction("get", con -> driver.get(con, id, serverID));
 	}
 
+	/** See {@link ExportJobDbDriver#claim}. */
+	public boolean claim(long id) throws SQLException, DataAccessException {
+		return inTransaction("claim", con -> driver.claim(con, id));
+	}
+
 	/** See {@link ExportJobDbDriver#updateProgress}. */
 	public boolean updateProgress(long id, ExportJobRecord.State state, Double progress) throws SQLException, DataAccessException {
 		if (state.isFinal() || state == ExportJobRecord.State.UNKNOWN) {
