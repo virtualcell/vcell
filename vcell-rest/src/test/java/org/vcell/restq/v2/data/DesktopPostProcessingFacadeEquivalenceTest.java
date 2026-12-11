@@ -411,6 +411,77 @@ public class DesktopPostProcessingFacadeEquivalenceTest {
         }
     }
 
+    /**
+     * A time series over P3's caps on one call (more than 16 variables, 65,536 indices and a 64 KB body: the images
+     * named again and again, one with 70,000 indices) and, with the server's work cap lowered to two images, over the
+     * values one call may read: the facade's calls put back together equal RPC's answer byte for byte. The negative
+     * control: without the split (the facade's caps lifted) the same request fails over v2.
+     */
+    @ParameterizedTest
+    @MethodSource("imageFixtures")
+    public void aTimeSeriesOverP3sCapsIsSplitAndPutBackAsRpcAnswersIt(String name) throws Exception {
+        use(PostProcessingResourceTest.FIXTURES.get(name), false);
+        Wired w = wire(true, true);
+        DataOperationResults.DataProcessingOutputInfo info = (DataOperationResults.DataProcessingOutputInfo)
+                w.rpc().doDataOperation(new DataOperation.DataProcessingOutputInfoOP(w.id(), false, null));
+        List<String> images = new ArrayList<>();
+        for (String v : info.getVariableNames()) {
+            if (info.getPostProcessDataType(v) == DataOperationResults.DataProcessingOutputInfo.PostProcessDataType.image) {
+                images.add(v);
+            }
+        }
+        double[] times = info.getVariableTimePoints();
+        int n = 20;
+        String[] vars = new String[n];
+        int[][] idx = new int[n][];
+        long pixels = 0;
+        for (int v = 0; v < n; v++) {
+            vars[v] = images.get(v % images.size());
+            int size = info.getVariableISize(vars[v]).getXYZ();
+            pixels = Math.max(pixels, size);
+            int count = v == 0 ? 70_000 : v == 1 ? 0 : 1 + v * 7;   // one over every index cap; one without indices
+            idx[v] = new int[count];
+            for (int i = 0; i < count; i++) {
+                idx[v][i] = (int) ((i * 7919L + v) % size);
+            }
+        }
+        DataOperation op = new DataOperation.DataProcessingOutputTimeSeriesOP(w.id(),
+                new TimeSeriesJobSpec(vars, idx, null, times[0], 1, times[times.length - 1], null), null, times);
+        byte[] expected = serialized(w.rpc().doDataOperation(op));
+        try {
+            w.v2Calls().clear();
+            assertArrayEquals(expected, serialized(w.facade().doDataOperation(op)), name + ": over the caps on one call");
+            long p3 = w.v2Calls().stream().filter("P3"::equals).count();
+            assertTrue(p3 >= 3, name + ": " + p3 + " P3 calls");
+
+            // the server reads at most two images per call: the facade's windows of whole times within it
+            store.setPostProcessingLimitsForTesting(1L << 24, 2 * pixels, 100_000L);
+            w.facade().setTimeSeriesLimitsForTesting(2, PostProcessingV2Facade.MAX_INDICES,
+                    PostProcessingV2Facade.MAX_BODY_BYTES, 2 * pixels, 1L << 22);
+            w.v2Calls().clear();
+            assertArrayEquals(expected, serialized(w.facade().doDataOperation(op)), name + ": over the work cap");
+            assertTrue(w.v2Calls().stream().filter("P3"::equals).count() >= (long) (n / 2) * times.length / 2,
+                    name + ": windows of times " + w.v2Calls());
+
+            // the negative controls: one call over the work cap, and one call over the query caps, are refused
+            w.facade().setTimeSeriesLimitsForTesting(2, PostProcessingV2Facade.MAX_INDICES,
+                    PostProcessingV2Facade.MAX_BODY_BYTES, Long.MAX_VALUE, Long.MAX_VALUE);
+            assertThrows(DataAccessException.class, () -> w.facade().doDataOperation(op), name + ": work in one call");
+            store.setPostProcessingLimitsForTesting(null, null, null);
+            w.facade().setTimeSeriesLimitsForTesting(Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE,
+                    Long.MAX_VALUE, Long.MAX_VALUE);
+            assertThrows(DataAccessException.class, () -> w.facade().doDataOperation(op), name + ": one query");
+        } finally {
+            store.setPostProcessingLimitsForTesting(null, null, null);
+        }
+        // only the comparison called RPC
+        assertEquals(List.of("DataProcessingOutputInfoOP", "DataProcessingOutputTimeSeriesOP"), w.rpc().calls);
+    }
+
+    static Stream<String> imageFixtures() {
+        return Stream.of(PostProcessingResourceTest.FV3D.name());   // the fixture with images (two, 71 x 71, 3 times)
+    }
+
     static String describe(DataOperation op) {
         if (op instanceof DataOperation.DataProcessingOutputTimeSeriesOP ts) {
             TimeSeriesJobSpec s = ts.getTimeSeriesJobSpec();

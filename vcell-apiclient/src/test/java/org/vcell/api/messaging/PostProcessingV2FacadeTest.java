@@ -2,6 +2,7 @@ package org.vcell.api.messaging;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -266,5 +267,71 @@ public class PostProcessingV2FacadeTest {
         DataAccessException e = assertThrows(DataAccessException.class, () -> f.doDataOperation(series(0, 1, 2, null)));
         assertEquals(SimulationDataV2Facade.ARROW_MISSING, e.getMessage());
         assertTrue(rpcCalls.isEmpty());
+    }
+
+    /**
+     * P3's caps: the query in calls that each stay within the variables, indices and body bytes, with every index in
+     * exactly one call, in order (so the columns go back in place); a variable split across calls; variables without
+     * indices in none. The body counted as the generated client sends it (Jackson).
+     */
+    @Test
+    public void aQueryOverP3sCapsIsSplitIntoCallsWithinThem() throws Exception {
+        PostProcessingV2Facade facade = new PostProcessingV2Facade(op -> null, new Fake(), () -> true, () -> true);
+        com.fasterxml.jackson.databind.ObjectMapper json = new com.fasterxml.jackson.databind.ObjectMapper();
+        java.util.Random random = new java.util.Random(7);
+        for (int[] caps : new int[][] {{16, 65_536, PostProcessingV2Facade.MAX_BODY_BYTES}, {2, 5, 400}, {1, 3, 10_000}}) {
+            facade.setTimeSeriesLimitsForTesting(caps[0], caps[1], caps[2], Long.MAX_VALUE, Long.MAX_VALUE);
+            for (int round = 0; round < 20; round++) {
+                int n = 1 + random.nextInt(20);
+                String[] variables = new String[n];
+                int[][] indices = new int[n][];
+                for (int v = 0; v < n; v++) {
+                    variables[v] = "image" + random.nextInt(40);
+                    indices[v] = random.ints(random.nextInt(4) == 0 ? 0 : random.nextInt(caps[1] * 3 + 1), 0, 10_000_000)
+                            .toArray();
+                }
+                List<List<PostProcessingV2Facade.Piece>> requests = facade.requests(variables, indices);
+                int v = 0, i = 0;
+                for (List<PostProcessingV2Facade.Piece> request : requests) {
+                    assertTrue(!request.isEmpty() && request.size() <= caps[0], "variables " + request);
+                    List<String> names = new ArrayList<>();
+                    List<List<Integer>> idx = new ArrayList<>();
+                    for (PostProcessingV2Facade.Piece piece : request) {
+                        while (v < n && i == indices[v].length) {   // the next index in order
+                            v++;
+                            i = 0;
+                        }
+                        assertEquals(v, piece.variable());
+                        assertEquals(i, piece.from());
+                        assertTrue(piece.to() > piece.from());
+                        i = piece.to();
+                        names.add(variables[piece.variable()]);
+                        List<Integer> l = new ArrayList<>();
+                        for (int k = piece.from(); k < piece.to(); k++) {
+                            l.add(indices[piece.variable()][k]);
+                        }
+                        idx.add(l);
+                    }
+                    assertTrue(idx.stream().mapToInt(List::size).sum() <= caps[1], "indices");
+                    byte[] body = json.writeValueAsBytes(new PostProcessingTimeSeriesQuery(names, idx, 123456, 234567, 7));
+                    assertTrue(body.length <= caps[2], "body " + body.length + " > " + caps[2]);
+                }
+                while (v < n && i == indices[v].length) {
+                    v++;
+                    i = 0;
+                }
+                assertEquals(n, v, "every index in a call");
+            }
+        }
+        // the negative control: P3's real caps refuse a query over them, which is what the split avoids
+        String[] variables = new String[17];
+        int[][] indices = new int[17][];
+        java.util.Arrays.fill(variables, "fluor");
+        java.util.Arrays.fill(indices, new int[] {1});
+        facade.setTimeSeriesLimitsForTesting(PostProcessingV2Facade.MAX_VARIABLES, PostProcessingV2Facade.MAX_INDICES,
+                PostProcessingV2Facade.MAX_BODY_BYTES, Long.MAX_VALUE, Long.MAX_VALUE);
+        assertEquals(2, facade.requests(variables, indices).size());
+        assertFalse(org.vcell.api.mapping.data.PostProcessingMapper.validateQuery(new PostProcessingTimeSeriesQuery(
+                List.of(variables), java.util.Collections.nCopies(17, List.of(1)), 0, 0, null)).isEmpty());
     }
 }

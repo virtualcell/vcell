@@ -14,7 +14,9 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.vcell.api.dto.data.PostProcessingImageValues;
 import org.vcell.api.dto.data.PostProcessingInfo;
+import org.vcell.api.dto.data.PostProcessingImage;
 import org.vcell.api.dto.data.PostProcessingTimeSeries;
+import org.vcell.api.dto.data.PostProcessingTimeSeriesColumn;
 import org.vcell.api.dto.data.PostProcessingTimeSeriesQuery;
 import org.vcell.api.dto.problem.FieldError;
 import org.vcell.api.dto.problem.Problem;
@@ -50,8 +52,10 @@ import cbit.vcell.solver.VCSimulationDataIdentifier;
  *   {@code ==}, as the reader finds it, then P2 for each (in parallel: VirtualFRAP asks for every time); the whole
  *   image whatever the {@code DataIndexHelper}, as the reader answers. The request's helpers are echoed.</li>
  *   <li><b>Time series</b> ({@code DataProcessingOutputTimeSeriesOP}): the reader's selection (P1's times in
- *   {@code [start, end]}; every {@code step}-th; a step below 1 the first only) as a P3 window; an empty selection is
- *   answered without a request, as the reader answers it. A background job's completion or failure is delivered as a
+ *   {@code [start, end]}; every {@code step}-th; a step below 1 the first only) as P3 windows: the variables and indices
+ *   in as many calls as P3's caps need (16 variables, 65,536 indices, a 64 KB body), each over windows of whole times
+ *   within the work and answer sizes of the time series' windows, put back together. An empty selection, and a
+ *   variable without indices, are answered without a request, as the reader answers them. A background job's completion or failure is delivered as a
  *   {@code DataJobEvent}, as the data service fired it.</li>
  * </ul>
  *
@@ -80,6 +84,29 @@ public final class PostProcessingV2Facade {
     @FunctionalInterface
     public interface Legacy {
         DataOperationResults doDataOperation(DataOperation operation) throws DataAccessException;
+    }
+
+    /** P3's caps on one call (its body validation and the body filter): what a call is split within. */
+    public static final int MAX_VARIABLES = PostProcessingMapper.MAX_VARIABLES;
+    public static final int MAX_INDICES = PostProcessingMapper.MAX_INDICES;
+    /** The body's size cap with a quarter to spare, and what a body has besides its names and indices. */
+    public static final int MAX_BODY_BYTES = org.vcell.api.mapping.data.ClientFunctions.MAX_BODY_BYTES * 3 / 4;
+    static final int BODY_OVERHEAD = 256;
+
+    private volatile int maxVariables = MAX_VARIABLES;
+    private volatile int maxIndices = MAX_INDICES;
+    private volatile int maxBodyBytes = MAX_BODY_BYTES;
+    /** Per call, the values read and answered the facade aims at: those of the time series' windows (§6.2). */
+    private volatile long windowWork = SimulationDataV2Facade.WINDOW_WORK;
+    private volatile long windowValues = SimulationDataV2Facade.WINDOW_RESULT_VALUES;
+
+    /** For tests: other caps on one P3 call (variables, indices, body bytes, values read, values answered). */
+    public void setTimeSeriesLimitsForTesting(int variables, int indices, int bodyBytes, long work, long values) {
+        maxVariables = variables;
+        maxIndices = indices;
+        maxBodyBytes = bodyBytes;
+        windowWork = work;
+        windowValues = values;
     }
 
     private final Legacy rpc;
@@ -290,17 +317,103 @@ public final class PostProcessingV2Facade {
                         + " failed: its post-processing times are not in increasing order");
             }
         }
-        List<String> vars = List.of(variables);
-        List<List<Integer>> idx = new ArrayList<>(indices.length);
-        for (int[] list : indices) {
-            List<Integer> l = new ArrayList<>(list.length);
-            for (int i : list) {
-                l.add(i);
+        double[] times = new double[selected.size()];
+        for (int k = 0; k < times.length; k++) {
+            times[k] = dto.times().get(selected.get(k));
+        }
+        // the reader's answer: row 0 of each variable is the one times array; a variable without indices is that row
+        // alone (the reader still reads its image, so a name that is no image fails, as there)
+        double[][][] values = new double[variables.length][][];
+        for (int v = 0; v < variables.length; v++) {
+            values[v] = new double[indices[v].length + 1][];
+            values[v][0] = times;
+            if (indices[v].length == 0 && PostProcessingMapper.imageOf(dto, variables[v]) == null) {
+                throw new DataAccessException("Reading the post-processing time series of " + describe(id)
+                        + " failed: " + variables[v] + " is not a post-processing image");
+            }
+        }
+        // one or more P3 calls: the query's variables and indices in pieces within P3's caps, each over windows of
+        // whole times within the work and result sizes (as the time series' windows), put back together in place
+        for (List<Piece> request : requests(variables, indices)) {
+            long workPerTime = 0;
+            long valuesPerTime = 0;
+            for (Piece piece : request) {
+                PostProcessingImage image = PostProcessingMapper.imageOf(dto, variables[piece.variable()]);
+                workPerTime += image == null ? 1 : PostProcessingMapper.pixelCount(image);
+                valuesPerTime += piece.to() - piece.from();
+            }
+            int perWindow = (int) Math.max(1, Math.min(selected.size(),
+                    Math.min(windowWork / Math.max(1, workPerTime), windowValues / Math.max(1, valuesPerTime))));
+            for (int k0 = 0; k0 < selected.size(); k0 += perWindow) {
+                int k1 = Math.min(selected.size(), k0 + perWindow);
+                read(id, dto, variables, indices, request, selected.subList(k0, k1), step, k0, values);
+            }
+        }
+        return new DataOperationResults.DataProcessingOutputTimeSeriesValues(id,
+                new TSJobResultsNoStats(variables, indices, times, values));
+    }
+
+    /** A variable's indices {@code [from, to)} in one P3 call. */
+    record Piece(int variable, int from, int to) {
+    }
+
+    /**
+     * The query in P3 calls: variables in order, each one's indices in order, a call closed when another piece would
+     * take it past {@link #maxVariables} variables, {@link #maxIndices} indices or {@link #maxBodyBytes} of body
+     * (counted as the body's JSON, with room to spare). Variables without indices are answered locally.
+     */
+    List<List<Piece>> requests(String[] variables, int[][] indices) {
+        List<List<Piece>> requests = new ArrayList<>();
+        List<Piece> current = new ArrayList<>();
+        long bytes = BODY_OVERHEAD;
+        int count = 0;
+        for (int v = 0; v < variables.length; v++) {
+            int from = 0;
+            for (int i = 0; i < indices[v].length; i++) {
+                long more = String.valueOf(indices[v][i]).length() + 1;
+                boolean opening = i == from;   // this index opens the variable's piece in the call
+                long opened = opening ? variables[v].length() * 6L + 16 : 0;   // a name, quoted and escaped at worst
+                if (count > 0 && (count + 1 > maxIndices || bytes + more + opened > maxBodyBytes
+                        || (opening && current.size() + 1 > maxVariables))) {
+                    if (i > from) {
+                        current.add(new Piece(v, from, i));
+                    }
+                    requests.add(current);
+                    current = new ArrayList<>();
+                    bytes = BODY_OVERHEAD;
+                    count = 0;
+                    from = i;
+                    opened = variables[v].length() * 6L + 16;
+                }
+                bytes += more + opened;
+                count++;
+            }
+            if (indices[v].length > from) {
+                current.add(new Piece(v, from, indices[v].length));
+            }
+        }
+        if (!current.isEmpty()) {
+            requests.add(current);
+        }
+        return requests;
+    }
+
+    /** One P3 call: {@code request}'s pieces at the selected times {@code window}, into {@code values} from time k0. */
+    private void read(VCSimulationDataIdentifier id, PostProcessingInfo dto, String[] variables, int[][] indices,
+                      List<Piece> request, List<Integer> window, int step, int k0, double[][][] values)
+            throws DataAccessException {
+        List<String> vars = new ArrayList<>(request.size());
+        List<List<Integer>> idx = new ArrayList<>(request.size());
+        for (Piece piece : request) {
+            vars.add(variables[piece.variable()]);
+            List<Integer> l = new ArrayList<>(piece.to() - piece.from());
+            for (int i = piece.from(); i < piece.to(); i++) {
+                l.add(indices[piece.variable()][i]);
             }
             idx.add(l);
         }
-        PostProcessingTimeSeriesQuery query = new PostProcessingTimeSeriesQuery(vars, idx, from, to,
-                selected.size() == 1 ? null : step);
+        PostProcessingTimeSeriesQuery query = new PostProcessingTimeSeriesQuery(vars, idx, window.get(0),
+                window.get(window.size() - 1), window.size() == 1 ? null : step);
         SimulationDataClient.Answer<PostProcessingTimeSeries> answer;
         try {
             answer = v2.queryPostProcessingTimeSeries(id.getSimulationKey().toString(), id.getJobIndex(), query,
@@ -309,17 +422,33 @@ public final class PostProcessingV2Facade {
             throw noOutputOr(id, e, "Reading the post-processing time series of " + describe(id) + " failed");
         }
         PostProcessingTimeSeries body = answer.body();
-        if (body != null && (!selected.equals(body.timeIndexes())
-                || !selected.stream().map(dto.times()::get).toList().equals(body.times()))) {
+        if (body != null && (!window.equals(body.timeIndexes())
+                || !window.stream().map(dto.times()::get).toList().equals(body.times()))) {
             // the post-processing file changed between P1 and P3 (a re-run)
             throw changed(id);
         }
-        try {
-            return new DataOperationResults.DataProcessingOutputTimeSeriesValues(id,
-                    PostProcessingMapper.toResults(body, variables, indices));
-        } catch (IllegalArgumentException | NullPointerException e) {
+        int c = 0;
+        for (Piece piece : request) {
+            for (int i = piece.from(); i < piece.to(); i++, c++) {
+                PostProcessingTimeSeriesColumn col = body == null || c >= body.columns().size() ? null : body.columns().get(c);
+                if (col == null || !variables[piece.variable()].equals(col.variable()) || col.index() != indices[piece.variable()][i]
+                        || col.values() == null || col.values().size() != window.size()) {
+                    throw new DataAccessException("Reading the post-processing time series of " + describe(id)
+                            + " failed: the answer could not be read (column " + c + " is "
+                            + (col == null ? "missing" : col.variable() + "[" + col.index() + "]") + ")");
+                }
+                double[] row = values[piece.variable()][1 + i];
+                if (row == null) {
+                    row = values[piece.variable()][1 + i] = new double[values[piece.variable()][0].length];
+                }
+                for (int k = 0; k < window.size(); k++) {
+                    row[k0 + k] = col.values().get(k);
+                }
+            }
+        }
+        if (body != null && c != body.columns().size()) {
             throw new DataAccessException("Reading the post-processing time series of " + describe(id)
-                    + " failed: the answer could not be read (" + e.getMessage() + ")", e);
+                    + " failed: the answer could not be read (more columns than the query)");
         }
     }
 

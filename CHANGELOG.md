@@ -75,7 +75,9 @@ with a warning instead of failing.
 ### Added
 - Desktop: post-processing results (the post-processing tab, the "Data Processing Output" statistics plot,
   VirtualFRAP import) over `/api/v2` behind `-Dvcell.desktop.dataV2.postProcessing` (default off: RPC). The installers
-  set it per site: on for dev and stage, off for prod until the release candidate decides.
+  set it per site: on for dev and stage, off for prod until the release candidate decides. A time series larger than
+  one v2 call carries (16 variables, 65,536 indices, a 64 KB body, the values one call reads) is split into several
+  calls and put back together, so it answers as RPC does.
 - API: `GET /api/v2/users/me` (`getMyAccount`) answers the signed-in user's VCell account: `linked`, `userId`,
   `userName`, `linkedAt` and `roles` (`admin`, `power-user`, `publication-editor`, `support`). Roles come from VCell's
   database (`vc_specialusers`), never from a claim in the sign-in token, and a change shows within a minute. A login
