@@ -162,12 +162,16 @@ public class ExportsResourceTest {
         PropertyLoader.setProperty(PropertyLoader.vcellServerIDProperty, SITE);
         previousMongoEnabled = VCMongoMessage.enabled;
         VCMongoMessage.enabled = false;
+        // the export pod's listener reads these when it is created (the first message): unset, it never consumes
+        String tmp = System.getProperty("java.io.tmpdir");
+        TestEndpointUtils.setSystemProperties(tmp, tmp);
     }
 
     @AfterAll
     public static void restoreConfig() {
         if (previousServerID != null) PropertyLoader.setProperty(PropertyLoader.vcellServerIDProperty, previousServerID);
         VCMongoMessage.enabled = previousMongoEnabled;
+        TestEndpointUtils.restoreSystemProperties();
     }
 
     @BeforeEach
