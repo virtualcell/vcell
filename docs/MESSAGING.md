@@ -106,6 +106,7 @@ Channels are bound to Artemis addresses in `application.properties`:
 | `publisher-opt-request` | `opt-request` (queue) | **prod** |
 | `subscriber-opt-status` | `opt-status` (queue) | **prod** |
 | `publisher-export-request` / `subscriber-export-request` | `export-request` | `%test` only |
+| `publisher-export-request-v2` (rest-data's v2 exports, `ExportRequestPublisher`) | `export.request.queue` (`%test`: `export-request`) | **every build**; sends only while `vcell.api.data.exports.enabled` is on |
 | `publisher-client-status` / `subscriber-client-status` | `client-status` | `%test` only |
 
 Connection settings: `%prod.amqp-host=${jmshost_artemis_internal}`,

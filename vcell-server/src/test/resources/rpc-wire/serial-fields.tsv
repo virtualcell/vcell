@@ -47,7 +47,6 @@ cbit.vcell.geometry.SampledCurve	-	-
 cbit.vcell.geometry.SinglePoint	-	-
 cbit.vcell.geometry.Spline	-	-
 cbit.vcell.math.CommentedObject	afterComment:Ljava/lang/String; beforeComment:Ljava/lang/String;	-
-cbit.vcell.math.Constant	bConstant:Ljava/lang/Boolean; exp:Lcbit/vcell/parser/Expression;	-
 cbit.vcell.math.Function	bConstant:Ljava/lang/Boolean; exp:Lcbit/vcell/parser/Expression;	-
 cbit.vcell.math.FunctionColumnDescription	fieldIsUserDefined:Z fieldDisplayName:Ljava/lang/String; fieldExpression:Lcbit/vcell/parser/Expression; fieldFunctionName:Ljava/lang/String; fieldParameterName:Ljava/lang/String;	-
 cbit.vcell.math.ODESolverResultSetColumnDescription	fieldDisplayName:Ljava/lang/String; fieldParameterName:Ljava/lang/String; fieldVariableName:Ljava/lang/String;	-
@@ -65,42 +64,6 @@ cbit.vcell.model.FormalSpeciesType$MatchSearchFormalSpeciesType	matchCriterias:[
 cbit.vcell.model.ReactionDescription	bioModelID:Lorg/vcell/util/document/KeyValue; reSpeciesContextNames:Ljava/util/Vector; reStructNames:Ljava/util/Vector; reactionElements:Ljava/util/Vector; reactionName:Ljava/lang/String; reactionType:Lcbit/vcell/model/ReactionDescription$ReactionType; resolvedSC:Ljava/util/Vector; stoich:Ljava/util/Vector; structRef:Lorg/vcell/util/document/KeyValue; type:Ljava/util/Vector; vcellRXID:Lorg/vcell/util/document/KeyValue;	-
 cbit.vcell.model.ReactionQuerySpec	anyReactionParticipantBoundSpecies:Lcbit/vcell/model/DBFormalSpecies; anyReactionParticipantLikeString:Ljava/lang/String; catalystBoundSpecies:Lcbit/vcell/model/DBFormalSpecies; catalystLikeString:Ljava/lang/String; productBoundSpecies:Lcbit/vcell/model/DBFormalSpecies; productLikeString:Ljava/lang/String; reactantBoundSpecies:Lcbit/vcell/model/DBFormalSpecies; reactantLikeString:Ljava/lang/String;	-
 cbit.vcell.model.ReactionStepInfo	bioModelName:Ljava/lang/String; bioModelVersionDate:Ljava/util/Date; descriptiveText:Ljava/lang/String; owner:Lorg/vcell/util/document/User; reactionKey:Lorg/vcell/util/document/KeyValue; reactionName:Ljava/lang/String; structType:Ljava/lang/String;	-
-cbit.vcell.numericstest.AddTestCasesOP	annotation:Ljava/lang/String; testCaseType:Ljava/lang/String;	-
-cbit.vcell.numericstest.AddTestCasesOPBioModel	addTestCriteriaOPsBioModel:[Lcbit/vcell/numericstest/AddTestCriteriaOPBioModel; bioModelKey:Lorg/vcell/util/document/KeyValue; simContextKey:Lorg/vcell/util/document/KeyValue;	-
-cbit.vcell.numericstest.AddTestCasesOPMathModel	addTestCriteriaOPsMathModel:[Lcbit/vcell/numericstest/AddTestCriteriaOPMathModel; mathModelKey:Lorg/vcell/util/document/KeyValue;	-
-cbit.vcell.numericstest.AddTestCriteriaOP	addTestResultsOP:Lcbit/vcell/numericstest/AddTestResultsOP; maxAbsoluteError:Ljava/lang/Double; maxRelativeError:Ljava/lang/Double; testCaseKey:Ljava/math/BigDecimal;	-
-cbit.vcell.numericstest.AddTestCriteriaOPBioModel	bioModelSimKey:Lorg/vcell/util/document/KeyValue; regressionBioModelKey:Lorg/vcell/util/document/KeyValue; regressionBioModelSimKey:Lorg/vcell/util/document/KeyValue;	-
-cbit.vcell.numericstest.AddTestCriteriaOPMathModel	mathModelSimKey:Lorg/vcell/util/document/KeyValue; regressionMathModelKey:Lorg/vcell/util/document/KeyValue; regressionMathModelSimKey:Lorg/vcell/util/document/KeyValue;	-
-cbit.vcell.numericstest.AddTestResultsOP	testCriteriaKey:Ljava/math/BigDecimal; variableComparisonSummaries:[Lcbit/vcell/solver/test/VariableComparisonSummary;	-
-cbit.vcell.numericstest.AddTestSuiteOP	addTCOPs:[Lcbit/vcell/numericstest/AddTestCasesOP; numericsBuildVersionID:Ljava/lang/String; testSuiteVersionID:Ljava/lang/String; tsAnnot:Ljava/lang/String; vCellBuildVersionID:Ljava/lang/String;	-
-cbit.vcell.numericstest.ChangeTestCriteriaErrorLimitOP	absErrorLimits:[D changeTheseTCrit:[Ljava/math/BigDecimal; relErrorLimits:[D	-
-cbit.vcell.numericstest.EditTestCasesOP	newAnnotations:[Ljava/lang/String; newSteadyState:[Z testCasesKeys:[Ljava/math/BigDecimal;	-
-cbit.vcell.numericstest.EditTestCriteriaOP	newMaxAbsError:Ljava/lang/Double; newMaxRelError:Ljava/lang/Double; newReportStatus:Ljava/lang/String; newReportStatusMessage:Ljava/lang/String; testCriterium:Ljava/math/BigDecimal;	-
-cbit.vcell.numericstest.EditTestCriteriaOPBioModel	bioModelRegrRef:Lorg/vcell/util/document/KeyValue; bioModelRegrSimRef:Lorg/vcell/util/document/KeyValue;	-
-cbit.vcell.numericstest.EditTestCriteriaOPMathModel	mathModelRegrRef:Lorg/vcell/util/document/KeyValue; mathModelRegrSimRef:Lorg/vcell/util/document/KeyValue;	-
-cbit.vcell.numericstest.EditTestCriteriaOPReportStatus	-	-
-cbit.vcell.numericstest.EditTestSuiteOP	bLock:Ljava/lang/Boolean; newAnnotations:[Ljava/lang/String; testSuiteKeys:[Ljava/math/BigDecimal;	-
-cbit.vcell.numericstest.LoadTestInfoOP	beginDate:Ljava/util/Date; endDate:Ljava/util/Date; loadTestSoftwareVersionTimeStamp:[Lcbit/vcell/numericstest/LoadTestInfoOpResults$LoadTestSoftwareVersionTimeStamp; opFlag:Lcbit/vcell/numericstest/LoadTestInfoOP$LoadTestOpFlag; slowLoadThresholdMilliSec:Ljava/lang/Integer; sql:Ljava/lang/String;	-
-cbit.vcell.numericstest.LoadTestInfoOpResults	totalBioAndMathmodelCount:I beginDate:Ljava/util/Date; endDate:Ljava/util/Date; keyValuesBetweenDates:[Lorg/vcell/util/document/KeyValue; loadTestFailHash:Ljava/util/Hashtable; loadTestInfoCounts:[Ljava/lang/Integer; loadTestInfoEmptyCounts:[Ljava/lang/Integer; loadTestSlowHash:Ljava/util/Hashtable; loadTestSoftwareVersionTimeStamps:[Lcbit/vcell/numericstest/LoadTestInfoOpResults$LoadTestSoftwareVersionTimeStamp; loadTestUserQueryHash:Ljava/util/Hashtable; slowLoadThresholdMillisec:Ljava/lang/Integer; uniqueUserIDsBetweenDates:[Ljava/lang/String;	-
-cbit.vcell.numericstest.ModelGeometryOP	applicationName:Ljava/lang/String; vcDocumentInfo:Lorg/vcell/util/document/VCDocumentInfo;	-
-cbit.vcell.numericstest.ModelGeometryOPResults	geometryKey:Lorg/vcell/util/document/KeyValue;	-
-cbit.vcell.numericstest.QueryTestCriteriaCrossRefOP	testCriterium:Ljava/math/BigDecimal; varName:Ljava/lang/String;	-
-cbit.vcell.numericstest.RemoveTestCasesOP	testCasesKeys:[Ljava/math/BigDecimal;	-
-cbit.vcell.numericstest.RemoveTestCriteriaOP	testCriterias:[Lcbit/vcell/numericstest/TestCriteriaNew;	-
-cbit.vcell.numericstest.RemoveTestResultsOP	testCriteriaKeys:[Ljava/math/BigDecimal;	-
-cbit.vcell.numericstest.RemoveTestSuiteOP	-	-
-cbit.vcell.numericstest.TestCaseNew	annotation:Ljava/lang/String; tcKey:Ljava/math/BigDecimal; testCriterias:[Lcbit/vcell/numericstest/TestCriteriaNew; type:Ljava/lang/String; version:Lorg/vcell/util/document/Version;	-
-cbit.vcell.numericstest.TestCaseNewBioModel	bioModelInfo:Lorg/vcell/util/document/BioModelInfo; simContextKey:Lorg/vcell/util/document/KeyValue; simContextName:Ljava/lang/String;	-
-cbit.vcell.numericstest.TestCaseNewMathModel	mathModelInfo:Lorg/vcell/util/document/MathModelInfo;	-
-cbit.vcell.numericstest.TestCriteriaCrossRefOPResults	crossRefData:Ljava/util/Vector; testCriterium:Ljava/math/BigDecimal;	-
-cbit.vcell.numericstest.TestCriteriaCrossRefOPResults$CrossRefData	isBioModel:Z maxAbsErorr:D maxRelErorr:D bmAppName:Ljava/lang/String; bmName:Ljava/lang/String; mmName:Ljava/lang/String; modelID:Ljava/math/BigDecimal; regressionModelID:Ljava/math/BigDecimal; regressionModelTCaseID:Ljava/math/BigDecimal; regressionModelTCritID:Ljava/math/BigDecimal; regressionModelTSuiteID:Ljava/math/BigDecimal; simName:Ljava/lang/String; tcSolutionType:Ljava/lang/String; tcaseKey:Ljava/math/BigDecimal; tcritKey:Ljava/math/BigDecimal; tsKey:Ljava/math/BigDecimal; tsRefVersion:Ljava/lang/String; tsVersion:Ljava/lang/String; varCompSummary:Lcbit/vcell/solver/test/VariableComparisonSummary; varName:Ljava/lang/String;	-
-cbit.vcell.numericstest.TestCriteriaNew	maxAbsError:Ljava/lang/Double; maxRelError:Ljava/lang/Double; regressionSimInfo:Lcbit/vcell/solver/SimulationInfo; reportStatus:Ljava/lang/String; reportStatusMessage:Ljava/lang/String; simInfo:Lcbit/vcell/solver/SimulationInfo; tcritKey:Ljava/math/BigDecimal; varComparisonSummaries:[Lcbit/vcell/solver/test/VariableComparisonSummary;	-
-cbit.vcell.numericstest.TestCriteriaNewBioModel	regrBioModelInfo:Lorg/vcell/util/document/BioModelInfo; regressionApplicationName:Ljava/lang/String;	-
-cbit.vcell.numericstest.TestCriteriaNewMathModel	regrMathModelInfo:Lorg/vcell/util/document/MathModelInfo;	-
-cbit.vcell.numericstest.TestSuiteInfoNew	isLocked:Z tsAnnot:Ljava/lang/String; tsDate:Ljava/util/Date; tsID:Ljava/lang/String; tsKey:Ljava/math/BigDecimal; tsNumericsBuild:Ljava/lang/String; tsVCellBuild:Ljava/lang/String;	-
-cbit.vcell.numericstest.TestSuiteNew	testCases:[Lcbit/vcell/numericstest/TestCaseNew; tsInfoNew:Lcbit/vcell/numericstest/TestSuiteInfoNew;	-
-cbit.vcell.numericstest.TestSuiteOP	tsKey:Ljava/math/BigDecimal;	-
-cbit.vcell.numericstest.TestSuiteOPResults	-	-
 cbit.vcell.parser.ASTAddNode	-	-
 cbit.vcell.parser.ASTAndNode	-	-
 cbit.vcell.parser.ASTAssignNode	-	-
@@ -120,18 +83,6 @@ cbit.vcell.parser.ASTRelationalNode	operation:I opString:Ljava/lang/String;	-
 cbit.vcell.parser.DerivativeNode	displayExp:Lcbit/vcell/parser/Expression; independentVar:Ljava/lang/String;	-
 cbit.vcell.parser.Expression	normalizedInfixString:Ljava/lang/String; rootNode:Lcbit/vcell/parser/SimpleNode;	-
 cbit.vcell.parser.SimpleNode	id:I children:[Lcbit/vcell/parser/Node; parent:Lcbit/vcell/parser/Node;	-
-cbit.vcell.server.BioModelLink	bioModelBranchId:Ljava/lang/String; bioModelKey:Ljava/lang/String; bioModelName:Ljava/lang/String; simContextBranchId:Ljava/lang/String; simContextKey:Ljava/lang/String; simContextName:Ljava/lang/String;	-
-cbit.vcell.server.HtcJobID	jobNumber:J batchSystemType:Lcbit/vcell/server/HtcJobID$BatchSystemType; server:Ljava/lang/String;	-
-cbit.vcell.server.MathModelLink	mathModelBranchId:Ljava/lang/String; mathModelKey:Ljava/lang/String; mathModelName:Ljava/lang/String;	-
-cbit.vcell.server.RunningStateInfo	progress:D timepoint:D estimatedDurationSec:Ljava/lang/Integer;	-
-cbit.vcell.server.SimpleJobStatus	jobStatus:Lcbit/vcell/server/SimulationJobStatus; simulationDocumentLink:Lcbit/vcell/server/SimulationDocumentLink; simulationMetadata:Lcbit/vcell/solver/SimulationMetadata; stateInfo:Lcbit/vcell/server/StateInfo;	-
-cbit.vcell.server.SimpleJobStatusQuerySpec	completed:Z dispatched:Z failed:Z maxRows:I queued:Z running:Z startRow:I stopped:Z waiting:Z computeHost:Ljava/lang/String; endHighMS:Ljava/lang/Long; endLowMS:Ljava/lang/Long; hasData:Ljava/lang/Boolean; jobId:Ljava/lang/Long; serverId:Ljava/lang/String; simId:Ljava/lang/Long; startHighMS:Ljava/lang/Long; startLowMS:Ljava/lang/Long; submitHighMS:Ljava/lang/Long; submitLowMS:Ljava/lang/Long; taskId:Ljava/lang/Long; userid:Ljava/lang/String;	-
-cbit.vcell.server.SimulationDocumentLink	-	-
-cbit.vcell.server.SimulationExecutionStatus	fieldHasData:Z fieldComputeHost:Ljava/lang/String; fieldEndDate:Ljava/util/Date; fieldHtcJobID:Lcbit/vcell/server/HtcJobID; fieldLatestUpdateDate:Ljava/util/Date; fieldStartDate:Ljava/util/Date;	-
-cbit.vcell.server.SimulationJobStatus	fieldJobIndex:I fieldTaskID:I fieldSchedulerStatus:Lcbit/vcell/server/SimulationJobStatus$SchedulerStatus; fieldServerID:Lorg/vcell/util/document/VCellServerID; fieldSimulationExecutionStatus:Lcbit/vcell/server/SimulationExecutionStatus; fieldSimulationMessage:Lcbit/vcell/solver/server/SimulationMessage; fieldSimulationQueueEntryStatus:Lcbit/vcell/server/SimulationQueueEntryStatus; fieldSubmitDate:Ljava/util/Date; fieldTimeDateStamp:Ljava/util/Date; fieldVCSimID:Lcbit/vcell/solver/VCSimulationIdentifier;	-
-cbit.vcell.server.SimulationQueueEntryStatus	fieldQueuePriority:I fieldQueueDate:Ljava/util/Date; fieldQueueID:Lcbit/vcell/server/SimulationJobStatus$SimulationQueueID;	-
-cbit.vcell.server.StateInfo	-	-
-cbit.vcell.server.WaitingStateInfo	globalQueueOrdinal:I myQueueOrdinal:I	-
 cbit.vcell.simdata.DataInfo	dataBlockTimeStamp:J simTime:D dataType:Ljava/lang/String; simID:Ljava/lang/String; user:Lorg/vcell/util/document/User; varName:Ljava/lang/String;	-
 cbit.vcell.simdata.DataOperation	outputContext:Lcbit/vcell/simdata/OutputContext; vcDataIdentifier:Lorg/vcell/util/document/VCDataIdentifier;	-
 cbit.vcell.simdata.DataOperation$DataProcessingOutputDataValuesOP	dataIndexHelper:Lcbit/vcell/simdata/DataOperation$DataProcessingOutputDataValuesOP$DataIndexHelper; timePointHelper:Lcbit/vcell/simdata/DataOperation$DataProcessingOutputDataValuesOP$TimePointHelper; variableName:Ljava/lang/String; vcDataJobID:Lorg/vcell/util/document/VCDataJobID;	-
@@ -160,39 +111,17 @@ cbit.vcell.simdata.SpringSaladTrajectory$Frame	sceneNumber:I time:D links:Ljava/
 cbit.vcell.simdata.SpringSaladTrajectory$Site	id:I radius:D x:D y:D z:D color:Ljava/lang/String;	-
 cbit.vcell.simdata.SpringSaladTrajectory$SiteIdentity	siteIndex:I moleculeName:Ljava/lang/String; siteTypeName:Ljava/lang/String;	-
 cbit.vcell.solver.AnnotatedFunction	displayName:Ljava/lang/String; fieldErrorString:Ljava/lang/String; fieldFunctionType:Lcbit/vcell/math/VariableType; functionCategory:Lcbit/vcell/solver/AnnotatedFunction$FunctionCategory;	-
-cbit.vcell.solver.DefaultOutputTimeSpec	fieldKeepAtMost:I fieldKeepEvery:I	-
-cbit.vcell.solver.ErrorTolerance	fieldAbsoluteErrorTolerance:D fieldRelativeErrorTolerance:D	-
-cbit.vcell.solver.ExplicitOutputTimeSpec	fieldOutputTimes:[D	-
-cbit.vcell.solver.LangevinSimulationOptions	intervalImage:D intervalSpring:D numOfParallelLocalRuns:I totalNumberOfJobs:I npart:[I randomSeed:Ljava/math/BigInteger;	-
-cbit.vcell.solver.NFsimSimulationOptions	aggregateBookkeeping:Z matchComplexes:Z numOfTrials:I observableComputationOff:Z preventIntraBonds:Z equilibrateTime:Ljava/lang/Integer; maxMoleculesPerType:Ljava/lang/Integer; moleculeDistance:Ljava/lang/Integer; randomSeed:Ljava/lang/Integer;	-
-cbit.vcell.solver.NonspatialStochHybridOptions	MSRTolerance:D SDETolerance:D epsilon:D lambda:D	-
-cbit.vcell.solver.NonspatialStochSimOptions	bHistogram:Z customSeed:I numOfTrials:J useCustomSeed:Z	-
-cbit.vcell.solver.OutputTimeSpec	-	-
-cbit.vcell.solver.SimulationInfo	mathRef:Lorg/vcell/util/document/KeyValue; simulationID:Ljava/lang/String; simulationVersion:Lorg/vcell/util/document/SimulationVersion; softwareVersion:Lorg/vcell/util/document/VCellSoftwareVersion;	-
-cbit.vcell.solver.SimulationMetadata	meshSpecX:Ljava/lang/Integer; meshSpecY:Ljava/lang/Integer; meshSpecZ:Ljava/lang/Integer; owner:Lorg/vcell/util/document/User; scanCount:Ljava/lang/Integer; simname:Ljava/lang/String; solverTaskDesc:Lcbit/vcell/solver/SolverTaskDescription; vcSimID:Lcbit/vcell/solver/VCSimulationIdentifier;	-
-cbit.vcell.solver.SmoldynSimulationOptions	accuracy:D gaussianTableSize:I saveParticleLocations:Z smoldynStepMultiplier:I useHighResolutionSample:Z randomSeed:Ljava/lang/Integer;	-
-cbit.vcell.solver.SolverTaskDescription	bBorderExtrapolationDisabled:Z bSerialParameterScan:Z bTimeoutDisabled:Z fieldTaskType:I fieldUseSymbolicJacobian:Z numProcessors:I numTrials:I chomboSolverSpec:Lorg/vcell/chombo/ChomboSolverSpec; fieldErrorTolerance:Lcbit/vcell/solver/ErrorTolerance; fieldNonspatialStochHybridOpt:Lcbit/vcell/solver/NonspatialStochHybridOptions; fieldNonspatialStochOpt:Lcbit/vcell/solver/NonspatialStochSimOptions; fieldOutputTimeSpec:Lcbit/vcell/solver/OutputTimeSpec; fieldSensitivityParameter:Lcbit/vcell/math/Constant; fieldSimulation:Lcbit/vcell/solver/Simulation; fieldSolverDescription:Lcbit/vcell/solver/SolverDescription; fieldTimeBounds:Lcbit/vcell/solver/TimeBounds; fieldTimeStep:Lcbit/vcell/solver/TimeStep; langevinSimulationOptions:Lcbit/vcell/solver/LangevinSimulationOptions; movingBoundarySolverOptions:Lcbit/vcell/solvers/mb/MovingBoundarySolverOptions; nfsimSimulationOptions:Lcbit/vcell/solver/NFsimSimulationOptions; smoldynSimulationOptions:Lcbit/vcell/solver/SmoldynSimulationOptions; stopAtSpatiallyUniformErrorTolerance:Lcbit/vcell/solver/ErrorTolerance; sundialsPdeSolverOptions:Lcbit/vcell/solver/SundialsPdeSolverOptions;	-
-cbit.vcell.solver.SundialsPdeSolverOptions	maxOrderAdvection:I	-
-cbit.vcell.solver.TimeBounds	fieldEndingTime:D fieldStartingTime:D	-
-cbit.vcell.solver.TimeStep	fieldDefaultTimeStep:D fieldMaximumTimeStep:D fieldMinimumTimeStep:D	-
-cbit.vcell.solver.UniformOutputTimeSpec	fieldOutputTimeStep:D	-
 cbit.vcell.solver.VCSimulationDataIdentifier	jobIndex:I type:Ljava/lang/String; vcSimID:Lcbit/vcell/solver/VCSimulationIdentifier;	-
 cbit.vcell.solver.VCSimulationDataIdentifierOldStyle	vcSimID:Lcbit/vcell/solver/VCSimulationIdentifier;	-
 cbit.vcell.solver.VCSimulationIdentifier	owner:Lorg/vcell/util/document/User; simulationKey:Lorg/vcell/util/document/KeyValue;	-
 cbit.vcell.solver.ode.ODESimData	formatID:Ljava/lang/String; hdf5FileBytes:[B mathName:Ljava/lang/String;	-
 cbit.vcell.solver.ode.ODESolverResultSet	-	-
-cbit.vcell.solver.server.SimulationMessage	detailedState:Lcbit/vcell/solver/server/SimulationMessage$DetailedState; htcJobId:Lcbit/vcell/server/HtcJobID; message:Ljava/lang/String;	-
-cbit.vcell.solver.test.VariableComparisonSummary	absError:Ljava/lang/Double; indexAbsError:Ljava/lang/Integer; indexRelError:Ljava/lang/Integer; maxRef:Ljava/lang/Double; minRef:Ljava/lang/Double; mse:Ljava/lang/Double; relError:Ljava/lang/Double; timeAbsError:Ljava/lang/Double; timeRelError:Ljava/lang/Double; varName:Ljava/lang/String;	-
 cbit.vcell.solvers.CartesianMesh	compressedBytes:[B	writeObject,readObject
 cbit.vcell.solvers.CartesianMeshChombo	dimension:I numLevels:I viewLevel:I refineRatios:[I	-
 cbit.vcell.solvers.CartesianMeshMovingBoundary	dimension:I	-
-cbit.vcell.solvers.mb.MovingBoundarySolverOptions	frontToNodeRatio:D redistributionFrequency:I extrapolationMethod:Lcbit/vcell/solvers/mb/MovingBoundarySolverOptions$ExtrapolationMethod; redistributionMode:Lcbit/vcell/solvers/mb/MovingBoundarySolverOptions$RedistributionMode; redistributionVersion:Lcbit/vcell/solvers/mb/MovingBoundarySolverOptions$RedistributionVersion;	-
 cbit.vcell.xml.ExternalDocInfo	isBioModelsNet:Z isFromVcmlFile:Z isFromXmlFile:Z defaultName:Ljava/lang/String; file:Ljava/io/File; textContents:Ljava/lang/String;	-
 org.vcell.api.types.rpc.VCellApiRpcBody	returnedRequired:Z timeoutMS:I rpcDestination:Lorg/vcell/api/types/rpc/VCellApiRpcBody$RpcDestination; rpcRequest:Lorg/vcell/api/types/rpc/VCellApiRpcRequest; specialProperties:[Ljava/lang/String; specialValues:[Ljava/lang/Object;	-
 org.vcell.api.types.rpc.VCellApiRpcRequest	args:[Ljava/lang/Object; methodName:Ljava/lang/String; requestTimestampMS:Ljava/lang/Long; rpcDestination:Lorg/vcell/api/types/rpc/VCellApiRpcBody$RpcDestination; username:Ljava/lang/String;	-
-org.vcell.chombo.ChomboSolverSpec	bActivateFeatureUnderDevelopment:Z bSaveChomboOutput:Z bSaveVCellOutput:Z blockFactor:I fillRatio:D maxBoxSize:I smallVolfracThreshold:D tagsGrow:I refineRatioList:Ljava/util/List; refinementRoiList:Ljava/util/List; timeIntervalList:Ljava/util/List; viewLevel:Ljava/lang/Integer;	-
-org.vcell.chombo.RefinementRoi	level:I roiExpression:Lcbit/vcell/parser/Expression; type:Lorg/vcell/chombo/RefinementRoi$RoiType;	-
-org.vcell.chombo.TimeInterval	endingTime:D outputTimeStep:D startingTime:D timeStep:D	-
 org.vcell.solver.fenics.FenicsLocatedSamples	cellTypes:[[I cellVertices:[[[I cells:[[I coords:[[D coordsWritten:[Z rows:[I snapped:[[D values:[[[D vertices:[[I written:[[Z	-
 org.vcell.solver.fenics.FenicsSamples	rows:[I values:[[[D written:[[Z	-
 org.vcell.solver.nfsim.NFSimMolecularConfigurations	molecularConfigurations:Ljava/util/Map; simId:Ljava/lang/String; timePoint:Ljava/lang/Double;	-
@@ -223,7 +152,6 @@ org.vcell.util.document.TimeSeriesJobResults	indices:[[I times:[D variableNames:
 org.vcell.util.document.TimeSeriesJobSpec	calcSpaceStats:Z calcTimeStats:Z endTime:D startTime:D step:I crossingMembraneIndices:[[I indices:[[I roi:[Ljava/util/BitSet; variableNames:[Ljava/lang/String; vcDataJobID:Lorg/vcell/util/document/VCDataJobID;	-
 org.vcell.util.document.User	key:Lorg/vcell/util/document/KeyValue; mySpecials:[Lorg/vcell/util/document/SpecialUser$SPECIAL_CLAIM; userName:Ljava/lang/String;	-
 org.vcell.util.document.VCDataJobID	isBackgroundTask:Z jobID:J jobOwner:Lorg/vcell/util/document/User;	-
-org.vcell.util.document.VCellServerID	serverID:Ljava/lang/String;	-
 org.vcell.util.document.VCellSoftwareVersion	buildInt:I majorVersion:I minorVersion:I patchVersion:I buildNumber:Ljava/lang/String; softwareVersionString:Ljava/lang/String; vcellSite:Lorg/vcell/util/document/VCellSoftwareVersion$VCellSite; versionNumber:Ljava/lang/String;	-
 org.vcell.util.document.Version	versionAnnot:Ljava/lang/String; versionBranchID:Ljava/math/BigDecimal; versionBranchPointRef:Lorg/vcell/util/document/KeyValue; versionDate:Ljava/util/Date; versionFlag:Lorg/vcell/util/document/VersionFlag; versionGroupAccess:Lorg/vcell/util/document/GroupAccess; versionKey:Lorg/vcell/util/document/KeyValue; versionName:Ljava/lang/String; versionOwner:Lorg/vcell/util/document/User;	-
 org.vcell.util.document.VersionFlag	versionFlag:Ljava/lang/Integer;	-

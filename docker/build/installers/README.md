@@ -10,7 +10,7 @@ the values from the site config file that `docker/swarm/serverconfig-uch.sh` wri
 
 ## Client feature gates
 
-Five features are switched on or off in each installer's launcher `vmoptions`:
+Seven features are switched on or off in each installer's launcher `vmoptions`:
 
 | Feature | vmoption | install4j compiler variable | site config key |
 |---|---|---|---|
@@ -18,24 +18,25 @@ Five features are switched on or off in each installer's launcher `vmoptions`:
 | FEniCSx solver | `-Dvcell.fenics.enabled` | `fenicsEnabled` | `VCELL_FENICS_ENABLED` |
 | The 3D viewer's data over `/api/v2` (FEniCSx bundles, Chombo and moving-boundary VTU, Chombo meshes) | `-Dvcell.desktop.dataV2.viewerData` | `dataV2ViewerDataEnabled` | `VCELL_DATAV2_VIEWERDATA_ENABLED` |
 | Non-spatial results over `/api/v2` (ODE, stochastic, NFSim and SpringSaLaD tables, trajectories, species; NS-6) | `-Dvcell.desktop.dataV2.nonSpatial` | `dataV2NonSpatialEnabled` | `VCELL_DATAV2_NONSPATIAL_ENABLED` |
+| Signed-in events from `/api/v2` only: the v2 event poll is the heartbeat, v0 `/events` is read only while an RPC export or background time series waits for its events (EV-1) | `-Dvcell.desktop.eventsV2` | `eventsV2Enabled` | `VCELL_EVENTS_V2_ENABLED` |
 | Time series, region statistics and line scans over API v2 | `-Dvcell.desktop.dataV2.timeSeries` | `timeSeriesV2Enabled` | `VCELL_TIMESERIES_V2_ENABLED` |
+| The connection's user from `/api/v2/users/me` and the power-user checks from it; the legacy `/api/v0` token only when first needed (G8, G9) | `-Dvcell.desktop.identityV2` | `identityV2Enabled` | `VCELL_IDENTITY_V2_ENABLED` |
 
 The values are fixed when the installer is built; they are not server settings.
 
-| Site | Field viewer | FEniCSx | 3D viewer data over v2 | Non-spatial results over v2 | Time series over v2 |
-|---|---|---|---|---|---|
-| `rel` (prod) | on | on | **off** (decided at the Dec 29 release candidate) | **off** (decided at the Dec 29 release candidate) | off |
-| `alpha` (dev) | on | on | on | on | **on** |
-| `test` (stage) | on | on | on | on | off |
+| Site | Field viewer | FEniCSx | 3D viewer data over v2 | Non-spatial results over v2 | Events from v2 only | Time series over v2 | Identity from v2 |
+|---|---|---|---|---|---|---|---|
+| `rel` (prod) | on | on | **off** (decided at the Dec 29 release candidate) | **off** (decided at the Dec 29 release candidate) | **off** (decided at the Dec 29 release candidate) | off | **off** (decided at the Dec 29 release candidate) |
+| `alpha` (dev), `test` (stage) | on | on | on | on | on | on | on |
 
 The time-series gate defaults to `false` (above the `case` block, in `build_installers.sh`, the Dockerfile and
-`generate_installers.sh`'s fallback for a config without the key) and only the `ALPHA` case turns it on.
+`generate_installers.sh`'s fallback for a config without the key) and the `ALPHA` and `TEST` cases turn it on.
 
-**The per-site rule is in one place: `docker/swarm/serverconfig-uch.sh`.** The four other gates default to `true` (the time-series gate to `false`) above
+**The per-site rule is in one place: `docker/swarm/serverconfig-uch.sh`.** The six other gates default to `true` (the time-series gate to `false`) above
 its `case $VCELL_SITE` block, and the `REL` case sets them explicitly (prod ships the field viewer and FEniCSx on from
 the Jan 5, 2027 cutover, team decision 2026-12-07; the 3D viewer's data over v2 stays off for prod until the Dec 29
 release candidate decides, after a soak on dev, lead architect 2026-12-09; non-spatial results over v2 likewise, NS-6;
-the lines are the prod kill switch):
+the events switch likewise, EV-1; the identity switch likewise, G8/G9; the lines are the prod kill switch):
 
 ```bash
 	REL)
@@ -43,17 +44,19 @@ the lines are the prod kill switch):
 		_client_fieldviewer_enabled=true; _client_fenics_enabled=true
 		_client_datav2_viewerdata_enabled=false
 		_client_datav2_nonspatial_enabled=false
+		_client_events_v2_enabled=false
+		_client_identity_v2_enabled=false
 		_client_timeseries_v2_enabled=false
 ```
 
 The value travels: `serverconfig-uch.sh` (`VCELL_*_ENABLED` in the config file) → `generate_installers.sh`
 (`-e compiler_fieldViewerEnabled=... -e compiler_fenicsEnabled=... -e compiler_dataV2ViewerDataEnabled=...
--e compiler_dataV2NonSpatialEnabled=...`) → `build_installers.sh` (`-D fieldViewerEnabled=...,fenicsEnabled=...,
-dataV2ViewerDataEnabled=...,dataV2NonSpatialEnabled=...`) → `VCell.install4j`
+-e compiler_dataV2NonSpatialEnabled=... -e compiler_eventsV2Enabled=... -e compiler_identityV2Enabled=... -e compiler_timeSeriesV2Enabled=...`) → `build_installers.sh` (`-D fieldViewerEnabled=...,fenicsEnabled=...,
+dataV2ViewerDataEnabled=...,dataV2NonSpatialEnabled=...,eventsV2Enabled=...,identityV2Enabled=...,timeSeriesV2Enabled=...`) → `VCell.install4j`
 (`${compiler:fieldViewerEnabled}` and the others in the four launcher vmoptions blocks).
 
 Every step falls back to the behaviour before the gate was per-site: `true` for the field viewer and FEniCSx,
-`false` for the 3D viewer's data and the non-spatial results over v2 (the client's own defaults). The variables are declared in `VCell.install4j`
+`false` for the 3D viewer's data and the non-spatial results over v2, for the events and identity switches and for time series over v2 (the client's own defaults). The variables are declared in `VCell.install4j`
 with those values, the Dockerfile sets `compiler_*Enabled` to them, `build_installers.sh` defaults an unset or empty
 value to them, and `generate_installers.sh` uses them when the config file has no such key (a config written before
 the gate existed). `generate_installers.sh` stops with an error if a key holds anything but `true` or `false`, so a
@@ -71,5 +74,5 @@ typo cannot build an installer with a gate silently off or an empty `-Dvcell.fen
 
 Only installers built after the change carry the new value. A user can also turn a feature on or off for their own
 install by editing its `vmoptions` file (`-Dvcell.fieldViewer.enabled=false`,
-`-Dvcell.desktop.dataV2.viewerData=true`, `-Dvcell.desktop.dataV2.nonSpatial=true`); the client reads the file at
+`-Dvcell.desktop.dataV2.viewerData=true`, `-Dvcell.desktop.dataV2.nonSpatial=true`, `-Dvcell.desktop.eventsV2=true`); the client reads the file at
 launch.

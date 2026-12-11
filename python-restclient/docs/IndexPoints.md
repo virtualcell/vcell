@@ -6,7 +6,7 @@ Points given by element index: positions in the variable's own array (volume ele
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
 **kind** | **str** | Always &#39;indices&#39;. | 
-**indices** | **List[int]** | The element indexes, in the order the answer gives their values. | 
+**indices** | **List[int]** | The element indexes, in the order the answer gives their values; for a point variable, 0: the point&#39;s single value. | 
 **crossing_membrane_indices** | **List[int]** | For a volume variable only: per index, the membrane element the point sits on, whose side&#39;s value is read there instead of the voxel&#39;s, or -1 for none. Absent for none. | [optional] 
 
 ## Example

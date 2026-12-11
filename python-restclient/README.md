@@ -104,8 +104,29 @@ Class | Method | HTTP request | Description
 *BioModelResourceApi* | [**get_bio_model_summary**](docs/BioModelResourceApi.md#get_bio_model_summary) | **GET** /api/v1/bioModel/{bioModelID}/summary | All of the text based information about a BioModel (summary, version, publication status, etc...), but not the actual BioModel itself.
 *BioModelResourceApi* | [**get_bio_model_vcml**](docs/BioModelResourceApi.md#get_bio_model_vcml) | **GET** /api/v1/bioModel/{bioModelID}/vcml_download | Get the BioModel in VCML format.
 *BioModelResourceApi* | [**save_bio_model**](docs/BioModelResourceApi.md#save_bio_model) | **POST** /api/v1/bioModel | Save&#39;s the given BioModel. Optional parameters of name and simulations to update due to math changes. Returns saved BioModel as VCML.
+*DictionaryApi* | [**get_model_reaction_model_vcml**](docs/DictionaryApi.md#get_model_reaction_model_vcml) | **GET** /api/v2/dictionary/reactions/{reactionId}/model | Get a reaction&#39;s model as VCML
+*DictionaryApi* | [**list_dictionary_compounds**](docs/DictionaryApi.md#list_dictionary_compounds) | **GET** /api/v2/dictionary/compounds | Search the dictionary&#39;s compounds
+*DictionaryApi* | [**list_dictionary_enzymes**](docs/DictionaryApi.md#list_dictionary_enzymes) | **GET** /api/v2/dictionary/enzymes | Search the dictionary&#39;s enzymes
+*DictionaryApi* | [**list_dictionary_proteins**](docs/DictionaryApi.md#list_dictionary_proteins) | **GET** /api/v2/dictionary/proteins | Search the dictionary&#39;s proteins
+*DictionaryApi* | [**list_model_reactions**](docs/DictionaryApi.md#list_model_reactions) | **GET** /api/v2/dictionary/reactions | Search reactions in saved models
+*DictionaryApi* | [**list_reaction_sources**](docs/DictionaryApi.md#list_reaction_sources) | **GET** /api/v2/dictionary/reaction-sources | List BioModels containing reactions
+*DictionaryApi* | [**list_species_name_matches**](docs/DictionaryApi.md#list_species_name_matches) | **GET** /api/v2/dictionary/species-name-matches | Find BioModels by species names
 *ExportResourceApi* | [**export_n5**](docs/ExportResourceApi.md#export_n5) | **POST** /api/v1/export/N5 | 
 *ExportResourceApi* | [**export_status**](docs/ExportResourceApi.md#export_status) | **GET** /api/v1/export/status | 
+*ExportsApi* | [**create_animated_gif_export**](docs/ExportsApi.md#create_animated_gif_export) | **POST** /api/v2/data/exports/animated-gif | Export an animated GIF
+*ExportsApi* | [**create_csv_export**](docs/ExportsApi.md#create_csv_export) | **POST** /api/v2/data/exports/csv | Export tables as CSV
+*ExportsApi* | [**create_gif_export**](docs/ExportsApi.md#create_gif_export) | **POST** /api/v2/data/exports/gif | Export images as GIF
+*ExportsApi* | [**create_hdf5_export**](docs/ExportsApi.md#create_hdf5_export) | **POST** /api/v2/data/exports/hdf5 | Export tables as HDF5
+*ExportsApi* | [**create_jpeg_export**](docs/ExportsApi.md#create_jpeg_export) | **POST** /api/v2/data/exports/jpeg | Export images as JPEG
+*ExportsApi* | [**create_n5_export**](docs/ExportsApi.md#create_n5_export) | **POST** /api/v2/data/exports/n5 | Export an N5 dataset
+*ExportsApi* | [**create_nrrd_export**](docs/ExportsApi.md#create_nrrd_export) | **POST** /api/v2/data/exports/nrrd | Export NRRD volumes
+*ExportsApi* | [**create_ply_export**](docs/ExportsApi.md#create_ply_export) | **POST** /api/v2/data/exports/ply | Export PLY surfaces
+*ExportsApi* | [**create_quicktime_export**](docs/ExportsApi.md#create_quicktime_export) | **POST** /api/v2/data/exports/quicktime | Export a QuickTime movie
+*ExportsApi* | [**create_ucd_export**](docs/ExportsApi.md#create_ucd_export) | **POST** /api/v2/data/exports/ucd | Export UCD meshes
+*ExportsApi* | [**create_vtk_image_export**](docs/ExportsApi.md#create_vtk_image_export) | **POST** /api/v2/data/exports/vtk-image | Export VTK image data
+*ExportsApi* | [**create_vtk_unstructured_export**](docs/ExportsApi.md#create_vtk_unstructured_export) | **POST** /api/v2/data/exports/vtk-unstructured | Export VTK unstructured meshes
+*ExportsApi* | [**get_export**](docs/ExportsApi.md#get_export) | **GET** /api/v2/data/exports/{exportJobId} | Get an export job
+*ExportsApi* | [**get_export_file**](docs/ExportsApi.md#get_export_file) | **GET** /api/v2/data/exports/{exportJobId}/file/{fileName} | Download an export&#39;s file
 *FieldDataResourceApi* | [**advanced_create**](docs/FieldDataResourceApi.md#advanced_create) | **POST** /api/v1/fieldData/advancedCreate | Create Field Data with granular detail in one request.The following files are accepted: .tif and .zip.
 *FieldDataResourceApi* | [**analyze_file**](docs/FieldDataResourceApi.md#analyze_file) | **POST** /api/v1/fieldData/analyzeFile | Analyze uploaded image file (Tiff, Zip, and Non-GPL BioFormats) and return field data. Color mapped images not supported (the colors in those images will be interpreted as separate channels). Filenames must be lowercase alphanumeric, and can contain underscores.
 *FieldDataResourceApi* | [**copy_models_field_data**](docs/FieldDataResourceApi.md#copy_models_field_data) | **POST** /api/v1/fieldData/copyModelsFieldData | Copy all existing field data from a BioModel/MathModel that you have access to, but don&#39;t own.
@@ -170,6 +191,8 @@ Class | Method | HTTP request | Description
 *SimulationDataApi* | [**get_nfsim_species**](docs/SimulationDataApi.md#get_nfsim_species) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/nfsim-species | Get an NFSim run&#39;s species at its end
 *SimulationDataApi* | [**get_non_spatial_table**](docs/SimulationDataApi.md#get_non_spatial_table) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/tables/{table} | Get a table of a job&#39;s non-spatial results
 *SimulationDataApi* | [**get_particles**](docs/SimulationDataApi.md#get_particles) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/particles | Get the particle positions at one saved time
+*SimulationDataApi* | [**get_post_processing_image**](docs/SimulationDataApi.md#get_post_processing_image) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/post-processing/images/{variable} | Get a post-processing image at one post-processing time
+*SimulationDataApi* | [**get_post_processing_info**](docs/SimulationDataApi.md#get_post_processing_info) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/post-processing | Get a job&#39;s post-processing results: times, statistics, images
 *SimulationDataApi* | [**get_vtu_field_values**](docs/SimulationDataApi.md#get_vtu_field_values) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/vtu/field-values | Get the values of one VTU variable at one saved time
 *SimulationDataApi* | [**get_vtu_meshes**](docs/SimulationDataApi.md#get_vtu_meshes) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/vtu/meshes | Get a job&#39;s VTU meshes at one saved time
 *SimulationDataApi* | [**get_vtu_variables**](docs/SimulationDataApi.md#get_vtu_variables) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/vtu/variables | Get the variables of a job&#39;s VTU meshes
@@ -182,6 +205,7 @@ Class | Method | HTTP request | Description
 *SimulationDataApi* | [**query_field_data_time_series**](docs/SimulationDataApi.md#query_field_data_time_series) | **POST** /api/v2/data/field-data/{fieldDataId}/time-series/query | Get the values of field data at element indexes over saved times
 *SimulationDataApi* | [**query_field_values**](docs/SimulationDataApi.md#query_field_values) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/field-values/query | Get the values of one variable at one saved time, with functions of the caller&#39;s own
 *SimulationDataApi* | [**query_line_scan**](docs/SimulationDataApi.md#query_line_scan) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/line-scan/query | Get the values along a sampled curve at one saved time
+*SimulationDataApi* | [**query_post_processing_time_series**](docs/SimulationDataApi.md#query_post_processing_time_series) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/post-processing/time-series/query | Get post-processing image values at pixels over post-processing times
 *SimulationDataApi* | [**query_region_statistics**](docs/SimulationDataApi.md#query_region_statistics) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/region-statistics/query | Get statistics of element regions over saved times
 *SimulationDataApi* | [**query_time_series**](docs/SimulationDataApi.md#query_time_series) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/time-series/query | Get the values at element indexes over saved times
 *SimulationsApi* | [**get_simulation_run**](docs/SimulationsApi.md#get_simulation_run) | **GET** /api/v2/simulations/{simulationId}/runs/{runId} | Get a run of a simulation
@@ -220,6 +244,7 @@ Class | Method | HTTP request | Description
  - [AccesTokenRepresentationRecord](docs/AccesTokenRepresentationRecord.md)
  - [AccessVisibility](docs/AccessVisibility.md)
  - [AnalyticCurve](docs/AnalyticCurve.md)
+ - [AnimationExportRequest](docs/AnimationExportRequest.md)
  - [AnnotatedFunctionDTO](docs/AnnotatedFunctionDTO.md)
  - [Announcement](docs/Announcement.md)
  - [AnnouncementEvent](docs/AnnouncementEvent.md)
@@ -238,6 +263,7 @@ Class | Method | HTTP request | Description
  - [CopasiOptimizationParameter](docs/CopasiOptimizationParameter.md)
  - [CopasiOptimizationParameterDataType](docs/CopasiOptimizationParameterDataType.md)
  - [CopasiOptimizationParameterParamType](docs/CopasiOptimizationParameterParamType.md)
+ - [CsvLayout](docs/CsvLayout.md)
  - [CurationState](docs/CurationState.md)
  - [CurationStatus](docs/CurationStatus.md)
  - [Curve](docs/Curve.md)
@@ -247,6 +273,12 @@ Class | Method | HTTP request | Description
  - [DatasetOutputs](docs/DatasetOutputs.md)
  - [DatasetVariable](docs/DatasetVariable.md)
  - [DetailedState](docs/DetailedState.md)
+ - [DictionaryCompound](docs/DictionaryCompound.md)
+ - [DictionaryCompounds](docs/DictionaryCompounds.md)
+ - [DictionaryEnzyme](docs/DictionaryEnzyme.md)
+ - [DictionaryEnzymes](docs/DictionaryEnzymes.md)
+ - [DictionaryProtein](docs/DictionaryProtein.md)
+ - [DictionaryProteins](docs/DictionaryProteins.md)
  - [DocumentAccess](docs/DocumentAccess.md)
  - [DocumentGeometries](docs/DocumentGeometries.md)
  - [DocumentGeometry](docs/DocumentGeometry.md)
@@ -257,10 +289,25 @@ Class | Method | HTTP request | Description
  - [ElementRanges](docs/ElementRanges.md)
  - [Event](docs/Event.md)
  - [EventPage](docs/EventPage.md)
+ - [ExportDisplay](docs/ExportDisplay.md)
  - [ExportEvent](docs/ExportEvent.md)
+ - [ExportFile](docs/ExportFile.md)
+ - [ExportFull](docs/ExportFull.md)
+ - [ExportGeometry](docs/ExportGeometry.md)
+ - [ExportJob](docs/ExportJob.md)
  - [ExportJobEvent](docs/ExportJobEvent.md)
  - [ExportJobState](docs/ExportJobState.md)
+ - [ExportLabels](docs/ExportLabels.md)
+ - [ExportMeshMode](docs/ExportMeshMode.md)
+ - [ExportMirroring](docs/ExportMirroring.md)
+ - [ExportN5Location](docs/ExportN5Location.md)
+ - [ExportParticleMode](docs/ExportParticleMode.md)
+ - [ExportPoint](docs/ExportPoint.md)
  - [ExportProgressType](docs/ExportProgressType.md)
+ - [ExportRendering](docs/ExportRendering.md)
+ - [ExportSelection](docs/ExportSelection.md)
+ - [ExportSelections](docs/ExportSelections.md)
+ - [ExportSlice](docs/ExportSlice.md)
  - [ExportableDataType](docs/ExportableDataType.md)
  - [Extent](docs/Extent.md)
  - [ExternalDataIdentifier](docs/ExternalDataIdentifier.md)
@@ -290,6 +337,7 @@ Class | Method | HTTP request | Description
  - [HtcJobID](docs/HtcJobID.md)
  - [HumanReadableExportData](docs/HumanReadableExportData.md)
  - [ISize](docs/ISize.md)
+ - [ImageExportRequest](docs/ImageExportRequest.md)
  - [IndexPoints](docs/IndexPoints.md)
  - [JobState](docs/JobState.md)
  - [LineScan](docs/LineScan.md)
@@ -299,6 +347,8 @@ Class | Method | HTTP request | Description
  - [MathModelSummary](docs/MathModelSummary.md)
  - [MathType](docs/MathType.md)
  - [MathmodelRef](docs/MathmodelRef.md)
+ - [MembraneCurveSelection](docs/MembraneCurveSelection.md)
+ - [MembranePointSelection](docs/MembranePointSelection.md)
  - [MembraneRegion](docs/MembraneRegion.md)
  - [Mesh](docs/Mesh.md)
  - [MeshKind](docs/MeshKind.md)
@@ -306,8 +356,14 @@ Class | Method | HTTP request | Description
  - [MeshSubdomain](docs/MeshSubdomain.md)
  - [MeshSummary](docs/MeshSummary.md)
  - [MeshVolumeElements](docs/MeshVolumeElements.md)
+ - [ModelReaction](docs/ModelReaction.md)
+ - [ModelReactionParticipant](docs/ModelReactionParticipant.md)
+ - [ModelReactionType](docs/ModelReactionType.md)
+ - [ModelReactions](docs/ModelReactions.md)
  - [ModelType](docs/ModelType.md)
  - [MyAccount](docs/MyAccount.md)
+ - [N5Compression](docs/N5Compression.md)
+ - [N5DatasetExportRequest](docs/N5DatasetExportRequest.md)
  - [N5ExportRequest](docs/N5ExportRequest.md)
  - [NfsimSpecies](docs/NfsimSpecies.md)
  - [NfsimSpeciesCount](docs/NfsimSpeciesCount.md)
@@ -315,6 +371,7 @@ Class | Method | HTTP request | Description
  - [NonSpatialColumnKind](docs/NonSpatialColumnKind.md)
  - [NonSpatialTable](docs/NonSpatialTable.md)
  - [NonSpatialTableId](docs/NonSpatialTableId.md)
+ - [NrrdLayout](docs/NrrdLayout.md)
  - [OptJobStatus](docs/OptJobStatus.md)
  - [OptProblem](docs/OptProblem.md)
  - [OptProgressItem](docs/OptProgressItem.md)
@@ -326,6 +383,13 @@ Class | Method | HTTP request | Description
  - [ParticleSpecies](docs/ParticleSpecies.md)
  - [Particles](docs/Particles.md)
  - [PointSpec](docs/PointSpec.md)
+ - [PostProcessingImage](docs/PostProcessingImage.md)
+ - [PostProcessingImageValues](docs/PostProcessingImageValues.md)
+ - [PostProcessingInfo](docs/PostProcessingInfo.md)
+ - [PostProcessingStatistic](docs/PostProcessingStatistic.md)
+ - [PostProcessingTimeSeries](docs/PostProcessingTimeSeries.md)
+ - [PostProcessingTimeSeriesColumn](docs/PostProcessingTimeSeriesColumn.md)
+ - [PostProcessingTimeSeriesQuery](docs/PostProcessingTimeSeriesQuery.md)
  - [Preference](docs/Preference.md)
  - [Preferences](docs/Preferences.md)
  - [PreviewRep](docs/PreviewRep.md)
@@ -333,6 +397,9 @@ Class | Method | HTTP request | Description
  - [Publication](docs/Publication.md)
  - [PublicationInfoRep](docs/PublicationInfoRep.md)
  - [PublishModelsRequest](docs/PublishModelsRequest.md)
+ - [ReactionParticipantRole](docs/ReactionParticipantRole.md)
+ - [ReactionSource](docs/ReactionSource.md)
+ - [ReactionSources](docs/ReactionSources.md)
  - [ReferenceVariable](docs/ReferenceVariable.md)
  - [ReferenceVariableReferenceVariableType](docs/ReferenceVariableReferenceVariableType.md)
  - [ReferencingDocument](docs/ReferencingDocument.md)
@@ -348,6 +415,7 @@ Class | Method | HTTP request | Description
  - [SPECIALCLAIM](docs/SPECIALCLAIM.md)
  - [SampledCurve](docs/SampledCurve.md)
  - [SchedulerStatus](docs/SchedulerStatus.md)
+ - [SelectionVariableKind](docs/SelectionVariableKind.md)
  - [SharedUser](docs/SharedUser.md)
  - [SimulationExecutionStatusRecord](docs/SimulationExecutionStatusRecord.md)
  - [SimulationJob](docs/SimulationJob.md)
@@ -369,10 +437,14 @@ Class | Method | HTTP request | Description
  - [SpatialSelectionContour](docs/SpatialSelectionContour.md)
  - [SpatialSelectionMembrane](docs/SpatialSelectionMembrane.md)
  - [SpatialSelectionVolume](docs/SpatialSelectionVolume.md)
+ - [SpeciesNameMatches](docs/SpeciesNameMatches.md)
  - [Spline](docs/Spline.md)
  - [StandardExportInfo](docs/StandardExportInfo.md)
  - [Status](docs/Status.md)
  - [StatusMessage](docs/StatusMessage.md)
+ - [TableDataType](docs/TableDataType.md)
+ - [TableExportRequest](docs/TableExportRequest.md)
+ - [TableSimulation](docs/TableSimulation.md)
  - [TimeMode](docs/TimeMode.md)
  - [TimeSeries](docs/TimeSeries.md)
  - [TimeSeriesQuery](docs/TimeSeriesQuery.md)
@@ -399,6 +471,9 @@ Class | Method | HTTP request | Description
  - [VcelloptStatus](docs/VcelloptStatus.md)
  - [VersionInfo](docs/VersionInfo.md)
  - [VersionRep](docs/VersionRep.md)
+ - [VolumeCurveSelection](docs/VolumeCurveSelection.md)
+ - [VolumeExportRequest](docs/VolumeExportRequest.md)
+ - [VolumePointSelection](docs/VolumePointSelection.md)
  - [VolumeRegion](docs/VolumeRegion.md)
  - [VtuDomainKind](docs/VtuDomainKind.md)
  - [VtuFieldValues](docs/VtuFieldValues.md)

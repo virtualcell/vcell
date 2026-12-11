@@ -20,7 +20,7 @@ export interface IndexPoints {
      */
     kind: IndexPoints.KindEnum;
     /**
-     * The element indexes, in the order the answer gives their values.
+     * The element indexes, in the order the answer gives their values; for a point variable, 0: the point\'s single value.
      */
     indices: Array<number>;
     /**

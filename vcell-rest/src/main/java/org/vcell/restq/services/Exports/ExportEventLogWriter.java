@@ -73,6 +73,19 @@ public class ExportEventLogWriter {
     private final AtomicLong lostSinceLastLog = new AtomicLong(0);
     private volatile LongSupplier clockMillis = System::currentTimeMillis;
     private volatile Inserter inserter;
+    /** v2 export jobs ({@link #trackV2Job}): their rows move with their events, on the writer thread. */
+    private final java.util.Set<Long> v2Jobs = ConcurrentHashMap.newKeySet();
+
+    @jakarta.inject.Inject
+    ExportJobRowUpdater rowUpdater;
+
+    /**
+     * Marks {@code exportJobId} as a v2 export (docs/api-v2-exports-postprocessing-design.md §4.3): from now on each of
+     * its events also moves its {@code vc_exportjob} row, until its completion or failure.
+     */
+    public void trackV2Job(long exportJobId) {
+        v2Jobs.add(exportJobId);
+    }
 
     public ExportEventLogWriter(AgroalConnectionFactory agroalConnectionFactory) throws SQLException {
         AdminDBTopLevel adminDBTopLevel = new AdminDBTopLevel(agroalConnectionFactory);
@@ -135,6 +148,9 @@ public class ExportEventLogWriter {
                     return false;
                 }
             }
+            if (v2Jobs.contains(event.getJobID())) {
+                updateRow(event);
+            }
             KeyValue owner = event.getUser() == null ? null : event.getUser().getID();
             if (owner == null) {
                 // an event with no owner would go to every user: never write one
@@ -155,6 +171,38 @@ public class ExportEventLogWriter {
         } finally {
             if (type == ExportProgressType.EXPORT_COMPLETE || type == ExportProgressType.EXPORT_FAILURE) {
                 lastProgressMillis.remove(event.getJobID());
+                v2Jobs.remove(event.getJobID());
+            }
+        }
+    }
+
+    /** Attempts at a final row update (completed, failed) before it is given up to the stale-job sweep. */
+    static final int FINAL_UPDATE_ATTEMPTS = 3;
+
+    /**
+     * The row update of a v2 job; a failure is logged, never in the event's way. A final update is tried
+     * {@value #FINAL_UPDATE_ATTEMPTS} times (a transient database error must not leave a finished export unfinished);
+     * past that, the export pod's stale-job sweep fails the row.
+     */
+    private void updateRow(ExportEvent event) {
+        ExportProgressType type = event.getEventType();
+        boolean isFinal = type == ExportProgressType.EXPORT_COMPLETE || type == ExportProgressType.EXPORT_FAILURE;
+        int attempts = isFinal ? FINAL_UPDATE_ATTEMPTS : 1;
+        for (int attempt = 1; attempt <= attempts; attempt++) {
+            try {
+                rowUpdater.apply(event);
+                return;
+            } catch (Exception e) {
+                lg.error("export job {}: its row was not updated for {} (attempt {} of {})", event.getJobID(), type,
+                        attempt, attempts, e);
+                if (attempt < attempts) {
+                    try {
+                        Thread.sleep(500L * attempt);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
+                }
             }
         }
     }

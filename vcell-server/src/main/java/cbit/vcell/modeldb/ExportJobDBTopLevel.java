@@ -35,7 +35,8 @@ public class ExportJobDBTopLevel extends AbstractDBTopLevel {
 		record Created(ExportJobRecord job) implements CreateResult {}
 		/**
 		 * The caller's job stored under the same idempotency key within the key window. The caller compares
-		 * {@link ExportJobRecord#requestHash()} with its own: the same body is the same job, another is a misuse of the
+		 * {@link ExportJobRecord#requestHash()} with its own {@link NewJob#requestHash()} (of the stored, escaped form, never
+		 * of the raw body): the same body is the same job, another is a misuse of the
 		 * key.
 		 */
 		record Replayed(ExportJobRecord job) implements CreateResult {}
@@ -46,20 +47,28 @@ public class ExportJobDBTopLevel extends AbstractDBTopLevel {
 	}
 
 	/**
-	 * What a new job holds, before it has an id.
+	 * What a new job holds, before it has an id. {@code request} is the request body's JSON as the caller wrote it; the
+	 * record holds its stored form, {@link AsciiStoredText#json} (every non-ASCII character escaped, so it survives
+	 * prod's WE8MSWIN1252 character set; lead architect 2026-12-11), and {@link #requestHash()} is taken over that form,
+	 * which is also what a replay compares.
 	 *
 	 * @param clientKey the caller's {@code Idempotency-Key}, or null; must pass {@link ExportJobTable#isValidClientKey}
 	 */
 	public record NewJob(String serverID, long ownerKey, long simKey, long dataSimKey, int jobIndex, String format,
-						 String request, String requestHash, String clientKey) {
+						 String request, String clientKey) {
 		public NewJob {
 			Objects.requireNonNull(serverID, "serverID");
 			Objects.requireNonNull(format, "format");
 			Objects.requireNonNull(request, "request");
-			Objects.requireNonNull(requestHash, "requestHash");
+			request = AsciiStoredText.json(request);
 			if (clientKey != null && !ExportJobTable.isValidClientKey(clientKey)) {
 				throw new IllegalArgumentException("invalid idempotency key");
 			}
+		}
+
+		/** The SHA-256 of the stored request, as stored in {@code requestHash}. */
+		public String requestHash() {
+			return AsciiStoredText.sha256Hex(request);
 		}
 	}
 
@@ -149,6 +158,21 @@ public class ExportJobDBTopLevel extends AbstractDBTopLevel {
 	/** The job of site {@code serverID} with this id, or null. */
 	public ExportJobRecord get(long id, String serverID) throws SQLException, DataAccessException {
 		return inTransaction("get", con -> driver.get(con, id, serverID));
+	}
+
+	/** See {@link ExportJobDbDriver#failIfUnclaimed}. */
+	public boolean failIfUnclaimed(long id, String problem) throws SQLException, DataAccessException {
+		return inTransaction("failIfUnclaimed", con -> driver.failIfUnclaimed(con, id, problem));
+	}
+
+	/** See {@link ExportJobDbDriver#failStale}; {@code staleAfter} is measured on the database clock. */
+	public int failStale(String serverID, Duration staleAfter, String problem) throws SQLException, DataAccessException {
+		return inTransaction("failStale", con -> driver.failStale(con, serverID, driver.databaseNow(con).minus(staleAfter), problem));
+	}
+
+	/** See {@link ExportJobDbDriver#claim}. */
+	public boolean claim(long id) throws SQLException, DataAccessException {
+		return inTransaction("claim", con -> driver.claim(con, id));
 	}
 
 	/** See {@link ExportJobDbDriver#updateProgress}. */

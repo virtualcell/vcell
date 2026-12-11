@@ -55,6 +55,11 @@ public class RemoteProxyVCellConnectionFactory implements VCellConnectionFactory
 	private final static Logger lg = LogManager.getLogger(RemoteProxyVCellConnectionFactory.class);
 
 	private RpcSender rpcSender = new RemoteProxyRpcSender();
+	/** With the events switch on, v0 /events is read only while an RPC waits for its events (EV-1). */
+	private V0EventsOnDemand v0Demand = new V0EventsOnDemand();
+	/** The user of the last connection made; another user's (or none) forgets the v0 demand. */
+	private String lastConnectionUser = null;
+	private final Object lastConnectionLock = new Object();
 
 	/**
 	 * The RPC sender of a session that is not signed in (docs/api-v2-anonymous-access-design.md §4.2): RPC and v0
@@ -104,16 +109,38 @@ public class RemoteProxyVCellConnectionFactory implements VCellConnectionFactory
 			VCellApiRpcRequest apiRpcRequest = new VCellApiRpcRequest(
 					userLoginInfo.getUserName(), 
 					rpcDestination, vcRpcRequest.getMethodName(), vcRpcRequest.getArguments());
-			return vcellApiClient.sendRpcMessage(rpcDestination,apiRpcRequest,returnRequired,timeoutMS,specialProperties,specialValues);
+			// an RPC whose results arrive as v0 events (switch on): v0 /events is read until they have
+			V0EventsOnDemand.Ticket ticket = v0Demand.beforeRpc(vcRpcRequest.getMethodName(), vcRpcRequest.getArguments(), this::readV0Events);
+			try {
+				return vcellApiClient.sendRpcMessage(rpcDestination,apiRpcRequest,returnRequired,timeoutMS,specialProperties,specialValues);
+			} finally {
+				if (ticket != null) {
+					v0Demand.afterRpc(ticket);
+				}
+			}
 		}
 
 
 
+		/**
+		 * v0 /events. With the events switch on ({@link V0EventsOnDemand#PROPERTY}), only while an RPC waits for its
+		 * events, and then only those events; otherwise no request at all. With it off, every event, as before.
+		 */
 		@Override
 		public MessageEvent[] getMessageEvents() throws IOException {
+			if (v0Demand.v2Only()) {
+				return v0Demand.poll(this::readV0Events);
+			}
+			return readV0Events();
+		}
+
+		/** One read of v0 /events after the last timestamp read, advancing it. */
+		private MessageEvent[] readV0Events() throws IOException {
 			long previousTimestamp = lastProcessedEventTimestamp.get();
 			long latestTimestapRetrieved = previousTimestamp;
-			EventWrapper[] eventWrappers = vcellApiClient.getEvents(previousTimestamp);
+			// on demand (the events switch on): with a timeout, as an RPC may be waiting to register
+			EventWrapper[] eventWrappers = vcellApiClient.getEvents(previousTimestamp,
+					v0Demand.v2Only() ? V0EventsOnDemand.READ_TIMEOUT : null);
 			if (eventWrappers == null || eventWrappers.length==0) {
 				return new MessageEvent[0];
 			}
@@ -190,6 +217,7 @@ public class RemoteProxyVCellConnectionFactory implements VCellConnectionFactory
 					quarkusApiHost, quarkusApiPort,
 					isHTTP, bIgnoreCertProblems, bIgnoreHostMismatch);
 			this.auth0ConnectionUtils = new Auth0ConnectionUtils(this.vcellApiClient);
+			this.myAccountSource = IdentityV2.MyAccountSource.of(this.vcellApiClient);
 		} catch (KeyManagementException | NoSuchAlgorithmException | KeyStoreException e) {
 			throw new RuntimeException("VCellApiClient configuration exception: "+e.getMessage(),e);
 		}
@@ -203,8 +231,33 @@ public class RemoteProxyVCellConnectionFactory implements VCellConnectionFactory
 	 */
 	@Override
 	public VCellConnection createVCellConnection(UserLoginInfo userLoginInfo) {
+		synchronized (lastConnectionLock) {
+			if (!java.util.Objects.equals(lastConnectionUser, userLoginInfo.getUserName())) {
+				v0Demand.clear();   // signed out, or another user: the earlier user's RPCs wait for nothing here
+			}
+			lastConnectionUser = userLoginInfo.getUserName();
+		}
 		if (userLoginInfo.getUserName() == null) {
 			return new LocalVCellConnectionMessaging(userLoginInfo, new NotSignedInRpcSender(), vcellApiClient);
+		}
+		if (identityV2.getAsBoolean()) {
+			// the user (name and key) from /api/v2/users/me (ID-6); the legacy token only when an RPC or v0 read needs it
+			try {
+				userLoginInfo.setUser(IdentityV2.connectionUser(myAccountSource.read()));
+			} catch (ApiException apiException) {
+				throw new RuntimeException(apiException);
+			}
+			this.getVCellApiClient().requestLegacyTokenWhenNeeded();
+			if (!v0Demand.v2Only()) {
+				// the events switch off: v0 /events is polled at once and needs the token; a failure fails the connect
+				// as before, rather than a connected session that disconnects and reconnects every few seconds
+				try {
+					this.getVCellApiClient().requestLegacyTokenNow();
+				} catch (java.io.IOException e) {
+					throw new RuntimeException(e.getMessage(), e);
+				}
+			}
+			return new LocalVCellConnectionMessaging(userLoginInfo, rpcSender, vcellApiClient);
 		}
 		try {
 			AccesTokenRepresentationRecord accessTokenRep = this.getVCellApiClient().getLegacyToken();
@@ -214,6 +267,20 @@ public class RemoteProxyVCellConnectionFactory implements VCellConnectionFactory
 			throw new RuntimeException(apiException);
 		}
 //		return null;
+	}
+
+	/** The identity switch (IdentityV2.PROPERTY): the connection's user from users/me, the legacy token on demand. */
+	private java.util.function.BooleanSupplier identityV2 = IdentityV2::fromProperty;
+	private IdentityV2.MyAccountSource myAccountSource = null;
+
+	/** Tests: the identity switch (tests must not set a JVM-wide property). */
+	void setIdentityV2ForTests(java.util.function.BooleanSupplier identityV2) {
+		this.identityV2 = identityV2;
+	}
+
+	/** Tests: the v0 demand with its own switch (tests must not set a JVM-wide property). */
+	void setV0DemandForTests(V0EventsOnDemand v0Demand) {
+		this.v0Demand = v0Demand;
 	}
 
 	public Auth0ConnectionUtils getAuth0ConnectionUtils() {

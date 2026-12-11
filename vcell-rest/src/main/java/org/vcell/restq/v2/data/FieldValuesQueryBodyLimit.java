@@ -32,7 +32,9 @@ import org.vcell.restq.v2.problems.SignInRequiredException;
  * field data's query ({@code /data/field-data/{fieldDataId}/field-values/query}, docs/api-v2-3d-viewer-data-design.md
  * §4 E2), with a limit of {@value FenicsBundleResource#MAX_BODY_BYTES} bytes to the FEniCSx bundle queries (B2-B4),
  * and with {@code vcell.api.data.timeseries-body-max-bytes} (1 MB) to the time-series queries
- * (docs/api-v2-time-series-design.md §5.2), whose body over it is {@code 413 request-too-large} (TS-6).
+ * (docs/api-v2-time-series-design.md §5.2), whose body over it is {@code 413 request-too-large} (TS-6). The
+ * post-processing time-series query (docs/api-v2-exports-postprocessing-design.md §5.3) has the field-values query's
+ * limit and answer.
  */
 public class FieldValuesQueryBodyLimit {
 
@@ -47,6 +49,10 @@ public class FieldValuesQueryBodyLimit {
 
     @ConfigProperty(name = DatasetInfoResource.ANONYMOUS_SETTING, defaultValue = "true")
     boolean anonymousReads;
+
+    /** Off, the post-processing query is answered {@code 404} here, as its endpoint would, without reading the body. */
+    @ConfigProperty(name = PostProcessingResource.SERVED_SETTING, defaultValue = "true")
+    boolean postProcessingServed;
 
     @ConfigProperty(name = TimeSeriesResource.BODY_MAX_SETTING, defaultValue = "1048576")
     long timeSeriesBodyMaxBytes;
@@ -100,6 +106,21 @@ public class FieldValuesQueryBodyLimit {
                 || normalized.endsWith("/line-scan/query"));
     }
 
+    /**
+     * The post-processing time-series query (docs/api-v2-exports-postprocessing-design.md §5.1 P3, §5.3: a 64 KB body), in
+     * any form routing may match. Checked before {@link #isTimeSeriesQueryPath}, whose suffix it shares.
+     */
+    static boolean isPostProcessingQueryPath(String path) {
+        if (path == null) {
+            return false;
+        }
+        String normalized = path.replaceAll(";[^/]*", "");
+        while (normalized.endsWith("/") && normalized.length() > 1) {
+            normalized = normalized.substring(0, normalized.length() - 1);
+        }
+        return normalized.contains("/data/simulations/") && normalized.endsWith("/post-processing/time-series/query");
+    }
+
     @ServerRequestFilter(preMatching = true)
     public Response limit(ContainerRequestContext request) {
         if (!HttpMethod.POST.equals(request.getMethod())) {
@@ -107,8 +128,13 @@ public class FieldValuesQueryBodyLimit {
         }
         String path = request.getUriInfo().getPath();
         boolean bundle = isBundleQueryPath(path);
-        boolean timeSeries = !bundle && isTimeSeriesQueryPath(path);
-        if (!bundle && !timeSeries && !isQueryPath(path)) {
+        boolean postProcessing = !bundle && isPostProcessingQueryPath(path);
+        if (postProcessing && !postProcessingServed) {
+            // switched off: the endpoint's own 404, before the body is read
+            return problemResponses.of(ProblemType.NOT_FOUND, PostProcessingResource.NOT_SERVED, List.of(), null);
+        }
+        boolean timeSeries = !bundle && !postProcessing && isTimeSeriesQueryPath(path);
+        if (!bundle && !postProcessing && !timeSeries && !isQueryPath(path)) {
             return null;
         }
         long limit = bundle ? FenicsBundleResource.MAX_BODY_BYTES
@@ -134,6 +160,7 @@ public class FieldValuesQueryBodyLimit {
         }
         // every body over its limit answers 413 request-too-large (TS-6; CD-106, lead architect 2026-12-10)
         FieldError tooLarge = timeSeries ? TimeSeriesResource.bodyTooLarge(bytes, limit)
+                : postProcessing ? org.vcell.api.mapping.data.PostProcessingMapper.bodyTooLarge(bytes)
                 : bundle ? org.vcell.api.mapping.data.FenicsBundleMapper.bodyTooLarge(bytes, limit)
                 : ClientFunctions.bodyTooLarge(bytes);
         return problemResponses.of(ProblemType.REQUEST_TOO_LARGE, tooLarge.message(), List.of(tooLarge), null);

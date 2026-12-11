@@ -502,7 +502,9 @@ The published spec is read by people (Swagger UI) as much as by generators. It m
   Simulation data, Exports, Field data, Publications, Optimization, Users & accounts, Server, Admin.*
   _Decided 2026-12-10 (lead architect, CD-108):_ the ten tags served keep their names, and are declared
   in this order (`ApiV2.TAG_ORDER`, applied by the build filter `TagOrderFilter`). Exports, Publications
-  and Optimization take their places when they gain v2 operations.
+  and Optimization take their places when they gain v2 operations. _2026-12-10:_ *Dictionary* (the species and
+  reaction dictionary, database-families design §2.9) follows Field data; the tag order proposed with it (P4-20) is
+  for the lead architect to confirm, as CD-108 fixed the order of the ten existing tags.
   *Server* (added by #2297) holds server-wide information that belongs to no resource family, such as
   `GET /api/v2/capabilities` (D-16).
 - **Exactly one tag per operation.**
@@ -625,7 +627,8 @@ Spectral enforces: an `@Tag` on every operation that is declared at the top leve
   `users.preferences`, `users.me`, `documents.access`, `documents.curation`, `documents.references`,
   `documents.geometries` and `simulations.runs`; in the `data` area `data.dataset-info`, `data.mesh`,
   `data.field-values`, `data.particles`, `data.field-data`, `data.nonspatial`, `data.vtu`, `data.fenics-bundle` and
-  `data.time-series`. Dataset-metadata step 8 planned `data.field-data-info`; it was built as `data.field-data`, one
+  `data.time-series`; _2026-12-10:_ in the `core` area also `dictionary.species` and `dictionary.reactions` (the
+  dictionary, database-families design §2.9; domain = the `dictionary` family). Dataset-metadata step 8 planned `data.field-data-info`; it was built as `data.field-data`, one
   group for field data's `info`, mesh and values (field values and mesh design §9 row 10).
   _Decided 2026-12-10 (lead architect, CD-101, CD-102):_ the capabilities endpoint as built (one public
   `GET /api/v2/capabilities` answering `{serverVersion, areas, featureGroups}`, `Cache-Control: no-cache`) and all

@@ -63,14 +63,6 @@ int getNumCreatedDocumentWindows();
 
 /**
  * Insert the method's description here.
- * Creation date: (5/24/2004 8:57:45 PM)
- * @return cbit.vcell.client.desktop.DatabaseWindowManager
- */
-TestingFrameworkWindowManager getTestingFrameworkWindowManager();
-
-
-/**
- * Insert the method's description here.
  * Creation date: (5/24/2004 7:55:40 PM)
  * @return cbit.vcell.client.desktop.TopLevelWindowManager
  * @param windowID java.lang.String

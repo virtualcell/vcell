@@ -291,6 +291,10 @@ public final class FieldReader {
             // VD-5: served as stored, on the variable's own grid, not on the dataset's mesh
             return readPostProcessing(dataset, store, id, info, v, timeIndex, time, subdomain, form, reservation);
         }
+        if (FieldValuesMapper.isStoredPoint(v)) {
+            // FM-20: a point object's position, its one value at the time
+            return readPoint(dataset, store, id, info, v, timeIndex, time, subdomain, form, reservation);
+        }
         // 2. the mesh, shared and never changed; the field's size before any block is read
         CartesianMesh mesh = store.mesh(id);
         if (functions != null) {
@@ -462,6 +466,43 @@ public final class FieldReader {
         reservation.resize(reservedBytes(field.values.length, field.values.length, false, form));
         return new FieldRead(v.name(), VariableKind.POST_PROCESSING, v.domain(), timeIndex, time, POST_PROCESSING_MESH_ID,
                 null, valuesVersion, info.format(), field.values, field.missing, fromCache, reservation, batchValues);
+    }
+
+    /**
+     * A stored point variable's value at one saved time (FM-20): the one-value block {@code DataSetControllerImpl}
+     * answers for it (a moving boundary point object's position), as stored. Reserved as one value; nothing is masked;
+     * a subdomain is refused (the point is in none of the mesh's). Its version is the time's {@code stat}s, as any
+     * stored variable's (and as {@link #valuesVersion} computes it); cached as any field.
+     */
+    private FieldRead readPoint(ResolvedDataset dataset, DatasetStorage store, SimResampleInfoProvider id,
+                                DatasetInfo info, DatasetVariable v, int timeIndex, double time, String subdomain,
+                                BulkRepresentations.Form form, ByteReservations.Reservation reservation)
+            throws DataAccessException {
+        if (subdomain != null) {
+            throw invalid(List.of(FieldValuesMapper.pointSubdomain(v.name())));
+        }
+        String fingerprint = fingerprint(store.timeFingerprint(id, time, v.function()),
+                fieldDataInputs(store, id, fieldDataCalls(info, v)));
+        String block = blockVersion(dataset, v.name(), timeIndex, time, fingerprint);
+        String valuesVersion = valuesVersion(block, null, form);
+        String key = dataset.storageKey() + "/" + dataset.jobIndex() + "/" + v.name() + "/" + timeIndex + "/" + block;
+        requireWithinJsonCap(form, 1);
+        reservation.resize(reservedBytes(1, 1, false, form));
+        CachedField field = cache.getIfPresent(key);
+        boolean fromCache = field != null;
+        if (!fromCache) {
+            field = cached(key, () -> {
+                storageReads.incrementAndGet();
+                DatasetStorage.StoredField stored = store.readField(id, v.name(), time, v.function());
+                if (stored.kind() != VariableKind.POINT || stored.values().length != 1) {
+                    throw new DataAccessException("the stored values of point variable " + v.name() + " at time "
+                            + time + " are " + stored.values().length + " of kind " + stored.kind().value());
+                }
+                return new CachedField(stored.values(), new BitSet(1), VariableKind.POINT);
+            });
+        }
+        return new FieldRead(v.name(), VariableKind.POINT, v.domain(), timeIndex, time, MeshMapper.MESH_ID, null,
+                valuesVersion, info.format(), field.values, field.missing, fromCache, reservation, batchValues);
     }
 
     /** Reads and masks a whole field. */

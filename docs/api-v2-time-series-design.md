@@ -455,6 +455,10 @@ of stored variables; line scans, with and without membrane crossings.
    values at every point and time, and to RPC's answer wherever RPC answers (large regions, line scans; D4 reads a
    whole block and works). Production (Loki, namespace prod, container data, 30 days to 2026-12-09): no occurrence
    of the failure's signature.
+   _Point variables (FM-20, 2026-12-11):_ a stored `point` variable (a moving boundary point object's position) is
+   served by `time-series/query` with `indices: [0]`, its array being one value (`arraySize`); any other index is
+   `out-of-range`. Read the same whole-block way, its values equal RPC's D15 blocks at every time, while RPC's own D16
+   fails for it as above. Region statistics and line scans of a point variable stay `unsupported-variable`.
 
 Line scans on Chombo are RPC's bit for bit. The desktop's sampler (`SpatialSelectionVolume.resampleMeshBoundaries`,
 :445, "Couldn't adjust for corners") throws on a corner-to-corner diagonal of a 3D Chombo mesh; it runs on the client

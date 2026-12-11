@@ -449,6 +449,63 @@ public class AccessPolicy {
 	}
 
 	/**
+	 * May {@code caller} read physiology {@code modelKey} ({@code vc_model}, a BioModel's model: species, structures,
+	 * reactions)? By reach only (style §10.4, "any other inner object exposed later"; database-families design §2.9):
+	 * when the caller can read a BioModel version that links it ({@code vc_biomodel.modelRef}), by
+	 * {@link #canReadBioModel}, which covers owners, groups, public versions, support staff and admins. The model's own
+	 * {@code privacy} column is not used: like a simulation's, it is not maintained when a document is shared or
+	 * published. A model no BioModel links is readable by nobody here. Read only.
+	 *
+	 * <p>One query, uncached: an admin needs a linking version to exist; anyone else a linking version that
+	 * {@link #listPredicate} with every scope allows, which is {@link #canReadBioModel} by the version's own row.
+	 *
+	 * @param caller the linked VCell user, or null for an anonymous caller
+	 * @return false also when the model does not exist
+	 */
+	public boolean canReadPhysiology(User caller, KeyValue modelKey) throws DataAccessException {
+		Objects.requireNonNull(modelKey, "modelKey");
+		Long k = toLong(modelKey);
+		if (k == null) {
+			return false; // not a key any row can have
+		}
+		StringBuilder sql = new StringBuilder("SELECT 1 FROM ").append(bm.getTableName()).append(" phys WHERE phys.")
+				.append(bm.modelRef.getUnqualifiedColName()).append(" = ?");
+		List<Object> binds = new ArrayList<>();
+		binds.add(k);
+		if (!isAdmin(caller)) {
+			ListPredicate readable = listPredicate(caller, VersionableType.BioModelMetaData, "phys",
+					EnumSet.allOf(ListScope.class));
+			sql.append(" AND ").append(readable.sql());
+			binds.addAll(readable.binds());
+		}
+		Object lock = new Object();
+		Connection con = null;
+		try {
+			con = connectionFactory.getConnection(lock);
+			try (PreparedStatement ps = con.prepareStatement(sql.toString())) {
+				ps.setMaxRows(1);
+				for (int i = 0; i < binds.size(); i++) {
+					ps.setObject(i + 1, binds.get(i));
+				}
+				try (ResultSet rs = ps.executeQuery()) {
+					return rs.next();
+				}
+			}
+		} catch (SQLException e) {
+			lg.error("physiology reach check failed for model " + modelKey + ": " + e.getMessage(), e);
+			throw new DataAccessException("physiology reach check failed: " + e.getMessage(), e);
+		} finally {
+			if (con != null) {
+				try {
+					connectionFactory.release(con, lock);
+				} catch (SQLException e) {
+					lg.warn("releasing a connection failed: " + e.getMessage(), e);
+				}
+			}
+		}
+	}
+
+	/**
 	 * The condition a list of {@code type}'s versions applies, so the list holds exactly the versions {@code caller}
 	 * can read by the version's own access, limited to {@code scopes} (documents design §3.3, §5.3; DOC-4). The
 	 * condition is over the version table aliased {@code alias} ({@code SELECT … FROM vc_biomodel d WHERE <sql> …}),

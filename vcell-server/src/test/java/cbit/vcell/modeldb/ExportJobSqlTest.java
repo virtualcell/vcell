@@ -2,6 +2,7 @@ package cbit.vcell.modeldb;
 
 import cbit.vcell.modeldb.ExportJobDBTopLevel.CreateResult;
 import cbit.vcell.modeldb.ExportJobDBTopLevel.NewJob;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
@@ -17,7 +18,6 @@ import org.vcell.db.KeyFactory;
 import org.vcell.db.oracle.OracleKeyFactory;
 import org.vcell.db.postgres.PostgresKeyFactory;
 
-import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -28,6 +28,7 @@ import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
+import java.util.Map;
 import java.util.function.LongSupplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -123,7 +124,9 @@ public class ExportJobSqlTest {
 			referenceGone(con, db, s);
 			activeLimit(con, db, s);
 			finalIsFinal(con, db, s);
-			largeRequestAndProblem(con, db, s);
+			claimOnce(con, db, s);
+			staleJobsFail(con, db, s);
+			largeRequestAndProblem(con, db, driver, s);
 			unknownState(con, db, driver, s);
 			cleanupAndCascades(con, db, s);
 		}
@@ -180,7 +183,7 @@ public class ExportJobSqlTest {
 		// another user, the same key: independent
 		created(db.create(job(2, 10, "key-1", "{\"a\":1}"), 100, STALE, DAY, ids(203)), s);
 		// the same user and key on another site: independent
-		created(db.create(new NewJob(SITE_B, 1, 10, 10, 0, "csv", "{}", hash("{}"), "key-1"), 100, STALE, DAY, ids(204)), s);
+		created(db.create(new NewJob(SITE_B, 1, 10, 10, 0, "csv", "{}", "key-1"), 100, STALE, DAY, ids(204)), s);
 		// past the window: a new job; the old one keeps its row and loses the key
 		exec(con, "UPDATE vc_exportjob SET createDate = createDate - " + (isOracle(s) ? "2" : "INTERVAL '2 days'") + " WHERE id = 201");
 		ExportJobRecord fresh = created(db.create(job(1, 10, "key-1", "{\"a\":3}"), 100, STALE, DAY, ids(205)), s);
@@ -197,7 +200,7 @@ public class ExportJobSqlTest {
 	private static void takenIdIsDrawnAgain(Connection con, ExportJobDBTopLevel db, String s) throws Exception {
 		created(db.create(job(1, 10, null, "{}"), 100, STALE, DAY, ids(301)), s);
 		// another site's id counts as taken too: the id names the output file
-		created(db.create(new NewJob(SITE_B, 1, 10, 10, 0, "csv", "{}", hash("{}"), null), 100, STALE, DAY, ids(302)), s);
+		created(db.create(new NewJob(SITE_B, 1, 10, 10, 0, "csv", "{}", null), 100, STALE, DAY, ids(302)), s);
 		ExportJobRecord third = created(db.create(job(1, 10, null, "{}"), 100, STALE, DAY, ids(301, 302, 0, 303)), s);
 		assertEquals(303, third.id(), s);
 		Exception noId = assertThrows(Exception.class, () -> db.create(job(1, 10, null, "{}"), 100, STALE, DAY, ids(301, 301, 301, 301, 301, 301)), s);
@@ -241,7 +244,7 @@ public class ExportJobSqlTest {
 		assertEquals(4, assertInstanceOf(CreateResult.TooManyActive.class, db.create(job(1, 10, null, "{}"), 4, STALE, DAY, ids(505)), s).active(), s);
 		// another user, another site: their own count
 		created(db.create(job(2, 10, null, "{}"), 4, STALE, DAY, ids(506)), s);
-		created(db.create(new NewJob(SITE_B, 1, 10, 10, 0, "csv", "{}", hash("{}"), null), 4, STALE, DAY, ids(507)), s);
+		created(db.create(new NewJob(SITE_B, 1, 10, 10, 0, "csv", "{}", null), 4, STALE, DAY, ids(507)), s);
 		// started and progress count; completed and failed do not
 		assertTrue(db.updateProgress(501, ExportJobRecord.State.STARTED, null), s);
 		assertTrue(db.updateProgress(502, ExportJobRecord.State.PROGRESS, 0.5), s);
@@ -297,19 +300,95 @@ public class ExportJobSqlTest {
 		deleteAll(con);
 	}
 
-	private static void largeRequestAndProblem(Connection con, ExportJobDBTopLevel db, String s) throws Exception {
+	private static void claimOnce(Connection con, ExportJobDBTopLevel db, String s) throws Exception {
+		created(db.create(job(1, 10, null, "{}"), 100, STALE, DAY, ids(701)), s);
+		assertTrue(db.claim(701), s + ": an assembling job is claimed");
+		assertEquals(ExportJobRecord.State.STARTED, db.get(701, SITE_A).state(), s);
+		assertFalse(db.claim(701), s + ": a second delivery does not claim it again");
+		created(db.create(job(1, 10, null, "{}"), 100, STALE, DAY, ids(702)), s);
+		assertTrue(db.fail(702, "The export could not be queued."), s);
+		assertFalse(db.claim(702), s + ": a job failed before delivery is never run");
+		assertEquals(ExportJobRecord.State.FAILED, db.get(702, SITE_A).state(), s);
+		assertFalse(db.claim(999), s + ": no such job");
+		// rest-data's publish timed out: it fails the job only if the pod has not claimed it
+		created(db.create(job(1, 10, null, "{}"), 100, STALE, DAY, ids(703)), s);
+		assertTrue(db.claim(703), s);
+		assertFalse(db.failIfUnclaimed(703, "not queued"), s + ": the pod has it");
+		assertEquals(ExportJobRecord.State.STARTED, db.get(703, SITE_A).state(), s);
+		created(db.create(job(1, 10, null, "{}"), 100, STALE, DAY, ids(704)), s);
+		assertTrue(db.failIfUnclaimed(704, "not queued"), s + ": unclaimed");
+		assertFalse(db.claim(704), s + ": and then never run");
+		deleteAll(con);
+	}
+
+	private static void staleJobsFail(Connection con, ExportJobDBTopLevel db, String s) throws Exception {
+		created(db.create(job(1, 10, null, "{}"), 100, STALE, DAY, ids(801)), s);   // assembling, old
+		created(db.create(job(1, 10, null, "{}"), 100, STALE, DAY, ids(802)), s);   // progress, old
+		created(db.create(job(1, 10, null, "{}"), 100, STALE, DAY, ids(803)), s);   // progress, recent
+		created(db.create(job(1, 10, null, "{}"), 100, STALE, DAY, ids(804)), s);   // completed, old
+		created(db.create(new NewJob(SITE_B, 1, 10, 10, 0, "csv", "{}", null), 100, STALE, DAY, ids(805)), s);   // other site, old
+		assertTrue(db.updateProgress(802, ExportJobRecord.State.PROGRESS, 0.5), s);
+		assertTrue(db.updateProgress(803, ExportJobRecord.State.PROGRESS, 0.5), s);
+		assertTrue(db.complete(804, "804.zip", 1, Duration.ofDays(30)), s);
+		String sixHoursAgo = isOracle(s) ? "updateDate - 6/24" : "updateDate - INTERVAL '6 hours'";
+		exec(con, "UPDATE vc_exportjob SET updateDate = " + sixHoursAgo + " WHERE id IN (801, 802, 804, 805)");
+		assertEquals(2, db.failStale(SITE_A, Duration.ofHours(5), "The export did not finish."), s);
+		assertEquals(ExportJobRecord.State.FAILED, db.get(801, SITE_A).state(), s);
+		assertEquals("The export did not finish.", db.get(801, SITE_A).problem(), s);
+		assertEquals(ExportJobRecord.State.FAILED, db.get(802, SITE_A).state(), s);
+		assertEquals(ExportJobRecord.State.PROGRESS, db.get(803, SITE_A).state(), s + ": recent");
+		assertEquals(ExportJobRecord.State.COMPLETED, db.get(804, SITE_A).state(), s + ": final stays final");
+		assertEquals(ExportJobRecord.State.ASSEMBLING, db.get(805, SITE_B).state(), s + ": another site's");
+		deleteAll(con);
+	}
+
+	private static void largeRequestAndProblem(Connection con, ExportJobDBTopLevel db, ExportJobDbDriver driver, String s) throws Exception {
+		// prod's NLS_CHARACTERSET is WE8MSWIN1252 (lead architect 2026-12-11): request and problem are stored as ASCII.
+		// The test containers are AL32UTF8 and would round-trip any text, so the ASCII assertions are what prove it.
+		ObjectMapper json = new ObjectMapper();
+		String mixed = AsciiStoredTextTest.MIXED;      // Greek, CJK, a superscript, an emoji, backslashes
 		StringBuilder sb = new StringBuilder("{\"x\":\"");
-		while (sb.length() < 256 * 1024 - 10) {
-			sb.append("αβγ-µm ");
+		while (sb.length() < 256 * 1024 - 100) {
+			sb.append(mixed).append(' ');
 		}
-		String request = sb.append("\"}").toString();
-		ExportJobRecord row = created(db.create(job(1, 10, null, request), 100, STALE, DAY, ids(701)), s);
-		assertEquals(request, db.get(row.id(), SITE_A).request(), s + ": the CLOB round-trips");
-		String problem = "é".repeat(600) + "tail";   // 1,204 bytes
+		String value = sb.substring(6);
+		String request = json.writeValueAsString(Map.of("x", value));
+		NewJob job = job(1, 10, null, request);
+		ExportJobRecord row = created(db.create(job, 100, STALE, DAY, ids(701)), s);
+		String stored = db.get(row.id(), SITE_A).request();
+		assertTrue(AsciiStoredText.isAscii(stored), s + ": the stored request is pure ASCII");
+		assertEquals(value, json.readTree(stored).get("x").asText(), s + ": parsing it gives back the original string");
+		assertEquals(AsciiStoredText.sha256Hex(stored), db.get(row.id(), SITE_A).requestHash(), s + ": hash of the stored form");
+		assertEquals(job.requestHash(), db.get(row.id(), SITE_A).requestHash(), s);
+
+		// negative control: the same text written without the escaping is not ASCII (in WE8MSWIN1252 it would be lost),
+		// and the driver refuses such a row
+		try (PreparedStatement ps = con.prepareStatement("UPDATE vc_exportjob SET problem = ? WHERE id = 701")) {
+			ps.setString(1, mixed);
+			ps.executeUpdate();
+		}
+		try (Statement st = con.createStatement(); ResultSet rs = st.executeQuery("SELECT problem FROM vc_exportjob WHERE id = 701")) {
+			rs.next();
+			assertFalse(AsciiStoredText.isAscii(rs.getString(1)), s + ": unescaped text is stored as non-ASCII");
+		}
+		ExportJobRecord raw = new ExportJobRecord(702, SITE_A, 1, 10, 10, 0, "csv", ExportJobRecord.State.ASSEMBLING, null, null, null,
+				null, "{\"x\":\"" + mixed + "\"}", "0".repeat(64), ExportJobTable.noKey(702), null, null, null);
+		assertThrows(IllegalArgumentException.class, () -> driver.insert(con, raw), s);
+
+		assertThrows(IllegalArgumentException.class, () -> driver.complete(con, 701, "细胞.zip", 1, java.time.LocalDateTime.now()), s + ": non-ASCII file name");
+		// a NUL first: PostgreSQL refuses U+0000 in text, so it must be escaped too
+		String problem = "nul \u0000 " + mixed.repeat(100);
 		assertTrue(db.fail(701, problem), s);
-		String stored = db.get(701, SITE_A).problem();
-		assertEquals("é".repeat(512), stored, s + ": 1,024 bytes, no split character");
-		assertEquals(1024, stored.getBytes(StandardCharsets.UTF_8).length, s);
+		try (Statement st = con.createStatement(); ResultSet rs = st.executeQuery("SELECT problem FROM vc_exportjob WHERE id = 701")) {
+			rs.next();
+			String storedProblem = rs.getString(1);
+			assertTrue(AsciiStoredText.isAscii(storedProblem), s + ": the stored problem is pure ASCII");
+			assertTrue(storedProblem.length() <= ExportJobTable.PROBLEM_MAX_BYTES, s);
+			assertTrue(storedProblem.length() > ExportJobTable.PROBLEM_MAX_BYTES - 12, s + ": cut at most one character short");
+		}
+		String read = db.get(701, SITE_A).problem();
+		assertTrue(problem.startsWith(read), s + ": the decoded problem is a prefix of the original, whole characters: " + read);
+		assertFalse(Character.isHighSurrogate(read.charAt(read.length() - 1)), s);
 		deleteAll(con);
 	}
 
@@ -324,7 +403,7 @@ public class ExportJobSqlTest {
 		for (long id = 901; id <= 905; id++) {
 			created(db.create(job(1, 10, null, "{}"), 100, STALE, DAY, ids(id)), s);
 		}
-		created(db.create(new NewJob(SITE_B, 1, 10, 10, 0, "csv", "{}", hash("{}"), null), 100, STALE, DAY, ids(906)), s);
+		created(db.create(new NewJob(SITE_B, 1, 10, 10, 0, "csv", "{}", null), 100, STALE, DAY, ids(906)), s);
 		exec(con, "UPDATE vc_exportjob SET createDate = createDate - " + (isOracle(s) ? "91" : "INTERVAL '91 days'")
 				+ " WHERE id IN (901, 902, 903, 906)");
 		assertEquals(3, db.deleteCreatedBefore(SITE_A, Duration.ofDays(90), 2), s + ": two batches");
@@ -332,8 +411,8 @@ public class ExportJobSqlTest {
 		assertThrows(IllegalArgumentException.class, () -> db.deleteCreatedBefore(SITE_A, Duration.ofDays(90), 0), s);
 
 		created(db.create(job(2, 11, null, "{}"), 100, STALE, DAY, ids(907)), s);
-		created(db.create(new NewJob(SITE_A, 2, 12, 11, 0, "csv", "{}", hash("{}"), null), 100, STALE, DAY, ids(908)), s);
-		created(db.create(new NewJob(SITE_A, 2, 12, 12, 0, "csv", "{}", hash("{}"), null), 100, STALE, DAY, ids(909)), s);
+		created(db.create(new NewJob(SITE_A, 2, 12, 11, 0, "csv", "{}", null), 100, STALE, DAY, ids(908)), s);
+		created(db.create(new NewJob(SITE_A, 2, 12, 12, 0, "csv", "{}", null), 100, STALE, DAY, ids(909)), s);
 		exec(con, "DELETE FROM vc_simulation WHERE id = 11");   // the named simulation of 907, the data simulation of 908
 		assertEquals(List.of(904L, 905L, 906L, 909L), ids(con), s);
 		exec(con, "DELETE FROM vc_userinfo WHERE id = 1");
@@ -348,16 +427,7 @@ public class ExportJobSqlTest {
 	}
 
 	private static NewJob job(long owner, long sim, String key, String request) {
-		return new NewJob(SITE_A, owner, sim, sim, 0, "csv", request, hash(request), key);
-	}
-
-	private static String hash(String request) {
-		try {
-			byte[] d = java.security.MessageDigest.getInstance("SHA-256").digest(request.getBytes(StandardCharsets.UTF_8));
-			return java.util.HexFormat.of().formatHex(d);
-		} catch (java.security.NoSuchAlgorithmException e) {
-			throw new IllegalStateException(e);
-		}
+		return new NewJob(SITE_A, owner, sim, sim, 0, "csv", request, key);
 	}
 
 	private static LongSupplier ids(long... values) {

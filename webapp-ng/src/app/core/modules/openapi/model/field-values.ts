@@ -14,7 +14,7 @@ import { VariableKind } from './variable-kind';
 
 
 /**
- * The values of one variable at one saved time: one value per element of the variable\'s kind (volume elements, membrane elements, or regions), in element index order, or only one subdomain\'s elements in ascending element index. A value is null where it is missing (outside the variable\'s domain, or no value stored); NaN and infinities are the strings \"NaN\", \"Infinity\", \"-Infinity\".
+ * The values of one variable at one saved time: one value per element of the variable\'s kind (volume elements, membrane elements, or regions), in element index order, or the point\'s single value for a point variable (a point object\'s position), or only one subdomain\'s elements in ascending element index. A value is null where it is missing (outside the variable\'s domain, or no value stored); NaN and infinities are the strings \"NaN\", \"Infinity\", \"-Infinity\".
  */
 export interface FieldValues { 
     /**
