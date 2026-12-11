@@ -62,7 +62,8 @@ public class ErrorReportResource {
             schema = @Schema(implementation = ErrorReport.class)))
     @APIResponse(responseCode = "202", description = "The report was handed to the mail server for VCell support.")
     @APIResponse(responseCode = "400", description = "Problem validation-failed: the report is empty (errors[] names "
-            + "the body), or the body is not a valid report.",
+            + "the body), modelInfo, clientLog or userEvents is given without reportVersion 2 (errors[] names "
+            + "reportVersion), or the body is not a valid report.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "401", description = "Problem not-authenticated: a token was sent but is invalid or expired.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
