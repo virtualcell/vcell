@@ -69,6 +69,14 @@ VirtualFRAP imports VCell post-processing data again.
   (#2572)
 - Generated clients (Java, Python, Angular): `getPostProcessingInfo` takes the optional `statisticsFromTimeIndex`;
   the Java client's method gains an `Integer` parameter before `ifNoneMatch`. (#2565)
+- FEniCSx: moving-boundary applications on image-based geometries are offered (vcell-fenics ADR 025;
+  vcell-fenics 0.3.0, to which the FEniCSx image pins move).
+  In 2D as on an analytic geometry; in 3D only with every species inside the moving compartment, which VCell checks
+  before the run. The moving membrane's shape (one closed curve or surface) is checked by the solver on its mesh.
+  The Moving Boundary solver's refusals now send the user to FEniCSx, and the error dialog shows each FEniCSx or
+  Moving Boundary refusal's remedy under its message. (#2262)
+- The desktop's default FEniCSx image is `vcell-fenics:0.3.0` (was `0.2.0`). The servers' pin
+  (`htc_vcellfenics_apptainer_image`) is `vcell-fenics_singularity:0.3.0` on dev and stage (vcell-fluxcd #89). (#2578)
 - Desktop: time plots, region-statistics plots, kymographs and line scans read results over API v2 when
   `-Dvcell.desktop.dataV2.timeSeries=true` (installer gate `VCELL_TIMESERIES_V2_ENABLED`: on in dev and stage
   installers, off for prod until the lead architect turns it on). Long jobs are read in time windows with progress and
