@@ -62,6 +62,11 @@ public class LocalUserMetaDbServerMessaging implements UserMetaDbServer {
 	 * (docs/api-v2-database-families-design.md §4.1, build step 7; decision of 2026-12-02).
 	 */
 	private final DocumentFamiliesV2Facade documentsV2;
+	/**
+	 * The species and reaction dictionary over /api/v2 with its switch on, RPC with it off
+	 * (DictionaryV2Facade.SWITCH_PROPERTY; docs/api-v2-database-families-design.md §2.9).
+	 */
+	private final DictionaryV2Facade dictionaryV2;
 	/** A guest's preferences: local, never sent (#2387 AA-10). */
 	private final LocalPreferencesStore localPreferences;
 	/** Milliseconds before the one v2 retry of a preference read that failed on the way or with a server error. */
@@ -84,6 +89,7 @@ LocalUserMetaDbServerMessaging(UserLoginInfo userLoginInfo, RpcSender rpcSender,
 	this.vCellApiClient = vCellApiClient;
 	this.userLoginInfo = userLoginInfo;
 	this.documentsV2 = new DocumentFamiliesV2Facade(new LegacyDocumentCalls(), DocumentsClient.of(vCellApiClient));
+	this.dictionaryV2 = new DictionaryV2Facade(new LegacyDictionaryCalls(), DictionaryClient.of(vCellApiClient));
 	this.localPreferences = localPreferences;
 	this.preferencesRetryDelayMillis = preferencesRetryDelayMillis;
 }
@@ -317,7 +323,7 @@ public DBFormalSpecies[] getDatabaseSpecies(String likeString,boolean isBound,Fo
 
 	try {
 		if (lg.isTraceEnabled()) lg.trace("LocalUserMetaDbServerMessaging.getDatabaseSpecies");
-		return dbServerProxy.getDatabaseSpecies(likeString,isBound,speciesType,restrictSearch,rowLimit,bOnlyUser);
+		return dictionaryV2.getDatabaseSpecies(likeString,isBound,speciesType,restrictSearch,rowLimit,bOnlyUser);
 	} catch (DataAccessException e) {
 		lg.error(e.getMessage(),e);
 		throw e;
@@ -494,7 +500,7 @@ public String getReactionStepAsModel(org.vcell.util.document.KeyValue rxID) thro
 
 	try {
 		if (lg.isTraceEnabled()) lg.trace("LocalUserMetaDbServerMessaging.getReactionStepAsModel()");
-		return dbServerProxy.getReactionStepAsModel(rxID);
+		return dictionaryV2.getReactionStepAsModel(rxID);
 	} catch (DataAccessException e) {
 		lg.error(e.getMessage(),e);
 		throw e;
@@ -513,7 +519,7 @@ public cbit.vcell.model.ReactionStepInfo[] getReactionStepInfos(org.vcell.util.d
 
 	try {
 		if (lg.isTraceEnabled()) lg.trace("LocalUserMetaDbServerMessaging.getReactionStepInfos()");
-		return dbServerProxy.getReactionStepInfos(reactionStepKeys);
+		return dictionaryV2.getReactionStepInfos(reactionStepKeys);
 	} catch (DataAccessException e) {
 		lg.error(e.getMessage(),e);
 		throw e;
@@ -604,7 +610,7 @@ public cbit.vcell.model.ReactionDescription[] getUserReactionDescriptions(Reacti
 
 	try {
 		if (lg.isTraceEnabled()) lg.trace("LocalUserMetaDbServerMessaging.getUserReactionDescriptions()");
-		return dbServerProxy.getUserReactionDescriptions(reactionQuerySpec);
+		return dictionaryV2.getUserReactionDescriptions(reactionQuerySpec);
 	} catch (DataAccessException e) {
 		lg.error(e.getMessage(),e);
 		throw e;
@@ -960,6 +966,30 @@ public VersionInfo replaceDocumentAccess(VersionableType vType, KeyValue key, Do
 @Override
 public ReferencingDocuments listReferencingDocuments(ReferenceQuerySpec rqs) throws DataAccessException {
 	return documentsV2.listReferencingDocuments(rqs);
+}
+
+/** The dictionary's RPC calls: the off position of its switch. */
+private class LegacyDictionaryCalls implements DictionaryV2Facade.Legacy {
+	@Override
+	public cbit.vcell.model.DBFormalSpecies[] getDatabaseSpecies(String likeString, boolean isBound, cbit.vcell.model.FormalSpeciesType speciesType,
+			int restrictSearch, int rowLimit, boolean bOnlyUser) throws DataAccessException {
+		return dbServerProxy.getDatabaseSpecies(likeString, isBound, speciesType, restrictSearch, rowLimit, bOnlyUser);
+	}
+
+	@Override
+	public cbit.vcell.model.ReactionDescription[] getUserReactionDescriptions(ReactionQuerySpec spec) throws DataAccessException {
+		return dbServerProxy.getUserReactionDescriptions(spec);
+	}
+
+	@Override
+	public cbit.vcell.model.ReactionStepInfo[] getReactionStepInfos(KeyValue[] reactionStepKeys) throws DataAccessException {
+		return dbServerProxy.getReactionStepInfos(reactionStepKeys);
+	}
+
+	@Override
+	public String getReactionStepAsModel(KeyValue reactionStepKey) throws DataAccessException {
+		return dbServerProxy.getReactionStepAsModel(reactionStepKey);
+	}
 }
 
 /** The test-suite operations without a v2 endpoint (RPC), and the v1 summary reads the facade answers with after a v2 write. */
