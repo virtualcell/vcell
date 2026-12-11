@@ -18,7 +18,8 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 - `/api/v2` contract rulings of 2026-12-10 (`docs/api-v2-contract-defaults.md`, PR #2537): the contract's open
   defaults are settled before it freezes for the Jan 5 release. Wire changes are listed under Notes for API consumers.
 - `/api/v2` data: outside its domain, a Chombo function's value is now missing (`null` in JSON, a cleared Arrow
-  validity bit), as on finite-volume results; it was NaN. The desktop is unaffected (it fills missing Chombo values
+  validity bit), as on finite-volume results; it was NaN. Chombo results cannot tell that from a NaN the expression
+  produces inside the domain, so every NaN of a Chombo function is sent as missing (stated in the schema). The desktop is unaffected (it fills missing Chombo values
   with NaN, as RPC returns them).
 
 ### Notes for API consumers
@@ -30,7 +31,10 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   (`…/field-values/query`, on simulations and on field data) and a 3D-viewer bundle query body over 1 MB are now
   `413 request-too-large` with `errors[{field: "body", code: "too-many"}]` (were `400 too-many`); a client function
   over the work limit (`vcell.api.data.function-max-work`) and a 3D-viewer samples query whose one JSON row is more
-  values than one JSON reply are now `413 too-large` (were `400 too-many` and `400 invalid-value`). `400
+  values than one JSON reply are now `413 too-large` (were `400 too-many` and `400 invalid-value`). So are a client
+  function over the complexity limit (10,000 operations or 250 levels with its functions substituted; `errors` still
+  names the function with code `too-many`) and a located-samples query whose first row is more values than one reply
+  (were `400`). `400
   too-many` remains for counts inside a request of valid size (more than 50 functions, too many indices). A line
   scan over the server's JSON limit (`json-max-values`, unreachable at the default 100,000) is now `413 too-large`.
 - `/api/v2`: the `errors[].code` values are catalogued (`FieldError` constants; the full list is in the spec's

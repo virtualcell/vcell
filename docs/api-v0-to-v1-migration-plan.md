@@ -140,7 +140,10 @@ never ruled. Ruled on 2026-12-10, each as the sheet recommended unless noted:
   progress interval waits for the event-volume measurement).
 - **Still open:** CD-32, CD-39 and CD-45 (at the release candidate), CD-79 (after Jan 5), CD-98 (documents step 9),
   CD-100 (the retention sweep, per site), CD-72 (scheduled after Jan 5, #2531), CD-78's per-job progress interval,
-  CD-48's Arrow form for P1, and the `change` rows CD-43 and CD-112.
+  and CD-48's Arrow form for P1. (The `change` rows CD-43 and CD-112 were done in #2538, `16d7eb2e46`.)
+- **Ruled after review (2026-12-10):** CD-14 (2)'s conflation accepted (every NaN of a Chombo function is missing,
+  stated in `FieldValues.values`); the function complexity limit (10,000 operations, 250 levels) answers
+  `413 too-large` as a work cap; B4's one-row-over-the-reply refusal answers `413 too-large`.
 
 **D-25. The desktop has no RPC fallback.** _Decided 2026-12-02 by the lead architect._
 
