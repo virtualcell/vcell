@@ -350,6 +350,15 @@ public final class ClientFunctions {
         return new Counted(new Shape(nodes, maxDepth + maxUnary + 1L), uses);
     }
 
+    /**
+     * Whether {@code e} is a function over the complexity limits ({@value #MAX_NODES} operations, {@value #MAX_DEPTH}
+     * levels, with its functions substituted): a work cap, which the endpoints answer {@code 413 too-large}
+     * (lead architect 2026-12-10, CD-106), not a count in the request.
+     */
+    public static boolean isTooComplex(FieldError e) {
+        return TOO_MANY.equals(e.code()) && e.field() != null && e.field().endsWith(".expression");
+    }
+
     private static FieldError tooComplex(String field, String name, Shape shape) {
         return new FieldError(field, TOO_MANY, "'" + name + "' is too complex: with the functions it uses substituted it "
                 + "has " + shape.nodes + " operations " + shape.depth + " levels deep; at most " + MAX_NODES
