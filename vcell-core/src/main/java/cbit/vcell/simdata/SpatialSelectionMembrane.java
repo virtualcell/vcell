@@ -202,4 +202,41 @@ public double[] getSegmentLengths() {
 public cbit.vcell.geometry.SampledCurve getSelectionSource() {
 	return selectionSource;
 }
+
+/**
+ * The sampled data indexes as this selection holds them: one per segment of its curve, membrane element indexes for
+ * a MEMBRANE variable, membrane region indexes for MEMBRANE_REGION (the constructor converts those). A copy.
+ */
+@JsonIgnore
+public int[] getSampledDataIndexes() {
+	return fieldSampledDataIndexes == null ? null : fieldSampledDataIndexes.clone();
+}
+
+/**
+ * A selection whose indexes are already in the variable's index space, as {@link #getSampledDataIndexes()} returns
+ * them: no conversion for MEMBRANE_REGION. For rebuilding a selection that was taken apart (API v2 exports), so the
+ * result equals the original.
+ */
+public static SpatialSelectionMembrane withSampledDataIndexes(
+		cbit.vcell.geometry.CurveSelectionInfo curveSelectionInfo,
+		cbit.vcell.math.VariableType varType,
+		cbit.vcell.solvers.CartesianMesh mesh,
+		int[] sampledDataIndexes,
+		cbit.vcell.geometry.SampledCurve selectionSource) {
+	if (!varType.equals(cbit.vcell.math.VariableType.MEMBRANE) && !varType.equals(cbit.vcell.math.VariableType.MEMBRANE_REGION)) {
+		throw new IllegalArgumentException("unexpected value for VariableType = " + varType);
+	}
+	return new SpatialSelectionMembrane(curveSelectionInfo, varType, mesh, selectionSource, sampledDataIndexes.clone());
+}
+
+private SpatialSelectionMembrane(
+		cbit.vcell.geometry.CurveSelectionInfo curveSelectionInfo,
+		cbit.vcell.math.VariableType varType,
+		cbit.vcell.solvers.CartesianMesh mesh,
+		cbit.vcell.geometry.SampledCurve selectionSource,
+		int[] sampledDataIndexesAsHeld) {
+	super(curveSelectionInfo, varType, mesh, "Membrane");
+	this.selectionSource = selectionSource;
+	this.fieldSampledDataIndexes = sampledDataIndexesAsHeld;
+}
 }

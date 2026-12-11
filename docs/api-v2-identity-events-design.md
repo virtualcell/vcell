@@ -139,7 +139,7 @@ After #2390 (D-25) and anonymous-access steps 3-6:
 | `SimJob` | **no**, dropped | v2 `simulation-job` events (sched, 3b), plus the facade's polling when none arrive | built |
 | `ExportEvent` from the **legacy JMS export path** | yes | non-N5 exports still go over RPC D17 `makeRemoteFile` (`LocalDataSetControllerMessaging.java:462-475`); the data service's events reach the desktop only through v0. N5 exports' events come from the export pod's v2 writer | none for D17 (decided 2026-12-01: the legacy path gets no v2 writer, run-control §3.8) |
 | `DataJob` | yes | background time series, statistics and kymographs over RPC D16 (`VCDataJobID.createVCDataJobID(…, true)`: `PDEDataViewer.java:1210, 2673, 3065, 3124`, `KymographPanel.java:2031`, `FieldViewerServer.java:324, 1439, 1501, 1573, 2093`) deliver their results only as v0 events | none (P5-18: `data-job` with the Phase 3 time-series port) |
-| `Broadcast` | yes, de-duplicated with the v2 announcement by text within 2 min | the operator tool `tools/release/send-broadcast.sh` sends over JMS to v0 only; 8.1 desktops read only v0 | `announcement` (built; `PUT /api/v2/admin/announcement`) |
+| `Broadcast` | yes, de-duplicated with the v2 announcement by text within 2 min | the operator tool `tools/release/send-broadcast.sh` sends over JMS to v0 by default; _since 2026-12-11_ `--to v2` sets the v2 announcement and `--to both` sends one notice both ways (`tools/release/README.md`); 8.1 desktops read only v0 | `announcement` (built; `PUT /api/v2/admin/announcement`) |
 
 **Stale text found** (not changed here): the plan's §9 events risk row and run-control §4.1's banner say guests "still
 read v0 `/events` alone", and `V2EventSession`'s javadoc says the same; since anonymous-access steps 3-6 a session not
@@ -291,7 +291,8 @@ _As built (EV-1, 2026-12-10), behind the desktop switch `vcell.desktop.eventsV2`
   are empty. Without v0, such a plot still completes; only its progress bar would not move.
 - **Broadcasts**: with the switch on, a master-line desktop sees only the v2 announcement (EV-3's second command,
   `PUT /api/v2/admin/announcement`, is then required to reach it); `send-broadcast.sh` reaches 8.1 and switch-off
-  desktops.
+  desktops. _2026-12-11:_ `send-broadcast.sh --to both <site> "<text>"` sends both commands at once (v2 first, as a
+  VCell administrator; `tools/release/README.md`, "Notices to desktops").
 - **Signed out**: unchanged; the announcement alone every 60 s, no v0 (guests have had no v0 events since
   anonymous-access steps 3-6). **Sign-out and sign-in**: a connection for another user, or none, forgets the earlier
   user's outstanding demands; the v2 feed starts at the head for a new user, as before. **Cursor resync** (`410`,

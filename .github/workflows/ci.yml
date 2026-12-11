@@ -153,6 +153,10 @@ jobs:
       - name: Install Dependencies
         run: pip install -r requirements.txt
 
+      # Operator tooling: send-broadcast.sh against a stub server and a fake kubectl (no real site).
+      - name: test tools/release/send-broadcast.sh
+        run: python -m unittest tools/release/test_send_broadcast.py
+
       # Cache the poetry virtualenvs so the per-package `poetry install` calls
       # below are near-instant no-ops on a hit (keyed on the lockfiles).
       - name: Cache poetry virtualenvs

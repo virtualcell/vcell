@@ -558,6 +558,16 @@ compared with the database's: for a simulation one primary-key lookup of `vc_sim
 `FieldDataDbDriver.fieldData`. Owners never change, so they are cached (10 minutes, 10,000 entries) beside the policy's
 own cache. Tests: `RpcDataReadAccessTest` (Fast) and `RpcDataReadAccessSqlTest` (Oracle_IT, Oracle and PostgreSQL).
 
+The legacy RPC dictionary methods that return saved model content use the same decisions as their `/api/v2`
+counterparts (`org.vcell.access.RpcDictionaryReadAccess`, vcell-server, called by `DatabaseServerImpl`):
+`getReactionStepAsModel` returns a reaction's model only when `canReadPhysiology` allows the model the reaction belongs
+to (one primary-key lookup of `vc_reactstep.modelRef`, then the policy), and otherwise answers as for an unknown
+reaction; the species-name search of `getDatabaseSpecies` lists only the BioModel versions `listPredicate` (every scope)
+allows, in one statement with an `EXISTS` per pattern on `vc_modelsc` (bound values, the same SQL on Oracle and
+PostgreSQL, no new index). `getUserReactionDescriptions` and `getReactionStepInfos` apply the version's own access in
+their SQL (`enforceOwnershipSelect` with the permission check on). Tests: `RpcDictionaryReadAccessSqlTest` (Oracle_IT,
+Oracle and PostgreSQL) and vcell-rest's `RpcDictionaryReadAccessTest` (PostgreSQL, `init.sql`).
+
 **Documents: owner, lists and support staff** (`AccessPolicy`; documents design §5.3, Q-12, build step 2). The four
 document types are BioModel, MathModel, geometry and image versions (`vc_biomodel`, `vc_mathmodel`, `vc_geometry`,
 `vc_image`). Everything below reads only the version row and `vc_group`, `vc_specialusers` and `vc_userinfo`, with bind
@@ -876,8 +886,16 @@ reader decodes:
   Not yet: the smaller XML fragments in relational columns (application components, analysis tasks, output
   functions, diagrams, rule-based model XML). They hold mostly identifiers, but a save re-reads them into the cached
   VCML, and a cache rebuild reads them, so free text in them is still lost.
-- **JSON**: escape non-ASCII as `\uXXXX`.
-- **Plain text** (names, version annotations, publication fields, …): no escaping yet. These columns lose characters
+- **JSON** (`cbit.vcell.modeldb.AsciiStoredText.json`, the lead architect's ruling, 2026-12-11): every character
+  above U+007F escaped as `\uXXXX`, one escape per UTF-16 unit, so a surrogate pair is two. The stored text is pure
+  ASCII, and a JSON parser reads back the original strings exactly. A hash of such a value is taken over the stored
+  form. Written this way: `vc_exportjob.request`.
+- **Plain text in a new column** (`AsciiStoredText.encodeText`/`decodeText`): the same `\uXXXX` escape, also for
+  control characters other than tab and line breaks (PostgreSQL refuses U+0000), with a backslash doubled. A cap
+  applies to the stored form (`truncateEncoded`), never inside an escape or between the halves of a surrogate pair;
+  since the form is ASCII, its length in characters is its length in bytes. Written this way:
+  `vc_exportjob.problem`. Test: `ExportJobSqlTest` asserts, on both databases, that the stored text is pure ASCII.
+- **Plain text in existing columns** (names, version annotations, publication fields, …): no escaping yet. These columns lose characters
   outside Windows-1252 today, and a save re-reads several of them (the version annotation, i.e. the description,
   among others) into the cached VCML it writes. Escaping them needs a decode on every read path and room for the
   longer text in `VARCHAR2(4000)` columns; it is an open item, not a pattern to copy.
@@ -886,6 +904,11 @@ reader decodes:
 Byte-length checks against Oracle are in Windows-1252 bytes (one per character). The `Oracle_IT` image
 (`gvenzl/oracle-free`) is AL32UTF8 and cannot be created with another character set, so a round trip on it proves
 nothing about this: a test must assert that what was sent to the column is all Windows-1252.
+
+Columns written before this rule count bytes of UTF-8 (`vc_eventlog.payload`, `vc_simrunrequest.detail`,
+`vc_announcement.message`). Their byte bounds hold on prod, since Windows-1252 uses at most as many bytes as UTF-8,
+but characters outside Windows-1252 in them are lost there. Whether a writer can put such characters into them has
+not been checked; a writer that may carry user text follows the rules above.
 
 ### Cached VCML (vc_biomodelxml, vc_mathmodelxml)
 
@@ -1019,8 +1042,8 @@ are refused by the unique index, which fails the second request.
 
 ### Export jobs (vc_exportjob)
 
-_Exports design EX-3, EX-4, EX-5, EX-9 (`docs/api-v2-exports-postprocessing-design.md` §4.4); store built, not yet
-applied to the shared database (DDL log below)._ `vc_exportjob` (`ExportJobTable`, `ExportJobDbDriver`,
+_Exports design EX-3, EX-4, EX-5, EX-9 (`docs/api-v2-exports-postprocessing-design.md` §4.4); applied to the shared
+database 2026-12-11 (DDL log below); written by `ExportJobsService` (rest-data, X1) since build step 5._ `vc_exportjob` (`ExportJobTable`, `ExportJobDbDriver`,
 `ExportJobDBTopLevel`) holds one row per `/api/v2` export: rest-data inserts it when it accepts an export, the export pod
 moves it through `started`/`progress` to `completed` or `failed`, and the status read and the download read it.
 
@@ -1043,11 +1066,27 @@ moves it through `started`/`progress` to `completed` or `failed`, and the status
   user's concurrent requests.
 - **Final is final.** `completed` and `failed` are guarded in the `UPDATE`'s WHERE clause ("Conditional UPDATE"), so a
   late progress never moves a finished job back. An unknown stored state reads as `UNKNOWN`.
+- **The export pod claims a job before running it.** `claim` moves a row from `assembling` to `started` only if it is
+  still `assembling` (a conditional update; one row or none), and the pod runs the export only when its claim moved
+  the row. So of two deliveries of one request only one runs, and a job that rest-data failed meanwhile (its request
+  could not be queued in time, but the broker delivered it later) is never run.
+- **rest-data fails a job only while it is unclaimed.** When its publish does not confirm, `failIfUnclaimed` fails
+  the row only if it is still `assembling`; if the pod has claimed it meanwhile (the broker delivered), the job is the
+  pod's and X1 answers `202`.
+- **Stuck jobs are failed, never deleted.** The export pod's sweep (`failStale`, every 10 minutes) fails this site's
+  `assembling`/`started`/`progress` rows unchanged for the export timeout plus an hour (on the database clock): a
+  pod restarted mid-export, a lost or expired message, a lost final update. Another site's rows are never touched.
 - **Inserts lose races with prod's cleanup as "not found".** A foreign-key failure on insert (the user or a simulation
   deleted meanwhile, ORA-02291 / `23503`) is `ReferenceGone`, never an internal error (rule 5).
-- **`request` is a CLOB** (`text` on PostgreSQL), written with `setCharacterStream`: it holds the request body (at most
+- **`request` is a CLOB** (`text` on PostgreSQL), written with `setCharacterStream`. It holds the request body (at most
   the 256 KB body cap), which the download reads back to re-check access on every simulation the export read (EX-7).
-  `problem` is `VARCHAR2(1024)`, truncated by the driver to 1,024 bytes of UTF-8 without splitting a character.
+- **`request` and `problem` are stored as pure ASCII** ("Character set": prod is WE8MSWIN1252; ruling 2026-12-11):
+  - `NewJob` stores the request as `AsciiStoredText.json`, and the driver refuses a non-ASCII request.
+  - `requestHash` is the SHA-256 of that stored form, and an idempotent replay compares it.
+  - `problem` (`VARCHAR2(1024)`) is `AsciiStoredText.encodeText`, cut to 1,024 characters of the encoding, never
+    inside an escape or a surrogate pair. Reads decode it.
+  - `fileName` is generated by the export pod (`<id>.<ext>`, or an N5 container's random hex key) and must be ASCII;
+    `complete` refuses any other.
 - **Dates** are the database's `current_timestamp` (`createDate`, `updateDate`) or bound as `LocalDateTime`
   (`expireDate` = completion + 30 days; the cleanup's cutoff), read as `LocalDateTime`, the event log's time-zone rule.
 - **Sites stay apart** (`serverID`): reads, the active count, the key and the row cleanup are per site. The row cleanup
@@ -1815,7 +1854,22 @@ SELECT (SELECT COUNT(*) FROM dba_tables  WHERE owner = 'VCELL' AND table_name = 
 EXIT
 ```
 
-### `vc_exportjob` (API v2 exports, design EX-3): **NOT APPLIED: waiting for the lead architect's OK**
+### `vc_exportjob` (API v2 exports, design EX-3): **APPLIED 2026-12-11**
+
+Applied by the lead architect on 2026-12-11 (04:14 EST) through the SYSDBA route (`ORCLPDB1`, Oracle 19c SE2), with the
+script below unchanged (sha256 `a56d8922…4ca4c9`). The pre-check found no `VC_EXPORTJOB`, and the script printed five
+"created" lines and the grant. It created:
+- `VC_EXPORTJOB`, owned by `VCELL` in `USERS`, with 18 columns (`REQUEST CLOB NOT NULL`);
+- the primary key `SYS_C0020183`;
+- the foreign keys `SYS_C0020184` (`VC_USERINFO`) and `SYS_C0020185`/`SYS_C0020186` (`VC_SIMULATION`), all `CASCADE`
+  and `ENABLED`;
+- `EXPORTJOB_OWNER_KEY` (unique: `OWNERREF, SERVERID, IDEMPOTENCYKEY`), `EXPORTJOB_SIMREF`, `EXPORTJOB_DATASIMREF` and
+  `EXPORTJOB_SITE_CREATED`, all `VALID`;
+- the grant of `SELECT, INSERT, UPDATE, DELETE` to `VCELL_ROLE`.
+
+The output matched the rehearsal. The same day's check of the character set gave WE8MSWIN1252 / AL16UTF16 ("Character
+set"). Before writing, `request` and `problem` are therefore made ASCII ("Export jobs"), with no change to this DDL.
+To undo, use the undo script below, and only before an image that reads or writes the table reaches a site.
 
 The export job table ("Export jobs" above; the additive table was approved in principle on 2026-12-09, EX-3; each
 application needs the lead architect's OK at the time). Java definition: `cbit.vcell.modeldb.ExportJobTable`, registered

@@ -20,7 +20,7 @@ export interface FieldError {
      */
     field: string;
     /**
-     * Stable machine-readable reason. Clients branch on this, not on the message. The codes: required, too-long, duplicate, invalid-id, invalid-value, out-of-range, invalid-cursor, too-many; for a document\'s access: unknown-user, owner-in-list, duplicate-user, user-id-mismatch, members-not-allowed, members-required; for simulation data: unknown-name, wrong-domain, unsupported-variable, not-spatial, not-nonspatial, expression-rejected, no-output, no-particles, unsupported-format, unsupported-mesh. More codes may be added: a client treats a code it does not know as a validation failure of that field.
+     * Stable machine-readable reason. Clients branch on this, not on the message. The codes: required, too-long, duplicate, invalid-id, invalid-value, out-of-range, invalid-cursor, too-many; for a document\'s access: unknown-user, owner-in-list, duplicate-user, user-id-mismatch, members-not-allowed, members-required; for simulation data: unknown-name, wrong-domain, unsupported-variable, not-spatial, not-nonspatial, expression-rejected, no-output, no-particles, unsupported-format, unsupported-mesh; for exports: invalid-options, unsupported-selection. More codes may be added: a client treats a code it does not know as a validation failure of that field.
      */
     code: string;
     /**
