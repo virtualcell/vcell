@@ -15,6 +15,15 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 ## [Unreleased]
 
 ### Changed
+- Desktop: the species and reaction dictionary (the reaction wizard's species and reaction searches, the BioModel
+  list's species filter, and copying a reaction from a saved model) goes over API v2 when
+  `-Dvcell.desktop.dictionaryV2=true`: on in dev and stage installers, off on prod until the switch is turned on
+  there (RPC is its off position). A new per-site gate, `_client_dictionary_v2_enabled` in
+  `docker/swarm/serverconfig-uch.sh` (site config key `VCELL_DICTIONARY_V2_ENABLED`, install4j compiler variable
+  `dictionaryV2Enabled`), carries it into the four launcher vmoptions blocks. The dialogs are unchanged. Over v2 the
+  BioModel species filter ignores case and lists only models you can read, a slash in a species search must escape
+  `%`, `_` or `/` (`//` for a slash), and the searches return at most 1,000 dictionary names, 10,000 BioModels and
+  5,000 reactions (plan D-21, §5.1.1 G10).
 - Desktop: time plots, region-statistics plots, kymographs and line scans read results over API v2 when
   `-Dvcell.desktop.dataV2.timeSeries=true` (on in dev and stage installers; off on prod until the switch is
   turned on there). Long jobs are read in time windows with progress and can be cancelled between windows; time
