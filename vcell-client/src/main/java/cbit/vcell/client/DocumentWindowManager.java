@@ -267,11 +267,6 @@ public void showFieldDataWindow() {
 }
 
 
-public void showTestingFrameworkWindow() {
-	getRequestManager().showTestingFrameworkWindow();
-}
-
-
 
 public void startExport(Component requester,OutputContext outputContext,ExportSpecs exportSpecs) {
 	getRequestManager().startExport(outputContext,requester, exportSpecs);

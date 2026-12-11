@@ -415,9 +415,12 @@ public class SimulationControllerV2FacadeTest {
         assertNull(SimulationControllerV2Facade.statesOf(none), "RPC adds no state condition when none is checked");
     }
 
-    /** No v2 endpoint answers these queries, so RPC is their only path: chosen by the query, not after a failure. */
+    /**
+     * No v2 endpoint answers these queries, and the jobs dialog never builds one (it names the caller and sets only job
+     * states and a submit range), so they are refused locally: never sent over RPC (plan §5.1.1, G12).
+     */
     @Test
-    public void aJobQueryV2CannotSayGoesOverRpc() throws Exception {
+    public void aJobQueryV2CannotSayIsRefusedWithoutRpc() throws Exception {
         SimulationControllerV2Facade f = facadeWithCaller();
         SimpleJobStatusQuerySpec otherUser = dialogQuery(200);
         otherUser.userid = "someoneelse";
@@ -428,18 +431,20 @@ public class SimulationControllerV2FacadeTest {
         SimpleJobStatusQuerySpec secondPage = dialogQuery(200);
         secondPage.startRow = 201;
         for (SimpleJobStatusQuerySpec spec : List.of(otherUser, host, started, secondPage)) {
-            f.getSimpleJobStatus(spec);
+            assertThrows(DataAccessException.class, () -> f.getSimpleJobStatus(spec));
         }
-        f.getSimpleJobStatus(null);
+        assertThrows(DataAccessException.class, () -> f.getSimpleJobStatus(null));
         assertEquals(List.of(), v2.v2Calls());
-        assertEquals(List.of("jobs", "jobs", "jobs", "jobs", "jobs"), rpc.calls);
+        assertEquals(List.of(), rpc.calls, "nothing over RPC");
     }
 
+    /** Signed out, the jobs dialog's query is refused locally with a sign-in message, never sent over RPC (G12). */
     @Test
-    public void withoutACallerJobsGoOverRpc() throws Exception {
-        facade().getSimpleJobStatus(dialogQuery(200));
+    public void withoutACallerTheJobQueryIsRefusedWithoutRpc() throws Exception {
+        DataAccessException e = assertThrows(DataAccessException.class, () -> facade().getSimpleJobStatus(dialogQuery(200)));
+        assertTrue(e.getMessage().contains("Sign in"), e.getMessage());
         assertEquals(List.of(), v2.v2Calls());
-        assertEquals(List.of("jobs"), rpc.calls);
+        assertEquals(List.of(), rpc.calls, "nothing over RPC");
     }
 
     /**

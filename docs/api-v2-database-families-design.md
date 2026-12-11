@@ -684,7 +684,7 @@ the read rule below is superseded, the write rule and the status mappings stand.
 | `findReferences` (B6) for a geometry or field data | #13 or #14 (all pages). Both dialogs move from walking a `VersionableFamily` to a flat list; one helper builds the same flat list from the RPC graph for the fallback |
 | `ModelGeometryOP` (B5) in `getGeometryFromDocumentSelection` | #15 or #16; the desktop already has the application names and dimensions from the child summary, and matches the chosen application in the response |
 | `getDatabaseSpecies` (B9 a and b), B8, B10, B12, B13, B18 (the dictionary, §2.9) | unchanged (RPC) |
-| B15, B16, B17, B5 except `ModelGeometryOP` (the testing framework) | unchanged (RPC) |
+| B15, B16, B17, B5 except `ModelGeometryOP` (the testing framework) | unchanged (RPC); _since 2026-12-10 (plan D-21, amended):_ not sent, the desktop's testing-framework UI and its client calls are removed; server handlers, tables and rows kept |
 
 **Guests.** A desktop guest calls v2 without a token. #1, #9, #15, #16 answer public documents; the others answer
 `401`, and the guest stays on RPC for them, which refuses them too (none is in the guest allowlist).

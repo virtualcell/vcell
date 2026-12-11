@@ -42,6 +42,7 @@ vcell_slurm_qos_pu=vcellpu
 #   VCELL_DATAV2_VIEWERDATA_ENABLED -> -Dvcell.desktop.dataV2.viewerData  (the 3D viewer's data over /api/v2)
 #   VCELL_DATAV2_NONSPATIAL_ENABLED -> -Dvcell.desktop.dataV2.nonSpatial  (non-spatial results over /api/v2)
 #   VCELL_DATAV2_POSTPROCESSING_ENABLED -> -Dvcell.desktop.dataV2.postProcessing  (post-processing results over /api/v2)
+#   VCELL_EVENTS_V2_ENABLED   -> -Dvcell.desktop.eventsV2     (signed-in events from /api/v2 only; v0 /events on demand)
 #   VCELL_TIMESERIES_V2_ENABLED -> -Dvcell.desktop.dataV2.timeSeries (time plots, region statistics and line
 #                                  scans over API v2; docs/api-v2-time-series-design.md §6)
 # The field viewer and FEniCSx are on for every site, prod included (team decision 2026-12-07: both go live
@@ -49,11 +50,13 @@ vcell_slurm_qos_pu=vcellpu
 # prod: prod is decided at the Dec 29 release candidate, after a soak on dev (lead architect, 2026-12-09).
 # Non-spatial results over /api/v2 (NS-6) likewise: on for dev and stage, OFF for prod until the release
 # candidate decides.
+# The events switch (EV-1, docs/api-v2-identity-events-design.md §5.3): on for dev and stage, OFF for prod until the
+# release candidate decides; off is the fallback (v0 /events polled every 3 s and the heartbeat, as before).
 # Time series over /api/v2 is on for dev and stage (ALPHA, TEST; stage per the lead architect, 2026-12-10)
 # and OFF for prod until the lead architect turns it on (design §0.1 (a)).
 # Post-processing results over /api/v2 (PP-7) likewise: on for dev and stage, OFF for prod until the server has
 # been on dev in a release and Dec 22-26 decides prod's default (lead architect, 2026-12-10).
-# The REL case sets all six explicitly so prod's values stay visible and act as a kill switch: to turn one
+# The REL case sets all seven explicitly so prod's values stay visible and act as a kill switch: to turn one
 # off (or on) for prod, change it there, then build and publish rel installers.
 #
 _client_fieldviewer_enabled=true
@@ -61,6 +64,7 @@ _client_fenics_enabled=true
 _client_datav2_viewerdata_enabled=true
 _client_datav2_nonspatial_enabled=true
 _client_datav2_postprocessing_enabled=true
+_client_events_v2_enabled=true
 _client_timeseries_v2_enabled=false
 
 case $VCELL_SITE in
@@ -74,6 +78,8 @@ case $VCELL_SITE in
 		_client_datav2_nonspatial_enabled=false
 		# post-processing results over /api/v2: off for prod until Dec 22-26 decides (PP-7, 2026-12-10)
 		_client_datav2_postprocessing_enabled=false
+		# signed-in events from /api/v2 only (EV-1): off for prod until the Dec 29 release candidate decides (2026-12-10)
+		_client_events_v2_enabled=false
 		# time series over /api/v2: off for prod until the lead architect turns it on (design §0.1 (a))
 		_client_timeseries_v2_enabled=false
 		VCELL_API_HOST_EXTERNAL=vcell.cam.uchc.edu
@@ -189,6 +195,7 @@ VCELL_EXPORTDIR_HOST=$VCELL_EXPORTDIR_HOST
 VCELL_DATAV2_VIEWERDATA_ENABLED=${_client_datav2_viewerdata_enabled}
 VCELL_DATAV2_NONSPATIAL_ENABLED=${_client_datav2_nonspatial_enabled}
 VCELL_DATAV2_POSTPROCESSING_ENABLED=${_client_datav2_postprocessing_enabled}
+VCELL_EVENTS_V2_ENABLED=${_client_events_v2_enabled}
 VCELL_FENICS_ENABLED=${_client_fenics_enabled}
 VCELL_FIELDVIEWER_ENABLED=${_client_fieldviewer_enabled}
 VCELL_TIMESERIES_V2_ENABLED=${_client_timeseries_v2_enabled}

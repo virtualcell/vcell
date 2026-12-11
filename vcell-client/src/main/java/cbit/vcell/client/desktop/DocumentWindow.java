@@ -128,7 +128,6 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
     private JMenuItem ivjSpatialExistingMenuItem = null;
     private JMenuItem ivjSpatialCreateNewMenuItem = null;
     //	private JMenuItem ivjEdit_Annotation_JMenuItem = null;
-    private JMenuItem ivjTestingFrameworkMenuItem = null;
     private JMenuItem ivjJMenuItemOnlineHelp = null;
     private JMenuItem ivjJMenuItemOnlineSupport = null;
     private JMenuItem ivjJMenuItemDiscussionGroup = null;
@@ -210,8 +209,6 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
                     DocumentWindow.this.newDocument(e);
                 if (e.getSource() == DocumentWindow.this.getJMenuItemExport())
                     DocumentWindow.this.getWindowManager().getRequestManager().exportDocumentOfferingSave(DocumentWindow.this.getWindowManager());
-                if (e.getSource() == DocumentWindow.this.getTestingFrameworkMenuItem())
-                    DocumentWindow.this.showTestingFrameworkWindow();
                 if (e.getSource() == DocumentWindow.this.getJMenuItemOnlineHelp())
                     DocumentWindow.this.invokeOnlineHelp();
                 if (e.getSource() == DocumentWindow.this.getJMenuItemOnlineSupport())
@@ -561,7 +558,6 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
                 this.ivjFileMenu.add(this.getPermissionsMenuItem());
                 this.ivjFileMenu.add(new JSeparator());
                 this.ivjFileMenu.add(this.getJMenuItemFieldData());
-                this.ivjFileMenu.add(this.getTestingFrameworkMenuItem());
                 this.ivjFileMenu.add(new JSeparator());
                 this.ivjFileMenu.add(this.getJMenuItemImport());
                 this.ivjFileMenu.add(this.getJMenuItemExport());
@@ -1613,23 +1609,6 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
         fadeTimer.start();
     }
 
-    private javax.swing.JMenuItem getTestingFrameworkMenuItem() {
-        if (this.ivjTestingFrameworkMenuItem == null) {
-            try {
-                this.ivjTestingFrameworkMenuItem = new javax.swing.JMenuItem();
-                this.ivjTestingFrameworkMenuItem.setName("TestingFrameworkMenuItem");
-                this.ivjTestingFrameworkMenuItem.setText("Testing Framework ...");
-                // user code begin {1}
-                // user code end
-            } catch (java.lang.Throwable ivjExc) {
-                // user code begin {2}
-                // user code end
-                this.handleException(ivjExc);
-            }
-        }
-        return this.ivjTestingFrameworkMenuItem;
-    }
-
 
     /**
      * Insert the method's description here.
@@ -1708,7 +1687,6 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
         this.getSpatialCreateNewMenuItem().addActionListener(this.ivjEventHandler);
         this.getJMenuItemExport().addActionListener(this.ivjEventHandler);
 //	getEdit_Annotation_JMenuItem().addActionListener(ivjEventHandler);
-        this.getTestingFrameworkMenuItem().addActionListener(this.ivjEventHandler);
         this.getJMenuItemOnlineHelp().addActionListener(this.ivjEventHandler);
         this.getJMenuItemOnlineSupport().addActionListener(this.ivjEventHandler);
         this.getJMenuItemDiscussionGroup().addActionListener(this.ivjEventHandler);
@@ -1954,10 +1932,6 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
     }
 
 
-    private void showTestingFrameworkWindow() {
-        this.getWindowManager().showTestingFrameworkWindow();
-    }
-
 
     private void enableOpenMenuItems(boolean bEnableServerOps) {
         this.getOpenMenuItem().setEnabled(true);
@@ -1975,8 +1949,6 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
 
         // other updates
         String status = "";
-        User user = this.getWindowManager().getUser();
-        boolean isTestUser = user != null && (user.isTestAccount());
         switch (connStatus.getStatus()) {
             case ConnectionStatus.NOT_CONNECTED: {
                 status = "";
@@ -1998,8 +1970,6 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
                 this.getJMenuItemRevert().setEnabled(false);
                 this.getJMenuItemCompare().setEnabled(false);
                 //getJMenuItemServer().setEnabled(true);
-                this.getTestingFrameworkMenuItem().setVisible(isTestUser);
-                this.getTestingFrameworkMenuItem().setEnabled(false);
                 this.getJMenuItemFieldData().setEnabled(false);
                 this.getPermissionsMenuItem().setEnabled(false);
                 this.getGrantPermissionsToVCellSupportMenuItem().setEnabled(false);
@@ -2036,8 +2006,6 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
                 this.getJMenuItemRevert().setEnabled(bVersionedDocument);
                 this.getJMenuItemCompare().setEnabled(bVersionedDocument);
                 //getJMenuItemServer().setEnabled(true);
-                this.getTestingFrameworkMenuItem().setVisible(isTestUser);
-                this.getTestingFrameworkMenuItem().setEnabled(signedIn);
                 this.getJMenuItemFieldData().setEnabled(signedIn);
 //			getJMenuItemMIRIAM().setEnabled(true);
                 this.getJMenuItemPreferences().setEnabled(true);
@@ -2063,8 +2031,6 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
                 this.getJMenuItemRevert().setEnabled(false);
                 this.getJMenuItemCompare().setEnabled(false);
                 //getJMenuItemServer().setEnabled(false);
-                this.getTestingFrameworkMenuItem().setVisible(isTestUser);
-                this.getTestingFrameworkMenuItem().setEnabled(isTestUser);
                 this.getJMenuItemFieldData().setEnabled(false);
 //			getJMenuItemMIRIAM().setEnabled(false);
                 this.getJMenuItemPreferences().setEnabled(false);
@@ -2088,8 +2054,6 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
                 this.getJMenuItemRevert().setEnabled(false);
                 this.getJMenuItemCompare().setEnabled(false);
                 //getJMenuItemServer().setEnabled(true);
-                this.getTestingFrameworkMenuItem().setVisible(isTestUser);
-                this.getTestingFrameworkMenuItem().setEnabled(false);
                 this.getJMenuItemFieldData().setEnabled(false);
 //			getJMenuItemMIRIAM().setEnabled(false);
                 this.getJMenuItemPreferences().setEnabled(false);

@@ -17,14 +17,21 @@ import org.junit.jupiter.api.Test;
 import org.vcell.api.dto.events.EventPage;
 import org.vcell.api.dto.events.SimulationJobEvent;
 import org.vcell.api.messaging.SimulationControllerV2Facade;
+import org.vcell.api.messaging.V0EventsOnDemand;
 import org.vcell.restclient.ApiException;
 import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.User;
 
+import cbit.rmi.event.ExportEvent;
 import cbit.rmi.event.MessageEvent;
 import cbit.rmi.event.SimulationJobStatusEvent;
 import cbit.vcell.client.server.ClientServerInfo;
 import cbit.vcell.client.server.JobManager;
+import cbit.vcell.export.server.ExportEnums.ExportProgressType;
+import cbit.vcell.export.server.ExportFormat;
+import cbit.vcell.export.server.ExportSpecs;
+import cbit.vcell.solver.VCSimulationDataIdentifier;
+import cbit.vcell.solver.VCSimulationIdentifier;
 import cbit.vcell.server.SimulationController;
 
 /**
@@ -34,6 +41,9 @@ import cbit.vcell.server.SimulationController;
  * only for what v2 does not carry); a guest reads v0 alone; and while the log has more ({@code hasMore}) the next poll
  * is scheduled at once. A session that is not signed in polls its announcement every 60 s, a signed-in one its events
  * every 3 s (docs/api-v2-anonymous-limits-design.md D20-12, amended 2026-12-04).
+ * <p>
+ * With the events switch on (docs/api-v2-identity-events-design.md §5.3, EV-1) the v2 poll is the signed-in heartbeat,
+ * and v0 is read only while an RPC waits for its events ({@link V0EventsOnDemand}), its failures not counted.
  */
 @Tag("Fast")
 public class AsynchMessageManagerV2PollTest {
@@ -51,6 +61,14 @@ public class AsynchMessageManagerV2PollTest {
     private java.io.IOException v0Failure = null;
     /** Who the session is signed in as; null: connected without signing in. */
     private volatile User signedInAs = null;
+    /** getSimulationController() throws this, if set (no connection's controller: no v2 feed). */
+    private volatile RuntimeException noController = null;
+    /** The events switch the manager is built with. */
+    private boolean eventsV2 = false;
+    /** v0 /events requests made (each read of the stubbed v0). */
+    private int v0Requests = 0;
+    /** With the switch on, the sender's on-demand reader (as RemoteProxyRpcSender uses it). */
+    private final V0EventsOnDemand v0Demand = new V0EventsOnDemand(() -> true, System::nanoTime);
 
     /** Records each scheduled poll's delay and never runs it: the test calls poll() itself. */
     private final ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1) {
@@ -92,16 +110,23 @@ public class AsynchMessageManagerV2PollTest {
 
             @Override
             public MessageEvent[] getMessageEvents() throws java.io.IOException {
-                if (v0Failure != null) {
-                    throw v0Failure;
-                }
-                MessageEvent[] events = v0Events.toArray(new MessageEvent[0]);
-                v0Events.clear();
-                return events;
+                V0EventsOnDemand.V0Reader v0 = () -> {
+                    v0Requests++;
+                    if (v0Failure != null) {
+                        throw v0Failure;
+                    }
+                    MessageEvent[] events = v0Events.toArray(new MessageEvent[0]);
+                    v0Events.clear();
+                    return events;
+                };
+                return eventsV2 ? v0Demand.poll(v0) : v0.read();
             }
 
             @Override
             public synchronized SimulationController getSimulationController() {
+                if (noController != null) {
+                    throw noController;
+                }
                 return facade;
             }
 
@@ -120,12 +145,13 @@ public class AsynchMessageManagerV2PollTest {
                 return jobManager;
             }
         };
-        AsynchMessageManager amm = new AsynchMessageManager(csm, executor) {
+        AsynchMessageManager amm = new AsynchMessageManager(csm, executor, () -> eventsV2) {
             @Override
             protected void fireVCellMessageEvent(cbit.rmi.event.VCellMessageEvent event) {
                 order.add("broadcast " + event.getMessageData().getData());
             }
         };
+        amm.addExportListener(event -> order.add("export " + event.getEventType()));
         amm.addSimulationJobStatusListener(event -> order.add(event == v0JobEvent ? "v0 job event"
                 : "v2 job event " + event.getVCSimulationIdentifier().getSimulationKey()));
         amm.startPolling();
@@ -272,5 +298,172 @@ public class AsynchMessageManagerV2PollTest {
         }
         amm.poll();
         assertEquals(0L, scheduledDelays.get(scheduledDelays.size() - 1), "hasMore: schedule(0)");
+    }
+
+    // ---- the events switch on (EV-1) ----
+
+    private AsynchMessageManager pollingManagerWithEventsV2(String userName) {
+        eventsV2 = true;
+        return pollingManager(userName);
+    }
+
+    private static void drainEventDispatchThread() {
+        try {
+            javax.swing.SwingUtilities.invokeAndWait(() -> { });
+        } catch (Exception e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    private static final ApiException V2_DOWN = new ApiException(503, "HTTP 503");
+
+    @Test
+    public void eventsV2SignedInThreeFailedV2PollsReconnect() {
+        AsynchMessageManager amm = pollingManagerWithEventsV2("owner");
+        v2.pages.add(new EventPage(List.of(), "head", false));
+        amm.poll();
+        v2.pages.add(V2_DOWN);
+        amm.poll();
+        assertEquals(3L, lastDelay(), "a failed heartbeat is retried in 3 s");
+        v2.pages.add(V2_DOWN);
+        amm.poll();
+        assertEquals(0, disconnects.size(), "two failures: not yet");
+        v2.pages.add(V2_DOWN);
+        amm.poll();
+        assertEquals(1, disconnects.size(), "the v2 poll is the heartbeat: the third failure in a row reconnects");
+    }
+
+    @Test
+    public void eventsV2SignedInWithNoV2FeedThreePollsReconnect() {
+        // no controller to read v2 events through: the connection check cannot run, a failed heartbeat
+        AsynchMessageManager amm = pollingManagerWithEventsV2("owner");
+        noController = new RuntimeException("no controller");
+        for (int i = 0; i < 3; i++) {
+            amm.poll();
+        }
+        assertEquals(1, disconnects.size(), "three polls without a heartbeat reconnect");
+        assertEquals(0, v0Requests, "and v0 is still not read with nothing outstanding");
+    }
+
+    @Test
+    public void eventsV2OffWithNoV2FeedV0IsStillTheHeartbeat() {
+        // the control: off, v0 is read and answers, so the connection holds
+        AsynchMessageManager amm = pollingManager();
+        noController = new RuntimeException("no controller");
+        for (int i = 0; i < 3; i++) {
+            amm.poll();
+        }
+        assertEquals(0, disconnects.size());
+        assertTrue(v0Requests >= 3);
+    }
+
+    @Test
+    public void eventsV2OffFailedV2PollsDoNotReconnect() {
+        // the control: off, v2 failures are only logged (v0 is the heartbeat)
+        AsynchMessageManager amm = pollingManager();
+        v2.pages.add(new EventPage(List.of(), "head", false));
+        amm.poll();
+        for (int i = 0; i < 3; i++) {
+            v2.pages.add(V2_DOWN);
+            amm.poll();
+        }
+        assertEquals(0, disconnects.size());
+        assertTrue(v0Requests >= 4, "and v0 is read on every poll");
+    }
+
+    @Test
+    public void eventsV2ALostSignInIsAnAnswerNotAFailedHeartbeat() {
+        // 401: the sign-in watch asks to sign in again; the server is there, so no reconnect
+        AsynchMessageManager amm = pollingManagerWithEventsV2("owner");
+        v2.pages.add(new EventPage(List.of(), "head", false));
+        amm.poll();
+        for (int i = 0; i < 3; i++) {
+            v2.pages.add(new ApiException(401, "HTTP 401"));
+            amm.poll();
+        }
+        assertEquals(0, disconnects.size());
+        v2.pages.add(new ApiException(0, "no answer"));
+        amm.poll();
+        v2.pages.add(new ApiException(502, "HTTP 502"));
+        amm.poll();
+        v2.pages.add(new ApiException(0, "no answer"));
+        amm.poll();
+        assertEquals(1, disconnects.size(), "no answer and 5xx are failed heartbeats");
+    }
+
+    @Test
+    public void eventsV2ASuccessfulV2PollStartsTheCountAgain() {
+        AsynchMessageManager amm = pollingManagerWithEventsV2("owner");
+        v2.pages.add(new EventPage(List.of(), "head", false));
+        amm.poll();
+        v2.pages.add(V2_DOWN);
+        amm.poll();
+        v2.pages.add(V2_DOWN);
+        amm.poll();
+        v2.pages.add(new EventPage(List.of(), "c1", false));
+        amm.poll();
+        v2.pages.add(V2_DOWN);
+        amm.poll();
+        v2.pages.add(V2_DOWN);
+        amm.poll();
+        assertEquals(0, disconnects.size(), "never three in a row");
+    }
+
+    @Test
+    public void eventsV2EventsReadBeforeAFailureAreDeliveredAndTheFailureCounts() {
+        AsynchMessageManager amm = pollingManagerWithEventsV2("owner");
+        v2.pages.add(new EventPage(List.of(), "head", false));
+        amm.poll();
+        for (int i = 0; i < 3; i++) {
+            v2.pages.add(new EventPage(List.of(v2JobEvent("20" + i)), "c" + i, true));
+            v2.pages.add(V2_DOWN);
+            amm.poll();
+        }
+        assertEquals(List.of("v2 job event 1001", "v2 job event 1001", "v2 job event 1001"), order);
+        assertEquals(1, disconnects.size());
+    }
+
+    @Test
+    public void eventsV2NoV0RequestWhileNoRpcWaitsAndV0FailuresAreNotCounted() throws java.io.IOException {
+        AsynchMessageManager amm = pollingManagerWithEventsV2("owner");
+        v0Events.add(v0JobEvent);
+        for (int i = 0; i < 5; i++) {
+            v2.pages.add(new EventPage(List.of(), "c" + i, false));
+            amm.poll();
+        }
+        assertEquals(0, v0Requests, "no RPC waits for v0 events: no /api/v0/events request at all");
+        // an export over RPC: v0 is read until it completes, and v0 failures are only logged
+        VCSimulationDataIdentifier data = new VCSimulationDataIdentifier(new VCSimulationIdentifier(new KeyValue("1001"), OWNER), 0);
+        v0Events.clear();
+        V0EventsOnDemand.Ticket ticket = v0Demand.beforeRpc("makeRemoteFile",
+                new Object[] {null, OWNER, new ExportSpecs(data, ExportFormat.CSV, null, null, null, null, "s", "a")}, () -> new MessageEvent[0]);
+        v0Demand.afterRpc(ticket);
+        v0Failure = new java.io.IOException("v0 down");
+        for (int i = 0; i < 3; i++) {
+            v2.pages.add(new EventPage(List.of(), "d" + i, false));
+            amm.poll();
+        }
+        assertEquals(3, v0Requests);
+        assertEquals(0, disconnects.size(), "v0 failures are not the heartbeat's");
+        v0Failure = null;
+        v0Events.add(new ExportEvent(this, 7L, OWNER, data.getID(), data.getDataKey(), ExportProgressType.EXPORT_COMPLETE, "CSV", "https://h/7.zip", null));
+        v2.pages.add(new EventPage(List.of(), "e", false));
+        amm.poll();
+        drainEventDispatchThread();   // export listeners are called on the EDT
+        assertEquals(List.of("export EXPORT_COMPLETE"), order, "the completion reaches the export listeners");
+        int requests = v0Requests;
+        v2.pages.add(new EventPage(List.of(), "f", false));
+        amm.poll();
+        assertEquals(requests, v0Requests, "completed: no more v0 requests");
+    }
+
+    @Test
+    public void eventsV2NotSignedInStillReadsTheAnnouncementAlone() {
+        AsynchMessageManager amm = pollingManagerWithEventsV2(null);
+        v2.announcement = "maintenance at noon";
+        amm.poll();
+        assertEquals(0, v0Requests);
+        assertEquals(List.of(), v2.calls);
+        assertEquals(60L, lastDelay());
     }
 }

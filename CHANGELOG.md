@@ -15,6 +15,11 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 ## [Unreleased]
 
 ### Changed
+- Desktop: with the new events switch on (`vcell.desktop.eventsV2`; installer gate `VCELL_EVENTS_V2_ENABLED`, on for
+  dev and stage, off for prod until the release candidate decides), a signed-in session's connection check is its
+  `/api/v2` event poll, and it reads `/api/v0/events` only while an export or background time series it sent over
+  RPC waits for its events. With every other `/api/v2` switch on, it makes no `/api/v0/events` request. Notices to
+  these desktops go through the `/api/v2` announcement; `send-broadcast.sh` no longer reaches them (EV-1).
 - Desktop: time plots, region-statistics plots, kymographs and line scans read results over API v2 when
   `-Dvcell.desktop.dataV2.timeSeries=true` (on in dev and stage installers; off on prod until the switch is
   turned on there). Long jobs are read in time windows with progress and can be cancelled between windows; time
@@ -30,7 +35,25 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   produces inside the domain, so every NaN of a Chombo function is sent as missing (stated in the schema). The desktop is unaffected (it fills missing Chombo values
   with NaN, as RPC returns them).
 
+### Removed
+- Desktop: the numerics testing framework (File > Testing Framework..., shown only to the VCell test account) is
+  removed, with its window and the client calls it alone made (`getTestSuite`, `getTestSuiteInfos`,
+  `getSimulationXML` and the test-suite operations of `doTestSuiteOP`). The server's RPC handlers, their allowlist
+  entries and the testing framework's database tables and rows are kept (plan D-21, amended 2026-12-10). Picking a
+  geometry from another model is unaffected (it goes over `/api/v2`).
+- Desktop: the Simulation Jobs dialog no longer sends any query over RPC (`getSimpleJobStatus`). Its queries all go
+  over `/api/v2`; one that `/api/v2` cannot answer, or one made while not signed in, is refused with a message ("Sign
+  in to VCell to view your simulation jobs."), and the dialog now shows a failed query's own error (it used to show
+  a NullPointerException) (plan §5.1.1, G12).
+
 ### Fixed
+- VirtualFRAP's import of a VCell simulation's post-processing data failed ("Call isAllTimePoints or
+  isSpecificTimePoints before using this method"), and a 3D image would have imported its first plane rather than the
+  chosen slice: the post-processing reader again answers every time for an all-times request, and one slice or
+  specific indexes when asked (as before it was rewritten). Time series of post-processing variables read through
+  `SimulationData` get the values at their indexes again, not whole images. A post-processing image that is not
+  square again reports its width as x and its height as y (they were swapped, shearing the image in the
+  post-processing viewer, VirtualFRAP and exports; API v2's post-processing image sizes too).
 - API v2: a function that reads field data (`vcField`), stored with the results or defined in a query, now reserves
   the memory of resampling a field data set larger than the results' mesh (GET and `POST …/field-values/query`, time
   series and line scans), and its cached values and `ETag` change when the field data set it reads is replaced under the same
