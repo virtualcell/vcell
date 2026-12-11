@@ -61,7 +61,7 @@ public class DictionarySpeciesResource {
     @APIResponse(responseCode = "200", description = "The compounds found.",
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = org.vcell.api.dto.dictionary.DictionaryCompounds.class)))
     @APIResponse(responseCode = "400", description = "Problem validation-failed, with errors[] naming each invalid "
-            + "parameter: 'pattern' (required, too-long), 'field' or 'scope' (invalid-value), 'limit' (invalid-value, "
+            + "parameter: 'pattern' (required, too-long, invalid-value: a '/' not before '%', '_' or '/'), 'field' or 'scope' (invalid-value), 'limit' (invalid-value, "
             + "out-of-range).",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "401", description = "Problem not-authenticated: no valid sign-in.",
@@ -72,7 +72,7 @@ public class DictionarySpeciesResource {
     @APIResponse(responseCode = "500", description = "Problem internal-error: unexpected server error.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     public org.vcell.api.dto.dictionary.DictionaryCompounds listDictionaryCompounds(
-            @Parameter(required = true, description = "A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.",
+            @Parameter(required = true, description = "A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign, '//' a slash; any other character after '/' is refused). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.",
                     schema = @Schema(type = SchemaType.STRING, maxLength = 255, example = "%atp%"))
             @QueryParam("pattern") String pattern,
             @Parameter(description = "The fields to match, repeated (field=name&field=formula); default all. One of: 'name', 'kegg-id', 'cas-id', 'formula'.",
@@ -103,7 +103,7 @@ public class DictionarySpeciesResource {
     @APIResponse(responseCode = "200", description = "The enzymes found.",
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = org.vcell.api.dto.dictionary.DictionaryEnzymes.class)))
     @APIResponse(responseCode = "400", description = "Problem validation-failed, with errors[] naming each invalid "
-            + "parameter: 'pattern' (required, too-long), 'field' or 'scope' (invalid-value), 'limit' (invalid-value, "
+            + "parameter: 'pattern' (required, too-long, invalid-value: a '/' not before '%', '_' or '/'), 'field' or 'scope' (invalid-value), 'limit' (invalid-value, "
             + "out-of-range).",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "401", description = "Problem not-authenticated: no valid sign-in.",
@@ -114,7 +114,7 @@ public class DictionarySpeciesResource {
     @APIResponse(responseCode = "500", description = "Problem internal-error: unexpected server error.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     public org.vcell.api.dto.dictionary.DictionaryEnzymes listDictionaryEnzymes(
-            @Parameter(required = true, description = "A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.",
+            @Parameter(required = true, description = "A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign, '//' a slash; any other character after '/' is refused). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.",
                     schema = @Schema(type = SchemaType.STRING, maxLength = 255, example = "%kinase%"))
             @QueryParam("pattern") String pattern,
             @Parameter(description = "The fields to match, repeated (field=name&field=formula); default all. One of: 'name', 'ec-number', 'systematic-name', 'reaction', 'cas-id'.",
@@ -145,7 +145,7 @@ public class DictionarySpeciesResource {
     @APIResponse(responseCode = "200", description = "The proteins found.",
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = org.vcell.api.dto.dictionary.DictionaryProteins.class)))
     @APIResponse(responseCode = "400", description = "Problem validation-failed, with errors[] naming each invalid "
-            + "parameter: 'pattern' (required, too-long), 'field' or 'scope' (invalid-value), 'limit' (invalid-value, "
+            + "parameter: 'pattern' (required, too-long, invalid-value: a '/' not before '%', '_' or '/'), 'field' or 'scope' (invalid-value), 'limit' (invalid-value, "
             + "out-of-range).",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "401", description = "Problem not-authenticated: no valid sign-in.",
@@ -156,7 +156,7 @@ public class DictionarySpeciesResource {
     @APIResponse(responseCode = "500", description = "Problem internal-error: unexpected server error.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     public org.vcell.api.dto.dictionary.DictionaryProteins listDictionaryProteins(
-            @Parameter(required = true, description = "A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.",
+            @Parameter(required = true, description = "A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign, '//' a slash; any other character after '/' is refused). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.",
                     schema = @Schema(type = SchemaType.STRING, maxLength = 255, example = "%actin%"))
             @QueryParam("pattern") String pattern,
             @Parameter(description = "The fields to match, repeated (field=name&field=formula); default all. One of: 'name', 'organism', 'accession', 'swiss-prot-id', 'keyword', 'description'.",
@@ -184,7 +184,7 @@ public class DictionarySpeciesResource {
     @APIResponse(responseCode = "200", description = "The matching BioModel versions.",
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = org.vcell.api.dto.dictionary.SpeciesNameMatches.class)))
     @APIResponse(responseCode = "400", description = "Problem validation-failed, with errors[] naming each invalid "
-            + "parameter: 'speciesName' (required, too-many, too-long), 'limit' (invalid-value, out-of-range).",
+            + "parameter: 'speciesName' (required, too-many, too-long, invalid-value: a '/' not before '%', '_' or '/'), 'limit' (invalid-value, out-of-range).",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "401", description = "Problem not-authenticated: no valid sign-in.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
@@ -195,7 +195,7 @@ public class DictionarySpeciesResource {
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     public org.vcell.api.dto.dictionary.SpeciesNameMatches listSpeciesNameMatches(
             @Parameter(required = true, description = "A species name pattern, repeated, 1 to 20; every one must match "
-                    + "a species of the BioModel. " + "A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.",
+                    + "a species of the BioModel. " + "A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign, '//' a slash; any other character after '/' is refused). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.",
                     schema = @Schema(type = SchemaType.ARRAY, implementation = String.class))
             @QueryParam("speciesName") List<String> speciesName,
             @Parameter(description = "At most this many versions, from 1 to 10000; default 1000.",

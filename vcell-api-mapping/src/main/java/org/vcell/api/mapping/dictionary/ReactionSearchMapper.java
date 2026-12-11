@@ -31,6 +31,18 @@ public final class ReactionSearchMapper {
                                  String catalystName, String catalystDictionaryId,
                                  String productName, String productDictionaryId) {
 
+        /** An empty name or id is no criterion, for every form alike (the desktop never sends one). */
+        public ReactionSearch {
+            participantName = text(participantName);
+            participantDictionaryId = text(participantDictionaryId);
+            reactantName = text(reactantName);
+            reactantDictionaryId = text(reactantDictionaryId);
+            catalystName = text(catalystName);
+            catalystDictionaryId = text(catalystDictionaryId);
+            productName = text(productName);
+            productDictionaryId = text(productDictionaryId);
+        }
+
         /** True when the search names any participant (the any-participant form). */
         public boolean anyParticipant() {
             return participantName != null || participantDictionaryId != null;

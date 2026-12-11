@@ -76,25 +76,25 @@ public class DictionaryReactionsResource {
     @APIResponse(responseCode = "500", description = "Problem internal-error: unexpected server error.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     public org.vcell.api.dto.dictionary.ModelReactions listModelReactions(
-            @Parameter(description = "Any participant's name pattern. " + "A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.",
+            @Parameter(description = "Any participant's name pattern. " + "A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters and '_' any one character. There is no escape character: every other character, '/' included, is literal.",
                     schema = @Schema(type = SchemaType.STRING, maxLength = 255))
             @QueryParam("participantName") String participantName,
             @Parameter(description = "Any participant's dictionary entry: a compound, enzyme or protein id, matched against the species bound to it.",
                     schema = @Schema(type = SchemaType.STRING, example = "1004"))
             @QueryParam("participantDictionaryId") String participantDictionaryId,
-            @Parameter(description = "A reactant's (or a flux's) name pattern. " + "A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.",
+            @Parameter(description = "A reactant's (or a flux's) name pattern. " + "A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters and '_' any one character. There is no escape character: every other character, '/' included, is literal.",
                     schema = @Schema(type = SchemaType.STRING, maxLength = 255))
             @QueryParam("reactantName") String reactantName,
             @Parameter(description = "A reactant's (or a flux's) dictionary entry: a compound, enzyme or protein id, matched against the species bound to it.",
                     schema = @Schema(type = SchemaType.STRING, example = "1004"))
             @QueryParam("reactantDictionaryId") String reactantDictionaryId,
-            @Parameter(description = "A catalyst's name pattern. " + "A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.",
+            @Parameter(description = "A catalyst's name pattern. " + "A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters and '_' any one character. There is no escape character: every other character, '/' included, is literal.",
                     schema = @Schema(type = SchemaType.STRING, maxLength = 255))
             @QueryParam("catalystName") String catalystName,
             @Parameter(description = "A catalyst's dictionary entry: a compound, enzyme or protein id, matched against the species bound to it.",
                     schema = @Schema(type = SchemaType.STRING, example = "1004"))
             @QueryParam("catalystDictionaryId") String catalystDictionaryId,
-            @Parameter(description = "A product's name pattern. " + "A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.",
+            @Parameter(description = "A product's name pattern. " + "A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters and '_' any one character. There is no escape character: every other character, '/' included, is literal.",
                     schema = @Schema(type = SchemaType.STRING, maxLength = 255))
             @QueryParam("productName") String productName,
             @Parameter(description = "A product's dictionary entry: a compound, enzyme or protein id, matched against the species bound to it.",

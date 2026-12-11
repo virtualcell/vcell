@@ -456,8 +456,8 @@ public class AccessPolicy {
 	 * {@code privacy} column is not used: like a simulation's, it is not maintained when a document is shared or
 	 * published. A model no BioModel links is readable by nobody here. Read only.
 	 *
-	 * <p>Each linking version is decided (and cached) as a BioModel read, newest first, stopping at the first that
-	 * allows it; the list of links itself is read on every call (one indexed lookup).
+	 * <p>One query, uncached: an admin needs a linking version to exist; anyone else a linking version that
+	 * {@link #listPredicate} with every scope allows, which is {@link #canReadBioModel} by the version's own row.
 	 *
 	 * @param caller the linked VCell user, or null for an anonymous caller
 	 * @return false also when the model does not exist
@@ -468,19 +468,27 @@ public class AccessPolicy {
 		if (k == null) {
 			return false; // not a key any row can have
 		}
-		List<Long> linking = new ArrayList<>();
+		StringBuilder sql = new StringBuilder("SELECT 1 FROM ").append(bm.getTableName()).append(" phys WHERE phys.")
+				.append(bm.modelRef.getUnqualifiedColName()).append(" = ?");
+		List<Object> binds = new ArrayList<>();
+		binds.add(k);
+		if (!isAdmin(caller)) {
+			ListPredicate readable = listPredicate(caller, VersionableType.BioModelMetaData, "phys",
+					EnumSet.allOf(ListScope.class));
+			sql.append(" AND ").append(readable.sql());
+			binds.addAll(readable.binds());
+		}
 		Object lock = new Object();
 		Connection con = null;
 		try {
 			con = connectionFactory.getConnection(lock);
-			try (PreparedStatement ps = con.prepareStatement("SELECT " + bm.id.getUnqualifiedColName() + " FROM "
-					+ bm.getTableName() + " WHERE " + bm.modelRef.getUnqualifiedColName() + " = ? ORDER BY "
-					+ bm.id.getUnqualifiedColName() + " DESC")) {
-				ps.setLong(1, k);
+			try (PreparedStatement ps = con.prepareStatement(sql.toString())) {
+				ps.setMaxRows(1);
+				for (int i = 0; i < binds.size(); i++) {
+					ps.setObject(i + 1, binds.get(i));
+				}
 				try (ResultSet rs = ps.executeQuery()) {
-					while (rs.next()) {
-						linking.add(rs.getLong(1));
-					}
+					return rs.next();
 				}
 			}
 		} catch (SQLException e) {
@@ -495,12 +503,6 @@ public class AccessPolicy {
 				}
 			}
 		}
-		for (Long bioModel : linking) {
-			if (canReadBioModel(caller, new KeyValue(bioModel.toString()))) {
-				return true;
-			}
-		}
-		return false;
 	}
 
 	/**

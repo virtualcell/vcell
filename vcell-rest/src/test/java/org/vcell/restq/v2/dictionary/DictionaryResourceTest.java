@@ -384,6 +384,14 @@ public class DictionaryResourceTest {
                 .get("/api/v2/dictionary/compounds"), "field", FieldError.INVALID_VALUE);
         assertInvalid(as(Caller.BOB).queryParam("pattern", "%a%").queryParam("scope", "everyone")
                 .get("/api/v2/dictionary/enzymes"), "scope", FieldError.INVALID_VALUE);
+        // '/' must escape '%', '_' or '/': anything else fails in Oracle (ORA-01424), so it is refused before the query
+        assertInvalid(as(Caller.BOB).queryParam("pattern", "%ca/cam%").get("/api/v2/dictionary/compounds"),
+                "pattern", FieldError.INVALID_VALUE);
+        assertInvalid(as(Caller.BOB).queryParam("pattern", "%atp/").get("/api/v2/dictionary/compounds"),
+                "pattern", FieldError.INVALID_VALUE);
+        assertInvalid(as(Caller.BOB).queryParam("speciesName", "%ca/cam%").get("/api/v2/dictionary/species-name-matches"),
+                "speciesName", FieldError.INVALID_VALUE);
+        as(Caller.BOB).queryParam("pattern", "%ca//cam/%/_%").get("/api/v2/dictionary/compounds").then().statusCode(200);
         assertInvalid(as(Caller.BOB).queryParam("pattern", "%a%").queryParam("limit", "0")
                 .get("/api/v2/dictionary/proteins"), "limit", FieldError.OUT_OF_RANGE);
         assertInvalid(as(Caller.BOB).queryParam("pattern", "%a%").queryParam("limit", "1001")
@@ -438,9 +446,12 @@ public class DictionaryResourceTest {
         for (ReactionDescription rd : rds == null ? new ReactionDescription[0] : rds) {
             List<String> f = new ArrayList<>(Arrays.asList(rd.getReactionName(), String.valueOf(rd.getReactionType()),
                     String.valueOf(rd.getVCellRXID()), String.valueOf(rd.getVCellBioModelID()), String.valueOf(rd.getVCellStructRef())));
+            List<String> participants = new ArrayList<>();
             for (int i = 0; i < rd.elementCount(); i++) {
-                f.add(rd.getReactionElement(i).getPreferredName() + "/" + rd.getType(i) + "/" + rd.getStoich(i));
+                participants.add(rd.getReactionElement(i).getPreferredName() + "/" + rd.getType(i) + "/" + rd.getStoich(i));
             }
+            participants.sort(null); // the query orders reactions, not the participants within one
+            f.addAll(participants);
             out.add(f);
         }
         return out;
@@ -487,12 +498,38 @@ public class DictionaryResourceTest {
     }
 
     @Test
+    public void anyParticipantByDictionaryEntryEqualsRpc() throws Exception {
+        bindRanC();
+        ModelReactions v2 = read(as(Caller.BOB).queryParam("participantDictionaryId", String.valueOf(compound))
+                .get("/api/v2/dictionary/reactions"), ModelReactions.class);
+        assertFalse(v2.items().isEmpty());
+        // the desktop's search: any participant, the entry the species search returned (DBReactionWizardPanel)
+        DBFormalSpecies entry = db.getDatabaseSpecies(rpcUser(BOB), "%" + tag.toUpperCase() + "ATP%", false,
+                FormalSpeciesType.compound, FormalSpeciesType.COMPOUND_ALIAS, 200, false)[0];
+        ReactionDescription[] rpc = db.getUserReactionDescriptions(rpcUser(BOB), new ReactionQuerySpec(null, entry));
+        assertEquals(fingerprints(rpc), fingerprints(ModelReactionMapper.toDomain(v2)));
+    }
+
+    @Test
+    public void anEmptyNameIsNoCriterion() throws Exception {
+        // an empty any-participant name does not turn the role search into a mixed one, and matches as absent
+        ModelReactions v2 = read(as(Caller.BOB).queryParam("participantName", "").queryParam("productName", "%ran_cyt%")
+                .get("/api/v2/dictionary/reactions"), ModelReactions.class);
+        assertTrue(v2.items().stream().anyMatch(r -> r.bioModelId().equals(bobModel.toString()) && r.name().equals("r0")));
+    }
+
+    @Test
     public void reactionsAreBounded() throws Exception {
         ModelReactions one = read(as(Caller.BOB).queryParam("participantName", "%ranc_cyt%").queryParam("limit", "1")
                 .get("/api/v2/dictionary/reactions"), ModelReactions.class);
         assertEquals(1, one.items().size());
         assertTrue(one.truncated());
-        assertFalse(one.items().get(0).participants().isEmpty());
+        // the reaction cut out of the full result is whole: every participant row of it, none of the next
+        ModelReactions all = read(as(Caller.BOB).queryParam("participantName", "%ranc_cyt%")
+                .get("/api/v2/dictionary/reactions"), ModelReactions.class);
+        assertFalse(all.truncated());
+        assertEquals(fingerprints(ModelReactionMapper.toDomain(new ModelReactions(all.items().subList(0, 1), false))),
+                fingerprints(ModelReactionMapper.toDomain(one)));
     }
 
     @Test

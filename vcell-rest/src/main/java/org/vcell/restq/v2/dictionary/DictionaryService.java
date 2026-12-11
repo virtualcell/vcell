@@ -85,6 +85,8 @@ public class DictionaryService {
     static final int MAX_SPECIES_NAMES = 20;
     static final int REACTIONS_LIMIT_DEFAULT = 1000, REACTIONS_LIMIT_MAX = 5000;
     static final int MAX_REACTION_IDS = 200;
+    /** Rows fetched per round trip by the reaction search. */
+    private static final int REACTION_FETCH_SIZE = 500;
 
     private final AgroalConnectionFactory connectionFactory;
     private final DatabaseServerImpl databaseServer;
@@ -244,7 +246,10 @@ public class DictionaryService {
         User asUser = withClaims(caller);
         String sql = ReactStepTable.table.getSQLUserReactionListQuery(spec, asUser, connectionFactory.getDatabaseSyntax());
         return read(con -> {
-            try (Statement stmt = con.createStatement(); ResultSet rs = stmt.executeQuery(sql)) {
+            try (Statement stmt = con.createStatement()) {
+                // stream the participant rows: PostgreSQL would otherwise read the whole result before the first row
+                stmt.setFetchSize(REACTION_FETCH_SIZE);
+                ResultSet rs = stmt.executeQuery(sql);
                 ReactStepTable.UserReactionList list = ReactStepTable.table.getUserReactionList(rs, lim);
                 return ModelReactionMapper.toWire(list.reactions(), list.truncated());
             }
@@ -320,7 +325,27 @@ public class DictionaryService {
             errors.add(DictionaryRequests.invalid(name, FieldError.REQUIRED, "Give a name pattern."));
         } else if (pattern.length() > MAX_PATTERN) {
             errors.add(DictionaryRequests.invalid(name, FieldError.TOO_LONG, "At most " + MAX_PATTERN + " characters."));
+        } else if (!escapesAreValid(pattern)) {
+            errors.add(DictionaryRequests.invalid(name, FieldError.INVALID_VALUE,
+                    "'/' escapes the next character, which must be '%', '_' or '/'; write '//' for a slash."));
         }
+    }
+
+    /**
+     * Whether every {@code /} in a pattern of the searches that use {@code ESCAPE '/'} (the dictionary entries and
+     * the species-name matches) precedes {@code %}, {@code _} or {@code /}: Oracle refuses any other escape
+     * (ORA-01424), PostgreSQL a trailing one. Reaction names have no escape character, so a slash there is literal.
+     */
+    static boolean escapesAreValid(String pattern) {
+        for (int i = 0; i < pattern.length(); i++) {
+            if (pattern.charAt(i) == '/') {
+                if (i + 1 >= pattern.length() || "%_/".indexOf(pattern.charAt(i + 1)) < 0) {
+                    return false;
+                }
+                i++;
+            }
+        }
+        return true;
     }
 
     private static void optionalPattern(String name, String pattern, List<FieldError> errors) {
