@@ -41,14 +41,14 @@ VirtualFRAP imports VCell post-processing data again.
   values, which are not held to the page limit. Without it, P1 is unchanged (`413` when the statistics do not fit).
   (#2557, #2566)
 - API: `POST /api/v2/support/error-reports` (`createErrorReport`, tag **Support**) takes an error report for VCell
-  support, from a desktop signed in or not, and mails it as `POST /api/v0/contactus` does (same address, subject and
-  layout); `202` once the mail server has it, `503` with `Retry-After` when it cannot or does not answer within
+  support, from a desktop signed in or not, and mails it as `POST /api/v0/contactus` does (same address, sender
+  `vcellserver`, subject and layout); `202` once the mail server has it, `503` with `Retry-After` when it cannot or does not answer within
   30 s (`vcell.api.support.error-report-send-timeout`); `400` for layout-2 parts without `reportVersion` 2. Public; for
   callers who are not signed in it costs the heavy anonymous weight (10 tokens, as each report is an email). The body
   is at most 4 MB (`vcell.api.support.error-report-max-bytes`; `411` without `Content-Length`, `413
   request-too-large`, code `too-many`, over it); nothing of a report is logged. New feature group
   `support.error-reports`. The desktop moves to it in a later release; `/api/v0/contactus` stays for released
-  desktops (CD-118). (#2545)
+  desktops (CD-118). The sender is `vcell.api.support.error-report-from` (default `vcellserver`). (#2545, #2576)
 - API v2 exports (docs/api-v2-exports-postprocessing-design.md §4), **off by default**: twelve
   `POST /api/v2/data/exports/{format}` (`csv`, `hdf5`, `n5`, `nrrd`, `gif`, `animated-gif`, `jpeg`, `quicktime`,
   `ply`, `ucd`, `vtk-image`, `vtk-unstructured`; tag **Exports**), `GET /api/v2/data/exports/{exportJobId}` and
@@ -144,6 +144,9 @@ VirtualFRAP imports VCell post-processing data again.
   series and line scans), and its cached values and `ETag` change when the field data set it reads is replaced under
   the same name. Before, the resampled set's own block was not counted, and a replaced set could be served from the
   field cache for up to 20 minutes (CD-19). (#2544)
+- API v2 non-spatial results: a request waiting on another request's read of the same results table could, when that
+  read failed, answer the other request's `503` as its own instead of reading the table itself; it now reads it
+  itself. (#2575)
 
 ### Security
 - Database service: improved access checks. (#2567)
@@ -191,6 +194,10 @@ VirtualFRAP imports VCell post-processing data again.
   The v2 tags keep their names (they are class names in the generated clients) and are declared in a fixed order,
   Simulation data after Simulations. Description text added: `no-results` 404s, JSON or Arrow negotiation on bulk
   reads, `FieldValues.kind`, short pages on job and reference listings, run-request retention.
+- `/api/v2` anonymous limits (CD-116, ruled 2026-12-11): the anonymous share of in-flight bytes stays 96 MiB of
+  256 MiB, so functions with field arguments on public 3D results above roughly 3.5-5M elements need sign-in; stored
+  variables and functions without field arguments of every public spatial result measured on dev read signed out.
+  No setting changed. (#2576)
 - Desktop switches: the new events (`VCELL_EVENTS_V2_ENABLED`), identity (`VCELL_IDENTITY_V2_ENABLED`) and time-series
   (`VCELL_TIMESERIES_V2_ENABLED`) installer gates default off and are off for prod; dev and stage installers turn them
   on.
