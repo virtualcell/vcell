@@ -113,6 +113,20 @@ Class | Method | HTTP request | Description
 *DictionaryApi* | [**list_species_name_matches**](docs/DictionaryApi.md#list_species_name_matches) | **GET** /api/v2/dictionary/species-name-matches | Find BioModels by species names
 *ExportResourceApi* | [**export_n5**](docs/ExportResourceApi.md#export_n5) | **POST** /api/v1/export/N5 | 
 *ExportResourceApi* | [**export_status**](docs/ExportResourceApi.md#export_status) | **GET** /api/v1/export/status | 
+*ExportsApi* | [**create_animated_gif_export**](docs/ExportsApi.md#create_animated_gif_export) | **POST** /api/v2/data/exports/animated-gif | Export an animated GIF
+*ExportsApi* | [**create_csv_export**](docs/ExportsApi.md#create_csv_export) | **POST** /api/v2/data/exports/csv | Export tables as CSV
+*ExportsApi* | [**create_gif_export**](docs/ExportsApi.md#create_gif_export) | **POST** /api/v2/data/exports/gif | Export images as GIF
+*ExportsApi* | [**create_hdf5_export**](docs/ExportsApi.md#create_hdf5_export) | **POST** /api/v2/data/exports/hdf5 | Export tables as HDF5
+*ExportsApi* | [**create_jpeg_export**](docs/ExportsApi.md#create_jpeg_export) | **POST** /api/v2/data/exports/jpeg | Export images as JPEG
+*ExportsApi* | [**create_n5_export**](docs/ExportsApi.md#create_n5_export) | **POST** /api/v2/data/exports/n5 | Export an N5 dataset
+*ExportsApi* | [**create_nrrd_export**](docs/ExportsApi.md#create_nrrd_export) | **POST** /api/v2/data/exports/nrrd | Export NRRD volumes
+*ExportsApi* | [**create_ply_export**](docs/ExportsApi.md#create_ply_export) | **POST** /api/v2/data/exports/ply | Export PLY surfaces
+*ExportsApi* | [**create_quicktime_export**](docs/ExportsApi.md#create_quicktime_export) | **POST** /api/v2/data/exports/quicktime | Export a QuickTime movie
+*ExportsApi* | [**create_ucd_export**](docs/ExportsApi.md#create_ucd_export) | **POST** /api/v2/data/exports/ucd | Export UCD meshes
+*ExportsApi* | [**create_vtk_image_export**](docs/ExportsApi.md#create_vtk_image_export) | **POST** /api/v2/data/exports/vtk-image | Export VTK image data
+*ExportsApi* | [**create_vtk_unstructured_export**](docs/ExportsApi.md#create_vtk_unstructured_export) | **POST** /api/v2/data/exports/vtk-unstructured | Export VTK unstructured meshes
+*ExportsApi* | [**get_export**](docs/ExportsApi.md#get_export) | **GET** /api/v2/data/exports/{exportJobId} | Get an export job
+*ExportsApi* | [**get_export_file**](docs/ExportsApi.md#get_export_file) | **GET** /api/v2/data/exports/{exportJobId}/file/{fileName} | Download an export&#39;s file
 *FieldDataResourceApi* | [**advanced_create**](docs/FieldDataResourceApi.md#advanced_create) | **POST** /api/v1/fieldData/advancedCreate | Create Field Data with granular detail in one request.The following files are accepted: .tif and .zip.
 *FieldDataResourceApi* | [**analyze_file**](docs/FieldDataResourceApi.md#analyze_file) | **POST** /api/v1/fieldData/analyzeFile | Analyze uploaded image file (Tiff, Zip, and Non-GPL BioFormats) and return field data. Color mapped images not supported (the colors in those images will be interpreted as separate channels). Filenames must be lowercase alphanumeric, and can contain underscores.
 *FieldDataResourceApi* | [**copy_models_field_data**](docs/FieldDataResourceApi.md#copy_models_field_data) | **POST** /api/v1/fieldData/copyModelsFieldData | Copy all existing field data from a BioModel/MathModel that you have access to, but don&#39;t own.
@@ -204,6 +218,7 @@ Class | Method | HTTP request | Description
 *SimulationsApi* | [**stop_simulation_run**](docs/SimulationsApi.md#stop_simulation_run) | **POST** /api/v2/simulations/{simulationId}/runs/{runId}/stop | Stop a run of a simulation
 *SolverResourceApi* | [**get_fv_solver_input_from_sbml**](docs/SolverResourceApi.md#get_fv_solver_input_from_sbml) | **POST** /api/v1/solver/getFVSolverInput | Retrieve finite volume input from SBML spatial model.
 *SolverResourceApi* | [**get_fv_solver_input_from_vcml**](docs/SolverResourceApi.md#get_fv_solver_input_from_vcml) | **POST** /api/v1/solver/getFVSolverInputFromVCML | Retrieve finite volume input from SBML spatial model.
+*SupportApi* | [**create_error_report**](docs/SupportApi.md#create_error_report) | **POST** /api/v2/support/error-reports | Send an error report to VCell support
 *UsersResourceApi* | [**forgot_legacy_password**](docs/UsersResourceApi.md#forgot_legacy_password) | **POST** /api/v1/users/forgotLegacyPassword | The end user has forgotten the legacy password they used for VCell, so they will be emailed it.
 *UsersResourceApi* | [**get_guest_legacy_api_token**](docs/UsersResourceApi.md#get_guest_legacy_api_token) | **POST** /api/v1/users/guestBearerToken | Method to get legacy tokens for guest users
 *UsersResourceApi* | [**get_legacy_api_token**](docs/UsersResourceApi.md#get_legacy_api_token) | **POST** /api/v1/users/bearerToken | Get token for legacy API
@@ -230,6 +245,7 @@ Class | Method | HTTP request | Description
  - [AccesTokenRepresentationRecord](docs/AccesTokenRepresentationRecord.md)
  - [AccessVisibility](docs/AccessVisibility.md)
  - [AnalyticCurve](docs/AnalyticCurve.md)
+ - [AnimationExportRequest](docs/AnimationExportRequest.md)
  - [AnnotatedFunctionDTO](docs/AnnotatedFunctionDTO.md)
  - [Announcement](docs/Announcement.md)
  - [AnnouncementEvent](docs/AnnouncementEvent.md)
@@ -248,6 +264,7 @@ Class | Method | HTTP request | Description
  - [CopasiOptimizationParameter](docs/CopasiOptimizationParameter.md)
  - [CopasiOptimizationParameterDataType](docs/CopasiOptimizationParameterDataType.md)
  - [CopasiOptimizationParameterParamType](docs/CopasiOptimizationParameterParamType.md)
+ - [CsvLayout](docs/CsvLayout.md)
  - [CurationState](docs/CurationState.md)
  - [CurationStatus](docs/CurationStatus.md)
  - [Curve](docs/Curve.md)
@@ -271,12 +288,28 @@ Class | Method | HTTP request | Description
  - [Domain](docs/Domain.md)
  - [ElementCenters](docs/ElementCenters.md)
  - [ElementRanges](docs/ElementRanges.md)
+ - [ErrorReport](docs/ErrorReport.md)
  - [Event](docs/Event.md)
  - [EventPage](docs/EventPage.md)
+ - [ExportDisplay](docs/ExportDisplay.md)
  - [ExportEvent](docs/ExportEvent.md)
+ - [ExportFile](docs/ExportFile.md)
+ - [ExportFull](docs/ExportFull.md)
+ - [ExportGeometry](docs/ExportGeometry.md)
+ - [ExportJob](docs/ExportJob.md)
  - [ExportJobEvent](docs/ExportJobEvent.md)
  - [ExportJobState](docs/ExportJobState.md)
+ - [ExportLabels](docs/ExportLabels.md)
+ - [ExportMeshMode](docs/ExportMeshMode.md)
+ - [ExportMirroring](docs/ExportMirroring.md)
+ - [ExportN5Location](docs/ExportN5Location.md)
+ - [ExportParticleMode](docs/ExportParticleMode.md)
+ - [ExportPoint](docs/ExportPoint.md)
  - [ExportProgressType](docs/ExportProgressType.md)
+ - [ExportRendering](docs/ExportRendering.md)
+ - [ExportSelection](docs/ExportSelection.md)
+ - [ExportSelections](docs/ExportSelections.md)
+ - [ExportSlice](docs/ExportSlice.md)
  - [ExportableDataType](docs/ExportableDataType.md)
  - [Extent](docs/Extent.md)
  - [ExternalDataIdentifier](docs/ExternalDataIdentifier.md)
@@ -306,6 +339,7 @@ Class | Method | HTTP request | Description
  - [HtcJobID](docs/HtcJobID.md)
  - [HumanReadableExportData](docs/HumanReadableExportData.md)
  - [ISize](docs/ISize.md)
+ - [ImageExportRequest](docs/ImageExportRequest.md)
  - [IndexPoints](docs/IndexPoints.md)
  - [JobState](docs/JobState.md)
  - [LineScan](docs/LineScan.md)
@@ -315,6 +349,8 @@ Class | Method | HTTP request | Description
  - [MathModelSummary](docs/MathModelSummary.md)
  - [MathType](docs/MathType.md)
  - [MathmodelRef](docs/MathmodelRef.md)
+ - [MembraneCurveSelection](docs/MembraneCurveSelection.md)
+ - [MembranePointSelection](docs/MembranePointSelection.md)
  - [MembraneRegion](docs/MembraneRegion.md)
  - [Mesh](docs/Mesh.md)
  - [MeshKind](docs/MeshKind.md)
@@ -328,6 +364,8 @@ Class | Method | HTTP request | Description
  - [ModelReactions](docs/ModelReactions.md)
  - [ModelType](docs/ModelType.md)
  - [MyAccount](docs/MyAccount.md)
+ - [N5Compression](docs/N5Compression.md)
+ - [N5DatasetExportRequest](docs/N5DatasetExportRequest.md)
  - [N5ExportRequest](docs/N5ExportRequest.md)
  - [NfsimSpecies](docs/NfsimSpecies.md)
  - [NfsimSpeciesCount](docs/NfsimSpeciesCount.md)
@@ -335,6 +373,7 @@ Class | Method | HTTP request | Description
  - [NonSpatialColumnKind](docs/NonSpatialColumnKind.md)
  - [NonSpatialTable](docs/NonSpatialTable.md)
  - [NonSpatialTableId](docs/NonSpatialTableId.md)
+ - [NrrdLayout](docs/NrrdLayout.md)
  - [OptJobStatus](docs/OptJobStatus.md)
  - [OptProblem](docs/OptProblem.md)
  - [OptProgressItem](docs/OptProgressItem.md)
@@ -378,6 +417,7 @@ Class | Method | HTTP request | Description
  - [SPECIALCLAIM](docs/SPECIALCLAIM.md)
  - [SampledCurve](docs/SampledCurve.md)
  - [SchedulerStatus](docs/SchedulerStatus.md)
+ - [SelectionVariableKind](docs/SelectionVariableKind.md)
  - [SharedUser](docs/SharedUser.md)
  - [SimulationExecutionStatusRecord](docs/SimulationExecutionStatusRecord.md)
  - [SimulationJob](docs/SimulationJob.md)
@@ -404,6 +444,9 @@ Class | Method | HTTP request | Description
  - [StandardExportInfo](docs/StandardExportInfo.md)
  - [Status](docs/Status.md)
  - [StatusMessage](docs/StatusMessage.md)
+ - [TableDataType](docs/TableDataType.md)
+ - [TableExportRequest](docs/TableExportRequest.md)
+ - [TableSimulation](docs/TableSimulation.md)
  - [TimeMode](docs/TimeMode.md)
  - [TimeSeries](docs/TimeSeries.md)
  - [TimeSeriesQuery](docs/TimeSeriesQuery.md)
@@ -430,6 +473,9 @@ Class | Method | HTTP request | Description
  - [VcelloptStatus](docs/VcelloptStatus.md)
  - [VersionInfo](docs/VersionInfo.md)
  - [VersionRep](docs/VersionRep.md)
+ - [VolumeCurveSelection](docs/VolumeCurveSelection.md)
+ - [VolumeExportRequest](docs/VolumeExportRequest.md)
+ - [VolumePointSelection](docs/VolumePointSelection.md)
  - [VolumeRegion](docs/VolumeRegion.md)
  - [VtuDomainKind](docs/VtuDomainKind.md)
  - [VtuFieldValues](docs/VtuFieldValues.md)

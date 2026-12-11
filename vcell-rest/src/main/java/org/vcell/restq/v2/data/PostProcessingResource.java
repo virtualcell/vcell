@@ -119,7 +119,8 @@ public class PostProcessingResource {
                     + "image variable's grid (sizes, origin, extent). The post-processing times can differ from "
                     + "info.times; the images and time series of the post-processing results are indexed by these. "
                     + "Readable by whoever can read the dataset's info. The ETag depends on the post-processing file; "
-                    + "send it back in If-None-Match to get 304 while it has not changed.")
+                    + "send it back in If-None-Match to get 304 while it has not changed. Statistics too many for one "
+                    + "response are read a page at a time with statisticsFromTimeIndex.")
     @Parameter(name = "simulationId", description = "The simulation.",
             schema = @Schema(type = SchemaType.STRING, example = "301234567"))
     @Parameter(name = SimulationIds.JOB_INDEX, description = "The job's index, from 0: its parameter scan point.",
@@ -138,7 +139,8 @@ public class PostProcessingResource {
                     @Header(name = HttpHeaders.CACHE_CONTROL, description = "private, no-cache: revalidate before reuse.",
                             schema = @Schema(type = SchemaType.STRING))})
     @APIResponse(responseCode = "400", description = "Problem validation-failed: an id in the path is not valid (code "
-            + "invalid-id)." + NO_OUTPUT,
+            + "invalid-id); statisticsFromTimeIndex is repeated or not a whole number from 0 (code invalid-value)."
+            + NO_OUTPUT,
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "401", description = VtuResource.UNAUTHENTICATED,
             headers = @Header(name = "WWW-Authenticate", description = "Bearer", schema = @Schema(type = SchemaType.STRING)),
@@ -149,8 +151,9 @@ public class PostProcessingResource {
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "406", description = "Problem about:blank: JSON is not acceptable.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
-    @APIResponse(responseCode = "413", description = "Problem too-large: the statistics have more values than the JSON "
-            + "limit (export the results instead)." + DataShare.ANONYMOUS_TOO_LARGE_DESCRIPTION,
+    @APIResponse(responseCode = "413", description = "Problem too-large: without statisticsFromTimeIndex, the statistics "
+            + "have more values than the JSON limit (ask for them a page at a time); with it, more statistics than "
+            + "the limit at a single time (export the results instead)." + DataShare.ANONYMOUS_TOO_LARGE_DESCRIPTION,
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "500", description = "Problem internal-error: unexpected server error, such as a "
             + "post-processing file that cannot be read.",
@@ -165,17 +168,30 @@ public class PostProcessingResource {
             @Parameter(description = "The ETag of a copy the caller already has; 304 if it has not changed since.",
                     example = "\"51be0f9a2c7d4e18\"")
             @HeaderParam(HttpHeaders.IF_NONE_MATCH) String ifNoneMatch,
+            @Parameter(name = PostProcessingMapper.STATISTICS_FROM_PARAM, description = "Optional. The statistics' values "
+                    + "start at this post-processing time index and carry as many whole times as fit in one response: "
+                    + "every statistic has the same number n of values, those of times from to from + n - 1, so the "
+                    + "next page starts at from + n; check that every page has the same postProcessingVersion (the "
+                    + "results did not change between pages). At or past the last time, the statistics' names and "
+                    + "units without values (the times and images alone). Absent: every value, or 413 if they do not "
+                    + "fit.",
+                    schema = @Schema(type = SchemaType.INTEGER, minimum = "0", example = "0"))
+            @QueryParam(PostProcessingMapper.STATISTICS_FROM_PARAM) String statisticsFrom,
             @Context HttpHeaders headers) throws DataAccessException, SQLException {
         requireServed();
+        List<FieldError> errors = PostProcessingMapper.validateStatisticsFrom(
+                routingContext.queryParam(PostProcessingMapper.STATISTICS_FROM_PARAM));
         ResolvedDataset dataset = NonSpatialTablesResource.resolve(callers, securityIdentity, store, anonymousReads,
-                simulationId, jobIndex, List.of());
+                simulationId, jobIndex, new ArrayList<>(errors));
+        Integer from = statisticsFrom == null ? null : PostProcessingMapper.statisticsFromOf(statisticsFrom);
         if (MeshResource.hasConditions(headers) && !MeshResource.hasStar(headers)) {
             String version = store.postProcessingInfoVersion(dataset);
             if (MeshResource.conditionsMatch(headers, version)) {
                 return MeshResource.notModified(version);
             }
         }
-        HeldRead<PostProcessingInfo> read = FenicsBundleResource.held(routingContext, () -> store.postProcessingInfo(dataset));
+        HeldRead<PostProcessingInfo> read = FenicsBundleResource.held(routingContext,
+                () -> store.postProcessingInfo(dataset, from));
         String version = read.value().postProcessingVersion();
         if (MeshResource.hasStar(headers)) {
             read.close();

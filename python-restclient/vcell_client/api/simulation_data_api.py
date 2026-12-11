@@ -6195,6 +6195,7 @@ class SimulationDataApi:
         self,
         simulation_id: Annotated[StrictStr, Field(description="The simulation.")],
         job_index: Annotated[StrictStr, Field(description="The job's index, from 0: its parameter scan point.")],
+        statistics_from_time_index: Annotated[Optional[Annotated[int, Field(strict=True, ge=0)]], Field(description="Optional. The statistics' values start at this post-processing time index and carry as many whole times as fit in one response: every statistic has the same number n of values, those of times from to from + n - 1, so the next page starts at from + n; check that every page has the same postProcessingVersion (the results did not change between pages). At or past the last time, the statistics' names and units without values (the times and images alone). Absent: every value, or 413 if they do not fit.")] = None,
         if_none_match: Annotated[Optional[StrictStr], Field(description="The ETag of a copy the caller already has; 304 if it has not changed since.")] = None,
         _request_timeout: Union[
             None,
@@ -6211,12 +6212,14 @@ class SimulationDataApi:
     ) -> PostProcessingInfo:
         """Get a job's post-processing results: times, statistics, images
 
-        Returns the post-processing results a run saved (info.outputs.postProcessing is true): the post-processing times, every statistic channel with its value at each of those times, and each image variable's grid (sizes, origin, extent). The post-processing times can differ from info.times; the images and time series of the post-processing results are indexed by these. Readable by whoever can read the dataset's info. The ETag depends on the post-processing file; send it back in If-None-Match to get 304 while it has not changed.
+        Returns the post-processing results a run saved (info.outputs.postProcessing is true): the post-processing times, every statistic channel with its value at each of those times, and each image variable's grid (sizes, origin, extent). The post-processing times can differ from info.times; the images and time series of the post-processing results are indexed by these. Readable by whoever can read the dataset's info. The ETag depends on the post-processing file; send it back in If-None-Match to get 304 while it has not changed. Statistics too many for one response are read a page at a time with statisticsFromTimeIndex.
 
         :param simulation_id: The simulation. (required)
         :type simulation_id: str
         :param job_index: The job's index, from 0: its parameter scan point. (required)
         :type job_index: str
+        :param statistics_from_time_index: Optional. The statistics' values start at this post-processing time index and carry as many whole times as fit in one response: every statistic has the same number n of values, those of times from to from + n - 1, so the next page starts at from + n; check that every page has the same postProcessingVersion (the results did not change between pages). At or past the last time, the statistics' names and units without values (the times and images alone). Absent: every value, or 413 if they do not fit.
+        :type statistics_from_time_index: int
         :param if_none_match: The ETag of a copy the caller already has; 304 if it has not changed since.
         :type if_none_match: str
         :param _request_timeout: timeout setting for this request. If one
@@ -6244,6 +6247,7 @@ class SimulationDataApi:
         _param = self._get_post_processing_info_serialize(
             simulation_id=simulation_id,
             job_index=job_index,
+            statistics_from_time_index=statistics_from_time_index,
             if_none_match=if_none_match,
             _request_auth=_request_auth,
             _content_type=_content_type,
@@ -6282,6 +6286,7 @@ class SimulationDataApi:
         self,
         simulation_id: Annotated[StrictStr, Field(description="The simulation.")],
         job_index: Annotated[StrictStr, Field(description="The job's index, from 0: its parameter scan point.")],
+        statistics_from_time_index: Annotated[Optional[Annotated[int, Field(strict=True, ge=0)]], Field(description="Optional. The statistics' values start at this post-processing time index and carry as many whole times as fit in one response: every statistic has the same number n of values, those of times from to from + n - 1, so the next page starts at from + n; check that every page has the same postProcessingVersion (the results did not change between pages). At or past the last time, the statistics' names and units without values (the times and images alone). Absent: every value, or 413 if they do not fit.")] = None,
         if_none_match: Annotated[Optional[StrictStr], Field(description="The ETag of a copy the caller already has; 304 if it has not changed since.")] = None,
         _request_timeout: Union[
             None,
@@ -6298,12 +6303,14 @@ class SimulationDataApi:
     ) -> ApiResponse[PostProcessingInfo]:
         """Get a job's post-processing results: times, statistics, images
 
-        Returns the post-processing results a run saved (info.outputs.postProcessing is true): the post-processing times, every statistic channel with its value at each of those times, and each image variable's grid (sizes, origin, extent). The post-processing times can differ from info.times; the images and time series of the post-processing results are indexed by these. Readable by whoever can read the dataset's info. The ETag depends on the post-processing file; send it back in If-None-Match to get 304 while it has not changed.
+        Returns the post-processing results a run saved (info.outputs.postProcessing is true): the post-processing times, every statistic channel with its value at each of those times, and each image variable's grid (sizes, origin, extent). The post-processing times can differ from info.times; the images and time series of the post-processing results are indexed by these. Readable by whoever can read the dataset's info. The ETag depends on the post-processing file; send it back in If-None-Match to get 304 while it has not changed. Statistics too many for one response are read a page at a time with statisticsFromTimeIndex.
 
         :param simulation_id: The simulation. (required)
         :type simulation_id: str
         :param job_index: The job's index, from 0: its parameter scan point. (required)
         :type job_index: str
+        :param statistics_from_time_index: Optional. The statistics' values start at this post-processing time index and carry as many whole times as fit in one response: every statistic has the same number n of values, those of times from to from + n - 1, so the next page starts at from + n; check that every page has the same postProcessingVersion (the results did not change between pages). At or past the last time, the statistics' names and units without values (the times and images alone). Absent: every value, or 413 if they do not fit.
+        :type statistics_from_time_index: int
         :param if_none_match: The ETag of a copy the caller already has; 304 if it has not changed since.
         :type if_none_match: str
         :param _request_timeout: timeout setting for this request. If one
@@ -6331,6 +6338,7 @@ class SimulationDataApi:
         _param = self._get_post_processing_info_serialize(
             simulation_id=simulation_id,
             job_index=job_index,
+            statistics_from_time_index=statistics_from_time_index,
             if_none_match=if_none_match,
             _request_auth=_request_auth,
             _content_type=_content_type,
@@ -6369,6 +6377,7 @@ class SimulationDataApi:
         self,
         simulation_id: Annotated[StrictStr, Field(description="The simulation.")],
         job_index: Annotated[StrictStr, Field(description="The job's index, from 0: its parameter scan point.")],
+        statistics_from_time_index: Annotated[Optional[Annotated[int, Field(strict=True, ge=0)]], Field(description="Optional. The statistics' values start at this post-processing time index and carry as many whole times as fit in one response: every statistic has the same number n of values, those of times from to from + n - 1, so the next page starts at from + n; check that every page has the same postProcessingVersion (the results did not change between pages). At or past the last time, the statistics' names and units without values (the times and images alone). Absent: every value, or 413 if they do not fit.")] = None,
         if_none_match: Annotated[Optional[StrictStr], Field(description="The ETag of a copy the caller already has; 304 if it has not changed since.")] = None,
         _request_timeout: Union[
             None,
@@ -6385,12 +6394,14 @@ class SimulationDataApi:
     ) -> RESTResponseType:
         """Get a job's post-processing results: times, statistics, images
 
-        Returns the post-processing results a run saved (info.outputs.postProcessing is true): the post-processing times, every statistic channel with its value at each of those times, and each image variable's grid (sizes, origin, extent). The post-processing times can differ from info.times; the images and time series of the post-processing results are indexed by these. Readable by whoever can read the dataset's info. The ETag depends on the post-processing file; send it back in If-None-Match to get 304 while it has not changed.
+        Returns the post-processing results a run saved (info.outputs.postProcessing is true): the post-processing times, every statistic channel with its value at each of those times, and each image variable's grid (sizes, origin, extent). The post-processing times can differ from info.times; the images and time series of the post-processing results are indexed by these. Readable by whoever can read the dataset's info. The ETag depends on the post-processing file; send it back in If-None-Match to get 304 while it has not changed. Statistics too many for one response are read a page at a time with statisticsFromTimeIndex.
 
         :param simulation_id: The simulation. (required)
         :type simulation_id: str
         :param job_index: The job's index, from 0: its parameter scan point. (required)
         :type job_index: str
+        :param statistics_from_time_index: Optional. The statistics' values start at this post-processing time index and carry as many whole times as fit in one response: every statistic has the same number n of values, those of times from to from + n - 1, so the next page starts at from + n; check that every page has the same postProcessingVersion (the results did not change between pages). At or past the last time, the statistics' names and units without values (the times and images alone). Absent: every value, or 413 if they do not fit.
+        :type statistics_from_time_index: int
         :param if_none_match: The ETag of a copy the caller already has; 304 if it has not changed since.
         :type if_none_match: str
         :param _request_timeout: timeout setting for this request. If one
@@ -6418,6 +6429,7 @@ class SimulationDataApi:
         _param = self._get_post_processing_info_serialize(
             simulation_id=simulation_id,
             job_index=job_index,
+            statistics_from_time_index=statistics_from_time_index,
             if_none_match=if_none_match,
             _request_auth=_request_auth,
             _content_type=_content_type,
@@ -6451,6 +6463,7 @@ class SimulationDataApi:
         self,
         simulation_id,
         job_index,
+        statistics_from_time_index,
         if_none_match,
         _request_auth,
         _content_type,
@@ -6477,6 +6490,10 @@ class SimulationDataApi:
         if job_index is not None:
             _path_params['jobIndex'] = job_index
         # process the query parameters
+        if statistics_from_time_index is not None:
+            
+            _query_params.append(('statisticsFromTimeIndex', statistics_from_time_index))
+            
         # process the header parameters
         if if_none_match is not None:
             _header_params['If-None-Match'] = if_none_match

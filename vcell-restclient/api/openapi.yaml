@@ -33,10 +33,15 @@ tags:
   name: Dictionary
 - description: The signed-in user's account and own settings.
   name: Users & accounts
+- description: "Reports sent to the VCell team, such as the desktop's error reports."
+  name: Support
 - description: What this server is and what it serves.
   name: Server
 - description: Operations for VCell administrators only.
   name: Admin
+- description: "Exports of simulation results to files: create one, follow it, download\
+    \ its file."
+  name: Exports
 paths:
   /api/v1/Simulation/{simID}/simulationStatus:
     get:
@@ -4507,6 +4512,2379 @@ paths:
       tags:
       - Server
       x-accepts: application/json
+  /api/v2/data/exports/animated-gif:
+    post:
+      description: "Animated GIFs, zipped, one per variable over the times (IMGExporter),\
+        \ with a duration and looping. The export runs in the background: the answer\
+        \ is the new job (202), state assembling; follow it with GET /api/v2/data/exports/{exportJobId}\
+        \ (or the export-job events of /api/v2/users/me/events) and, once completed,\
+        \ download its file. Every simulation and job the request names must be readable\
+        \ by the caller, and have results. At most 4 of a user's exports run at once.\
+        \ Send an Idempotency-Key to make a retry safe: the same key and body within\
+        \ 24 hours answer the same job (200)."
+      operationId: createAnimatedGifExport
+      parameters:
+      - description: "Optional. 1 to 200 visible ASCII characters, one per user action:\
+          \ a retry with the same key and body within 24 hours answers the same job\
+          \ instead of starting another."
+        explode: false
+        in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          maxLength: 200
+          type: string
+        style: simple
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnimationExportRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportJob'
+          description: "The job this Idempotency-Key created in the last 24 hours,\
+            \ for the same request."
+          headers:
+            Location:
+              description: "The job: GET it for its status."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportJob'
+          description: "Accepted: the new job, state assembling."
+          headers:
+            Location:
+              description: "The job: GET it for its status."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem bad-request: the body is not JSON of this shape. Problem\
+            \ validation-failed: a field is missing (code required) or not valid (code\
+            \ invalid-value), such as the Idempotency-Key; a simulation id (code invalid-id);\
+            \ a time index outside the results' times (code out-of-range); a variable\
+            \ that is neither the results' nor one of the request's functions (code\
+            \ unknown-name); a selection that cannot be exported (code unsupported-selection);\
+            \ a function that is not valid (code expression-rejected and the other\
+            \ function codes); options that do not fit the path (code invalid-options)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: no valid sign-in."
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem account-not-linked: the login has no linked VCell\
+            \ account."
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: a simulation that does not exist or that\
+            \ the caller cannot read, or a job index outside its jobs (the detail\
+            \ names the field); also when this server does not serve exports (the\
+            \ capabilities list data.exports when it does). Problem no-results: a\
+            \ job without results."
+        "411":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the request has no Content-Length (a\
+            \ chunked body); send the body with its length."
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem request-too-large: a body over 256 KB, or more selections,\
+            \ simulations, jobs or functions than one export takes (code too-many)."
+        "415":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the body is not application/json."
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem idempotency-key-reused: the Idempotency-Key was used\
+            \ in the last 24 hours for another request."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests, reason active-exports: the caller\
+            \ already has 4 exports that have not finished; wait for one."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: the export could not be queued\
+            \ (the job is recorded as failed; retry with a new Idempotency-Key), or\
+            \ storage did not answer in time."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+      security:
+      - openId: []
+      summary: Export an animated GIF
+      tags:
+      - Exports
+      x-content-type: application/json
+      x-accepts: application/json
+  /api/v2/data/exports/csv:
+    post:
+      description: "CSV tables, zipped (ASCIIExporter): the variables over the times,\
+        \ at the geometry's selections, slice or full domain, or the particles of\
+        \ a particle run; one table per simulation and job named. Layout required.\
+        \ The export runs in the background: the answer is the new job (202), state\
+        \ assembling; follow it with GET /api/v2/data/exports/{exportJobId} (or the\
+        \ export-job events of /api/v2/users/me/events) and, once completed, download\
+        \ its file. Every simulation and job the request names must be readable by\
+        \ the caller, and have results. At most 4 of a user's exports run at once.\
+        \ Send an Idempotency-Key to make a retry safe: the same key and body within\
+        \ 24 hours answer the same job (200)."
+      operationId: createCsvExport
+      parameters:
+      - description: "Optional. 1 to 200 visible ASCII characters, one per user action:\
+          \ a retry with the same key and body within 24 hours answers the same job\
+          \ instead of starting another."
+        explode: false
+        in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          maxLength: 200
+          type: string
+        style: simple
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TableExportRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportJob'
+          description: "The job this Idempotency-Key created in the last 24 hours,\
+            \ for the same request."
+          headers:
+            Location:
+              description: "The job: GET it for its status."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportJob'
+          description: "Accepted: the new job, state assembling."
+          headers:
+            Location:
+              description: "The job: GET it for its status."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem bad-request: the body is not JSON of this shape. Problem\
+            \ validation-failed: a field is missing (code required) or not valid (code\
+            \ invalid-value), such as the Idempotency-Key; a simulation id (code invalid-id);\
+            \ a time index outside the results' times (code out-of-range); a variable\
+            \ that is neither the results' nor one of the request's functions (code\
+            \ unknown-name); a selection that cannot be exported (code unsupported-selection);\
+            \ a function that is not valid (code expression-rejected and the other\
+            \ function codes); options that do not fit the path (code invalid-options)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: no valid sign-in."
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem account-not-linked: the login has no linked VCell\
+            \ account."
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: a simulation that does not exist or that\
+            \ the caller cannot read, or a job index outside its jobs (the detail\
+            \ names the field); also when this server does not serve exports (the\
+            \ capabilities list data.exports when it does). Problem no-results: a\
+            \ job without results."
+        "411":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the request has no Content-Length (a\
+            \ chunked body); send the body with its length."
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem request-too-large: a body over 256 KB, or more selections,\
+            \ simulations, jobs or functions than one export takes (code too-many)."
+        "415":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the body is not application/json."
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem idempotency-key-reused: the Idempotency-Key was used\
+            \ in the last 24 hours for another request."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests, reason active-exports: the caller\
+            \ already has 4 exports that have not finished; wait for one."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: the export could not be queued\
+            \ (the job is recorded as failed; retry with a new Idempotency-Key), or\
+            \ storage did not answer in time."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+      security:
+      - openId: []
+      summary: Export tables as CSV
+      tags:
+      - Exports
+      x-content-type: application/json
+      x-accepts: application/json
+  /api/v2/data/exports/gif:
+    post:
+      description: "GIF images, zipped, one per variable and time, of one job (IMGExporter),\
+        \ at a slice or the full domain, rendered as the request's displays say. No\
+        \ quality. The export runs in the background: the answer is the new job (202),\
+        \ state assembling; follow it with GET /api/v2/data/exports/{exportJobId}\
+        \ (or the export-job events of /api/v2/users/me/events) and, once completed,\
+        \ download its file. Every simulation and job the request names must be readable\
+        \ by the caller, and have results. At most 4 of a user's exports run at once.\
+        \ Send an Idempotency-Key to make a retry safe: the same key and body within\
+        \ 24 hours answer the same job (200)."
+      operationId: createGifExport
+      parameters:
+      - description: "Optional. 1 to 200 visible ASCII characters, one per user action:\
+          \ a retry with the same key and body within 24 hours answers the same job\
+          \ instead of starting another."
+        explode: false
+        in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          maxLength: 200
+          type: string
+        style: simple
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImageExportRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportJob'
+          description: "The job this Idempotency-Key created in the last 24 hours,\
+            \ for the same request."
+          headers:
+            Location:
+              description: "The job: GET it for its status."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportJob'
+          description: "Accepted: the new job, state assembling."
+          headers:
+            Location:
+              description: "The job: GET it for its status."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem bad-request: the body is not JSON of this shape. Problem\
+            \ validation-failed: a field is missing (code required) or not valid (code\
+            \ invalid-value), such as the Idempotency-Key; a simulation id (code invalid-id);\
+            \ a time index outside the results' times (code out-of-range); a variable\
+            \ that is neither the results' nor one of the request's functions (code\
+            \ unknown-name); a selection that cannot be exported (code unsupported-selection);\
+            \ a function that is not valid (code expression-rejected and the other\
+            \ function codes); options that do not fit the path (code invalid-options)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: no valid sign-in."
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem account-not-linked: the login has no linked VCell\
+            \ account."
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: a simulation that does not exist or that\
+            \ the caller cannot read, or a job index outside its jobs (the detail\
+            \ names the field); also when this server does not serve exports (the\
+            \ capabilities list data.exports when it does). Problem no-results: a\
+            \ job without results."
+        "411":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the request has no Content-Length (a\
+            \ chunked body); send the body with its length."
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem request-too-large: a body over 256 KB, or more selections,\
+            \ simulations, jobs or functions than one export takes (code too-many)."
+        "415":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the body is not application/json."
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem idempotency-key-reused: the Idempotency-Key was used\
+            \ in the last 24 hours for another request."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests, reason active-exports: the caller\
+            \ already has 4 exports that have not finished; wait for one."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: the export could not be queued\
+            \ (the job is recorded as failed; retry with a new Idempotency-Key), or\
+            \ storage did not answer in time."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+      security:
+      - openId: []
+      summary: Export images as GIF
+      tags:
+      - Exports
+      x-content-type: application/json
+      x-accepts: application/json
+  /api/v2/data/exports/hdf5:
+    post:
+      description: "An HDF5 file (ASCIIExporter with HDF5 output): as csv, without\
+        \ a layout. The export runs in the background: the answer is the new job (202),\
+        \ state assembling; follow it with GET /api/v2/data/exports/{exportJobId}\
+        \ (or the export-job events of /api/v2/users/me/events) and, once completed,\
+        \ download its file. Every simulation and job the request names must be readable\
+        \ by the caller, and have results. At most 4 of a user's exports run at once.\
+        \ Send an Idempotency-Key to make a retry safe: the same key and body within\
+        \ 24 hours answer the same job (200)."
+      operationId: createHdf5Export
+      parameters:
+      - description: "Optional. 1 to 200 visible ASCII characters, one per user action:\
+          \ a retry with the same key and body within 24 hours answers the same job\
+          \ instead of starting another."
+        explode: false
+        in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          maxLength: 200
+          type: string
+        style: simple
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TableExportRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportJob'
+          description: "The job this Idempotency-Key created in the last 24 hours,\
+            \ for the same request."
+          headers:
+            Location:
+              description: "The job: GET it for its status."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportJob'
+          description: "Accepted: the new job, state assembling."
+          headers:
+            Location:
+              description: "The job: GET it for its status."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem bad-request: the body is not JSON of this shape. Problem\
+            \ validation-failed: a field is missing (code required) or not valid (code\
+            \ invalid-value), such as the Idempotency-Key; a simulation id (code invalid-id);\
+            \ a time index outside the results' times (code out-of-range); a variable\
+            \ that is neither the results' nor one of the request's functions (code\
+            \ unknown-name); a selection that cannot be exported (code unsupported-selection);\
+            \ a function that is not valid (code expression-rejected and the other\
+            \ function codes); options that do not fit the path (code invalid-options)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: no valid sign-in."
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem account-not-linked: the login has no linked VCell\
+            \ account."
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: a simulation that does not exist or that\
+            \ the caller cannot read, or a job index outside its jobs (the detail\
+            \ names the field); also when this server does not serve exports (the\
+            \ capabilities list data.exports when it does). Problem no-results: a\
+            \ job without results."
+        "411":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the request has no Content-Length (a\
+            \ chunked body); send the body with its length."
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem request-too-large: a body over 256 KB, or more selections,\
+            \ simulations, jobs or functions than one export takes (code too-many)."
+        "415":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the body is not application/json."
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem idempotency-key-reused: the Idempotency-Key was used\
+            \ in the last 24 hours for another request."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests, reason active-exports: the caller\
+            \ already has 4 exports that have not finished; wait for one."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: the export could not be queued\
+            \ (the job is recorded as failed; retry with a new Idempotency-Key), or\
+            \ storage did not answer in time."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+      security:
+      - openId: []
+      summary: Export tables as HDF5
+      tags:
+      - Exports
+      x-content-type: application/json
+      x-accepts: application/json
+  /api/v2/data/exports/jpeg:
+    post:
+      description: "JPEG images, zipped, as gif, with a quality. The export runs in\
+        \ the background: the answer is the new job (202), state assembling; follow\
+        \ it with GET /api/v2/data/exports/{exportJobId} (or the export-job events\
+        \ of /api/v2/users/me/events) and, once completed, download its file. Every\
+        \ simulation and job the request names must be readable by the caller, and\
+        \ have results. At most 4 of a user's exports run at once. Send an Idempotency-Key\
+        \ to make a retry safe: the same key and body within 24 hours answer the same\
+        \ job (200)."
+      operationId: createJpegExport
+      parameters:
+      - description: "Optional. 1 to 200 visible ASCII characters, one per user action:\
+          \ a retry with the same key and body within 24 hours answers the same job\
+          \ instead of starting another."
+        explode: false
+        in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          maxLength: 200
+          type: string
+        style: simple
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImageExportRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportJob'
+          description: "The job this Idempotency-Key created in the last 24 hours,\
+            \ for the same request."
+          headers:
+            Location:
+              description: "The job: GET it for its status."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportJob'
+          description: "Accepted: the new job, state assembling."
+          headers:
+            Location:
+              description: "The job: GET it for its status."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem bad-request: the body is not JSON of this shape. Problem\
+            \ validation-failed: a field is missing (code required) or not valid (code\
+            \ invalid-value), such as the Idempotency-Key; a simulation id (code invalid-id);\
+            \ a time index outside the results' times (code out-of-range); a variable\
+            \ that is neither the results' nor one of the request's functions (code\
+            \ unknown-name); a selection that cannot be exported (code unsupported-selection);\
+            \ a function that is not valid (code expression-rejected and the other\
+            \ function codes); options that do not fit the path (code invalid-options)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: no valid sign-in."
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem account-not-linked: the login has no linked VCell\
+            \ account."
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: a simulation that does not exist or that\
+            \ the caller cannot read, or a job index outside its jobs (the detail\
+            \ names the field); also when this server does not serve exports (the\
+            \ capabilities list data.exports when it does). Problem no-results: a\
+            \ job without results."
+        "411":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the request has no Content-Length (a\
+            \ chunked body); send the body with its length."
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem request-too-large: a body over 256 KB, or more selections,\
+            \ simulations, jobs or functions than one export takes (code too-many)."
+        "415":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the body is not application/json."
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem idempotency-key-reused: the Idempotency-Key was used\
+            \ in the last 24 hours for another request."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests, reason active-exports: the caller\
+            \ already has 4 exports that have not finished; wait for one."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: the export could not be queued\
+            \ (the job is recorded as failed; retry with a new Idempotency-Key), or\
+            \ storage did not answer in time."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+      security:
+      - openId: []
+      summary: Export images as JPEG
+      tags:
+      - Exports
+      x-content-type: application/json
+      x-accepts: application/json
+  /api/v2/data/exports/n5:
+    post:
+      description: "An N5 dataset of one job (N5Exporter), with a compression, a dataset\
+        \ name and the sub-volume names. It is read in place at the job's n5 location,\
+        \ never downloaded. The export runs in the background: the answer is the new\
+        \ job (202), state assembling; follow it with GET /api/v2/data/exports/{exportJobId}\
+        \ (or the export-job events of /api/v2/users/me/events) and, once completed,\
+        \ download its file. Every simulation and job the request names must be readable\
+        \ by the caller, and have results. At most 4 of a user's exports run at once.\
+        \ Send an Idempotency-Key to make a retry safe: the same key and body within\
+        \ 24 hours answer the same job (200)."
+      operationId: createN5Export
+      parameters:
+      - description: "Optional. 1 to 200 visible ASCII characters, one per user action:\
+          \ a retry with the same key and body within 24 hours answers the same job\
+          \ instead of starting another."
+        explode: false
+        in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          maxLength: 200
+          type: string
+        style: simple
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/N5DatasetExportRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportJob'
+          description: "The job this Idempotency-Key created in the last 24 hours,\
+            \ for the same request."
+          headers:
+            Location:
+              description: "The job: GET it for its status."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportJob'
+          description: "Accepted: the new job, state assembling."
+          headers:
+            Location:
+              description: "The job: GET it for its status."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem bad-request: the body is not JSON of this shape. Problem\
+            \ validation-failed: a field is missing (code required) or not valid (code\
+            \ invalid-value), such as the Idempotency-Key; a simulation id (code invalid-id);\
+            \ a time index outside the results' times (code out-of-range); a variable\
+            \ that is neither the results' nor one of the request's functions (code\
+            \ unknown-name); a selection that cannot be exported (code unsupported-selection);\
+            \ a function that is not valid (code expression-rejected and the other\
+            \ function codes); options that do not fit the path (code invalid-options)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: no valid sign-in."
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem account-not-linked: the login has no linked VCell\
+            \ account."
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: a simulation that does not exist or that\
+            \ the caller cannot read, or a job index outside its jobs (the detail\
+            \ names the field); also when this server does not serve exports (the\
+            \ capabilities list data.exports when it does). Problem no-results: a\
+            \ job without results."
+        "411":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the request has no Content-Length (a\
+            \ chunked body); send the body with its length."
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem request-too-large: a body over 256 KB, or more selections,\
+            \ simulations, jobs or functions than one export takes (code too-many)."
+        "415":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the body is not application/json."
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem idempotency-key-reused: the Idempotency-Key was used\
+            \ in the last 24 hours for another request."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests, reason active-exports: the caller\
+            \ already has 4 exports that have not finished; wait for one."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: the export could not be queued\
+            \ (the job is recorded as failed; retry with a new Idempotency-Key), or\
+            \ storage did not answer in time."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+      security:
+      - openId: []
+      summary: Export an N5 dataset
+      tags:
+      - Exports
+      x-content-type: application/json
+      x-accepts: application/json
+  /api/v2/data/exports/nrrd:
+    post:
+      description: "NRRD volumes, zipped (RasterExporter), with a geometry (slice\
+        \ or full with an axis), a layout and a separate header or not. The export\
+        \ runs in the background: the answer is the new job (202), state assembling;\
+        \ follow it with GET /api/v2/data/exports/{exportJobId} (or the export-job\
+        \ events of /api/v2/users/me/events) and, once completed, download its file.\
+        \ Every simulation and job the request names must be readable by the caller,\
+        \ and have results. At most 4 of a user's exports run at once. Send an Idempotency-Key\
+        \ to make a retry safe: the same key and body within 24 hours answer the same\
+        \ job (200)."
+      operationId: createNrrdExport
+      parameters:
+      - description: "Optional. 1 to 200 visible ASCII characters, one per user action:\
+          \ a retry with the same key and body within 24 hours answers the same job\
+          \ instead of starting another."
+        explode: false
+        in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          maxLength: 200
+          type: string
+        style: simple
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VolumeExportRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportJob'
+          description: "The job this Idempotency-Key created in the last 24 hours,\
+            \ for the same request."
+          headers:
+            Location:
+              description: "The job: GET it for its status."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportJob'
+          description: "Accepted: the new job, state assembling."
+          headers:
+            Location:
+              description: "The job: GET it for its status."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem bad-request: the body is not JSON of this shape. Problem\
+            \ validation-failed: a field is missing (code required) or not valid (code\
+            \ invalid-value), such as the Idempotency-Key; a simulation id (code invalid-id);\
+            \ a time index outside the results' times (code out-of-range); a variable\
+            \ that is neither the results' nor one of the request's functions (code\
+            \ unknown-name); a selection that cannot be exported (code unsupported-selection);\
+            \ a function that is not valid (code expression-rejected and the other\
+            \ function codes); options that do not fit the path (code invalid-options)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: no valid sign-in."
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem account-not-linked: the login has no linked VCell\
+            \ account."
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: a simulation that does not exist or that\
+            \ the caller cannot read, or a job index outside its jobs (the detail\
+            \ names the field); also when this server does not serve exports (the\
+            \ capabilities list data.exports when it does). Problem no-results: a\
+            \ job without results."
+        "411":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the request has no Content-Length (a\
+            \ chunked body); send the body with its length."
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem request-too-large: a body over 256 KB, or more selections,\
+            \ simulations, jobs or functions than one export takes (code too-many)."
+        "415":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the body is not application/json."
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem idempotency-key-reused: the Idempotency-Key was used\
+            \ in the last 24 hours for another request."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests, reason active-exports: the caller\
+            \ already has 4 exports that have not finished; wait for one."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: the export could not be queued\
+            \ (the job is recorded as failed; retry with a new Idempotency-Key), or\
+            \ storage did not answer in time."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+      security:
+      - openId: []
+      summary: Export NRRD volumes
+      tags:
+      - Exports
+      x-content-type: application/json
+      x-accepts: application/json
+  /api/v2/data/exports/ply:
+    post:
+      description: "PLY surfaces with textures, zipped (RasterExporter), of one job,\
+        \ with one display per variable. The export runs in the background: the answer\
+        \ is the new job (202), state assembling; follow it with GET /api/v2/data/exports/{exportJobId}\
+        \ (or the export-job events of /api/v2/users/me/events) and, once completed,\
+        \ download its file. Every simulation and job the request names must be readable\
+        \ by the caller, and have results. At most 4 of a user's exports run at once.\
+        \ Send an Idempotency-Key to make a retry safe: the same key and body within\
+        \ 24 hours answer the same job (200)."
+      operationId: createPlyExport
+      parameters:
+      - description: "Optional. 1 to 200 visible ASCII characters, one per user action:\
+          \ a retry with the same key and body within 24 hours answers the same job\
+          \ instead of starting another."
+        explode: false
+        in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          maxLength: 200
+          type: string
+        style: simple
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VolumeExportRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportJob'
+          description: "The job this Idempotency-Key created in the last 24 hours,\
+            \ for the same request."
+          headers:
+            Location:
+              description: "The job: GET it for its status."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportJob'
+          description: "Accepted: the new job, state assembling."
+          headers:
+            Location:
+              description: "The job: GET it for its status."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem bad-request: the body is not JSON of this shape. Problem\
+            \ validation-failed: a field is missing (code required) or not valid (code\
+            \ invalid-value), such as the Idempotency-Key; a simulation id (code invalid-id);\
+            \ a time index outside the results' times (code out-of-range); a variable\
+            \ that is neither the results' nor one of the request's functions (code\
+            \ unknown-name); a selection that cannot be exported (code unsupported-selection);\
+            \ a function that is not valid (code expression-rejected and the other\
+            \ function codes); options that do not fit the path (code invalid-options)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: no valid sign-in."
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem account-not-linked: the login has no linked VCell\
+            \ account."
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: a simulation that does not exist or that\
+            \ the caller cannot read, or a job index outside its jobs (the detail\
+            \ names the field); also when this server does not serve exports (the\
+            \ capabilities list data.exports when it does). Problem no-results: a\
+            \ job without results."
+        "411":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the request has no Content-Length (a\
+            \ chunked body); send the body with its length."
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem request-too-large: a body over 256 KB, or more selections,\
+            \ simulations, jobs or functions than one export takes (code too-many)."
+        "415":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the body is not application/json."
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem idempotency-key-reused: the Idempotency-Key was used\
+            \ in the last 24 hours for another request."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests, reason active-exports: the caller\
+            \ already has 4 exports that have not finished; wait for one."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: the export could not be queued\
+            \ (the job is recorded as failed; retry with a new Idempotency-Key), or\
+            \ storage did not answer in time."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+      security:
+      - openId: []
+      summary: Export PLY surfaces
+      tags:
+      - Exports
+      x-content-type: application/json
+      x-accepts: application/json
+  /api/v2/data/exports/quicktime:
+    post:
+      description: "QuickTime movies (IMGExporter), with a duration, a quality and\
+        \ QTVR. The export runs in the background: the answer is the new job (202),\
+        \ state assembling; follow it with GET /api/v2/data/exports/{exportJobId}\
+        \ (or the export-job events of /api/v2/users/me/events) and, once completed,\
+        \ download its file. Every simulation and job the request names must be readable\
+        \ by the caller, and have results. At most 4 of a user's exports run at once.\
+        \ Send an Idempotency-Key to make a retry safe: the same key and body within\
+        \ 24 hours answer the same job (200)."
+      operationId: createQuicktimeExport
+      parameters:
+      - description: "Optional. 1 to 200 visible ASCII characters, one per user action:\
+          \ a retry with the same key and body within 24 hours answers the same job\
+          \ instead of starting another."
+        explode: false
+        in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          maxLength: 200
+          type: string
+        style: simple
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnimationExportRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportJob'
+          description: "The job this Idempotency-Key created in the last 24 hours,\
+            \ for the same request."
+          headers:
+            Location:
+              description: "The job: GET it for its status."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportJob'
+          description: "Accepted: the new job, state assembling."
+          headers:
+            Location:
+              description: "The job: GET it for its status."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem bad-request: the body is not JSON of this shape. Problem\
+            \ validation-failed: a field is missing (code required) or not valid (code\
+            \ invalid-value), such as the Idempotency-Key; a simulation id (code invalid-id);\
+            \ a time index outside the results' times (code out-of-range); a variable\
+            \ that is neither the results' nor one of the request's functions (code\
+            \ unknown-name); a selection that cannot be exported (code unsupported-selection);\
+            \ a function that is not valid (code expression-rejected and the other\
+            \ function codes); options that do not fit the path (code invalid-options)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: no valid sign-in."
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem account-not-linked: the login has no linked VCell\
+            \ account."
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: a simulation that does not exist or that\
+            \ the caller cannot read, or a job index outside its jobs (the detail\
+            \ names the field); also when this server does not serve exports (the\
+            \ capabilities list data.exports when it does). Problem no-results: a\
+            \ job without results."
+        "411":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the request has no Content-Length (a\
+            \ chunked body); send the body with its length."
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem request-too-large: a body over 256 KB, or more selections,\
+            \ simulations, jobs or functions than one export takes (code too-many)."
+        "415":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the body is not application/json."
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem idempotency-key-reused: the Idempotency-Key was used\
+            \ in the last 24 hours for another request."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests, reason active-exports: the caller\
+            \ already has 4 exports that have not finished; wait for one."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: the export could not be queued\
+            \ (the job is recorded as failed; retry with a new Idempotency-Key), or\
+            \ storage did not answer in time."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+      security:
+      - openId: []
+      summary: Export a QuickTime movie
+      tags:
+      - Exports
+      x-content-type: application/json
+      x-accepts: application/json
+  /api/v2/data/exports/ucd:
+    post:
+      description: "UCD meshes with values, zipped (RasterExporter), of one job; nothing\
+        \ beyond the shared fields. The export runs in the background: the answer\
+        \ is the new job (202), state assembling; follow it with GET /api/v2/data/exports/{exportJobId}\
+        \ (or the export-job events of /api/v2/users/me/events) and, once completed,\
+        \ download its file. Every simulation and job the request names must be readable\
+        \ by the caller, and have results. At most 4 of a user's exports run at once.\
+        \ Send an Idempotency-Key to make a retry safe: the same key and body within\
+        \ 24 hours answer the same job (200)."
+      operationId: createUcdExport
+      parameters:
+      - description: "Optional. 1 to 200 visible ASCII characters, one per user action:\
+          \ a retry with the same key and body within 24 hours answers the same job\
+          \ instead of starting another."
+        explode: false
+        in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          maxLength: 200
+          type: string
+        style: simple
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VolumeExportRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportJob'
+          description: "The job this Idempotency-Key created in the last 24 hours,\
+            \ for the same request."
+          headers:
+            Location:
+              description: "The job: GET it for its status."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportJob'
+          description: "Accepted: the new job, state assembling."
+          headers:
+            Location:
+              description: "The job: GET it for its status."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem bad-request: the body is not JSON of this shape. Problem\
+            \ validation-failed: a field is missing (code required) or not valid (code\
+            \ invalid-value), such as the Idempotency-Key; a simulation id (code invalid-id);\
+            \ a time index outside the results' times (code out-of-range); a variable\
+            \ that is neither the results' nor one of the request's functions (code\
+            \ unknown-name); a selection that cannot be exported (code unsupported-selection);\
+            \ a function that is not valid (code expression-rejected and the other\
+            \ function codes); options that do not fit the path (code invalid-options)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: no valid sign-in."
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem account-not-linked: the login has no linked VCell\
+            \ account."
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: a simulation that does not exist or that\
+            \ the caller cannot read, or a job index outside its jobs (the detail\
+            \ names the field); also when this server does not serve exports (the\
+            \ capabilities list data.exports when it does). Problem no-results: a\
+            \ job without results."
+        "411":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the request has no Content-Length (a\
+            \ chunked body); send the body with its length."
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem request-too-large: a body over 256 KB, or more selections,\
+            \ simulations, jobs or functions than one export takes (code too-many)."
+        "415":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the body is not application/json."
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem idempotency-key-reused: the Idempotency-Key was used\
+            \ in the last 24 hours for another request."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests, reason active-exports: the caller\
+            \ already has 4 exports that have not finished; wait for one."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: the export could not be queued\
+            \ (the job is recorded as failed; retry with a new Idempotency-Key), or\
+            \ storage did not answer in time."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+      security:
+      - openId: []
+      summary: Export UCD meshes
+      tags:
+      - Exports
+      x-content-type: application/json
+      x-accepts: application/json
+  /api/v2/data/exports/vtk-image:
+    post:
+      description: "VTK image data, zipped (RasterExporter), of one job; nothing beyond\
+        \ the shared fields. The export runs in the background: the answer is the\
+        \ new job (202), state assembling; follow it with GET /api/v2/data/exports/{exportJobId}\
+        \ (or the export-job events of /api/v2/users/me/events) and, once completed,\
+        \ download its file. Every simulation and job the request names must be readable\
+        \ by the caller, and have results. At most 4 of a user's exports run at once.\
+        \ Send an Idempotency-Key to make a retry safe: the same key and body within\
+        \ 24 hours answer the same job (200)."
+      operationId: createVtkImageExport
+      parameters:
+      - description: "Optional. 1 to 200 visible ASCII characters, one per user action:\
+          \ a retry with the same key and body within 24 hours answers the same job\
+          \ instead of starting another."
+        explode: false
+        in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          maxLength: 200
+          type: string
+        style: simple
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VolumeExportRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportJob'
+          description: "The job this Idempotency-Key created in the last 24 hours,\
+            \ for the same request."
+          headers:
+            Location:
+              description: "The job: GET it for its status."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportJob'
+          description: "Accepted: the new job, state assembling."
+          headers:
+            Location:
+              description: "The job: GET it for its status."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem bad-request: the body is not JSON of this shape. Problem\
+            \ validation-failed: a field is missing (code required) or not valid (code\
+            \ invalid-value), such as the Idempotency-Key; a simulation id (code invalid-id);\
+            \ a time index outside the results' times (code out-of-range); a variable\
+            \ that is neither the results' nor one of the request's functions (code\
+            \ unknown-name); a selection that cannot be exported (code unsupported-selection);\
+            \ a function that is not valid (code expression-rejected and the other\
+            \ function codes); options that do not fit the path (code invalid-options)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: no valid sign-in."
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem account-not-linked: the login has no linked VCell\
+            \ account."
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: a simulation that does not exist or that\
+            \ the caller cannot read, or a job index outside its jobs (the detail\
+            \ names the field); also when this server does not serve exports (the\
+            \ capabilities list data.exports when it does). Problem no-results: a\
+            \ job without results."
+        "411":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the request has no Content-Length (a\
+            \ chunked body); send the body with its length."
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem request-too-large: a body over 256 KB, or more selections,\
+            \ simulations, jobs or functions than one export takes (code too-many)."
+        "415":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the body is not application/json."
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem idempotency-key-reused: the Idempotency-Key was used\
+            \ in the last 24 hours for another request."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests, reason active-exports: the caller\
+            \ already has 4 exports that have not finished; wait for one."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: the export could not be queued\
+            \ (the job is recorded as failed; retry with a new Idempotency-Key), or\
+            \ storage did not answer in time."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+      security:
+      - openId: []
+      summary: Export VTK image data
+      tags:
+      - Exports
+      x-content-type: application/json
+      x-accepts: application/json
+  /api/v2/data/exports/vtk-unstructured:
+    post:
+      description: "VTK unstructured meshes, zipped (RasterExporter), of one job;\
+        \ nothing beyond the shared fields. The export runs in the background: the\
+        \ answer is the new job (202), state assembling; follow it with GET /api/v2/data/exports/{exportJobId}\
+        \ (or the export-job events of /api/v2/users/me/events) and, once completed,\
+        \ download its file. Every simulation and job the request names must be readable\
+        \ by the caller, and have results. At most 4 of a user's exports run at once.\
+        \ Send an Idempotency-Key to make a retry safe: the same key and body within\
+        \ 24 hours answer the same job (200)."
+      operationId: createVtkUnstructuredExport
+      parameters:
+      - description: "Optional. 1 to 200 visible ASCII characters, one per user action:\
+          \ a retry with the same key and body within 24 hours answers the same job\
+          \ instead of starting another."
+        explode: false
+        in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          maxLength: 200
+          type: string
+        style: simple
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VolumeExportRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportJob'
+          description: "The job this Idempotency-Key created in the last 24 hours,\
+            \ for the same request."
+          headers:
+            Location:
+              description: "The job: GET it for its status."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportJob'
+          description: "Accepted: the new job, state assembling."
+          headers:
+            Location:
+              description: "The job: GET it for its status."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem bad-request: the body is not JSON of this shape. Problem\
+            \ validation-failed: a field is missing (code required) or not valid (code\
+            \ invalid-value), such as the Idempotency-Key; a simulation id (code invalid-id);\
+            \ a time index outside the results' times (code out-of-range); a variable\
+            \ that is neither the results' nor one of the request's functions (code\
+            \ unknown-name); a selection that cannot be exported (code unsupported-selection);\
+            \ a function that is not valid (code expression-rejected and the other\
+            \ function codes); options that do not fit the path (code invalid-options)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: no valid sign-in."
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem account-not-linked: the login has no linked VCell\
+            \ account."
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: a simulation that does not exist or that\
+            \ the caller cannot read, or a job index outside its jobs (the detail\
+            \ names the field); also when this server does not serve exports (the\
+            \ capabilities list data.exports when it does). Problem no-results: a\
+            \ job without results."
+        "411":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the request has no Content-Length (a\
+            \ chunked body); send the body with its length."
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem request-too-large: a body over 256 KB, or more selections,\
+            \ simulations, jobs or functions than one export takes (code too-many)."
+        "415":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the body is not application/json."
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem idempotency-key-reused: the Idempotency-Key was used\
+            \ in the last 24 hours for another request."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests, reason active-exports: the caller\
+            \ already has 4 exports that have not finished; wait for one."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: the export could not be queued\
+            \ (the job is recorded as failed; retry with a new Idempotency-Key), or\
+            \ storage did not answer in time."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+      security:
+      - openId: []
+      summary: Export VTK unstructured meshes
+      tags:
+      - Exports
+      x-content-type: application/json
+      x-accepts: application/json
+  /api/v2/data/exports/{exportJobId}:
+    get:
+      description: "Returns one of the caller's export jobs: its state, progress and,\
+        \ once completed, its file (or N5 location). Only the job's creator can read\
+        \ it. The ETag changes whenever the job does; send it back in If-None-Match\
+        \ to get 304 while it has not changed."
+      operationId: getExport
+      parameters:
+      - description: "The job's id, as X1 answered it."
+        explode: false
+        in: path
+        name: exportJobId
+        required: true
+        schema:
+          example: "4611686018427387904"
+          type: string
+        style: simple
+      - description: The ETag of a copy the caller already has; 304 if it has not
+          changed since.
+        example: '"51be0f9a2c7d4e18"'
+        explode: false
+        in: header
+        name: If-None-Match
+        required: false
+        schema:
+          type: string
+        style: simple
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportJob'
+          description: The job.
+          headers:
+            ETag:
+              description: "Its version, quoted."
+              explode: false
+              schema:
+                type: string
+              style: simple
+            Cache-Control:
+              description: "private, no-cache: revalidate before reuse."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "304":
+          description: "Not modified: If-None-Match names the current version."
+          headers:
+            ETag:
+              description: "Its version, quoted."
+              explode: false
+              schema:
+                type: string
+              style: simple
+            Cache-Control:
+              description: "private, no-cache: revalidate before reuse."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: no valid sign-in."
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem account-not-linked: the login has no linked VCell\
+            \ account."
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: no job of the caller's has this id (another\
+            \ user's job, an admin's included, is not found either); also when this\
+            \ server does not serve exports."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error."
+      security:
+      - openId: []
+      summary: Get an export job
+      tags:
+      - Exports
+      x-accepts: application/json
+  /api/v2/data/exports/{exportJobId}/file/{fileName}:
+    get:
+      description: "Returns a completed export's file (its name is the job's file.fileName),\
+        \ with its media type and Content-Disposition: attachment. One byte range\
+        \ may be asked for with Range (206). Only the job's creator can download it,\
+        \ and only while they can still read every simulation the export read. Files\
+        \ are removed 30 days after completion (then 410). An N5 export has no file\
+        \ (404): it is read at its n5 location."
+      operationId: getExportFile
+      parameters:
+      - description: The job's id.
+        explode: false
+        in: path
+        name: exportJobId
+        required: true
+        schema:
+          example: "4611686018427387904"
+          type: string
+        style: simple
+      - description: The job's file name (file.fileName).
+        explode: false
+        in: path
+        name: fileName
+        required: true
+        schema:
+          example: SimID_301234567_0__exported.zip
+          type: string
+        style: simple
+      - description: The ETag of a copy the caller already has; 304 if it has not
+          changed since.
+        explode: false
+        in: header
+        name: If-None-Match
+        required: false
+        schema:
+          type: string
+        style: simple
+      - description: "With Range: the ETag the range must belong to; another version\
+          \ gets the whole file."
+        explode: false
+        in: header
+        name: If-Range
+        required: false
+        schema:
+          type: string
+        style: simple
+      - description: "One byte range: bytes=first-last, bytes=first- or bytes=-suffixLength.\
+          \ Several ranges, or one that is not valid, get the whole file."
+        example: bytes=0-1048575
+        explode: false
+        in: header
+        name: Range
+        required: false
+        schema:
+          type: string
+        style: simple
+      responses:
+        "200":
+          content:
+            application/zip:
+              schema:
+                format: binary
+                type: string
+            application/x-hdf5:
+              schema:
+                format: binary
+                type: string
+            video/quicktime:
+              schema:
+                format: binary
+                type: string
+            image/gif:
+              schema:
+                format: binary
+                type: string
+            image/jpeg:
+              schema:
+                format: binary
+                type: string
+            application/octet-stream:
+              schema:
+                format: binary
+                type: string
+          description: The file.
+          headers:
+            ETag:
+              description: "The file's version, quoted."
+              explode: false
+              schema:
+                type: string
+              style: simple
+            Cache-Control:
+              description: "private, no-cache."
+              explode: false
+              schema:
+                type: string
+              style: simple
+            Accept-Ranges:
+              description: bytes.
+              explode: false
+              schema:
+                type: string
+              style: simple
+            Content-Disposition:
+              description: "attachment, with the file name."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "206":
+          content:
+            application/zip:
+              schema:
+                format: binary
+                type: string
+            application/x-hdf5:
+              schema:
+                format: binary
+                type: string
+            video/quicktime:
+              schema:
+                format: binary
+                type: string
+            image/gif:
+              schema:
+                format: binary
+                type: string
+            image/jpeg:
+              schema:
+                format: binary
+                type: string
+            application/octet-stream:
+              schema:
+                format: binary
+                type: string
+          description: The byte range Range asked for.
+          headers:
+            Content-Range:
+              description: bytes first-last/size.
+              explode: false
+              schema:
+                type: string
+              style: simple
+            ETag:
+              description: "The file's version, quoted."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "304":
+          description: "Not modified: If-None-Match names the file's current version."
+          headers:
+            ETag:
+              description: "The file's version, quoted."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: no valid sign-in."
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem account-not-linked: the login has no linked VCell\
+            \ account."
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: no job of the caller's has this id, the\
+            \ file name is not the job's, the job is an N5 export, or a simulation\
+            \ it read is no longer readable by the caller; also when this server does\
+            \ not serve exports."
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-complete: the export has not completed (or failed)."
+        "410":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem export-expired: the file was removed after its retention\
+            \ time; export again."
+        "416":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the range starts past the file's end."
+          headers:
+            Content-Range:
+              description: bytes */size.
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: storage did not answer in time."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+      security:
+      - openId: []
+      summary: Download an export's file
+      tags:
+      - Exports
+      x-accepts: "application/octet-stream,application/problem+json,application/x-hdf5,application/zip,image/gif,image/jpeg,video/quicktime"
   /api/v2/data/field-data/{fieldDataId}/field-values:
     get:
       description: "Returns the values of one variable of a field data set at one\
@@ -9376,7 +11754,8 @@ paths:
         \ The post-processing times can differ from info.times; the images and time\
         \ series of the post-processing results are indexed by these. Readable by\
         \ whoever can read the dataset's info. The ETag depends on the post-processing\
-        \ file; send it back in If-None-Match to get 304 while it has not changed."
+        \ file; send it back in If-None-Match to get 304 while it has not changed.\
+        \ Statistics too many for one response are read a page at a time with statisticsFromTimeIndex."
       operationId: getPostProcessingInfo
       parameters:
       - description: The simulation.
@@ -9397,6 +11776,23 @@ paths:
           example: "0"
           type: string
         style: simple
+      - description: "Optional. The statistics' values start at this post-processing\
+          \ time index and carry as many whole times as fit in one response: every\
+          \ statistic has the same number n of values, those of times from to from\
+          \ + n - 1, so the next page starts at from + n; check that every page has\
+          \ the same postProcessingVersion (the results did not change between pages).\
+          \ At or past the last time, the statistics' names and units without values\
+          \ (the times and images alone). Absent: every value, or 413 if they do not\
+          \ fit."
+        explode: true
+        in: query
+        name: statisticsFromTimeIndex
+        required: false
+        schema:
+          example: 0
+          minimum: 0
+          type: integer
+        style: form
       - description: The ETag of a copy the caller already has; 304 if it has not
           changed since.
         example: '"51be0f9a2c7d4e18"'
@@ -9448,8 +11844,10 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem validation-failed: an id in the path is not valid\
-            \ (code invalid-id). The dataset has no post-processing results (code\
-            \ no-output; info.outputs.postProcessing says whether it does)."
+            \ (code invalid-id); statisticsFromTimeIndex is repeated or not a whole\
+            \ number from 0 (code invalid-value). The dataset has no post-processing\
+            \ results (code no-output; info.outputs.postProcessing says whether it\
+            \ does)."
         "401":
           content:
             application/problem+json:
@@ -9495,10 +11893,12 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
-          description: "Problem too-large: the statistics have more values than the\
-            \ JSON limit (export the results instead). Also when a caller who is not\
-            \ signed in (no token, or a login with no linked VCell account) asks for\
-            \ more than this server reads for such callers at once: sign in."
+          description: "Problem too-large: without statisticsFromTimeIndex, the statistics\
+            \ have more values than the JSON limit (ask for them a page at a time);\
+            \ with it, more statistics than the limit at a single time (export the\
+            \ results instead). Also when a caller who is not signed in (no token,\
+            \ or a login with no linked VCell account) asks for more than this server\
+            \ reads for such callers at once: sign in."
         "426":
           content:
             application/problem+json:
@@ -13963,6 +16363,109 @@ paths:
       tags:
       - Simulations
       x-accepts: application/json
+  /api/v2/support/error-reports:
+    post:
+      description: "Delivers an error report to VCell support by email, as the VCell\
+        \ desktop sends it when the user agrees to report an error. Public: no sign-in\
+        \ is needed. The user name is the one the client reports; the server does\
+        \ not verify it. The body is at most 4194304 bytes by default and must have\
+        \ a Content-Length. A token that is sent but invalid or expired gets 401 (not-authenticated)."
+      operationId: createErrorReport
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ErrorReport'
+        required: true
+      responses:
+        "202":
+          description: The report was handed to the mail server for VCell support.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem validation-failed: the report is empty (errors[] names\
+            \ the body), modelInfo, clientLog or userEvents is given without reportVersion\
+            \ 2 (errors[] names reportVersion), or the body is not a valid report."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired."
+        "411":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the request has no Content-Length."
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem request-too-large: the body is over the size limit."
+        "415":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the request body is not application/json."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: the mail server could not take\
+            \ the report. Retry after Retry-After seconds. Also when this server's\
+            \ capacity for anonymous callers is full (sign in, or retry after Retry-After\
+            \ seconds)."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+      summary: Send an error report to VCell support
+      tags:
+      - Support
+      x-content-type: application/json
+      x-accepts: application/problem+json
   /api/v2/users/me:
     get:
       description: "Returns the VCell account linked to the signed-in login: its user\
@@ -14463,6 +16966,81 @@ components:
           type: boolean
       required:
       - type
+      type: object
+    AnimationExportRequest:
+      description: "An animated GIF or QuickTime export: the times as frames."
+      properties:
+        simulationId:
+          description: The simulation's id.
+          example: "301234567"
+          type: string
+        jobIndex:
+          description: "The job (scan index), from 0."
+          format: int32
+          minimum: 0
+          type: integer
+        variables:
+          description: "The variables exported, at least one: names of the dataset's\
+            \ variables and functions, or of 'functions'."
+          items:
+            type: string
+          type: array
+        beginTimeIndex:
+          description: "The first time exported, an index into the dataset's times."
+          format: int32
+          minimum: 0
+          type: integer
+        endTimeIndex:
+          description: "The last time exported, an index into the dataset's times,\
+            \ at least beginTimeIndex."
+          format: int32
+          minimum: 0
+          type: integer
+        functions:
+          description: Functions defined for this export only.
+          items:
+            $ref: '#/components/schemas/FunctionDefinition'
+          type: array
+        geometry:
+          allOf:
+          - $ref: '#/components/schemas/ExportGeometry'
+          description: slice or full (with axis).
+          type: object
+        rendering:
+          $ref: '#/components/schemas/ExportRendering'
+        durationMillis:
+          description: "The whole animation's duration, in milliseconds, spread over\
+            \ the frames."
+          format: double
+          minimum: 0
+          type: number
+        looping:
+          description: "Animated GIF only (required there): the GIF iteration count,\
+            \ 0 for forever."
+          format: int32
+          minimum: 0
+          type: integer
+        quality:
+          description: "QuickTime only (required there): the quality, 0 to 1."
+          format: float
+          maximum: 1
+          minimum: 0
+          type: number
+        qtvr:
+          description: "QuickTime only (required there): whether to write a QuickTime\
+            \ VR movie."
+          type: boolean
+        labels:
+          $ref: '#/components/schemas/ExportLabels'
+      required:
+      - beginTimeIndex
+      - durationMillis
+      - endTimeIndex
+      - geometry
+      - jobIndex
+      - rendering
+      - simulationId
+      - variables
       type: object
     AnnotatedFunctionDTO:
       example:
@@ -15067,6 +17645,15 @@ components:
       - stdDeviation
       - swarmSize
       - tolerance
+      type: string
+    CsvLayout:
+      description: "How a CSV export lays out its rows: one block per variable with\
+        \ time and value columns, or (for selections, one job) one row per time with\
+        \ a column per simulation and variable. A client must accept values it does\
+        \ not know."
+      enum:
+      - var-time-val
+      - time-sim-var
       type: string
     CurationState:
       description: "The curation state of a document version: 'current' (editable\
@@ -15998,6 +18585,59 @@ components:
       - kind
       - ranges
       type: object
+    ErrorReport:
+      description: "An error report for the VCell team, as the VCell desktop sends\
+        \ it when the user agrees to report an error. Delivered to VCell support by\
+        \ email. Every field is optional, but a report must have at least one."
+      properties:
+        userName:
+          description: The VCell user name the client says it is signed in as; absent
+            when it is not signed in. Not verified by the server.
+          example: jdoe
+          nullable: true
+          type: string
+        userMessage:
+          description: What the user wrote about the error.
+          nullable: true
+          type: string
+        exceptionMessage:
+          description: "The exception: its type and message."
+          example: "java.lang.NullPointerException: geometry is null"
+          nullable: true
+          type: string
+        stackTrace:
+          description: The exception's stack trace.
+          nullable: true
+          type: string
+        softwareVersion:
+          description: The client's VCell software version.
+          example: Rel_Version_8.3.7_build_07
+          nullable: true
+          type: string
+        platform:
+          description: The client's Java and operating system.
+          nullable: true
+          type: string
+        reportVersion:
+          description: "The report's layout: absent or 1, the client log is in exceptionMessage\
+            \ and at the head of stackTrace; 2, each part has its own field."
+          example: 2
+          format: int32
+          nullable: true
+          type: integer
+        modelInfo:
+          description: "Layout 2: the model the user was working on."
+          nullable: true
+          type: string
+        clientLog:
+          description: "Layout 2: the client's recent log."
+          nullable: true
+          type: string
+        userEvents:
+          description: "Layout 2: the user's recorded actions before the error."
+          nullable: true
+          type: string
+      type: object
     Event:
       description: "One event: a notification that a resource changed. Branch on 'type'\
         \ and ignore types you do not know; new types may be added."
@@ -16038,6 +18678,42 @@ components:
       - hasMore
       - items
       - nextCursor
+      type: object
+    ExportDisplay:
+      description: "How one variable is drawn: its colour map, its scale range (absent\
+        \ for automatic), special colours, and whether the range is automatic and\
+        \ taken over all times."
+      properties:
+        colorMode:
+          description: "The colour map's name, as the desktop names it."
+          example: Default
+          type: string
+        scaleMin:
+          description: The low end of the scale; absent with scaleMax for none.
+          format: double
+          type: number
+        scaleMax:
+          description: The high end of the scale; absent with scaleMin for none.
+          format: double
+          type: number
+        specialColors:
+          description: "The special colours (RGB integers) for below range, above\
+            \ range, not in domain and the like, in the desktop's order; absent for\
+            \ the defaults."
+          items:
+            format: int32
+            type: integer
+          type: array
+        auto:
+          description: Whether the scale range is chosen automatically.
+          type: boolean
+        allTimes:
+          description: "Whether an automatic range covers all times, not each frame's."
+          type: boolean
+      required:
+      - allTimes
+      - auto
+      - colorMode
       type: object
     ExportEvent:
       example:
@@ -16090,6 +18766,141 @@ components:
           type: string
         humanReadableData:
           $ref: '#/components/schemas/HumanReadableExportData'
+      type: object
+    ExportFile:
+      description: The finished export's file.
+      properties:
+        fileName:
+          example: 4611686018427387904.zip
+          type: string
+        bytes:
+          description: Its size in bytes.
+          format: int64
+          type: integer
+        mediaType:
+          example: application/zip
+          type: string
+        location:
+          description: "Where to download it: this API's download path."
+          type: string
+      required:
+      - bytes
+      - fileName
+      - location
+      - mediaType
+      type: object
+    ExportFull:
+      description: "The whole geometry. CSV, HDF5, images and animations need 'axis',\
+        \ the axis it is sliced along (0 x, 1 y, 2 z); NRRD takes none."
+      properties:
+        kind:
+          description: Always 'full'.
+          enum:
+          - full
+          type: string
+        axis:
+          description: The axis the volume is sliced along; absent for NRRD.
+          format: int32
+          maximum: 2
+          minimum: 0
+          type: integer
+      required:
+      - kind
+      type: object
+    ExportGeometry:
+      description: "What part of the geometry is exported: branch on 'kind'."
+      discriminator:
+        mapping:
+          selections: '#/components/schemas/ExportSelections'
+          slice: '#/components/schemas/ExportSlice'
+          full: '#/components/schemas/ExportFull'
+        propertyName: kind
+      oneOf:
+      - $ref: '#/components/schemas/ExportSelections'
+      - $ref: '#/components/schemas/ExportSlice'
+      - $ref: '#/components/schemas/ExportFull'
+      type: object
+    ExportJob:
+      description: "An export job: its state, and once completed its file (or N5 location)."
+      example:
+        n5: "{}"
+        format: csv
+        simulationId: simulationId
+        expiresAt: expiresAt
+        labels: "{}"
+        createdAt: createdAt
+        problem: problem
+        file: "{}"
+        dataId: SimID_301234567_0_
+        jobIndex: 0
+        progress: 6.027456183070403
+        state: null
+        exportJobId: "4611686018427387904"
+        updatedAt: updatedAt
+      properties:
+        exportJobId:
+          description: "The job's id: a decimal string, opaque."
+          example: "4611686018427387904"
+          type: string
+        simulationId:
+          description: The simulation named in the request (a table export's first).
+          type: string
+        jobIndex:
+          format: int32
+          type: integer
+        dataId:
+          description: "The exported dataset, as VCell names it."
+          example: SimID_301234567_0_
+          type: string
+        format:
+          description: The format's path segment.
+          example: csv
+          type: string
+        state:
+          $ref: '#/components/schemas/ExportJobState'
+        progress:
+          description: Progress from 0 to 1; absent before the first.
+          format: double
+          type: number
+        problem:
+          description: "For a failed job, why it failed."
+          type: string
+        createdAt:
+          allOf:
+          - $ref: '#/components/schemas/OffsetDateTime'
+          type: string
+        updatedAt:
+          allOf:
+          - $ref: '#/components/schemas/OffsetDateTime'
+          type: string
+        expiresAt:
+          allOf:
+          - $ref: '#/components/schemas/OffsetDateTime'
+          description: When the output is (or was) removed; absent until completed.
+          type: string
+        file:
+          allOf:
+          - $ref: '#/components/schemas/ExportFile'
+          description: A completed export's file; absent for N5 and before completion.
+          type: object
+        n5:
+          allOf:
+          - $ref: '#/components/schemas/ExportN5Location'
+          description: A completed N5 export's location.
+          type: object
+        labels:
+          allOf:
+          - $ref: '#/components/schemas/ExportLabels'
+          description: The request's labels.
+          type: object
+      required:
+      - createdAt
+      - exportJobId
+      - format
+      - jobIndex
+      - simulationId
+      - state
+      - updatedAt
       type: object
     ExportJobEvent:
       description: "An export job started, progressed, completed or failed. Sent to\
@@ -16155,6 +18966,82 @@ components:
       - completed
       - failed
       type: string
+    ExportLabels:
+      description: "Labels for display only: the model, application and simulation\
+        \ names, the application type, the scan's parameter values, and whether the\
+        \ results are non-spatial. Never read to produce the export."
+      properties:
+        bioModelName:
+          type: string
+        applicationName:
+          type: string
+        simulationName:
+          type: string
+        applicationType:
+          type: string
+        scanParameterValues:
+          items:
+            type: string
+          type: array
+        nonSpatial:
+          type: boolean
+      required:
+      - nonSpatial
+      type: object
+    ExportMeshMode:
+      description: "How an image draws the mesh: values only, or values with the mesh's\
+        \ element outlines. A client must accept values it does not know."
+      enum:
+      - normal
+      - mesh
+      type: string
+    ExportMirroring:
+      description: "How an image is mirrored before it is written: not at all, or\
+        \ onto the left, top, right or bottom. A client must accept values it does\
+        \ not know."
+      enum:
+      - none
+      - left
+      - top
+      - right
+      - bottom
+      type: string
+    ExportN5Location:
+      description: "Where a finished N5 export is read: the container's URL (S3-compatible,\
+        \ readable by TensorStore and n5-aws-s3) with the dataset name."
+      properties:
+        containerUrl:
+          type: string
+        datasetName:
+          type: string
+      required:
+      - containerUrl
+      - datasetName
+      type: object
+    ExportParticleMode:
+      description: Whether an image of a particle (hybrid) run draws the particles.
+        A client must accept values it does not know.
+      enum:
+      - none
+      - selected
+      type: string
+    ExportPoint:
+      description: "A point in the model's world coordinates, in microns."
+      properties:
+        x:
+          format: double
+          type: number
+        "y":
+          format: double
+          type: number
+        z:
+          format: double
+          type: number
+      required:
+      - x
+      - "y"
+      - z
+      type: object
     ExportProgressType:
       enum:
       - EXPORT_START
@@ -16163,6 +19050,109 @@ components:
       - EXPORT_ASSEMBLING
       - EXPORT_PROGRESS
       type: string
+    ExportRendering:
+      description: "How images are drawn: one display per variable, mirroring, outline\
+        \ thickness, scales, the mesh mode, whether variables are overlaid, and whether\
+        \ particles are drawn."
+      properties:
+        displays:
+          description: "One per variable, in the order of 'variables'."
+          items:
+            $ref: '#/components/schemas/ExportDisplay'
+          type: array
+        mirroring:
+          $ref: '#/components/schemas/ExportMirroring'
+        outlineThickness:
+          description: "The outline thickness of volume variables at membranes, in\
+            \ pixels."
+          format: int32
+          minimum: 0
+          type: integer
+        imageScale:
+          description: Pixels per mesh element.
+          format: int32
+          minimum: 1
+          type: integer
+        membraneScale:
+          description: The membranes' drawing scale; 0 when no membrane variable is
+            drawn.
+          format: int32
+          minimum: 0
+          type: integer
+        meshMode:
+          $ref: '#/components/schemas/ExportMeshMode'
+        overlay:
+          description: Whether all variables are drawn into one image.
+          type: boolean
+        particleMode:
+          $ref: '#/components/schemas/ExportParticleMode'
+      required:
+      - displays
+      - imageScale
+      - membraneScale
+      - meshMode
+      - mirroring
+      - outlineThickness
+      - overlay
+      - particleMode
+      type: object
+    ExportSelection:
+      description: "A spatial selection: branch on 'kind'."
+      discriminator:
+        mapping:
+          volume-point: '#/components/schemas/VolumePointSelection'
+          volume-curve: '#/components/schemas/VolumeCurveSelection'
+          membrane-point: '#/components/schemas/MembranePointSelection'
+          membrane-curve: '#/components/schemas/MembraneCurveSelection'
+        propertyName: kind
+      oneOf:
+      - $ref: '#/components/schemas/VolumePointSelection'
+      - $ref: '#/components/schemas/VolumeCurveSelection'
+      - $ref: '#/components/schemas/MembranePointSelection'
+      - $ref: '#/components/schemas/MembraneCurveSelection'
+      type: object
+    ExportSelections:
+      description: "The values at spatial selections: points and curves (CSV and HDF5\
+        \ only)."
+      properties:
+        kind:
+          description: Always 'selections'.
+          enum:
+          - selections
+          type: string
+        selections:
+          description: "The selections, at least one."
+          items:
+            $ref: '#/components/schemas/ExportSelection'
+          type: array
+      required:
+      - kind
+      - selections
+      type: object
+    ExportSlice:
+      description: "One slice: the plane normal to 'axis' at 'sliceIndex'."
+      properties:
+        kind:
+          description: Always 'slice'.
+          enum:
+          - slice
+          type: string
+        axis:
+          description: "The axis normal to the slice: 0 x, 1 y, 2 z."
+          format: int32
+          maximum: 2
+          minimum: 0
+          type: integer
+        sliceIndex:
+          description: "The slice's index along the axis, from 0."
+          format: int32
+          minimum: 0
+          type: integer
+      required:
+      - axis
+      - kind
+      - sliceIndex
+      type: object
     ExportableDataType:
       enum:
       - ODE_VARIABLE_DATA
@@ -16771,9 +19761,9 @@ components:
             \ access: unknown-user, owner-in-list, duplicate-user, user-id-mismatch,\
             \ members-not-allowed, members-required; for simulation data: unknown-name,\
             \ wrong-domain, unsupported-variable, not-spatial, not-nonspatial, expression-rejected,\
-            \ no-output, no-particles, unsupported-format, unsupported-mesh. More\
-            \ codes may be added: a client treats a code it does not know as a validation\
-            \ failure of that field."
+            \ no-output, no-particles, unsupported-format, unsupported-mesh; for exports:\
+            \ invalid-options, unsupported-selection. More codes may be added: a client\
+            \ treats a code it does not know as a validation failure of that field."
           example: too-long
           type: string
         message:
@@ -16786,10 +19776,11 @@ components:
     FieldValues:
       description: "The values of one variable at one saved time: one value per element\
         \ of the variable's kind (volume elements, membrane elements, or regions),\
-        \ in element index order, or only one subdomain's elements in ascending element\
-        \ index. A value is null where it is missing (outside the variable's domain,\
-        \ or no value stored); NaN and infinities are the strings \"NaN\", \"Infinity\"\
-        , \"-Infinity\"."
+        \ in element index order, or the point's single value for a point variable\
+        \ (a point object's position), or only one subdomain's elements in ascending\
+        \ element index. A value is null where it is missing (outside the variable's\
+        \ domain, or no value stored); NaN and infinities are the strings \"NaN\"\
+        , \"Infinity\", \"-Infinity\"."
       example:
         timeIndex: 3
         valuesVersion: 51be0f9a2c7d4e18
@@ -17246,6 +20237,65 @@ components:
           format: int32
           type: integer
       type: object
+    ImageExportRequest:
+      description: "A GIF or JPEG export: one image per time (and per variable unless\
+        \ overlaid)."
+      properties:
+        simulationId:
+          description: The simulation's id.
+          example: "301234567"
+          type: string
+        jobIndex:
+          description: "The job (scan index), from 0."
+          format: int32
+          minimum: 0
+          type: integer
+        variables:
+          description: "The variables exported, at least one: names of the dataset's\
+            \ variables and functions, or of 'functions'."
+          items:
+            type: string
+          type: array
+        beginTimeIndex:
+          description: "The first time exported, an index into the dataset's times."
+          format: int32
+          minimum: 0
+          type: integer
+        endTimeIndex:
+          description: "The last time exported, an index into the dataset's times,\
+            \ at least beginTimeIndex."
+          format: int32
+          minimum: 0
+          type: integer
+        functions:
+          description: Functions defined for this export only.
+          items:
+            $ref: '#/components/schemas/FunctionDefinition'
+          type: array
+        geometry:
+          allOf:
+          - $ref: '#/components/schemas/ExportGeometry'
+          description: slice or full (with axis).
+          type: object
+        rendering:
+          $ref: '#/components/schemas/ExportRendering'
+        quality:
+          description: "JPEG only (required there): the quality, 0 to 1."
+          format: float
+          maximum: 1
+          minimum: 0
+          type: number
+        labels:
+          $ref: '#/components/schemas/ExportLabels'
+      required:
+      - beginTimeIndex
+      - endTimeIndex
+      - geometry
+      - jobIndex
+      - rendering
+      - simulationId
+      - variables
+      type: object
     IndexPoints:
       description: "Points given by element index: positions in the variable's own\
         \ array (volume elements, membrane elements, or regions for a region variable),\
@@ -17258,7 +20308,8 @@ components:
           example: indices
           type: string
         indices:
-          description: "The element indexes, in the order the answer gives their values."
+          description: "The element indexes, in the order the answer gives their values;\
+            \ for a point variable, 0: the point's single value."
           items:
             format: int32
             type: integer
@@ -17544,6 +20595,126 @@ components:
         versionFlag:
           format: int32
           type: integer
+      type: object
+    MembraneCurveSelection:
+      description: A run of segments along a membrane curve of the viewed slice.
+      properties:
+        kind:
+          description: Always 'membrane-curve'.
+          enum:
+          - membrane-curve
+          type: string
+        name:
+          description: "The selection's name, printed in the export's header; absent\
+            \ for none."
+          type: string
+        start:
+          allOf:
+          - $ref: '#/components/schemas/ExportPoint'
+          description: "The first point of the drawn curve, in microns, printed in\
+            \ the export's header."
+          type: object
+        end:
+          allOf:
+          - $ref: '#/components/schemas/ExportPoint'
+          description: "The last point of the drawn curve, in microns."
+          type: object
+        membraneCurve:
+          description: "The membrane curve's points, in microns, in order."
+          items:
+            $ref: '#/components/schemas/ExportPoint'
+          type: array
+        membraneCurveClosed:
+          description: Whether the membrane curve is closed.
+          type: boolean
+        membraneIndexes:
+          description: "Per segment of the membrane curve, the index it samples: the\
+            \ membrane element for a membrane variable, the membrane region for a\
+            \ membrane-region variable."
+          items:
+            format: int32
+            type: integer
+          type: array
+        beginSegment:
+          description: The first selected segment.
+          format: int32
+          type: integer
+        endSegment:
+          description: The last selected segment.
+          format: int32
+          type: integer
+        directionNegative:
+          description: Whether the selection runs from beginSegment to endSegment
+            in the curve's negative direction.
+          type: boolean
+        variableKind:
+          allOf:
+          - $ref: '#/components/schemas/SelectionVariableKind'
+          description: "The kind of variable sampled: membrane or membrane-region."
+          type: string
+      required:
+      - beginSegment
+      - directionNegative
+      - end
+      - endSegment
+      - kind
+      - membraneCurve
+      - membraneCurveClosed
+      - membraneIndexes
+      - start
+      - variableKind
+      type: object
+    MembranePointSelection:
+      description: "A point on a membrane: one segment of a membrane curve of the\
+        \ viewed slice."
+      properties:
+        kind:
+          description: Always 'membrane-point'.
+          enum:
+          - membrane-point
+          type: string
+        name:
+          description: "The selection's name, printed in the export's header; absent\
+            \ for none."
+          type: string
+        point:
+          allOf:
+          - $ref: '#/components/schemas/ExportPoint'
+          description: "The picked point, in microns, printed in the export's header."
+          type: object
+        membraneCurve:
+          description: "The membrane curve's points, in microns, in order."
+          items:
+            $ref: '#/components/schemas/ExportPoint'
+          type: array
+        membraneCurveClosed:
+          description: Whether the membrane curve is closed.
+          type: boolean
+        membraneIndexes:
+          description: "Per segment of the membrane curve, the index it samples: the\
+            \ membrane element for a membrane variable, the membrane region for a\
+            \ membrane-region variable."
+          items:
+            format: int32
+            type: integer
+          type: array
+        segment:
+          description: The picked segment of the membrane curve.
+          format: int32
+          type: integer
+        variableKind:
+          allOf:
+          - $ref: '#/components/schemas/SelectionVariableKind'
+          description: "The kind of variable sampled: membrane or membrane-region."
+          type: string
+      required:
+      - kind
+      - membraneCurve
+      - membraneCurveClosed
+      - membraneIndexes
+      - point
+      - segment
+      - variableKind
       type: object
     MembraneRegion:
       description: "A membrane region: a connected set of membrane elements between\
@@ -18185,6 +21356,69 @@ components:
       - linked
       - roles
       type: object
+    N5Compression:
+      description: The compression of an N5 export's chunks. A client must accept
+        values it does not know.
+      enum:
+      - raw
+      - bzip
+      - gzip
+      type: string
+    N5DatasetExportRequest:
+      description: "An N5 export of one job: a dataset in a new N5 container."
+      properties:
+        simulationId:
+          description: The simulation's id.
+          example: "301234567"
+          type: string
+        jobIndex:
+          description: "The job (scan index), from 0."
+          format: int32
+          minimum: 0
+          type: integer
+        variables:
+          description: "The variables exported, at least one: names of the dataset's\
+            \ variables and functions, or of 'functions'."
+          items:
+            type: string
+          type: array
+        beginTimeIndex:
+          description: "The first time exported, an index into the dataset's times."
+          format: int32
+          minimum: 0
+          type: integer
+        endTimeIndex:
+          description: "The last time exported, an index into the dataset's times,\
+            \ at least beginTimeIndex."
+          format: int32
+          minimum: 0
+          type: integer
+        functions:
+          description: Functions defined for this export only.
+          items:
+            $ref: '#/components/schemas/FunctionDefinition'
+          type: array
+        compression:
+          $ref: '#/components/schemas/N5Compression'
+        datasetName:
+          description: The dataset's display name.
+          type: string
+        subVolumes:
+          additionalProperties:
+            type: string
+          description: "Sub-volume handle to name, written into the N5 metadata."
+          type: object
+        labels:
+          $ref: '#/components/schemas/ExportLabels'
+      required:
+      - beginTimeIndex
+      - compression
+      - datasetName
+      - endTimeIndex
+      - jobIndex
+      - simulationId
+      - variables
+      type: object
     N5ExportRequest:
       example:
         subVolume:
@@ -18541,6 +21775,14 @@ components:
       - cluster-counts
       - cluster-mean
       - cluster-overall
+      type: string
+    NrrdLayout:
+      description: "How an NRRD export splits its output: one file, one per time,\
+        \ or one per variable. A client must accept values it does not know."
+      enum:
+      - single
+      - by-time
+      - by-variable
       type: string
     OffsetDateTime:
       example: 2022-03-10T12:15:50-04:00
@@ -19300,10 +22542,10 @@ components:
         \ /api/problems/): bad-request (400), validation-failed (400), not-authenticated\
         \ (401), account-not-linked (403), forbidden (403), not-found (404), no-results\
         \ (404), simulation-running (409), too-many-jobs (409), wrong-site (409),\
-        \ document-published (409), curation-transition (409), cursor-expired (410),\
-        \ precondition-failed (412), request-too-large (413), too-large (413), client-too-old\
-        \ (426), too-many-requests (429), internal-error (500), service-unavailable\
-        \ (503)."
+        \ document-published (409), curation-transition (409), not-complete (409),\
+        \ cursor-expired (410), export-expired (410), precondition-failed (412), request-too-large\
+        \ (413), too-large (413), idempotency-key-reused (422), client-too-old (426),\
+        \ too-many-requests (429), internal-error (500), service-unavailable (503)."
       properties:
         type:
           description: "The machine-readable problem type: a relative URI /api/problems/<slug>,\
@@ -20012,6 +23254,17 @@ components:
       - COMPLETED
       - STOPPED
       - FAILED
+      type: string
+    SelectionVariableKind:
+      description: "The kind of variable the selection samples: volume elements, volume\
+        \ regions, post-processing image pixels, membrane elements or membrane regions.\
+        \ A client must accept values it does not know."
+      enum:
+      - volume
+      - volume-region
+      - post-processing
+      - membrane
+      - membrane-region
       type: string
     SharedUser:
       description: "A user the document version is shared with. In a request 'userName'\
@@ -21154,6 +24407,108 @@ components:
           format: double
           type: number
       type: object
+    TableDataType:
+      description: "What a table export reads: the variables' values, or the particles\
+        \ of a particle (hybrid) run. A client must accept values it does not know."
+      enum:
+      - variables
+      - particles
+      type: string
+    TableExportRequest:
+      description: A CSV or HDF5 export of one or more simulations.
+      properties:
+        simulations:
+          description: "The simulations, at least one. The first's first job is the\
+            \ export's own run."
+          items:
+            $ref: '#/components/schemas/TableSimulation'
+          type: array
+        variables:
+          description: "The variables exported, at least one: names of the dataset's\
+            \ variables and functions, or of 'functions'."
+          items:
+            type: string
+          type: array
+        beginTimeIndex:
+          description: "The first time exported, an index into the dataset's times."
+          format: int32
+          minimum: 0
+          type: integer
+        endTimeIndex:
+          description: "The last time exported, an index into the dataset's times,\
+            \ at least beginTimeIndex."
+          format: int32
+          minimum: 0
+          type: integer
+        functions:
+          description: Functions defined for this export only.
+          items:
+            $ref: '#/components/schemas/FunctionDefinition'
+          type: array
+        dataType:
+          $ref: '#/components/schemas/TableDataType'
+        geometry:
+          allOf:
+          - $ref: '#/components/schemas/ExportGeometry'
+          description: "selections, slice or full; for 'variables' only, absent for\
+            \ 'particles'."
+          type: object
+        switchRowsColumns:
+          description: Whether rows and columns are swapped.
+          type: boolean
+        layout:
+          allOf:
+          - $ref: '#/components/schemas/CsvLayout'
+          description: CSV only (required there); absent for HDF5.
+          type: string
+        contextName:
+          description: "Header text: the model or context name."
+          type: string
+        labels:
+          $ref: '#/components/schemas/ExportLabels'
+      required:
+      - beginTimeIndex
+      - dataType
+      - endTimeIndex
+      - simulations
+      - switchRowsColumns
+      - variables
+      type: object
+    TableSimulation:
+      description: "A simulation of a CSV or HDF5 export: the jobs read, and optional\
+        \ header text."
+      properties:
+        simulationId:
+          description: The simulation's id.
+          example: "301234567"
+          type: string
+        jobIndexes:
+          description: "The jobs read, at least one. With several simulations every\
+            \ entry lists the same jobs."
+          items:
+            format: int32
+            type: integer
+          type: array
+        name:
+          description: "Header text: the simulation's name."
+          type: string
+        scanConstantNames:
+          description: "Header text: the scan's constant names."
+          items:
+            type: string
+          type: array
+        scanConstantValues:
+          description: "Header text: per entry of jobIndexes, the values of the scan\
+            \ constants."
+          items:
+            items:
+              type: string
+            type: array
+          type: array
+      required:
+      - jobIndexes
+      - simulationId
+      type: object
     TimeMode:
       enum:
       - TIME_POINT
@@ -22259,6 +25614,126 @@ components:
           type: string
         groupAccess:
           $ref: '#/components/schemas/GroupAccessRep'
+      type: object
+    VolumeCurveSelection:
+      description: "A poly-line sampled through a volume, volume-region or post-processing\
+        \ variable."
+      properties:
+        kind:
+          description: Always 'volume-curve'.
+          enum:
+          - volume-curve
+          type: string
+        name:
+          description: "The selection's name, printed in the export's header; absent\
+            \ for none."
+          example: line 1
+          type: string
+        points:
+          description: "The poly-line's points, in microns, in order: at least two."
+          items:
+            $ref: '#/components/schemas/ExportPoint'
+          type: array
+        variableKind:
+          allOf:
+          - $ref: '#/components/schemas/SelectionVariableKind'
+          description: "The kind of variable sampled: volume, volume-region or post-processing."
+          type: string
+      required:
+      - kind
+      - points
+      - variableKind
+      type: object
+    VolumeExportRequest:
+      description: "An NRRD, UCD, VTK or PLY export of one job."
+      properties:
+        simulationId:
+          description: The simulation's id.
+          example: "301234567"
+          type: string
+        jobIndex:
+          description: "The job (scan index), from 0."
+          format: int32
+          minimum: 0
+          type: integer
+        variables:
+          description: "The variables exported, at least one: names of the dataset's\
+            \ variables and functions, or of 'functions'."
+          items:
+            type: string
+          type: array
+        beginTimeIndex:
+          description: "The first time exported, an index into the dataset's times."
+          format: int32
+          minimum: 0
+          type: integer
+        endTimeIndex:
+          description: "The last time exported, an index into the dataset's times,\
+            \ at least beginTimeIndex."
+          format: int32
+          minimum: 0
+          type: integer
+        functions:
+          description: Functions defined for this export only.
+          items:
+            $ref: '#/components/schemas/FunctionDefinition'
+          type: array
+        geometry:
+          allOf:
+          - $ref: '#/components/schemas/ExportGeometry'
+          description: "NRRD only (required there): slice, or full without axis."
+          type: object
+        layout:
+          allOf:
+          - $ref: '#/components/schemas/NrrdLayout'
+          description: NRRD only (required there).
+          type: string
+        separateHeader:
+          description: "NRRD only (required there): whether the header is a separate\
+            \ file."
+          type: boolean
+        displays:
+          description: "PLY only (required there): one per variable."
+          items:
+            $ref: '#/components/schemas/ExportDisplay'
+          type: array
+        labels:
+          $ref: '#/components/schemas/ExportLabels'
+      required:
+      - beginTimeIndex
+      - endTimeIndex
+      - jobIndex
+      - simulationId
+      - variables
+      type: object
+    VolumePointSelection:
+      description: "A point sampled from a volume, volume-region or post-processing\
+        \ variable."
+      properties:
+        kind:
+          description: Always 'volume-point'.
+          enum:
+          - volume-point
+          type: string
+        name:
+          description: "The selection's name, printed in the export's header; absent\
+            \ for none."
+          example: volume point 1
+          type: string
+        point:
+          allOf:
+          - $ref: '#/components/schemas/ExportPoint'
+          description: "Where the point is, in microns."
+          type: object
+        variableKind:
+          allOf:
+          - $ref: '#/components/schemas/SelectionVariableKind'
+          description: "The kind of variable sampled: volume, volume-region or post-processing."
+          type: string
+      required:
+      - kind
+      - point
+      - variableKind
       type: object
     VolumeRegion:
       description: "A volume region: a connected set of volume elements in one compartment\

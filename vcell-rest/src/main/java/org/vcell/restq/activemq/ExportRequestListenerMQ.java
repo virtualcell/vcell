@@ -71,6 +71,9 @@ public class ExportRequestListenerMQ implements ExportMQInterface {
     ObjectMapper mapper;
 
     @Inject
+    org.vcell.restq.v2.data.ExportV2Runner v2Runner;
+
+    @Inject
     @Channel("publisher-export-request")
     Emitter<String> exportJobEmitter;
 
@@ -98,10 +101,34 @@ public class ExportRequestListenerMQ implements ExportMQInterface {
     public Uni<Void> consumeExportRequest(Message<String> message) {
         try {
             logger.trace("Received export request: {}", message.getPayload());
+            if (ExportRequestV2Message.isV2(mapper.readTree(message.getPayload()))) {
+                // a v2 export (docs/api-v2-exports-postprocessing-design.md §4.3): never read as a v1 job, whose
+                // fields it does not have (the mapper ignores unknown properties, so it would run with nulls)
+                v2Runner.run(mapper.readValue(message.getPayload(), ExportRequestV2Message.class));
+                return Uni.createFrom().completionStage(message.ack());
+            }
             startJob(message);
             return Uni.createFrom().completionStage(message.ack());
         } catch (Exception e) {
             logger.error(e);
+            return Uni.createFrom().completionStage(message.nack(e));
+        }
+    }
+
+    /**
+     * v2 export requests, on their own address (application.properties, publisher-export-request-v2). The v1 channel
+     * above still runs a v2 message it is given, for a rest-data that publishes on the old address during a rollout.
+     */
+    @Incoming("subscriber-export-request-v2")
+    public Uni<Void> consumeExportRequestV2(Message<String> message) {
+        try {
+            if (!ExportRequestV2Message.isV2(mapper.readTree(message.getPayload()))) {
+                throw new IllegalArgumentException("not a v2 export request");
+            }
+            v2Runner.run(mapper.readValue(message.getPayload(), ExportRequestV2Message.class));
+            return Uni.createFrom().completionStage(message.ack());
+        } catch (Exception e) {
+            logger.error("v2 export request refused", e);
             return Uni.createFrom().completionStage(message.nack(e));
         }
     }

@@ -68,7 +68,11 @@ before any is built. So this plan:
   rest of the 23; their designs are decided, §5 Phase 3), the species/reaction dictionary, the testing framework and
   the simulation document (B15), the last three deferred (Phase 4).
 - Still v0-only and used by the desktop: `/events`, `/contactus` (error reports, `ErrorUtils`). `/swversion` left the
-  desktop with `GET /api/v2/version` (D-16, decision C; #2402); it stays on the server for older clients.
+  desktop with `GET /api/v2/version` (D-16, decision C; #2402); it stays on the server for older clients. _Decided
+  2026-12-10 (lead architect, contract-defaults sheet CD-118):_ error reports get a v2 destination,
+  `POST /api/v2/support/error-reports` (public, feature group `support.error-reports`), the same report mailed to VCell
+  support as `/contactus` mails it; the desktop moves to it behind a per-site installer gate once the endpoint has
+  shipped on dev, and `/contactus` stays on the server for released desktops until Phase 8.
 - _Goal set 2026-12-10 (lead architect):_ the Jan 5, 2027 master-line desktop makes no `/api/v0` call, RPC included;
   RPC remains only as a group's fallback (§5.1.1, with the audit of every remaining call site).
 - v0-only and used by the public / monitoring: model pages and downloads (SBML/OMEX/BNGL/diagram
@@ -135,7 +139,9 @@ never ruled. Ruled on 2026-12-10, each as the sheet recommended unless noted:
 - **Recorded in designs not yet built:** CD-48 (post-processing P3's caps answer `413 request-too-large`), CD-51 (a
   signed-out caller's document list defaults to `latest=true`), CD-52 (`ApplicationSummary.mathType` an enum with
   `unknown`), CD-56 (a save waits 10 s for the row lock, as sharing does).
-- **Ruled, built elsewhere:** CD-19, CD-116 and CD-118 (in progress in other PRs). CD-93 (4 active exports a user,
+- **Ruled, built elsewhere:** CD-19 (#2544) and CD-118 (#2545; the desktop switch in draft #2546; the email's sender
+  `vcellserver`, as v0's, lead architect 2026-12-11). CD-116 (2026-12-11): the anonymous byte share stays 96 MiB and the
+  parity gap is accepted (D-20 design §3.3 and D20-6, `RELEASING.md` item 13). CD-93 (4 active exports a user,
   the 256 KB body cap, the `429` `reason` `active-exports`) is recorded in the exports design, not built.
 - **Ruled later the same day** (records only): CD-46 (hosted viewer §4.1–4.2's limits superseded by the time-series
   design), CD-62 (old-constant math never "unchanged", intentionally), CD-65 (strict `If-Match` kept; no ingress
@@ -710,7 +716,8 @@ _Status 2026-12-01:_ steps 1, 2 (2a–2c; `vc_simrunrequest` DDL applied), 4, 5a
 Switch any remaining facades, `GET /api/v2/version` for current clients; v0 `/swversion` stays for old clients
 (D-16, decision C), stop requesting legacy
 tokens, ship a client release, and keep the v0 server path. The desktop's v0 calls still made are `/events`
-and `/contactus` (error reports from `ErrorUtils`; §2); `/swversion` was replaced by `/api/v2/version` (#2402). The desktop's guest login gives way to a session that is
+and `/contactus` (error reports from `ErrorUtils`; §2; its v2 destination is `POST /api/v2/support/error-reports`,
+CD-118, which the desktop uses behind the `_client_errorreports_v2_enabled` installer gate); `/swversion` was replaced by `/api/v2/version` (#2402). The desktop's guest login gives way to a session that is
 not signed in ([`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md) §4, §7 steps 3–6; the hold
 until review round 9 ended with that round, 2026-12-03). Coordinate with the clientgen/installer
 release (desktop installers must match server version).
@@ -985,12 +992,12 @@ there is **no guest bearer token path** in the desktop.
 | G5 | D16, D4 | time plots, region statistics, kymographs, line scans; field viewer `/timeseries`, `/stats`, `/kymograph` | v2 server built (#2511, #2525); desktop #2528 (draft): `vcell.desktop.dataV2.timeSeries` | merge #2528. With its switch on, it still sends to RPC: other formats, contour selections, region-variable statistics, crossings on a region variable, more than 64 series or 65,536 points. Each must be served or refused locally, or the switch is not RPC-free | #2528 |
 | G6 | D18 | post-processing tab, "Data Processing Output" statistics plot, VirtualFRAP import | v2 server #2536 (open); desktop facade not started | the desktop facade (exports design §6, build step 11 for post-processing) behind its own switch | post-processing builder (PP-7) |
 | G7 | D17 (every format but N5) | exports (`ClientExportController`) | design decided; server not built (job table DDL, export pod consumer, X1–X3, the `exportdir-v2` share) | the export facade (exports design §6) behind its own switch. N5 is on v1 `exportN5` today, which the goal allows | exports builder |
-| G8 | B1 `getSpecialUsers` | power-user checks: the scan-count limit (`SimulationWorkspace`), solver options (`SolverTaskDescriptionAdvancedPanel`) | `GET /api/v2/users/me` built (#2508); desktop identity facade (identity design step 3) not built | step 3 (§6 of that design: the facade answers the caller's own claims from `users/me`) | **unowned**: recommended to the EV-1 builder (same design, adjacent steps) |
-| G9 | the legacy token: `getLegacyApiToken` (v1) at every signed-in connect (`RemoteProxyVCellConnectionFactory`) | the RPC and v0 `/events` credential; also the connection's user key | a v1 call, so the goal allows it; `users/me` gives the user key (ID-6) | ID-6 with G8; then request the token only when a group on its fallback needs it | with G8 |
+| G8 | B1 `getSpecialUsers` | power-user checks: the scan-count limit (`SimulationWorkspace`), solver options (`SolverTaskDescriptionAdvancedPanel`) | `GET /api/v2/users/me` built (#2508); desktop identity facade (identity design step 3) not built | step 3 (§6 of that design: the facade answers the caller's own claims from `users/me`) | EV-1 builder. **As built:** switch `vcell.desktop.identityV2` (gate `VCELL_IDENTITY_V2_ENABLED`, on for dev and stage, off for prod until the RC decides); with it on, `getSpecialUsers` answers from `users/me`, no RPC |
+| G9 | the legacy token: `getLegacyApiToken` (v1) at every signed-in connect (`RemoteProxyVCellConnectionFactory`) | the RPC and v0 `/events` credential; also the connection's user key | a v1 call, so the goal allows it; `users/me` gives the user key (ID-6) | ID-6 with G8; then request the token only when a group on its fallback needs it | with G8. **As built** (same switch as G8): the user from `users/me`; the token is requested at the first RPC or v0 `/events` read, so with every other switch on (events included) it is never requested |
 | G10 | B9, B12, B13 (`getUserReactionStepInfos`), B18; B8 and B10 only through `ClientDocumentManager` methods with no caller | species and reaction search (`DatabaseSearchPanel`, `SpeciesQueryPanel`), the reaction wizard (`DBReactionWizardPanel`) | v2 server built (2026-12-10; `/api/v2/dictionary/…`, database-families design §2.9); desktop: `vcell.desktop.dictionaryV2` (gate `VCELL_DICTIONARY_V2_ENABLED`, on for dev and stage, off for prod) | thin v2 port (D-21, amended) behind its switch; delete the dead B8 and B10 paths | dictionary builder |
 | G11 | B5 (every `TestSuiteOP` but `ModelGeometryOP`), B15, B16, B17 | testing framework window (`ClientMDIManager`, `TestingFrameworkWindowManager`) | none, by decision | remove the UI (D-21, amended). This also removes the desktop's only remote merged datasets (`MergedDataInfo`; DM-16), which go to RPC | dictionary builder |
 | G12 | S4 `getSimpleJobStatus` | the jobs dialog (`ViewJobsPanel`) | v2 #7 `listMySimulationJobs`, used for every query the dialog builds (it names the caller and sets only job states and an optional submit range). The RPC branch is reached only with no caller, i.e. not signed in, where it is refused locally | replace the RPC branch with a refusal; move S4 to `PROXY_METHODS_NOT_LIVE` | **built 2026-12-10 (#2551)**, with the testing-framework removal |
-| G13 | v0 `/events` | the signed-in session's heartbeat; completion of RPC exports; results of RPC "background" time series; broadcasts from `tools/release/send-broadcast.sh` | v2 `listMyEvents` and the announcement are already polled (run-control 8b) | EV-1 (v2 poll as the heartbeat), then EV-2 (stop the v0 poll), gated on the export and time-series switches (fallback rule 5). From then on, operators reach master-line desktops with the v2 announcement only | EV-1 builder |
+| G13 | v0 `/events` | the signed-in session's heartbeat; completion of RPC exports; results of RPC "background" time series; broadcasts from `tools/release/send-broadcast.sh` | v2 `listMyEvents` and the announcement are already polled (run-control 8b) | EV-1 (v2 poll as the heartbeat), then EV-2 (stop the v0 poll), gated on the export and time-series switches (fallback rule 5). From then on, operators reach master-line desktops with the v2 announcement only. _2026-12-11:_ the operator tool sends it, `send-broadcast.sh --to v2` (or `--to both` while 8.1 desktops remain; `tools/release/README.md`, "Notices to desktops"), with an administrator's access token from the site's Swagger UI | EV-1 builder |
 | G14 | v0 `/contactus` | error reports (`ErrorUtils`), signed in or not | v2 `POST /api/v2/support/error-reports` (#2545, open); desktop #2546 (draft): `vcell.desktop.errorReportsV2` | merge both | CD-118 builder |
 | G15 | S1–S3, B2, B6, B11, B19–B23, `ModelGeometryOP`; `/swversion` | run control, status, sharing, curation, references, preferences, geometry lookup; version check | v2, used, no RPC path (D-25; #2390, #2402) | — | done |
 | G16 | dead client stubs: B6 and B8/B10 in `ClientDocumentManager`, D19 and D20 in `LocalDataSetControllerMessaging`, B14 in `HybridSolverTester` (a vcell-core tool not reachable from the desktop UI) | none | — | delete with Phase 6's dead-stub cleanup | main session, after the RC |
@@ -1007,7 +1014,7 @@ publications (v1), the BioModels database browser (an external service), and the
   and v1 as today, and there is no parity gap with 8.1 guests.
 - **G5** and **G2** are RPC-free only once their edge cases are served or refused. Today, a switch turned on still
   sends those requests to RPC.
-- **G8, G9 and G12** have no owner. Each is small.
+- **G8 and G9** were built by the EV-1 builder behind their own switch, `vcell.desktop.identityV2`: a separate switch from events, because a `users/me` failure blocks sign-in and so needs its own prod kill switch. G12 is built (#2551).
 
 ### 5.2 Independent reviews
 

@@ -40,6 +40,8 @@ public class CapabilitiesService {
             Map.entry(Capabilities.FEATURE_DICTIONARY_REACTIONS, Capabilities.AREA_CORE),
             // Phase 5 (run control, status, jobs, events, announcement): added by the PR that completes its step 7 (§4.1)
             Map.entry(Capabilities.FEATURE_SIMULATIONS_RUNS, Capabilities.AREA_CORE),
+            // error reports for VCell support, in place of /api/v0/contactus (contract-defaults sheet CD-118)
+            Map.entry(Capabilities.FEATURE_SUPPORT_ERROR_REPORTS, Capabilities.AREA_CORE),
             Map.entry(Capabilities.FEATURE_DATA_DATASET_INFO, Capabilities.AREA_DATA),
             Map.entry(Capabilities.FEATURE_DATA_MESH, Capabilities.AREA_DATA),
             Map.entry(Capabilities.FEATURE_DATA_FIELD_VALUES, Capabilities.AREA_DATA),
@@ -52,7 +54,9 @@ public class CapabilitiesService {
             // time series, region statistics and line scans, thin v2 (docs/api-v2-time-series-design.md §3)
             Map.entry(Capabilities.FEATURE_DATA_TIME_SERIES, Capabilities.AREA_DATA),
             // post-processing results, thin v2 (docs/api-v2-exports-postprocessing-design.md §5), while switched on
-            Map.entry(Capabilities.FEATURE_DATA_POST_PROCESSING, Capabilities.AREA_DATA));
+            Map.entry(Capabilities.FEATURE_DATA_POST_PROCESSING, Capabilities.AREA_DATA),
+            // exports, thin v2 (docs/api-v2-exports-postprocessing-design.md §4), while switched on (default off)
+            Map.entry(Capabilities.FEATURE_DATA_EXPORTS, Capabilities.AREA_DATA));
 
     /** The VCell software version, as {@code /api/v0/swversion} reports it ({@code PropertyLoader.vcellSoftwareVersion}). */
     @ConfigProperty(name = "vcell.softwareVersion")
@@ -70,6 +74,10 @@ public class CapabilitiesService {
     @ConfigProperty(name = "vcell.api.data.post-processing", defaultValue = "true")
     boolean postProcessingServed;
 
+    /** {@code vcell.api.data.exports.enabled}: off (the default), {@code data.exports} is not listed (its endpoints answer 404). */
+    @ConfigProperty(name = "vcell.api.data.exports.enabled", defaultValue = "false")
+    boolean exportsServed;
+
     /** The API areas this site serves, sorted: {@code vcell.api.site-areas}, by default {@code vcell.api.areas} (D-22). */
     public List<String> servedAreas() {
         return apiAreas.siteAreas();
@@ -81,6 +89,7 @@ public class CapabilitiesService {
         return FEATURE_GROUPS.entrySet().stream()
                 .filter(e -> areas.contains(e.getValue()))
                 .filter(e -> postProcessingServed || !e.getKey().equals(Capabilities.FEATURE_DATA_POST_PROCESSING))
+                .filter(e -> exportsServed || !e.getKey().equals(Capabilities.FEATURE_DATA_EXPORTS))
                 .map(Map.Entry::getKey)
                 .sorted()
                 .toList();

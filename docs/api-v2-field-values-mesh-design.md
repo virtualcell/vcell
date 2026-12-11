@@ -437,8 +437,9 @@ New catalogue entry (additive, style §9.3), the one the time-series plan alread
 Existing types:
 
 - `validation-failed` 400: `timeIndex` not in `info.times` (code `out-of-range`), unknown `variable` or `subdomain`
-  (`unknown-name`), `subdomain` of another kind than the variable's domain (`wrong-domain`), a post-processing or
-  contour variable (`unsupported-variable`, until its group), a non-spatial dataset (`not-spatial`), a function body
+  (`unknown-name`), `subdomain` of another kind than the variable's domain (`wrong-domain`), a contour variable or a
+  point function (`unsupported-variable`; post-processing variables are served since VD-5, stored point variables since
+  FM-20, and a `subdomain` with either is `invalid-value`), a non-spatial dataset (`not-spatial`), a function body
   in #8 that fails to parse or bind (`expression-rejected` as a code here; the time-series group decides whether it is
   a type), more than 50 functions (`too-many`). A body over 64 KB is `413 request-too-large` and the work limit `413
   too-large` (_2026-12-10, CD-106_).
@@ -698,7 +699,8 @@ so a job change or a function edit no longer re-reads the mesh.
     moving boundary) over #4 (+ #5, #6 with all columns for a `cartesian` mesh); Chombo (FM-8), COMSOL and
     non-spatial results, and a mesh kind other than `cartesian`/`moving-boundary`, on RPC. D15: formats with fields
     (`FIELD_FORMATS`); a variable `info` lists, of a kind in `FIELD_KINDS` and not a post-processing function
-    (`functionOrigin`), over #7; any other kind (post-processing, contour, non-spatial, point, undetermined) on RPC;
+    (`functionOrigin`), over #7; any other kind (post-processing, contour, non-spatial, point, undetermined) on RPC
+    (_post-processing (G2 (a)) and a stored point variable (FM-20) over #7 with #2554_);
     an `OutputContext` function not stored with the results over #8. D13: formats with a mesh, over #9.
     **Default taken: a finite volume mesh the server answers `400 unsupported-mesh` for** (contour elements, no
     regions, §2.6) **goes to RPC**: `info.meshes` does not tell it apart from a served one, so the facade decides from
@@ -934,6 +936,7 @@ Step 9's facade therefore switches as built (§9 row 9).
 | FM-17 | Feature groups | `data.mesh`, `data.field-values`, `data.particles` (area `data`) | the desktop switches each independently (DM-12). _This rationale is superseded for the desktop by plan D-25 (2026-12-02): the desktop reads no feature groups; the groups stay for pyvcell and the hosted viewer_ | decided (default) |
 | FM-18 | NFSim results' `format` | **`nonspatial`**, as ODE results: no spatial fields, mesh endpoints `404` (no mesh), field reads `400 not-spatial`; `outputs.nfsimMolecularConfigurations` unchanged | they have no mesh; step 5 (#2407) found them reading as `finite-volume` with no spatial fields, a format whose mesh and fields they do not have. Recorded in the dataset-metadata design §2.2 (`format` values); `resultsVersion` representation `dataset-info/3` (`dataset-info/4` since the non-spatial results design §3.4) | decided 2026-12-03 (lead architect) |
 | FM-19 | Step 6 defaults (#2415) | **Accepted as built**, 2026-12-03: (a) the request-validation codes and the `500 internal-error` for a stored function that fails to evaluate (§2.6); (b) a second reusable schema, `Float64OrNull` (`anyOf` of a nullable number and the `NaN`/`Infinity`/`-Infinity` strings), for values that may be missing, because OpenAPI 3.0.3 applies `nullable` only beside a `type` in the same schema, so the guide's `allOf` form does not admit `null` (style guide §2.5); (c) vcell-api-dto may contain annotation types (`DtoArchitectureTest`), for the `@Float64` marker; (d) the membrane metrics' change to `Float64OrNull` is a deliberate breaking change (`api-breaking-change`, the endpoint had shipped only to dev) | lead architect |
+| FM-20 | Point variables (G2, 2026-12-11) | **Served.** A stored `point` variable (a moving boundary point object's position: `DiffEquMathMapping` makes `PointVariable`s for a point object with point kinematics, the solver writes each as a one-value `Point` dataset per time, `MovingBoundarySimDataReader` lists it as `Point_VariableType`) is answered by #7 and #8 as RPC D15 answers it: one value, `kind: point`, `vcell.rowCount` 1, nothing masked, `meshId` the time's mesh, a reservation of one value, the `ETag` from the time's `stat`s as any stored variable's. The time-series query accepts it with `indices: [0]` (its array is one value; any other index `out-of-range`), read a whole block at a time as every moving boundary series is (RPC's indexed read fails for it, as for every moving boundary variable, time-series design §4.2a item 7). Not served: a function of kind `point` (no solver writes one; RPC sizes it by its arguments), a client function of kind `point` (#8's `FunctionDefinition.kind` stays a field kind), region statistics and line scans of a point variable (`unsupported-variable`). **Contract defaults taken by the coordinator, overturnable by the lead architect:** (1) the `FieldValues` and `IndexPoints.indices` descriptions name the point's single value (the only spec change besides the kind being accepted); (2) `subdomain=` with a point variable is `400 invalid-value` (field `subdomain`), as for a post-processing variable (VD-5). Fixture `mb_point_1005` (vcell-core test resources): `mb_1737498523`'s input with a moving point added, run by MovingBoundary_x64 1.0.5. Tests: `FieldValuesResourceTest.pointVariablesAreTheirOneValueAsRpcAnswersThem`, `TimeSeriesResourceTest.aPointVariablesTimeSeriesIsItsOneValueAtEachTime`, `FieldRequestsTest`. The desktop routes `point` to #7 in #2554 | coordinator (default) |
 
 ### 8.2 Open questions (no defensible default)
 

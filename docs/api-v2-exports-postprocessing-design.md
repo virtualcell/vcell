@@ -544,6 +544,10 @@ desktop ◀─listMyEvents── export-job events      desktop ◀─GET X2─�
   publisher for it (a runtime-enabled channel, as `rest` has for optimization); the export pod's consumer handles both
   v1 messages and v2 messages (a `version` field on the message). The JMS/ActiveMQ Classic path in the data pod gets
   no v2 traffic (MESSAGING.md: no investment in Classic).
+  _Changed 2026-12-11:_ v2 requests travel on an Artemis address of their own, `export.request.v2` (anycast, broker
+  defaults), consumed by the export pod's `subscriber-export-request-v2`. Measured: the v1 address's settings in
+  vcell-fluxcd's broker.xml drop any request no consumer takes within 100 ms, and share out the requests sent while
+  the export pod is down among two queues nobody reads (MESSAGING.md §5). The v1 consumer still runs a v2 message.
 - **The consumer registers the job's owner** with SEEC (today only the producer does, `addExportJobToQueue`, in the
   same pod). Without it `fireExportEvent` throws "Did not find entry", so this is a required change, tested.
 - **Row updates** go with the event writer: the same hand-off thread that writes `vc_eventlog` also updates the job
@@ -873,7 +877,7 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
 2. **Job table.** `vc_exportjob` DDL (approved 2026-12-09, EX-3; rehearsed on dev first, prod only with the lead
    architect's permission for the release; `database-design-patterns.md` DDL log),
    `ExportJobDbDriver`, the `site` filter, cleanup of rows after 90 days (core pods, as `EventLogCleanup`).
-   _Store built 2026-12-10, DDL not yet applied:_ `ExportJobTable`, `ExportJobDbDriver`, `ExportJobDBTopLevel`,
+   _Store built 2026-12-10; DDL applied 2026-12-11; `request` and `problem` stored as ASCII (prod is WE8MSWIN1252):_ `ExportJobTable`, `ExportJobDbDriver`, `ExportJobDBTopLevel`,
    `ExportJobSqlTest` (both databases); the apply and undo scripts, rehearsed, in `database-design-patterns.md`'s DDL
    log. Column names follow the schema's convention (`serverID`, `ownerRef`, `simRef`, `dataSimRef`, `createDate`, …).
    **The idempotency key is never NULL** (`"none <id>"` for a request without one): Oracle treats `(owner, NULL)` twice
@@ -889,9 +893,41 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
 4. **Export pod.** The v2 consumer on `export-request` (message `version`), owner registration with SEEC, the v2
    directory, the row updates on the writer thread, `vcell.export.timeout`, the retention sweeper. Tests with the
    embedded broker (`ExportRequestTest`'s setup).
+   _Built 2026-12-11 (consumer):_ `ExportV2Runner` (exporter build only), `ExportJobRowUpdater`, SEEC
+   `registerV2Job`, `ExportServiceImpl.makeRemoteFile(..., exportBaseDir, exportBaseURL)`, `ExportJobDBTopLevel.claim`;
+   `ExportV2RunnerTest`. Choices: the pod **claims** the row (`assembling` → `started`, a conditional update) before
+   anything else and runs only on success, so a redelivery, or a message delivered after rest-data's publish timed
+   out and failed the row, is never run (review of #2569); the row, the re-resolution as the creator (access, results,
+   functions) and the export run on the managed executor, never the messaging thread; a refusal before the run fails
+   the row with its problem text; the failure text after the run is the exporter's message, as RPC shows it; the
+   completed file's location is X3's URL on `vcell.s3.export.baseURL`. From the review of #2570: exports run on the
+   pod's own pool (`vcell.export.concurrency`, default 2), their timeout counted from their start, the thread
+   interrupted past it; the file's size is measured on the export's thread, not the event writer's; a failed
+   `client-status` send no longer stops the event-log and row update; a run that fails fails its row directly too;
+   final row updates are retried; rest-data fails a job whose publish did not confirm only while it is unclaimed
+   (`failIfUnclaimed`; claimed, the answer is `202`); a sweep (`vcell.export.stale-sweep.enabled`, default on, every
+   `vcell.export.stale-sweep-every`, 10 min) fails this site's jobs unchanged for the timeout plus an hour. A timed-out
+   export's late file stays in its job's directory under a failed row (X3 refuses it); the retention sweeper is the
+   step that removes files. **Not yet:** display masks (§4.2: images and
+   animations run without one), N5 under random keys (§4.7: a v2 N5 job fails), the retention sweeper (§4.5).
 5. **X1-X3 in rest-data.** The twelve per-format X1 endpoints (EX-1), each taking its family's request, the
    publisher channel, `AccessPolicy` on every simulation, idempotency, limits, X2, X3 (streaming, `Range`),
    `data.exports`. §7.1 and §7.2 for exports.
+   _Built 2026-12-11 (rest-data side):_ `ExportsResource` (twelve X1 operations, X2, X3), `ExportJobsService`,
+   `ExportBodyLimit` (switch, sign-in, `411` and `413` before the body is read), `ExportRequestPublisher` on its own
+   channel `publisher-export-request-v2` to `export.request.queue` (the address the export pod's subscriber consumes on
+   deployed sites; _changed 2026-12-11:_ to `export.request.v2`, §4.3), `vcell.api.data.exports.enabled` (default off). The message carries only `version`, the job id,
+   the site and the format: the export pod reads the request from the row. The v1 consumer acks and logs a v2 message
+   until step 4's consumer handles it (a v1 parse would run it with null fields). Choices made while building: access
+   is decided by resolving each simulation with its first job, and every other job index is checked against the job
+   count (§4.6), with at most 10,000 (simulation, job) pairs per table export (`413`); the time range and variable
+   names are checked against the first simulation's `info` only; a replay compares the format as well as the request
+   hash; X3 answers `409 not-complete` for a failed job too; the expiry is honoured from `expireDate` even before the
+   sweeper removes the file, and a file missing from the directory is `410`; X3 reads in 64 KB chunks on the storage
+   workers (DM-9), retrying a refused chunk for up to 90 s before cutting the response short. Tests:
+   `ExportsResourceTest` (68: the access matrix, a multi-simulation table export with one unreadable simulation,
+   every `invalid-options` row on each path, the other codes, caps, idempotency, a broker refusal, `304`s, `Range`,
+   `409`/`410`, N5, the access re-check at download, one message through the test broker) and `ExportsSwitchedOffTest`.
 6. **P1-P3.** `info.outputs.postProcessing`, `data.post-processing`, §7.1 and §7.2 for post-processing.
    _Built 2026-12-10:_ `PostProcessingResource` and `PostProcessingReader` (every read is
    `DataSetControllerImpl.doDataOperation` on a storage worker), `vcell.api.data.post-processing` (default on; off,
@@ -903,6 +939,13 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
    time; and a body over 64 KB (field `body`, code `too-many`) is reached long before the 65,536-index limit (each
    index takes at least two bytes of JSON; about 20,000 small indices fit). _Conformed 2026-12-10 to CD-48 with
    CD-106:_ the body, 16 variables and 65,536 indices each answer `413 request-too-large` (they were `400 too-many`).
+   _Added 2026-12-11 (coordinator default, for Jim to confirm):_ P1 takes an optional `statisticsFromTimeIndex`. The
+   statistics' values start at that time and carry as many whole times as fit within `json-max-values`; at or past the
+   last time, the statistics' names and units without values. So the facade reads the times and images without the
+   statistics, and an info operation pages through statistics RPC answers but one response cannot carry (§5.3's
+   P1 cap made every post-processing operation of such a run fail over v2). One optional parameter on the existing
+   operation, no DTO change: the smaller contract change than a statistics endpoint or a variable-subset filter (a
+   subset would still exceed the cap for one channel over many times). Absent, P1 answers as before.
 7. **Clients and contract.** `tools/openapi-clients.sh --update-spec`, the three clients, `mvn compile test-compile
    -pl vcell-rest -am`; manifest: v1 `exportN5` → `replaced` by `createN5Export`, `exportStatus` → `replaced` by
    `getExport` (with `listMyEvents`); the "v2 operations that replace v0 or RPC" rows for D17 and D18.

@@ -342,6 +342,35 @@ public class SimulationDataStore {
     }
 
     /**
+     * The number of jobs of a simulation (its scan count), or -1 if it has no row: for an export, which checks every job
+     * index it names against it (docs/api-v2-exports-postprocessing-design.md §4.6) after {@link #resolve} has decided
+     * access on the simulation and resolved one of its jobs.
+     */
+    public int jobCount(KeyValue simulationKey) throws DataAccessException, SQLException {
+        SimulationRow row = simulationRow(simulationKey);
+        return row == null ? -1 : row.scanCount;
+    }
+
+    /**
+     * {@link AccessPolicy#canReadResults}: whether {@code caller} may still read a simulation's results (an export's
+     * download re-checks it on every simulation the export read, EX-7).
+     */
+    public boolean canReadResults(User caller, KeyValue simulationKey) throws DataAccessException, SQLException {
+        return accessPolicy.canReadResults(caller, simulationKey);
+    }
+
+    /**
+     * Runs {@code read} on a storage worker of the data area (DM-9): for storage that is not simulation results, such as
+     * the v2 export directory, which is NFS mounted as hard as simulation storage.
+     *
+     * @throws org.vcell.restq.v2.problems.ServiceUnavailableException every worker is busy, or the read did not finish
+     *                                                                   in time
+     */
+    public <T> T onStorageWorker(String what, java.util.concurrent.Callable<T> read) throws DataAccessException {
+        return workers().call(what, read);
+    }
+
+    /**
      * The data share of a request that resolved {@code caller} (D20-2, D20-6): anonymous for no token or an unlinked
      * login. Asked here, on the request's thread, so the share can bind what it needs of the request (step 1's buckets).
      */
@@ -605,6 +634,13 @@ public class SimulationDataStore {
     public HeldRead<org.vcell.api.dto.data.PostProcessingInfo> postProcessingInfo(ResolvedDataset dataset)
             throws DataAccessException {
         return postProcessingReader().info(dataset);
+    }
+
+    /** P1 a page of statistics at a time ({@code statisticsFromTimeIndex}). */
+    public HeldRead<org.vcell.api.dto.data.PostProcessingInfo> postProcessingInfo(ResolvedDataset dataset,
+                                                                                   Integer statisticsFrom)
+            throws DataAccessException {
+        return postProcessingReader().info(dataset, statisticsFrom);
     }
 
     /** P1's {@code ETag}, from {@code stat}s. */

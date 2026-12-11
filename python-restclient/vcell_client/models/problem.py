@@ -30,7 +30,7 @@ except ImportError:
 
 class Problem(BaseModel):
     """
-    RFC 9457 problem details: the body of every /api/v2 error, sent as application/problem+json. Clients branch on 'type'. Problem types (under /api/problems/): bad-request (400), validation-failed (400), not-authenticated (401), account-not-linked (403), forbidden (403), not-found (404), no-results (404), simulation-running (409), too-many-jobs (409), wrong-site (409), document-published (409), curation-transition (409), cursor-expired (410), precondition-failed (412), request-too-large (413), too-large (413), client-too-old (426), too-many-requests (429), internal-error (500), service-unavailable (503).
+    RFC 9457 problem details: the body of every /api/v2 error, sent as application/problem+json. Clients branch on 'type'. Problem types (under /api/problems/): bad-request (400), validation-failed (400), not-authenticated (401), account-not-linked (403), forbidden (403), not-found (404), no-results (404), simulation-running (409), too-many-jobs (409), wrong-site (409), document-published (409), curation-transition (409), not-complete (409), cursor-expired (410), export-expired (410), precondition-failed (412), request-too-large (413), too-large (413), idempotency-key-reused (422), client-too-old (426), too-many-requests (429), internal-error (500), service-unavailable (503).
     """ # noqa: E501
     type: StrictStr = Field(description="The machine-readable problem type: a relative URI /api/problems/<slug>, stable once published, or 'about:blank' for a plain HTTP status.")
     title: StrictStr = Field(description="Fixed human-readable label of the problem type.")

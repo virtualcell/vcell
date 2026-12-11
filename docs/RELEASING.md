@@ -449,6 +449,11 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
       about 60 requests in flight). _Accepted 2026-12-09 (lead architect), from the dev trial (D-20 design §4.1.4):_
       40 rps, burst ×5 (200), 96 connections. A class's `429`s from the app's token bucket on dev's single `rest-data`
       pod are acceptable for this release ("leave it, watch"; prod runs 2 replicas).
+    - _Decided 2026-12-11 (lead architect, CD-116):_ the anonymous share of in-flight bytes **stays 96 MiB** of 256 MiB
+      (D20-6), and the gap against 8.1 guests is **accepted**: **functions with field arguments on public 3D results
+      above roughly 3.5–5M elements need sign-in.** Every stored variable, and every function without field arguments,
+      of the 98 public spatial results measured on dev reads signed out (a stored field of 10.06M elements reserves
+      99.8 MB); only such functions on the two largest need sign-in (D-20 design §3.3, measured 2026-12-10).
 14. **Move the RPC wire-compatibility baseline to the release tag**, once the release is tagged
     ([`rpc-wire-compatibility.md`](rpc-wire-compatibility.md), "Moving the baseline at a release"): set
     `vcell-server/src/test/resources/rpc-wire/baseline-ref` to the tag, rewrite the golden samples from a checkout of
@@ -551,8 +556,8 @@ kept for further rehearsals with 8.1 or older desktops):
 | When | Channel | Reaches | How it shows on 8.1 |
 |---|---|---|---|
 | 1–2 weeks before (decided 2026-12-06): one email, no reminder, sent by the lead architect | Email | users active in the last 6 months (logged in or ran simulations) | — |
-| Notice period | Broadcast (`tools/release/send-broadcast.sh <ns> "<text>"`, `clear` to remove) | signed-in desktops | a modal info dialog, at once and at every fresh login while set (not on Reconnect); no title on macOS; the URL cannot be clicked. Guests miss it (their `/events` polling fails against master) |
-| Notice period | Announcement (`PUT /api/v2/admin/announcement` as an admin, `DELETE` to clear; EV-3) | master-line desktops (8.3), signed in or not. **The only notice a master-line desktop with the events switch on (`vcell.desktop.eventsV2`, on for dev and stage) sees**: it reads no v0 broadcasts | not shown (8.1 reads v0 only); send both when both lines must hear it |
+| Notice period | Broadcast (`tools/release/send-broadcast.sh <ns> "<text>"`, `clear` to remove; `--to both` sends the announcement below in the same command) | signed-in desktops | a modal info dialog, at once and at every fresh login while set (not on Reconnect); no title on macOS; the URL cannot be clicked. Guests miss it (their `/events` polling fails against master) |
+| Notice period | Announcement (`tools/release/send-broadcast.sh --to v2 <ns> "<text>"`, i.e. `PUT /api/v2/admin/announcement` as an admin, `clear` to remove; EV-3. The admin token and usage: `tools/release/README.md`, "Notices to desktops") | master-line desktops (8.3), signed in or not. **The only notice a master-line desktop with the events switch on (`vcell.desktop.eventsV2`, on for dev and stage) sees**: it reads no v0 broadcasts | not shown (8.1 reads v0 only); send both when both lines must hear it: `send-broadcast.sh --to both <ns> "<text>"` (prod adds `--confirm-prod`) |
 | Notice period | Alert page `https://vcell.org/webstart/VCell_alert/VCell_Alert.html` | every desktop on every site, guests included | its `<title>` blinks as a red "Administrator Notification" line on the bottom row for about 45 s; clicking it opens the page, which carries the full explanation and the download links. A 404 hides it, so publishing the page reaches prod too: it is an announcement step |
 | Cutover | Updater offer: the new installers published to `webstart/Rel` | everyone who starts the desktop | the standard "New version available" wizard at startup, before login; the user can decline |
 | Cutover | `VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE` | every 8.1 login, guests included | the version-mismatch warning, then "Server connection failed:" and the message |
@@ -568,7 +573,11 @@ Steps, each for prod with the lead architect's permission (plan §5.1 rule 1):
 1. **Advance notice.** The one announcement email (1–2 weeks before; VCell 8.3 on Jan 5, the update is required this
    time, from now on many server updates will not require a desktop update per
    [`rpc-wire-compatibility.md`](rpc-wire-compatibility.md), the guest account is gone), the broadcast, and the alert
-   page, as in the table above. Clear the broadcast and take the alert page down after the cutover.
+   page, as in the table above. Clear the broadcast and take the alert page down after the cutover. Prod runs 8.1
+   until the cutover, so it has no v2 announcement yet: the prod notice goes the legacy way
+   (`send-broadcast.sh --confirm-prod prod "<text>"`); notices after the cutover use `--to both` (which path a prod
+   desktop reads depends on prod's events switch, decided at the RC). Dev and stage, which already run the master
+   line, take `--to both` now.
 2. **At the cutover**, with the master-line release: set `VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE` in prod's
    `api.env` in the same change, with the recommended text above. Leave `VCELL_CLIENT_MINIMUM_VERSION` out of this
    change. Merging vcell-fluxcd #75 has two traps, the `/api/v0/` Ingress and the merge order: follow

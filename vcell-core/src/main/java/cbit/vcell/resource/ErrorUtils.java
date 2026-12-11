@@ -141,11 +141,52 @@ public class ErrorUtils {
         private void appendLegacyBody(StringBuilder sb){
             String log = normalizeNewlines(nullToEmpty(exceptionMessage)).trim();
             String trace = normalizeNewlines(nullToEmpty(stackTrace)).trim();
-            if (log.length() > MIN_DEDUPE_LENGTH && trace.contains(log)){
-                trace = trace.replace(log, LOG_MOVED_MARKER);
+            if (log.length() > MIN_DEDUPE_LENGTH){
+                trace = replaceAll(trace, log, LOG_MOVED_MARKER);
             }
             appendSection(sb, "Exception chain and stack trace", trace);
             appendSection(sb, "Client log", log);
+        }
+
+        /**
+         * {@code text} with every occurrence of {@code target} replaced, as {@code String.replace} does, in time linear in
+         * their lengths (Knuth-Morris-Pratt), whatever the report holds.
+         */
+        static String replaceAll(String text, String target, String replacement){
+            int m = target.length();
+            if (m == 0 || text.length() < m){
+                return text;
+            }
+            int[] fail = new int[m];
+            for (int i = 1, k = 0; i < m; i++){
+                while (k > 0 && target.charAt(i) != target.charAt(k)){
+                    k = fail[k - 1];
+                }
+                if (target.charAt(i) == target.charAt(k)){
+                    k++;
+                }
+                fail[i] = k;
+            }
+            StringBuilder out = null;
+            int copiedTo = 0;
+            for (int i = 0, k = 0; i < text.length(); i++){
+                while (k > 0 && text.charAt(i) != target.charAt(k)){
+                    k = fail[k - 1];
+                }
+                if (text.charAt(i) == target.charAt(k)){
+                    k++;
+                }
+                if (k == m){
+                    int start = i - m + 1;
+                    if (out == null){
+                        out = new StringBuilder(text.length());
+                    }
+                    out.append(text, copiedTo, start).append(replacement);
+                    copiedTo = i + 1;
+                    k = 0;   // non-overlapping, left to right, as String.replace
+                }
+            }
+            return out == null ? text : out.append(text, copiedTo, text.length()).toString();
         }
 
         /** Short enough that a coincidental match would not matter; long enough to be the log. */

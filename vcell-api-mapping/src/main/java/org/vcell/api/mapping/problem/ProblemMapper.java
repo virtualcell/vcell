@@ -127,9 +127,9 @@ public final class ProblemMapper {
         return switch (type) {
             case NOT_FOUND -> new ObjectNotFoundException(message);
             case NOT_AUTHENTICATED, ACCOUNT_NOT_LINKED, FORBIDDEN -> new PermissionException(message);
-            case BAD_REQUEST, VALIDATION_FAILED, REQUEST_TOO_LARGE -> new IllegalArgumentException(message);
+            case BAD_REQUEST, VALIDATION_FAILED, REQUEST_TOO_LARGE, IDEMPOTENCY_KEY_REUSED -> new IllegalArgumentException(message);
             case NO_RESULTS, TOO_LARGE, SIMULATION_RUNNING, TOO_MANY_JOBS, WRONG_SITE, DOCUMENT_PUBLISHED,
-                 CURATION_TRANSITION, CURSOR_EXPIRED, PRECONDITION_FAILED, CLIENT_TOO_OLD, TOO_MANY_REQUESTS, INTERNAL_ERROR,
+                 CURATION_TRANSITION, NOT_COMPLETE, CURSOR_EXPIRED, EXPORT_EXPIRED, PRECONDITION_FAILED, CLIENT_TOO_OLD, TOO_MANY_REQUESTS, INTERNAL_ERROR,
                  SERVICE_UNAVAILABLE, UNKNOWN ->
                     new DataAccessException(message);
         };

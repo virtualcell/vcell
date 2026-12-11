@@ -455,6 +455,10 @@ of stored variables; line scans, with and without membrane crossings.
    values at every point and time, and to RPC's answer wherever RPC answers (large regions, line scans; D4 reads a
    whole block and works). Production (Loki, namespace prod, container data, 30 days to 2026-12-09): no occurrence
    of the failure's signature.
+   _Point variables (FM-20, 2026-12-11):_ a stored `point` variable (a moving boundary point object's position) is
+   served by `time-series/query` with `indices: [0]`, its array being one value (`arraySize`); any other index is
+   `out-of-range`. Read the same whole-block way, its values equal RPC's D15 blocks at every time, while RPC's own D16
+   fails for it as above. Region statistics and line scans of a point variable stay `unsupported-variable`.
 
 Line scans on Chombo are RPC's bit for bit. The desktop's sampler (`SpatialSelectionVolume.resampleMeshBoundaries`,
 :445, "Couldn't adjust for corners") throws on a corner-to-corner diagonal of a 3D Chombo mesh; it runs on the client
@@ -578,10 +582,27 @@ frame.
   clientgen Dockerfile, `build_installers.sh`). Off sends D16 and D4 to RPC exactly as before; `vcell.desktop.dataV2=false`
   still sends everything to RPC.
 - **Formats:** finite volume, Chombo and moving boundary over v2 (§0.1 (a)); other formats (VTU families) stay on RPC.
-- **Stays on RPC by design:** contour selections; statistics of a volume-region or membrane-region variable (v2 refuses
-  them, §4.2a); a line scan or a time series (a kymograph) with membrane crossings on a region variable (v2 refuses
-  those crossings); a job with more than 64 series or a series of more than 65,536 points (windows split by time
-  only).
+- **Stays on RPC (fallback; each case awaits the lead architect's choice between a v2 path and a local refusal,
+  migration plan §5.1.1 G5):** results of other formats (COMSOL; non-spatial and unknown never reach D16 or D4 from
+  the desktop); contour selections (no desktop code builds a `SpatialSelectionContour`); a line scan or a time series
+  (a kymograph) with membrane crossings on a volume-region variable (v2 refuses those crossings).
+- **Served over v2 since G5 (2026-12-10, `queriesOf`):**
+  - _Over one query's caps:_ a request with more than 64 series, a series of more than 65,536 points, or more
+    index bytes than half the 1 MB body cap is split into several queries per window (a series into pieces of
+    consecutive points, joined in point order; a series with crossings alone in its query, as v2 takes crossings
+    with one series only). Each piece reads its variable's whole array on the server, so the job's work counts every
+    piece.
+  - _Statistics of a volume-region or membrane-region variable:_ v2's region statistics refuse them; the facade
+    reads the variable's values as a time series and computes RPC's statistics itself (`spaceStatistics`):
+    `VCData.calcSpaceStats`'s arithmetic (min and max skip a NaN, every requested index counts with no domain rule),
+    weighed as `calcSpatialStatsInfo` weighs them (the volume of the volume element, or the area of the membrane
+    element, of the same index; an undefined area drops the weighted statistics). Equal to RPC bit for bit on the
+    three finite-volume fixtures (`DesktopDataFacadeEquivalenceTest.regionVariableStatisticsAreWhatRpcAnswers`, with
+    a control: the regions' own sizes as weights give another answer). On the Chombo and moving-boundary fixtures,
+    which have no regions, RPC fails ("Index 0 out of bounds", or `vcRegionVolume` not found) and v2 answers the
+    statistics of no element (mean NaN) without a request.
+  - _No points:_ a series or a region-variable statistic of no index is answered here (RPC's empty answer); v2
+    requires at least one index.
 - **Windows (TS-5):** about 2²⁵ values read per window and at most 2²² result values; a whole job above 2³⁰ values
   read is refused before any request ("Job too large … Choose fewer datapoints or times", in values read, not RPC's
   bytes). "Values read" is the server's measure (`TimeSeriesReader`): each series' whole array, and each function

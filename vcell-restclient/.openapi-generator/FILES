@@ -32,6 +32,7 @@ docs/ExportEvent.md
 docs/ExportProgressType.md
 docs/ExportResourceApi.md
 docs/ExportableDataType.md
+docs/ExportsApi.md
 docs/Extent.md
 docs/ExternalDataIdentifier.md
 docs/FieldData.md
@@ -101,6 +102,7 @@ docs/Spline.md
 docs/StandardExportInfo.md
 docs/Status.md
 docs/StatusMessage.md
+docs/SupportApi.md
 docs/TimeMode.md
 docs/TimeSpecs.md
 docs/User.md
@@ -139,6 +141,7 @@ src/main/java/org/vcell/restclient/api/BioModelResourceApi.java
 src/main/java/org/vcell/restclient/api/BioModelsApi.java
 src/main/java/org/vcell/restclient/api/DictionaryApi.java
 src/main/java/org/vcell/restclient/api/ExportResourceApi.java
+src/main/java/org/vcell/restclient/api/ExportsApi.java
 src/main/java/org/vcell/restclient/api/FieldDataApi.java
 src/main/java/org/vcell/restclient/api/FieldDataResourceApi.java
 src/main/java/org/vcell/restclient/api/GeometriesApi.java
@@ -154,6 +157,7 @@ src/main/java/org/vcell/restclient/api/SimulationDataApi.java
 src/main/java/org/vcell/restclient/api/SimulationResourceApi.java
 src/main/java/org/vcell/restclient/api/SimulationsApi.java
 src/main/java/org/vcell/restclient/api/SolverResourceApi.java
+src/main/java/org/vcell/restclient/api/SupportApi.java
 src/main/java/org/vcell/restclient/api/UsersAccountsApi.java
 src/main/java/org/vcell/restclient/api/UsersResourceApi.java
 src/main/java/org/vcell/restclient/api/VcImageResourceApi.java

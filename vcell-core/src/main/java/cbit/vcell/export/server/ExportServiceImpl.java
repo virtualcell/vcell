@@ -65,10 +65,27 @@ public ExportEvent makeRemoteFile(OutputContext outputContext, User user, DataSe
 }
 
 public static ExportEvent makeRemoteFile(OutputContext outputContext, User user, DataServerImpl dataServer, ExportSpecs exportSpecs, ExportEventController eventCreator, long jobRequestID) throws DataAccessException{
-	return makeRemoteFile(outputContext, user, dataServer, exportSpecs, eventCreator, true, null, jobRequestID);
+	return makeRemoteFile(outputContext, user, dataServer, exportSpecs, eventCreator, true, null, jobRequestID, null, null);
+}
+
+/**
+ * {@link #makeRemoteFile(OutputContext, User, DataServerImpl, ExportSpecs, ExportEventController, long)} with the
+ * output written under {@code exportBaseDir} (ending in a separator) and its URL formed from {@code exportBaseURL},
+ * instead of the configured export directory and URL: the v2 export directory, {@code <exportJobId>/<fileName>}
+ * (docs/api-v2-exports-postprocessing-design.md §4.5). Not for N5, whose output is a container elsewhere.
+ */
+public static ExportEvent makeRemoteFile(OutputContext outputContext, User user, DataServerImpl dataServer, ExportSpecs exportSpecs, ExportEventController eventCreator, long jobRequestID, String exportBaseDir, String exportBaseURL) throws DataAccessException{
+	if (exportBaseDir == null || exportBaseURL == null) {
+		throw new IllegalArgumentException("exportBaseDir and exportBaseURL are required");
+	}
+	return makeRemoteFile(outputContext, user, dataServer, exportSpecs, eventCreator, true, null, jobRequestID, exportBaseDir, exportBaseURL);
 }
 
 private static ExportEvent makeRemoteFile(OutputContext outputContext, User user, DataServerImpl dataServerImpl, ExportSpecs exportSpecs, ExportEventController eventCreator, boolean bSaveAsZip, ClientTaskStatusSupport clientTaskStatusSupport, long jobRequestID) throws DataAccessException {
+	return makeRemoteFile(outputContext, user, dataServerImpl, exportSpecs, eventCreator, bSaveAsZip, clientTaskStatusSupport, jobRequestID, null, null);
+}
+
+private static ExportEvent makeRemoteFile(OutputContext outputContext, User user, DataServerImpl dataServerImpl, ExportSpecs exportSpecs, ExportEventController eventCreator, boolean bSaveAsZip, ClientTaskStatusSupport clientTaskStatusSupport, long jobRequestID, String outputBaseDir, String outputBaseURL) throws DataAccessException {
 	// if export completes successfully, we return the generated event for logging
 	if (user == null) {
 		throw new DataAccessException("ERROR: user is null");
@@ -105,8 +122,8 @@ private static ExportEvent makeRemoteFile(OutputContext outputContext, User user
 
 	try {
 
-		String exportBaseURL = PropertyLoader.getRequiredProperty(PropertyLoader.exportBaseURLProperty);
-		String exportBaseDir = PropertyLoader.getRequiredProperty(PropertyLoader.exportBaseDirInternalProperty);
+		String exportBaseURL = outputBaseURL != null ? outputBaseURL : PropertyLoader.getRequiredProperty(PropertyLoader.exportBaseURLProperty);
+		String exportBaseDir = outputBaseDir != null ? outputBaseDir : PropertyLoader.getRequiredProperty(PropertyLoader.exportBaseDirInternalProperty);
 
 		// we need to make new output
 		if (lg.isTraceEnabled()) lg.trace("ExportServiceImpl.makeRemoteFile(): Starting new export job: " + newExportJob);

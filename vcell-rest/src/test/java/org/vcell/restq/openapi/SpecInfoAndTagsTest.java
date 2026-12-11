@@ -38,8 +38,8 @@ public class SpecInfoAndTagsTest {
                 .filter(ApiV2.TAG_ORDER::contains).collect(Collectors.toList());
         assertEquals(ApiV2.TAG_ORDER, declared);
         assertEquals(List.of("BioModels", "MathModels", "Geometries", "Images", "Simulations", "Simulation data",
-                "Field data", "Dictionary", "Users & accounts", "Server", "Admin"), ApiV2.TAG_ORDER,
-                "tag names are frozen (CD-108); Dictionary added with the dictionary's port (database-families §2.9)");
+                "Field data", "Dictionary", "Users & accounts", "Support", "Server", "Admin"), ApiV2.TAG_ORDER,
+                "tag names are frozen (CD-108); Dictionary added with the dictionary's port (database-families §2.9); Support by CD-118");
     }
 
     @Test
