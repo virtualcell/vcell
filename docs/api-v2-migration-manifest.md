@@ -28,7 +28,7 @@ Status:
 
 | Path | Role | Status | What it is for |
 |---|---|---|---|
-| `docs/api-v0-to-v1-migration-plan.md` | plan | authoritative | phases 0–8, decision table §3.0, release plan §5.1 (the master-line release), independent reviews §5.2; round 9 decisions A–J (2026-12-03); **the RPC-free Jan 5 goal (2026-12-10, §5.1.1): the Jan 5, 2027 desktop makes no `/api/v0` call, RPC only as a per-group fallback (D-25 point 8), with the audit of every remaining call site and its owner** |
+| `docs/api-v0-to-v1-migration-plan.md` | plan | authoritative | phases 0–8, decision table §3.0, release plan §5.1 (the master-line release), independent reviews §5.2; round 9 decisions A–J (2026-12-03); **the RPC-free Jan 5 goal (2026-12-10, §5.1.1): the Jan 5, 2027 desktop makes no `/api/v0` call, RPC only as a per-group fallback (D-25 point 8), with the audit of every remaining call site and its owner**; the gap table refreshed 2026-12-11 (releases 8.3.11.01 and 8.3.12.01, the open desktop drafts for release D, the G2 rulings) |
 | `docs/api-style-guide.md` | rules | authoritative | how every `/api/v2` endpoint is built: resources, DTOs, errors, auth, testing, tooling |
 | `docs/api-v0-rpc-inventory.md` | rules | authoritative | every v0 RPC method and where it goes; the work list |
 | `docs/api-v1-plan-timeseries.md` | design | authoritative | time series and region statistics (P-1..P-5 decided); the style guide's worked example; amended 2026-12-09 by the time-series design's TS-3 (request structure), TS-5 (no job, `413` over the caps) and TS-7 (statistics) |
