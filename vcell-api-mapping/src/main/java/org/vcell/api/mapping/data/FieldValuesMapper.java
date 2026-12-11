@@ -360,7 +360,8 @@ public final class FieldValuesMapper {
     /**
      * The {@code validation-failed} errors of a request for {@code variable} at {@code timeIndex} of a dataset:
      * {@value #NOT_SPATIAL} for non-spatial results, {@value #UNSUPPORTED_VARIABLE} for a format or a kind of
-     * variable without field values here (contour; post-processing variables are served since VD-5),
+     * variable without field values here (contour, a point function; post-processing variables are served since VD-5,
+     * stored point variables since FM-20),
      * {@value #UNKNOWN_NAME} for a variable the dataset
      * does not have, {@link FieldError#OUT_OF_RANGE} for a time index outside {@code info.times}. Empty when valid.
      */
@@ -381,9 +382,10 @@ public final class FieldValuesMapper {
                     + variable + "'."));
         } else if (v.kind() == VariableKind.NONSPATIAL) {
             errors.add(new FieldError("variable", NOT_SPATIAL, "'" + variable + "' is not spatial."));
-        } else if (!FIELD_KINDS.contains(v.kind()) && v.kind() != VariableKind.POST_PROCESSING) {
+        } else if (!FIELD_KINDS.contains(v.kind()) && v.kind() != VariableKind.POST_PROCESSING && !isStoredPoint(v)) {
             // post-processing variables are served as stored, on their own grid (docs/api-v2-3d-viewer-data-design.md
-            // §4 E1, VD-5); contour variables, and the other kinds, have no field values here
+            // §4 E1, VD-5), and a stored point variable as its one value (FM-20); contour variables, point functions
+            // and the other kinds have no field values here
             errors.add(new FieldError("variable", UNSUPPORTED_VARIABLE, "Field values of a " + v.kind().value()
                     + " variable are not available."));
         }
@@ -402,6 +404,24 @@ public final class FieldValuesMapper {
     public static FieldError postProcessingSubdomain(String variable) {
         return new FieldError(SUBDOMAIN_PARAM, FieldError.INVALID_VALUE, "'" + variable + "' is a post-processing variable: "
                 + "its values are on its own grid, which has no subdomains. Omit subdomain.");
+    }
+
+    /**
+     * True for a stored point variable (FM-20): a moving boundary point object's position, one value per saved time
+     * (MovingBoundarySimDataReader lists the solver's {@code Point} datasets), served as RPC's one-value block. A
+     * function of kind point is not served: no solver writes one and RPC sizes it by its arguments.
+     */
+    public static boolean isStoredPoint(DatasetVariable v) {
+        return v != null && v.kind() == VariableKind.POINT && !v.function();
+    }
+
+    /**
+     * {@link FieldError#INVALID_VALUE} for a subdomain with a point variable (FM-20): its one value is the point's,
+     * in no subdomain of the mesh.
+     */
+    public static FieldError pointSubdomain(String variable) {
+        return new FieldError(SUBDOMAIN_PARAM, FieldError.INVALID_VALUE, "'" + variable + "' is a point variable: "
+                + "its one value is the point's, in no subdomain of the mesh. Omit subdomain.");
     }
 
     /** The dataset's variable or stored function named {@code name}; null when there is none. */

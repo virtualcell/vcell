@@ -297,13 +297,17 @@ public final class TimeSeriesMapper {
 
     // ------------------------------------------------------------------ against the dataset (before reading)
 
-    /** The number of values a variable of {@code kind} has on {@code mesh} (its array's length); -1 for other kinds. */
+    /**
+     * The number of values a variable of {@code kind} has on {@code mesh} (its array's length): one for a point variable
+     * (FM-20); -1 for other kinds.
+     */
     public static int arraySize(CartesianMesh mesh, VariableKind kind) {
         return switch (kind) {
             case VOLUME -> mesh.getNumVolumeElements();
             case MEMBRANE -> mesh.getNumMembraneElements();
             case VOLUME_REGION -> mesh.getNumVolumeRegions();
             case MEMBRANE_REGION -> mesh.getNumMembraneRegions();
+            case POINT -> 1;
             default -> -1;
         };
     }
@@ -345,7 +349,8 @@ public final class TimeSeriesMapper {
 
     /**
      * The errors of a time-series query against the dataset's view (with the query's functions) and its mesh:
-     * per series the variable ({@link #variableError}), each index within the variable's array ({@code out-of-range}),
+     * per series the variable ({@link #variableError}; a stored point variable is served too, FM-20: its one value at
+     * index 0), each index within the variable's array ({@code out-of-range}),
      * crossings on a volume or volume-region variable only ({@code wrong-domain}) and within the membrane elements; the
      * window within the saved times.
      */
@@ -354,7 +359,9 @@ public final class TimeSeriesMapper {
         for (int i = 0; i < query.series().size(); i++) {
             TimeSeriesRequest s = query.series().get(i);
             String at = SERIES + "[" + i + "]";
-            FieldError e = variableError(info, s.variable(), at + ".variable");
+            boolean point = FieldValuesMapper.isStoredPoint(FieldValuesMapper.variableOf(info, s.variable()))
+                    && info.format() != ResultsFormat.NONSPATIAL;
+            FieldError e = point ? null : variableError(info, s.variable(), at + ".variable");
             if (e != null) {
                 errors.add(e);
                 continue;

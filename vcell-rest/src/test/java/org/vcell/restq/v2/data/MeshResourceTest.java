@@ -104,6 +104,8 @@ public class MeshResourceTest {
     static final String[] FV_3D_PARTICLES = {CLIENT.resolve("fv").toString(), "1000"};
     static final String[] CHOMBO = {CORE.resolve("org/vcell/vis/chombo").toString(), "104116603"};
     static final String[] MOVING_BOUNDARY = {CLIENT.resolve("mb").toString(), "1737498523"};
+    /** A moving boundary run with a moving point object (FM-20): point variables posX and posY. */
+    static final String[] MOVING_BOUNDARY_POINT = {CORE.resolve("cbit/vcell/simdata/fields/mb_point_1005").toString(), "1005"};
 
     @ConfigProperty(name = "quarkus.http.test-port")
     Integer testPort;
