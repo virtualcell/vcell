@@ -87,7 +87,8 @@ VCELL_FIELDVIEWER_ENABLED=$(read_gate VCELL_FIELDVIEWER_ENABLED) || exit 1
 VCELL_FENICS_ENABLED=$(read_gate VCELL_FENICS_ENABLED) || exit 1
 VCELL_DATAV2_VIEWERDATA_ENABLED=$(read_gate VCELL_DATAV2_VIEWERDATA_ENABLED false) || exit 1
 VCELL_DATAV2_NONSPATIAL_ENABLED=$(read_gate VCELL_DATAV2_NONSPATIAL_ENABLED false) || exit 1
-echo "client feature gates: VCELL_FIELDVIEWER_ENABLED=$VCELL_FIELDVIEWER_ENABLED VCELL_FENICS_ENABLED=$VCELL_FENICS_ENABLED VCELL_DATAV2_VIEWERDATA_ENABLED=$VCELL_DATAV2_VIEWERDATA_ENABLED VCELL_DATAV2_NONSPATIAL_ENABLED=$VCELL_DATAV2_NONSPATIAL_ENABLED"
+VCELL_DATAV2_POSTPROCESSING_ENABLED=$(read_gate VCELL_DATAV2_POSTPROCESSING_ENABLED false) || exit 1
+echo "client feature gates: VCELL_FIELDVIEWER_ENABLED=$VCELL_FIELDVIEWER_ENABLED VCELL_FENICS_ENABLED=$VCELL_FENICS_ENABLED VCELL_DATAV2_VIEWERDATA_ENABLED=$VCELL_DATAV2_VIEWERDATA_ENABLED VCELL_DATAV2_NONSPATIAL_ENABLED=$VCELL_DATAV2_NONSPATIAL_ENABLED VCELL_DATAV2_POSTPROCESSING_ENABLED=$VCELL_DATAV2_POSTPROCESSING_ENABLED"
 
 VCELL_REPO_NAMESPACE=$(grep VCELL_REPO_NAMESPACE "$local_config_file" | cut -d"=" -f2)
 VCELL_TAG=$(grep VCELL_TAG "$local_config_file" | cut -d"=" -f2)
@@ -123,6 +124,7 @@ echo "    -e compiler_fieldViewerEnabled=$VCELL_FIELDVIEWER_ENABLED \\"
 echo "    -e compiler_fenicsEnabled=$VCELL_FENICS_ENABLED \\"
 echo "    -e compiler_dataV2ViewerDataEnabled=$VCELL_DATAV2_VIEWERDATA_ENABLED \\"
 echo "    -e compiler_dataV2NonSpatialEnabled=$VCELL_DATAV2_NONSPATIAL_ENABLED \\"
+echo "    -e compiler_dataV2PostProcessingEnabled=$VCELL_DATAV2_POSTPROCESSING_ENABLED \\"
 echo "    -e winCodeSignKeystore_pfx=/buildsecrets/VCELL_UCONN_MS_2017.pfx \\"
 echo "    -e winCodeSignKeystore_pswdfile=/buildsecrets/VCELL_UCONN_MS_2017_pswd.txt \\"
 echo "    -e macCodeSignKeystore_p12=/buildsecrets/Apple_Dev_Id_Certificate_exp_20270924.p12 \\"
@@ -155,6 +157,7 @@ if ! sudo --preserve-env=INSTALL4J_ADD_VM_PARAMS docker run --rm \
     -e compiler_fenicsEnabled="$VCELL_FENICS_ENABLED" \
     -e compiler_dataV2ViewerDataEnabled="$VCELL_DATAV2_VIEWERDATA_ENABLED" \
     -e compiler_dataV2NonSpatialEnabled="$VCELL_DATAV2_NONSPATIAL_ENABLED" \
+    -e compiler_dataV2PostProcessingEnabled="$VCELL_DATAV2_POSTPROCESSING_ENABLED" \
     -e winCodeSignKeystore_pfx=/buildsecrets/VCELL_UCONN_MS_2017.pfx \
     -e winCodeSignKeystore_pswdfile=/buildsecrets/VCELL_UCONN_MS_2017_pswd.txt \
     -e macCodeSignKeystore_p12=/buildsecrets/Apple_Dev_Id_Certificate_exp_20270924.p12 \

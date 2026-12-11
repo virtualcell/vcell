@@ -18,6 +18,7 @@ Four features are switched on or off in each installer's launcher `vmoptions`:
 | FEniCSx solver | `-Dvcell.fenics.enabled` | `fenicsEnabled` | `VCELL_FENICS_ENABLED` |
 | The 3D viewer's data over `/api/v2` (FEniCSx bundles, Chombo and moving-boundary VTU, Chombo meshes) | `-Dvcell.desktop.dataV2.viewerData` | `dataV2ViewerDataEnabled` | `VCELL_DATAV2_VIEWERDATA_ENABLED` |
 | Non-spatial results over `/api/v2` (ODE, stochastic, NFSim and SpringSaLaD tables, trajectories, species; NS-6) | `-Dvcell.desktop.dataV2.nonSpatial` | `dataV2NonSpatialEnabled` | `VCELL_DATAV2_NONSPATIAL_ENABLED` |
+| Post-processing results over `/api/v2` (the post-processing tab, the statistics plot, VirtualFRAP import; PP-7) | `-Dvcell.desktop.dataV2.postProcessing` | `dataV2PostProcessingEnabled` | `VCELL_DATAV2_POSTPROCESSING_ENABLED` |
 
 The values are fixed when the installer is built; they are not server settings.
 
@@ -30,6 +31,7 @@ The values are fixed when the installer is built; they are not server settings.
 its `case $VCELL_SITE` block, and the `REL` case sets them explicitly (prod ships the field viewer and FEniCSx on from
 the Jan 5, 2027 cutover, team decision 2026-12-07; the 3D viewer's data over v2 stays off for prod until the Dec 29
 release candidate decides, after a soak on dev, lead architect 2026-12-09; non-spatial results over v2 likewise, NS-6;
+post-processing results over v2 likewise, PP-7, decided Dec 22-26;
 the lines are the prod kill switch):
 
 ```bash
@@ -38,16 +40,19 @@ the lines are the prod kill switch):
 		_client_fieldviewer_enabled=true; _client_fenics_enabled=true
 		_client_datav2_viewerdata_enabled=false
 		_client_datav2_nonspatial_enabled=false
+		_client_datav2_postprocessing_enabled=false
 ```
 
 The value travels: `serverconfig-uch.sh` (`VCELL_*_ENABLED` in the config file) → `generate_installers.sh`
 (`-e compiler_fieldViewerEnabled=... -e compiler_fenicsEnabled=... -e compiler_dataV2ViewerDataEnabled=...
--e compiler_dataV2NonSpatialEnabled=...`) → `build_installers.sh` (`-D fieldViewerEnabled=...,fenicsEnabled=...,
-dataV2ViewerDataEnabled=...,dataV2NonSpatialEnabled=...`) → `VCell.install4j`
+-e compiler_dataV2NonSpatialEnabled=... -e compiler_dataV2PostProcessingEnabled=...`) → `build_installers.sh`
+(`-D fieldViewerEnabled=...,fenicsEnabled=...,dataV2ViewerDataEnabled=...,dataV2NonSpatialEnabled=...,
+dataV2PostProcessingEnabled=...`) → `VCell.install4j`
 (`${compiler:fieldViewerEnabled}` and the others in the four launcher vmoptions blocks).
 
 Every step falls back to the behaviour before the gate was per-site: `true` for the field viewer and FEniCSx,
-`false` for the 3D viewer's data and the non-spatial results over v2 (the client's own defaults). The variables are declared in `VCell.install4j`
+`false` for the 3D viewer's data, the non-spatial results and the post-processing results over v2 (the client's own
+defaults). The variables are declared in `VCell.install4j`
 with those values, the Dockerfile sets `compiler_*Enabled` to them, `build_installers.sh` defaults an unset or empty
 value to them, and `generate_installers.sh` uses them when the config file has no such key (a config written before
 the gate existed). `generate_installers.sh` stops with an error if a key holds anything but `true` or `false`, so a
