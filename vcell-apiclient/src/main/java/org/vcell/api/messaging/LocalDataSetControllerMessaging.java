@@ -73,8 +73,12 @@ public LocalDataSetControllerMessaging (UserLoginInfo userLoginInfo, RpcSender r
 	this.postProcessingV2 = new PostProcessingV2Facade(dataServerProxy::doDataOperation, SimulationDataClient.of(vCellApiClient));
 }
 
-/** Where a background post-processing time-series job's completion goes (the session's AsynchMessageManager). */
-public void setPostProcessingDataJobEvents(java.util.function.Consumer<cbit.rmi.event.DataJobEvent> sink) {
+/**
+ * Where the facades deliver a background job's events (the session's AsynchMessageManager): the time-series facade's
+ * progress, and a post-processing time series' completion.
+ */
+public void setDataJobEvents(java.util.function.Consumer<cbit.rmi.event.DataJobEvent> sink) {
+	dataV2.setDataJobEvents(sink);
 	postProcessingV2.setDataJobEvents(sink);
 }
 
@@ -124,6 +128,16 @@ private static final class RpcData implements SimulationDataV2Facade.Legacy {
 	@Override
 	public ParticleDataBlock getParticleDataBlock(VCDataIdentifier id, double time) throws DataAccessException {
 		return proxy.getParticleDataBlock(id, time);
+	}
+
+	@Override
+	public org.vcell.util.document.TimeSeriesJobResults getTimeSeriesValues(OutputContext outputContext, VCDataIdentifier id, org.vcell.util.document.TimeSeriesJobSpec spec) throws DataAccessException {
+		return proxy.getTimeSeriesValues(outputContext, id, spec);
+	}
+
+	@Override
+	public PlotData getLineScan(OutputContext outputContext, VCDataIdentifier id, String variable, double time, SpatialSelection selection) throws DataAccessException {
+		return proxy.getLineScan(outputContext, id, variable, time, selection);
 	}
 
 	@Override
@@ -301,12 +315,14 @@ public cbit.vcell.solver.AnnotatedFunction[] getFunctions(OutputContext outputCo
 public PlotData getLineScan(OutputContext outputContext,VCDataIdentifier vcdID, String varName, double time, SpatialSelection spatialSelection) throws DataAccessException, RemoteProxyException {
 	if (lg.isTraceEnabled()) lg.trace("LocalDataSetControllerMessaging.getLineScan(vcdID=" + vcdID + ", " + varName + ", " + time + ", at " + spatialSelection+")");
 	try {
-		return dataServerProxy.getLineScan(outputContext,vcdID, varName, time, spatialSelection);
+		return dataV2.getLineScan(outputContext,vcdID, varName, time, spatialSelection);
 	} catch (DataAccessException e){
 		lg.error(e.getMessage(),e);
 		throw e;
 	} catch (SignInRequiredException e){
 		throw e; // not signed in: refused before any request, with what signing in allows
+	} catch (org.vcell.util.UserCancelException e){
+		throw e; // cancelled by the user (between or during v2 requests): a cancel, not an error
 	} catch (Throwable e){
 		lg.error(e.getMessage(),e);
 		throw new RuntimeException(e.getMessage());
@@ -517,12 +533,14 @@ public SimDataBlock getSimDataBlock(OutputContext outputContext,VCDataIdentifier
 public org.vcell.util.document.TimeSeriesJobResults getTimeSeriesValues(OutputContext outputContext,VCDataIdentifier vcdID,org.vcell.util.document.TimeSeriesJobSpec timeSeriesJobSpec) throws DataAccessException, RemoteProxyException {
 	if (lg.isTraceEnabled()) lg.trace("LocalDataSetControllerMessaging.getTimeSeriesValues(vcdID=" + vcdID + ", " + timeSeriesJobSpec + ")");
 	try {
-		return dataServerProxy.getTimeSeriesValues(outputContext,vcdID,timeSeriesJobSpec);
+		return dataV2.getTimeSeriesValues(outputContext,vcdID,timeSeriesJobSpec);
 	} catch (DataAccessException e){
 		lg.error(e.getMessage(),e);
 		throw e;
 	} catch (SignInRequiredException e){
 		throw e; // not signed in: refused before any request, with what signing in allows
+	} catch (org.vcell.util.UserCancelException e){
+		throw e; // cancelled by the user (between or during v2 requests): a cancel, not an error
 	} catch (Throwable e){
 		lg.error(e.getMessage(),e);
 		throw new RuntimeException(e.getMessage());

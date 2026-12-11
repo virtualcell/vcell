@@ -930,20 +930,21 @@ public boolean isStatusConnected(){
 }
 
 /**
- * A background post-processing time-series job read over API v2 completes in the facade, not the data service: its
- * DataJobEvent goes to this session's AsynchMessageManager, as the service's did (docs/api-v2-exports-postprocessing-design.md §6).
- */
-private void deliverPostProcessingDataJobEvents(DataSetController controller) {
-	if (controller instanceof org.vcell.api.messaging.LocalDataSetControllerMessaging) {
-		((org.vcell.api.messaging.LocalDataSetControllerMessaging) controller).setPostProcessingDataJobEvents(event -> getAsynchMessageManager().fireDataJobEvent(event));
-	}
-}
-
-/**
  * Insert the method's description here.
  * Creation date: (5/13/2004 1:54:04 PM)
  * @return UserMetaDbServer
  */
+/**
+ * The progress of a background time-series job read over API v2 is reported by the facade, not by the data service:
+ * it goes to this session's AsynchMessageManager, which delivers it to the viewers' DataJobListeners as the service's
+ * events were (docs/api-v2-time-series-design.md §6.2).
+ */
+private void deliverDataJobEvents(DataSetController controller) {
+	if (controller instanceof org.vcell.api.messaging.LocalDataSetControllerMessaging) {
+		((org.vcell.api.messaging.LocalDataSetControllerMessaging) controller).setDataJobEvents(event -> getAsynchMessageManager().fireDataJobEvent(event));
+	}
+}
+
 public synchronized DataSetController getDataSetController() throws DataAccessException {
 	VCellThreadChecker.checkRemoteInvocation();
 	if (dataSetController!=null){
@@ -953,14 +954,14 @@ public synchronized DataSetController getDataSetController() throws DataAccessEx
 	}else{
 		try {
 			dataSetController = getVcellConnection().getDataSetController();
-			deliverPostProcessingDataJobEvents(dataSetController);
+			deliverDataJobEvents(dataSetController);
 			return dataSetController;
 		} catch (RemoteProxyException rexc) {
 			lg.error(rexc);
 			try {
 				// one more time before we fail../
 				dataSetController = getVcellConnection().getDataSetController();
-				deliverPostProcessingDataJobEvents(dataSetController);
+				deliverDataJobEvents(dataSetController);
 				return dataSetController;
 			} catch (RemoteProxyException rexc2) {
 				throw new DataAccessException("RemoteProxyException: "+rexc2.getMessage(), rexc2);

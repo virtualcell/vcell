@@ -246,6 +246,11 @@ private static void destroyAndRecreateTables(ConnectionFactory conFactory, KeyFa
 							indexStmt.executeUpdate(indexSql);
 						}
 					}
+					for (String indexSql : ExportJobTable.table.getCreateIndexSQL()){
+						try (Statement indexStmt = con.createStatement()){
+							indexStmt.executeUpdate(indexSql);
+						}
+					}
 				}
 				con.commit();
 			} catch (SQLException exc) {
@@ -421,6 +426,7 @@ public static Table[] getVCellTables() {
 		UserIdentityTable.table,
 		OptJobTable.table,
 		SimRunRequestTable.table,
+		ExportJobTable.table, // after vc_userinfo and vc_simulation, which it references
 		};
 	return tables;
 }
@@ -464,6 +470,9 @@ public static void writeScript(DatabaseSyntax dbSyntax, boolean bootstrapData, W
 		scriptWriter.write(indexSql + ";\n");
 	}
 	for (String indexSql : AnnouncementTable.table.getCreateIndexSQL()) {
+		scriptWriter.write(indexSql + ";\n");
+	}
+	for (String indexSql : ExportJobTable.table.getCreateIndexSQL()) {
 		scriptWriter.write(indexSql + ";\n");
 	}
 	scriptWriter.write("\n");

@@ -25,6 +25,7 @@
       <variable name="dataV2ViewerDataEnabled" value="false" />
       <variable name="dataV2NonSpatialEnabled" value="false" />
       <variable name="dataV2PostProcessingEnabled" value="false" />
+      <variable name="timeSeriesV2Enabled" value="false" />
     </variables>
     <codeSigning macEnabled="true" macPkcs12File="${compiler:macKeystore}" windowsEnabled="true" windowsPkcs12File="${compiler:winKeystore}">
       <macAdditionalBinaries>
@@ -140,6 +141,7 @@ java.base/java.nio=ALL-UNNAMED
 -Dvcell.desktop.dataV2.viewerData=${compiler:dataV2ViewerDataEnabled}
 -Dvcell.desktop.dataV2.nonSpatial=${compiler:dataV2NonSpatialEnabled}
 -Dvcell.desktop.dataV2.postProcessing=${compiler:dataV2PostProcessingEnabled}
+-Dvcell.desktop.dataV2.timeSeries=${compiler:timeSeriesV2Enabled}
 -Dfile.encoding=UTF-8
 -Dvcell.dummyvm=${compiler:sys.date}</content>
       </vmOptionsFile>
@@ -192,6 +194,7 @@ java.base/java.nio=ALL-UNNAMED
 -Dvcell.desktop.dataV2.viewerData=${compiler:dataV2ViewerDataEnabled}
 -Dvcell.desktop.dataV2.nonSpatial=${compiler:dataV2NonSpatialEnabled}
 -Dvcell.desktop.dataV2.postProcessing=${compiler:dataV2PostProcessingEnabled}
+-Dvcell.desktop.dataV2.timeSeries=${compiler:timeSeriesV2Enabled}
 -Dfile.encoding=UTF-8
 -Dvcell.dummyvm=${compiler:sys.date}</content>
       </vmOptionsFile>
@@ -237,6 +240,7 @@ java.base/java.nio=ALL-UNNAMED
 -Dvcell.desktop.dataV2.viewerData=${compiler:dataV2ViewerDataEnabled}
 -Dvcell.desktop.dataV2.nonSpatial=${compiler:dataV2NonSpatialEnabled}
 -Dvcell.desktop.dataV2.postProcessing=${compiler:dataV2PostProcessingEnabled}
+-Dvcell.desktop.dataV2.timeSeries=${compiler:timeSeriesV2Enabled}
 -Dfile.encoding=UTF-8
 -Dvcell.dummyvm=${compiler:sys.date}</content>
       </vmOptionsFile>
@@ -279,6 +283,7 @@ java.base/java.nio=ALL-UNNAMED
 -Dvcell.desktop.dataV2.viewerData=${compiler:dataV2ViewerDataEnabled}
 -Dvcell.desktop.dataV2.nonSpatial=${compiler:dataV2NonSpatialEnabled}
 -Dvcell.desktop.dataV2.postProcessing=${compiler:dataV2PostProcessingEnabled}
+-Dvcell.desktop.dataV2.timeSeries=${compiler:timeSeriesV2Enabled}
 -Dfile.encoding=UTF-8
 -Dvcell.dummyvm=${compiler:sys.date}</content>
       </vmOptionsFile>
