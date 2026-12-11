@@ -127,29 +127,42 @@ public String getMembraneName(int subVolumeIdIn, int subVolumeIdOut, boolean bFr
 			SurfaceClass membrane = simContext.getMathDescription().getGeometry().getGeometrySurfaceDescription().getSurfaceClass(svIn, svOut);
 			results = membrane.getName();
 		} else {
-			if(svIn != null && svOut != null){
-				GeometryClass[] geometryClasses = simContext.getGeometry().getGeometryClasses();
-				for (int i = 0; i < geometryClasses.length; i++) {
-					if (geometryClasses[i] instanceof SurfaceClass){
-						SurfaceClass surface = (SurfaceClass)geometryClasses[i];
-						if (surface.isAdjacentTo(svIn) && surface.isAdjacentTo(svOut)){
-							StructureMapping[] structureMappings = simContext.getGeometryContext().getStructureMappings(surface);
-							if (structureMappings!=null && structureMappings.length>0){
-								results = surface.getName()+"(";
-								for (int j = 0; j < structureMappings.length; j++) {
-									results += structureMappings[j].getStructure().getName()+" ";
-								}
-								results += ")";
-								return results;
-							}
-						}
-					}
-				}
-			}
+			results = SimulationWorkspaceModelInfo.mappedMembraneName(simContext, svIn, svOut);
 		}
 	}
 	
 	return results;
+}
+
+/**
+ * The name of the surface between two subvolumes, followed by the model structures mapped to it.
+ * A surface with no structure mapped to it gets its geometry name alone, so that every membrane
+ * region the mesh holds has a name. Null only when either subvolume is unknown or no surface lies between them.
+ */
+private static String mappedMembraneName(SimulationContext simContext, SubVolume svIn, SubVolume svOut) {
+	if (null == svIn || null == svOut){
+		return null;
+	}
+	String unmappedSurfaceName = null;
+	for (GeometryClass geometryClass : simContext.getGeometry().getGeometryClasses()) {
+		if (!(geometryClass instanceof SurfaceClass surface)){
+			continue;
+		}
+		if (!surface.isAdjacentTo(svIn) || !surface.isAdjacentTo(svOut)){
+			continue;
+		}
+		StructureMapping[] structureMappings = simContext.getGeometryContext().getStructureMappings(surface);
+		if (null == structureMappings || 0 == structureMappings.length){
+			unmappedSurfaceName = surface.getName();
+			continue;
+		}
+		StringBuilder mappedName = new StringBuilder(surface.getName()).append("(");
+		for (StructureMapping structureMapping : structureMappings) {
+			mappedName.append(structureMapping.getStructure().getName()).append(" ");
+		}
+		return mappedName.append(")").toString();
+	}
+	return unmappedSurfaceName;
 }
 
 
