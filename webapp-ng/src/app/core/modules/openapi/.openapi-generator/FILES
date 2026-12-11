@@ -10,6 +10,8 @@ api/bio-model-resource.service.ts
 api/bio-model-resource.serviceInterface.ts
 api/bio-models.service.ts
 api/bio-models.serviceInterface.ts
+api/dictionary.service.ts
+api/dictionary.serviceInterface.ts
 api/export-resource.service.ts
 api/export-resource.serviceInterface.ts
 api/field-data-resource.service.ts
@@ -86,6 +88,12 @@ model/dataset-info.ts
 model/dataset-outputs.ts
 model/dataset-variable.ts
 model/detailed-state.ts
+model/dictionary-compound.ts
+model/dictionary-compounds.ts
+model/dictionary-enzyme.ts
+model/dictionary-enzymes.ts
+model/dictionary-protein.ts
+model/dictionary-proteins.ts
 model/document-access.ts
 model/document-geometries.ts
 model/document-geometry.ts
@@ -146,6 +154,10 @@ model/mesh-subdomain.ts
 model/mesh-summary.ts
 model/mesh-volume-elements.ts
 model/mesh.ts
+model/model-reaction-participant.ts
+model/model-reaction-type.ts
+model/model-reaction.ts
+model/model-reactions.ts
 model/model-type.ts
 model/models.ts
 model/my-account.ts
@@ -167,6 +179,13 @@ model/parameter-description.ts
 model/particle-species.ts
 model/particles.ts
 model/point-spec.ts
+model/post-processing-image-values.ts
+model/post-processing-image.ts
+model/post-processing-info.ts
+model/post-processing-statistic.ts
+model/post-processing-time-series-column.ts
+model/post-processing-time-series-query.ts
+model/post-processing-time-series.ts
 model/preference.ts
 model/preferences.ts
 model/preview-rep.ts
@@ -174,6 +193,9 @@ model/problem.ts
 model/publication-info-rep.ts
 model/publication.ts
 model/publish-models-request.ts
+model/reaction-participant-role.ts
+model/reaction-source.ts
+model/reaction-sources.ts
 model/reference-variable-reference-variable-type.ts
 model/reference-variable.ts
 model/referencing-document-page.ts
@@ -210,6 +232,7 @@ model/spatial-selection-membrane.ts
 model/spatial-selection-volume.ts
 model/spatial-selection.ts
 model/specialclaim.ts
+model/species-name-matches.ts
 model/spline.ts
 model/standard-export-info.ts
 model/status-message.ts

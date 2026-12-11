@@ -29,6 +29,9 @@ tags:
   description: "Simulation data: the results of simulation runs."
 - name: Field data
   description: "Field data: a user's stored data sets and the documents that use them."
+- name: Dictionary
+  description: "Dictionary: reference compounds, enzymes and proteins, and the reactions\
+    \ saved in BioModels you can read."
 - name: Users & accounts
   description: The signed-in user's account and own settings.
 - name: Support
@@ -8776,6 +8779,590 @@ paths:
       security:
       - openId: []
       - {}
+  /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/post-processing:
+    get:
+      tags:
+      - Simulation data
+      summary: "Get a job's post-processing results: times, statistics, images"
+      description: "Returns the post-processing results a run saved (info.outputs.postProcessing\
+        \ is true): the post-processing times, every statistic channel with its value\
+        \ at each of those times, and each image variable's grid (sizes, origin, extent).\
+        \ The post-processing times can differ from info.times; the images and time\
+        \ series of the post-processing results are indexed by these. Readable by\
+        \ whoever can read the dataset's info. The ETag depends on the post-processing\
+        \ file; send it back in If-None-Match to get 304 while it has not changed.\
+        \ Statistics too many for one response are read a page at a time with statisticsFromTimeIndex."
+      operationId: getPostProcessingInfo
+      parameters:
+      - name: simulationId
+        in: path
+        description: The simulation.
+        required: true
+        schema:
+          type: string
+          example: "301234567"
+      - name: jobIndex
+        in: path
+        description: "The job's index, from 0: its parameter scan point."
+        required: true
+        schema:
+          type: string
+          example: "0"
+      - name: statisticsFromTimeIndex
+        in: query
+        description: "Optional. The statistics' values start at this post-processing\
+          \ time index and carry as many whole times as fit in one response: every\
+          \ statistic has the same number n of values, those of times from to from\
+          \ + n - 1, so the next page starts at from + n; check that every page has\
+          \ the same postProcessingVersion (the results did not change between pages).\
+          \ At or past the last time, the statistics' names and units without values\
+          \ (the times and images alone). Absent: every value, or 413 if they do not\
+          \ fit."
+        schema:
+          minimum: 0
+          type: integer
+          example: 0
+      - name: If-None-Match
+        in: header
+        description: The ETag of a copy the caller already has; 304 if it has not
+          changed since.
+        schema:
+          type: string
+        example: '"51be0f9a2c7d4e18"'
+      responses:
+        "200":
+          description: The post-processing results' catalogue.
+          headers:
+            ETag:
+              description: "Its version, quoted."
+              style: simple
+              schema:
+                type: string
+            Cache-Control:
+              description: "private, no-cache: revalidate before reuse."
+              style: simple
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PostProcessingInfo'
+        "304":
+          description: "Not modified: If-None-Match names the current version."
+          headers:
+            ETag:
+              description: "Its version, quoted."
+              style: simple
+              schema:
+                type: string
+            Cache-Control:
+              description: "private, no-cache: revalidate before reuse."
+              style: simple
+              schema:
+                type: string
+        "400":
+          description: "Problem validation-failed: an id in the path is not valid\
+            \ (code invalid-id); statisticsFromTimeIndex is repeated or not a whole\
+            \ number from 0 (code invalid-value). The dataset has no post-processing\
+            \ results (code no-output; info.outputs.postProcessing says whether it\
+            \ does)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired, or this server does not allow anonymous data reads and the\
+            \ caller is anonymous or its login has no linked VCell account."
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              style: simple
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem forbidden: a token was sent for a login linked to\
+            \ more than one VCell account."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "404":
+          description: "Problem not-found: no such simulation, not one the caller\
+            \ can read, or no such job index. Problem no-results: the simulation has\
+            \ no results for this job yet (it has not run, or has written nothing\
+            \ readable yet). While a run of the simulation is active this can turn\
+            \ into results: ask again later; it does not mean the run failed. Also\
+            \ 404 not-found when this server does not serve post-processing results\
+            \ (the capabilities list data.post-processing when it does)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "406":
+          description: "Problem about:blank: JSON is not acceptable."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "413":
+          description: "Problem too-large: without statisticsFromTimeIndex, the statistics\
+            \ have more values than the JSON limit (ask for them a page at a time);\
+            \ with it, more statistics than the limit at a single time (export the\
+            \ results instead). Also when a caller who is not signed in (no token,\
+            \ or a login with no linked VCell account) asks for more than this server\
+            \ reads for such callers at once: sign in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "426":
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "429":
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              style: simple
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error, such as a\
+            \ post-processing file that cannot be read."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "503":
+          description: "Problem service-unavailable: simulation storage did not answer\
+            \ in time or is busy, or the server is reading too much data now. Retry\
+            \ after the Retry-After header's seconds. Also when this server's capacity\
+            \ for anonymous callers is full (sign in, or retry after Retry-After seconds)."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              style: simple
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+      - {}
+  /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/post-processing/images/{variable}:
+    get:
+      tags:
+      - Simulation data
+      summary: Get a post-processing image at one post-processing time
+      description: "Returns every pixel's value of a post-processing image variable\
+        \ at one post-processing time (timeIndex, an index into …/post-processing's\
+        \ times, not info.times), x fastest, then y, then z, as the desktop's post-processing\
+        \ viewer reads it. As an Arrow IPC stream (one non-nullable float64 column\
+        \ 'value'; schema metadata vcell.variable, vcell.timeIndex, vcell.time, vcell.valuesVersion\
+        \ and vcell.rowCount, which a reader must check) or JSON, up to the JSON limit\
+        \ of values. Readable by whoever can read the dataset's info. The ETag depends\
+        \ on the post-processing file, the variable, the time and the representation;\
+        \ send it back in If-None-Match to get 304 while they have not changed. Format:\
+        \ with no Accept header, or JSON and the Arrow stream at equal quality, the\
+        \ answer is JSON. A client that reads Arrow should send Accept: application/vnd.apache.arrow.stream\
+        \ alone (or rank JSON lower, for example application/json;q=0.5)."
+      operationId: getPostProcessingImage
+      parameters:
+      - name: simulationId
+        in: path
+        description: The simulation.
+        required: true
+        schema:
+          type: string
+          example: "301234567"
+      - name: jobIndex
+        in: path
+        description: "The job's index, from 0: its parameter scan point."
+        required: true
+        schema:
+          type: string
+          example: "0"
+      - name: variable
+        in: path
+        description: "The image variable, as …/post-processing lists it (images[].name)."
+        required: true
+        schema:
+          type: string
+          example: fluor
+      - name: timeIndex
+        in: query
+        description: "The post-processing time: an index into …/post-processing's\
+          \ times, from 0."
+        required: true
+        schema:
+          minimum: 0
+          type: integer
+        example: 0
+      - name: If-None-Match
+        in: header
+        description: The ETag of a copy the caller already has; 304 if the values
+          have not changed since.
+        schema:
+          type: string
+        example: '"51be0f9a2c7d4e18"'
+      responses:
+        "200":
+          description: The image's values.
+          headers:
+            ETag:
+              description: "The values' version, quoted."
+              style: simple
+              schema:
+                type: string
+            Cache-Control:
+              description: "private, no-cache: revalidate before reuse."
+              style: simple
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PostProcessingImageValues'
+            application/vnd.apache.arrow.stream:
+              schema:
+                format: binary
+                type: string
+        "304":
+          description: "Not modified: If-None-Match names the values' current version."
+          headers:
+            ETag:
+              description: "The values' version, quoted."
+              style: simple
+              schema:
+                type: string
+            Cache-Control:
+              description: "private, no-cache: revalidate before reuse."
+              style: simple
+              schema:
+                type: string
+        "400":
+          description: "Problem validation-failed: an id in the path is not valid\
+            \ (code invalid-id); timeIndex is missing (code required), not a whole\
+            \ number or sent more than once (code invalid-value), or not an index\
+            \ into the post-processing times (code out-of-range); the variable is\
+            \ not an image of the post-processing results (code unknown-name). The\
+            \ dataset has no post-processing results (code no-output; info.outputs.postProcessing\
+            \ says whether it does)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired, or this server does not allow anonymous data reads and the\
+            \ caller is anonymous or its login has no linked VCell account."
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              style: simple
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem forbidden: a token was sent for a login linked to\
+            \ more than one VCell account."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "404":
+          description: "Problem not-found: no such simulation, not one the caller\
+            \ can read, or no such job index. Problem no-results: the simulation has\
+            \ no results for this job yet (it has not run, or has written nothing\
+            \ readable yet). While a run of the simulation is active this can turn\
+            \ into results: ask again later; it does not mean the run failed. Also\
+            \ 404 not-found when this server does not serve post-processing results\
+            \ (the capabilities list data.post-processing when it does)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "406":
+          description: "Problem about:blank: neither JSON nor the Arrow stream is\
+            \ acceptable."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "413":
+          description: "Problem too-large: the image has more values than one response\
+            \ may carry (export the results instead), or the JSON form would be over\
+            \ its limit (ask for application/vnd.apache.arrow.stream). Also when a\
+            \ caller who is not signed in (no token, or a login with no linked VCell\
+            \ account) asks for more than this server reads for such callers at once:\
+            \ sign in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "426":
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "429":
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              style: simple
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error, such as a\
+            \ post-processing file that cannot be read."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "503":
+          description: "Problem service-unavailable: simulation storage did not answer\
+            \ in time or is busy, or the server is reading too much data now. Retry\
+            \ after the Retry-After header's seconds. Also when this server's capacity\
+            \ for anonymous callers is full (sign in, or retry after Retry-After seconds)."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              style: simple
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+      - {}
+  /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/post-processing/time-series/query:
+    post:
+      tags:
+      - Simulation data
+      summary: Get post-processing image values at pixels over post-processing times
+      description: "Returns, for each image variable of the body (1 to 16) and each\
+        \ of its pixel indices (at most 65,536 in all; x fastest, then y, then z),\
+        \ its values at the post-processing times of the window (fromTimeIndex to\
+        \ toTimeIndex, every step-th; indexes into …/post-processing's times), as\
+        \ the desktop's post-processing time plots read them. As an Arrow IPC stream\
+        \ (one row per time; a float64 column 'time', then one float64 column per\
+        \ variable and index named '<variable>[<index>]'; schema metadata vcell.columns\
+        \ (the JSON list of {variable, index}), vcell.timeIndexes and vcell.rowCount,\
+        \ which a reader must check) or JSON. A safe, side-effect-free query: POST\
+        \ only because its body may be long (at most 64 KB). Readable by whoever can\
+        \ read the dataset's info; not cached. Format: with no Accept header, or JSON\
+        \ and the Arrow stream at equal quality, the answer is JSON. A client that\
+        \ reads Arrow should send Accept: application/vnd.apache.arrow.stream alone\
+        \ (or rank JSON lower, for example application/json;q=0.5)."
+      operationId: queryPostProcessingTimeSeries
+      parameters:
+      - name: simulationId
+        in: path
+        description: The simulation.
+        required: true
+        schema:
+          type: string
+          example: "301234567"
+      - name: jobIndex
+        in: path
+        description: "The job's index, from 0: its parameter scan point."
+        required: true
+        schema:
+          type: string
+          example: "0"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PostProcessingTimeSeriesQuery'
+        required: true
+      responses:
+        "200":
+          description: The values.
+          headers:
+            Cache-Control:
+              description: "private, no-cache."
+              style: simple
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PostProcessingTimeSeries'
+            application/vnd.apache.arrow.stream:
+              schema:
+                format: binary
+                type: string
+        "400":
+          description: "Problem bad-request: the body is not JSON of this shape. Problem\
+            \ validation-failed: an id in the path is not valid (code invalid-id);\
+            \ variables, indices, fromTimeIndex or toTimeIndex is missing, or a variable\
+            \ has no index (code required); indices is not one list per variable,\
+            \ an index is negative, or step is below 1 (code invalid-value); a time\
+            \ index outside the post-processing times, toTimeIndex before fromTimeIndex,\
+            \ or an index outside its image's pixels (code out-of-range); a variable\
+            \ that is not an image of the post-processing results (code unknown-name).\
+            \ The dataset has no post-processing results (code no-output; info.outputs.postProcessing\
+            \ says whether it does)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired, or this server does not allow anonymous data reads and the\
+            \ caller is anonymous or its login has no linked VCell account."
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              style: simple
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem forbidden: a token was sent for a login linked to\
+            \ more than one VCell account."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "404":
+          description: "Problem not-found: no such simulation, not one the caller\
+            \ can read, or no such job index. Problem no-results: the simulation has\
+            \ no results for this job yet (it has not run, or has written nothing\
+            \ readable yet). While a run of the simulation is active this can turn\
+            \ into results: ask again later; it does not mean the run failed. Also\
+            \ 404 not-found when this server does not serve post-processing results\
+            \ (the capabilities list data.post-processing when it does)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "406":
+          description: "Problem about:blank: neither JSON nor the Arrow stream is\
+            \ acceptable."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "411":
+          description: "Problem about:blank: the request has no Content-Length (a\
+            \ chunked body); send the body with its length."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "413":
+          description: "Problem request-too-large: more than 16 variables or 65,536\
+            \ indices, or a body over 64 KB (code too-many). Problem too-large: the\
+            \ answer would have more values than one response may carry, the request\
+            \ would read more values from storage than one request may (ask for fewer\
+            \ times or variables), or the JSON form over its limit (ask for application/vnd.apache.arrow.stream).\
+            \ Also when a caller who is not signed in (no token, or a login with no\
+            \ linked VCell account) asks for more than this server reads for such\
+            \ callers at once: sign in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "415":
+          description: "Problem about:blank: the body is not application/json."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "426":
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "429":
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              style: simple
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error, such as a\
+            \ post-processing file that cannot be read."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "503":
+          description: "Problem service-unavailable: simulation storage did not answer\
+            \ in time or is busy, or the server is reading too much data now. Retry\
+            \ after the Retry-After header's seconds. Also when this server's capacity\
+            \ for anonymous callers is full (sign in, or retry after Retry-After seconds)."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              style: simple
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+      - {}
   /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/region-statistics/query:
     post:
       tags:
@@ -9958,6 +10545,649 @@ paths:
       security:
       - openId: []
       - {}
+  /api/v2/dictionary/compounds:
+    get:
+      tags:
+      - Dictionary
+      summary: Search the dictionary's compounds
+      description: "Searches the reference dictionary's compounds whose chosen fields\
+        \ match a name pattern. 'scope' chooses the entries: 'all' (default), 'bound'\
+        \ (only entries linked to a species in some saved model; each item then carries\
+        \ its 'bindingId'), or 'mine' (only entries linked in the caller's own models).\
+        \ Results come in the order of their entry ids. The search reads at most 'limit'\
+        \ names, and an entry has one or more, so when 'truncated' is true the last\
+        \ entry may lack some of its names and more may match. Requires a signed-in\
+        \ user with a linked VCell account: anonymous callers get 401 (not-authenticated),\
+        \ a login with no linked account 403 (account-not-linked)."
+      operationId: listDictionaryCompounds
+      parameters:
+      - name: field
+        in: query
+        description: "The fields to match, repeated (field=name&field=formula); default\
+          \ all. One of: 'name', 'kegg-id', 'cas-id', 'formula'."
+        schema:
+          type: array
+          items:
+            type: string
+      - name: limit
+        in: query
+        description: "At most this many names are read, from 1 to 1000; default 200."
+        schema:
+          format: int32
+          default: 200
+          maximum: 1000
+          minimum: 1
+          type: integer
+      - name: pattern
+        in: query
+        description: "A name pattern in SQL LIKE syntax, compared without regard to\
+          \ case: '%' matches any run of characters, '_' any one character, and '/'\
+          \ makes the next character literal ('/%' is a percent sign, '//' a slash;\
+          \ any other character after '/' is refused). The desktop turns a typed '*'\
+          \ into '%' and searches for the text anywhere when it has no wildcard."
+        required: true
+        schema:
+          maxLength: 255
+          type: string
+          example: '%atp%'
+      - name: scope
+        in: query
+        description: "Which entries: 'all' (default), 'bound' or 'mine'."
+        schema:
+          default: all
+          enum:
+          - all
+          - bound
+          - mine
+          type: string
+      responses:
+        "200":
+          description: The compounds found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DictionaryCompounds'
+        "400":
+          description: "Problem validation-failed, with errors[] naming each invalid\
+            \ parameter: 'pattern' (required, too-long, invalid-value: a '/' not before\
+            \ '%', '_' or '/'), 'field' or 'scope' (invalid-value), 'limit' (invalid-value,\
+            \ out-of-range)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: no valid sign-in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem account-not-linked: the login has no linked VCell\
+            \ account; or forbidden: the login is linked to more than one VCell account."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "426":
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+  /api/v2/dictionary/enzymes:
+    get:
+      tags:
+      - Dictionary
+      summary: Search the dictionary's enzymes
+      description: "Searches the reference dictionary's enzymes whose chosen fields\
+        \ match a name pattern. 'scope' chooses the entries: 'all' (default), 'bound'\
+        \ (only entries linked to a species in some saved model; each item then carries\
+        \ its 'bindingId'), or 'mine' (only entries linked in the caller's own models).\
+        \ Results come in the order of their entry ids. The search reads at most 'limit'\
+        \ names, and an entry has one or more, so when 'truncated' is true the last\
+        \ entry may lack some of its names and more may match. Requires a signed-in\
+        \ user with a linked VCell account: anonymous callers get 401 (not-authenticated),\
+        \ a login with no linked account 403 (account-not-linked)."
+      operationId: listDictionaryEnzymes
+      parameters:
+      - name: field
+        in: query
+        description: "The fields to match, repeated (field=name&field=formula); default\
+          \ all. One of: 'name', 'ec-number', 'systematic-name', 'reaction', 'cas-id'."
+        schema:
+          type: array
+          items:
+            type: string
+      - name: limit
+        in: query
+        description: "At most this many names are read, from 1 to 1000; default 200."
+        schema:
+          format: int32
+          default: 200
+          maximum: 1000
+          minimum: 1
+          type: integer
+      - name: pattern
+        in: query
+        description: "A name pattern in SQL LIKE syntax, compared without regard to\
+          \ case: '%' matches any run of characters, '_' any one character, and '/'\
+          \ makes the next character literal ('/%' is a percent sign, '//' a slash;\
+          \ any other character after '/' is refused). The desktop turns a typed '*'\
+          \ into '%' and searches for the text anywhere when it has no wildcard."
+        required: true
+        schema:
+          maxLength: 255
+          type: string
+          example: '%kinase%'
+      - name: scope
+        in: query
+        description: "Which entries: 'all' (default), 'bound' or 'mine'."
+        schema:
+          default: all
+          enum:
+          - all
+          - bound
+          - mine
+          type: string
+      responses:
+        "200":
+          description: The enzymes found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DictionaryEnzymes'
+        "400":
+          description: "Problem validation-failed, with errors[] naming each invalid\
+            \ parameter: 'pattern' (required, too-long, invalid-value: a '/' not before\
+            \ '%', '_' or '/'), 'field' or 'scope' (invalid-value), 'limit' (invalid-value,\
+            \ out-of-range)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: no valid sign-in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem account-not-linked: the login has no linked VCell\
+            \ account; or forbidden: the login is linked to more than one VCell account."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "426":
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+  /api/v2/dictionary/proteins:
+    get:
+      tags:
+      - Dictionary
+      summary: Search the dictionary's proteins
+      description: "Searches the reference dictionary's proteins whose chosen fields\
+        \ match a name pattern. 'scope' chooses the entries: 'all' (default), 'bound'\
+        \ (only entries linked to a species in some saved model; each item then carries\
+        \ its 'bindingId'), or 'mine' (only entries linked in the caller's own models).\
+        \ Results come in the order of their entry ids. The search reads at most 'limit'\
+        \ names, and an entry has one or more, so when 'truncated' is true the last\
+        \ entry may lack some of its names and more may match. Requires a signed-in\
+        \ user with a linked VCell account: anonymous callers get 401 (not-authenticated),\
+        \ a login with no linked account 403 (account-not-linked)."
+      operationId: listDictionaryProteins
+      parameters:
+      - name: field
+        in: query
+        description: "The fields to match, repeated (field=name&field=formula); default\
+          \ all. One of: 'name', 'organism', 'accession', 'swiss-prot-id', 'keyword',\
+          \ 'description'."
+        schema:
+          type: array
+          items:
+            type: string
+      - name: limit
+        in: query
+        description: "At most this many names are read, from 1 to 1000; default 200."
+        schema:
+          format: int32
+          default: 200
+          maximum: 1000
+          minimum: 1
+          type: integer
+      - name: pattern
+        in: query
+        description: "A name pattern in SQL LIKE syntax, compared without regard to\
+          \ case: '%' matches any run of characters, '_' any one character, and '/'\
+          \ makes the next character literal ('/%' is a percent sign, '//' a slash;\
+          \ any other character after '/' is refused). The desktop turns a typed '*'\
+          \ into '%' and searches for the text anywhere when it has no wildcard."
+        required: true
+        schema:
+          maxLength: 255
+          type: string
+          example: '%actin%'
+      - name: scope
+        in: query
+        description: "Which entries: 'all' (default), 'bound' or 'mine'."
+        schema:
+          default: all
+          enum:
+          - all
+          - bound
+          - mine
+          type: string
+      responses:
+        "200":
+          description: The proteins found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DictionaryProteins'
+        "400":
+          description: "Problem validation-failed, with errors[] naming each invalid\
+            \ parameter: 'pattern' (required, too-long, invalid-value: a '/' not before\
+            \ '%', '_' or '/'), 'field' or 'scope' (invalid-value), 'limit' (invalid-value,\
+            \ out-of-range)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: no valid sign-in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem account-not-linked: the login has no linked VCell\
+            \ account; or forbidden: the login is linked to more than one VCell account."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "426":
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+  /api/v2/dictionary/reaction-sources:
+    get:
+      tags:
+      - Dictionary
+      summary: List BioModels containing reactions
+      description: "For each given reaction, the BioModel versions the caller can\
+        \ read that contain it: the reaction's name and structure type, and the version's\
+        \ name, owner and save day. A reaction no readable version contains, or that\
+        \ does not exist, is left out. Requires a signed-in user with a linked VCell\
+        \ account: anonymous callers get 401 (not-authenticated), a login with no\
+        \ linked account 403 (account-not-linked)."
+      operationId: listReactionSources
+      parameters:
+      - name: reactionId
+        in: query
+        description: "A reaction id, repeated, 1 to 200."
+        required: true
+        schema:
+          type: array
+          items:
+            type: string
+      responses:
+        "200":
+          description: The versions that contain the reactions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReactionSources'
+        "400":
+          description: "Problem validation-failed, with errors[] naming 'reactionId'\
+            \ (required, too-many, invalid-id)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: no valid sign-in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem account-not-linked: the login has no linked VCell\
+            \ account; or forbidden: the login is linked to more than one VCell account."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "426":
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+  /api/v2/dictionary/reactions:
+    get:
+      tags:
+      - Dictionary
+      summary: Search reactions in saved models
+      description: "Searches the reactions saved in BioModel versions the caller can\
+        \ read (their own, shared with them, or public): one item per reaction and\
+        \ version, by reaction id. A search names species either for any participant\
+        \ ('participantName', 'participantDictionaryId') or by role (reactant or flux,\
+        \ catalyst, product), not both; within a role a name and an entry match either,\
+        \ and roles must all match. A search that names nothing returns every readable\
+        \ reaction, up to 'limit'. Administrators search as users do. Requires a signed-in\
+        \ user with a linked VCell account: anonymous callers get 401 (not-authenticated),\
+        \ a login with no linked account 403 (account-not-linked)."
+      operationId: listModelReactions
+      parameters:
+      - name: catalystDictionaryId
+        in: query
+        description: "A catalyst's dictionary entry: a compound, enzyme or protein\
+          \ id, matched against the species bound to it."
+        schema:
+          type: string
+          example: "1004"
+      - name: catalystName
+        in: query
+        description: "A catalyst's name pattern. A name pattern in SQL LIKE syntax,\
+          \ compared without regard to case: '%' matches any run of characters and\
+          \ '_' any one character. There is no escape character: every other character,\
+          \ '/' included, is literal."
+        schema:
+          maxLength: 255
+          type: string
+      - name: limit
+        in: query
+        description: "At most this many reactions, from 1 to 5000; default 1000."
+        schema:
+          format: int32
+          default: 1000
+          maximum: 5000
+          minimum: 1
+          type: integer
+      - name: participantDictionaryId
+        in: query
+        description: "Any participant's dictionary entry: a compound, enzyme or protein\
+          \ id, matched against the species bound to it."
+        schema:
+          type: string
+          example: "1004"
+      - name: participantName
+        in: query
+        description: "Any participant's name pattern. A name pattern in SQL LIKE syntax,\
+          \ compared without regard to case: '%' matches any run of characters and\
+          \ '_' any one character. There is no escape character: every other character,\
+          \ '/' included, is literal."
+        schema:
+          maxLength: 255
+          type: string
+      - name: productDictionaryId
+        in: query
+        description: "A product's dictionary entry: a compound, enzyme or protein\
+          \ id, matched against the species bound to it."
+        schema:
+          type: string
+          example: "1004"
+      - name: productName
+        in: query
+        description: "A product's name pattern. A name pattern in SQL LIKE syntax,\
+          \ compared without regard to case: '%' matches any run of characters and\
+          \ '_' any one character. There is no escape character: every other character,\
+          \ '/' included, is literal."
+        schema:
+          maxLength: 255
+          type: string
+      - name: reactantDictionaryId
+        in: query
+        description: "A reactant's (or a flux's) dictionary entry: a compound, enzyme\
+          \ or protein id, matched against the species bound to it."
+        schema:
+          type: string
+          example: "1004"
+      - name: reactantName
+        in: query
+        description: "A reactant's (or a flux's) name pattern. A name pattern in SQL\
+          \ LIKE syntax, compared without regard to case: '%' matches any run of characters\
+          \ and '_' any one character. There is no escape character: every other character,\
+          \ '/' included, is literal."
+        schema:
+          maxLength: 255
+          type: string
+      responses:
+        "200":
+          description: The reactions found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelReactions'
+        "400":
+          description: "Problem validation-failed, with errors[] naming each invalid\
+            \ parameter: a name (too-long), a dictionary id (invalid-id), 'participantName'\
+            \ or 'participantDictionaryId' (invalid-value: given with a role), 'limit'\
+            \ (invalid-value, out-of-range)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: no valid sign-in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem account-not-linked: the login has no linked VCell\
+            \ account; or forbidden: the login is linked to more than one VCell account."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "426":
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+  /api/v2/dictionary/reactions/{reactionId}/model:
+    get:
+      tags:
+      - Dictionary
+      summary: Get a reaction's model as VCML
+      description: "Returns, as a VCML <Model> element, the whole physiology (species,\
+        \ structures and reactions) of the BioModel that contains the reaction, so\
+        \ a client can copy the reaction with its kinetics. Readable when the caller\
+        \ can read a BioModel version that contains it (its owner, members of the\
+        \ group it is shared with, anyone when it is public, administrators); anyone\
+        \ else gets 404 (not-found), as for a reaction that does not exist. Requires\
+        \ a signed-in user with a linked VCell account: anonymous callers get 401\
+        \ (not-authenticated), a login with no linked account 403 (account-not-linked)."
+      operationId: getModelReactionModelVcml
+      parameters:
+      - name: reactionId
+        in: path
+        description: The reaction.
+        required: true
+        schema:
+          type: string
+          example: "91347998"
+      responses:
+        "200":
+          description: "The physiology, as VCML."
+          content:
+            application/xml:
+              schema:
+                type: string
+        "400":
+          description: "Problem validation-failed: the reaction id is not a number\
+            \ (errors[] code invalid-id)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: no valid sign-in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem account-not-linked: the login has no linked VCell\
+            \ account; or forbidden: the login is linked to more than one VCell account."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "404":
+          description: "Problem not-found: no such reaction, or not one the caller\
+            \ can read."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "426":
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+  /api/v2/dictionary/species-name-matches:
+    get:
+      tags:
+      - Dictionary
+      summary: Find BioModels by species names
+      description: "Returns the BioModel versions the caller can read (their own,\
+        \ shared with them, or public) that have, for every 'speciesName' pattern,\
+        \ a species whose name matches it, newest first, at most 'limit'. Requires\
+        \ a signed-in user with a linked VCell account: anonymous callers get 401\
+        \ (not-authenticated), a login with no linked account 403 (account-not-linked)."
+      operationId: listSpeciesNameMatches
+      parameters:
+      - name: limit
+        in: query
+        description: "At most this many versions, from 1 to 10000; default 1000."
+        schema:
+          format: int32
+          default: 1000
+          maximum: 10000
+          minimum: 1
+          type: integer
+      - name: speciesName
+        in: query
+        description: "A species name pattern, repeated, 1 to 20; every one must match\
+          \ a species of the BioModel. A name pattern in SQL LIKE syntax, compared\
+          \ without regard to case: '%' matches any run of characters, '_' any one\
+          \ character, and '/' makes the next character literal ('/%' is a percent\
+          \ sign, '//' a slash; any other character after '/' is refused). The desktop\
+          \ turns a typed '*' into '%' and searches for the text anywhere when it\
+          \ has no wildcard."
+        required: true
+        schema:
+          type: array
+          items:
+            type: string
+      responses:
+        "200":
+          description: The matching BioModel versions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SpeciesNameMatches'
+        "400":
+          description: "Problem validation-failed, with errors[] naming each invalid\
+            \ parameter: 'speciesName' (required, too-many, too-long, invalid-value:\
+            \ a '/' not before '%', '_' or '/'), 'limit' (invalid-value, out-of-range)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: no valid sign-in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem account-not-linked: the login has no linked VCell\
+            \ account; or forbidden: the login is linked to more than one VCell account."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "426":
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
   /api/v2/field-data/{fieldDataId}/referencing-documents:
     get:
       tags:
@@ -13004,6 +14234,7 @@ components:
       - langevinTrajectory
       - langevinSiteIds
       - vtu
+      - postProcessing
       type: object
       properties:
         particles:
@@ -13034,6 +14265,10 @@ components:
             \ …/vtu/meshes and …/vtu/field-values): Chombo results saved in Chombo's\
             \ format, and moving boundary results. False for every other result, including\
             \ Chombo results saved only in VCell's format."
+          type: boolean
+        postProcessing:
+          description: True when the run saved post-processing results (statistics
+            and images of a data-processing step; read them at …/post-processing).
           type: boolean
     DatasetVariable:
       description: One variable or function of a dataset. The functions are those
@@ -13141,6 +14376,183 @@ components:
       - WORKEREVENT_FAILURE
       - JOB_FAILED
       type: string
+    DictionaryCompound:
+      description: A compound of the reference dictionary (KEGG).
+      required:
+      - compoundId
+      - keggId
+      - names
+      type: object
+      properties:
+        compoundId:
+          description: The dictionary entry's id.
+          type: string
+          example: "1004"
+        keggId:
+          description: The KEGG compound id.
+          type: string
+          example: C00002
+        names:
+          description: "The compound's names, the preferred name first. Never empty."
+          type: array
+          items:
+            type: string
+        formula:
+          description: The chemical formula.
+          type: string
+          example: C10H16N5O13P3
+        casId:
+          description: The CAS registry number.
+          type: string
+          example: 56-65-5
+        bindingId:
+          description: "The binding that links this entry to species in saved models,\
+            \ when the search asked for bound entries (scope 'bound' or 'mine'); null\
+            \ otherwise."
+          type: string
+          example: "1200345"
+    DictionaryCompounds:
+      description: "The compounds a dictionary search found, in the order of their\
+        \ entry ids. The search reads at most 'limit' names (one entry has one or\
+        \ more names), so when 'truncated' is true the last entry may lack some of\
+        \ its names and more entries may match: narrow the pattern."
+      required:
+      - items
+      - truncated
+      type: object
+      properties:
+        items:
+          description: The entries found; an empty list when none.
+          type: array
+          items:
+            $ref: '#/components/schemas/DictionaryCompound'
+        truncated:
+          description: "True when the search stopped at 'limit' names: there may be\
+            \ more matches, and the last entry may lack some of its names."
+          type: boolean
+    DictionaryEnzyme:
+      description: An enzyme of the reference dictionary (KEGG).
+      required:
+      - enzymeId
+      - ecNumber
+      - names
+      type: object
+      properties:
+        enzymeId:
+          description: The dictionary entry's id.
+          type: string
+          example: "2017"
+        ecNumber:
+          description: The EC number.
+          type: string
+          example: 2.7.1.1
+        names:
+          description: "The enzyme's names, the preferred name first. Never empty."
+          type: array
+          items:
+            type: string
+        reaction:
+          description: "The reaction the enzyme catalyses, as KEGG writes it."
+          type: string
+        systematicName:
+          description: The systematic name.
+          type: string
+          example: ATP:D-hexose 6-phosphotransferase
+        casId:
+          description: The CAS registry number.
+          type: string
+          example: 9001-51-8
+        bindingId:
+          description: "The binding that links this entry to species in saved models,\
+            \ when the search asked for bound entries (scope 'bound' or 'mine'); null\
+            \ otherwise."
+          type: string
+          example: "1200346"
+    DictionaryEnzymes:
+      description: "The enzymes a dictionary search found, in the order of their entry\
+        \ ids. The search reads at most 'limit' names (one entry has one or more names),\
+        \ so when 'truncated' is true the last entry may lack some of its names and\
+        \ more entries may match: narrow the pattern."
+      required:
+      - items
+      - truncated
+      type: object
+      properties:
+        items:
+          description: The entries found; an empty list when none.
+          type: array
+          items:
+            $ref: '#/components/schemas/DictionaryEnzyme'
+        truncated:
+          description: "True when the search stopped at 'limit' names: there may be\
+            \ more matches, and the last entry may lack some of its names."
+          type: boolean
+    DictionaryProtein:
+      description: A protein of the reference dictionary (Swiss-Prot).
+      required:
+      - proteinId
+      - swissProtId
+      - names
+      type: object
+      properties:
+        proteinId:
+          description: The dictionary entry's id.
+          type: string
+          example: "3051"
+        swissProtId:
+          description: The Swiss-Prot entry name.
+          type: string
+          example: KHK_HUMAN
+        names:
+          description: "The protein's names, the preferred name first. Never empty."
+          type: array
+          items:
+            type: string
+        organism:
+          description: The organism.
+          type: string
+          example: Homo sapiens (Human)
+        accession:
+          description: The accession number.
+          type: string
+          example: P50053
+        keywords:
+          description: "The keywords, as Swiss-Prot lists them."
+          type: string
+        description:
+          description: The description.
+          type: string
+        molecularWeight:
+          format: double
+          description: The molecular weight in daltons; null when the dictionary does
+            not record it.
+          type: number
+          example: 32713
+        bindingId:
+          description: "The binding that links this entry to species in saved models,\
+            \ when the search asked for bound entries (scope 'bound' or 'mine'); null\
+            \ otherwise."
+          type: string
+          example: "1200347"
+    DictionaryProteins:
+      description: "The proteins a dictionary search found, in the order of their\
+        \ entry ids. The search reads at most 'limit' names (one entry has one or\
+        \ more names), so when 'truncated' is true the last entry may lack some of\
+        \ its names and more entries may match: narrow the pattern."
+      required:
+      - items
+      - truncated
+      type: object
+      properties:
+        items:
+          description: The entries found; an empty list when none.
+          type: array
+          items:
+            $ref: '#/components/schemas/DictionaryProtein'
+        truncated:
+          description: "True when the search stopped at 'limit' names: there may be\
+            \ more matches, and the last entry may lack some of its names."
+          type: boolean
     DocumentAccess:
       description: "Who may read a document version. The same body is read and written:\
         \ a replace sets the whole setting at once."
@@ -13863,9 +15275,9 @@ components:
             \ access: unknown-user, owner-in-list, duplicate-user, user-id-mismatch,\
             \ members-not-allowed, members-required; for simulation data: unknown-name,\
             \ wrong-domain, unsupported-variable, not-spatial, not-nonspatial, expression-rejected,\
-            \ no-output, no-particles, unsupported-format, unsupported-mesh. More\
-            \ codes may be added: a client treats a code it does not know as a validation\
-            \ failure of that field."
+            \ no-output, no-particles, unsupported-format, unsupported-mesh; for exports:\
+            \ invalid-options, unsupported-selection. More codes may be added: a client\
+            \ treats a code it does not know as a validation failure of that field."
           type: string
           example: too-long
         message:
@@ -14270,6 +15682,10 @@ components:
       - volume
       - membrane
       type: string
+    LocalDate:
+      format: date
+      type: string
+      example: 2022-03-10
     MathModelChildSummary:
       type: object
       properties:
@@ -14679,6 +16095,93 @@ components:
           items:
             format: int32
             type: integer
+    ModelReaction:
+      description: "A reaction saved in a BioModel version: one item per reaction\
+        \ and BioModel version that contains it."
+      required:
+      - reactionId
+      - name
+      - bioModelId
+      - structureId
+      - participants
+      type: object
+      properties:
+        reactionId:
+          description: The reaction's id.
+          type: string
+          example: "91347998"
+        name:
+          description: The reaction's name.
+          type: string
+          example: r0
+        type:
+          description: The kind of reaction; null when the database records none that
+            this server knows.
+          type: string
+          allOf:
+          - $ref: '#/components/schemas/ModelReactionType'
+        bioModelId:
+          description: The BioModel version that contains the reaction.
+          type: string
+          example: "201234567"
+        structureId:
+          description: The id of the structure (compartment or membrane) the reaction
+            is in.
+          type: string
+          example: "91347990"
+        participants:
+          description: "The reaction's species, fluxes first, then by role and name."
+          type: array
+          items:
+            $ref: '#/components/schemas/ModelReactionParticipant'
+    ModelReactionParticipant:
+      description: One species of a saved reaction.
+      required:
+      - speciesContextName
+      - role
+      - stoichiometry
+      type: object
+      properties:
+        speciesContextName:
+          description: The species' name in the model (its species context).
+          type: string
+          example: Ca_cyt
+        role:
+          description: The species' role in the reaction.
+          type: string
+          allOf:
+          - $ref: '#/components/schemas/ReactionParticipantRole'
+        stoichiometry:
+          format: int32
+          description: "The stoichiometry: at least 1 for a reactant or product, 0\
+            \ for a catalyst, 1 for a flux."
+          type: integer
+          example: 1
+    ModelReactionType:
+      description: "The kind of reaction: a simple reaction or a flux across a membrane,\
+        \ reversible or not. A client must accept values it does not know."
+      enum:
+      - simple-reversible
+      - simple-irreversible
+      - flux-reversible
+      - flux-irreversible
+      type: string
+    ModelReactions:
+      description: "The saved reactions a search found, by reaction id and then BioModel\
+        \ version id, at most 'limit'."
+      required:
+      - items
+      - truncated
+      type: object
+      properties:
+        items:
+          description: The reactions found; an empty list when none.
+          type: array
+          items:
+            $ref: '#/components/schemas/ModelReaction'
+        truncated:
+          description: "True when more reactions match than 'limit': narrow the search."
+          type: boolean
     ModelType:
       enum:
       - BIOMODEL
@@ -15052,6 +16555,264 @@ components:
         propertyName: kind
         mapping:
           indices: '#/components/schemas/IndexPoints'
+    PostProcessingImage:
+      description: "One image variable of the post-processing results: its grid (sizeX\
+        \ by sizeY by sizeZ pixels; values x fastest, then y, then z) and its origin\
+        \ and extent in micrometres."
+      required:
+      - name
+      - sizeX
+      - sizeY
+      - sizeZ
+      - originX
+      - originY
+      - originZ
+      - extentX
+      - extentY
+      - extentZ
+      type: object
+      properties:
+        name:
+          description: The image variable's name.
+          type: string
+          example: fluor
+        sizeX:
+          format: int32
+          description: Pixels along x.
+          minimum: 1
+          type: integer
+          example: 71
+        sizeY:
+          format: int32
+          description: Pixels along y.
+          minimum: 1
+          type: integer
+          example: 71
+        sizeZ:
+          format: int32
+          description: Pixels along z.
+          minimum: 1
+          type: integer
+          example: 1
+        originX:
+          format: double
+          description: The origin along x.
+          type: number
+        originY:
+          format: double
+          description: The origin along y.
+          type: number
+        originZ:
+          format: double
+          description: The origin along z.
+          type: number
+        extentX:
+          format: double
+          description: The extent along x.
+          type: number
+        extentY:
+          format: double
+          description: The extent along y.
+          type: number
+        extentZ:
+          format: double
+          description: The extent along z.
+          type: number
+    PostProcessingImageValues:
+      description: "The values of a post-processing image at one post-processing time:\
+        \ one per pixel of its grid, x fastest, then y, then z (see the image's sizes\
+        \ in …/post-processing). NaN and infinities are the strings \"NaN\", \"Infinity\"\
+        , \"-Infinity\"."
+      required:
+      - variable
+      - timeIndex
+      - time
+      - valuesVersion
+      - values
+      type: object
+      properties:
+        variable:
+          description: The image variable's name.
+          type: string
+          example: fluor
+        timeIndex:
+          format: int32
+          description: "The post-processing time, an index into …/post-processing's\
+            \ times."
+          type: integer
+          example: 2
+        time:
+          format: double
+          description: "The post-processing time itself, in seconds."
+          type: number
+          example: 0.2
+        valuesVersion:
+          description: Opaque version of these values; changes whenever they do. Also
+            sent as the response's ETag.
+          type: string
+          example: 51be0f9a2c7d4e18
+        values:
+          description: The values (Float64).
+          type: array
+          items:
+            $ref: '#/components/schemas/Float64'
+    PostProcessingInfo:
+      description: "The post-processing results of a job: the post-processing times,\
+        \ each statistic with its value at every one of them, and each image variable's\
+        \ grid. Read an image's values at …/post-processing/images/{variable}?timeIndex=\
+        \ (an index into these times, which can differ from info.times)."
+      required:
+      - postProcessingVersion
+      - times
+      - statistics
+      - images
+      type: object
+      properties:
+        postProcessingVersion:
+          description: Opaque version of the post-processing results; changes whenever
+            they do. Also sent as the response's ETag.
+          type: string
+          example: 51be0f9a2c7d4e18
+        times:
+          description: "The post-processing times, in seconds (Float64), in the order\
+            \ stored."
+          type: array
+          items:
+            $ref: '#/components/schemas/Float64'
+        statistics:
+          description: "The statistic channels, in the order stored."
+          type: array
+          items:
+            $ref: '#/components/schemas/PostProcessingStatistic'
+        images:
+          description: "The image variables, in the order stored."
+          type: array
+          items:
+            $ref: '#/components/schemas/PostProcessingImage'
+    PostProcessingStatistic:
+      description: "One statistic channel of the post-processing results, with its\
+        \ value at each post-processing time."
+      required:
+      - name
+      - values
+      type: object
+      properties:
+        name:
+          description: The statistic's name.
+          type: string
+          example: Ca_cyt_average
+        unit:
+          description: Its unit as stored (may be empty); null when none is stored.
+          type: string
+          example: uM
+        values:
+          description: "Its value at each post-processing time, in the order of times\
+            \ (Float64: a number, or \"NaN\", \"Infinity\", \"-Infinity\")."
+          type: array
+          items:
+            $ref: '#/components/schemas/Float64'
+    PostProcessingTimeSeries:
+      description: "Post-processing image values at pixels over post-processing times:\
+        \ the times read and one column per variable and pixel index of the query,\
+        \ variables in its order and each variable's indices in theirs."
+      required:
+      - timeIndexes
+      - times
+      - columns
+      type: object
+      properties:
+        timeIndexes:
+          description: "The post-processing times read, indexes into …/post-processing's\
+            \ times."
+          type: array
+          items:
+            format: int32
+            type: integer
+        times:
+          description: "Those times themselves, in seconds (Float64)."
+          type: array
+          items:
+            $ref: '#/components/schemas/Float64'
+        columns:
+          description: "One column per variable and pixel index, in the query's order."
+          type: array
+          items:
+            $ref: '#/components/schemas/PostProcessingTimeSeriesColumn'
+    PostProcessingTimeSeriesColumn:
+      description: "A post-processing image variable's values at one pixel, one per\
+        \ time read."
+      required:
+      - variable
+      - index
+      - values
+      type: object
+      properties:
+        variable:
+          description: The image variable.
+          type: string
+          example: fluor
+        index:
+          format: int32
+          description: "The pixel index (x fastest, then y, then z)."
+          type: integer
+          example: 2520
+        values:
+          description: "The values, one per time read (Float64)."
+          type: array
+          items:
+            $ref: '#/components/schemas/Float64'
+    PostProcessingTimeSeriesQuery:
+      description: "Image variables of the post-processing results, the pixel indices\
+        \ to read of each (x fastest, then y, then z), and the post-processing times\
+        \ to read: indexes into …/post-processing's times, from fromTimeIndex to toTimeIndex\
+        \ inclusive, every step-th one."
+      required:
+      - variables
+      - indices
+      - fromTimeIndex
+      - toTimeIndex
+      type: object
+      properties:
+        variables:
+          description: "The image variables, 1 to 16."
+          type: array
+          items:
+            type: string
+          example:
+          - fluor
+        indices:
+          description: "The pixel indices of each variable, one list per variable\
+            \ in its order; at most 65,536 indices in all."
+          type: array
+          items:
+            type: array
+            items:
+              format: int32
+              type: integer
+          example:
+          - - 0
+            - 2520
+        fromTimeIndex:
+          format: int32
+          description: "The first post-processing time, an index into …/post-processing's\
+            \ times."
+          minimum: 0
+          type: integer
+          example: 0
+        toTimeIndex:
+          format: int32
+          description: "The last post-processing time that may be read, inclusive,\
+            \ at or after fromTimeIndex."
+          minimum: 0
+          type: integer
+          example: 2
+        step:
+          format: int32
+          description: Read every step-th post-processing time from fromTimeIndex;
+            1 (the default) for all.
+          minimum: 1
+          type: integer
+          example: 1
     Preference:
       description: "One preference of the signed-in user: an opaque key and its value.\
         \ The desktop client decides what keys mean; the server stores them unchanged."
@@ -15108,10 +16869,10 @@ components:
         \ /api/problems/): bad-request (400), validation-failed (400), not-authenticated\
         \ (401), account-not-linked (403), forbidden (403), not-found (404), no-results\
         \ (404), simulation-running (409), too-many-jobs (409), wrong-site (409),\
-        \ document-published (409), curation-transition (409), cursor-expired (410),\
-        \ precondition-failed (412), request-too-large (413), too-large (413), client-too-old\
-        \ (426), too-many-requests (429), internal-error (500), service-unavailable\
-        \ (503)."
+        \ document-published (409), curation-transition (409), not-complete (409),\
+        \ cursor-expired (410), export-expired (410), precondition-failed (412), request-too-large\
+        \ (413), too-large (413), idempotency-key-reused (422), client-too-old (426),\
+        \ too-many-requests (429), internal-error (500), service-unavailable (503)."
       required:
       - type
       - title
@@ -15240,6 +17001,72 @@ components:
           items:
             format: int64
             type: integer
+    ReactionParticipantRole:
+      description: "The role of a species in a reaction: 'flux' is the species a flux\
+        \ carries across a membrane. A client must accept values it does not know."
+      enum:
+      - reactant
+      - product
+      - catalyst
+      - flux
+      type: string
+    ReactionSource:
+      description: A BioModel version the caller can read that contains a saved reaction.
+      required:
+      - reactionId
+      - reactionName
+      - structureType
+      - bioModelName
+      - ownerId
+      - ownerName
+      - bioModelSavedOn
+      type: object
+      properties:
+        reactionId:
+          description: The reaction's id.
+          type: string
+          example: "91347998"
+        reactionName:
+          description: The reaction's name.
+          type: string
+          example: r0
+        structureType:
+          description: "The kind of structure the reaction is in, as stored: 'feature'\
+            \ (a compartment), 'membrane' or 'contour'."
+          type: string
+          example: feature
+        bioModelName:
+          description: The BioModel's name.
+          type: string
+          example: Calcium wave
+        ownerId:
+          description: The id of the BioModel's owner.
+          type: string
+          example: "7"
+        ownerName:
+          description: The user name of the BioModel's owner.
+          type: string
+          example: jdoe
+        bioModelSavedOn:
+          description: The day the BioModel version was saved.
+          type: string
+          allOf:
+          - $ref: '#/components/schemas/LocalDate'
+          example: 2026-03-01
+    ReactionSources:
+      description: "The BioModel versions the caller can read that contain the asked-for\
+        \ reactions, by reaction id. A reaction no readable version contains is left\
+        \ out."
+      required:
+      - items
+      type: object
+      properties:
+        items:
+          description: One item per reaction and BioModel version; an empty list when
+            none.
+          type: array
+          items:
+            $ref: '#/components/schemas/ReactionSource'
     ReferenceVariable:
       type: object
       properties:
@@ -16135,6 +17962,22 @@ components:
           default: Volume
           type: string
         symmetric:
+          type: boolean
+    SpeciesNameMatches:
+      description: "The BioModel versions the caller can read that have, for every\
+        \ pattern, a species whose name matches it. Newest first, at most 'limit'."
+      required:
+      - bioModelIds
+      - truncated
+      type: object
+      properties:
+        bioModelIds:
+          description: The BioModel version ids; an empty list when none.
+          type: array
+          items:
+            type: string
+        truncated:
+          description: True when there are more matching versions than 'limit'.
           type: boolean
     Spline:
       required:

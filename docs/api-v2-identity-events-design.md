@@ -252,6 +252,56 @@ What this design can do now is make v0 a **side channel**, not the connection's 
 3. The server keeps v0 `/events` (and `send-broadcast.sh` keeps working) for 8.1 desktops until telemetry retires it
    (Phases 7-8).
 
+_As built (EV-1, 2026-12-10), behind the desktop switch `vcell.desktop.eventsV2` (installer gate
+`VCELL_EVENTS_V2_ENABLED`: on for `alpha` and `test`, off for `rel`; off is today's behaviour, the fallback):_
+
+- **Points 1 and 2 together, with the switch on.** The signed-in heartbeat is the v2 poll: three reads of
+  `listMyEvents` in a row with no answer or a `5xx` reconnect. A `4xx` is an answer: a lost sign-in (`401`) is left
+  to the sign-in watch, as before, and does not start reconnecting. The events read before a failure in the same poll
+  are still delivered. The v0
+  poll is not dropped per switch but **per outstanding RPC** (`V0EventsOnDemand`, in `RemoteProxyRpcSender`): v0
+  `/events` is read only while an RPC sent by this session waits for events that only v0 carries, namely
+  - a D16 `getTimeSeriesValues` with a background `VCDataJobID`, while the call is in flight (its `DATA_PROGRESS`
+    events, for the progress bar), and
+  - a D17 `makeRemoteFile`, from the call until an `EXPORT_COMPLETE` or `EXPORT_FAILURE` for its dataset arrives,
+    or 120 minutes pass with nothing heard about it. A failed call is waited for too, since a failure on the way back
+    may come after the server queued the export. The reply names no export job, so the export is matched by dataset.
+    If the same user exports the same dataset from two desktops at once, the first completion ends both waits
+    (accepted; with the switch off both desktops saw both).
+
+  Otherwise no `/api/v0/events` request is made. Only those events are delivered (not v0's job events or
+  broadcasts). Starting a demand, v0's backlog (its cursor starts at 0 and v0 keeps a day) is read once and
+  discarded. If that read fails, an export is not sent (the user sees an error and can try again: v0 `/events` and
+  `/rpc` are the same api pod, and discarding later could discard the export's own completion); a background time
+  series goes ahead, as its new job id cannot match an earlier event. While another demand is outstanding a new
+  export does not skip (the cursor is current), so the final event of an earlier export of the same dataset that
+  this session no longer follows (dropped after 120 min of silence, or started on another desktop) and that arrives
+  within the same poll interval could end its wait (accepted, like the two-desktop case above). A poll's read is filtered under the same lock
+  that registers an RPC, so an export registered after a read is never matched against it. On-demand v0 reads time
+  out after 30 s (per read, not in total; they share the RPCs' connection pool) and are never made while holding
+  the lock that registers an RPC needing no v0 events, so such an RPC never waits for one. A v0 failure is logged
+  at most once a minute and never counted. With no v2 feed in a poll (no connection's controller), the poll is a
+  failed heartbeat. This is fallback rule 5 of plan §5.1.1
+  made exact: with the export and time-series switches on and no edge case that falls back to RPC (time-series
+  design §6.3a), the session makes no v0 request; with either off, v0 is read only while such an RPC is outstanding,
+  and also for the time-series switch's RPC edge cases with the switch on.
+- **Correction to §1.5 and §5.1:** an RPC "background" time series does **not** deliver its result through v0.
+  `getTimeSeriesValues` is a blocking RPC whose reply carries the result (`PDEDataViewer.TimeSeriesDataRetrievalTask`);
+  its `DataJobEvent`s carry only `DATA_PROGRESS` for the progress dialog, whose `DATA_COMPLETE`/`DATA_FAILURE` cases
+  are empty. Without v0, such a plot still completes; only its progress bar would not move.
+- **Broadcasts**: with the switch on, a master-line desktop sees only the v2 announcement (EV-3's second command,
+  `PUT /api/v2/admin/announcement`, is then required to reach it); `send-broadcast.sh` reaches 8.1 and switch-off
+  desktops.
+- **Signed out**: unchanged; the announcement alone every 60 s, no v0 (guests have had no v0 events since
+  anonymous-access steps 3-6). **Sign-out and sign-in**: a connection for another user, or none, forgets the earlier
+  user's outstanding demands; the v2 feed starts at the head for a new user, as before. **Cursor resync** (`410`,
+  `invalid-cursor`): unchanged (`V2EventFeed`); a `410` is not a heartbeat failure.
+- **Polling cadence**: unchanged, every 3 s signed in (the v2 poll already ran at that rate beside v0; the anonymous
+  limiter does not apply to signed-in calls), so the switch removes the v0 request from each poll and adds none. The
+  5 s settle window and the 30 s per-job progress interval of the v2 log are unchanged; sim progress already came
+  from v2 only.
+- No server change was needed.
+
 ---
 
 ## 6. The desktop facade switch (identity)
@@ -267,6 +317,24 @@ All in vcell-apiclient; no caller changes.
 - No RPC fallback (D-25). The two callers' fail-closed handling is the failure behaviour.
 - Signed out: `users/me` is `401`; the facade does not call it without a token and answers an empty map, as both callers
   then do today (the RPC is refused locally).
+
+_As built (step 3, 2026-12-10; plan §5.1.1 G8, G9), behind the desktop switch `vcell.desktop.identityV2` (installer gate
+`VCELL_IDENTITY_V2_ENABLED`: on for `alpha` and `test`, off for `rel`; off is the fallback, B1 over RPC and the
+legacy token at connect):_ `IdentityV2` in vcell-apiclient. Connecting reads `users/me` (15 s) for the user name and
+key; a login that is not linked cannot connect (as the legacy-token request failed before). The legacy token is no
+longer requested at connect: `VCellApiClient` requests it at the first RPC or v0 `/events` read of the connection and
+keeps it for that connection (a reconnect or another user's sign-in drops it). Concurrent RPCs make one request
+(its own lock, not the client's, so the sign-in methods on the Swing thread never wait for it; 30 s read timeout);
+after a failure, requests fail at once for 60 s instead of asking again (a cancelled request, an interrupt, is not a
+failure). With the events switch (`vcell.desktop.eventsV2`, EV-1) off, the v0 `/events` poll needs the token at once,
+so it is requested at connect and its failure fails the connect, exactly as before (otherwise the session would show
+connected, fail three polls and reconnect every few seconds). With the events switch on, a `bearerToken` failure fails
+only the RPCs and v0 reads that need it, and the connection stays up (its heartbeat is the v2 poll). A session never
+asks for it only if the events switch and every other group's switch are on too. `getSpecialUsers` answers as the table says. The sign-in poll's v1 `mappedUser` (row 1)
+is **not** switched here: it is a v1 call, which the RPC-free goal allows, and it runs inside the pending sign-in's
+own client; it moves with Phase 6b area 2. A separate switch from the events switch (`vcell.desktop.eventsV2`): the
+two fail differently (a `users/me` failure stops every sign-in; an events failure only the event poll), so each needs
+its own prod kill switch.
 
 ### 6.1 Other clients
 
@@ -343,7 +411,7 @@ Each one PR.
    wire-compatible), so released desktops behave the same. **Built in #2508** in the RPC handler
    (`RestDatabaseService.getSpecialUsers`, which `RpcRestlet` calls), filtering by user key; `DatabaseServerImpl` and
    sched are unchanged.
-3. **Desktop identity facade** (§6): sign-in, connection user (ID-6), `getSpecialUsers`.
+3. **Desktop identity facade** (§6): sign-in, connection user (ID-6), `getSpecialUsers`. _Built behind `vcell.desktop.identityV2` (§6, as built); the sign-in poll stays on v1._
 4. **webapp-ng** (§6.1): `users/me` for the identity pages and the role gates.
 5. **Auth0 roles unread** (ID-3): the augmentor stops copying `vcellapi.cam.uchc.edu/roles` into the identity (it keeps
    `user` until §10.7 item 2 is built); `RequestLogLine` labels `admin` from `AccessPolicy.isAdmin` or drops the label.

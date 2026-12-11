@@ -300,13 +300,6 @@ void showFieldDataWindow(FieldDataWindowManager.DataSymbolCallBack dataSymbolCal
 
 /**
  * Insert the method's description here.
- * Creation date: (5/21/2004 4:18:53 AM)
- */
-void showTestingFrameworkWindow();
-
-
-/**
- * Insert the method's description here.
  * Creation date: (6/1/2004 9:58:46 PM)
  */
 public void startExport(

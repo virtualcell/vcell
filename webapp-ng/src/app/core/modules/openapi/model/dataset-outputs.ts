@@ -40,5 +40,9 @@ export interface DatasetOutputs {
      * True when the dataset has VTU meshes (read them at …/vtu/variables, …/vtu/meshes and …/vtu/field-values): Chombo results saved in Chombo\'s format, and moving boundary results. False for every other result, including Chombo results saved only in VCell\'s format.
      */
     vtu: boolean;
+    /**
+     * True when the run saved post-processing results (statistics and images of a data-processing step; read them at …/post-processing).
+     */
+    postProcessing: boolean;
 }
 

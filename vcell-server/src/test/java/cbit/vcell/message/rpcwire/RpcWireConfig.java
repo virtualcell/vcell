@@ -59,16 +59,10 @@ final class RpcWireConfig {
 					"getDatabaseSpecies",
 					"getReactionStepAsModel",
 					"getReactionStepInfos",
-					"getUserReactionDescriptions",
-					// shelved: the numerics testing framework. Same as above
-					"doTestSuiteOP",
-					"getSimulationXML",
-					"getTestSuite",
-					"getTestSuiteInfos"),
-			SIM_IMPL, List.of(
-					// the jobs dialog: SimulationControllerV2Facade sends a query no /api/v2 endpoint can answer (another
-					// user's jobs, a compute host, a job id ...) over RPC, its only path
-					"getSimpleJobStatus"));
+					"getUserReactionDescriptions"),
+			// nothing since 2026-12-10 (G12): the jobs dialog's queries all go over /api/v2 #7, and
+			// SimulationControllerV2Facade refuses the rest (signed out, another user's jobs ...) without RPC
+			SIM_IMPL, List.of());
 
 	/** The proxy that sends each service's calls; its public methods are named after the remote methods. */
 	static final Map<String, String> PROXY_FOR_IMPL = Map.of(DATA_IMPL, DATA_PROXY, DB_IMPL, DB_PROXY, SIM_IMPL, SIM_PROXY);
@@ -90,11 +84,17 @@ final class RpcWireConfig {
 					"getVtuTimes"),
 			DB_PROXY, Set.of(
 					"curate",
+					// the numerics testing framework: its desktop UI was removed (D-21, amended 2026-12-10); the
+					// ModelGeometryOP that doTestSuiteOP also carries goes over /api/v2 (#15/#16)
+					"doTestSuiteOP",
 					"findReferences",
 					"getBoundSpecies",
 					"getDictionaryReactions",
 					"getPreferences",
 					"getSimulationStatus",
+					"getSimulationXML",
+					"getTestSuite",
+					"getTestSuiteInfos",
 					"groupAddUser",
 					"groupRemoveUser",
 					"groupSetPrivate",
@@ -102,6 +102,8 @@ final class RpcWireConfig {
 					"replacePreferences"),
 			// start, stop and status reads go over /api/v2 (SimulationControllerV2Facade: always v2, never a fallback)
 			SIM_PROXY, Set.of(
+					// the jobs dialog (G12, 2026-12-10): v2 #7, or a local refusal
+					"getSimpleJobStatus",
 					"getSimulationStatus",
 					"startSimulation",
 					"stopSimulation"));
@@ -117,7 +119,8 @@ final class RpcWireConfig {
 	/**
 	 * Fields the walk does not follow although Java serialization would, because no live call can put a value
 	 * there. Each needs a reason; without these the static closure balloons to every model class. A cut need not be
-	 * reached in the live scope: fieldSimulation is reached through getSimpleJobStatus (SimpleJobStatus.simulationMetadata).
+	 * reached in the live scope: fieldSimulation was reached through getSimpleJobStatus (SimpleJobStatus.simulationMetadata),
+	 * which left the live scope on 2026-12-10 (G12); kept so the walk stays the same if it returns.
 	 */
 	static final Map<String, String> CUT_FIELDS = new TreeMap<>(Map.of(
 			// Was a cut; made transient in this change (a binding, like ASTIdNode.symbolTableEntry). Kept so the walk

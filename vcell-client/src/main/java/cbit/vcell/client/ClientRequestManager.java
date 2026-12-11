@@ -542,9 +542,6 @@ public class ClientRequestManager
 			// (afterOtherWindowClosed), as after the last model window
 			this.getMdiManager().closeWindow(windowID);
 			return true;
-		} else if (windowManager instanceof TestingFrameworkWindowManager) {
-			this.getMdiManager().closeWindow(windowID); // as the database window
-			return true;
 		} else if (windowManager instanceof BNGWindowManager) {
 			this.getMdiManager().closeWindow(windowID); // as the database window
 			return true;
@@ -4185,9 +4182,6 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 					// only when NOT initializing
 					if (((ConnectionStatus) evt.getNewValue()).getStatus() != ConnectionStatus.INITIALIZING) {
 						getMdiManager().getDatabaseWindowManager().initializeAll();
-						if (getMdiManager().getTestingFrameworkWindowManager() != null) {
-							getMdiManager().getTestingFrameworkWindowManager().initializeAllPanels();
-						}
 					}
 				}
 			};
@@ -4625,10 +4619,6 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 		}
 		getMdiManager().showWindow(ClientMDIManager.FIELDDATA_WINDOW_ID);
 
-	}
-
-	public void showTestingFrameworkWindow() {
-		getMdiManager().showWindow(ClientMDIManager.TESTING_FRAMEWORK_WINDOW_ID);
 	}
 
 	public void startExport(final OutputContext outputContext, Component requester, final ExportSpecs exportSpecs) {

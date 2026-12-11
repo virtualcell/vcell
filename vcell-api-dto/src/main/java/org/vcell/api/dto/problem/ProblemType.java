@@ -41,8 +41,18 @@ public enum ProblemType {
      * §2.7, Q-2). The {@code detail} names the allowed step.
      */
     CURATION_TRANSITION("curation-transition", "The curation state cannot change this way", 409),
+    /**
+     * A read of a resource's output before it exists: an export job's file before the job completed, or of a job
+     * that failed (docs/api-v2-exports-postprocessing-design.md §4.6, CD-95). Read the job's state, then retry.
+     */
+    NOT_COMPLETE("not-complete", "The output is not ready", 409),
     /** An event cursor older than the log's retention: re-read the resources and continue from a new cursor. */
     CURSOR_EXPIRED("cursor-expired", "The cursor has expired", 410),
+    /**
+     * An export's output past its retention: the file was removed, or the job row itself has aged out
+     * (docs/api-v2-exports-postprocessing-design.md EX-9, CD-95). Export again.
+     */
+    EXPORT_EXPIRED("export-expired", "The export has expired", 410),
     /**
      * A write with an {@code If-Match} that no longer matches the resource's {@code ETag}: someone changed it since
      * the caller read it (style §9.2; docs/api-v2-database-families-design.md §2.6, P4-5, P4-26).
@@ -56,6 +66,11 @@ public enum ProblemType {
      * (docs/api-v2-field-values-mesh-design.md §2.6, FM-2, FM-12; style guide §2.4 rule 4).
      */
     TOO_LARGE("too-large", "The result is over the size limit", 413),
+    /**
+     * An {@code Idempotency-Key} reused, within its window, with a different request body
+     * (docs/api-v2-exports-postprocessing-design.md EX-5, CD-95). Use a new key for a new request.
+     */
+    IDEMPOTENCY_KEY_REUSED("idempotency-key-reused", "The idempotency key was used for a different request", 422),
     /**
      * A VCell desktop ({@code VCell-Client: vcell-desktop}) whose {@code VCell-Client-Version} is below this site's
      * minimum client version: it must be updated before it may use {@code /api/v2} (migration plan D-16, decision C).
@@ -87,9 +102,10 @@ public enum ProblemType {
     public static final String CATALOGUE_DESCRIPTION =
             "bad-request (400), validation-failed (400), not-authenticated (401), account-not-linked (403), "
                     + "forbidden (403), not-found (404), no-results (404), simulation-running (409), too-many-jobs (409), "
-                    + "wrong-site (409), document-published (409), curation-transition (409), cursor-expired (410), "
-                    + "precondition-failed (412), request-too-large (413), too-large (413), client-too-old (426), "
-                    + "too-many-requests (429), internal-error (500), service-unavailable (503).";
+                    + "wrong-site (409), document-published (409), curation-transition (409), not-complete (409), "
+                    + "cursor-expired (410), export-expired (410), precondition-failed (412), request-too-large (413), "
+                    + "too-large (413), idempotency-key-reused (422), client-too-old (426), too-many-requests (429), "
+                    + "internal-error (500), service-unavailable (503).";
 
     private final String slug;
     private final String title;

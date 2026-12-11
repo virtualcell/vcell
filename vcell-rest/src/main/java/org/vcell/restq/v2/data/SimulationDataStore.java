@@ -292,6 +292,7 @@ public class SimulationDataStore {
     private volatile FenicsBundleReader bundleReader;
     private volatile NonSpatialReader nonSpatialReader;
     private volatile TimeSeriesReader timeSeriesReader;
+    private volatile PostProcessingReader postProcessingReader;
     private volatile boolean metricsRegistered;
     /**
      * {@code vcell.primarySimdatadir.internal}, read when first needed from MicroProfile Config (the environment,
@@ -434,7 +435,7 @@ public class SimulationDataStore {
                 dataset.dataSimulationKey().toString(), version, dataset.resultsFinal(), stored.format,
                 stored.times, stored.identifiers, stored.functions, stored.particles,
                 stored.nfsimMolecularConfigurations, stored.batchTables, stored.langevinTrajectory, stored.langevinSiteIds,
-                stored.vtu);
+                stored.vtu, stored.postProcessing);
         if (DatasetInfoMapper.MESH_FORMATS.contains(stored.format)) {
             // non-spatial results (NFSim's included, since 2026-12-03) never get here: they have no spatial fields, so
             // no mesh endpoint serves them
@@ -598,6 +599,43 @@ public class SimulationDataStore {
     public HeldRead<org.vcell.api.dto.data.LineScan> lineScan(ResolvedDataset dataset,
             org.vcell.api.dto.data.LineScanQuery query) throws DataAccessException {
         return timeSeriesReader().lineScan(dataset, query);
+    }
+
+    /** P1: the post-processing catalogue (docs/api-v2-exports-postprocessing-design.md §5.1; RPC D18 Info). */
+    public HeldRead<org.vcell.api.dto.data.PostProcessingInfo> postProcessingInfo(ResolvedDataset dataset)
+            throws DataAccessException {
+        return postProcessingReader().info(dataset);
+    }
+
+    /** P1 a page of statistics at a time ({@code statisticsFromTimeIndex}). */
+    public HeldRead<org.vcell.api.dto.data.PostProcessingInfo> postProcessingInfo(ResolvedDataset dataset,
+                                                                                   Integer statisticsFrom)
+            throws DataAccessException {
+        return postProcessingReader().info(dataset, statisticsFrom);
+    }
+
+    /** P1's {@code ETag}, from {@code stat}s. */
+    public String postProcessingInfoVersion(ResolvedDataset dataset) throws DataAccessException {
+        return postProcessingReader().infoVersion(dataset);
+    }
+
+    /** P2: a post-processing image at one post-processing time (§5.1; RPC D18 DataValues). */
+    public HeldRead<org.vcell.api.dto.data.PostProcessingImageValues> postProcessingImage(ResolvedDataset dataset,
+            String variable, int timeIndex, BulkRepresentations.Form form) throws DataAccessException {
+        return postProcessingReader().image(dataset, variable, timeIndex, form);
+    }
+
+    /** P2's {@code ETag}, from {@code stat}s. */
+    public String postProcessingImageVersion(ResolvedDataset dataset, String variable, int timeIndex,
+                                             BulkRepresentations.Form form) throws DataAccessException {
+        return postProcessingReader().imageVersion(dataset, variable, timeIndex, form);
+    }
+
+    /** P3: post-processing values at pixels over post-processing times (§5.1; RPC D18 TimeSeries). */
+    public HeldRead<org.vcell.api.dto.data.PostProcessingTimeSeries> postProcessingTimeSeries(ResolvedDataset dataset,
+            org.vcell.api.dto.data.PostProcessingTimeSeriesQuery query, BulkRepresentations.Form form)
+            throws DataAccessException {
+        return postProcessingReader().timeSeries(dataset, query, form);
     }
 
     /** One file of the dataset's FEniCSx bundle (§4 B1), streamed ({@link FileRead}). */
@@ -1057,6 +1095,28 @@ public class SimulationDataStore {
         return r;
     }
 
+    /**
+     * The post-processing reader: the same storage, workers, reservations and {@code DatasetInfo} reads as fields;
+     * {@code field-max-values}, {@code timeseries-max-work} and {@code json-max-values} (§5.3).
+     */
+    private PostProcessingReader postProcessingReader() {
+        PostProcessingReader r = postProcessingReader;
+        if (r == null) {
+            synchronized (this) {
+                if (postProcessingReader == null) {
+                    postProcessingReader = newPostProcessingReader(fieldMaxValues, timeSeriesMaxWork, jsonMaxValues);
+                }
+                r = postProcessingReader;
+            }
+        }
+        return r;
+    }
+
+    private PostProcessingReader newPostProcessingReader(long maxValues, long maxWork, long jsonMax) {
+        return new PostProcessingReader(this::storage, this::workers, () -> fieldReader().reservations(),
+                dataset -> infoOnWorker(storage(), dataset), maxValues, maxWork, jsonMax);
+    }
+
     private TimeSeriesReader newTimeSeriesReader(long maxValues, long maxWork, long jsonMax) {
         return new TimeSeriesReader(this::storage, this::workers, () -> fieldReader().reservations(),
                 dataset -> infoOnWorker(storage(), dataset), maxValues, maxWork, jsonMax, ArrowStream.DEFAULT_BATCH_VALUES);
@@ -1449,6 +1509,13 @@ public class SimulationDataStore {
     public void setTimeSeriesLimitsForTesting(Long maxValues, Long maxWork, Long jsonMaxValues) {
         synchronized (this) {
             timeSeriesReader = maxValues == null ? null : newTimeSeriesReader(maxValues, maxWork, jsonMaxValues);
+        }
+    }
+
+    /** Replaces the post-processing reader with one of these limits (null: the configured ones, on next use). */
+    public void setPostProcessingLimitsForTesting(Long maxValues, Long maxWork, Long jsonMaxValues) {
+        synchronized (this) {
+            postProcessingReader = maxValues == null ? null : newPostProcessingReader(maxValues, maxWork, jsonMaxValues);
         }
     }
 

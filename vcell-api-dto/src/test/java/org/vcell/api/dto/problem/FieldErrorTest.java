@@ -33,6 +33,6 @@ public class FieldErrorTest {
             assertTrue(seen.add(code), "duplicate code " + code);
             assertTrue(code.matches("[a-z]+(-[a-z]+)*"), "code " + code);
         }
-        assertEquals(24, seen.size());
+        assertEquals(26, seen.size());
     }
 }

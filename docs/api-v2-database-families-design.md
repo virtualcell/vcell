@@ -26,7 +26,8 @@ builds **16 operations in four groups** (§2: sharing, curation, references, doc
 `AccessPolicy` (#2315). Decided 2026-12-01:
 
 - **The dictionary is deferred** (B8–B10, B12, B13, B18): deprecated and probably unused, so it is dropped from
-  Phase 4. It may come back in a later phase, or never be ported (§2.9).
+  Phase 4. It may come back in a later phase, or never be ported (§2.9). _Reversed 2026-12-10 (D-21 amended): ported
+  thin v2 before the release candidate (§2.9)._
 - **The testing framework is delayed indefinitely or discarded** (B5, B16, B17), and B15, whose only caller it is,
   goes with it. Only the user-facing geometry lookup inside B5 is ported (#15/#16, §1.6).
 - **The database content of both is retained** (§3): no table is dropped, no row deleted.
@@ -594,17 +595,35 @@ owner-publish for released clients until RPC retires (Phases 7–8).
 - **No orphan sweep on `GET`** (P4-10). #14 reports such rows through `hasUnlinkedReferences`; the sweep stays in the
   RPC handler for released clients and in the daily cleanup.
 
-### 2.9 Deferred: the dictionary (B8–B10, B12, B13, B18)
+### 2.9 The dictionary (B8–B10, B12, B13, B18): ported thin v2 (2026-12-10)
 
-_Decided 2026-12-01._ The species and reaction dictionary is deprecated and probably unused, so it is **dropped from
-Phase 4**. It may come back in a later phase, or never be ported. Until then:
+_Decided 2026-12-01: deferred. Reversed 2026-12-10 (lead architect; plan D-21 amended, §5.1.1 G10): a thin v2 port
+before the release candidate, so the Jan 5 desktop makes no dictionary RPC call with its switch on._ Q-5 stands: B8
+and B10 have no desktop caller and are not ported.
 
-- the desktop keeps calling its RPC methods; their handlers stay until RPC retires (Phases 7–8);
-- no endpoint, DTO, tag or feature group is added for it (the proposal's #17–#21, `org.vcell.api.dto.dictionary`,
-  the **Dictionary** tag and the `dictionary.*` feature groups are withdrawn);
-- its tables and rows are retained (§3);
-- §1.4 keeps today's behaviour and the inventory corrections (B8 and B10 have no current caller) for whoever picks
-  it up. Q-5 is resolved: B8 and B10 are not ported.
+One endpoint per RPC call the desktop makes, the same semantics, under `/api/v2/dictionary` (tag **Dictionary**,
+after Field data). All of them need a signed-in caller with a linked account (401
+`not-authenticated`, 403 `account-not-linked`), as RPC did: none of these methods is on RPC's guest allowlist.
+Results are bounded collections with a `truncated` flag, not cursors (style guide §6: the desktop shows one page and
+asks the user to narrow the search, as it does today).
+
+| Endpoint | RPC | Feature group | Rule |
+|---|---|---|---|
+| `GET …/compounds`, `…/enzymes`, `…/proteins` | B9 a, `getDatabaseSpecies` for a dictionary type | `dictionary.species` | `pattern` (SQL LIKE; `/` escapes `%`, `_` or `/` and nothing else, refused with 400 before the query, where Oracle would fail), `field` (which columns), `scope` `all`/`bound`/`mine`, `limit` (names read, 1–1000, default 200, as RPC's row limit; `truncated` when it is reached). Same SQL as RPC (`DictionaryDbDriver`). |
+| `GET …/species-name-matches` | B9 b, `speciesMatchSearch` | `dictionary.species` | BioModel versions with, for every `speciesName` pattern (1–20), a species matching it, newest first, bounded. Own SQL: only versions the caller can read (`AccessPolicy.listPredicate`), and the match ignores case (RPC lowered the names but not the pattern, and used Oracle-only `SELECT UNIQUE`). |
+| `GET …/reactions` | B18, `getUserReactionDescriptions` | `dictionary.reactions` | Search by any participant or by role (not both), by name pattern or dictionary entry id; readable BioModel versions only (RPC's own SQL and access clause, with the caller's database roles); bounded (1–5000, default 1000). A flux's species is sent once. |
+| `GET …/reaction-sources` | B13, `getReactionStepInfos` | `dictionary.reactions` | 1–200 reaction ids; the readable versions that contain them, as RPC. |
+| `GET …/reactions/{reactionId}/model` | B12, `getReactionStepAsModel` | `dictionary.reactions` | The VCML `<Model>`, `application/xml`. Readable by reach: the caller can read a BioModel version that links the model (`AccessPolicy.canReadPhysiology`); otherwise 404, as for an unknown reaction. The model row's own `privacy` is not used (it is not maintained when a BioModel is shared or published). |
+
+DTOs are in `org.vcell.api.dto.dictionary`; mappers to the RPC domain types the desktop uses
+(`DBFormalSpecies[]`, `ReactionDescription[]`, `ReactionStepInfo[]`) are in `org.vcell.api.mapping.dictionary`, so the
+desktop facade returns what RPC returned. Tests: `DictionaryResourceTest` (vcell-rest), the mapper tests
+(vcell-api-mapping).
+
+Not done: an index on `vc_biomodel.modelRef`, which the reach check reads, is not known to exist on prod; a read-only
+check is proposed before the desktop switch goes on in REL (§3: no DDL here). On PostgreSQL a model with a
+dictionary-bound species cannot be loaded by any path (`DictionaryDbDriver` compares `UPPER(id)` with a number, which
+only Oracle accepts); a blocker for the PostgreSQL switch, not for prod.
 
 ---
 
@@ -613,7 +632,7 @@ Phase 4**. It may come back in a later phase, or never be ported. Until then:
 - **No DDL.** Every table exists; v2 writes the same rows as RPC (§2.6). Any index a later measurement asks for is
   proposed separately under "Shared database" rule 4 (lead architect's OK, Oracle rehearsal), not assumed here.
 - **Retired features keep their data** (decided 2026-12-01; `docs/database-design-patterns.md`, "Shared database").
-  No table drop, no row deletion and no cleanup job touches the tables of the deferred dictionary or the testing
+  No table drop, no row deletion and no cleanup job touches the tables of the dictionary or the testing
   framework, now or when their code retires:
   - dictionary: `vc_compound`, `vc_compoundalias`, `vc_enzyme`, `vc_enzymealias`, `vc_enzymereaction`,
     `vc_protein`, `vc_proteinalias`, `vc_dbspecies` (`cbit.vcell.dictionary.db`, vcell-server);
@@ -683,8 +702,8 @@ the read rule below is superseded, the write rule and the status mappings stand.
 | `curate` (B2), Publish (menus `ListedModelActions.java:117-120`, `DatabaseWindowManager.java:268, 964`) | **no call.** The menu item explains the curator workflow (make it public, archive it, then ask a curator to publish it with its publication) and says to contact VCell support (vcell_support@uchc.edu); the website's `/publications` pages are not offered. The desktop no longer sends B2 `PUBLISH`, whatever the server. Released desktops keep their RPC owner-publish until RPC retires |
 | `findReferences` (B6) for a geometry or field data | #13 or #14 (all pages). Both dialogs move from walking a `VersionableFamily` to a flat list; one helper builds the same flat list from the RPC graph for the fallback |
 | `ModelGeometryOP` (B5) in `getGeometryFromDocumentSelection` | #15 or #16; the desktop already has the application names and dimensions from the child summary, and matches the chosen application in the response |
-| `getDatabaseSpecies` (B9 a and b), B8, B10, B12, B13, B18 (the dictionary, §2.9) | unchanged (RPC) |
-| B15, B16, B17, B5 except `ModelGeometryOP` (the testing framework) | unchanged (RPC) |
+| `getDatabaseSpecies` (B9 a and b), B12, B13, B18 (the dictionary, §2.9) | `/api/v2/dictionary/…` behind the desktop's dictionary switch (2026-12-10); RPC is its off position. B8 and B10: no caller |
+| B15, B16, B17, B5 except `ModelGeometryOP` (the testing framework) | unchanged (RPC); _since 2026-12-10 (plan D-21, amended):_ not sent, the desktop's testing-framework UI and its client calls are removed; server handlers, tables and rows kept |
 
 **Guests.** A desktop guest calls v2 without a token. #1, #9, #15, #16 answer public documents; the others answer
 `401`, and the guest stays on RPC for them, which refuses them too (none is in the guest allowlist).
@@ -883,7 +902,7 @@ withdraws (P4-15 to P4-18, P4-21, and the dictionary parts of P4-20 and P4-25) a
 | P4-12–P4-14 | _moved to §6.2 as Q-3–Q-5 (review round 4): scope decisions, not defaults_ | | |
 | P4-15–P4-18 | _withdrawn 2026-12-01 with the dictionary (§2.9): dictionary resources, reactions, B12 content, the species-name document search_ | | |
 | P4-19 | Area | all Phase 4 endpoints in `core` | database-bound; no storage |
-| P4-20 | Tags | document operations under their document's tag; no **Dictionary** tag (the dictionary is deferred) | style §5.1; a tag is a class name in every client |
+| P4-20 | Tags | document operations under their document's tag; a **Dictionary** tag after Field data (_2026-12-10: added with the dictionary's port, §2.9; originally withheld while the dictionary was deferred_) | style §5.1; a tag is a class name in every client |
 | P4-21 | _withdrawn 2026-12-01 with the dictionary (anonymous dictionary and reaction search)_ | | |
 | P4-22 | Desktop sharing | a new `DocumentManager.replaceAccess`, the dialog's only call; today's loop is its fallback | one atomic write instead of a client-side diff |
 | P4-23 | `VersionInfo` after a write | re-read through the v1 summary the facade already maps | `GroupAccess` mapping stays in `DtoModelTransforms`; one extra `GET` per edit |
@@ -929,7 +948,8 @@ _Built (step 2b, #2350):_ `AccessPolicy.canReadGeometry` and
 - **Admins and anonymous callers** are handled as for documents. A `vc_group` row for group 1 grants nothing; the
   legacy direct check differs here, as it does for documents.
 - **Left out:**
-  - **the reaction rule:** the dictionary is deferred (§2.9), so no endpoint would use it;
+  - **the reaction rule:** the dictionary was deferred (§2.9), so no endpoint used it. _2026-12-10:_ the dictionary's
+    reaction model is read by reach instead, `canReadPhysiology` (§2.9);
   - **the `publicationEditors` check:** step 4b's row does not route it through `AccessPolicy`, and v2 curation no
     longer uses it. Step 4b adds it to `AccessPolicy` if it wants it there.
 - **Order of checks:** the object's own row first (a primary-key lookup). The reach query runs only if that says

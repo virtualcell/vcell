@@ -25,6 +25,25 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   stays for released desktops (CD-118).
 
 ### Changed
+- Generated clients (Java, Python, Angular): `getPostProcessingInfo` takes the optional `statisticsFromTimeIndex`
+  (#2557); the Java client's method gains an `Integer` parameter before `ifNoneMatch`.
+- Desktop: with the new events switch on (`vcell.desktop.eventsV2`; installer gate `VCELL_EVENTS_V2_ENABLED`, on for
+  dev and stage, off for prod until the release candidate decides), a signed-in session's connection check is its
+  `/api/v2` event poll, and it reads `/api/v0/events` only while an export or background time series it sent over
+  RPC waits for its events. With every other `/api/v2` switch on, it makes no `/api/v0/events` request. Notices to
+  these desktops go through the `/api/v2` announcement; `send-broadcast.sh` no longer reaches them (EV-1).
+- Desktop: with the new identity switch on (`vcell.desktop.identityV2`; installer gate `VCELL_IDENTITY_V2_ENABLED`,
+  on for dev and stage, off for prod until the release candidate decides), a signed-in connection learns its user
+  from `GET /api/v2/users/me` and the power-user checks read it there instead of RPC `getSpecialUsers`; the legacy
+  `/api/v0` token is requested only when an RPC or a v0 `/events` read first needs it (G8, G9).
+- Desktop: time plots, region-statistics plots, kymographs and line scans read results over API v2 when
+  `-Dvcell.desktop.dataV2.timeSeries=true` (on in dev and stage installers; off on prod until the switch is
+  turned on there). Long jobs are read in time windows with progress and can be cancelled between windows; time
+  statistics are not offered over v2. The surface movie reads one frame at a time. **Release notes:** time plots of
+  functions of time are now evaluated at the plotted time (RPC used the wrong time when plotting from a later saved
+  time or with a step); region statistics count only elements in the variable's domain, and a NaN value makes min and
+  max NaN; on Chombo results "no value" is NaN instead of 1.23456789e300; moving-boundary time plots of small regions,
+  which failed, work.
 - `/api/v2` contract rulings of 2026-12-10 (`docs/api-v2-contract-defaults.md`, PR #2537): the contract's open
   defaults are settled before it freezes for the Jan 5 release. Wire changes are listed under Notes for API consumers.
 - `/api/v2` data: outside its domain, a Chombo function's value is now missing (`null` in JSON, a cleared Arrow
@@ -32,14 +51,46 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   produces inside the domain, so every NaN of a Chombo function is sent as missing (stated in the schema). The desktop is unaffected (it fills missing Chombo values
   with NaN, as RPC returns them).
 
+### Removed
+- Desktop: the numerics testing framework (File > Testing Framework..., shown only to the VCell test account) is
+  removed, with its window and the client calls it alone made (`getTestSuite`, `getTestSuiteInfos`,
+  `getSimulationXML` and the test-suite operations of `doTestSuiteOP`). The server's RPC handlers, their allowlist
+  entries and the testing framework's database tables and rows are kept (plan D-21, amended 2026-12-10). Picking a
+  geometry from another model is unaffected (it goes over `/api/v2`).
+- Desktop: the Simulation Jobs dialog no longer sends any query over RPC (`getSimpleJobStatus`). Its queries all go
+  over `/api/v2`; one that `/api/v2` cannot answer, or one made while not signed in, is refused with a message ("Sign
+  in to VCell to view your simulation jobs."), and the dialog now shows a failed query's own error (it used to show
+  a NullPointerException) (plan §5.1.1, G12).
+
 ### Fixed
+- API v2 `GET …/post-processing?statisticsFromTimeIndex=` at or past the last time (the times and images without
+  statistic values) no longer answers `413` for runs with many times: #2557's page limit no longer applies to a
+  page with no values.
+- VirtualFRAP's import of a VCell simulation's post-processing data failed ("Call isAllTimePoints or
+  isSpecificTimePoints before using this method"), and a 3D image would have imported its first plane rather than the
+  chosen slice: the post-processing reader again answers every time for an all-times request, and one slice or
+  specific indexes when asked (as before it was rewritten). Time series of post-processing variables read through
+  `SimulationData` get the values at their indexes again, not whole images. A post-processing image that is not
+  square again reports its width as x and its height as y (they were swapped, shearing the image in the
+  post-processing viewer, VirtualFRAP and exports; API v2's post-processing image sizes too).
 - API v2: a function that reads field data (`vcField`), stored with the results or defined in a query, now reserves
   the memory of resampling a field data set larger than the results' mesh (GET and `POST …/field-values/query`, time
   series and line scans), and its cached values and `ETag` change when the field data set it reads is replaced under the same
   name. Before, the resampled set's own block was not counted, and a replaced set could be served from the field cache
   for up to 20 minutes (CD-19).
 
+### Security
+- Database service: the RPC dictionary methods `getReactionStepAsModel` and the species-name search of
+  `getDatabaseSpecies` check read access, by the same rules as `/api/v2`.
+
 ### Notes for API consumers
+- `/api/v2` (additive): the species and reaction dictionary, a new tag **Dictionary** with feature
+  groups `dictionary.species` and `dictionary.reactions`: `GET /api/v2/dictionary/compounds`, `…/enzymes`,
+  `…/proteins`, `…/species-name-matches`, `…/reactions`, `…/reaction-sources` and `…/reactions/{reactionId}/model`
+  (thin v2 of the RPC methods `getDatabaseSpecies`, `getUserReactionDescriptions`, `getReactionStepInfos` and
+  `getReactionStepAsModel`). Signed-in callers with a linked account only, as over RPC. Compared with RPC, the
+  BioModel species-name search lists only versions the caller can read and ignores case, and a reaction's model is
+  readable when the caller can read a BioModel that contains it.
 - `/api/v2` (breaking, dev and stage only): `VariableKind`'s value `postprocessing` is now `post-processing`, spelled
   as in `FunctionOrigin` and `VtuDomainKind`. A client built before this reads the new value as `unknown`. An older
   8.3.x dev or stage desktop then lists a simulation's post-processing variables as variables of unknown type in the
@@ -75,6 +126,9 @@ instead of a server error, and the "all times" display range on results without 
 with a warning instead of failing.
 
 ### Added
+- API v2 `GET …/post-processing`: optional `statisticsFromTimeIndex` reads the statistics a page at a time (as many
+  whole times as fit within `json-max-values`); at or past the last time, the times and images without statistic
+  values. Without it, P1 is unchanged (`413` when the statistics do not fit).
 - API: `GET /api/v2/users/me` (`getMyAccount`) answers the signed-in user's VCell account: `linked`, `userId`,
   `userName`, `linkedAt` and `roles` (`admin`, `power-user`, `publication-editor`, `support`). Roles come from VCell's
   database (`vc_specialusers`), never from a claim in the sign-in token, and a change shows within a minute. A login
@@ -85,6 +139,13 @@ with a warning instead of failing.
   `…/line-scan/query`, and the same under `/api/v2/data/field-data/{fieldDataId}`; JSON, and Arrow for the first two.
   Finite-volume, Chombo and moving-boundary results. Caps (413): a 1 MB body, 64 series or regions, 65,536 points, 2^24 result values and
   2^27 values read (a quarter for signed-out callers). Capability feature `data.time-series`.
+- API v2: post-processing results, thin v2 of RPC `doDataOperation` (docs/api-v2-exports-postprocessing-design.md §5):
+  `GET /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/post-processing` (times, statistics with their values,
+  image grids), `…/post-processing/images/{variable}?timeIndex=` (one image, JSON or Arrow) and
+  `POST …/post-processing/time-series/query` (values at pixels over a window of post-processing times, JSON or Arrow).
+  Answers equal RPC's; public results readable signed out. `info.outputs.postProcessing` says whether a run has them
+  (`400 no-output` otherwise). Capability feature `data.post-processing`; `vcell.api.data.post-processing=false`
+  turns the endpoints off.
 
 ### Changed
 - `/api/v2`: support read access extends to a shared model's simulations and geometry. For a model a user has shared

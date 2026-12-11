@@ -384,6 +384,8 @@ public class ViewJobsPanel extends DocumentEditorSubPanel {
 				sjs = sc.getSimpleJobStatus(ssqs);
 			} catch (DataAccessException | RemoteProxyException e) {
 				e.printStackTrace();
+				getRefreshAllButton().setEnabled(true);
+				throw e; // shown to the user by the task dispatcher (e.g. "Sign in to VCell to view your simulation jobs.")
 			}
 			hashTable.put("SimpleJobStatus", sjs);
 			getRefreshAllButton().setEnabled(true);
