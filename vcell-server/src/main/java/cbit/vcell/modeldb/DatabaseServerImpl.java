@@ -770,15 +770,35 @@ public Preference[] getPreferences(User user) throws DataAccessException {
 
 /**
  * The model that contains reaction {@code reactionStepKey}, as VCML, when {@code user} can read a BioModel version
- * that links it ({@link RpcDictionaryReadAccess#canReadReactionModel}). Any other reaction is answered exactly as an
- * unknown one.
+ * that links it ({@link RpcDictionaryReadAccess#canReadReactionModel}). Any other reaction, and a call with no user,
+ * is answered exactly as an unknown one.
  */
 public String getReactionStepAsModel(User user, KeyValue reactionStepKey) throws DataAccessException {
+	if (lg.isTraceEnabled()) lg.trace("DatabaseServerImpl.getReactionStepAsModel");
+	boolean readable;
 	try {
-		if (lg.isTraceEnabled()) lg.trace("DatabaseServerImpl.getReactionStepAsModel");
-		Model model = getRpcDictionaryReadAccess().canReadReactionModel(user, reactionStepKey)
-				? dbTop.getReactionStepAsModel(new QueryHashtable(), user, reactionStepKey, true)
-				: null;
+		readable = user != null && getRpcDictionaryReadAccess().canReadReactionModel(user, reactionStepKey);
+	} catch (Throwable e) {
+		lg.error(e.getMessage(),e);
+		throw new DataAccessException(e.getClass().getName()+": "+e.getMessage());
+	}
+	return reactionStepModelXml(user, reactionStepKey, readable);
+}
+
+
+/**
+ * {@link #getReactionStepAsModel} for an in-process caller that has decided read access itself (the {@code /api/v2}
+ * dictionary, by the same rule). Not an RPC method ({@code RpcMethodAllowlist}).
+ */
+public String getReactionStepAsModelAccessDecided(User loadAs, KeyValue reactionStepKey) throws DataAccessException {
+	return reactionStepModelXml(loadAs, reactionStepKey, true);
+}
+
+
+/** The model's VCML, or, when not {@code readable}, exactly the answer an unknown reaction gets (no model). */
+private String reactionStepModelXml(User user, KeyValue reactionStepKey, boolean readable) throws DataAccessException {
+	try {
+		Model model = readable ? dbTop.getReactionStepAsModel(new QueryHashtable(), user, reactionStepKey, true) : null;
 		Element element = new Xmlproducer(true).getXML(model);
 		String str = XmlUtil.xmlToString(element, false);
 		return str;

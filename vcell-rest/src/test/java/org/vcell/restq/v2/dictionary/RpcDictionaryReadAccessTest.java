@@ -218,6 +218,16 @@ public class RpcDictionaryReadAccessTest {
                     ((User) refused[0]).getName() + " read the model of " + refused[1]);
             assertEquals(unknown, e.getMessage(), "a refusal must read as an unknown reaction");
         }
+        // a call with no user reads nothing, not even a public version's reaction
+        KeyValue shown = reaction(publicModel, "flux0");
+        assertEquals(unknown, assertThrows(DataAccessException.class, () -> db.getReactionStepAsModel(null, shown)).getMessage());
+    }
+
+    @Test
+    public void theV2PathLoadsAfterItsOwnDecision() throws Exception {
+        // the in-process method for callers that decided access themselves returns what the checked one returns
+        KeyValue own = reaction(privateModel, "flux0");
+        assertEquals(db.getReactionStepAsModel(rpc(OWNER), own), db.getReactionStepAsModelAccessDecided(OWNER, own));
     }
 
     // ------------------------------------------------------------------ getDatabaseSpecies, species-name search

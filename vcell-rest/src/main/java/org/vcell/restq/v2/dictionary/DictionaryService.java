@@ -16,8 +16,10 @@ import cbit.vcell.model.ReactionQuerySpec;
 import cbit.vcell.model.ReactionStepInfo;
 import cbit.vcell.modeldb.BioModelTable;
 import cbit.vcell.modeldb.DatabaseServerImpl;
+import cbit.vcell.modeldb.ModelTable;
 import cbit.vcell.modeldb.ReactStepTable;
 import cbit.vcell.modeldb.SpeciesContextModelTable;
+import cbit.vcell.modeldb.UserTable;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.apache.logging.log4j.LogManager;
@@ -281,22 +283,33 @@ public class DictionaryService {
         List<FieldError> errors = SimulationIds.validate("reactionId", reactionId);
         refuse(errors);
         long key = Long.parseLong(reactionId);
-        KeyValue modelKey = read(con -> {
+        Object[] found = read(con -> {
             ReactStepTable rs = ReactStepTable.table;
-            String sql = "SELECT " + rs.modelRef.getUnqualifiedColName() + " FROM " + rs.getTableName()
-                    + " WHERE " + rs.id.getUnqualifiedColName() + " = ?";
+            ModelTable m = ModelTable.table;
+            UserTable u = UserTable.table;
+            String sql = "SELECT r." + rs.modelRef.getUnqualifiedColName() + ", m." + m.ownerRef.getUnqualifiedColName()
+                    + ", u." + u.userid.getUnqualifiedColName()
+                    + " FROM " + rs.getTableName() + " r, " + m.getTableName() + " m, " + u.getTableName() + " u"
+                    + " WHERE r." + rs.id.getUnqualifiedColName() + " = ? AND m." + m.id.getUnqualifiedColName()
+                    + " = r." + rs.modelRef.getUnqualifiedColName() + " AND u." + u.id.getUnqualifiedColName()
+                    + " = m." + m.ownerRef.getUnqualifiedColName();
             try (PreparedStatement ps = con.prepareStatement(sql)) {
                 ps.setLong(1, key);
                 try (ResultSet r = ps.executeQuery()) {
-                    return r.next() ? new KeyValue(r.getBigDecimal(1)) : null;
+                    if (!r.next()) {
+                        return null;
+                    }
+                    // the model's key and its owner
+                    return new Object[]{new KeyValue(r.getBigDecimal(1)),
+                            new User(r.getString(3), new KeyValue(r.getBigDecimal(2)))};
                 }
             }
         });
-        if (modelKey == null || !accessPolicy.canReadPhysiology(caller, modelKey)) {
+        if (found == null || !accessPolicy.canReadPhysiology(caller, (KeyValue) found[0])) {
             throw new ProblemException(ProblemType.NOT_FOUND, "No reaction " + reactionId + " that you can read.");
         }
-        // the access was decided above, by reach; the server method decides it again, by the same rule, as for RPC
-        return databaseServer.getReactionStepAsModel(caller, new KeyValue(reactionId));
+        // the access was decided above, by reach; the model is loaded as its owner
+        return databaseServer.getReactionStepAsModelAccessDecided((User) found[1], new KeyValue(reactionId));
     }
 
     // ------------------------------------------------------------------ helpers
