@@ -520,14 +520,17 @@ public class DesktopPostProcessingFacadeEquivalenceTest {
         }
         org.junit.jupiter.api.Assumptions.assumeTrue(channels > 0 && times > 2, name + ": statistics over several times");
         try {
-            store.setPostProcessingLimitsForTesting(1L << 24, 1L << 27, (long) times + 2L * channels + 1);
+            long limit = (long) times + 2L * channels + 1;
+            long perPage = Math.max(1, (limit - times) / channels);   // the server's page: whole times within the limit
+            org.junit.jupiter.api.Assumptions.assumeTrue((long) channels * times > limit, name + ": over one response");
+            store.setPostProcessingLimitsForTesting(1L << 24, 1L << 27, limit);
             for (DataOperation op : operations(w.id(), info)) {
                 assertArrayEquals(serialized(w.rpc().doDataOperation(op)), serialized(w.facade().doDataOperation(op)),
                         name + " " + describe(op));
             }
             w.v2Calls().clear();
             w.facade().doDataOperation(new DataOperation.DataProcessingOutputInfoOP(w.id(), true, null));
-            assertEquals((times + 1) / 2, w.v2Calls().stream().filter("P1"::equals).count(), name + ": pages");
+            assertEquals((times + perPage - 1) / perPage, w.v2Calls().stream().filter("P1"::equals).count(), name + ": pages");
             // the negative control: the whole statistics in one response are refused at this limit
             SimulationDataClient http = SimulationDataClient.over(timeout ->
                     TestEndpointUtils.createAuthenticatedAPIClient(keycloakClient, testPort, TestOIDCUsers.bob), true);

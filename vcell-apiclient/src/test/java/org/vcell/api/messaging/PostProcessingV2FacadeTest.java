@@ -408,6 +408,25 @@ public class PostProcessingV2FacadeTest {
         assertTrue(e.getMessage().contains("changed"), e.getMessage());
     }
 
+    /**
+     * Several P2 reads for one data-values call must have read one run: a re-run with the same times between them is a
+     * failure, as it is for P3's calls (the version read after the last read differs). One time: no second P1.
+     */
+    @Test
+    public void imagesOfARunThatChangedMidwayAreAFailure() throws Exception {
+        int[] calls = {0};
+        v2.ppInfo = req -> calls[0]++ == 0 ? INFO : new PostProcessingInfo("v2", INFO.times(), INFO.statistics(),
+                INFO.images());
+        DataOperation op = new DataOperation.DataProcessingOutputDataValuesOP(ID, "fluor",
+                TimePointHelper.createAllTimeTimePointHelper(), DataIndexHelper.createAllDataIndexesDataIndexHelper(), null, null);
+        DataAccessException e = assertThrows(DataAccessException.class, () -> facade(true).doDataOperation(op));
+        assertTrue(e.getMessage().contains("changed"), e.getMessage());
+        // the negative control: the same run throughout answers
+        v2.ppInfo = req -> INFO;
+        assertEquals(TIMES.size(), ((DataOperationResults.DataProcessingOutputDataValues) facade(true).doDataOperation(op))
+                .getDataValues().length);
+    }
+
     static byte[] serialized(Object o) throws Exception {
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         try (java.io.ObjectOutputStream oos = new java.io.ObjectOutputStream(bos)) {

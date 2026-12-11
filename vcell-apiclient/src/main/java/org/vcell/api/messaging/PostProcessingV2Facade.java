@@ -258,7 +258,19 @@ public final class PostProcessingV2Facade {
                     }
                     throw new DataAccessException("Reading post-processing image " + variable + " of " + describe(id)
                             + " failed: " + cause, cause);
+                } catch (RuntimeException e) {
+                    // a slice or index the image does not have (RPC's message, wrapped as RPC wraps it): stop the rest
+                    reads.forEach(f -> f.cancel(true));
+                    throw e;
                 }
+            }
+        }
+        if (indexes.length > 1) {
+            // RPC reads the file once; several P2 reads must have read one run (a re-run with the same times passes
+            // each read's check of its time): the results' version after the last read is the one P1 was read at
+            PostProcessingInfo after = requireCatalogue(id);
+            if (!java.util.Objects.equals(after.postProcessingVersion(), dto.postProcessingVersion())) {
+                throw changed(id);
             }
         }
         return new DataOperationResults.DataProcessingOutputDataValues(id, variable, op.getTimePointHelper(),
@@ -344,7 +356,8 @@ public final class PostProcessingV2Facade {
             pixels[v] = image == null ? 1 : PostProcessingMapper.pixelCount(image);
         }
         // windows that do not start at the selection's first time are re-selected by the server by value, which gives
-        // back the same indexes only for strictly increasing times; otherwise each call reads the whole selection
+        // back the same indexes only for strictly increasing times; otherwise each call reads the whole selection (over
+        // the server's work cap that call is refused: an error rather than another selection's values)
         boolean increasing = true;
         for (int k = 1; k < times.length; k++) {
             increasing &= times[k] > times[k - 1];
