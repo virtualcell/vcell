@@ -574,7 +574,7 @@ frame.
 - **Switch:** `vcell.desktop.dataV2.timeSeries` (JVM property, read on each call, **default `false`**). The
   installers set it per site (`VCELL_TIMESERIES_V2_ENABLED` in `docker/swarm/serverconfig-uch.sh` → compiler
   variable `timeSeriesV2Enabled` → `-Dvcell.desktop.dataV2.timeSeries` in the four launcher vmoptions): **on for
-  dev (`ALPHA`) only**, off for stage and prod, and off in every fallback (a config file without the key, the
+  dev (`ALPHA`) and stage (`TEST`)** (stage from 2026-12-10), off for prod, and off in every fallback (a config file without the key, the
   clientgen Dockerfile, `build_installers.sh`). Off sends D16 and D4 to RPC exactly as before; `vcell.desktop.dataV2=false`
   still sends everything to RPC.
 - **Formats:** finite volume, Chombo and moving boundary over v2 (§0.1 (a)); other formats (VTU families) stay on RPC.
