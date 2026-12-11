@@ -100,6 +100,20 @@ public class ServerExportEventController implements cbit.rmi.event.ExportEventCo
     }
 
 
+    /**
+     * Registers a v2 export job's owner (docs/api-v2-exports-postprocessing-design.md §4.3), as
+     * {@link #addServerExportListener} does for a v1 job, so its events find their user ("Did not find entry"
+     * otherwise), and marks it so the event writer moves its {@code vc_exportjob} row. Fires {@code assembling}.
+     */
+    public synchronized void registerV2Job(long exportJobId, User user, VCSimulationDataIdentifier dataId, String format) {
+        jobRequestToUser.put(exportJobId, user);
+        listeners.put(sseEventListenerKey(user, exportJobId), MultiEmitterProcessor.create());
+        eventLogWriter.trackV2Job(exportJobId);
+        ExportEvent event = new ExportEvent(this, exportJobId, user, dataId.getID(), dataId.getSimulationKey(),
+                ExportEnums.ExportProgressType.EXPORT_ASSEMBLING, format, "", null);
+        fireExportEvent(event);
+    }
+
     public synchronized void fireExportEvent(ExportEvent event) {
         String key = sseEventListenerKey(event.getUser(), event.getJobID());
         if (!listeners.containsKey(key)){

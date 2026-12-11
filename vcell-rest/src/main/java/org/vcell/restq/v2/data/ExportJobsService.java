@@ -197,11 +197,11 @@ public class ExportJobsService {
     }
 
     /** One simulation the body names, with the field that names it and its job indexes. */
-    record Named(String field, String simulationId, List<Integer> jobIndexes) {
+    public record Named(String field, String simulationId, List<Integer> jobIndexes) {
     }
 
     /** The fields every family shares (§4.1). */
-    record Shared(List<Named> simulations, List<String> variables, int beginTimeIndex, int endTimeIndex,
+    public record Shared(List<Named> simulations, List<String> variables, int beginTimeIndex, int endTimeIndex,
                   List<FunctionDefinition> functions, boolean particles, ExportLabels labels) {
     }
 
