@@ -58,8 +58,6 @@ public class HelpCoverageTest {
 			Map.entry("cbit/vcell/microscopy/gui/SplashWindow.java#SplashWindow", "a splash screen"),
 			Map.entry("cbit/xml/viewer/XmlTreeViewerApplicationSplashScreen.java#XmlTreeViewerApplicationSplashScreen", "a standalone developer tool's splash screen"),
 			Map.entry("cbit/vcell/microscopy/gui/DropTest2.java#DropTest2", "a developer's drag-and-drop test"),
-			Map.entry("cbit/vcell/client/desktop/TestingFrameworkWindow.java#TestingFrameworkWindow", "the developers' testing framework"),
-			Map.entry("cbit/vcell/client/TestingFrameworkWindowManager.java#child", "the developers' testing framework"),
 			Map.entry("cbit/vcell/client/desktop/BNGWindow.java#BNGWindow", "no longer opened (its creation is commented out)"),
 			Map.entry("cbit/xml/viewer/XmlTreeViewerApplication.java#XmlTreeViewerApplication", "a standalone developer tool"),
 			Map.entry("cbit/xml/viewer/XmlTreeViewerApplicationAboutBox.java#XmlTreeViewerApplicationAboutBox", "a standalone developer tool")

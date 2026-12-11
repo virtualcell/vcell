@@ -72,7 +72,7 @@ VCELL_CLIENT_APPID=$(grep VCELL_CLIENT_APPID "$local_config_file" | cut -d"=" -f
 # Per-site client feature gates; the per-site values are set in serverconfig-uch.sh. A config file
 # written before a gate existed has no such key: fall back to that gate's behaviour in those releases
 # (true for the field viewer and FEniCSx, false for the 3D viewer's data, non-spatial results and time series over
-# /api/v2), never to an empty
+# /api/v2 and for the events switch), never to an empty
 # string, which would ship an empty -Dvcell.*= in the vmoptions.
 read_gate() {
   local value
@@ -87,9 +87,10 @@ VCELL_FIELDVIEWER_ENABLED=$(read_gate VCELL_FIELDVIEWER_ENABLED) || exit 1
 VCELL_FENICS_ENABLED=$(read_gate VCELL_FENICS_ENABLED) || exit 1
 VCELL_DATAV2_VIEWERDATA_ENABLED=$(read_gate VCELL_DATAV2_VIEWERDATA_ENABLED false) || exit 1
 VCELL_DATAV2_NONSPATIAL_ENABLED=$(read_gate VCELL_DATAV2_NONSPATIAL_ENABLED false) || exit 1
+VCELL_EVENTS_V2_ENABLED=$(read_gate VCELL_EVENTS_V2_ENABLED false) || exit 1
 # new in 8.3 (time series over API v2): off unless the site's config turns it on
 VCELL_TIMESERIES_V2_ENABLED=$(read_gate VCELL_TIMESERIES_V2_ENABLED false) || exit 1
-echo "client feature gates: VCELL_FIELDVIEWER_ENABLED=$VCELL_FIELDVIEWER_ENABLED VCELL_FENICS_ENABLED=$VCELL_FENICS_ENABLED VCELL_DATAV2_VIEWERDATA_ENABLED=$VCELL_DATAV2_VIEWERDATA_ENABLED VCELL_DATAV2_NONSPATIAL_ENABLED=$VCELL_DATAV2_NONSPATIAL_ENABLED VCELL_TIMESERIES_V2_ENABLED=$VCELL_TIMESERIES_V2_ENABLED"
+echo "client feature gates: VCELL_FIELDVIEWER_ENABLED=$VCELL_FIELDVIEWER_ENABLED VCELL_FENICS_ENABLED=$VCELL_FENICS_ENABLED VCELL_DATAV2_VIEWERDATA_ENABLED=$VCELL_DATAV2_VIEWERDATA_ENABLED VCELL_DATAV2_NONSPATIAL_ENABLED=$VCELL_DATAV2_NONSPATIAL_ENABLED VCELL_TIMESERIES_V2_ENABLED=$VCELL_TIMESERIES_V2_ENABLED VCELL_EVENTS_V2_ENABLED=$VCELL_EVENTS_V2_ENABLED"
 
 VCELL_REPO_NAMESPACE=$(grep VCELL_REPO_NAMESPACE "$local_config_file" | cut -d"=" -f2)
 VCELL_TAG=$(grep VCELL_TAG "$local_config_file" | cut -d"=" -f2)
@@ -125,6 +126,7 @@ echo "    -e compiler_fieldViewerEnabled=$VCELL_FIELDVIEWER_ENABLED \\"
 echo "    -e compiler_fenicsEnabled=$VCELL_FENICS_ENABLED \\"
 echo "    -e compiler_dataV2ViewerDataEnabled=$VCELL_DATAV2_VIEWERDATA_ENABLED \\"
 echo "    -e compiler_dataV2NonSpatialEnabled=$VCELL_DATAV2_NONSPATIAL_ENABLED \\"
+echo "    -e compiler_eventsV2Enabled=$VCELL_EVENTS_V2_ENABLED \\"
 echo "    -e compiler_timeSeriesV2Enabled=$VCELL_TIMESERIES_V2_ENABLED \\"
 echo "    -e winCodeSignKeystore_pfx=/buildsecrets/VCELL_UCONN_MS_2017.pfx \\"
 echo "    -e winCodeSignKeystore_pswdfile=/buildsecrets/VCELL_UCONN_MS_2017_pswd.txt \\"
@@ -158,6 +160,7 @@ if ! sudo --preserve-env=INSTALL4J_ADD_VM_PARAMS docker run --rm \
     -e compiler_fenicsEnabled="$VCELL_FENICS_ENABLED" \
     -e compiler_dataV2ViewerDataEnabled="$VCELL_DATAV2_VIEWERDATA_ENABLED" \
     -e compiler_dataV2NonSpatialEnabled="$VCELL_DATAV2_NONSPATIAL_ENABLED" \
+    -e compiler_eventsV2Enabled="$VCELL_EVENTS_V2_ENABLED" \
     -e compiler_timeSeriesV2Enabled="$VCELL_TIMESERIES_V2_ENABLED" \
     -e winCodeSignKeystore_pfx=/buildsecrets/VCELL_UCONN_MS_2017.pfx \
     -e winCodeSignKeystore_pswdfile=/buildsecrets/VCELL_UCONN_MS_2017_pswd.txt \

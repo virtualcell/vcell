@@ -58,7 +58,8 @@ import cbit.vcell.solver.VCSimulationIdentifier;
  * <p><b>Always v2, never a fallback</b> (the lead architect's decision of 2026-12-02). The facade does not read
  * {@code GET /api/v2/capabilities} and has no developer override: every call with a v2 endpoint goes over v2, and a
  * v2 failure (no answer, a timeout, a 5xx, a 401 or any other problem) is reported as a failure, never repeated over
- * RPC. The only RPC call left is a job query that no v2 endpoint can answer ({@link #getSimpleJobStatus}).
+ * RPC. It makes no RPC call at all: a job query no v2 endpoint can answer is refused locally
+ * ({@link #getSimpleJobStatus}).
  *
  * <p><b>Start and stop</b> (§4.1 point 2, §2.5): a timeout or a 5xx may have taken effect, so the error is reported
  * and the call is not repeated. Problems map to the messages RPC showed; see {@link #startSimulation} and
@@ -93,7 +94,8 @@ import cbit.vcell.solver.VCSimulationIdentifier;
  * fresh) gets one v2 status read, and is followed by polling until that read succeeds.
  *
  * <p><b>Job queries</b> (#7, step 8b): {@link #getSimpleJobStatus} reads the caller's own jobs over v2; a query no
- * v2 endpoint can answer (another user's jobs, a compute host ...) stays on RPC, its only path.
+ * v2 endpoint can answer (another user's jobs, a compute host ...), or one with no signed-in caller, is refused
+ * locally, never sent over RPC (plan §5.1.1, G12, 2026-12-10).
  */
 public class SimulationControllerV2Facade implements SimulationController {
 
@@ -130,7 +132,6 @@ public class SimulationControllerV2Facade implements SimulationController {
     /** The largest page the jobs dialog's query asks #7 for (the endpoint's maximum). */
     static final int JOB_PAGE_LIMIT = 500;
 
-    private final SimulationController rpc;
     private final SimulationRunsClient v2;
     private final Supplier<User> caller;
     private final long pollIntervalMillis;
@@ -158,22 +159,21 @@ public class SimulationControllerV2Facade implements SimulationController {
     private final AtomicBoolean jobRowSkippedLogged = new AtomicBoolean(false);
 
     /**
-     * @param rpc                the RPC controller, used only for job queries no v2 endpoint can answer
-     *                           ({@link #getSimpleJobStatus}); never for a call that failed over v2
+     * @param rpc                the RPC controller; no longer called (since G12, 2026-12-10, a job query no v2
+     *                           endpoint can answer is refused locally). Kept so the wiring does not change
      * @param v2                 the v2 calls (with their timeouts, {@link SimulationRunsClient#of})
      * @param caller             the signed-in user, who owns the jobs #7 answers; null (or a null user): no caller
-     *                           for #7, so job queries stay on RPC
+     *                           for #7, so job queries are refused (sign in first)
      * @param pollIntervalMillis the poll interval; {@code <= 0} to poll only through {@link #pollOnce()} (tests)
      */
     public SimulationControllerV2Facade(SimulationController rpc, SimulationRunsClient v2, Supplier<User> caller,
                                         long pollIntervalMillis) {
-        this.rpc = rpc;
         this.v2 = v2;
         this.caller = caller == null ? () -> null : caller;
         this.pollIntervalMillis = pollIntervalMillis;
     }
 
-    /** As the four-argument constructor, without a caller: job queries stay on RPC (tests). */
+    /** As the four-argument constructor, without a caller: job queries are refused (tests). */
     public SimulationControllerV2Facade(SimulationController rpc, SimulationRunsClient v2, long pollIntervalMillis) {
         this(rpc, v2, null, pollIntervalMillis);
     }
@@ -561,17 +561,21 @@ public class SimulationControllerV2Facade implements SimulationController {
     /**
      * The jobs dialog's query: the caller's own jobs from #7 (step 8b). #7 answers only the caller's jobs and filters
      * by state, submit time, simulation and data, so a query that names another user, a site, a compute host, a job
-     * or task id, start or end times, or a start row other than the first has no v2 endpoint that answers it and goes
-     * over RPC, its only path, as does a query without a caller. That route follows from the query, before any call,
-     * never from a failure. Pages (newest first) are read until {@code maxRows} rows or the last page. Every failure,
+     * or task id, start or end times, or a start row other than the first has no v2 endpoint that answers it, and is
+     * refused locally, as is a query without a caller (not signed in); neither is sent over RPC (plan §5.1.1, G12). The
+     * jobs dialog builds only queries #7 answers. That refusal follows from the query, before any call. Pages (newest first) are read until {@code maxRows} rows or the last page. Every failure,
      * a transport failure, 5xx or {@code 401} included, is reported, never repeated over RPC. A row with a job state
      * this client does not know is left out.
      */
     @Override
     public SimpleJobStatus[] getSimpleJobStatus(SimpleJobStatusQuerySpec spec) throws DataAccessException, RemoteProxyException {
         User owner = caller.get();
-        if (owner == null || !expressibleOnV2(spec, owner)) {
-            return rpc.getSimpleJobStatus(spec);
+        if (owner == null) {
+            throw new DataAccessException(SIGN_IN_TO_VIEW_JOBS);
+        }
+        if (!expressibleOnV2(spec, owner)) {
+            throw new DataAccessException("This job query is not supported: VCell lists only your own simulation jobs, "
+                    + "by job state and submit time");
         }
         try {
             return listMyJobs(spec, owner);
@@ -579,6 +583,9 @@ public class SimulationControllerV2Facade implements SimulationController {
             throw statusRefused(e);
         }
     }
+
+    /** What a job query without a signed-in user answers (the jobs dialog needs sign-in; G12). */
+    public static final String SIGN_IN_TO_VIEW_JOBS = "Sign in to VCell to view your simulation jobs.";
 
     /** True when #7 can answer this query exactly (see {@link #getSimpleJobStatus}). */
     static boolean expressibleOnV2(SimpleJobStatusQuerySpec spec, User owner) {
