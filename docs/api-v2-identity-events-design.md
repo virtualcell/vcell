@@ -317,9 +317,9 @@ key; a login that is not linked cannot connect (as the legacy-token request fail
 longer requested at connect: `VCellApiClient` requests it at the first RPC or v0 `/events` read of the connection and
 keeps it for that connection (a reconnect or another user's sign-in drops it). Concurrent RPCs make one request
 (its own lock, not the client's, so the sign-in methods on the Swing thread never wait for it; 30 s read timeout);
-after a failure, requests fail at once for 60 s instead of asking again. A session never asks for it only with the
-events switch on too (`vcell.desktop.eventsV2`, EV-1): with that switch off the v0 `/events` poll needs it seconds
-after connecting. With the identity switch on and `bearerToken` failing, the connection now shows connected and
+after a failure, requests fail at once for 60 s instead of asking again. A session never asks for it only if the
+events switch (`vcell.desktop.eventsV2`, EV-1) and every other group's switch are on too: with the events switch off
+the v0 `/events` poll needs it seconds after connecting. With the identity switch on and `bearerToken` failing, the connection now shows connected and
 its RPCs fail, where before the connect failed. `getSpecialUsers` answers as the table says. The sign-in poll's v1 `mappedUser` (row 1)
 is **not** switched here: it is a v1 call, which the RPC-free goal allows, and it runs inside the pending sign-in's
 own client; it moves with Phase 6b area 2. A separate switch from the events switch (`vcell.desktop.eventsV2`): the
