@@ -50,7 +50,7 @@ public class FieldValuesQueryBodyLimit {
     @ConfigProperty(name = DatasetInfoResource.ANONYMOUS_SETTING, defaultValue = "true")
     boolean anonymousReads;
 
-    /** Off, the post-processing query is left to its endpoint, which answers {@code 404}. */
+    /** Off, the post-processing query is answered {@code 404} here, as its endpoint would, without reading the body. */
     @ConfigProperty(name = PostProcessingResource.SERVED_SETTING, defaultValue = "true")
     boolean postProcessingServed;
 
@@ -130,7 +130,8 @@ public class FieldValuesQueryBodyLimit {
         boolean bundle = isBundleQueryPath(path);
         boolean postProcessing = !bundle && isPostProcessingQueryPath(path);
         if (postProcessing && !postProcessingServed) {
-            return null;
+            // switched off: the endpoint's own 404, before the body is read
+            return problemResponses.of(ProblemType.NOT_FOUND, PostProcessingResource.NOT_SERVED, List.of(), null);
         }
         boolean timeSeries = !bundle && !postProcessing && isTimeSeriesQueryPath(path);
         if (!bundle && !postProcessing && !timeSeries && !isQueryPath(path)) {

@@ -38,7 +38,9 @@ public class PostProcessingSwitchedOffTest {
         DatasetInfoResourceTest.assertProblem(given().contentType("application/json").accept("application/json")
                 .body("{\"variables\":[\"fluor\"],\"indices\":[[0]],\"fromTimeIndex\":0,\"toTimeIndex\":0}")
                 .post(job + "/time-series/query"), 404, ProblemType.NOT_FOUND);
-        // the body limit filter leaves it to the endpoint: a body over 64 KB is 404 too, not 400
+        // the body limit filter answers it before reading the body: over 64 KB, malformed or chunked, still 404
+        DatasetInfoResourceTest.assertProblem(given().contentType("application/json").accept("application/json")
+                .body("{not json").post(job + "/time-series/query"), 404, ProblemType.NOT_FOUND);
         String big = "{\"variables\":[\"fluor\"],\"indices\":[[" + "1,".repeat(40_000) + "1]],\"fromTimeIndex\":0,"
                 + "\"toTimeIndex\":0}";
         DatasetInfoResourceTest.assertProblem(given().contentType("application/json").accept("application/json")

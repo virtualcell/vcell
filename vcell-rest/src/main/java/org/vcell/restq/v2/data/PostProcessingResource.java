@@ -73,6 +73,9 @@ public class PostProcessingResource {
 
     static final String PROBLEM = Problem.MEDIA_TYPE;
 
+    /** The {@code 404} detail while {@value #SERVED_SETTING} is off. */
+    static final String NOT_SERVED = "This server does not serve post-processing results.";
+
     static final String NO_OUTPUT = " The dataset has no post-processing results (code no-output; info.outputs"
             + ".postProcessing says whether it does).";
 
@@ -367,7 +370,7 @@ public class PostProcessingResource {
 
     private void requireServed() {
         if (!served) {
-            throw new ProblemException(ProblemType.NOT_FOUND, "This server does not serve post-processing results.");
+            throw new ProblemException(ProblemType.NOT_FOUND, NOT_SERVED);
         }
     }
 
