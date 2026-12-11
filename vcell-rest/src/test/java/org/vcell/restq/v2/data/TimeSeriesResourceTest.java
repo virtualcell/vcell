@@ -66,6 +66,7 @@ import org.vcell.api.dto.data.RegionStatistics;
 import org.vcell.api.dto.data.RegionStatisticsQuery;
 import org.vcell.api.dto.data.RegionStatisticsRequest;
 import org.vcell.api.dto.data.TimeSeries;
+import org.vcell.api.dto.data.TimeSeriesValues;
 import org.vcell.api.dto.data.TimeSeriesQuery;
 import org.vcell.api.dto.data.TimeSeriesRequest;
 import org.vcell.api.dto.data.TimeWindow;
@@ -838,6 +839,58 @@ public class TimeSeriesResourceTest {
         regionStatistics(sim, JSON, regionOf("0", all(info), v, 0, 20));
         assertReservationsReleased();
     }
+    /**
+     * FM-20: a point variable's time series is its one value (index 0) at each saved time, read a whole block at a time
+     * as every moving boundary series is. RPC's indexed read fails for it as for every moving boundary variable (the
+     * negative control), so the values are compared, bit for bit, with RPC's field values ({@code getSimDataBlock}),
+     * which RPC answers; the values change over time, so a wrong time would be caught. Index 1 is {@code out-of-range};
+     * region statistics and line scans of a point variable stay {@code unsupported-variable}.
+     */
+    @Test
+    public void aPointVariablesTimeSeriesIsItsOneValueAtEachTime() throws Exception {
+        use(MeshResourceTest.MOVING_BOUNDARY_POINT);
+        KeyValue sim = bobsSimulation();
+        DatasetInfo info = info(sim);
+        int times = info.times().size();
+        for (String v : List.of("posX", "posY")) {
+            TimeSeriesQuery q = pointsOf("0", all(info), v, 0);
+            TimeSeries fromJson = timeSeries(sim, JSON, q);
+            TimeSeries fromArrow = timeSeries(sim, ARROW, q);
+            assertEquals(fromJson.series(), fromArrow.series(), v + ": JSON and Arrow");
+            TimeSeriesValues series = fromArrow.series().get(0);
+            assertEquals(VariableKind.POINT, series.kind(), v);
+            assertEquals(1, series.pointCount(), v);
+            TimeSeriesJobSpec spec = TimeSeriesMapper.toJobSpec(q, info.times(), JOB);
+            org.junit.jupiter.api.Assertions.assertThrows(org.vcell.util.DataAccessException.class, () -> rpc().getTimeSeriesValues(
+                    NONE, MeshResourceTest.FIXTURE_OWNER, storage.fixtureId, spec), v + ": RPC's indexed read fails");
+            double[] values = unboxed(series.values());
+            assertEquals(times, values.length, v);
+            for (int t = 0; t < times; t++) {
+                double[] field = rpc().getSimDataBlock(NONE, MeshResourceTest.FIXTURE_OWNER, storage.fixtureId, v,
+                        info.times().get(t)).getData();
+                assertEquals(1, field.length, v + ": RPC's block is the one value");
+                assertEquals(Double.doubleToLongBits(field[0]), Double.doubleToLongBits(values[t]), v + " at time " + t);
+            }
+            org.junit.jupiter.api.Assertions.assertNotEquals(values[0], values[times - 1], v + " moves");
+        }
+        Response r = post(Caller.BOB, sim, "time-series", JSON, pointsOf("0", all(info), "posX", 1));
+        FieldValuesResourceTest.assertProblem(r, 400, ProblemType.VALIDATION_FAILED);
+        r.then().body("errors[0].code", equalTo(org.vcell.api.dto.problem.FieldError.OUT_OF_RANGE))
+                .body("errors[0].field", equalTo("series[0].points.indices[0]"));
+        r = post(Caller.BOB, sim, "time-series", JSON, new TimeSeriesQuery("0", all(info), List.of(new TimeSeriesRequest(
+                "posX", new IndexPoints(IndexPoints.KIND, List.of(0), List.of(0)))), null));
+        FieldValuesResourceTest.assertProblem(r, 400, ProblemType.VALIDATION_FAILED);
+        r.then().body("errors[0].code", equalTo(FieldValuesMapper.WRONG_DOMAIN));
+        r = post(Caller.BOB, sim, "region-statistics", JSON, regionOf("0", all(info), "posX", 0, 0));
+        FieldValuesResourceTest.assertProblem(r, 400, ProblemType.VALIDATION_FAILED);
+        r.then().body("errors[0].code", equalTo(FieldValuesMapper.UNSUPPORTED_VARIABLE));
+        r = post(Caller.BOB, sim, "line-scan", JSON, new LineScanQuery("0", 0, "posX", LineScanSelection.VOLUME,
+                new IndexPoints(IndexPoints.KIND, List.of(0, 1), null), null));
+        FieldValuesResourceTest.assertProblem(r, 400, ProblemType.VALIDATION_FAILED);
+        r.then().body("errors[0].code", equalTo(FieldValuesMapper.UNSUPPORTED_VARIABLE));
+        assertReservationsReleased();
+    }
+
     /**
      * A running solver's HDF5 results file the data area cannot read yet (dev, 2026-12-10: a moving boundary run's
      * {@code .h5} had its size and no HDF5 signature over NFS for its first ~30 s, and info answered {@code 500}). While the

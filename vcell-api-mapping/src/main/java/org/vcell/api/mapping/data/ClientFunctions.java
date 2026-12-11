@@ -549,8 +549,10 @@ public final class ClientFunctions {
                     break;
                 }
                 if (!FieldValuesMapper.FIELD_KINDS.contains(v.kind())) {
+                    // a point variable (FM-20) has its own value, but is not an argument of a function here
                     errors.add(new FieldError(at, EXPRESSION_REJECTED, "'" + f.name() + "' uses '" + s + "', a "
-                            + v.kind().value() + " variable, which has no field values here."));
+                            + v.kind().value() + " variable, which " + (v.kind() == VariableKind.POINT
+                            ? "a function cannot use here." : "has no field values here.")));
                     break;
                 }
             }
