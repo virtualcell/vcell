@@ -15,6 +15,11 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 ## [Unreleased]
 
 ### Changed
+- Desktop: with the new events switch on (`vcell.desktop.eventsV2`; installer gate `VCELL_EVENTS_V2_ENABLED`, on for
+  dev and stage, off for prod until the release candidate decides), a signed-in session's connection check is its
+  `/api/v2` event poll, and it reads `/api/v0/events` only while an export or background time series it sent over
+  RPC waits for its events. With every other `/api/v2` switch on, it makes no `/api/v0/events` request. Notices to
+  these desktops go through the `/api/v2` announcement; `send-broadcast.sh` no longer reaches them (EV-1).
 - `/api/v2` contract rulings of 2026-12-10 (`docs/api-v2-contract-defaults.md`, PR #2537): the contract's open
   defaults are settled before it freezes for the Jan 5 release. Wire changes are listed under Notes for API consumers.
 - `/api/v2` data: outside its domain, a Chombo function's value is now missing (`null` in JSON, a cleared Arrow

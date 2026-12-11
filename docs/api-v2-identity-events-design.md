@@ -252,6 +252,41 @@ What this design can do now is make v0 a **side channel**, not the connection's 
 3. The server keeps v0 `/events` (and `send-broadcast.sh` keeps working) for 8.1 desktops until telemetry retires it
    (Phases 7-8).
 
+_As built (EV-1, 2026-12-10), behind the desktop switch `vcell.desktop.eventsV2` (installer gate
+`VCELL_EVENTS_V2_ENABLED`: on for `alpha` and `test`, off for `rel`; off is today's behaviour, the fallback):_
+
+- **Points 1 and 2 together, with the switch on.** The signed-in heartbeat is the v2 poll (three failed reads of
+  `listMyEvents` in a row reconnect; the events read before a failure in the same poll are still delivered). The v0
+  poll is not dropped per switch but **per outstanding RPC** (`V0EventsOnDemand`, in `RemoteProxyRpcSender`): v0
+  `/events` is read only while an RPC sent by this session waits for events that only v0 carries, namely
+  - a D16 `getTimeSeriesValues` with a background `VCDataJobID`, while the call is in flight (its `DATA_PROGRESS`
+    events, for the progress bar), and
+  - a D17 `makeRemoteFile`, from the call until an `EXPORT_COMPLETE` or `EXPORT_FAILURE` for its dataset arrives,
+    or 60 minutes pass with nothing heard about it.
+
+  Otherwise no `/api/v0/events` request is made. Only those events are delivered (not v0's job events or
+  broadcasts). Starting a demand, v0's backlog (its cursor starts at 0 and v0 keeps a day) is read once and
+  discarded. A v0 failure is logged at most once a minute and never counted. This is fallback rule 5 of plan §5.1.1
+  made exact: with the export and time-series switches on and no edge case that falls back to RPC (time-series
+  design §6.3a), the session makes no v0 request; with either off, v0 is read only while such an RPC is outstanding,
+  and also for the time-series switch's RPC edge cases with the switch on.
+- **Correction to §1.5 and §5.1:** an RPC "background" time series does **not** deliver its result through v0.
+  `getTimeSeriesValues` is a blocking RPC whose reply carries the result (`PDEDataViewer.TimeSeriesDataRetrievalTask`);
+  its `DataJobEvent`s carry only `DATA_PROGRESS` for the progress dialog, whose `DATA_COMPLETE`/`DATA_FAILURE` cases
+  are empty. Without v0, such a plot still completes; only its progress bar would not move.
+- **Broadcasts**: with the switch on, a master-line desktop sees only the v2 announcement (EV-3's second command,
+  `PUT /api/v2/admin/announcement`, is then required to reach it); `send-broadcast.sh` reaches 8.1 and switch-off
+  desktops.
+- **Signed out**: unchanged; the announcement alone every 60 s, no v0 (guests have had no v0 events since
+  anonymous-access steps 3-6). **Sign-out and sign-in**: a connection for another user, or none, forgets the earlier
+  user's outstanding demands; the v2 feed starts at the head for a new user, as before. **Cursor resync** (`410`,
+  `invalid-cursor`): unchanged (`V2EventFeed`); a `410` is not a heartbeat failure.
+- **Polling cadence**: unchanged, every 3 s signed in (the v2 poll already ran at that rate beside v0; the anonymous
+  limiter does not apply to signed-in calls), so the switch removes the v0 request from each poll and adds none. The
+  5 s settle window and the 30 s per-job progress interval of the v2 log are unchanged; sim progress already came
+  from v2 only.
+- No server change was needed.
+
 ---
 
 ## 6. The desktop facade switch (identity)
