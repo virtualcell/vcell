@@ -896,7 +896,15 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
    out and failed the row, is never run (review of #2569); the row, the re-resolution as the creator (access, results,
    functions) and the export run on the managed executor, never the messaging thread; a refusal before the run fails
    the row with its problem text; the failure text after the run is the exporter's message, as RPC shows it; the
-   completed file's location is X3's URL on `vcell.s3.export.baseURL`. **Not yet:** display masks (§4.2: images and
+   completed file's location is X3's URL on `vcell.s3.export.baseURL`. From the review of #2570: exports run on the
+   pod's own pool (`vcell.export.concurrency`, default 2), their timeout counted from their start, the thread
+   interrupted past it; the file's size is measured on the export's thread, not the event writer's; a failed
+   `client-status` send no longer stops the event-log and row update; a run that fails fails its row directly too;
+   final row updates are retried; rest-data fails a job whose publish did not confirm only while it is unclaimed
+   (`failIfUnclaimed`; claimed, the answer is `202`); a sweep (`vcell.export.stale-sweep.enabled`, default on, every
+   `vcell.export.stale-sweep-every`, 10 min) fails this site's jobs unchanged for the timeout plus an hour. A timed-out
+   export's late file stays in its job's directory under a failed row (X3 refuses it); the retention sweeper is the
+   step that removes files. **Not yet:** display masks (§4.2: images and
    animations run without one), N5 under random keys (§4.7: a v2 N5 job fails), the retention sweeper (§4.5).
 5. **X1-X3 in rest-data.** The twelve per-format X1 endpoints (EX-1), each taking its family's request, the
    publisher channel, `AccessPolicy` on every simulation, idempotency, limits, X2, X3 (streaming, `Range`),

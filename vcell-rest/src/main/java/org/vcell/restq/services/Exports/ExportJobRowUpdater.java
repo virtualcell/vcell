@@ -1,11 +1,7 @@
 package org.vcell.restq.services.Exports;
 
 import java.net.URI;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.time.Duration;
-import java.util.Optional;
 
 import cbit.rmi.event.ExportEvent;
 import cbit.vcell.export.server.ExportEnums.ExportProgressType;
@@ -18,12 +14,15 @@ import org.vcell.restq.db.AgroalConnectionFactory;
 
 /**
  * Moves a v2 export's {@code vc_exportjob} row with its events (docs/api-v2-exports-postprocessing-design.md §4.3):
- * started, progress, completed (with its file's name and size, and the expiry {@value #RETENTION_SETTING} later) or
+ * started, progress, completed (with its file's name, the size {@link #recordSize} was given, and the expiry
+ * {@value #RETENTION_SETTING} later) or
  * failed. Called by {@link ExportEventLogWriter} on its writer thread, so the export never waits for the database
  * (run-control §3.8); a final row is never moved again ({@code ExportJobDbDriver}'s guarded updates).
  */
 @ApplicationScoped
 public class ExportJobRowUpdater {
+
+    private static final org.apache.logging.log4j.Logger lg = org.apache.logging.log4j.LogManager.getLogger(ExportJobRowUpdater.class);
 
     /** How long a completed v2 export's file is kept (EX-9: 30 days); the row's {@code expireDate}. */
     public static final String RETENTION_SETTING = "vcell.export.retention";
@@ -34,16 +33,7 @@ public class ExportJobRowUpdater {
     @ConfigProperty(name = RETENTION_SETTING, defaultValue = "P30D")
     Duration retention;
 
-    @ConfigProperty(name = "vcell.export.v2-dir")
-    Optional<String> v2Dir;
-
     private volatile ExportJobDBTopLevel db;
-    private volatile Path v2DirForTesting;
-
-    /** For tests: the v2 directory the completed file's size is read from (null restores the setting). */
-    public void setV2DirForTesting(Path dir) {
-        this.v2DirForTesting = dir;
-    }
 
     ExportJobDBTopLevel db() {
         ExportJobDBTopLevel d = db;
@@ -74,7 +64,11 @@ public class ExportJobRowUpdater {
                     db().fail(id, "The export finished without a file.");
                     return;
                 }
-                db().complete(id, fileName, size(id, fileName), retention);
+                Long size = sizes.remove(id);
+                if (size == null) {
+                    lg.warn("export job {}: completed without its file's size; recorded as 0", id);
+                }
+                db().complete(id, fileName, size == null ? 0 : size, retention);
             }
             case EXPORT_FAILURE -> db().fail(id, event.getLocation() == null || event.getLocation().isBlank()
                     ? "The export failed." : event.getLocation());
@@ -83,7 +77,7 @@ public class ExportJobRowUpdater {
     }
 
     /** The file name the completion's location ends in: one ASCII path segment, or null. */
-    static String fileName(String location) {
+    public static String fileName(String location) {
         if (location == null || location.isBlank()) {
             return null;
         }
@@ -109,13 +103,19 @@ public class ExportJobRowUpdater {
         return name;
     }
 
-    private long size(long id, String fileName) {
-        try {
-            Path root = v2DirForTesting != null ? v2DirForTesting : Paths.get(v2Dir.orElseThrow());
-            Path file = root.resolve(Long.toString(id)).resolve(fileName);
-            return Files.size(file);
-        } catch (Exception e) {
-            return 0;
-        }
+    /** For a completed export, the size of its file, measured on the export's thread before completion is fired. */
+    private final java.util.Map<Long, Long> sizes = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * Records the size of a v2 export's file, read on the export's own thread (never on the event writer's, which a
+     * hung storage mount would stall for every export); {@link #apply} takes it with the completion.
+     */
+    public void recordSize(long exportJobId, long bytes) {
+        sizes.put(exportJobId, bytes);
+    }
+
+    /** Forgets a job's recorded size (it failed, or timed out, after its file was measured). */
+    public void forget(long exportJobId) {
+        sizes.remove(exportJobId);
     }
 }

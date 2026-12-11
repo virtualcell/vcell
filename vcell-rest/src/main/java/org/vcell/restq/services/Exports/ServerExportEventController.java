@@ -126,13 +126,17 @@ public class ServerExportEventController implements cbit.rmi.event.ExportEventCo
             listeners.remove(key);
             jobRequestToUser.remove(event.getJobID());
         }
+        eventLogWriter.submit(event);   // hands over and returns: the database write is not under this lock
         try {
             clientStatusEmitter.send(objectMapper.writeValueAsString(event));
             logger.debug("Sent event to client status topic: {}", event);
         } catch (JsonProcessingException e) {
             logger.error(e);
+        } catch (RuntimeException e) {
+            // the broker connection is down or the emitter's buffer is full: the event log (and a v2 job's row)
+            // already has the event, so a failed status send never loses it
+            logger.error("export job {}: its {} event was not sent to client-status", event.getJobID(), event.getEventType(), e);
         }
-        eventLogWriter.submit(event);   // hands over and returns: the database write is not under this lock
     }
 
     private synchronized void fireExportEvent(long jobID, VCDataIdentifier vcdID, String format, Double progress, ExportEnums.ExportProgressType exportProgressType, String message){

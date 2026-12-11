@@ -176,12 +176,34 @@ public class ExportEventLogWriter {
         }
     }
 
-    /** The row update of a v2 job; a failure is logged, never in the event's way. */
+    /** Attempts at a final row update (completed, failed) before it is given up to the stale-job sweep. */
+    static final int FINAL_UPDATE_ATTEMPTS = 3;
+
+    /**
+     * The row update of a v2 job; a failure is logged, never in the event's way. A final update is tried
+     * {@value #FINAL_UPDATE_ATTEMPTS} times (a transient database error must not leave a finished export unfinished);
+     * past that, the export pod's stale-job sweep fails the row.
+     */
     private void updateRow(ExportEvent event) {
-        try {
-            rowUpdater.apply(event);
-        } catch (Exception e) {
-            lg.error("export job {}: its row was not updated for {}", event.getJobID(), event.getEventType(), e);
+        ExportProgressType type = event.getEventType();
+        boolean isFinal = type == ExportProgressType.EXPORT_COMPLETE || type == ExportProgressType.EXPORT_FAILURE;
+        int attempts = isFinal ? FINAL_UPDATE_ATTEMPTS : 1;
+        for (int attempt = 1; attempt <= attempts; attempt++) {
+            try {
+                rowUpdater.apply(event);
+                return;
+            } catch (Exception e) {
+                lg.error("export job {}: its row was not updated for {} (attempt {} of {})", event.getJobID(), type,
+                        attempt, attempts, e);
+                if (attempt < attempts) {
+                    try {
+                        Thread.sleep(500L * attempt);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
+                }
+            }
         }
     }
 

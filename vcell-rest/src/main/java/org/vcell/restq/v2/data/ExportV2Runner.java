@@ -61,7 +61,9 @@ import org.vcell.util.document.UserInfo;
  *       ({@link ClientFunctions#resolve}). A refusal fails the row; nothing is exported.</li>
  *   <li>The owner is registered with the event controller ({@link ServerExportEventController#registerV2Job}), so its
  *       events find their user, and the event writer moves the row with them (on its own thread).</li>
- *   <li>The export runs on the managed executor, at most {@value #TIMEOUT_SETTING} (4 h); past it the job fails.</li>
+ *   <li>The export runs on this pod's own pool ({@value #CONCURRENCY_SETTING}, default 2, at once), at most
+ *       {@value #TIMEOUT_SETTING} (4 h) from its start; past it the job fails. Any failure of the run fails the row
+ *       directly as well as through the events, and a sweep fails this site's jobs that have stopped changing.</li>
  * </ol>
  *
  * <p>Not yet (later steps of the design): display masks (§4.2; images and animations have none yet), N5 under random
@@ -182,7 +184,7 @@ public class ExportV2Runner {
                 return null;
             }
         } catch (Exception e) {
-            // the row cannot be read or claimed: the job stays assembling until the active limit's stale time frees it
+            // the row cannot be read or claimed: the stale-job sweep fails it
             lg.error("export job {}: its row could not be read or claimed", id, e);
             return null;
         }
@@ -198,16 +200,20 @@ public class ExportV2Runner {
         }
         String format = row.format();
         VCSimulationDataIdentifier dataId = (VCSimulationDataIdentifier) prepared.specs().getVCDataIdentifier();
-        events.registerV2Job(id, prepared.requester(), dataId, format);
-        CompletableFuture<Void> export = CompletableFuture.runAsync(() -> {
-            try {
-                ExportServiceImpl.makeRemoteFile(prepared.outputContext(), prepared.requester(), dataServer(),
-                        prepared.specs(), events, id, prepared.dir().toString() + File.separator, prepared.urlBase());
-            } catch (Exception e) {
-                throw new RuntimeException(e);
-            }
-        }, executor).orTimeout(timeout.toMillis(), TimeUnit.MILLISECONDS);
-        return export.exceptionally(e -> {
+        try {
+            events.registerV2Job(id, prepared.requester(), dataId, format);
+        } catch (RuntimeException e) {
+            lg.error("export job {} could not be registered", id, e);
+            fail(id, "The export failed.");
+            return null;
+        }
+        CompletableFuture<Void> result = new CompletableFuture<>();
+        try {
+            exports().execute(() -> export(id, prepared, result));
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            result.completeExceptionally(e);   // shutting down
+        }
+        return result.exceptionally(e -> {
             Throwable cause = e instanceof java.util.concurrent.CompletionException && e.getCause() != null ? e.getCause() : e;
             String problem;
             if (cause instanceof TimeoutException) {
@@ -217,16 +223,179 @@ public class ExportV2Runner {
                 lg.error("export job {} failed", id, cause);
                 problem = "The export failed.";
             }
-            // ExportServiceImpl fires its own failure first when it fails; then the job has no user left and this
-            // one is logged and dropped by the controller, and the row is final either way
+            rowUpdater.forget(id);
+            // the event (for listMyEvents) when the job still has its user; ExportServiceImpl fires its own failure
+            // first when it fails, and then this one is logged and dropped by the controller
             try {
                 events.fireExportFailed(id, dataId, format, problem);
             } catch (RuntimeException ex) {
                 lg.error("export job {}: its failure event was not sent", id, ex);
-                fail(id, problem);
             }
+            // and the row, directly: a guarded update, a no-op when the event has already made it final
+            fail(id, problem);
             return null;
         });
+    }
+
+    /**
+     * Runs one export on a pool thread; its time ({@value #TIMEOUT_SETTING}) is counted from here, not from when it was
+     * queued. Past it, {@code result} fails and the thread is interrupted (the exporter may not notice; its late
+     * completion cannot move the row, which is final).
+     */
+    private void export(long id, Prepared prepared, CompletableFuture<Void> result) {
+        running.incrementAndGet();
+        Thread thread = Thread.currentThread();
+        java.util.concurrent.ScheduledFuture<?> deadline = timer.schedule(() -> {
+            if (result.completeExceptionally(new TimeoutException())) {
+                thread.interrupt();
+            }
+        }, timeout.toMillis(), TimeUnit.MILLISECONDS);
+        try {
+            ExportServiceImpl.makeRemoteFile(prepared.outputContext(), prepared.requester(), dataServer(),
+                    prepared.specs(), new Measuring(events, prepared.dir(), rowUpdater), id,
+                    prepared.dir().toString() + File.separator, prepared.urlBase());
+            result.complete(null);
+        } catch (Throwable e) {
+            result.completeExceptionally(e);
+        } finally {
+            deadline.cancel(false);
+            Thread.interrupted();   // a late interrupt must not reach the pool's next export
+            running.decrementAndGet();
+        }
+    }
+
+    /**
+     * The event controller the exporter sees: the server's, except that a completion first measures the file it names,
+     * on this (the export's) thread, for the row ({@link ExportJobRowUpdater#recordSize}).
+     */
+    static final class Measuring implements cbit.rmi.event.ExportEventController {
+        private final ServerExportEventController delegate;
+        private final Path dir;
+        private final org.vcell.restq.services.Exports.ExportJobRowUpdater rows;
+
+        Measuring(ServerExportEventController delegate, Path dir, org.vcell.restq.services.Exports.ExportJobRowUpdater rows) {
+            this.delegate = delegate;
+            this.dir = dir;
+            this.rows = rows;
+        }
+
+        @Override
+        public cbit.rmi.event.ExportEvent fireExportCompleted(long jobID, org.vcell.util.document.VCDataIdentifier vcdID, String format,
+                                                             String location, ExportSpecs exportSpecs) {
+            String name = org.vcell.restq.services.Exports.ExportJobRowUpdater.fileName(location);
+            if (name != null) {
+                try {
+                    rows.recordSize(jobID, Files.size(dir.resolve(name)));
+                } catch (java.io.IOException e) {
+                    lg.warn("export job {}: its file {} could not be measured", jobID, name, e);
+                }
+            }
+            return delegate.fireExportCompleted(jobID, vcdID, format, location, exportSpecs);
+        }
+
+        @Override
+        public void addExportListener(cbit.rmi.event.ExportListener listener) {
+            delegate.addExportListener(listener);
+        }
+
+        @Override
+        public void fireExportAssembling(long jobID, org.vcell.util.document.VCDataIdentifier vcdID, String format) {
+            delegate.fireExportAssembling(jobID, vcdID, format);
+        }
+
+        @Override
+        public void fireExportEvent(cbit.rmi.event.ExportEvent event) {
+            delegate.fireExportEvent(event);
+        }
+
+        @Override
+        public void fireExportFailed(long jobID, org.vcell.util.document.VCDataIdentifier vcdID, String format, String message) {
+            delegate.fireExportFailed(jobID, vcdID, format, message);
+        }
+
+        @Override
+        public void fireExportProgress(long jobID, org.vcell.util.document.VCDataIdentifier vcdID, String format, double progress) {
+            delegate.fireExportProgress(jobID, vcdID, format, progress);
+        }
+
+        @Override
+        public void fireExportStarted(long jobID, org.vcell.util.document.VCDataIdentifier vcdID, String format) {
+            delegate.fireExportStarted(jobID, vcdID, format);
+        }
+    }
+
+    /**
+     * Fails this site's jobs that are not final and have not changed for {@value #TIMEOUT_SETTING} plus an hour: their
+     * export pod restarted or crashed mid-export (the message was acknowledged), their message was lost or expired, or
+     * a final row update was lost. Without it X2 would never report them final. Only this site's rows; never deletes.
+     */
+    @io.quarkus.scheduler.Scheduled(identity = "export-v2-stale-jobs", every = "${vcell.export.stale-sweep-every:10m}",
+            delayed = "1m", concurrentExecution = io.quarkus.scheduler.Scheduled.ConcurrentExecution.SKIP)
+    void failStaleJobs() {
+        if (!staleSweepEnabled) {
+            return;
+        }
+        try {
+            int n = db().failStale(ExportJobsService.site(), timeout.plusHours(1), STALE_PROBLEM);
+            if (n > 0) {
+                lg.warn("{} v2 export job(s) of site {} had not changed for {} and were failed", n, ExportJobsService.site(),
+                        timeout.plusHours(1));
+            }
+        } catch (Exception e) {
+            lg.error("the stale v2 export job sweep failed", e);
+        }
+    }
+
+    static final String STALE_PROBLEM = "The export did not finish.";
+
+    @ConfigProperty(name = "vcell.export.stale-sweep.enabled", defaultValue = "true")
+    boolean staleSweepEnabled;
+
+    /** Exports at once in this pod ({@value #CONCURRENCY_SETTING}); the rest wait their turn, their time not yet counted. */
+    public static final String CONCURRENCY_SETTING = "vcell.export.concurrency";
+
+    @ConfigProperty(name = CONCURRENCY_SETTING, defaultValue = "2")
+    int concurrency;
+
+    @Inject
+    org.vcell.restq.services.Exports.ExportJobRowUpdater rowUpdater;
+
+    private final java.util.concurrent.atomic.AtomicInteger running = new java.util.concurrent.atomic.AtomicInteger();
+    private final java.util.concurrent.ScheduledExecutorService timer = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "export-v2-timeout");
+        t.setDaemon(true);
+        return t;
+    });
+    private volatile java.util.concurrent.ThreadPoolExecutor exports;
+
+    private java.util.concurrent.ThreadPoolExecutor exports() {
+        if (exports == null) {
+            synchronized (this) {
+                if (exports == null) {
+                    java.util.concurrent.atomic.AtomicInteger n = new java.util.concurrent.atomic.AtomicInteger();
+                    exports = new java.util.concurrent.ThreadPoolExecutor(concurrency, concurrency, 0L, TimeUnit.MILLISECONDS,
+                            new java.util.concurrent.LinkedBlockingQueue<>(), r -> {
+                                Thread t = new Thread(r, "export-v2-" + n.incrementAndGet());
+                                t.setDaemon(true);
+                                return t;
+                            });
+                }
+            }
+        }
+        return exports;
+    }
+
+    @jakarta.annotation.PreDestroy
+    void shutdown() {
+        timer.shutdownNow();
+        if (exports != null) {
+            exports.shutdownNow();
+        }
+    }
+
+    /** For tests: exports running now. */
+    int runningForTesting() {
+        return running.get();
     }
 
     static String describe(Duration d) {

@@ -315,14 +315,21 @@ public class ExportJobsService {
         try {
             publisher.publish(ExportRequestV2Message.of(created.id(), created.serverID(), path));
         } catch (ExportRequestPublisher.PublishFailedException e) {
-            lg.error("export job {} could not be queued", created.id(), e);
+            // a refusal, or a timeout after which the broker may still deliver: fail the job only if the export pod
+            // has not claimed it meanwhile; if it has, the job is running and the answer is the 202
+            boolean failed;
             try {
-                db().fail(created.id(), NOT_QUEUED);
+                failed = db().failIfUnclaimed(created.id(), NOT_QUEUED);
             } catch (Exception f) {
                 lg.error("export job {} could not be marked failed", created.id(), f);
+                failed = true;   // unknown: the 503 is the safe answer, and the pod's claim decides whether it runs
             }
-            throw new ServiceUnavailableException(NOT_QUEUED + " Try again later with a new Idempotency-Key.",
-                    QUEUE_RETRY_AFTER_SECONDS, e);
+            if (failed) {
+                lg.error("export job {} could not be queued", created.id(), e);
+                throw new ServiceUnavailableException(NOT_QUEUED + " Try again later with a new Idempotency-Key.",
+                        QUEUE_RETRY_AFTER_SECONDS, e);
+            }
+            lg.warn("export job {}: its publish did not confirm, but the export pod has claimed it", created.id(), e);
         }
         return new Accepted(true, toDto(created, caller));
     }

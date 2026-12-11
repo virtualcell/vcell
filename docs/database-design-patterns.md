@@ -1070,6 +1070,12 @@ moves it through `started`/`progress` to `completed` or `failed`, and the status
   still `assembling` (a conditional update; one row or none), and the pod runs the export only when its claim moved
   the row. So of two deliveries of one request only one runs, and a job that rest-data failed meanwhile (its request
   could not be queued in time, but the broker delivered it later) is never run.
+- **rest-data fails a job only while it is unclaimed.** When its publish does not confirm, `failIfUnclaimed` fails
+  the row only if it is still `assembling`; if the pod has claimed it meanwhile (the broker delivered), the job is the
+  pod's and X1 answers `202`.
+- **Stuck jobs are failed, never deleted.** The export pod's sweep (`failStale`, every 10 minutes) fails this site's
+  `assembling`/`started`/`progress` rows unchanged for the export timeout plus an hour (on the database clock): a
+  pod restarted mid-export, a lost or expired message, a lost final update. Another site's rows are never touched.
 - **Inserts lose races with prod's cleanup as "not found".** A foreign-key failure on insert (the user or a simulation
   deleted meanwhile, ORA-02291 / `23503`) is `ReferenceGone`, never an internal error (rule 5).
 - **`request` is a CLOB** (`text` on PostgreSQL), written with `setCharacterStream`. It holds the request body (at most
