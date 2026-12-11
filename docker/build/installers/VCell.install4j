@@ -24,6 +24,7 @@
       <variable name="fenicsEnabled" value="true" />
       <variable name="dataV2ViewerDataEnabled" value="false" />
       <variable name="dataV2NonSpatialEnabled" value="false" />
+      <variable name="eventsV2Enabled" value="false" />
       <variable name="timeSeriesV2Enabled" value="false" />
       <variable name="dictionaryV2Enabled" value="false" />
     </variables>
@@ -135,11 +136,12 @@ java.base/java.nio=ALL-UNNAMED
 -Dvcell.bioformatsJarDownloadURL=${compiler:bioformatsJarDownloadURL}
 -Dvcell.imagej.plugin.url=http://vcell.org/webstart
 -Dcom.apple.mrj.application.apple.menu.about.name=VCell_${compiler:Site}
-# per-site gates: browser 3D field viewer, FEniCSx, 3D viewer data and non-spatial results over /api/v2; see installers/README.md
+# per-site gates: browser 3D field viewer, FEniCSx, 3D viewer data and non-spatial results over /api/v2, events from /api/v2 only; see installers/README.md
 -Dvcell.fieldViewer.enabled=${compiler:fieldViewerEnabled}
 -Dvcell.fenics.enabled=${compiler:fenicsEnabled}
 -Dvcell.desktop.dataV2.viewerData=${compiler:dataV2ViewerDataEnabled}
 -Dvcell.desktop.dataV2.nonSpatial=${compiler:dataV2NonSpatialEnabled}
+-Dvcell.desktop.eventsV2=${compiler:eventsV2Enabled}
 -Dvcell.desktop.dataV2.timeSeries=${compiler:timeSeriesV2Enabled}
 -Dvcell.desktop.dictionaryV2=${compiler:dictionaryV2Enabled}
 -Dfile.encoding=UTF-8
@@ -188,11 +190,12 @@ java.base/java.nio=ALL-UNNAMED
 -Dvcell.bioformatsJarFileName=${compiler:bioformatsJarFile}
 -Dvcell.bioformatsJarDownloadURL=${compiler:bioformatsJarDownloadURL}
 -Dvcell.imagej.plugin.url=http://vcell.org/webstart
-# per-site gates: browser 3D field viewer, FEniCSx, 3D viewer data and non-spatial results over /api/v2; see installers/README.md
+# per-site gates: browser 3D field viewer, FEniCSx, 3D viewer data and non-spatial results over /api/v2, events from /api/v2 only; see installers/README.md
 -Dvcell.fieldViewer.enabled=${compiler:fieldViewerEnabled}
 -Dvcell.fenics.enabled=${compiler:fenicsEnabled}
 -Dvcell.desktop.dataV2.viewerData=${compiler:dataV2ViewerDataEnabled}
 -Dvcell.desktop.dataV2.nonSpatial=${compiler:dataV2NonSpatialEnabled}
+-Dvcell.desktop.eventsV2=${compiler:eventsV2Enabled}
 -Dvcell.desktop.dataV2.timeSeries=${compiler:timeSeriesV2Enabled}
 -Dvcell.desktop.dictionaryV2=${compiler:dictionaryV2Enabled}
 -Dfile.encoding=UTF-8
@@ -234,11 +237,12 @@ java.base/java.nio=ALL-UNNAMED
 -Dvcell.bioformatsJarFileName=${compiler:bioformatsJarFile}
 -Dvcell.bioformatsJarDownloadURL=${compiler:bioformatsJarDownloadURL}
 -Dvcell.imagej.plugin.url=http://vcell.org/webstart
-# per-site gates: browser 3D field viewer, FEniCSx, 3D viewer data and non-spatial results over /api/v2; see installers/README.md
+# per-site gates: browser 3D field viewer, FEniCSx, 3D viewer data and non-spatial results over /api/v2, events from /api/v2 only; see installers/README.md
 -Dvcell.fieldViewer.enabled=${compiler:fieldViewerEnabled}
 -Dvcell.fenics.enabled=${compiler:fenicsEnabled}
 -Dvcell.desktop.dataV2.viewerData=${compiler:dataV2ViewerDataEnabled}
 -Dvcell.desktop.dataV2.nonSpatial=${compiler:dataV2NonSpatialEnabled}
+-Dvcell.desktop.eventsV2=${compiler:eventsV2Enabled}
 -Dvcell.desktop.dataV2.timeSeries=${compiler:timeSeriesV2Enabled}
 -Dvcell.desktop.dictionaryV2=${compiler:dictionaryV2Enabled}
 -Dfile.encoding=UTF-8
@@ -277,11 +281,12 @@ java.base/java.nio=ALL-UNNAMED
 -Dvcell.bioformatsJarFileName=${compiler:bioformatsJarFile}
 -Dvcell.bioformatsJarDownloadURL=${compiler:bioformatsJarDownloadURL}
 -Dvcell.imagej.plugin.url=http://vcell.org/webstart
-# per-site gates: browser 3D field viewer, FEniCSx, 3D viewer data and non-spatial results over /api/v2; see installers/README.md
+# per-site gates: browser 3D field viewer, FEniCSx, 3D viewer data and non-spatial results over /api/v2, events from /api/v2 only; see installers/README.md
 -Dvcell.fieldViewer.enabled=${compiler:fieldViewerEnabled}
 -Dvcell.fenics.enabled=${compiler:fenicsEnabled}
 -Dvcell.desktop.dataV2.viewerData=${compiler:dataV2ViewerDataEnabled}
 -Dvcell.desktop.dataV2.nonSpatial=${compiler:dataV2NonSpatialEnabled}
+-Dvcell.desktop.eventsV2=${compiler:eventsV2Enabled}
 -Dvcell.desktop.dataV2.timeSeries=${compiler:timeSeriesV2Enabled}
 -Dvcell.desktop.dictionaryV2=${compiler:dictionaryV2Enabled}
 -Dfile.encoding=UTF-8

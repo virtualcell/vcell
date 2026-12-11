@@ -52,7 +52,7 @@ Swing so that:
 | `LWOptionPaneDialog` / `LWTitledOptionPaneDialog` / `LWOkCancelDialog` | `JOptionPane`-backed dialogs (what `DialogUtils` builds) | PARENT_ONLY | centered |
 
 The app's real top frames all extend `LWTopFrame`: `DocumentWindow`, `BNGWindow`,
-`TestingFrameworkWindow`, `FieldDataWindow`, `VirtualFrapMainFrame`,
+`FieldDataWindow`, `VirtualFrapMainFrame`,
 `VirtualFrapBatchRunFrame`.
 
 ### The two gateways most code should use
@@ -211,7 +211,7 @@ warning or risk a regression for no z-order gain. The correct fix, where any, is
 `ChildWindowManager` refactor, tracked separately:
 - **Tier-4 modeless "view" dialogs** — `new JOptionPane(...)` + `createDialog(this,
   title)` + `setModal(false)` (`DocumentWindow`, `NetworkConstraintsPanel`,
-  `DatabaseWindowManager`, `TestingFrameworkWindowManager`, `PDEDataViewer`,
+  `DatabaseWindowManager`, `PDEDataViewer`,
   `PDEPlotControlPanel`, `ParameterEstimationRunTaskPanel`). These are modeless data
   viewers already owned by `this`; forcing them onto `DialogUtils.createDialog`
   produces a modal `LWDialog` set modeless (the `normalizeModality` warning). Proper

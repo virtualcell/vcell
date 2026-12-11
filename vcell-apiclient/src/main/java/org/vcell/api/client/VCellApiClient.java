@@ -171,6 +171,7 @@ public class VCellApiClient implements AutoCloseable {
 //				System.getProperty(NetworkProxyUtils.PROXY_SOCKS_HOST);
 				proxy = new HttpHost(System.getProperty("socksProxyHost"), Integer.parseUnsignedInt(System.getProperty("socksProxyPort")), "socks");
 			}
+			this.proxy = proxy;
 			if(proxy != null){
 				RequestConfig config = RequestConfig.custom().setProxy(proxy).build();
 				httpClientBuilder.setDefaultRequestConfig(config);
@@ -205,8 +206,24 @@ public class VCellApiClient implements AutoCloseable {
 	}
 	
 	public EventWrapper[] getEvents(long beginTimestamp) throws IOException {
+		return getEvents(beginTimestamp, null);
+	}
+
+	/** The HTTP proxy of the v0 client, if one is configured. */
+	private HttpHost proxy = null;
+
+	/**
+	 * v0 {@code /events} after {@code beginTimestamp}; with a timeout, the request (connecting and each read) gives up
+	 * after it (the events switch's on-demand reads must not hang the RPCs waiting to register).
+	 */
+	public EventWrapper[] getEvents(long beginTimestamp, java.time.Duration timeout) throws IOException {
 		  
 		HttpGet httpget = new HttpGet(getApiUrlPrefix()+"/events?beginTimestamp="+beginTimestamp);
+		if (timeout != null) {
+			int millis = (int) Math.min(Integer.MAX_VALUE, timeout.toMillis());
+			httpget.setConfig(RequestConfig.custom().setProxy(proxy).setConnectTimeout(millis)
+					.setConnectionRequestTimeout(millis).setSocketTimeout(millis).build());
+		}
 		httpget.addHeader("Authorization","Bearer "+httpClientContext.getUserToken(String.class));
 
 		if (lg.isInfoEnabled()) {

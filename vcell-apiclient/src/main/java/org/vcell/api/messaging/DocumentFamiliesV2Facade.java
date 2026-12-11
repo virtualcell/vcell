@@ -97,7 +97,10 @@ public class DocumentFamiliesV2Facade {
      * mapping stays in one place).
      */
     public interface Legacy {
-        /** RPC, for a test-suite operation that has no v2 endpoint (never a {@code ModelGeometryOP}). */
+        /**
+         * RPC, for a test-suite operation that has no v2 endpoint (never a {@code ModelGeometryOP}). The desktop no longer
+         * sends one: its testing-framework UI was removed (D-21, amended 2026-12-10); kept for the interface.
+         */
         TestSuiteOPResults doTestSuiteOP(TestSuiteOP op) throws DataAccessException;
 
         /** The version's summary as the server has it now (v1 {@code …/summary}), mapped to the desktop's info. */

@@ -32,10 +32,6 @@ import cbit.vcell.mathmodel.MathModel;
 import cbit.vcell.message.server.bootstrap.client.RemoteProxyException;
 import cbit.vcell.model.*;
 import cbit.vcell.model.common.VCellErrorMessages;
-import cbit.vcell.numericstest.TestSuiteInfoNew;
-import cbit.vcell.numericstest.TestSuiteNew;
-import cbit.vcell.numericstest.TestSuiteOP;
-import cbit.vcell.numericstest.TestSuiteOPResults;
 import cbit.vcell.parser.ExpressionException;
 import cbit.vcell.publish.ITextWriter;
 import cbit.vcell.server.AccessChangeRefusedException;
@@ -481,19 +477,6 @@ public ExternalDataIdentifier saveFieldData(FieldData fieldData) throws DataAcce
 
 public void fieldDataFromSimulation(KeyValue sourceSim, int jobIndex, String newFieldDataName) throws DataAccessException {
 	sessionManager.getUserMetaDbServer().fieldDataFromSimulation(sourceSim, jobIndex, newFieldDataName);
-}
-
-	public TestSuiteOPResults doTestSuiteOP(TestSuiteOP tsop) throws DataAccessException {
-	if(!getUser().isTestAccount()){
-		throw new PermissionException("User="+getUser().getName()+" not allowed TestSuiteInfo");
-	}
-	try {
-		TestSuiteOPResults tsopr = getSessionManager().getUserMetaDbServer().doTestSuiteOP(tsop);
-		//fireDatabaseRefresh(new DatabaseEvent(this, DatabaseEvent.REFRESH, null, null));
-		return tsopr;
-	}catch (RemoteProxyException e){
-		throw new DataAccessException(e.getMessage(), e);
-	}
 }
 
 
@@ -1503,75 +1486,6 @@ public void forgetServerSimulationStatus(KeyValue simulationKey) {
 
 		return sessionManager;
 	}
-
-public Simulation getSimulation(SimulationInfo simulationInfo) throws DataAccessException {
-	
-	Simulation simulation = null;
-	try {
-		simulation = XmlHelper.XMLToSim(getSimulationXML(simulationInfo.getVersion().getVersionKey()));
-	}catch (XmlParseException e){
-		throw new DataAccessException(e.getMessage(), e);
-	}
-	
-	return simulation;
-}
-
-private String getSimulationXML(KeyValue vKey) throws DataAccessException {
-
-	try{
-		String xmlString = (String)xmlHash.get(vKey);
-		if (xmlString==null){
-			xmlString = sessionManager.getUserMetaDbServer().getSimulationXML(vKey).toString();
-			if(xmlString != null){
-				xmlHash.put(vKey,xmlString);
-				return xmlString;
-			}else{
-				throw new RuntimeException("unexpected: UserMetaDbServer.getSimulationXML() returned null");
-			}
-		}else{
-			return xmlString;
-		}
-	}catch (ObjectNotFoundException e){
-		return null;
-	}catch(Exception e){
-		throw new DataAccessException("Error getting XML document from server: "+e.getMessage(), e);
-		//return null;
-	}
-}
-
-
-/**
- * Insert the method's description here.
- * Creation date: (10/17/2004 11:27:37 AM)
- */
-public TestSuiteNew getTestSuite(java.math.BigDecimal getThisTS) throws DataAccessException {
-	if(!getUser().isTestAccount()){
-		throw new PermissionException("User="+getUser().getName()+" not allowed TestSuiteInfo");
-	}
-	try {
-		return getSessionManager().getUserMetaDbServer().getTestSuite(getThisTS);
-	}catch (RemoteProxyException e){
-		throw new DataAccessException(e.getMessage(), e);
-	}
-}
-
-
-/**
- * Insert the method's description here.
- * Creation date: (10/17/2004 11:27:37 AM)
- */
-public TestSuiteInfoNew[] getTestSuiteInfos() throws DataAccessException {
-	
-	if(!getUser().isTestAccount()){
-		throw new PermissionException("User="+getUser().getName()+" not allowed TestSuiteInfo");
-	}
-	try {
-		return getSessionManager().getUserMetaDbServer().getTestSuiteInfos();
-	}catch (RemoteProxyException e){
-		throw new DataAccessException(e.getMessage(), e);
-	}
-}
-
 
 /**
  * Insert the method's description here.

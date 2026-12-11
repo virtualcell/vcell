@@ -602,7 +602,7 @@ before the release candidate, so the Jan 5 desktop makes no dictionary RPC call 
 and B10 have no desktop caller and are not ported.
 
 One endpoint per RPC call the desktop makes, the same semantics, under `/api/v2/dictionary` (tag **Dictionary**,
-after Field data; contract 2.1.0). All of them need a signed-in caller with a linked account (401
+after Field data). All of them need a signed-in caller with a linked account (401
 `not-authenticated`, 403 `account-not-linked`), as RPC did: none of these methods is on RPC's guest allowlist.
 Results are bounded collections with a `truncated` flag, not cursors (style guide §6: the desktop shows one page and
 asks the user to narrow the search, as it does today).
@@ -703,7 +703,7 @@ the read rule below is superseded, the write rule and the status mappings stand.
 | `findReferences` (B6) for a geometry or field data | #13 or #14 (all pages). Both dialogs move from walking a `VersionableFamily` to a flat list; one helper builds the same flat list from the RPC graph for the fallback |
 | `ModelGeometryOP` (B5) in `getGeometryFromDocumentSelection` | #15 or #16; the desktop already has the application names and dimensions from the child summary, and matches the chosen application in the response |
 | `getDatabaseSpecies` (B9 a and b), B12, B13, B18 (the dictionary, §2.9) | `/api/v2/dictionary/…` behind the desktop's dictionary switch (2026-12-10); RPC is its off position. B8 and B10: no caller |
-| B15, B16, B17, B5 except `ModelGeometryOP` (the testing framework) | the desktop UI is removed (2026-12-10, #2551); no call |
+| B15, B16, B17, B5 except `ModelGeometryOP` (the testing framework) | unchanged (RPC); _since 2026-12-10 (plan D-21, amended):_ not sent, the desktop's testing-framework UI and its client calls are removed; server handlers, tables and rows kept |
 
 **Guests.** A desktop guest calls v2 without a token. #1, #9, #15, #16 answer public documents; the others answer
 `401`, and the guest stays on RPC for them, which refuses them too (none is in the guest allowlist).

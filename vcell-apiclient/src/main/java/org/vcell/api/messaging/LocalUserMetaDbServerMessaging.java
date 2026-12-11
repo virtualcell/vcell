@@ -215,7 +215,7 @@ public void deleteVCImage(org.vcell.util.document.KeyValue key) throws DataAcces
 
 
 public cbit.vcell.numericstest.TestSuiteOPResults doTestSuiteOP(cbit.vcell.numericstest.TestSuiteOP tsop) throws DataAccessException {
-	// ModelGeometryOP over /api/v2; the testing framework has no v2 endpoint and stays on RPC
+	// ModelGeometryOP over /api/v2; other test-suite operations go to RPC, but the desktop no longer sends any (its testing framework was removed)
 	return documentsV2.doTestSuiteOP(tsop);
 }
 

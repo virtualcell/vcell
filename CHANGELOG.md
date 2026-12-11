@@ -15,6 +15,11 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 ## [Unreleased]
 
 ### Changed
+- Desktop: with the new events switch on (`vcell.desktop.eventsV2`; installer gate `VCELL_EVENTS_V2_ENABLED`, on for
+  dev and stage, off for prod until the release candidate decides), a signed-in session's connection check is its
+  `/api/v2` event poll, and it reads `/api/v0/events` only while an export or background time series it sent over
+  RPC waits for its events. With every other `/api/v2` switch on, it makes no `/api/v0/events` request. Notices to
+  these desktops go through the `/api/v2` announcement; `send-broadcast.sh` no longer reaches them (EV-1).
 - Desktop: the species and reaction dictionary (the reaction wizard's species and reaction searches, the BioModel
   list's species filter, and copying a reaction from a saved model) goes over API v2 when
   `-Dvcell.desktop.dictionaryV2=true`: on in dev and stage installers, off on prod until the switch is turned on
@@ -39,6 +44,17 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   produces inside the domain, so every NaN of a Chombo function is sent as missing (stated in the schema). The desktop is unaffected (it fills missing Chombo values
   with NaN, as RPC returns them).
 
+### Removed
+- Desktop: the numerics testing framework (File > Testing Framework..., shown only to the VCell test account) is
+  removed, with its window and the client calls it alone made (`getTestSuite`, `getTestSuiteInfos`,
+  `getSimulationXML` and the test-suite operations of `doTestSuiteOP`). The server's RPC handlers, their allowlist
+  entries and the testing framework's database tables and rows are kept (plan D-21, amended 2026-12-10). Picking a
+  geometry from another model is unaffected (it goes over `/api/v2`).
+- Desktop: the Simulation Jobs dialog no longer sends any query over RPC (`getSimpleJobStatus`). Its queries all go
+  over `/api/v2`; one that `/api/v2` cannot answer, or one made while not signed in, is refused with a message ("Sign
+  in to VCell to view your simulation jobs."), and the dialog now shows a failed query's own error (it used to show
+  a NullPointerException) (plan §5.1.1, G12).
+
 ### Fixed
 - API v2: a function that reads field data (`vcField`), stored with the results or defined in a query, now reserves
   the memory of resampling a field data set larger than the results' mesh (GET and `POST …/field-values/query`, time
@@ -47,7 +63,7 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   for up to 20 minutes (CD-19).
 
 ### Notes for API consumers
-- `/api/v2` (additive, contract 2.1.0): the species and reaction dictionary, a new tag **Dictionary** with feature
+- `/api/v2` (additive): the species and reaction dictionary, a new tag **Dictionary** with feature
   groups `dictionary.species` and `dictionary.reactions`: `GET /api/v2/dictionary/compounds`, `…/enzymes`,
   `…/proteins`, `…/species-name-matches`, `…/reactions`, `…/reaction-sources` and `…/reactions/{reactionId}/model`
   (thin v2 of the RPC methods `getDatabaseSpecies`, `getUserReactionDescriptions`, `getReactionStepInfos` and
