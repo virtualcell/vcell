@@ -49,8 +49,9 @@ import cbit.vcell.solver.VCSimulationDataIdentifier;
  *   ({@link PostProcessingMapper#toInfo}, the reader's own function map). Statistics are included whatever the
  *   request asks, as the reader does. Results without a post-processing file: {@code null}, as RPC answers.</li>
  *   <li><b>Data values</b> ({@code DataProcessingOutputDataValuesOP}): each requested time found in P1's times by
- *   {@code ==}, as the reader finds it, then P2 for each (in parallel: VirtualFRAP asks for every time); the whole
- *   image whatever the {@code DataIndexHelper}, as the reader answers. The request's helpers are echoed.</li>
+ *   {@code ==}, as the reader finds it, or every time for an all-times request (VirtualFRAP's import), then P2 for each
+ *   (in parallel); each image cut to the {@code DataIndexHelper}'s plane or indexes with the reader's own
+ *   {@code Hdf5DataProcessingReaderPure.selected}. The request's helpers are echoed.</li>
  *   <li><b>Time series</b> ({@code DataProcessingOutputTimeSeriesOP}): the reader's selection (P1's times in
  *   {@code [start, end]}; every {@code step}-th; a step below 1 the first only) as P3 windows: the variables and indices
  *   in as many calls as P3's caps need (16 variables, 65,536 indices, a 64 KB body), each over windows of whole times
@@ -205,15 +206,14 @@ public final class PostProcessingV2Facade {
                                                                          DataOperation.DataProcessingOutputDataValuesOP op)
             throws DataAccessException {
         PostProcessingInfo dto = requireCatalogue(id);
-        double[] requested;
-        try {
-            requested = op.getTimePointHelper().getTimePoints();
-        } catch (RuntimeException e) {
-            // an all-times helper: the reader fails the same way (LoadFRAPData's request; RPC answers this failure too)
-            throw new DataAccessException("Datasetcontrollerimpl.doDataOperation error: " + e.getMessage(), e);
+        // every post-processing time (LoadFRAPData, FrapDataUtils), or each time asked for found by the reader's ==
+        boolean allTimes = op.getTimePointHelper().isAllTimePoints();
+        double[] requested = allTimes ? new double[0] : op.getTimePointHelper().getTimePoints();
+        int[] indexes = new int[allTimes ? dto.times().size() : requested.length];
+        for (int i = 0; i < indexes.length && allTimes; i++) {
+            indexes[i] = i;
         }
-        int[] indexes = new int[requested.length];
-        for (int i = 0; i < requested.length; i++) {
+        for (int i = 0; i < indexes.length && !allTimes; i++) {
             indexes[i] = -1;
             for (int j = 0; j < dto.times().size(); j++) {
                 if (dto.times().get(j) == requested[i]) {   // the reader's ==
@@ -227,6 +227,8 @@ public final class PostProcessingV2Facade {
             }
         }
         String variable = op.getVariableName();
+        PostProcessingImage image = PostProcessingMapper.imageOf(dto, variable);
+        int planes = image == null ? 1 : Math.max(1, image.sizeZ());
         double[][] values = new double[indexes.length][];
         // at most PARALLEL_IMAGES of this call's reads in flight; another call does not wait behind them
         for (int start = 0; start < indexes.length; start += PARALLEL_IMAGES) {
@@ -245,7 +247,9 @@ public final class PostProcessingV2Facade {
             }
             for (int i = start; i < end; i++) {
                 try {
-                    values[i] = reads.get(i - start).join();
+                    // the whole image, one z plane or the indexes asked for, cut as the reader cuts them
+                    values[i] = cbit.vcell.simdata.Hdf5DataProcessingReaderPure.selected(reads.get(i - start).join(),
+                            planes, op.getDataIndexHelper());
                 } catch (CompletionException | java.util.concurrent.CancellationException e) {
                     reads.forEach(f -> f.cancel(true));
                     Throwable cause = e.getCause() == null ? e : e.getCause();

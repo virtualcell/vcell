@@ -119,7 +119,7 @@ public class Hdf5DataProcessingReaderPure {
      * x fastest, then y, then z, whatever its dataset's dimensions say (GaussianConvolutionDataGenerator writes 3D as
      * (ny, nx, nz)), so a plane is the image's values divided by its {@code planes} (nz).
      */
-    static double[] selected(double[] image, int planes, DataIndexHelper helper) {
+    public static double[] selected(double[] image, int planes, DataIndexHelper helper) {
         if (helper == null || helper.isAllDataIndexes()) {
             return image;
         }

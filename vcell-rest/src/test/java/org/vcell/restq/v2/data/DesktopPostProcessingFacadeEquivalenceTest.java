@@ -356,12 +356,12 @@ public class DesktopPostProcessingFacadeEquivalenceTest {
         ops.add(new DataOperation.DataProcessingOutputInfoOP(id, false, null));
         double[] times = info.getVariableTimePoints();
         for (String image : images) {
-            // PDEDataViewerPostProcess: one time, every pixel; LoadFRAPData: every time, a slice (the reader answers all)
+            // PDEDataViewerPostProcess: one time, every pixel; LoadFRAPData: every time, a slice
             ops.add(new DataOperation.DataProcessingOutputDataValuesOP(id, image,
                     TimePointHelper.createSingleTimeTimePointHelper(times[times.length - 1]),
                     DataIndexHelper.createAllDataIndexesDataIndexHelper(), oc, null));
             ops.add(new DataOperation.DataProcessingOutputDataValuesOP(id, image,
-                    TimePointHelper.createSpecificTimePointHelper(times), DataIndexHelper.createSliceDataIndexHelper(0), null, null));
+                    TimePointHelper.createAllTimeTimePointHelper(), DataIndexHelper.createSliceDataIndexHelper(0), null, null));
         }
         if (!images.isEmpty()) {
             // PDEDataViewerPostProcess's time plots: the whole window, a shifted window with step 2, a step of 0, an empty one
@@ -502,7 +502,8 @@ public class DesktopPostProcessingFacadeEquivalenceTest {
             return "time series " + s.getStartTime() + ".." + s.getEndTime() + " step " + s.getStep();
         }
         if (op instanceof DataOperation.DataProcessingOutputDataValuesOP v) {
-            return "values " + v.getVariableName() + " " + Arrays.toString(v.getTimePointHelper().getTimePoints());
+            return "values " + v.getVariableName() + " " + (v.getTimePointHelper().isAllTimePoints() ? "all times"
+                    : Arrays.toString(v.getTimePointHelper().getTimePoints()));
         }
         return op.getClass().getSimpleName() + (op.getOutputContext() == null ? "" : " with functions");
     }
@@ -581,17 +582,35 @@ public class DesktopPostProcessingFacadeEquivalenceTest {
     }
 
     /**
-     * LoadFRAPData asks for every time with an all-times helper, which the reader cannot answer (it asks the helper for
-     * its time points): RPC fails, and so does the facade, with the same message.
+     * LoadFRAPData asks for every time with an all-times helper and one slice, and SimulationData for specific indexes
+     * (#2558 restored both in the reader): the facade answers each as RPC does, byte for byte; a slice the image does
+     * not have fails as RPC fails it, with the same message. The negative control: the indexes' answer is not the
+     * whole image's.
      */
     @Test
-    public void anAllTimesRequestFailsAsOverRpc() throws Exception {
+    public void allTimesSlicesAndIndexesAreAnsweredAsOverRpc() throws Exception {
         use(PostProcessingResourceTest.FV3D, false);
         Wired w = wire(true, true);
-        DataOperation op = new DataOperation.DataProcessingOutputDataValuesOP(w.id(), "fluor",
-                TimePointHelper.createAllTimeTimePointHelper(), DataIndexHelper.createSliceDataIndexHelper(0), null, null);
-        DataAccessException rpc = assertThrows(DataAccessException.class, () -> w.rpc().doDataOperation(op));
-        DataAccessException v2 = assertThrows(DataAccessException.class, () -> w.facade().doDataOperation(op));
+        double[] times = ((DataOperationResults.DataProcessingOutputInfo) w.rpc().doDataOperation(
+                new DataOperation.DataProcessingOutputInfoOP(w.id(), false, null))).getVariableTimePoints();
+        List<DataOperation> ops = List.of(
+                new DataOperation.DataProcessingOutputDataValuesOP(w.id(), "fluor",
+                        TimePointHelper.createAllTimeTimePointHelper(), DataIndexHelper.createSliceDataIndexHelper(0), null, null),
+                new DataOperation.DataProcessingOutputDataValuesOP(w.id(), "projectionZ",
+                        TimePointHelper.createAllTimeTimePointHelper(), DataIndexHelper.createAllDataIndexesDataIndexHelper(), null, null),
+                new DataOperation.DataProcessingOutputDataValuesOP(w.id(), "fluor",
+                        TimePointHelper.createSpecificTimePointHelper(new double[] {times[2], times[0]}),
+                        DataIndexHelper.createSpecificDataIndexHelper(new int[] {5000, 0, 2520}), null, null));
+        for (DataOperation op : ops) {
+            assertArrayEquals(serialized(w.rpc().doDataOperation(op)), serialized(w.facade().doDataOperation(op)), describe(op));
+        }
+        double[][] indexed = ((DataOperationResults.DataProcessingOutputDataValues) w.facade().doDataOperation(ops.get(2)))
+                .getDataValues();
+        assertEquals(3, indexed[0].length, "the indexes' values, not the image");
+        DataOperation outside = new DataOperation.DataProcessingOutputDataValuesOP(w.id(), "fluor",
+                TimePointHelper.createAllTimeTimePointHelper(), DataIndexHelper.createSliceDataIndexHelper(1), null, null);
+        DataAccessException rpc = assertThrows(DataAccessException.class, () -> w.rpc().doDataOperation(outside));
+        DataAccessException v2 = assertThrows(DataAccessException.class, () -> w.facade().doDataOperation(outside));
         assertEquals(rpc.getMessage(), v2.getMessage());
     }
 
