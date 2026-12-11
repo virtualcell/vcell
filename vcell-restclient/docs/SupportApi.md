@@ -72,13 +72,13 @@ No authorization required
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
 | **202** | The report was handed to the mail server for VCell support. |  -  |
-| **400** | Problem validation-failed: the report is empty (errors[] names the body), or the body is not a valid report. |  -  |
+| **400** | Problem validation-failed: the report is empty (errors[] names the body), modelInfo, clientLog or userEvents is given without reportVersion 2 (errors[] names reportVersion), or the body is not a valid report. |  -  |
 | **401** | Problem not-authenticated: a token was sent but is invalid or expired. |  -  |
 | **411** | Problem about:blank: the request has no Content-Length. |  -  |
 | **413** | Problem request-too-large: the body is over the size limit. |  -  |
 | **415** | Problem about:blank: the request body is not application/json. |  -  |
 | **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
-| **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 64 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+| **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: a burst of requests, a rate a second or an hour, or a number of requests at once. The limits are this server&#39;s settings (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in, which removes these limits. |  * Retry-After - Seconds to wait before retrying. <br>  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
 | **503** | Problem service-unavailable: the mail server could not take the report. Retry after Retry-After seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
 
@@ -148,13 +148,13 @@ No authorization required
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
 | **202** | The report was handed to the mail server for VCell support. |  -  |
-| **400** | Problem validation-failed: the report is empty (errors[] names the body), or the body is not a valid report. |  -  |
+| **400** | Problem validation-failed: the report is empty (errors[] names the body), modelInfo, clientLog or userEvents is given without reportVersion 2 (errors[] names reportVersion), or the body is not a valid report. |  -  |
 | **401** | Problem not-authenticated: a token was sent but is invalid or expired. |  -  |
 | **411** | Problem about:blank: the request has no Content-Length. |  -  |
 | **413** | Problem request-too-large: the body is over the size limit. |  -  |
 | **415** | Problem about:blank: the request body is not application/json. |  -  |
 | **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
-| **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 64 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+| **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: a burst of requests, a rate a second or an hour, or a number of requests at once. The limits are this server&#39;s settings (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in, which removes these limits. |  * Retry-After - Seconds to wait before retrying. <br>  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
 | **503** | Problem service-unavailable: the mail server could not take the report. Retry after Retry-After seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
 
