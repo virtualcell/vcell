@@ -3098,7 +3098,7 @@ private void makeSurfaceMovie(final SurfaceCanvas surfaceCanvas,
 			return;
 		}
 		long movieSize =(smsp.getTotalFrames()*surfaceWidth*surfaceHeight*3);
-		long rawDataSize = (smsp.getTotalFrames()*varTotalNumIndices*8);//raw data size;
+		long rawDataSize = (varTotalNumIndices*8);//raw data size: one frame at a time (TS-8)
 		if(movieSize+rawDataSize > 50000000){
 			final String YES_RESULT = "Yes";
 			String result = PopupGenerator.showWarningDialog(this,
@@ -3115,18 +3115,18 @@ private void makeSurfaceMovie(final SurfaceCanvas surfaceCanvas,
 	final int endTimeIndex = smsp.getEndTimeIndex();
 	final int step = smsp.getSkipParameter()+1;
 	final String[] varNames = new String[] {movieDataVarName};
-	int[] allIndices = new int[varTotalNumIndices];
-	for (int i = 0; i < allIndices.length; i++) {
-		allIndices[i] = i;
+	// the frames' times, as a time series from timePoints[beginTimeIndex] every step to timePoints[endTimeIndex] selects
+	// them; each frame is read when it is drawn, one whole field at a time (docs/api-v2-time-series-design.md §6.3,
+	// TS-8): what DSI's whole-mesh time series read, without holding every frame at once
+	int frameCount = (endTimeIndex - beginTimeIndex) / step + 1;
+	final double[] frameTimes = new double[frameCount];
+	for (int f = 0; f < frameCount; f++) {
+		frameTimes[f] = timePoints[beginTimeIndex + f * step];
 	}
-	final TimeSeriesJobSpec timeSeriesJobSpec =	new TimeSeriesJobSpec(varNames,	new int[][] {allIndices},null,
-			timePoints[beginTimeIndex], step, timePoints[endTimeIndex],
-			VCDataJobID.createVCDataJobID(getDataViewerManager().getUser(),	true));
+	final PDEDataContext moviePDEDataContext = getPdeDataContext();
 	
 	Hashtable<String, Object> hash = new Hashtable<String, Object>();
-	hash.put(StringKey_timeSeriesJobSpec, timeSeriesJobSpec);
 
-	AsynchClientTask task1 = new TimeSeriesDataRetrievalTask("Retrieving data for variable '" + movieDataVarName + "'",PDEDataViewer.this,getPdeDataContext());
 	AsynchClientTask task2 = new AsynchClientTask("select a file", AsynchClientTask.TASKTYPE_SWING_BLOCKING) {
 
 		@Override
@@ -3174,13 +3174,14 @@ private void makeSurfaceMovie(final SurfaceCanvas surfaceCanvas,
 				return;
 			}
 			
-			TSJobResultsNoStats tsJobResultsNoStats = (TSJobResultsNoStats)hashTable.get(StringKey_timeSeriesJobResults);
-			
-			double[][] timeSeries = tsJobResultsNoStats.getTimesAndValuesForVariable(movieDataVarName);			
+			if (!(moviePDEDataContext instanceof ClientPDEDataContext)) {
+				throw new IllegalStateException("a surface movie needs the client's data context");
+			}
+			PDEDataManager movieDataManager = ((ClientPDEDataContext) moviePDEDataContext).getDataManager();
 			int[] singleFrame = new int[surfaceWidth*surfaceHeight];
 			BufferedImage bufferedImage = new BufferedImage(surfaceWidth, surfaceHeight,BufferedImage.TYPE_3BYTE_BGR);
 			Graphics2D g2D = bufferedImage.createGraphics();
-			VideoMediaChunk[] chunks = new VideoMediaChunk[tsJobResultsNoStats.getTimes().length];	
+			VideoMediaChunk[] chunks = new VideoMediaChunk[frameTimes.length];	
 			VideoMediaSample sample;
 			int sampleDuration = 0;
 			int timeScale = smsp.getFramesPerSecond();
@@ -3191,14 +3192,18 @@ private void makeSurfaceMovie(final SurfaceCanvas surfaceCanvas,
 			FileDataContainerManager fileDataContainerManager = new FileDataContainerManager();
 			try{
 				try {
-					for (int t = 0; t < tsJobResultsNoStats.getTimes().length; t++) {
-						getClientTaskStatusSupport().setMessage("Creating Movie... Progress "+NumberUtils.formatNumber(100.0*((double)t/(double)tsJobResultsNoStats.getTimes().length),3)+"%");
+					for (int t = 0; t < frameTimes.length; t++) {
+						if (getClientTaskStatusSupport() != null && getClientTaskStatusSupport().isInterrupted()) {
+							throw UserCancelException.CANCEL_GENERIC;
+						}
+						getClientTaskStatusSupport().setMessage("Creating Movie... Progress "+NumberUtils.formatNumber(100.0*((double)t/(double)frameTimes.length),3)+"%");
+						double[] frame = movieDataManager.getSimDataBlock(movieDataVarName, frameTimes[t]).getData();
 						
 						double min = Double.POSITIVE_INFINITY;
 						double max = Double.NEGATIVE_INFINITY;
-						for (int index = 1; index < timeSeries.length; index++) {
-							double v = timeSeries[index][t];
-							if((dataInfoProvider == null || dataInfoProvider.isDefined(index-1)) && !Double.isNaN(v) && !Double.isInfinite(v)){
+						for (int index = 0; index < varTotalNumIndices; index++) {
+							double v = frame[index];
+							if((dataInfoProvider == null || dataInfoProvider.isDefined(index)) && !Double.isNaN(v) && !Double.isInfinite(v)){
 								min = Math.min(min, v);
 								max = Math.max(max, v);
 							}
@@ -3213,7 +3218,7 @@ private void makeSurfaceMovie(final SurfaceCanvas surfaceCanvas,
 							surfacesColors[i] = new int[surface.getPolygonCount()];
 							for (int j = 0; j < surface.getPolygonCount(); j += 1) {
 								int membIndex = meshRegionSurfaces.getMembraneIndexForPolygon(i, j);
-								surfacesColors[i][j] = das.getColorFromValue(timeSeries[membIndex+1][t]);
+								surfacesColors[i][j] = das.getColorFromValue(frame[membIndex]);
 							}
 						}
 						surfaceCanvas.setSurfacesColors(surfacesColors);
@@ -3253,7 +3258,7 @@ private void makeSurfaceMovie(final SurfaceCanvas surfaceCanvas,
 			}
 		}
 	};
-	ClientTaskDispatcher.dispatch(this, hash, new AsynchClientTask[] { task1, task2, task3 }, true, true, null);
+	ClientTaskDispatcher.dispatch(this, hash, new AsynchClientTask[] { task2, task3 }, true, true, null);
 }
 
 public void addDataJobListener(DataJobListener listener) {

@@ -150,6 +150,14 @@ public record Capabilities(
      */
     public static final String FEATURE_DATA_TIME_SERIES = "data.time-series";
 
+    /**
+     * {@code GET …/jobs/{jobIndex}/post-processing}, {@code …/post-processing/images/{variable}} and
+     * {@code POST …/post-processing/time-series/query}: the post-processing results of a job (statistics, images and
+     * values at pixels over time; area {@code data}; docs/api-v2-exports-postprocessing-design.md §5, PP-1). Listed only
+     * while {@code vcell.api.data.post-processing} is on.
+     */
+    public static final String FEATURE_DATA_POST_PROCESSING = "data.post-processing";
+
     /** True if this server serves the given area. */
     public boolean servesArea(String area) {
         return areas != null && areas.contains(area);

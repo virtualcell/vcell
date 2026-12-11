@@ -143,7 +143,10 @@ never ruled. Ruled on 2026-12-10, each as the sheet recommended unless noted:
   progress interval waits for the event-volume measurement).
 - **Still open:** CD-32, CD-39 and CD-45 (at the release candidate), CD-79 (after Jan 5), CD-98 (documents step 9),
   CD-100 (the retention sweep, per site), CD-72 (scheduled after Jan 5, #2531), CD-78's per-job progress interval,
-  CD-48's Arrow form for P1, and the `change` rows CD-43 and CD-112.
+  and CD-48's Arrow form for P1. (The `change` rows CD-43 and CD-112 were done in #2538, `16d7eb2e46`.)
+- **Ruled after review (2026-12-10):** CD-14 (2)'s conflation accepted (every NaN of a Chombo function is missing,
+  stated in `FieldValues.values`); the function complexity limit (10,000 operations, 250 levels) answers
+  `413 too-large` as a work cap; B4's one-row-over-the-reply refusal answers `413 too-large`.
 
 **D-25. The desktop has no RPC fallback.** _Decided 2026-12-02 by the lead architect._
 
@@ -948,6 +951,9 @@ call**. It uses only `/api/v1` and `/api/v2`.
 5. The v0 `/events` poll belongs to the fallback of two groups: exports (completion of an RPC export reaches the
    desktop only through v0) and time series (an RPC "background" time series delivers its result only through v0).
    A signed-in session polls v0 only while one of those two switches is off (EV-2, amended).
+   _As built (EV-1, `vcell.desktop.eventsV2`):_ v0 is read only while such an RPC is outstanding (an RPC export until
+   its completion, a background time series while in flight), not for as long as a switch is off; see the identity
+   and events design §5.3. A background time series's result comes in the RPC reply; v0 carries only its progress.
 6. **The check:** on dev, the RC build with every switch on is driven through the gap table's features, and the v0
    telemetry (#2254, by `VCell-Client-Version`) must show no `/api/v0` request from that build. As a negative
    control, one switch is turned off and its group's RPC methods must then show up.

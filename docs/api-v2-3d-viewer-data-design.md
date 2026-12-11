@@ -280,7 +280,7 @@ per request is the per-row work (positions decoded, a cell locator built on each
 | over FB's or B2's count limits; a non-finite number in `points` (style §2.3 rule 5) | `400`, `too-many` / `invalid-value` |
 | an absent bundle file (a chunk not yet written) | `404 not-found`, logged at debug; the client reads it as `null` |
 | no job row or no `hasData` | `404 no-results` |
-| over a size cap | `413 too-large`; a query body over 1 MB `413 request-too-large` (field `body`, code `too-many`), and one row of B3's JSON form over `json-max-values` `413 too-large` (_2026-12-10, lead architect, CD-30 with CD-106; they were `400 too-many` and `400 invalid-value`_) |
+| over a size cap | `413 too-large`; a query body over 1 MB `413 request-too-large` (field `body`, code `too-many`), and one row of B3's JSON form or of B4's located samples over `json-max-values` `413 too-large` (_2026-12-10, lead architect, CD-30 with CD-106; they were `400 too-many` and `400 invalid-value`_) |
 | busy; anonymous limits | `503` + `Retry-After`; `429 too-many-requests` |
 | a VTU generation or HDF5 read that throws | `500 internal-error`, logged with the dataset; never a partial body |
 

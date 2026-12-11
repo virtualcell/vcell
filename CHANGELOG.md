@@ -15,10 +15,24 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 ## [Unreleased]
 
 ### Changed
+- Desktop: with the new events switch on (`vcell.desktop.eventsV2`; installer gate `VCELL_EVENTS_V2_ENABLED`, on for
+  dev and stage, off for prod until the release candidate decides), a signed-in session's connection check is its
+  `/api/v2` event poll, and it reads `/api/v0/events` only while an export or background time series it sent over
+  RPC waits for its events. With every other `/api/v2` switch on, it makes no `/api/v0/events` request. Notices to
+  these desktops go through the `/api/v2` announcement; `send-broadcast.sh` no longer reaches them (EV-1).
+- Desktop: time plots, region-statistics plots, kymographs and line scans read results over API v2 when
+  `-Dvcell.desktop.dataV2.timeSeries=true` (on in dev and stage installers; off on prod until the switch is
+  turned on there). Long jobs are read in time windows with progress and can be cancelled between windows; time
+  statistics are not offered over v2. The surface movie reads one frame at a time. **Release notes:** time plots of
+  functions of time are now evaluated at the plotted time (RPC used the wrong time when plotting from a later saved
+  time or with a step); region statistics count only elements in the variable's domain, and a NaN value makes min and
+  max NaN; on Chombo results "no value" is NaN instead of 1.23456789e300; moving-boundary time plots of small regions,
+  which failed, work.
 - `/api/v2` contract rulings of 2026-12-10 (`docs/api-v2-contract-defaults.md`, PR #2537): the contract's open
   defaults are settled before it freezes for the Jan 5 release. Wire changes are listed under Notes for API consumers.
 - `/api/v2` data: outside its domain, a Chombo function's value is now missing (`null` in JSON, a cleared Arrow
-  validity bit), as on finite-volume results; it was NaN. The desktop is unaffected (it fills missing Chombo values
+  validity bit), as on finite-volume results; it was NaN. Chombo results cannot tell that from a NaN the expression
+  produces inside the domain, so every NaN of a Chombo function is sent as missing (stated in the schema). The desktop is unaffected (it fills missing Chombo values
   with NaN, as RPC returns them).
 
 ### Fixed
@@ -37,7 +51,10 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   (`…/field-values/query`, on simulations and on field data) and a 3D-viewer bundle query body over 1 MB are now
   `413 request-too-large` with `errors[{field: "body", code: "too-many"}]` (were `400 too-many`); a client function
   over the work limit (`vcell.api.data.function-max-work`) and a 3D-viewer samples query whose one JSON row is more
-  values than one JSON reply are now `413 too-large` (were `400 too-many` and `400 invalid-value`). `400
+  values than one JSON reply are now `413 too-large` (were `400 too-many` and `400 invalid-value`). So are a client
+  function over the complexity limit (10,000 operations or 250 levels with its functions substituted; `errors` still
+  names the function with code `too-many`) and a located-samples query whose first row is more values than one reply
+  (were `400`). `400
   too-many` remains for counts inside a request of valid size (more than 50 functions, too many indices). A line
   scan over the server's JSON limit (`json-max-values`, unreachable at the default 100,000) is now `413 too-large`.
 - `/api/v2`: the `errors[].code` values are catalogued (`FieldError` constants; the full list is in the spec's
@@ -71,6 +88,13 @@ with a warning instead of failing.
   `…/line-scan/query`, and the same under `/api/v2/data/field-data/{fieldDataId}`; JSON, and Arrow for the first two.
   Finite-volume, Chombo and moving-boundary results. Caps (413): a 1 MB body, 64 series or regions, 65,536 points, 2^24 result values and
   2^27 values read (a quarter for signed-out callers). Capability feature `data.time-series`.
+- API v2: post-processing results, thin v2 of RPC `doDataOperation` (docs/api-v2-exports-postprocessing-design.md §5):
+  `GET /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/post-processing` (times, statistics with their values,
+  image grids), `…/post-processing/images/{variable}?timeIndex=` (one image, JSON or Arrow) and
+  `POST …/post-processing/time-series/query` (values at pixels over a window of post-processing times, JSON or Arrow).
+  Answers equal RPC's; public results readable signed out. `info.outputs.postProcessing` says whether a run has them
+  (`400 no-output` otherwise). Capability feature `data.post-processing`; `vcell.api.data.post-processing=false`
+  turns the endpoints off.
 
 ### Changed
 - `/api/v2`: support read access extends to a shared model's simulations and geometry. For a model a user has shared

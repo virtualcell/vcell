@@ -118,6 +118,24 @@ public final class DatasetInfoMapper {
                                     DataIdentifier[] identifiers, AnnotatedFunction[] functions, boolean particles,
                                     boolean nfsimMolecularConfigurations, java.util.Collection<NonSpatialTableId> batchTables,
                                     boolean langevinTrajectory, boolean langevinSiteIds, boolean vtu) {
+        return toDto(simulationId, jobIndex, dataSimulationId, resultsVersion, resultsFinal, format, times, identifiers,
+                functions, particles, nfsimMolecularConfigurations, batchTables, langevinTrajectory, langevinSiteIds, vtu,
+                false);
+    }
+
+    /**
+     * {@link #toDto(String, int, String, String, boolean, ResultsFormat, double[], DataIdentifier[], AnnotatedFunction[],
+     * boolean, boolean, java.util.Collection, boolean, boolean, boolean)} (which says there are none) with whether the
+     * run saved post-processing results (docs/api-v2-exports-postprocessing-design.md §5.1): the file RPC D18 reads.
+     *
+     * @param postProcessing true when the post-processing endpoints serve the results
+     */
+    public static DatasetInfo toDto(String simulationId, int jobIndex, String dataSimulationId, String resultsVersion,
+                                    boolean resultsFinal, ResultsFormat format, double[] times,
+                                    DataIdentifier[] identifiers, AnnotatedFunction[] functions, boolean particles,
+                                    boolean nfsimMolecularConfigurations, java.util.Collection<NonSpatialTableId> batchTables,
+                                    boolean langevinTrajectory, boolean langevinSiteIds, boolean vtu,
+                                    boolean postProcessing) {
         if (vtu && !VtuMapper.VTU_FORMATS.contains(format)) {
             throw new IllegalArgumentException("no VTU meshes of " + format + " results");
         }
@@ -136,7 +154,7 @@ public final class DatasetInfoMapper {
         return new DatasetInfo(simulationId, jobIndex, dataSimulationId, resultsVersion, resultsFinal, format,
                 timesToDto(times), variablesToDto(identifiers, functions),
                 new DatasetOutputs(particles, nfsimMolecularConfigurations, List.copyOf(tables), langevinTrajectory,
-                        langevinSiteIds, vtu), null, null, null, null, null);
+                        langevinSiteIds, vtu, postProcessing), null, null, null, null, null);
     }
 
     /**
