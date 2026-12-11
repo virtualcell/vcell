@@ -97,6 +97,9 @@ public class ExportV2RunnerTest {
     ExportV2Runner runner;
 
     @Inject
+    org.vcell.restq.activemq.ExportRequestListenerMQ listener;
+
+    @Inject
     ExportJobRowUpdater rowUpdater;
 
     @Inject
@@ -391,6 +394,26 @@ public class ExportV2RunnerTest {
         assertNull(runner.run(ExportRequestV2Message.of(id, "OTHER", "csv")));
         assertNull(runner.run(new ExportRequestV2Message(2, "x", SITE, "csv")));
         assertEquals(ExportJobRecord.State.ASSEMBLING, row(id).state());
+    }
+
+    /** The v2 address takes v2 requests only: anything else is refused (nacked, so the broker dead-letters it). */
+    @Test
+    public void theV2AddressRefusesAnythingElse() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger acks = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicInteger nacks = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.function.Function<String, org.eclipse.microprofile.reactive.messaging.Message<String>> message =
+                payload -> org.eclipse.microprofile.reactive.messaging.Message.of(payload,
+                        () -> { acks.incrementAndGet(); return java.util.concurrent.CompletableFuture.completedFuture(null); },
+                        e -> { nacks.incrementAndGet(); return java.util.concurrent.CompletableFuture.completedFuture(null); });
+        listener.consumeExportRequestV2(message.apply("{\"id\":7,\"format\":\"N5\"}")).await().indefinitely();
+        listener.consumeExportRequestV2(message.apply("not json")).await().indefinitely();
+        assertEquals(0, acks.get());
+        assertEquals(2, nacks.get());
+        // the negative control: a v2 request (for another site, so nothing runs) is taken
+        listener.consumeExportRequestV2(message.apply(objectMapper.writeValueAsString(
+                ExportRequestV2Message.of(1, "OTHER", "csv")))).await().indefinitely();
+        assertEquals(1, acks.get());
+        assertEquals(2, nacks.get());
     }
 
     /** Access is checked again when the job runs, as its creator: lost since X1 accepted it, the job fails. */
