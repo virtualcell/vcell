@@ -15,6 +15,11 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 ## [Unreleased]
 
 ### Changed
+- Desktop: with the new events switch on (`vcell.desktop.eventsV2`; installer gate `VCELL_EVENTS_V2_ENABLED`, on for
+  dev and stage, off for prod until the release candidate decides), a signed-in session's connection check is its
+  `/api/v2` event poll, and it reads `/api/v0/events` only while an export or background time series it sent over
+  RPC waits for its events. With every other `/api/v2` switch on, it makes no `/api/v0/events` request. Notices to
+  these desktops go through the `/api/v2` announcement; `send-broadcast.sh` no longer reaches them (EV-1).
 - Desktop: time plots, region-statistics plots, kymographs and line scans read results over API v2 when
   `-Dvcell.desktop.dataV2.timeSeries=true` (on in dev and stage installers; off on prod until the switch is
   turned on there). Long jobs are read in time windows with progress and can be cancelled between windows; time

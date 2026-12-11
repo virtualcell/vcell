@@ -951,6 +951,9 @@ call**. It uses only `/api/v1` and `/api/v2`.
 5. The v0 `/events` poll belongs to the fallback of two groups: exports (completion of an RPC export reaches the
    desktop only through v0) and time series (an RPC "background" time series delivers its result only through v0).
    A signed-in session polls v0 only while one of those two switches is off (EV-2, amended).
+   _As built (EV-1, `vcell.desktop.eventsV2`):_ v0 is read only while such an RPC is outstanding (an RPC export until
+   its completion, a background time series while in flight), not for as long as a switch is off; see the identity
+   and events design §5.3. A background time series's result comes in the RPC reply; v0 carries only its progress.
 6. **The check:** on dev, the RC build with every switch on is driven through the gap table's features, and the v0
    telemetry (#2254, by `VCell-Client-Version`) must show no `/api/v0` request from that build. As a negative
    control, one switch is turned off and its group's RPC methods must then show up.
