@@ -69,6 +69,10 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   name. Before, the resampled set's own block was not counted, and a replaced set could be served from the field cache
   for up to 20 minutes (CD-19).
 
+### Security
+- Database service: the RPC dictionary methods `getReactionStepAsModel` and the species-name search of
+  `getDatabaseSpecies` check read access, by the same rules as `/api/v2`.
+
 ### Notes for API consumers
 - `/api/v2` (additive): the species and reaction dictionary, a new tag **Dictionary** with feature
   groups `dictionary.species` and `dictionary.reactions`: `GET /api/v2/dictionary/compounds`, `…/enzymes`,
