@@ -2,7 +2,7 @@
 
 VCell API
 
-- API version: 2.0.0
+- API version: 2.1.0
 
 VCell API
 
@@ -134,6 +134,20 @@ Class | Method | HTTP request | Description
 *BioModelsApi* | [**replaceBioModelAccessWithHttpInfo**](docs/BioModelsApi.md#replaceBioModelAccessWithHttpInfo) | **PUT** /api/v2/biomodels/{bioModelId}/access | Set who may read a BioModel
 *BioModelsApi* | [**replaceBioModelCurationStatus**](docs/BioModelsApi.md#replaceBioModelCurationStatus) | **PUT** /api/v2/biomodels/{bioModelId}/curation-status | Set a BioModel&#39;s curation state
 *BioModelsApi* | [**replaceBioModelCurationStatusWithHttpInfo**](docs/BioModelsApi.md#replaceBioModelCurationStatusWithHttpInfo) | **PUT** /api/v2/biomodels/{bioModelId}/curation-status | Set a BioModel&#39;s curation state
+*DictionaryApi* | [**getModelReactionModelVcml**](docs/DictionaryApi.md#getModelReactionModelVcml) | **GET** /api/v2/dictionary/reactions/{reactionId}/model | Get a reaction&#39;s model as VCML
+*DictionaryApi* | [**getModelReactionModelVcmlWithHttpInfo**](docs/DictionaryApi.md#getModelReactionModelVcmlWithHttpInfo) | **GET** /api/v2/dictionary/reactions/{reactionId}/model | Get a reaction&#39;s model as VCML
+*DictionaryApi* | [**listDictionaryCompounds**](docs/DictionaryApi.md#listDictionaryCompounds) | **GET** /api/v2/dictionary/compounds | Search the dictionary&#39;s compounds
+*DictionaryApi* | [**listDictionaryCompoundsWithHttpInfo**](docs/DictionaryApi.md#listDictionaryCompoundsWithHttpInfo) | **GET** /api/v2/dictionary/compounds | Search the dictionary&#39;s compounds
+*DictionaryApi* | [**listDictionaryEnzymes**](docs/DictionaryApi.md#listDictionaryEnzymes) | **GET** /api/v2/dictionary/enzymes | Search the dictionary&#39;s enzymes
+*DictionaryApi* | [**listDictionaryEnzymesWithHttpInfo**](docs/DictionaryApi.md#listDictionaryEnzymesWithHttpInfo) | **GET** /api/v2/dictionary/enzymes | Search the dictionary&#39;s enzymes
+*DictionaryApi* | [**listDictionaryProteins**](docs/DictionaryApi.md#listDictionaryProteins) | **GET** /api/v2/dictionary/proteins | Search the dictionary&#39;s proteins
+*DictionaryApi* | [**listDictionaryProteinsWithHttpInfo**](docs/DictionaryApi.md#listDictionaryProteinsWithHttpInfo) | **GET** /api/v2/dictionary/proteins | Search the dictionary&#39;s proteins
+*DictionaryApi* | [**listModelReactions**](docs/DictionaryApi.md#listModelReactions) | **GET** /api/v2/dictionary/reactions | Search reactions in saved models
+*DictionaryApi* | [**listModelReactionsWithHttpInfo**](docs/DictionaryApi.md#listModelReactionsWithHttpInfo) | **GET** /api/v2/dictionary/reactions | Search reactions in saved models
+*DictionaryApi* | [**listReactionSources**](docs/DictionaryApi.md#listReactionSources) | **GET** /api/v2/dictionary/reaction-sources | List BioModels containing reactions
+*DictionaryApi* | [**listReactionSourcesWithHttpInfo**](docs/DictionaryApi.md#listReactionSourcesWithHttpInfo) | **GET** /api/v2/dictionary/reaction-sources | List BioModels containing reactions
+*DictionaryApi* | [**listSpeciesNameMatches**](docs/DictionaryApi.md#listSpeciesNameMatches) | **GET** /api/v2/dictionary/species-name-matches | Find BioModels by species names
+*DictionaryApi* | [**listSpeciesNameMatchesWithHttpInfo**](docs/DictionaryApi.md#listSpeciesNameMatchesWithHttpInfo) | **GET** /api/v2/dictionary/species-name-matches | Find BioModels by species names
 *ExportResourceApi* | [**exportN5**](docs/ExportResourceApi.md#exportN5) | **POST** /api/v1/export/N5 | 
 *ExportResourceApi* | [**exportN5WithHttpInfo**](docs/ExportResourceApi.md#exportN5WithHttpInfo) | **POST** /api/v1/export/N5 | 
 *ExportResourceApi* | [**exportStatus**](docs/ExportResourceApi.md#exportStatus) | **GET** /api/v1/export/status | 
