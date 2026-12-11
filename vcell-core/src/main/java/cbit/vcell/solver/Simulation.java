@@ -939,15 +939,27 @@ public void vetoableChange(java.beans.PropertyChangeEvent evt) throws java.beans
 				&& getSolverTaskDescription().getSolverDescription().hasCellCenteredMesh();
 	}
 
+	/** where the Moving Boundary solver's refusals send the user: FEniCSx runs what it declines (vcell#2262) */
+	static final String MOVING_BOUNDARY_TIP_USE_FENICS = "Use the FEniCSx solver, which supports this.";
+	static final String MOVING_BOUNDARY_TIP_IMAGE = "Use the FEniCSx solver, which runs moving boundaries on image-based "
+			+ "geometries (in 3D with species inside the moving compartment only).";
+	static final String MOVING_BOUNDARY_TIP_3D = "Use the FEniCSx solver, which runs 3D moving boundaries.";
+	static final String MOVING_BOUNDARY_TIP_MEMBRANE_SPECIES = "Use the FEniCSx solver, which solves species on a moving "
+			+ "membrane, or remove the species from the moving membrane.";
+
+	/** a reason the Moving Boundary solver declines a simulation, and what the user can do instead */
+	record MovingBoundaryRefusal(String reason, String tip) {
+	}
+
 	/**
 	 * What the Moving Boundary solver's input writer ({@code MovingBoundaryFileWriter}) refuses, so that it is an issue
 	 * before the run instead of "Can't write the input file" after it.
 	 */
-	static List<String> movingBoundaryWriterRefusals(cbit.vcell.math.MathDescription math) {
-		List<String> reasons = new java.util.ArrayList<>();
+	static List<MovingBoundaryRefusal> movingBoundaryWriterRefusals(cbit.vcell.math.MathDescription math) {
+		List<MovingBoundaryRefusal> reasons = new java.util.ArrayList<>();
 		if (math.getGeometry() != null && math.getGeometry().getGeometrySpec().hasImage()) {
-			reasons.add("The Moving Boundary solver does not run image-based geometries; '" + math.getGeometry().getName()
-					+ "' is image-based.");
+			reasons.add(new MovingBoundaryRefusal("The Moving Boundary solver does not run image-based geometries; '"
+					+ math.getGeometry().getName() + "' is image-based.", MOVING_BOUNDARY_TIP_IMAGE));
 		}
 		int membranes = 0;
 		int compartmentsWithPdes = 0;
@@ -960,11 +972,12 @@ public void vetoableChange(java.beans.PropertyChangeEvent evt) throws java.beans
 			}
 		}
 		if (membranes != 1) {
-			reasons.add("The Moving Boundary solver runs exactly one membrane; this model has " + membranes + ".");
+			reasons.add(new MovingBoundaryRefusal("The Moving Boundary solver runs exactly one membrane; this model has "
+					+ membranes + ".", MOVING_BOUNDARY_TIP_USE_FENICS));
 		}
 		if (compartmentsWithPdes != 1) {
-			reasons.add("The Moving Boundary solver runs diffusing species in exactly one compartment; this model has them in "
-					+ compartmentsWithPdes + ".");
+			reasons.add(new MovingBoundaryRefusal("The Moving Boundary solver runs diffusing species in exactly one compartment; "
+					+ "this model has them in " + compartmentsWithPdes + ".", MOVING_BOUNDARY_TIP_USE_FENICS));
 		}
 		return reasons;
 	}
@@ -978,7 +991,7 @@ public void vetoableChange(java.beans.PropertyChangeEvent evt) throws java.beans
 			issueList.add(new Issue(this, issueContext, IssueCategory.Simulation_Override_NotFound, msg, tip, Issue.Severity.ERROR));
 		}
 		if (getSolverTaskDescription().getSolverDescription() == SolverDescription.FEniCSx) {
-			// each refusal carries its own remedy: an image geometry is refused only in a moving-boundary application
+			// each refusal carries its own remedy (a CSG geometry, a 3D image with species outside the moving front, ...)
 			for (org.vcell.solver.fenics.FenicsSolver.Refusal refusal : org.vcell.solver.fenics.FenicsSolver.refusals(this)) {
 				issueList.add(new Issue(this, issueContext, IssueCategory.FEniCSx_Geometry_NotSupported, refusal.reason(),
 						refusal.remedy(), Issue.Severity.ERROR));
@@ -991,7 +1004,7 @@ public void vetoableChange(java.beans.PropertyChangeEvent evt) throws java.beans
 			issueList.add(new Issue(this, issueContext, IssueCategory.MovingBoundary_Dimension_NotSupported,
 					"The Moving Boundary solver runs 2D geometries only; this one is "
 							+ getMathDescription().getGeometry().getDimension() + "D.",
-					"Choose the FEniCSx solver for a 3D moving boundary.", Issue.Severity.ERROR));
+					MOVING_BOUNDARY_TIP_3D, Issue.Severity.ERROR));
 		}
 		if (getSolverTaskDescription().getSolverDescription() == SolverDescription.MovingBoundary
 				&& getMathDescription() != null) {
@@ -1003,7 +1016,7 @@ public void vetoableChange(java.beans.PropertyChangeEvent evt) throws java.beans
 					issueList.add(new Issue(this, issueContext, IssueCategory.MovingBoundary_MembraneSpecies_NotSupported,
 							"The Moving Boundary solver does not solve species on the moving membrane ('" + membrane.getName()
 									+ "'); it would drop them and their membrane fluxes.",
-							"Choose the FEniCSx solver, or remove the species from the moving membrane.", Issue.Severity.ERROR));
+							MOVING_BOUNDARY_TIP_MEMBRANE_SPECIES, Issue.Severity.ERROR));
 				}
 			}
 		}
@@ -1012,9 +1025,9 @@ public void vetoableChange(java.beans.PropertyChangeEvent evt) throws java.beans
 			// what its input writer (MovingBoundaryFileWriter) refuses, stated before the run rather than as a
 			// failure to write the input file: an image geometry (it needs an analytic level function), more than one
 			// membrane, and anything but exactly one compartment with PDEs
-			for (String reason : movingBoundaryWriterRefusals(getMathDescription())) {
-				issueList.add(new Issue(this, issueContext, IssueCategory.MovingBoundary_Geometry_NotSupported, reason,
-						"Choose the FEniCSx solver.", Issue.Severity.ERROR));
+			for (MovingBoundaryRefusal refusal : movingBoundaryWriterRefusals(getMathDescription())) {
+				issueList.add(new Issue(this, issueContext, IssueCategory.MovingBoundary_Geometry_NotSupported, refusal.reason(),
+						refusal.tip(), Issue.Severity.ERROR));
 			}
 		}
 		if (getSolverTaskDescription().getSolverDescription() == SolverDescription.Langevin) {

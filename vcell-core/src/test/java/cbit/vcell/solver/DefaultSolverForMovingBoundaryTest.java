@@ -157,15 +157,61 @@ public class DefaultSolverForMovingBoundaryTest {
 	}
 
 	@Test
-	public void anImageGeometryDefaultsToMovingBoundary() throws Exception {
-		// BioModel 294599465 ("moving_bleb"): moving boundary on an image geometry
+	public void a2DImageGeometryDefaultsToFenicsxAndMovingBoundarySaysWhy() throws Exception {
+		// BioModel 294599465 ("moving_bleb"): moving boundary on a 2D image geometry, which FEniCSx runs (vcell-fenics
+		// ADR 025) and the Moving Boundary solver does not
 		BioModel bioModel = XmlHelper.XMLToBioModel(new XMLSource(resourceText("/cbit/vcell/math/moving_bleb_biomodel_294599465.vcml")));
 		SimulationContext application = bioModel.getSimulationContext("moving_bleb");
+		// its stored math predates Dilution, the one thing FEniCSx refuses it for; regenerated, it states it
+		List<String> stored = FenicsSolver.unsupportedReasons(new Simulation(application.getMathDescription(), application));
+		assertEquals(1, stored.size(), stored.toString());
+		assertTrue(stored.get(0).contains("does not state Dilution"), stored.get(0));
+		application.setMathDescription(application.createNewMathMapping().getMathDescription());
 		Simulation added = application.addNewSimulation(SimulationOwner.DEFAULT_SIM_NAME_PREFIX,
 				new cbit.vcell.mapping.MathMappingCallbackTaskAdapter(null), cbit.vcell.mapping.SimulationContext.NetworkGenerationRequirements.ComputeFullNoTimeout);
 		assertTrue(added.getMathDescription().isMovingMembrane());
-		assertTrue(FenicsSolver.unsupportedReasons(added).stream().anyMatch(r -> r.contains("image-based")));
-		assertSame(SolverDescription.MovingBoundary, added.getSolverTaskDescription().getSolverDescription());
+		assertEquals(List.of(), FenicsSolver.unsupportedReasons(added));
+		assertSame(SolverDescription.FEniCSx, added.getSolverTaskDescription().getSolverDescription());
+
+		// switched to the Moving Boundary solver: its refusals send the user to FEniCSx, which runs this (vcell#2262)
+		added.getSolverTaskDescription().setSolverDescription(SolverDescription.MovingBoundary);
+		List<org.vcell.util.Issue> issues = new java.util.ArrayList<>();
+		added.gatherIssues(new org.vcell.util.IssueContext(), issues);
+		org.vcell.util.Issue image = issues.stream()
+				.filter(i -> i.getCategory() == org.vcell.util.Issue.IssueCategory.MovingBoundary_Geometry_NotSupported
+						&& i.getMessage().contains("does not run image-based geometries"))
+				.findFirst().orElseThrow(() -> new AssertionError(issues.toString()));
+		assertEquals(Simulation.MOVING_BOUNDARY_TIP_IMAGE, image.getTooltip());
+		assertTrue(image.getTooltip().startsWith("Use the FEniCSx solver, which runs moving boundaries on image-based geometries"));
+		org.vcell.util.Issue membraneSpecies = issues.stream()
+				.filter(i -> i.getCategory() == org.vcell.util.Issue.IssueCategory.MovingBoundary_MembraneSpecies_NotSupported)
+				.findFirst().orElseThrow(() -> new AssertionError(issues.toString()));
+		assertEquals(Simulation.MOVING_BOUNDARY_TIP_MEMBRANE_SPECIES, membraneSpecies.getTooltip());
+
+		// the error dialog shows each refusal's tip under it, so the remedy reaches the user
+		RuntimeException dialog = assertThrows(RuntimeException.class,
+				() -> org.vcell.util.document.DocumentValidUtil.checkIssuesForErrors(new java.util.Vector<>(issues)));
+		assertTrue(dialog.getMessage().contains(image.getMessage() + "\n  " + Simulation.MOVING_BOUNDARY_TIP_IMAGE), dialog.getMessage());
+		assertTrue(dialog.getMessage().contains(membraneSpecies.getMessage() + "\n  " + Simulation.MOVING_BOUNDARY_TIP_MEMBRANE_SPECIES),
+				dialog.getMessage());
+	}
+
+	@Test
+	public void a3DImageWithSpeciesOutsideTheFrontDefaultsToMovingBoundary() throws Exception {
+		// FEniCSx runs a 3D image moving boundary only with species inside the front (vcell-fenics ADR 025 decision 3)
+		String xml = resourceText(MOVING_3D);
+		xml = replaceOnce(xml, "<VolumeVariable Name=\"Dex\" Domain=\"Cyt\" />",
+				"<VolumeVariable Name=\"Dex\" Domain=\"Cyt\" /><VolumeVariable Name=\"E_ec\" Domain=\"EC\" />");
+		xml = replaceOnce(xml, "      <BoundaryType Boundary=\"Zp\" Type=\"Flux\" />\n    </CompartmentSubDomain>\n    <MembraneSubDomain",
+				"      <BoundaryType Boundary=\"Zp\" Type=\"Flux\" />\n"
+						+ "      <PdeEquation Name=\"E_ec\" SolutionType=\"Unknown\"><Rate>0.0</Rate><Diffusion>1.0</Diffusion><Initial>1.0</Initial></PdeEquation>\n"
+						+ "    </CompartmentSubDomain>\n    <MembraneSubDomain");
+		xml = replaceOnce(xml, "<JumpCondition Name=\"Dex\">",
+				"<JumpCondition Name=\"E_ec\"><InFlux>0.0</InFlux><OutFlux>0.0</OutFlux></JumpCondition><JumpCondition Name=\"Dex\">");
+		MathDescription math = mathOf(xml);
+		assertSame(SolverDescription.FEniCSx, newSimulationSolver(math), "on the analytic furrow FEniCSx runs it");
+		org.vcell.solver.fenics.FenicsSolverTest.makeImageBased(math.getGeometry());
+		assertRefusedAndMovingBoundary(math, "On a 3D image geometry");
 	}
 
 	@Test
