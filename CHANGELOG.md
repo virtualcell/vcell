@@ -15,11 +15,17 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 ## [Unreleased]
 
 ### Changed
+- Generated clients (Java, Python, Angular): `getPostProcessingInfo` takes the optional `statisticsFromTimeIndex`
+  (#2557); the Java client's method gains an `Integer` parameter before `ifNoneMatch`.
 - Desktop: with the new events switch on (`vcell.desktop.eventsV2`; installer gate `VCELL_EVENTS_V2_ENABLED`, on for
   dev and stage, off for prod until the release candidate decides), a signed-in session's connection check is its
   `/api/v2` event poll, and it reads `/api/v0/events` only while an export or background time series it sent over
   RPC waits for its events. With every other `/api/v2` switch on, it makes no `/api/v0/events` request. Notices to
   these desktops go through the `/api/v2` announcement; `send-broadcast.sh` no longer reaches them (EV-1).
+- Desktop: with the new identity switch on (`vcell.desktop.identityV2`; installer gate `VCELL_IDENTITY_V2_ENABLED`,
+  on for dev and stage, off for prod until the release candidate decides), a signed-in connection learns its user
+  from `GET /api/v2/users/me` and the power-user checks read it there instead of RPC `getSpecialUsers`; the legacy
+  `/api/v0` token is requested only when an RPC or a v0 `/events` read first needs it (G8, G9).
 - Desktop: time plots, region-statistics plots, kymographs and line scans read results over API v2 when
   `-Dvcell.desktop.dataV2.timeSeries=true` (on in dev and stage installers; off on prod until the switch is
   turned on there). Long jobs are read in time windows with progress and can be cancelled between windows; time
@@ -47,6 +53,9 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   a NullPointerException) (plan §5.1.1, G12).
 
 ### Fixed
+- API v2 `GET …/post-processing?statisticsFromTimeIndex=` at or past the last time (the times and images without
+  statistic values) no longer answers `413` for runs with many times: #2557's page limit no longer applies to a
+  page with no values.
 - VirtualFRAP's import of a VCell simulation's post-processing data failed ("Call isAllTimePoints or
   isSpecificTimePoints before using this method"), and a 3D image would have imported its first plane rather than the
   chosen slice: the post-processing reader again answers every time for an all-times request, and one slice or

@@ -854,6 +854,39 @@ tables, simulations and models included, are shared outright.
 6. **Retired features keep their tables and rows** (dictionary, testing framework; lead architect 2026-12-01);
    retiring code never drops data.
 
+### Character set
+
+_Checked 2026-12-11 (`nls_database_parameters`, Oracle 19c SE2)._
+
+The shared database has `NLS_CHARACTERSET = WE8MSWIN1252` and `NLS_NCHAR_CHARACTERSET = AL16UTF16`. **VARCHAR2 and
+CLOB columns hold only the characters of Windows-1252** (ASCII plus 123 others, such as `µ ² ³ é – ™ €`). Oracle
+replaces any other character on write, silently: with `¿` (byte 191), or with a "best-fit" lookalike (a superscript
+`⁶` becomes `6`, Greek `μ` U+03BC becomes the micro sign `µ` U+00B5). The original text is gone, and a lookalike is
+not even visibly damaged. Only `NCHAR`/`NVARCHAR2`/`NCLOB` columns hold all of Unicode; VCell has none.
+
+**Text written to an Oracle text column must be Windows-1252, with everything else escaped** in a form that the
+reader decodes:
+
+- **XML** (VCML and other documents): `org.vcell.util.xml.Cp1252CharRefs.escape` writes each character outside
+  Windows-1252 as a decimal numeric character reference (`&#8315;`). Any XML parser turns it back into the character,
+  so nothing changes on the read side. ASCII and Windows-1252 text is returned unchanged (the same instance), so it
+  is stored byte for byte as before. Apply it on the Oracle branch only: PostgreSQL is UTF-8.
+  Written this way: the cached VCML (`DbDriver.insertVersionableXML`) and the VCMetaData
+  (`VCMetaDataTable.insertVCMetaData`). Test: `VcmlCp1252SaveSqlTest` (`Oracle_IT`).
+  Not yet: the smaller XML fragments in relational columns (application components, analysis tasks, output
+  functions, diagrams, rule-based model XML). They hold mostly identifiers, but a save re-reads them into the cached
+  VCML, and a cache rebuild reads them, so free text in them is still lost.
+- **JSON**: escape non-ASCII as `\uXXXX`.
+- **Plain text** (names, version annotations, publication fields, …): no escaping yet. These columns lose characters
+  outside Windows-1252 today, and a save re-reads several of them (the version annotation, i.e. the description,
+  among others) into the cached VCML it writes. Escaping them needs a decode on every read path and room for the
+  longer text in `VARCHAR2(4000)` columns; it is an open item, not a pattern to copy.
+- A new column that must hold arbitrary Unicode can instead be `NVARCHAR2`/`NCLOB` (a schema change: rule 4).
+
+Byte-length checks against Oracle are in Windows-1252 bytes (one per character). The `Oracle_IT` image
+(`gvenzl/oracle-free`) is AL32UTF8 and cannot be created with another character set, so a round trip on it proves
+nothing about this: a test must assert that what was sent to the column is all Windows-1252.
+
 ### Cached VCML (vc_biomodelxml, vc_mathmodelxml)
 
 _Decided by the lead architect, 2026-11-30._

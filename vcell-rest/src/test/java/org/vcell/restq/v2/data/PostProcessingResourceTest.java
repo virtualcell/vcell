@@ -755,6 +755,14 @@ public class PostProcessingResourceTest {
         // the times and one time's statistics over the limit: 413 even a page at a time
         store.setPostProcessingLimitsForTesting(1L << 40, 1L << 40, times + channels - 1L);
         assertProblem(as(Caller.BOB).get(info(sim) + param + "0"), 413, ProblemType.TOO_LARGE);
+        // past the last time a page has no values: the times and images alone are answered whatever the limit, as
+        // the request without the parameter answers results without statistics (the desktop's values and time series)
+        store.setPostProcessingLimitsForTesting(1L << 40, 1L << 40, 1L);
+        Response past = as(Caller.BOB).get(info(sim) + param + times);
+        assertEquals(200, past.statusCode(), name + ": " + past.asString());
+        PostProcessingInfo none = objectMapper.readValue(past.asString(), PostProcessingInfo.class);
+        assertEquals(whole.times(), none.times());
+        assertTrue(none.statistics().stream().allMatch(st -> st.values().isEmpty()), name);
         store.setPostProcessingLimitsForTesting(null, null, null);
         for (String bad : List.of("-1", "x", "1.5")) {
             Response r = as(Caller.BOB).get(info(sim) + param + bad);

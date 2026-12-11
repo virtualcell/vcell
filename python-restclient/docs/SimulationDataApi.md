@@ -1661,11 +1661,11 @@ Name | Type | Description  | Notes
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
 
 # **get_post_processing_info**
-> PostProcessingInfo get_post_processing_info(simulation_id, job_index, if_none_match=if_none_match)
+> PostProcessingInfo get_post_processing_info(simulation_id, job_index, statistics_from_time_index=statistics_from_time_index, if_none_match=if_none_match)
 
 Get a job's post-processing results: times, statistics, images
 
-Returns the post-processing results a run saved (info.outputs.postProcessing is true): the post-processing times, every statistic channel with its value at each of those times, and each image variable's grid (sizes, origin, extent). The post-processing times can differ from info.times; the images and time series of the post-processing results are indexed by these. Readable by whoever can read the dataset's info. The ETag depends on the post-processing file; send it back in If-None-Match to get 304 while it has not changed.
+Returns the post-processing results a run saved (info.outputs.postProcessing is true): the post-processing times, every statistic channel with its value at each of those times, and each image variable's grid (sizes, origin, extent). The post-processing times can differ from info.times; the images and time series of the post-processing results are indexed by these. Readable by whoever can read the dataset's info. The ETag depends on the post-processing file; send it back in If-None-Match to get 304 while it has not changed. Statistics too many for one response are read a page at a time with statisticsFromTimeIndex.
 
 ### Example
 
@@ -1697,11 +1697,12 @@ with vcell_client.ApiClient(configuration) as api_client:
     api_instance = vcell_client.SimulationDataApi(api_client)
     simulation_id = '301234567' # str | The simulation.
     job_index = '0' # str | The job's index, from 0: its parameter scan point.
+    statistics_from_time_index = 0 # int | Optional. The statistics' values start at this post-processing time index and carry as many whole times as fit in one response: every statistic has the same number n of values, those of times from to from + n - 1, so the next page starts at from + n; check that every page has the same postProcessingVersion (the results did not change between pages). At or past the last time, the statistics' names and units without values (the times and images alone). Absent: every value, or 413 if they do not fit. (optional)
     if_none_match = '\"51be0f9a2c7d4e18\"' # str | The ETag of a copy the caller already has; 304 if it has not changed since. (optional)
 
     try:
         # Get a job's post-processing results: times, statistics, images
-        api_response = api_instance.get_post_processing_info(simulation_id, job_index, if_none_match=if_none_match)
+        api_response = api_instance.get_post_processing_info(simulation_id, job_index, statistics_from_time_index=statistics_from_time_index, if_none_match=if_none_match)
         print("The response of SimulationDataApi->get_post_processing_info:\n")
         pprint(api_response)
     except Exception as e:
@@ -1716,6 +1717,7 @@ Name | Type | Description  | Notes
 ------------- | ------------- | ------------- | -------------
  **simulation_id** | **str**| The simulation. | 
  **job_index** | **str**| The job&#39;s index, from 0: its parameter scan point. | 
+ **statistics_from_time_index** | **int**| Optional. The statistics&#39; values start at this post-processing time index and carry as many whole times as fit in one response: every statistic has the same number n of values, those of times from to from + n - 1, so the next page starts at from + n; check that every page has the same postProcessingVersion (the results did not change between pages). At or past the last time, the statistics&#39; names and units without values (the times and images alone). Absent: every value, or 413 if they do not fit. | [optional] 
  **if_none_match** | **str**| The ETag of a copy the caller already has; 304 if it has not changed since. | [optional] 
 
 ### Return type
@@ -1736,12 +1738,12 @@ Name | Type | Description  | Notes
 |-------------|-------------|------------------|
 **200** | The post-processing results&#39; catalogue. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
 **304** | Not modified: If-None-Match names the current version. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
-**400** | Problem validation-failed: an id in the path is not valid (code invalid-id). The dataset has no post-processing results (code no-output; info.outputs.postProcessing says whether it does). |  -  |
+**400** | Problem validation-failed: an id in the path is not valid (code invalid-id); statisticsFromTimeIndex is repeated or not a whole number from 0 (code invalid-value). The dataset has no post-processing results (code no-output; info.outputs.postProcessing says whether it does). |  -  |
 **401** | Problem not-authenticated: a token was sent but is invalid or expired, or this server does not allow anonymous data reads and the caller is anonymous or its login has no linked VCell account. |  * WWW-Authenticate - Bearer <br>  |
 **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. |  -  |
 **404** | Problem not-found: no such simulation, not one the caller can read, or no such job index. Problem no-results: the simulation has no results for this job yet (it has not run, or has written nothing readable yet). While a run of the simulation is active this can turn into results: ask again later; it does not mean the run failed. Also 404 not-found when this server does not serve post-processing results (the capabilities list data.post-processing when it does). |  -  |
 **406** | Problem about:blank: JSON is not acceptable. |  -  |
-**413** | Problem too-large: the statistics have more values than the JSON limit (export the results instead). Also when a caller who is not signed in (no token, or a login with no linked VCell account) asks for more than this server reads for such callers at once: sign in. |  -  |
+**413** | Problem too-large: without statisticsFromTimeIndex, the statistics have more values than the JSON limit (ask for them a page at a time); with it, more statistics than the limit at a single time (export the results instead). Also when a caller who is not signed in (no token, or a login with no linked VCell account) asks for more than this server reads for such callers at once: sign in. |  -  |
 **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
 **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: a burst of requests, a rate a second or an hour, or a number of requests at once. The limits are this server&#39;s settings (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in, which removes these limits. |  * Retry-After - Seconds to wait before retrying. <br>  |
 **500** | Problem internal-error: unexpected server error, such as a post-processing file that cannot be read. |  -  |

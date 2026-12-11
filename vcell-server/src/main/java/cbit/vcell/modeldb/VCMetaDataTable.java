@@ -17,6 +17,7 @@ import java.sql.SQLException;
 import org.vcell.db.DatabaseSyntax;
 import org.vcell.util.DataAccessException;
 import org.vcell.util.document.KeyValue;
+import org.vcell.util.xml.Cp1252CharRefs;
 
 import cbit.sql.Field;
 import cbit.sql.Field.SQLDataType;
@@ -48,16 +49,18 @@ public class VCMetaDataTable extends Table {
 	public static void insertVCMetaData(Connection con,String vcMetaDataXML,final KeyValue bioModelKey,KeyValue newVCMetaDataKey,DatabaseSyntax dbSyntax)
 		throws DataAccessException,SQLException{
 
+		// Oracle's columns are WE8MSWIN1252: characters outside Windows-1252 go in as character references
+		String storedXML = (dbSyntax == DatabaseSyntax.ORACLE) ? Cp1252CharRefs.escape(vcMetaDataXML) : vcMetaDataXML;
 		String sql;
 		sql =
 			"INSERT INTO "+VCMetaDataTable.table.getTableName()+" "+
 			VCMetaDataTable.table.getSQLColumnList()+
-			" VALUES "+VCMetaDataTable.getSQLValueList(vcMetaDataXML, bioModelKey,newVCMetaDataKey);
+			" VALUES "+VCMetaDataTable.getSQLValueList(storedXML, bioModelKey,newVCMetaDataKey);
 			
 		DbDriver.varchar2_CLOB_update(
 							con,
 							sql,
-							vcMetaDataXML,
+							storedXML,
 							VCMetaDataTable.table,
 							newVCMetaDataKey,
 							VCMetaDataTable.table.vcMetaDataLarge,
