@@ -64,7 +64,7 @@ import org.vcell.util.document.VersionableType;
  *   <li><b>Reactions</b> (B18, B13) are those in BioModel versions the caller can read, by the version's own access
  *       ({@code DatabasePolicySQL.enforceOwnershipSelect}, as RPC). An administrator's search is a user's search.</li>
  *   <li><b>A reaction's model</b> (B12) is readable when the caller can read a BioModel version that links it
- *       ({@link AccessPolicy#canReadPhysiology}); RPC checked the model row's own access, which is not maintained when
+ *       ({@link AccessPolicy#canReadPhysiology}), never by the model row's own privacy, which is not maintained when
  *       a BioModel is shared or published.</li>
  *   <li><b>Species-name matches</b> (B9 b) list only the BioModel versions the caller can read
  *       ({@link AccessPolicy#listPredicate}); RPC listed every matching version, readable or not. The patterns match
@@ -303,7 +303,7 @@ public class DictionaryService {
         if (found == null || !accessPolicy.canReadPhysiology(caller, (KeyValue) found[0])) {
             throw new ProblemException(ProblemType.NOT_FOUND, "No reaction " + reactionId + " that you can read.");
         }
-        // the access was decided above, by reach; the model row's own check (enforceOwnershipSelect) passes for its owner
+        // the access was decided above, by reach; the model is loaded as its owner
         return databaseServer.getReactionStepAsModel((User) found[1], new KeyValue(reactionId));
     }
 
