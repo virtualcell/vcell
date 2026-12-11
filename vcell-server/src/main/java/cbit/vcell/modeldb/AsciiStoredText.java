@@ -16,8 +16,9 @@ import java.util.HexFormat;
  *   <li><b>JSON</b> ({@link #json}): every character above U+007F escaped as {@code \}{@code uXXXX} (one escape per
  *   UTF-16 unit, so a surrogate pair is two). A valid JSON text has such characters only inside strings, where the
  *   escape means the same character, so any JSON parser reads back the original strings exactly.</li>
- *   <li><b>Plain text</b> ({@link #encodeText} / {@link #decodeText}): the same escape, and a backslash doubled, so
- *   decoding is exact whatever the text holds.</li>
+ *   <li><b>Plain text</b> ({@link #encodeText} / {@link #decodeText}): the same escape, also for control characters
+ *   other than tab and line breaks (PostgreSQL refuses U+0000), and a backslash doubled, so decoding is exact
+ *   whatever the text holds.</li>
  * </ul>
  * Being ASCII, the stored form's length in characters is its length in bytes in any of the database's encodings.
  */
@@ -46,14 +47,15 @@ public final class AsciiStoredText {
         return sb == null ? json : sb.toString();
     }
 
-    /** Plain text as ASCII: a backslash doubled, every character above U+007F escaped. */
+    /** Plain text as ASCII: a backslash doubled; every character above U+007F, and every control character but tab,
+     *  line feed and carriage return, escaped. */
     public static String encodeText(String text) {
         StringBuilder sb = new StringBuilder(text.length() + 16);
         for (int i = 0; i < text.length(); i++) {
             char c = text.charAt(i);
             if (c == '\\') {
                 sb.append("\\\\");
-            } else if (c > 0x7F) {
+            } else if (c > 0x7F || (c < 0x20 && c != '\t' && c != '\n' && c != '\r')) {
                 appendEscape(sb, c);
             } else {
                 sb.append(c);

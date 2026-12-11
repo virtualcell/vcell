@@ -331,7 +331,9 @@ public class ExportJobSqlTest {
 				null, "{\"x\":\"" + mixed + "\"}", "0".repeat(64), ExportJobTable.noKey(702), null, null, null);
 		assertThrows(IllegalArgumentException.class, () -> driver.insert(con, raw), s);
 
-		String problem = mixed.repeat(100);
+		assertThrows(IllegalArgumentException.class, () -> driver.complete(con, 701, "细胞.zip", 1, java.time.LocalDateTime.now()), s + ": non-ASCII file name");
+		// a NUL first: PostgreSQL refuses U+0000 in text, so it must be escaped too
+		String problem = "nul \u0000 " + mixed.repeat(100);
 		assertTrue(db.fail(701, problem), s);
 		try (Statement st = con.createStatement(); ResultSet rs = st.executeQuery("SELECT problem FROM vc_exportjob WHERE id = 701")) {
 			rs.next();

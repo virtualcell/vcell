@@ -37,6 +37,11 @@ public class AsciiStoredTextTest {
         assertTrue(AsciiStoredText.isAscii(stored), stored);
         assertEquals(MIXED, AsciiStoredText.decodeText(stored));
         assertEquals("plain", AsciiStoredText.decodeText(AsciiStoredText.encodeText("plain")));
+        String controls = "nul \u0000 bell \u0007 tab \t line \n";
+        String encoded = AsciiStoredText.encodeText(controls);
+        assertTrue(encoded.indexOf('\u0000') < 0 && encoded.indexOf('\u0007') < 0, "NUL and BEL are escaped (PostgreSQL refuses NUL)");
+        assertTrue(encoded.indexOf('\t') >= 0 && encoded.indexOf('\n') >= 0, "tab and line feed are kept");
+        assertEquals(controls, AsciiStoredText.decodeText(encoded));
         assertEquals("trailing \\", AsciiStoredText.decodeText("trailing \\"), "a stray backslash is kept");
         assertEquals("\\u12", AsciiStoredText.decodeText("\\u12"), "a short escape is kept");
     }

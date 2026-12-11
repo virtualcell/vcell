@@ -35,7 +35,8 @@ public class ExportJobDBTopLevel extends AbstractDBTopLevel {
 		record Created(ExportJobRecord job) implements CreateResult {}
 		/**
 		 * The caller's job stored under the same idempotency key within the key window. The caller compares
-		 * {@link ExportJobRecord#requestHash()} with its own: the same body is the same job, another is a misuse of the
+		 * {@link ExportJobRecord#requestHash()} with its own {@link NewJob#requestHash()} (of the stored, escaped form, never
+		 * of the raw body): the same body is the same job, another is a misuse of the
 		 * key.
 		 */
 		record Replayed(ExportJobRecord job) implements CreateResult {}
@@ -46,15 +47,12 @@ public class ExportJobDBTopLevel extends AbstractDBTopLevel {
 	}
 
 	/**
-	 * What a new job holds, before it has an id.
+	 * What a new job holds, before it has an id. {@code request} is the request body's JSON as the caller wrote it; the
+	 * record holds its stored form, {@link AsciiStoredText#json} (every non-ASCII character escaped, so it survives
+	 * prod's WE8MSWIN1252 character set; lead architect 2026-12-11), and {@link #requestHash()} is taken over that form,
+	 * which is also what a replay compares.
 	 *
 	 * @param clientKey the caller's {@code Idempotency-Key}, or null; must pass {@link ExportJobTable#isValidClientKey}
-	 */
-	/**
-	 * A job to create. {@code request} is the request body's JSON as the caller wrote it; the record holds its stored
-	 * form, {@link AsciiStoredText#json} (every non-ASCII character escaped, so it survives prod's WE8MSWIN1252
-	 * character set; lead architect 2026-12-11), and {@link #requestHash()} is taken over that form, which is also what
-	 * a replay compares.
 	 */
 	public record NewJob(String serverID, long ownerKey, long simKey, long dataSimKey, int jobIndex, String format,
 						 String request, String clientKey) {
