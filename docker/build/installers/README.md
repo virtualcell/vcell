@@ -19,6 +19,7 @@ Five features are switched on or off in each installer's launcher `vmoptions`:
 | The 3D viewer's data over `/api/v2` (FEniCSx bundles, Chombo and moving-boundary VTU, Chombo meshes) | `-Dvcell.desktop.dataV2.viewerData` | `dataV2ViewerDataEnabled` | `VCELL_DATAV2_VIEWERDATA_ENABLED` |
 | Non-spatial results over `/api/v2` (ODE, stochastic, NFSim and SpringSaLaD tables, trajectories, species; NS-6) | `-Dvcell.desktop.dataV2.nonSpatial` | `dataV2NonSpatialEnabled` | `VCELL_DATAV2_NONSPATIAL_ENABLED` |
 | Time series, region statistics and line scans over API v2 | `-Dvcell.desktop.dataV2.timeSeries` | `timeSeriesV2Enabled` | `VCELL_TIMESERIES_V2_ENABLED` |
+| The species and reaction dictionary over API v2 (database-families design §2.9) | `-Dvcell.desktop.dictionaryV2` | `dictionaryV2Enabled` | `VCELL_DICTIONARY_V2_ENABLED` |
 
 The values are fixed when the installer is built; they are not server settings.
 
@@ -44,6 +45,7 @@ the lines are the prod kill switch):
 		_client_datav2_viewerdata_enabled=false
 		_client_datav2_nonspatial_enabled=false
 		_client_timeseries_v2_enabled=false
+		_client_dictionary_v2_enabled=false
 ```
 
 The value travels: `serverconfig-uch.sh` (`VCELL_*_ENABLED` in the config file) → `generate_installers.sh`

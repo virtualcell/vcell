@@ -48,7 +48,9 @@ compiler_dataV2ViewerDataEnabled="${compiler_dataV2ViewerDataEnabled:-false}"
 compiler_dataV2NonSpatialEnabled="${compiler_dataV2NonSpatialEnabled:-false}"
 # time series over API v2 (-Dvcell.desktop.dataV2.timeSeries): off unless the site turns it on
 compiler_timeSeriesV2Enabled="${compiler_timeSeriesV2Enabled:-false}"
-echo "client feature gates: fieldViewerEnabled=$compiler_fieldViewerEnabled fenicsEnabled=$compiler_fenicsEnabled dataV2ViewerDataEnabled=$compiler_dataV2ViewerDataEnabled dataV2NonSpatialEnabled=$compiler_dataV2NonSpatialEnabled timeSeriesV2Enabled=$compiler_timeSeriesV2Enabled"
+# the dictionary over API v2 (-Dvcell.desktop.dictionaryV2): off unless the site turns it on
+compiler_dictionaryV2Enabled="${compiler_dictionaryV2Enabled:-false}"
+echo "client feature gates: fieldViewerEnabled=$compiler_fieldViewerEnabled fenicsEnabled=$compiler_fenicsEnabled dataV2ViewerDataEnabled=$compiler_dataV2ViewerDataEnabled dataV2NonSpatialEnabled=$compiler_dataV2NonSpatialEnabled timeSeriesV2Enabled=$compiler_timeSeriesV2Enabled dictionaryV2Enabled=$compiler_dictionaryV2Enabled"
 
 # map install4j build id -> platform suffix used in the updates_<suffix>.xml fragment name
 media_suffix() {
@@ -94,6 +96,7 @@ fenicsEnabled=$compiler_fenicsEnabled,\
 dataV2ViewerDataEnabled=$compiler_dataV2ViewerDataEnabled,\
 dataV2NonSpatialEnabled=$compiler_dataV2NonSpatialEnabled,\
 timeSeriesV2Enabled=$compiler_timeSeriesV2Enabled,\
+dictionaryV2Enabled=$compiler_dictionaryV2Enabled,\
 vcellClasspathColonSep=$compiler_vcellClasspathColonSep\
 		VCell.install4j
 
