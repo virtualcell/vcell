@@ -15121,9 +15121,9 @@ components:
             \ access: unknown-user, owner-in-list, duplicate-user, user-id-mismatch,\
             \ members-not-allowed, members-required; for simulation data: unknown-name,\
             \ wrong-domain, unsupported-variable, not-spatial, not-nonspatial, expression-rejected,\
-            \ no-output, no-particles, unsupported-format, unsupported-mesh. More\
-            \ codes may be added: a client treats a code it does not know as a validation\
-            \ failure of that field."
+            \ no-output, no-particles, unsupported-format, unsupported-mesh; for exports:\
+            \ invalid-options, unsupported-selection. More codes may be added: a client\
+            \ treats a code it does not know as a validation failure of that field."
           type: string
           example: too-long
         message:
@@ -16715,10 +16715,10 @@ components:
         \ /api/problems/): bad-request (400), validation-failed (400), not-authenticated\
         \ (401), account-not-linked (403), forbidden (403), not-found (404), no-results\
         \ (404), simulation-running (409), too-many-jobs (409), wrong-site (409),\
-        \ document-published (409), curation-transition (409), cursor-expired (410),\
-        \ precondition-failed (412), request-too-large (413), too-large (413), client-too-old\
-        \ (426), too-many-requests (429), internal-error (500), service-unavailable\
-        \ (503)."
+        \ document-published (409), curation-transition (409), not-complete (409),\
+        \ cursor-expired (410), export-expired (410), precondition-failed (412), request-too-large\
+        \ (413), too-large (413), idempotency-key-reused (422), client-too-old (426),\
+        \ too-many-requests (429), internal-error (500), service-unavailable (503)."
       required:
       - type
       - title

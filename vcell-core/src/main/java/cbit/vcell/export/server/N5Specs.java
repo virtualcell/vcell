@@ -92,6 +92,11 @@ public class N5Specs extends FormatSpecificSpecs implements Serializable {
 		return formatType;
 	}
 
+	/** The compression as chosen (RAW, BZIP or GZIP): what {@link #getCompression()} builds its codec from. */
+	public CompressionLevel getCompressionLevel(){
+		return compression;
+	}
+
 	public Compression getCompression(){
 		switch (compression){
 			case RAW:

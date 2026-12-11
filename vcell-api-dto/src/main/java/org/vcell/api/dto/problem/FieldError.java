@@ -91,6 +91,10 @@ public record FieldError(
     public static final String UNSUPPORTED_FORMAT = "unsupported-format";
     /** A mesh this operation does not serve (Chombo, a moving-boundary element table, contour elements, ...). */
     public static final String UNSUPPORTED_MESH = "unsupported-mesh";
+    /** Export options that do not fit together or this format (exports design §4.8). */
+    public static final String INVALID_OPTIONS = "invalid-options";
+    /** A spatial selection this export does not serve: an unknown kind, or a mesh it cannot be placed on. */
+    public static final String UNSUPPORTED_SELECTION = "unsupported-selection";
 
     /**
      * The catalogue as text, for the {@code code} schema description in the OpenAPI spec (an annotation needs a
@@ -101,7 +105,7 @@ public record FieldError(
                     + "document's access: unknown-user, owner-in-list, duplicate-user, user-id-mismatch, "
                     + "members-not-allowed, members-required; for simulation data: unknown-name, wrong-domain, "
                     + "unsupported-variable, not-spatial, not-nonspatial, expression-rejected, no-output, no-particles, "
-                    + "unsupported-format, unsupported-mesh.";
+                    + "unsupported-format, unsupported-mesh; for exports: invalid-options, unsupported-selection.";
 
     /** The codes, from the constants, in declaration order: what {@link #CODE_CATALOGUE} must list. */
     static List<String> codes() {
