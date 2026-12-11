@@ -128,8 +128,11 @@ public final class PostProcessingReader {
                     dto = PostProcessingMapper.toDto(info, infoVersion(dataset, fingerprint));
                 } else {
                     // a page: whole times, the times themselves counted (every page carries them); the statistics read
-                    // for each page are bounded by what one unknown-size read may hold (each page reads them all)
-                    if (!fitsAPage(channels, times) || 8 * values > unknownSize(reservation)) {
+                    // for each page are bounded by what one unknown-size read may hold (each page reads them all). A
+                    // page with no values (past the last time, or no statistics) is the times and images alone, which
+                    // the request without the parameter answers whatever their number: so does this one
+                    boolean noValues = channels == 0 || from >= times;
+                    if (!noValues && (!fitsAPage(channels, times) || 8 * values > unknownSize(reservation))) {
                         throw new ProblemException(ProblemType.TOO_LARGE, "The post-processing results have " + times
                                 + " times and " + channels + " statistics (" + values + " values): more than one "
                                 + "response may page through. Export the results instead.");

@@ -53,6 +53,9 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   a NullPointerException) (plan §5.1.1, G12).
 
 ### Fixed
+- API v2 `GET …/post-processing?statisticsFromTimeIndex=` at or past the last time (the times and images without
+  statistic values) no longer answers `413` for runs with many times: #2557's page limit no longer applies to a
+  page with no values.
 - VirtualFRAP's import of a VCell simulation's post-processing data failed ("Call isAllTimePoints or
   isSpecificTimePoints before using this method"), and a 3D image would have imported its first plane rather than the
   chosen slice: the post-processing reader again answers every time for an all-times request, and one slice or
