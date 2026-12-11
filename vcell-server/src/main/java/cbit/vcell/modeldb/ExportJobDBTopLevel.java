@@ -160,6 +160,16 @@ public class ExportJobDBTopLevel extends AbstractDBTopLevel {
 		return inTransaction("get", con -> driver.get(con, id, serverID));
 	}
 
+	/** See {@link ExportJobDbDriver#failIfUnclaimed}. */
+	public boolean failIfUnclaimed(long id, String problem) throws SQLException, DataAccessException {
+		return inTransaction("failIfUnclaimed", con -> driver.failIfUnclaimed(con, id, problem));
+	}
+
+	/** See {@link ExportJobDbDriver#failStale}; {@code staleAfter} is measured on the database clock. */
+	public int failStale(String serverID, Duration staleAfter, String problem) throws SQLException, DataAccessException {
+		return inTransaction("failStale", con -> driver.failStale(con, serverID, driver.databaseNow(con).minus(staleAfter), problem));
+	}
+
 	/** See {@link ExportJobDbDriver#claim}. */
 	public boolean claim(long id) throws SQLException, DataAccessException {
 		return inTransaction("claim", con -> driver.claim(con, id));

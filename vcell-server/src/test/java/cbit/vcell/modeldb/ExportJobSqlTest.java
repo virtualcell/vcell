@@ -125,6 +125,7 @@ public class ExportJobSqlTest {
 			activeLimit(con, db, s);
 			finalIsFinal(con, db, s);
 			claimOnce(con, db, s);
+			staleJobsFail(con, db, s);
 			largeRequestAndProblem(con, db, driver, s);
 			unknownState(con, db, driver, s);
 			cleanupAndCascades(con, db, s);
@@ -309,6 +310,35 @@ public class ExportJobSqlTest {
 		assertFalse(db.claim(702), s + ": a job failed before delivery is never run");
 		assertEquals(ExportJobRecord.State.FAILED, db.get(702, SITE_A).state(), s);
 		assertFalse(db.claim(999), s + ": no such job");
+		// rest-data's publish timed out: it fails the job only if the pod has not claimed it
+		created(db.create(job(1, 10, null, "{}"), 100, STALE, DAY, ids(703)), s);
+		assertTrue(db.claim(703), s);
+		assertFalse(db.failIfUnclaimed(703, "not queued"), s + ": the pod has it");
+		assertEquals(ExportJobRecord.State.STARTED, db.get(703, SITE_A).state(), s);
+		created(db.create(job(1, 10, null, "{}"), 100, STALE, DAY, ids(704)), s);
+		assertTrue(db.failIfUnclaimed(704, "not queued"), s + ": unclaimed");
+		assertFalse(db.claim(704), s + ": and then never run");
+		deleteAll(con);
+	}
+
+	private static void staleJobsFail(Connection con, ExportJobDBTopLevel db, String s) throws Exception {
+		created(db.create(job(1, 10, null, "{}"), 100, STALE, DAY, ids(801)), s);   // assembling, old
+		created(db.create(job(1, 10, null, "{}"), 100, STALE, DAY, ids(802)), s);   // progress, old
+		created(db.create(job(1, 10, null, "{}"), 100, STALE, DAY, ids(803)), s);   // progress, recent
+		created(db.create(job(1, 10, null, "{}"), 100, STALE, DAY, ids(804)), s);   // completed, old
+		created(db.create(new NewJob(SITE_B, 1, 10, 10, 0, "csv", "{}", null), 100, STALE, DAY, ids(805)), s);   // other site, old
+		assertTrue(db.updateProgress(802, ExportJobRecord.State.PROGRESS, 0.5), s);
+		assertTrue(db.updateProgress(803, ExportJobRecord.State.PROGRESS, 0.5), s);
+		assertTrue(db.complete(804, "804.zip", 1, Duration.ofDays(30)), s);
+		String sixHoursAgo = isOracle(s) ? "updateDate - 6/24" : "updateDate - INTERVAL '6 hours'";
+		exec(con, "UPDATE vc_exportjob SET updateDate = " + sixHoursAgo + " WHERE id IN (801, 802, 804, 805)");
+		assertEquals(2, db.failStale(SITE_A, Duration.ofHours(5), "The export did not finish."), s);
+		assertEquals(ExportJobRecord.State.FAILED, db.get(801, SITE_A).state(), s);
+		assertEquals("The export did not finish.", db.get(801, SITE_A).problem(), s);
+		assertEquals(ExportJobRecord.State.FAILED, db.get(802, SITE_A).state(), s);
+		assertEquals(ExportJobRecord.State.PROGRESS, db.get(803, SITE_A).state(), s + ": recent");
+		assertEquals(ExportJobRecord.State.COMPLETED, db.get(804, SITE_A).state(), s + ": final stays final");
+		assertEquals(ExportJobRecord.State.ASSEMBLING, db.get(805, SITE_B).state(), s + ": another site's");
 		deleteAll(con);
 	}
 
