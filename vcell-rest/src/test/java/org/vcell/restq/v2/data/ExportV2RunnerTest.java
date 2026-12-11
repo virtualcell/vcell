@@ -149,7 +149,6 @@ public class ExportV2RunnerTest {
                 new Cachetable(20 * Cachetable.minute, 50_000_000L), primary.toFile(), primary.toFile()), new ExportServiceImpl()));
         runner.setV2DirForTesting(exportDir);
         runner.setTimeoutForTesting(Duration.ofHours(4));
-        rowUpdater.setV2DirForTesting(exportDir);
         service.setV2DirForTesting(exportDir);
         publisher = new ExportsResourceTest.RecordingPublisher();
         if (!info.getTestMethod().map(m -> m.getName().equals("aCsvExportRunsToCompletionThroughTheBroker")).orElse(false)) {
@@ -164,7 +163,6 @@ public class ExportV2RunnerTest {
         runner.setDataServerForTesting(null);
         runner.setV2DirForTesting(null);
         runner.setTimeoutForTesting(Duration.ofHours(4));
-        rowUpdater.setV2DirForTesting(null);
         service.setV2DirForTesting(null);
         cleanupData();
         try (Stream<Path> files = Files.walk(root)) {
@@ -316,6 +314,47 @@ public class ExportV2RunnerTest {
         assertTrue(csvFound, "the zip holds the variable's CSV");
     }
 
+    /** Another format, another file name: {@code <id>.hdf5}, which X3 serves by that name. */
+    @Test
+    public void anHdf5ExportIsServedByItsName() throws Exception {
+        Doc doc = simulation(BOB);
+        Object body = ExportsResourceTest.table(List.of(ExportsResourceTest.tsim(doc.simKey(), 0)), variable(doc.simKey()),
+                TableDataType.VARIABLES, ExportsResourceTest.SELECTIONS, null);
+        long id = accepted("hdf5", body);
+        runAndWait(id);
+        ExportJobRecord done = awaitFinal(id, Duration.ofSeconds(60));
+        assertEquals(ExportJobRecord.State.COMPLETED, done.state(), "problem: " + done.problem());
+        assertEquals(id + ".hdf5", done.fileName());
+        Response download = bob().get("/api/v2/data/exports/" + id + "/file/" + id + ".hdf5");
+        assertEquals(200, download.statusCode());
+        assertEquals(done.fileBytes(), download.asByteArray().length);
+        assertTrue(done.fileBytes() > 0);
+    }
+
+    /**
+     * A job whose row stopped changing (its pod restarted mid-export, its message was lost, a final update was lost)
+     * is failed by the sweep, so X2 reports it final; a recent one, and another site's, are left alone.
+     */
+    @Test
+    public void theStaleJobSweepFailsStuckJobs() throws Exception {
+        Doc doc = simulation(BOB);
+        long stuck = accepted("csv", csv(doc.simKey()));
+        long recent = accepted("csv", csv(doc.simKey()));
+        assertTrue(db().claim(stuck));
+        try (var con = agroalConnectionFactory.getConnection(new Object());
+             var ps = con.prepareStatement("UPDATE vc_exportjob SET updateDate = updateDate - INTERVAL '6 hours' WHERE id = ?")) {
+            ps.setLong(1, stuck);
+            ps.executeUpdate();
+            con.commit();
+        }
+        runner.failStaleJobs();
+        assertEquals(ExportJobRecord.State.FAILED, row(stuck).state());
+        assertEquals(ExportV2Runner.STALE_PROBLEM, row(stuck).problem());
+        assertEquals(ExportJobRecord.State.ASSEMBLING, row(recent).state());
+        Response status = bob().get("/api/v2/data/exports/" + stuck);
+        assertEquals("failed", status.jsonPath().getString("state"));
+    }
+
     // ------------------------------------------------------------------ what is not run
 
     /** A publish that timed out failed the row, and the broker delivered the message later: never run. */
@@ -367,6 +406,7 @@ public class ExportV2RunnerTest {
         runAndWait(id);
         ExportJobRecord r = row(id);
         assertEquals(ExportJobRecord.State.FAILED, r.state());
+        assertEquals("No such simulation, or not one you can read.", r.problem());
         assertFalse(Files.exists(exportDir.resolve(Long.toString(id)).resolve(id + ".zip")), "nothing exported");
     }
 
@@ -380,8 +420,15 @@ public class ExportV2RunnerTest {
         ExportJobRecord r = awaitFinal(id, Duration.ofSeconds(10));
         assertEquals(ExportJobRecord.State.FAILED, r.state());
         assertEquals("The export did not finish within 1 ms.", r.problem());
-        Thread.sleep(3000);   // the export itself goes on; its completion must not move the row
+        // the export thread was interrupted; whether it stops or finishes, its end must not move the row
+        long until = System.currentTimeMillis() + 60_000;
+        while (runner.runningForTesting() > 0 && System.currentTimeMillis() < until) {
+            Thread.sleep(50);
+        }
+        assertEquals(0, runner.runningForTesting(), "the export ended");
+        Thread.sleep(500);   // the writer thread has had the export's last event
         assertEquals(ExportJobRecord.State.FAILED, row(id).state());
+        assertEquals("The export did not finish within 1 ms.", row(id).problem());
     }
 
     /** N5 under random keys is a later step: a v2 N5 job fails rather than writing where X3 cannot serve it. */

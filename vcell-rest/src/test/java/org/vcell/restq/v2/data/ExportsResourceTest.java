@@ -145,10 +145,15 @@ public class ExportsResourceTest {
     static class RecordingPublisher extends ExportRequestPublisher {
         final List<ExportRequestV2Message> sent = new CopyOnWriteArrayList<>();
         volatile boolean refuse;
+        /** Runs before a refusal: the export pod taking the job while the publish has not confirmed. */
+        volatile java.util.function.LongConsumer beforeRefusal;
 
         @Override
         public void publish(ExportRequestV2Message message) throws PublishFailedException {
             if (refuse) {
+                if (beforeRefusal != null) {
+                    beforeRefusal.accept(Long.parseLong(message.exportJobId()));
+                }
                 throw new PublishFailedException("refused (test)", null);
             }
             sent.add(message);
@@ -781,6 +786,29 @@ public class ExportsResourceTest {
         assertEquals(200, same.statusCode(), same.asString());
         same.then().body("state", equalTo("failed"));
         assertEquals(202, post(Caller.BOB, "gif", image(sim, v, SLICE, RENDERING, null), "k2").statusCode());
+    }
+
+    /**
+     * The publish did not confirm in time, but the broker delivered and the export pod claimed the job meanwhile: the
+     * job is running, so the answer is the 202 and the row is left to the pod (the review of #2570). The negative
+     * control is {@link #aBrokerRefusalFailsTheJob}: unclaimed, the job fails with a 503.
+     */
+    @Test
+    public void aPublishTimeoutAfterThePodClaimedTheJobIsAccepted() throws Exception {
+        KeyValue sim = bobsSimulation();
+        String v = variable(sim);
+        publisher.refuse = true;
+        publisher.beforeRefusal = id -> {
+            try {
+                assertTrue(db().claim(id));
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        };
+        Response r = post(Caller.BOB, "gif", image(sim, v, SLICE, RENDERING, null));
+        assertEquals(202, r.statusCode(), r.asString());
+        assertEquals(ExportJobRecord.State.STARTED,
+                db().get(Long.parseLong(r.jsonPath().getString("exportJobId")), SITE).state());
     }
 
     // ------------------------------------------------------------------ X2
