@@ -16,10 +16,8 @@ import cbit.vcell.model.ReactionQuerySpec;
 import cbit.vcell.model.ReactionStepInfo;
 import cbit.vcell.modeldb.BioModelTable;
 import cbit.vcell.modeldb.DatabaseServerImpl;
-import cbit.vcell.modeldb.ModelTable;
 import cbit.vcell.modeldb.ReactStepTable;
 import cbit.vcell.modeldb.SpeciesContextModelTable;
-import cbit.vcell.modeldb.UserTable;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.apache.logging.log4j.LogManager;
@@ -67,8 +65,8 @@ import org.vcell.util.document.VersionableType;
  *       ({@link AccessPolicy#canReadPhysiology}), never by the model row's own privacy, which is not maintained when
  *       a BioModel is shared or published.</li>
  *   <li><b>Species-name matches</b> (B9 b) list only the BioModel versions the caller can read
- *       ({@link AccessPolicy#listPredicate}); RPC listed every matching version, readable or not. The patterns match
- *       case-insensitively: RPC lowered the names but not the patterns, so a pattern with a capital matched nothing.</li>
+ *       ({@link AccessPolicy#listPredicate}), as RPC does. The patterns match case-insensitively: RPC lowers the
+ *       names but not the patterns, so a pattern with a capital matches nothing there.</li>
  *   <li><b>Bounds:</b> every result is capped ({@code limit}) and says when it was cut ({@code truncated}). The
  *       dictionary search's {@code limit} counts names, as RPC's {@code rowLimit} does.</li>
  * </ul>
@@ -283,33 +281,22 @@ public class DictionaryService {
         List<FieldError> errors = SimulationIds.validate("reactionId", reactionId);
         refuse(errors);
         long key = Long.parseLong(reactionId);
-        Object[] found = read(con -> {
+        KeyValue modelKey = read(con -> {
             ReactStepTable rs = ReactStepTable.table;
-            ModelTable m = ModelTable.table;
-            UserTable u = UserTable.table;
-            String sql = "SELECT r." + rs.modelRef.getUnqualifiedColName() + ", m." + m.ownerRef.getUnqualifiedColName()
-                    + ", u." + u.userid.getUnqualifiedColName()
-                    + " FROM " + rs.getTableName() + " r, " + m.getTableName() + " m, " + u.getTableName() + " u"
-                    + " WHERE r." + rs.id.getUnqualifiedColName() + " = ? AND m." + m.id.getUnqualifiedColName()
-                    + " = r." + rs.modelRef.getUnqualifiedColName() + " AND u." + u.id.getUnqualifiedColName()
-                    + " = m." + m.ownerRef.getUnqualifiedColName();
+            String sql = "SELECT " + rs.modelRef.getUnqualifiedColName() + " FROM " + rs.getTableName()
+                    + " WHERE " + rs.id.getUnqualifiedColName() + " = ?";
             try (PreparedStatement ps = con.prepareStatement(sql)) {
                 ps.setLong(1, key);
                 try (ResultSet r = ps.executeQuery()) {
-                    if (!r.next()) {
-                        return null;
-                    }
-                    // the model's key and its owner
-                    return new Object[]{new KeyValue(r.getBigDecimal(1)),
-                            new User(r.getString(3), new KeyValue(r.getBigDecimal(2)))};
+                    return r.next() ? new KeyValue(r.getBigDecimal(1)) : null;
                 }
             }
         });
-        if (found == null || !accessPolicy.canReadPhysiology(caller, (KeyValue) found[0])) {
+        if (modelKey == null || !accessPolicy.canReadPhysiology(caller, modelKey)) {
             throw new ProblemException(ProblemType.NOT_FOUND, "No reaction " + reactionId + " that you can read.");
         }
-        // the access was decided above, by reach; the model is loaded as its owner
-        return databaseServer.getReactionStepAsModel((User) found[1], new KeyValue(reactionId));
+        // the access was decided above, by reach; the server method decides it again, by the same rule, as for RPC
+        return databaseServer.getReactionStepAsModel(caller, new KeyValue(reactionId));
     }
 
     // ------------------------------------------------------------------ helpers

@@ -38,6 +38,7 @@ import org.apache.logging.log4j.Logger;
 import org.jdom2.Element;
 import org.vcell.access.AccessPolicy;
 import org.vcell.access.RpcDataReadAccess;
+import org.vcell.access.RpcDictionaryReadAccess;
 import org.vcell.db.ConnectionFactory;
 import org.vcell.db.KeyFactory;
 import org.vcell.util.BigString;
@@ -63,6 +64,7 @@ public class DatabaseServerImpl {
 	private final ConnectionFactory conFactory;
 	private AccessPolicy accessPolicy = null;   // created on first use: few instances ever need it
 	private RpcDataReadAccess rpcDataReadAccess = null;   // likewise
+	private RpcDictionaryReadAccess rpcDictionaryReadAccess = null;   // likewise
 	private ServerDocumentManager serverDocumentManager = new ServerDocumentManager(this);
 
 	public enum OrderBy {
@@ -119,6 +121,17 @@ public synchronized RpcDataReadAccess getRpcDataReadAccess() {
 		rpcDataReadAccess = new RpcDataReadAccess(getAccessPolicy(), conFactory);
 	}
 	return rpcDataReadAccess;
+}
+
+/**
+ * Read access for the dictionary methods that return saved model content, decided with this instance's
+ * {@link AccessPolicy} (and its cache).
+ */
+private synchronized RpcDictionaryReadAccess getRpcDictionaryReadAccess() {
+	if (rpcDictionaryReadAccess == null) {
+		rpcDictionaryReadAccess = new RpcDictionaryReadAccess(getAccessPolicy(), conFactory);
+	}
+	return rpcDictionaryReadAccess;
 }
 
 /**
@@ -540,6 +553,9 @@ public DBSpecies getBoundSpecies(User user, DBFormalSpecies dbfs) throws DataAcc
 public DBFormalSpecies[] getDatabaseSpecies(User argUser,String likeString,boolean isBound,FormalSpeciesType speciesType,int restrictSearch,int rowLimit, boolean bOnlyUser) throws DataAccessException{
 	try {
 		if (lg.isTraceEnabled()) lg.trace("DatabaseServerImpl.getDatabaseSpecies");
+		if (speciesType instanceof FormalSpeciesType.MatchSearchFormalSpeciesType matchSearch) {
+			return getSpeciesNameMatches(argUser, matchSearch);
+		}
 		return dictionaryTop.getDatabaseSpecies(true,argUser,likeString,isBound,speciesType,restrictSearch,rowLimit,bOnlyUser);
 	} catch (SQLException e) {
 		lg.error(e.getMessage(),e);
@@ -548,6 +564,30 @@ public DBFormalSpecies[] getDatabaseSpecies(User argUser,String likeString,boole
 		lg.error(e.getMessage(),e);
 		throw new DataAccessException(e.getClass().getName()+": "+e.getMessage());
 	}
+}
+
+
+/**
+ * The species-name search of {@link #getDatabaseSpecies}: the BioModel versions {@code caller} can read whose model
+ * has a species matching every criterion, as one {@link DBFormalSpecies.MatchedVCDocumentsFromSearch}; null when
+ * there are no criteria or no such version.
+ */
+private DBFormalSpecies[] getSpeciesNameMatches(User caller, FormalSpeciesType.MatchSearchFormalSpeciesType matchSearch)
+		throws DataAccessException {
+	String[] criteria = matchSearch.getMatchCriterias();
+	if (criteria == null || criteria.length == 0) {
+		return null;
+	}
+	List<KeyValue> keys = getRpcDictionaryReadAccess().speciesNameMatches(caller, criteria);
+	if (keys.isEmpty()) {
+		return null;
+	}
+	java.util.ArrayList<VCDocumentInfo> matched = new java.util.ArrayList<>();
+	for (KeyValue key : keys) {
+		Version version = new Version(key, null, null, null, null, null, null, null, null);
+		matched.add(new BioModelInfo(version, (BioModelChildSummary) null, null));
+	}
+	return new DBFormalSpecies[]{new DBFormalSpecies.MatchedVCDocumentsFromSearch(matched)};
 }
 
 
@@ -729,12 +769,16 @@ public Preference[] getPreferences(User user) throws DataAccessException {
 
 
 /**
- * getReactionStepFromRXid method comment.
+ * The model that contains reaction {@code reactionStepKey}, as VCML, when {@code user} can read a BioModel version
+ * that links it ({@link RpcDictionaryReadAccess#canReadReactionModel}). Any other reaction is answered exactly as an
+ * unknown one.
  */
 public String getReactionStepAsModel(User user, KeyValue reactionStepKey) throws DataAccessException {
 	try {
 		if (lg.isTraceEnabled()) lg.trace("DatabaseServerImpl.getReactionStepAsModel");
-		Model model =  dbTop.getReactionStepAsModel(new QueryHashtable(), user,reactionStepKey,true);
+		Model model = getRpcDictionaryReadAccess().canReadReactionModel(user, reactionStepKey)
+				? dbTop.getReactionStepAsModel(new QueryHashtable(), user, reactionStepKey, true)
+				: null;
 		Element element = new Xmlproducer(true).getXML(model);
 		String str = XmlUtil.xmlToString(element, false);
 		return str;
