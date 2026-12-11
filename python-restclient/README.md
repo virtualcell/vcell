@@ -170,6 +170,8 @@ Class | Method | HTTP request | Description
 *SimulationDataApi* | [**get_nfsim_species**](docs/SimulationDataApi.md#get_nfsim_species) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/nfsim-species | Get an NFSim run&#39;s species at its end
 *SimulationDataApi* | [**get_non_spatial_table**](docs/SimulationDataApi.md#get_non_spatial_table) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/tables/{table} | Get a table of a job&#39;s non-spatial results
 *SimulationDataApi* | [**get_particles**](docs/SimulationDataApi.md#get_particles) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/particles | Get the particle positions at one saved time
+*SimulationDataApi* | [**get_post_processing_image**](docs/SimulationDataApi.md#get_post_processing_image) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/post-processing/images/{variable} | Get a post-processing image at one post-processing time
+*SimulationDataApi* | [**get_post_processing_info**](docs/SimulationDataApi.md#get_post_processing_info) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/post-processing | Get a job&#39;s post-processing results: times, statistics, images
 *SimulationDataApi* | [**get_vtu_field_values**](docs/SimulationDataApi.md#get_vtu_field_values) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/vtu/field-values | Get the values of one VTU variable at one saved time
 *SimulationDataApi* | [**get_vtu_meshes**](docs/SimulationDataApi.md#get_vtu_meshes) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/vtu/meshes | Get a job&#39;s VTU meshes at one saved time
 *SimulationDataApi* | [**get_vtu_variables**](docs/SimulationDataApi.md#get_vtu_variables) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/vtu/variables | Get the variables of a job&#39;s VTU meshes
@@ -182,6 +184,7 @@ Class | Method | HTTP request | Description
 *SimulationDataApi* | [**query_field_data_time_series**](docs/SimulationDataApi.md#query_field_data_time_series) | **POST** /api/v2/data/field-data/{fieldDataId}/time-series/query | Get the values of field data at element indexes over saved times
 *SimulationDataApi* | [**query_field_values**](docs/SimulationDataApi.md#query_field_values) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/field-values/query | Get the values of one variable at one saved time, with functions of the caller&#39;s own
 *SimulationDataApi* | [**query_line_scan**](docs/SimulationDataApi.md#query_line_scan) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/line-scan/query | Get the values along a sampled curve at one saved time
+*SimulationDataApi* | [**query_post_processing_time_series**](docs/SimulationDataApi.md#query_post_processing_time_series) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/post-processing/time-series/query | Get post-processing image values at pixels over post-processing times
 *SimulationDataApi* | [**query_region_statistics**](docs/SimulationDataApi.md#query_region_statistics) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/region-statistics/query | Get statistics of element regions over saved times
 *SimulationDataApi* | [**query_time_series**](docs/SimulationDataApi.md#query_time_series) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/time-series/query | Get the values at element indexes over saved times
 *SimulationsApi* | [**get_simulation_run**](docs/SimulationsApi.md#get_simulation_run) | **GET** /api/v2/simulations/{simulationId}/runs/{runId} | Get a run of a simulation
@@ -326,6 +329,13 @@ Class | Method | HTTP request | Description
  - [ParticleSpecies](docs/ParticleSpecies.md)
  - [Particles](docs/Particles.md)
  - [PointSpec](docs/PointSpec.md)
+ - [PostProcessingImage](docs/PostProcessingImage.md)
+ - [PostProcessingImageValues](docs/PostProcessingImageValues.md)
+ - [PostProcessingInfo](docs/PostProcessingInfo.md)
+ - [PostProcessingStatistic](docs/PostProcessingStatistic.md)
+ - [PostProcessingTimeSeries](docs/PostProcessingTimeSeries.md)
+ - [PostProcessingTimeSeriesColumn](docs/PostProcessingTimeSeriesColumn.md)
+ - [PostProcessingTimeSeriesQuery](docs/PostProcessingTimeSeriesQuery.md)
  - [Preference](docs/Preference.md)
  - [Preferences](docs/Preferences.md)
  - [PreviewRep](docs/PreviewRep.md)

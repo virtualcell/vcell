@@ -164,6 +164,13 @@ model/parameter-description.ts
 model/particle-species.ts
 model/particles.ts
 model/point-spec.ts
+model/post-processing-image-values.ts
+model/post-processing-image.ts
+model/post-processing-info.ts
+model/post-processing-statistic.ts
+model/post-processing-time-series-column.ts
+model/post-processing-time-series-query.ts
+model/post-processing-time-series.ts
 model/preference.ts
 model/preferences.ts
 model/preview-rep.ts

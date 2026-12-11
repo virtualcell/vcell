@@ -11,6 +11,7 @@ Name | Type | Description | Notes
 **langevin_trajectory** | **bool** | True when a SpringSaLaD (Langevin) trajectory of the first run was saved (read it at …/langevin-trajectory). | 
 **langevin_site_ids** | **bool** | True when the names of the trajectory&#39;s sites were saved (read them at …/langevin-trajectory/site-ids). | 
 **vtu** | **bool** | True when the dataset has VTU meshes (read them at …/vtu/variables, …/vtu/meshes and …/vtu/field-values): Chombo results saved in Chombo&#39;s format, and moving boundary results. False for every other result, including Chombo results saved only in VCell&#39;s format. | 
+**post_processing** | **bool** | True when the run saved post-processing results (statistics and images of a data-processing step; read them at …/post-processing). | 
 
 ## Example
 
