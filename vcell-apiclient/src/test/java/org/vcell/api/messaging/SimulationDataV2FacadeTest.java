@@ -1727,6 +1727,36 @@ public class SimulationDataV2FacadeTest {
         assertEquals(List.of(), rpc.calls);
     }
 
+    /**
+     * CD-106 (2026-12-10): every size or work cap answers {@code 413} ({@code request-too-large} for the request,
+     * {@code too-large} for the work or the result), no longer {@code 400 too-many}. A time-series window or a line
+     * scan refused so is a {@link DataAccessException} with the server's text, final: not an
+     * {@link ObjectNotFoundException}, not the server-busy text, and not repeated over RPC.
+     */
+    @Test
+    public void aCapAnswered413IsTheServersTextAndNotAnRpc() throws Exception {
+        CartesianMesh mesh = mesh();
+        serveMesh(mesh, "mv1");
+        cbit.vcell.simdata.SpatialSelectionVolume selection = new cbit.vcell.simdata.SpatialSelectionVolume(
+                new cbit.vcell.geometry.CurveSelectionInfo(new cbit.vcell.geometry.PolyLine(new org.vcell.util.Coordinate[]{
+                        mesh.getCoordinateFromVolumeIndex(0), mesh.getCoordinateFromVolumeIndex(3)})), VariableType.VOLUME, mesh);
+        for (String slug : List.of("too-large", "request-too-large")) {
+            v2.timeSeries = q -> Reply.fail(problem(413, slug));
+            SimulationDataV2Facade f = timeSeriesFacade();
+            DataAccessException series = assertThrows(DataAccessException.class,
+                    () -> f.getTimeSeriesValues(null, ID, points(new int[]{1}, BACKGROUND)));
+            DataAccessException scan = assertThrows(DataAccessException.class,
+                    () -> f.getLineScan(null, ID, "C", 0.5, selection));
+            for (DataAccessException e : List.of(series, scan)) {
+                assertFalse(e instanceof ObjectNotFoundException, slug);
+                assertFalse(e instanceof ResultsNotAvailableYetException, slug);
+                assertTrue(e.getMessage().contains("detail of " + slug), e.getMessage());
+                assertFalse(e.getMessage().equals(org.vcell.api.mapping.problem.ProblemMapper.SERVER_BUSY), slug);
+            }
+        }
+        assertEquals(List.of(), rpc.calls, "no RPC fallback");
+    }
+
     /** A contour selection, and statistics of a region variable, stay on RPC. */
     @Test
     public void contoursAndRegionVariableStatisticsAreRpcs() throws Exception {
