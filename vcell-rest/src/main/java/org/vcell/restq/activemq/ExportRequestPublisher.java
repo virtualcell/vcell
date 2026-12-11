@@ -13,10 +13,11 @@ import org.eclipse.microprofile.reactive.messaging.Channel;
 import org.eclipse.microprofile.reactive.messaging.Emitter;
 
 /**
- * Publishes v2 export requests ({@link ExportRequestV2Message}) on Artemis {@code export-request}, the export pod's queue
- * (docs/api-v2-exports-postprocessing-design.md §4.3, EX-2), through channel {@value #CHANNEL}: rest-data's own channel,
- * runtime-configured on every vcell-rest build (the v1 channel {@code publisher-export-request} exists only in the
- * exporter build). The address is the one the export pod consumes ({@code application.properties}).
+ * Publishes v2 export requests ({@link ExportRequestV2Message}) to the export pod on Artemis address
+ * {@code export.request.v2} (docs/api-v2-exports-postprocessing-design.md §4.3, EX-2), through channel {@value #CHANNEL}:
+ * rest-data's own channel, runtime-configured on every vcell-rest build (the v1 channel {@code publisher-export-request}
+ * exists only in the exporter build). The export pod consumes it on {@code subscriber-export-request-v2}. It is not the
+ * v1 address, whose broker settings drop a request nobody takes within 100 ms ({@code application.properties}).
  *
  * <p>{@link #publish} returns once the broker has accepted the message, or throws: the endpoint then marks the job
  * {@code failed} and answers {@code 503} (§4.8), so a job the broker never took is never left {@code assembling}.

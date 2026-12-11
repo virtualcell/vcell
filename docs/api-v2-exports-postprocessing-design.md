@@ -544,6 +544,10 @@ desktop ◀─listMyEvents── export-job events      desktop ◀─GET X2─�
   publisher for it (a runtime-enabled channel, as `rest` has for optimization); the export pod's consumer handles both
   v1 messages and v2 messages (a `version` field on the message). The JMS/ActiveMQ Classic path in the data pod gets
   no v2 traffic (MESSAGING.md: no investment in Classic).
+  _Changed 2026-12-11:_ v2 requests travel on an Artemis address of their own, `export.request.v2` (anycast, broker
+  defaults), consumed by the export pod's `subscriber-export-request-v2`. Measured: the v1 address's settings in
+  vcell-fluxcd's broker.xml drop any request no consumer takes within 100 ms, and share out the requests sent while
+  the export pod is down among two queues nobody reads (MESSAGING.md §5). The v1 consumer still runs a v2 message.
 - **The consumer registers the job's owner** with SEEC (today only the producer does, `addExportJobToQueue`, in the
   same pod). Without it `fireExportEvent` throws "Did not find entry", so this is a required change, tested.
 - **Row updates** go with the event writer: the same hand-off thread that writes `vc_eventlog` also updates the job
@@ -912,7 +916,7 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
    _Built 2026-12-11 (rest-data side):_ `ExportsResource` (twelve X1 operations, X2, X3), `ExportJobsService`,
    `ExportBodyLimit` (switch, sign-in, `411` and `413` before the body is read), `ExportRequestPublisher` on its own
    channel `publisher-export-request-v2` to `export.request.queue` (the address the export pod's subscriber consumes on
-   deployed sites), `vcell.api.data.exports.enabled` (default off). The message carries only `version`, the job id,
+   deployed sites; _changed 2026-12-11:_ to `export.request.v2`, §4.3), `vcell.api.data.exports.enabled` (default off). The message carries only `version`, the job id,
    the site and the format: the export pod reads the request from the row. The v1 consumer acks and logs a v2 message
    until step 4's consumer handles it (a v1 parse would run it with null fields). Choices made while building: access
    is decided by resolving each simulation with its first job, and every other job index is checked against the job
