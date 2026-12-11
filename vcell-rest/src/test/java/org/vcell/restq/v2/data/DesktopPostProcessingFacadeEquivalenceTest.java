@@ -445,10 +445,26 @@ public class DesktopPostProcessingFacadeEquivalenceTest {
                 idx[v][i] = (int) ((i * 7919L + v) % size);
             }
         }
+        // every time; and every other time, so that a window starting after the first is re-selected with step 2
+        for (int step : new int[] {2, 1}) {
+            aSplitSeries(name, w, vars, idx, times, pixels, step);
+        }
+        // only the comparison called RPC
+        assertEquals(List.of("DataProcessingOutputInfoOP", "DataProcessingOutputTimeSeriesOP",
+                "DataProcessingOutputTimeSeriesOP"), w.rpc().calls);
+    }
+
+    private void aSplitSeries(String name, Wired w, String[] vars, int[][] idx, double[] times, long pixels, int step)
+            throws Exception {
+        int n = vars.length;
+        name = name + " step " + step;
         DataOperation op = new DataOperation.DataProcessingOutputTimeSeriesOP(w.id(),
-                new TimeSeriesJobSpec(vars, idx, null, times[0], 1, times[times.length - 1], null), null, times);
+                new TimeSeriesJobSpec(vars, idx, null, times[0], step, times[times.length - 1], null), null, times);
         byte[] expected = serialized(w.rpc().doDataOperation(op));
+        int selectedTimes = (times.length + step - 1) / step;
         try {
+            w.facade().setTimeSeriesLimitsForTesting(PostProcessingV2Facade.MAX_VARIABLES,
+                    PostProcessingV2Facade.MAX_INDICES, PostProcessingV2Facade.MAX_BODY_BYTES, 1L << 25, 1L << 22);
             w.v2Calls().clear();
             assertArrayEquals(expected, serialized(w.facade().doDataOperation(op)), name + ": over the caps on one call");
             long p3 = w.v2Calls().stream().filter("P3"::equals).count();
@@ -460,7 +476,7 @@ public class DesktopPostProcessingFacadeEquivalenceTest {
                     PostProcessingV2Facade.MAX_BODY_BYTES, 2 * pixels, 1L << 22);
             w.v2Calls().clear();
             assertArrayEquals(expected, serialized(w.facade().doDataOperation(op)), name + ": over the work cap");
-            assertTrue(w.v2Calls().stream().filter("P3"::equals).count() >= (long) (n / 2) * times.length / 2,
+            assertTrue(w.v2Calls().stream().filter("P3"::equals).count() >= (long) (n / 2) * selectedTimes / 2,
                     name + ": windows of times " + w.v2Calls());
 
             // the negative controls: one call over the work cap, and one call over the query caps, are refused
@@ -474,8 +490,6 @@ public class DesktopPostProcessingFacadeEquivalenceTest {
         } finally {
             store.setPostProcessingLimitsForTesting(null, null, null);
         }
-        // only the comparison called RPC
-        assertEquals(List.of("DataProcessingOutputInfoOP", "DataProcessingOutputTimeSeriesOP"), w.rpc().calls);
     }
 
     static Stream<String> imageFixtures() {

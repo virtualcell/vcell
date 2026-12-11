@@ -334,7 +334,19 @@ public final class PostProcessingV2Facade {
         }
         // one or more P3 calls: the query's variables and indices in pieces within P3's caps, each over windows of
         // whole times within the work and result sizes (as the time series' windows), put back together in place
-        for (List<Piece> request : requests(variables, indices)) {
+        long[] pixels = new long[variables.length];
+        for (int v = 0; v < variables.length; v++) {
+            PostProcessingImage image = PostProcessingMapper.imageOf(dto, variables[v]);
+            pixels[v] = image == null ? 1 : PostProcessingMapper.pixelCount(image);
+        }
+        // windows that do not start at the selection's first time are re-selected by the server by value, which gives
+        // back the same indexes only for strictly increasing times; otherwise each call reads the whole selection
+        boolean increasing = true;
+        for (int k = 1; k < times.length; k++) {
+            increasing &= times[k] > times[k - 1];
+        }
+        int calls = 0;
+        for (List<Piece> request : requests(variables, indices, pixels)) {
             long workPerTime = 0;
             long valuesPerTime = 0;
             for (Piece piece : request) {
@@ -342,11 +354,20 @@ public final class PostProcessingV2Facade {
                 workPerTime += image == null ? 1 : PostProcessingMapper.pixelCount(image);
                 valuesPerTime += piece.to() - piece.from();
             }
-            int perWindow = (int) Math.max(1, Math.min(selected.size(),
+            int perWindow = !increasing ? selected.size() : (int) Math.max(1, Math.min(selected.size(),
                     Math.min(windowWork / Math.max(1, workPerTime), windowValues / Math.max(1, valuesPerTime))));
             for (int k0 = 0; k0 < selected.size(); k0 += perWindow) {
                 int k1 = Math.min(selected.size(), k0 + perWindow);
                 read(id, dto, variables, indices, request, selected.subList(k0, k1), step, k0, values);
+                calls++;
+            }
+        }
+        if (calls > 1) {
+            // RPC reads the file once; several calls must have read one run: the results' version after the last call
+            // is the one P1 was read at (a re-run with the same times would pass every call's check of the times)
+            PostProcessingInfo after = requireCatalogue(id);
+            if (!java.util.Objects.equals(after.postProcessingVersion(), dto.postProcessingVersion())) {
+                throw changed(id);
             }
         }
         return new DataOperationResults.DataProcessingOutputTimeSeriesValues(id,
@@ -360,21 +381,26 @@ public final class PostProcessingV2Facade {
     /**
      * The query in P3 calls: variables in order, each one's indices in order, a call closed when another piece would
      * take it past {@link #maxVariables} variables, {@link #maxIndices} indices or {@link #maxBodyBytes} of body
-     * (counted as the body's JSON, with room to spare). Variables without indices are answered locally.
+     * (counted as the body's JSON, with room to spare), or another variable past {@link #windowWork} pixels per time. Variables without indices are answered locally.
      */
-    List<List<Piece>> requests(String[] variables, int[][] indices) {
+    List<List<Piece>> requests(String[] variables, int[][] indices, long[] pixels) {
         List<List<Piece>> requests = new ArrayList<>();
         List<Piece> current = new ArrayList<>();
         long bytes = BODY_OVERHEAD;
+        long work = 0;
         int count = 0;
+        // a call always takes at least one index: a single name too long for the body (thousands of characters) is
+        // sent and refused by the server, which no image name is
         for (int v = 0; v < variables.length; v++) {
             int from = 0;
             for (int i = 0; i < indices[v].length; i++) {
                 long more = String.valueOf(indices[v][i]).length() + 1;
                 boolean opening = i == from;   // this index opens the variable's piece in the call
                 long opened = opening ? variables[v].length() * 6L + 16 : 0;   // a name, quoted and escaped at worst
+                // a call reads each of its variables' whole images per time: within windowWork for one time, so that
+                // a window of one time is never over the server's work cap (a single image over it cannot be split)
                 if (count > 0 && (count + 1 > maxIndices || bytes + more + opened > maxBodyBytes
-                        || (opening && current.size() + 1 > maxVariables))) {
+                        || (opening && (current.size() + 1 > maxVariables || work + pixels[v] > windowWork)))) {
                     if (i > from) {
                         current.add(new Piece(v, from, i));
                     }
@@ -382,8 +408,12 @@ public final class PostProcessingV2Facade {
                     current = new ArrayList<>();
                     bytes = BODY_OVERHEAD;
                     count = 0;
+                    work = 0;
                     from = i;
                     opened = variables[v].length() * 6L + 16;
+                }
+                if (opened > 0) {
+                    work += pixels[v];
                 }
                 bytes += more + opened;
                 count++;

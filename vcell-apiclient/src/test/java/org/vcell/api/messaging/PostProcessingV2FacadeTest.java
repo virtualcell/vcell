@@ -286,11 +286,15 @@ public class PostProcessingV2FacadeTest {
                 String[] variables = new String[n];
                 int[][] indices = new int[n][];
                 for (int v = 0; v < n; v++) {
-                    variables[v] = "image" + random.nextInt(40);
+                    // names the body escapes too: quotes, backslashes, control characters, non-ASCII
+                    variables[v] = random.nextInt(3) == 0 ? "im\"a\\ge\u0001\u00e9\u4e2d" + random.nextInt(40)
+                            : "image" + random.nextInt(40);
                     indices[v] = random.ints(random.nextInt(4) == 0 ? 0 : random.nextInt(caps[1] * 3 + 1), 0, 10_000_000)
                             .toArray();
                 }
-                List<List<PostProcessingV2Facade.Piece>> requests = facade.requests(variables, indices);
+                long[] pixels = new long[n];
+                java.util.Arrays.fill(pixels, 1);
+                List<List<PostProcessingV2Facade.Piece>> requests = facade.requests(variables, indices, pixels);
                 int v = 0, i = 0;
                 for (List<PostProcessingV2Facade.Piece> request : requests) {
                     assertTrue(!request.isEmpty() && request.size() <= caps[0], "variables " + request);
@@ -330,7 +334,16 @@ public class PostProcessingV2FacadeTest {
         java.util.Arrays.fill(indices, new int[] {1});
         facade.setTimeSeriesLimitsForTesting(PostProcessingV2Facade.MAX_VARIABLES, PostProcessingV2Facade.MAX_INDICES,
                 PostProcessingV2Facade.MAX_BODY_BYTES, Long.MAX_VALUE, Long.MAX_VALUE);
-        assertEquals(2, facade.requests(variables, indices).size());
+        long[] ones = new long[17];
+        java.util.Arrays.fill(ones, 1);
+        assertEquals(2, facade.requests(variables, indices, ones).size());
+        // the pixels a call reads per time: a variable that would take it past the work per call opens another call
+        facade.setTimeSeriesLimitsForTesting(16, 65_536, PostProcessingV2Facade.MAX_BODY_BYTES, 10, Long.MAX_VALUE);
+        long[] fours = new long[17];
+        java.util.Arrays.fill(fours, 4);
+        List<List<PostProcessingV2Facade.Piece>> byWork = facade.requests(variables, indices, fours);
+        assertEquals(9, byWork.size(), "two variables of 4 pixels per call within 10");
+        assertTrue(byWork.stream().allMatch(r -> r.size() <= 2));
         assertFalse(org.vcell.api.mapping.data.PostProcessingMapper.validateQuery(new PostProcessingTimeSeriesQuery(
                 List.of(variables), java.util.Collections.nCopies(17, List.of(1)), 0, 0, null)).isEmpty());
     }
