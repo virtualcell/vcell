@@ -39,7 +39,25 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   produces inside the domain, so every NaN of a Chombo function is sent as missing (stated in the schema). The desktop is unaffected (it fills missing Chombo values
   with NaN, as RPC returns them).
 
+### Removed
+- Desktop: the numerics testing framework (File > Testing Framework..., shown only to the VCell test account) is
+  removed, with its window and the client calls it alone made (`getTestSuite`, `getTestSuiteInfos`,
+  `getSimulationXML` and the test-suite operations of `doTestSuiteOP`). The server's RPC handlers, their allowlist
+  entries and the testing framework's database tables and rows are kept (plan D-21, amended 2026-12-10). Picking a
+  geometry from another model is unaffected (it goes over `/api/v2`).
+- Desktop: the Simulation Jobs dialog no longer sends any query over RPC (`getSimpleJobStatus`). Its queries all go
+  over `/api/v2`; one that `/api/v2` cannot answer, or one made while not signed in, is refused with a message ("Sign
+  in to VCell to view your simulation jobs."), and the dialog now shows a failed query's own error (it used to show
+  a NullPointerException) (plan §5.1.1, G12).
+
 ### Fixed
+- VirtualFRAP's import of a VCell simulation's post-processing data failed ("Call isAllTimePoints or
+  isSpecificTimePoints before using this method"), and a 3D image would have imported its first plane rather than the
+  chosen slice: the post-processing reader again answers every time for an all-times request, and one slice or
+  specific indexes when asked (as before it was rewritten). Time series of post-processing variables read through
+  `SimulationData` get the values at their indexes again, not whole images. A post-processing image that is not
+  square again reports its width as x and its height as y (they were swapped, shearing the image in the
+  post-processing viewer, VirtualFRAP and exports; API v2's post-processing image sizes too).
 - API v2: a function that reads field data (`vcField`), stored with the results or defined in a query, now reserves
   the memory of resampling a field data set larger than the results' mesh (GET and `POST …/field-values/query`, time
   series and line scans), and its cached values and `ETag` change when the field data set it reads is replaced under the same
@@ -47,6 +65,13 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   for up to 20 minutes (CD-19).
 
 ### Notes for API consumers
+- `/api/v2` (additive): the species and reaction dictionary, a new tag **Dictionary** with feature
+  groups `dictionary.species` and `dictionary.reactions`: `GET /api/v2/dictionary/compounds`, `…/enzymes`,
+  `…/proteins`, `…/species-name-matches`, `…/reactions`, `…/reaction-sources` and `…/reactions/{reactionId}/model`
+  (thin v2 of the RPC methods `getDatabaseSpecies`, `getUserReactionDescriptions`, `getReactionStepInfos` and
+  `getReactionStepAsModel`). Signed-in callers with a linked account only, as over RPC. Compared with RPC, the
+  BioModel species-name search lists only versions the caller can read and ignores case, and a reaction's model is
+  readable when the caller can read a BioModel that contains it.
 - `/api/v2` (breaking, dev and stage only): `VariableKind`'s value `postprocessing` is now `post-processing`, spelled
   as in `FunctionOrigin` and `VtuDomainKind`. A client built before this reads the new value as `unknown`. An older
   8.3.x dev or stage desktop then lists a simulation's post-processing variables as variables of unknown type in the

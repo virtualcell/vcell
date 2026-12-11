@@ -1,5 +1,7 @@
 package cbit.vcell.simdata;
 
+import cbit.vcell.simdata.DataOperation.DataProcessingOutputDataValuesOP.DataIndexHelper;
+import cbit.vcell.simdata.DataOperation.DataProcessingOutputDataValuesOP.TimePointHelper;
 import cbit.vcell.simdata.DataOperationResults.DataProcessingOutputInfo.PostProcessDataType;
 import org.vcell.util.Extent;
 import org.vcell.util.ISize;
@@ -39,7 +41,9 @@ public class Hdf5DataProcessingReaderPure {
             varNames.add(imageMetadata.name);
             units.add(null);
             vtypes.add(PostProcessDataType.image);
-            isizes.add(new ISize(imageMetadata.shape[2],imageMetadata.shape[1],imageMetadata.shape[0]));  // shape is (z, y, x)
+            // shape is the dataset's dimensions reversed: (1, nx, ny) for 2D, (nz, nx, ny) for 3D (the solver writes (ny, nx)
+            // and (ny, nx, nz)), so x is shape[1] and y shape[2], as Hdf5DataProcessingReaderNative swapped them
+            isizes.add(new ISize(imageMetadata.shape[1],imageMetadata.shape[2],imageMetadata.shape[0]));
             origins.add(new Origin(imageMetadata.origin[0],imageMetadata.origin[1],imageMetadata.origin[2]));
             extents.add(new Extent(imageMetadata.extent[0],imageMetadata.extent[1],imageMetadata.extent[2]));
         }
@@ -63,9 +67,14 @@ public class Hdf5DataProcessingReaderPure {
     public DataOperationResults.DataProcessingOutputDataValues getDataProcessingOutput(DataOperation.DataProcessingOutputDataValuesOP dataValuesOp, File dataProcessingOutputFileHDF5) throws Exception {
         Hdf5PostProcessor.PostProcessing postProcessing = new Hdf5PostProcessor.PostProcessing(dataProcessingOutputFileHDF5.toPath());
         postProcessing.read();
-        // find indices of time dataValuesOp.getTimePointHelper().getTimePoints() in postProcessing.times
-        int[] timeIndices = new int[dataValuesOp.getTimePointHelper().getTimePoints().length];
-        for (int i = 0; i < timeIndices.length; i++) {
+        // every post-processing time (LoadFRAPData, FrapDataUtils), or the indices of the times asked for, found by ==
+        TimePointHelper timePointHelper = dataValuesOp.getTimePointHelper();
+        int[] timeIndices = new int[timePointHelper.isAllTimePoints() ? postProcessing.times.length
+                : timePointHelper.getTimePoints().length];
+        for (int i = 0; i < timeIndices.length && timePointHelper.isAllTimePoints(); i++) {
+            timeIndices[i] = i;
+        }
+        for (int i = 0; i < timeIndices.length && !timePointHelper.isAllTimePoints(); i++) {
             timeIndices[i] = -1;
             for (int j = 0; j < postProcessing.times.length; j++) {
                 if (postProcessing.times[j] == dataValuesOp.getTimePointHelper().getTimePoints()[i]){
@@ -92,7 +101,7 @@ public class Hdf5DataProcessingReaderPure {
                     }
                 }
             }
-            timeSpecificDataValues[count++] = values1D;
+            timeSpecificDataValues[count++] = selected(values1D, imageMetadata.shape[0], dataValuesOp.getDataIndexHelper());
         }
 
         return new DataOperationResults.DataProcessingOutputDataValues(
@@ -103,6 +112,30 @@ public class Hdf5DataProcessingReaderPure {
                 timeSpecificDataValues);
     }
 
+
+    /**
+     * The values {@code helper} asks for, as the reader answered before it was rewritten (Hdf5DataProcessingReaderNative):
+     * the whole image; one z plane; or the values at the given indexes, in their order. The image is the solver's buffer,
+     * x fastest, then y, then z, whatever its dataset's dimensions say (GaussianConvolutionDataGenerator writes 3D as
+     * (ny, nx, nz)), so a plane is the image's values divided by its {@code planes} (nz).
+     */
+    static double[] selected(double[] image, int planes, DataIndexHelper helper) {
+        if (helper == null || helper.isAllDataIndexes()) {
+            return image;
+        }
+        if (helper.isSingleSlice()) {
+            int xy = image.length / planes;
+            double[] slice = new double[xy];
+            System.arraycopy(image, helper.getSliceIndex() * xy, slice, 0, xy);
+            return slice;
+        }
+        int[] indexes = helper.getDataIndexes();
+        double[] out = new double[indexes.length];
+        for (int i = 0; i < indexes.length; i++) {
+            out[i] = image[indexes[i]];
+        }
+        return out;
+    }
 
     public DataOperationResults.DataProcessingOutputTimeSeriesValues getDataProcessingOutput(DataOperation.DataProcessingOutputTimeSeriesOP timeSeriesOp, File dataProcessingOutputFileHDF5) throws Exception {
         Hdf5PostProcessor.PostProcessing postProcessing = new Hdf5PostProcessor.PostProcessing(dataProcessingOutputFileHDF5.toPath());

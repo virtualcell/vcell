@@ -38,7 +38,8 @@ class DatasetOutputs(BaseModel):
     langevin_trajectory: StrictBool = Field(description="True when a SpringSaLaD (Langevin) trajectory of the first run was saved (read it at …/langevin-trajectory).", alias="langevinTrajectory")
     langevin_site_ids: StrictBool = Field(description="True when the names of the trajectory's sites were saved (read them at …/langevin-trajectory/site-ids).", alias="langevinSiteIds")
     vtu: StrictBool = Field(description="True when the dataset has VTU meshes (read them at …/vtu/variables, …/vtu/meshes and …/vtu/field-values): Chombo results saved in Chombo's format, and moving boundary results. False for every other result, including Chombo results saved only in VCell's format.")
-    __properties: ClassVar[List[str]] = ["particles", "nfsimMolecularConfigurations", "tables", "langevinTrajectory", "langevinSiteIds", "vtu"]
+    post_processing: StrictBool = Field(description="True when the run saved post-processing results (statistics and images of a data-processing step; read them at …/post-processing).", alias="postProcessing")
+    __properties: ClassVar[List[str]] = ["particles", "nfsimMolecularConfigurations", "tables", "langevinTrajectory", "langevinSiteIds", "vtu", "postProcessing"]
 
     model_config = {
         "populate_by_name": True,
@@ -98,7 +99,8 @@ class DatasetOutputs(BaseModel):
             "tables": obj.get("tables"),
             "langevinTrajectory": obj.get("langevinTrajectory"),
             "langevinSiteIds": obj.get("langevinSiteIds"),
-            "vtu": obj.get("vtu")
+            "vtu": obj.get("vtu"),
+            "postProcessing": obj.get("postProcessing")
         })
         return _obj
 

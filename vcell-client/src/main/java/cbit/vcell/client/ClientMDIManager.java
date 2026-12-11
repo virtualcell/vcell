@@ -49,8 +49,6 @@ import cbit.vcell.client.task.ClientTaskDispatcher;
 import cbit.vcell.client.desktop.WelcomePanel;
 import cbit.vcell.client.desktop.WelcomeWindow;
 import cbit.vcell.client.desktop.DocumentWindowAboutBox;
-import cbit.vcell.client.desktop.TestingFrameworkWindow;
-import cbit.vcell.client.desktop.TestingFrameworkWindowPanel;
 import cbit.vcell.client.desktop.TopLevelWindow;
 import org.vcell.api.server.ConnectionStatus;
 import cbit.vcell.client.server.SimStatusListener;
@@ -65,7 +63,6 @@ import cbit.vcell.field.gui.FieldDataWindow;
 public class ClientMDIManager implements MDIManager {
 	private static final Dimension JFRAME_SIZE = new Dimension(1280, 720); //HD 720p default
 	public final static String DATABASE_WINDOW_ID = "DatabaseWindow";
-	public final static String TESTING_FRAMEWORK_WINDOW_ID = "TestingFrameworkWindow";
 //	public final static String BIONETGEN_WINDOW_ID = "BioNetGenWindow";
 	public final static String FIELDDATA_WINDOW_ID = "FieldDataWindow";
 	public final static String WELCOME_WINDOW_ID = "WelcomeWindow";
@@ -143,7 +140,7 @@ public long closeWindow(String windowID) {
 				// dispose both window and manager
 				getManagersHash().remove(windowID);
 				getWindowsHash().remove(windowID);
-				if (manager instanceof DocumentWindowManager || manager instanceof TestingFrameworkWindowManager) {
+				if (manager instanceof DocumentWindowManager) {
 					getRequestManager().getAsynchMessageManager().removeSimStatusListener((SimStatusListener)manager);
 					getRequestManager().getAsynchMessageManager().removeExportListener((cbit.rmi.event.ExportListener)manager);
 					getRequestManager().getAsynchMessageManager().removeDataJobListener((cbit.rmi.event.DataJobListener)manager);
@@ -361,41 +358,11 @@ void createRecyclableWindows() {
 		// keep track of things
 		getManagersHash().put(DATABASE_WINDOW_ID, windowManager);
 	}
-	creators.put(TESTING_FRAMEWORK_WINDOW_ID, this::createTestingFramework);
 //	creators.put(BIONETGEN_WINDOW_ID,this::createBioNetGen);
 	creators.put(FIELDDATA_WINDOW_ID,this::createFieldData);
 }
 
-private void createTestingFramework( ) {
 
-	if (! getWindowsHash().containsKey(TESTING_FRAMEWORK_WINDOW_ID) /*&& currentUser!=null && currentUser.isTestAccount()*/) {
-		// make the window
-		TestingFrameworkWindow testingFrameworkWindow = new TestingFrameworkWindow();
-		TestingFrameworkWindowPanel testingFrameworkWindowPanel = new TestingFrameworkWindowPanel();
-		testingFrameworkWindow.setWorkArea(testingFrameworkWindowPanel);
-		testingFrameworkWindow.setSize(JFRAME_SIZE);
-		testingFrameworkWindow.setIconImage(VCellIcons.getJFrameImageIcon());
-		GeneralGuiUtils.centerOnScreen(testingFrameworkWindow);
-		// make the manager
-		TestingFrameworkWindowManager windowManager = new TestingFrameworkWindowManager(testingFrameworkWindowPanel, getRequestManager());
-		// keep track of things
-		getWindowsHash().put(TESTING_FRAMEWORK_WINDOW_ID, testingFrameworkWindow);
-		getManagersHash().put(TESTING_FRAMEWORK_WINDOW_ID, windowManager);
-		// get window ready
-		setCanonicalTitle(TESTING_FRAMEWORK_WINDOW_ID);
-		testingFrameworkWindow.setTestingFrameworkWindowManager(windowManager);
-		testingFrameworkWindowPanel.setTestingFrameworkWindowManager(windowManager);
-		blockWindow(TESTING_FRAMEWORK_WINDOW_ID);
-
-		// wiring up export and simStatus listener to update viewing simulations
-		getRequestManager().getAsynchMessageManager().addSimStatusListener(windowManager);
-		getRequestManager().getAsynchMessageManager().addExportListener(windowManager);
-		getRequestManager().getAsynchMessageManager().addDataJobListener(windowManager);
-
-		// listen for event when user clicks window close button
-		testingFrameworkWindow.addWindowListener(windowListener);
-	}
-}
 //private void createBioNetGen( ) {
 //
 //	if (! getWindowsHash().containsKey(BIONETGEN_WINDOW_ID) ) {
@@ -516,13 +483,6 @@ private RequestManager getRequestManager() {
 }
 
 
-/**
- * @return TestingFrameworkWindowManager if it's been created, null if it hasn't
- */
-public TestingFrameworkWindowManager getTestingFrameworkWindowManager() {
-	return (TestingFrameworkWindowManager) managersHash.get(TESTING_FRAMEWORK_WINDOW_ID);
-}
-
 
 /**
  * lazily get / create TopLevelWindowManager
@@ -623,8 +583,6 @@ public void setCanonicalTitle(java.lang.String windowID) {
 				((DocumentWindowManager)manager).getVCDocument(), ((DocumentWindowManager)manager).getUser());
 	} else if (manager instanceof DatabaseWindowManager) {
 		windowTitle = "Database Manager";
-	} else if (manager instanceof TestingFrameworkWindowManager) {
-		windowTitle = "VCell Testing Framework";
 	} else if (manager instanceof BNGWindowManager) {
 		windowTitle = "BioNetGen";
 	} else if (manager instanceof FieldDataWindowManager) {
@@ -694,16 +652,10 @@ public static void unBlockWindow(Component component) {
 public void updateConnectionStatus(ConnectionStatus connectionStatus) {
 	if (connectionStatus.getStatus() == ConnectionStatus.CONNECTED) {
 //		unBlockWindow(DATABASE_WINDOW_ID);
-		if (isTestAccount(connectionStatus)) {
-			unBlockWindow(TESTING_FRAMEWORK_WINDOW_ID);
-		}
 //		unBlockWindow(BIONETGEN_WINDOW_ID);
 		unBlockWindow(FIELDDATA_WINDOW_ID);
 	} else {
 //		blockWindow(DATABASE_WINDOW_ID);
-		if (isTestAccount(connectionStatus)) {
-			blockWindow(TESTING_FRAMEWORK_WINDOW_ID);
-		}
 //		blockWindow(BIONETGEN_WINDOW_ID);
 		blockWindow(FIELDDATA_WINDOW_ID);
 	}
@@ -718,15 +670,6 @@ public void updateConnectionStatus(ConnectionStatus connectionStatus) {
 		}
 	}
 }
-
-private static boolean isTestAccount(ConnectionStatus connectionStatus) {
-	String uname = connectionStatus.getUserName();
-	if (uname != null) {
-		return User.isTestAccount(connectionStatus.getUserName());
-	}
-	return false;
-}
-
 
 /**
  * Insert the method's description here.
