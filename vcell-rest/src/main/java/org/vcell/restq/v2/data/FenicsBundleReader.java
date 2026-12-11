@@ -490,8 +490,16 @@ public final class FenicsBundleReader {
         }
     }
 
-    /** {@code FenicsBundle}'s refusal of a request it cannot answer (a row past the arrays, mismatched rows): 400. */
+    /**
+     * {@code FenicsBundle}'s refusal of a request it cannot answer (a row past the arrays, mismatched rows): 400. One
+     * row over the reply's values ({@code FenicsBundle}'s "one row of …" refusal; B4's located samples, where the row's
+     * size is known only once its points are located) is a reply-size cap, {@code 413 too-large} (CD-106).
+     */
     private static ProblemException refused(RuntimeException e) {
+        if (e instanceof IllegalArgumentException && e.getMessage() != null && e.getMessage().startsWith("one row of ")) {
+            return new ProblemException(ProblemType.TOO_LARGE, "One row of this reply is more values than one JSON reply "
+                    + "may carry (" + e.getMessage() + ").");
+        }
         String code = e instanceof IndexOutOfBoundsException ? FieldError.OUT_OF_RANGE : FieldError.INVALID_VALUE;
         String field = e instanceof IndexOutOfBoundsException ? "rows" : "arrays";
         return invalid(field, code, e.getMessage() == null ? "The bundle cannot answer this request." : e.getMessage());
