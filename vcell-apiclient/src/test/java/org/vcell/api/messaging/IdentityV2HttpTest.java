@@ -49,6 +49,9 @@ public class IdentityV2HttpTest {
     /** Each request: method, path and Authorization. */
     private final List<String[]> requests = new CopyOnWriteArrayList<>();
     private volatile String myAccount = MY_ACCOUNT;
+    /** The legacy token request's answer status (200: the token), and its delay. */
+    private volatile int bearerTokenStatus = 200;
+    private volatile long bearerTokenDelayMillis = 0;
     private String previousIsHttp;
 
     @BeforeEach
@@ -62,7 +65,16 @@ public class IdentityV2HttpTest {
             int status = 200;
             String contentType = "application/json";
             byte[] body;
-            if (path.equals("/api/v1/users/bearerToken")) {
+            if (path.equals("/api/v1/users/bearerToken") && bearerTokenStatus != 200) {
+                status = bearerTokenStatus;
+                contentType = "application/problem+json";
+                body = "{\"type\":\"/api/problems/internal-error\",\"title\":\"t\",\"status\":500}".getBytes(StandardCharsets.UTF_8);
+            } else if (path.equals("/api/v1/users/bearerToken")) {
+                try {
+                    Thread.sleep(bearerTokenDelayMillis);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
                 body = ("{\"token\":\"legacy-token\",\"creationDateSeconds\":1,\"expireDateSeconds\":2,"
                         + "\"userId\":\"owner\",\"userKey\":\"17\"}").getBytes(StandardCharsets.UTF_8);
             } else if (path.equals("/api/v2/users/me")) {
@@ -162,6 +174,34 @@ public class IdentityV2HttpTest {
         VCellConnection again = connect(factory, true);
         anRpc(again);
         assertEquals(List.of("GET /api/v2/users/me", "POST /api/v1/users/bearerToken", "POST /api/v0/rpc"), paths());
+    }
+
+    @Test
+    public void switchOnConcurrentRpcsRequestTheLegacyTokenOnce() throws Exception {
+        VCellConnection connection = connect(factory(true), true);
+        requests.clear();
+        bearerTokenDelayMillis = 300;
+        List<Thread> threads = new java.util.ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            Thread thread = new Thread(() -> anRpc(connection));
+            threads.add(thread);
+            thread.start();
+        }
+        for (Thread thread : threads) {
+            thread.join(10_000);
+        }
+        assertEquals(1, paths().stream().filter(p -> p.equals("POST /api/v1/users/bearerToken")).count(), paths().toString());
+        assertEquals(4, paths().stream().filter(p -> p.equals("POST /api/v0/rpc")).count());
+    }
+
+    @Test
+    public void switchOnAFailedLegacyTokenIsNotAskedAgainForAMinute() throws Exception {
+        VCellConnection connection = connect(factory(true), true);
+        requests.clear();
+        bearerTokenStatus = 500;
+        anRpc(connection);
+        anRpc(connection);
+        assertEquals(List.of("POST /api/v1/users/bearerToken"), paths(), "asked once; the RPCs are not sent without it");
     }
 
     @Test

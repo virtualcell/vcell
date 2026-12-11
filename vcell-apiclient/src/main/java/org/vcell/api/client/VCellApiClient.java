@@ -553,25 +553,58 @@ public class VCellApiClient implements AutoCloseable {
 	 * legacy token is not requested now; the first RPC or v0 {@code /events} read of this connection requests it. Any
 	 * token of an earlier connection is dropped.
 	 */
-	public synchronized void requestLegacyTokenWhenNeeded() {
-		httpClientContext = HttpClientContext.create();
-		legacyTokenOnDemand = true;
+	public void requestLegacyTokenWhenNeeded() {
+		synchronized (legacyTokenLock) {
+			httpClientContext = HttpClientContext.create();
+			legacyTokenOnDemand = true;
+			lastLegacyTokenFailureNanos = null;
+		}
 	}
+
+	/**
+	 * Serializes the on-demand legacy token request (several RPC threads make one request). Its own lock, not this
+	 * client's: the sign-in methods synchronized on the client run on the Swing thread and must not wait for it.
+	 */
+	private final Object legacyTokenLock = new Object();
+	/** How long the on-demand legacy token request waits for its answer. */
+	static final java.time.Duration LEGACY_TOKEN_TIMEOUT = java.time.Duration.ofSeconds(30);
+	/** After a failed on-demand request, how long requests fail at once instead of asking again. */
+	static final java.time.Duration LEGACY_TOKEN_RETRY_AFTER = java.time.Duration.ofSeconds(60);
+	/** When the last on-demand request failed (monotonic); null if it did not. Guarded by legacyTokenLock. */
+	private Long lastLegacyTokenFailureNanos = null;
 
 	/** The legacy token for /api/v0: this connection's, requested now if it is requested on demand and not yet held. */
-	private synchronized String legacyToken() throws IOException {
-		String token = httpClientContext.getUserToken(String.class);
-		if (token == null && legacyTokenOnDemand) {
+	private String legacyToken() throws IOException {
+		if (!legacyTokenOnDemand) {
+			return httpClientContext.getUserToken(String.class);   // the identity switch off: as before
+		}
+		synchronized (legacyTokenLock) {
+			String token = httpClientContext.getUserToken(String.class);
+			if (token != null) {
+				return token;
+			}
+			long now = System.nanoTime();
+			if (lastLegacyTokenFailureNanos != null && now - lastLegacyTokenFailureNanos < LEGACY_TOKEN_RETRY_AFTER.toNanos()) {
+				throw new IOException("the legacy token for /api/v0 could not be requested a moment ago; asking again in "
+						+ LEGACY_TOKEN_RETRY_AFTER.toSeconds() + " s");
+			}
 			try {
-				token = getLegacyToken().getToken();
-			} catch (ApiException e) {
-				throw new IOException("the legacy token for /api/v0 could not be requested (HTTP " + e.getCode() + ")", e);
+				AccesTokenRepresentationRecord record =
+						new UsersResourceApi(withReadTimeout(apiClient, LEGACY_TOKEN_TIMEOUT)).getLegacyApiToken();
+				HttpClientContext context = HttpClientContext.create();
+				context.setUserToken(record.getToken());
+				httpClientContext = context;
+				lastLegacyTokenFailureNanos = null;
+				return record.getToken();
+			} catch (ApiException | RuntimeException e) {
+				lastLegacyTokenFailureNanos = now;
+				throw new IOException("the legacy token for /api/v0 could not be requested ("
+						+ (e instanceof ApiException a ? "HTTP " + a.getCode() : e.getMessage()) + ")", e);
 			}
 		}
-		return token;
 	}
 
-	public synchronized AccesTokenRepresentationRecord getLegacyToken() throws ApiException {
+	public AccesTokenRepresentationRecord getLegacyToken() throws ApiException {
 		UsersResourceApi usersResourceApi = new UsersResourceApi(apiClient);
 		AccesTokenRepresentationRecord accesTokenRepresentationRecord = usersResourceApi.getLegacyApiToken();
 
