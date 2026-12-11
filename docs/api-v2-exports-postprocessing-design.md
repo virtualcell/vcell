@@ -777,9 +777,12 @@ record PostProcessingTimeSeriesQuery(List<String> variables, List<List<Integer>>
 *As built (step 11, exports half, 2026-12-11; draft PR).* Behind `vcell.desktop.dataV2.exports` (and the master
 `vcell.desktop.dataV2`); installer gate `VCELL_DATAV2_EXPORTS_ENABLED`, on for dev and stage, off for REL. The facade
 is `ExportsV2Facade` (vcell-apiclient). Differences from the text above:
-- **N5 stays on its v1 call** until step 9 (the export pod writes no v2 N5 yet); merged datasets stay on RPC (DM-16).
-  Every other format of an exact `VCSimulationDataIdentifier` goes to X1; a request the mapper cannot express is an
-  error ("This export is not available: …"), not an RPC.
+- **Only the formats v2 exports as RPC does go to X1:** CSV, HDF5, NRRD, UCD, VTK (both) and PLY
+  (`ExportsV2Facade.FORMATS`). **Images and animations (GIF, JPEG, animated GIF, QuickTime) stay on RPC** until the
+  export pod computes their display masks (§4.2; `ExportV2Runner` does not yet), so they do not differ from RPC
+  (coordinator, 2026-12-11, following thin v2). PLY reads its display preferences for colours only, not the mask.
+  **N5 stays on its v1 call** until step 9; merged datasets stay on RPC (DM-16). A request the mapper cannot express
+  is an error ("This export is not available: …"), not an RPC.
 - An X1 that gets no answer (a transport failure) is sent once more **with the same key**; a refusal is not.
 - The labels for the local history come from the `ExportSpecs` the session started with (kept per job id), not from
   X2's `labels`: an export the session did not start is not followed, so X2's copy is never the only one.
@@ -977,6 +980,10 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
 10. **Measure on dev** (§7.4) after a soak.
 11. **Desktop facade** (§6), within budget. Desktop help (`UserDocumentation/`): exports download through VCell;
     post-processing results viewable signed out. Release notes: the Chombo image-mask deviation from RPC (§4.2).
+    _Exports half as built (#2574, 2026-12-11):_ behind `vcell.desktop.dataV2.exports`; tables and volumes only,
+    images and animations on RPC until the display masks are built (§6 as built). _Decision (coordinator,
+    2026-12-11; the lead architect may overturn it):_ the help page's export text (sign-in needed, downloads written
+    straight to disk) is deferred until REL turns the exports gate on, because prod installers ship with it off.
 12. **Retirement** (later, by telemetry, D-24): v1 `exportN5` and `exportStatus`, the in-memory export status queue
     and the SSE stream, `vcell.exporter` as a build property (plan §3.5: one image, runtime configuration), and the
     RPC export path once `VCELL_CLIENT_MINIMUM_VERSION` passes the baseline. Closing the old per-user N5 paths is
