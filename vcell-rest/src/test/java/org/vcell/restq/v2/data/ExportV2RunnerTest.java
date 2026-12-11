@@ -396,7 +396,7 @@ public class ExportV2RunnerTest {
         assertEquals(ExportJobRecord.State.ASSEMBLING, row(id).state());
     }
 
-    /** The v2 address takes v2 requests only: anything else is refused (nacked, so the broker dead-letters it). */
+    /** The v2 address takes v2 requests only: anything else is refused (nacked: rejected, and with no dead-letter address the broker drops it). */
     @Test
     public void theV2AddressRefusesAnythingElse() throws Exception {
         java.util.concurrent.atomic.AtomicInteger acks = new java.util.concurrent.atomic.AtomicInteger();

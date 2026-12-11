@@ -49,6 +49,8 @@ public class ExportRequestAddressTest {
         Properties p = properties();
         assertEquals("queue", p.getProperty(OUT + "capabilities"));
         assertEquals("queue", p.getProperty(IN + "capabilities"));
+        // the capability reaches the broker only on a named sender: an anonymous one creates the address multicast
+        assertEquals("false", p.getProperty(OUT + "use-anonymous-sender"));
         assertEquals("true", p.getProperty(OUT + "durable"));
     }
 }
