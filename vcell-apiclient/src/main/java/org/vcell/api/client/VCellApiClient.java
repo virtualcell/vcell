@@ -207,7 +207,7 @@ public class VCellApiClient implements AutoCloseable {
 	public EventWrapper[] getEvents(long beginTimestamp) throws IOException {
 		  
 		HttpGet httpget = new HttpGet(getApiUrlPrefix()+"/events?beginTimestamp="+beginTimestamp);
-		httpget.addHeader("Authorization","Bearer "+httpClientContext.getUserToken(String.class));
+		httpget.addHeader("Authorization","Bearer "+legacyToken());
 
 		if (lg.isInfoEnabled()) {
 			lg.info("Executing request to retrieve user events " + httpget.getRequestLine());
@@ -545,7 +545,33 @@ public class VCellApiClient implements AutoCloseable {
 		return mapped != null;
 	}
 
-	public AccesTokenRepresentationRecord getLegacyToken() throws ApiException {
+	/** Whether the legacy token is requested only when an RPC or v0 /events read needs it (identity switch on). */
+	private volatile boolean legacyTokenOnDemand = false;
+
+	/**
+	 * The identity switch on, at connect (IdentityV2, G9): the connection's user came from {@code users/me}, so the
+	 * legacy token is not requested now; the first RPC or v0 {@code /events} read of this connection requests it. Any
+	 * token of an earlier connection is dropped.
+	 */
+	public synchronized void requestLegacyTokenWhenNeeded() {
+		httpClientContext = HttpClientContext.create();
+		legacyTokenOnDemand = true;
+	}
+
+	/** The legacy token for /api/v0: this connection's, requested now if it is requested on demand and not yet held. */
+	private synchronized String legacyToken() throws IOException {
+		String token = httpClientContext.getUserToken(String.class);
+		if (token == null && legacyTokenOnDemand) {
+			try {
+				token = getLegacyToken().getToken();
+			} catch (ApiException e) {
+				throw new IOException("the legacy token for /api/v0 could not be requested (HTTP " + e.getCode() + ")", e);
+			}
+		}
+		return token;
+	}
+
+	public synchronized AccesTokenRepresentationRecord getLegacyToken() throws ApiException {
 		UsersResourceApi usersResourceApi = new UsersResourceApi(apiClient);
 		AccesTokenRepresentationRecord accesTokenRepresentationRecord = usersResourceApi.getLegacyApiToken();
 
@@ -579,7 +605,7 @@ public class VCellApiClient implements AutoCloseable {
 		httppost.addHeader("timeoutMS", Integer.toString(timeoutMS));
 		httppost.addHeader("compressed", "zip");
 		httppost.addHeader("class",VCellApiRpcBody.class.getCanonicalName());
-		httppost.addHeader("Authorization", "Bearer "+httpClientContext.getUserToken(String.class));
+		httppost.addHeader("Authorization", "Bearer "+legacyToken());
 		if (specialProperties!=null) {
 			httppost.addHeader("specialProperties", Arrays.asList(specialProperties).toString());
 		}

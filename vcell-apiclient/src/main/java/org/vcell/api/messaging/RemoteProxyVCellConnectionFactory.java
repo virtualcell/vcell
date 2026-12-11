@@ -190,6 +190,7 @@ public class RemoteProxyVCellConnectionFactory implements VCellConnectionFactory
 					quarkusApiHost, quarkusApiPort,
 					isHTTP, bIgnoreCertProblems, bIgnoreHostMismatch);
 			this.auth0ConnectionUtils = new Auth0ConnectionUtils(this.vcellApiClient);
+			this.myAccountSource = IdentityV2.MyAccountSource.of(this.vcellApiClient);
 		} catch (KeyManagementException | NoSuchAlgorithmException | KeyStoreException e) {
 			throw new RuntimeException("VCellApiClient configuration exception: "+e.getMessage(),e);
 		}
@@ -206,6 +207,16 @@ public class RemoteProxyVCellConnectionFactory implements VCellConnectionFactory
 		if (userLoginInfo.getUserName() == null) {
 			return new LocalVCellConnectionMessaging(userLoginInfo, new NotSignedInRpcSender(), vcellApiClient);
 		}
+		if (identityV2.getAsBoolean()) {
+			// the user (name and key) from /api/v2/users/me (ID-6); the legacy token only when an RPC or v0 read needs it
+			try {
+				userLoginInfo.setUser(IdentityV2.connectionUser(myAccountSource.read()));
+			} catch (ApiException apiException) {
+				throw new RuntimeException(apiException);
+			}
+			this.getVCellApiClient().requestLegacyTokenWhenNeeded();
+			return new LocalVCellConnectionMessaging(userLoginInfo, rpcSender, vcellApiClient);
+		}
 		try {
 			AccesTokenRepresentationRecord accessTokenRep = this.getVCellApiClient().getLegacyToken();
 			userLoginInfo.setUser(new User(accessTokenRep.getUserId(), new KeyValue(accessTokenRep.getUserKey())));
@@ -214,6 +225,15 @@ public class RemoteProxyVCellConnectionFactory implements VCellConnectionFactory
 			throw new RuntimeException(apiException);
 		}
 //		return null;
+	}
+
+	/** The identity switch (IdentityV2.PROPERTY): the connection's user from users/me, the legacy token on demand. */
+	private java.util.function.BooleanSupplier identityV2 = IdentityV2::fromProperty;
+	private IdentityV2.MyAccountSource myAccountSource = null;
+
+	/** Tests: the identity switch (tests must not set a JVM-wide property). */
+	void setIdentityV2ForTests(java.util.function.BooleanSupplier identityV2) {
+		this.identityV2 = identityV2;
 	}
 
 	public Auth0ConnectionUtils getAuth0ConnectionUtils() {
