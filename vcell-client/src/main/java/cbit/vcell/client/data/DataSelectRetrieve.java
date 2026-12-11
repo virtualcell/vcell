@@ -1985,11 +1985,24 @@ private void initialize() {
 		add(getJPanel1(), constraintsJPanel1);
 		initConnections();
 		connEtoC1();
+		this.linkLabelsToFields();
 	} catch (java.lang.Throwable ivjExc) {
 		handleException(ivjExc);
 	}
 	// user code begin {2}
 	// user code end
+}
+
+/**
+ * Gives each field something for a screen reader to read out: its label where it has one beside it, else a name of its
+ * own (the region drop-down and the analytic field sit beside their radio buttons, not a label).
+ */
+private void linkLabelsToFields() {
+	this.getJLabelRange().setLabelFor(this.getJComboBoxAreaRadius());
+	this.getJLabel8().setLabelFor(this.getJTextFieldAreaMinRange());
+	this.getJLabel().setLabelFor(this.getJTextFieldAreaMaxRange());
+	this.getJComboBoxAreaRegion().getAccessibleContext().setAccessibleName("Region");
+	this.getJTextFieldAreaAnalytic().getAccessibleContext().setAccessibleName("Analytic function of x, y and z");
 }
 
 /**
