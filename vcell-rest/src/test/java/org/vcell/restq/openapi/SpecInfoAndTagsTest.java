@@ -38,8 +38,11 @@ public class SpecInfoAndTagsTest {
                 .filter(ApiV2.TAG_ORDER::contains).collect(Collectors.toList());
         assertEquals(ApiV2.TAG_ORDER, declared);
         assertEquals(List.of("BioModels", "MathModels", "Geometries", "Images", "Simulations", "Simulation data",
-                "Field data", "Dictionary", "Users & accounts", "Support", "Server", "Admin"), ApiV2.TAG_ORDER,
-                "tag names are frozen (CD-108); Dictionary added with the dictionary's port (database-families §2.9); Support by CD-118");
+                "Exports", "Field data", "Dictionary", "Users & accounts", "Support", "Server", "Admin"), ApiV2.TAG_ORDER,
+                "tag names are frozen (CD-108); Dictionary added with the dictionary's port (database-families §2.9); Support by CD-118;"
+                        + " Exports in style §5.1's place, with its v2 operations");
+        List<String> all = spec.getTags().stream().map(io.swagger.v3.oas.models.tags.Tag::getName).collect(Collectors.toList());
+        assertEquals("Admin", all.get(all.size() - 1), "Admin last (style §5.1, CD-108): every tag is in TAG_ORDER; " + all);
     }
 
     @Test

@@ -43,6 +43,9 @@ public final class ApiV2 {
     /** Swagger tag of simulation results under {@code /api/v2/data} (style guide §5.1: "Simulation data"). */
     public static final String TAG_SIMULATION_DATA = "Simulation data";
 
+    /** Swagger tag of exports of simulation results to files (style guide §5.1: "Exports", after Simulation data). */
+    public static final String TAG_EXPORTS = "Exports";
+
     /** Swagger tag of the signed-in user's own resources (style guide §5.1: "Users & accounts"). */
     public static final String TAG_USERS = "Users & accounts";
 
@@ -62,7 +65,7 @@ public final class ApiV2 {
      * {@code TagOrderFilter} applies it; tags not listed (v1's) follow in the order the scan found them.
      */
     public static final List<String> TAG_ORDER = List.of(TAG_BIOMODELS, TAG_MATHMODELS, TAG_GEOMETRIES, TAG_IMAGES,
-            TAG_SIMULATIONS, TAG_SIMULATION_DATA, TAG_FIELD_DATA, TAG_DICTIONARY, TAG_USERS, TAG_SUPPORT, TAG_SERVER, TAG_ADMIN);
+            TAG_SIMULATIONS, TAG_SIMULATION_DATA, TAG_EXPORTS, TAG_FIELD_DATA, TAG_DICTIONARY, TAG_USERS, TAG_SUPPORT, TAG_SERVER, TAG_ADMIN);
 
     private ApiV2() {
     }
