@@ -128,7 +128,7 @@ public class ExportRequestListenerMQ implements ExportMQInterface {
             v2Runner.run(mapper.readValue(message.getPayload(), ExportRequestV2Message.class));
             return Uni.createFrom().completionStage(message.ack());
         } catch (Exception e) {
-            logger.error("v2 export request refused: {}", e.getMessage());
+            logger.error("v2 export request refused", e);
             return Uni.createFrom().completionStage(message.nack(e));
         }
     }
