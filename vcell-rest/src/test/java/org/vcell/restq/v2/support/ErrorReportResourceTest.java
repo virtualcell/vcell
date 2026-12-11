@@ -7,12 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.io.ByteArrayInputStream;
-import java.io.InputStream;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.sql.SQLException;
@@ -59,6 +53,7 @@ import org.vcell.util.DataAccessException;
  * response that goes through RestAssured is validated against the committed spec, tools/openapi.yaml.
  */
 @QuarkusTest
+@org.junit.jupiter.api.Timeout(value = 2, unit = java.util.concurrent.TimeUnit.MINUTES)
 public class ErrorReportResourceTest {
 
     static final String PATH = ErrorReportResource.PATH;
@@ -250,16 +245,15 @@ public class ErrorReportResourceTest {
         }
     }
 
-    /** A chunked body (no Content-Length) is 411, before it is read. */
+    /**
+     * A chunked body (no Content-Length) is 411, before it is read: over a raw socket, the head alone with
+     * Transfer-Encoding: chunked (a client streaming the body could block on a server that never reads it).
+     */
     @Test
     public void withoutContentLengthIs411() throws Exception {
-        byte[] body = objectMapper.writeValueAsBytes(layout2(null));
-        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + testPort + PATH))
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofInputStream(() -> (InputStream) new ByteArrayInputStream(body)))
-                .build();
-        HttpResponse<String> response = HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
-        assertEquals(411, response.statusCode(), response.body());
+        String answer = rawResponse("POST " + PATH + " HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n"
+                + "Transfer-Encoding: chunked\r\n\r\n");
+        assertTrue(answer.startsWith("HTTP/1.1 411"), answer);
         assertEquals(0, mailbox.getTotalMessagesSent());
     }
 
