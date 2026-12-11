@@ -388,7 +388,7 @@ public class FieldValuesMapperTest {
         String membrane = MeshMapper.toDto(mesh, "0", "v").membraneRegions().get(0).membrane();
         // a membrane is not a volume variable's domain
         assertThrows(IllegalArgumentException.class, () -> FieldValuesMapper.outsideDomain(mesh, VariableKind.VOLUME, membrane));
-        for (VariableKind k : List.of(VariableKind.POSTPROCESSING, VariableKind.CONTOUR, VariableKind.NONSPATIAL,
+        for (VariableKind k : List.of(VariableKind.POST_PROCESSING, VariableKind.CONTOUR, VariableKind.NONSPATIAL,
                 VariableKind.POINT, VariableKind.UNDETERMINED, VariableKind.UNKNOWN)) {
             assertThrows(IllegalArgumentException.class, () -> FieldValuesMapper.outsideDomain(mesh, k, "cyt"), k.value());
         }

@@ -190,7 +190,7 @@ public final class FenicsBundleMapper {
         return errors;
     }
 
-    /** {@code too-many}: a query body over {@code limit} bytes. */
+    /** A query body over {@code limit} bytes, sent with {@code 413 request-too-large} (CD-30, CD-106). */
     public static FieldError bodyTooLarge(long bytes, long limit) {
         return new FieldError("body", ClientFunctions.TOO_MANY, "The query body is " + bytes + " bytes, over its limit of "
                 + limit + ".");

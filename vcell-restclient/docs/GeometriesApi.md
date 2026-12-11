@@ -87,7 +87,7 @@ public class Example {
 | **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. (A login with no linked account reads as anonymous.) |  -  |
 | **404** | Problem not-found: no such geometry, or not one the caller can read. |  -  |
 | **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
-| **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 64 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+| **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: a burst of requests, a rate a second or an hour, or a number of requests at once. The limits are this server&#39;s settings (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in, which removes these limits. |  * Retry-After - Seconds to wait before retrying. <br>  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
 | **503** | Problem service-unavailable: this server&#39;s capacity for anonymous callers is full. Retry after Retry-After seconds, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
 
@@ -168,7 +168,7 @@ ApiResponse<[**org.vcell.api.dto.documents.DocumentAccess**](org.vcell.api.dto.d
 | **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. (A login with no linked account reads as anonymous.) |  -  |
 | **404** | Problem not-found: no such geometry, or not one the caller can read. |  -  |
 | **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
-| **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 64 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+| **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: a burst of requests, a rate a second or an hour, or a number of requests at once. The limits are this server&#39;s settings (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in, which removes these limits. |  * Retry-After - Seconds to wait before retrying. <br>  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
 | **503** | Problem service-unavailable: this server&#39;s capacity for anonymous callers is full. Retry after Retry-After seconds, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
 
@@ -204,7 +204,7 @@ public class Example {
         GeometriesApi apiInstance = new GeometriesApi(defaultClient);
         String geometryId = "201234570"; // String | The geometry.
         String cursor = "q3v9WkS0bX2pV7cN1eRj8fT4yH6mL0aZ5uQ2iO9gD3sKwE7rY1tB4nC8xM6hJ2vF0lP5zA9"; // String | The page to read: 'nextCursor' of the previous page, exactly as received. Omit it for the first page.
-        Integer limit = 100; // Integer | At most this many items, from 1 to 500; default 100.
+        Integer limit = 100; // Integer | At most this many items, from 1 to 500; default 100. A page can hold fewer, even none, and still have a nextCursor: page until nextCursor is null.
         try {
             org.vcell.api.dto.documents.ReferencingDocumentPage result = apiInstance.listGeometryReferencingDocuments(geometryId, cursor, limit);
             System.out.println(result);
@@ -226,7 +226,7 @@ public class Example {
 |------------- | ------------- | ------------- | -------------|
 | **geometryId** | **String**| The geometry. | |
 | **cursor** | **String**| The page to read: &#39;nextCursor&#39; of the previous page, exactly as received. Omit it for the first page. | [optional] |
-| **limit** | **Integer**| At most this many items, from 1 to 500; default 100. | [optional] [default to 100] |
+| **limit** | **Integer**| At most this many items, from 1 to 500; default 100. A page can hold fewer, even none, and still have a nextCursor: page until nextCursor is null. | [optional] [default to 100] |
 
 ### Return type
 
@@ -285,7 +285,7 @@ public class Example {
         GeometriesApi apiInstance = new GeometriesApi(defaultClient);
         String geometryId = "201234570"; // String | The geometry.
         String cursor = "q3v9WkS0bX2pV7cN1eRj8fT4yH6mL0aZ5uQ2iO9gD3sKwE7rY1tB4nC8xM6hJ2vF0lP5zA9"; // String | The page to read: 'nextCursor' of the previous page, exactly as received. Omit it for the first page.
-        Integer limit = 100; // Integer | At most this many items, from 1 to 500; default 100.
+        Integer limit = 100; // Integer | At most this many items, from 1 to 500; default 100. A page can hold fewer, even none, and still have a nextCursor: page until nextCursor is null.
         try {
             ApiResponse<org.vcell.api.dto.documents.ReferencingDocumentPage> response = apiInstance.listGeometryReferencingDocumentsWithHttpInfo(geometryId, cursor, limit);
             System.out.println("Status code: " + response.getStatusCode());
@@ -309,7 +309,7 @@ public class Example {
 |------------- | ------------- | ------------- | -------------|
 | **geometryId** | **String**| The geometry. | |
 | **cursor** | **String**| The page to read: &#39;nextCursor&#39; of the previous page, exactly as received. Omit it for the first page. | [optional] |
-| **limit** | **Integer**| At most this many items, from 1 to 500; default 100. | [optional] [default to 100] |
+| **limit** | **Integer**| At most this many items, from 1 to 500; default 100. A page can hold fewer, even none, and still have a nextCursor: page until nextCursor is null. | [optional] [default to 100] |
 
 ### Return type
 

@@ -123,7 +123,7 @@ public class LangevinTrajectoryResource {
             + "than one VCell account.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "404", description = "Problem not-found: no such simulation, not one the caller can "
-            + "read, or no such job index. Problem no-results: the simulation has no results for this job.",
+            + "read, or no such job index. " + DatasetInfoResource.NO_RESULTS,
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "406", description = "Problem about:blank: text/plain is not acceptable.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
@@ -189,8 +189,7 @@ public class LangevinTrajectoryResource {
             + "than one VCell account.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "404", description = "Problem not-found: no such simulation, not one the caller can "
-            + "read, no such job index, or the run saved no site names. Problem no-results: the simulation has no "
-            + "results for this job.",
+            + "read, no such job index, or the run saved no site names. " + DatasetInfoResource.NO_RESULTS,
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "406", description = "Problem about:blank: text/csv is not acceptable.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))

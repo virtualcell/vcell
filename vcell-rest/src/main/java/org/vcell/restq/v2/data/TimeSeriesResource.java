@@ -116,14 +116,21 @@ public class TimeSeriesResource {
             + "results that are not spatial or of another format than finite volume, Chombo or moving boundary (codes "
             + "not-spatial, unsupported-format); a variable without element "
             + "values here (post-processing, contour: code unsupported-variable); more elements in a region than its "
-            + "variable has values, or the field-values query's function limits (code too-many); and the function "
+            + "variable has values, or more than 50 functions (code too-many); and the function "
             + "codes of queryFieldValues (expression-rejected, duplicate).";
 
+    /** The function complexity limit as a {@code 413 too-large} case (a work cap; CD-106, lead architect 2026-12-10). */
+    static final String COMPLEXITY_TOO_LARGE = "a function that, with the functions it uses substituted, has more than "
+            + "10,000 operations or is more than 250 levels deep (code too-many on functions[i].expression; simplify "
+            + "the function)";
+
     static final String TOO_LARGE = "Problem request-too-large: a body over its limit (1 MB), more than 64 series or "
-            + "regions, or more than 65,536 points a series (code too-many). Problem too-large: the answer would have "
-            + "more values than one response may carry, the request would read more values from storage than one "
-            + "request may (ask for fewer saved times per request), RPC's own job-size rule, or the JSON form over its "
-            + "limit (ask for application/vnd.apache.arrow.stream)." + DataShare.ANONYMOUS_TOO_LARGE_DESCRIPTION;
+            + "regions, more than 65,536 points a series, or more than 65,536 samples in a line scan (code too-many). "
+            + "Problem too-large: the answer would have more values than one response may carry (a line scan: more "
+            + "samples than the server's JSON limit), the request would read more values from storage than one "
+            + "request may (ask for fewer saved times per request), RPC's own job-size rule, the JSON form over its "
+            + "limit (ask for application/vnd.apache.arrow.stream), or " + COMPLEXITY_TOO_LARGE + "."
+            + DataShare.ANONYMOUS_TOO_LARGE_DESCRIPTION;
 
     static final String NOT_FOUND = VtuResource.NOT_FOUND + " Also no mesh of that meshId, and for a line scan no values "
             + "of the variable at that time.";
@@ -284,7 +291,7 @@ public class TimeSeriesResource {
             headers = @Header(name = HttpHeaders.CACHE_CONTROL, description = "private, no-cache.",
                     schema = @Schema(type = SchemaType.STRING)),
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = LineScan.class)))
-    @APIResponse(responseCode = "400", description = BAD_REQUEST + " More samples than the JSON limit (code too-many).",
+    @APIResponse(responseCode = "400", description = BAD_REQUEST,
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "401", description = VtuResource.UNAUTHENTICATED,
             headers = @Header(name = "WWW-Authenticate", description = "Bearer", schema = @Schema(type = SchemaType.STRING)),
@@ -356,6 +363,19 @@ public class TimeSeriesResource {
                 + limit + ". Send fewer points or regions per query.");
     }
 
+    /**
+     * A body's or a query's validation errors as a problem: {@code 413 too-large} when a function is over the
+     * complexity limits (a work cap, CD-106; its errors only), else {@code 400 validation-failed} with all of them.
+     */
+    static ProblemException validationFailed(List<FieldError> errors) {
+        List<FieldError> tooComplex = errors.stream().filter(ClientFunctions::isTooComplex).toList();
+        if (!tooComplex.isEmpty()) {
+            return new ProblemException(ProblemType.TOO_LARGE, tooComplex.get(0).message()
+                    + " Simplify the function.", tooComplex);
+        }
+        return new ProblemException(ProblemType.VALIDATION_FAILED, errors.get(0).message(), errors);
+    }
+
     static ProblemException requestTooLarge(List<FieldError> errors) {
         return new ProblemException(ProblemType.REQUEST_TOO_LARGE, errors.get(0).message(), errors);
     }
@@ -370,7 +390,7 @@ public class TimeSeriesResource {
         }
         DatasetInfoResource.validate(simulationId, jobIndex);
         if (!errors.isEmpty()) {
-            throw new ProblemException(ProblemType.VALIDATION_FAILED, errors.get(0).message(), errors);
+            throw validationFailed(errors);
         }
         return store.resolve(caller, new KeyValue(simulationId), Integer.parseInt(jobIndex));
     }

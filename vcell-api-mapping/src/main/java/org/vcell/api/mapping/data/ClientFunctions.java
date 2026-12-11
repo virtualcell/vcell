@@ -77,8 +77,8 @@ public final class ClientFunctions {
     public static final int MAX_DEPTH = 250;
 
     /** {@code validation-failed} codes of a query (design §2.6). */
-    public static final String EXPRESSION_REJECTED = "expression-rejected";
-    public static final String TOO_MANY = "too-many";
+    public static final String EXPRESSION_REJECTED = org.vcell.api.dto.problem.FieldError.EXPRESSION_REJECTED;
+    public static final String TOO_MANY = org.vcell.api.dto.problem.FieldError.TOO_MANY;
 
     /** Body fields. */
     public static final String VARIABLE = "variable";
@@ -215,9 +215,9 @@ public final class ClientFunctions {
         return false;
     }
 
-    /** The {@code too-many} error of the body over {@value #MAX_BODY_BYTES} bytes. */
+    /** The error of the body over {@value #MAX_BODY_BYTES} bytes, sent with {@code 413 request-too-large} (CD-106). */
     public static FieldError bodyTooLarge(long bytes) {
-        return new FieldError(FUNCTIONS, TOO_MANY, "The query body is " + (bytes < 0 ? "larger than " + MAX_BODY_BYTES
+        return new FieldError("body", TOO_MANY, "The query body is " + (bytes < 0 ? "larger than " + MAX_BODY_BYTES
                 : bytes) + " bytes; it may be at most " + MAX_BODY_BYTES + ".");
     }
 
@@ -348,6 +348,15 @@ public final class ClientFunctions {
             previous = t;
         }
         return new Counted(new Shape(nodes, maxDepth + maxUnary + 1L), uses);
+    }
+
+    /**
+     * Whether {@code e} is a function over the complexity limits ({@value #MAX_NODES} operations, {@value #MAX_DEPTH}
+     * levels, with its functions substituted): a work cap, which the endpoints answer {@code 413 too-large}
+     * (lead architect 2026-12-10, CD-106), not a count in the request.
+     */
+    public static boolean isTooComplex(FieldError e) {
+        return TOO_MANY.equals(e.code()) && e.field() != null && e.field().endsWith(".expression");
     }
 
     private static FieldError tooComplex(String field, String name, Shape shape) {
@@ -835,10 +844,13 @@ public final class ClientFunctions {
         return errors;
     }
 
-    /** The {@value #TOO_MANY} error of an evaluation over {@code vcell.api.data.function-max-work}. */
-    public static FieldError tooCostly(String variable, long work, long values, long maxWork) {
-        return new FieldError(FUNCTIONS, TOO_MANY, "Evaluating '" + variable + "' at its " + values + " values takes about "
-                + work + " operations (reads included); a query may take at most " + maxWork + ". Simplify the function.");
+    /**
+     * The detail of an evaluation over {@code vcell.api.data.function-max-work}, answered {@code 413 too-large} as the
+     * time-series work limit is (contract-defaults CD-12, CD-106; was {@code 400 too-many}).
+     */
+    public static String tooCostly(String variable, long work, long values, long maxWork) {
+        return "Evaluating '" + variable + "' at its " + values + " values takes about " + work
+                + " operations (reads included); a query may take at most " + maxWork + ". Simplify the function.";
     }
 
     /**

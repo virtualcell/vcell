@@ -19,6 +19,7 @@ import org.vcell.api.dto.data.FenicsLocatedSamplesQuery;
 import org.vcell.api.dto.data.FenicsSamplesQuery;
 import org.vcell.api.dto.problem.FieldError;
 import org.vcell.api.dto.problem.ProblemType;
+import org.vcell.api.mapping.arrow.ArrowStream;
 import org.vcell.api.mapping.data.FenicsBundleMapper;
 import org.vcell.api.mapping.data.VtuMapper;
 import org.vcell.restq.v2.arrow.BulkRepresentations;
@@ -310,9 +311,11 @@ public final class FenicsBundleReader {
                 long perRow = FenicsBundleMapper.sampledValues(arrays, 1, indices);
                 int fit = (int) Math.min(query.rows().size(), maxValues / perRow);
                 if (fit < 1) {
-                    throw invalid("indices", FieldError.INVALID_VALUE, "One row of " + arrays + " arrays at " + indices
-                            + " indices is more than the " + maxValues + " values of one reply; ask for fewer arrays or "
-                            + "indices.");
+                    // a reply-size cap, not a count in the request (CD-106): 413 too-large; only the JSON form can
+                    // reach it (16 arrays at 65,536 indices is the Arrow form's whole budget)
+                    throw new ProblemException(ProblemType.TOO_LARGE, "One row of " + arrays + " arrays at " + indices
+                            + " indices is more than the " + maxValues + " values of one reply. Ask for it as "
+                            + ArrowStream.MEDIA_TYPE + " (the Accept header), or for fewer arrays or indices.");
                 }
                 long values = FenicsBundleMapper.sampledValues(arrays, fit, indices);
                 reservation.resize(8 * values + responseBytes(values, form));
@@ -487,8 +490,16 @@ public final class FenicsBundleReader {
         }
     }
 
-    /** {@code FenicsBundle}'s refusal of a request it cannot answer (a row past the arrays, mismatched rows): 400. */
+    /**
+     * {@code FenicsBundle}'s refusal of a request it cannot answer (a row past the arrays, mismatched rows): 400. One
+     * row over the reply's values ({@code FenicsBundle}'s "one row of …" refusal; B4's located samples, where the row's
+     * size is known only once its points are located) is a reply-size cap, {@code 413 too-large} (CD-106).
+     */
     private static ProblemException refused(RuntimeException e) {
+        if (e instanceof IllegalArgumentException && e.getMessage() != null && e.getMessage().startsWith("one row of ")) {
+            return new ProblemException(ProblemType.TOO_LARGE, "One row of this reply is more values than one JSON reply "
+                    + "may carry (" + e.getMessage() + ").");
+        }
         String code = e instanceof IndexOutOfBoundsException ? FieldError.OUT_OF_RANGE : FieldError.INVALID_VALUE;
         String field = e instanceof IndexOutOfBoundsException ? "rows" : "arrays";
         return invalid(field, code, e.getMessage() == null ? "The bundle cannot answer this request." : e.getMessage());

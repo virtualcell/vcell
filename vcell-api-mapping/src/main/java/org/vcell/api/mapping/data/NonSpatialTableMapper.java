@@ -71,7 +71,7 @@ public final class NonSpatialTableMapper {
     public static final String META_PARAMETER_NAME = "vcell.parameterName";
 
     /** {@code validation-failed} code: results that are not non-spatial have no tables (§5.4). */
-    public static final String NOT_NONSPATIAL = "not-nonspatial";
+    public static final String NOT_NONSPATIAL = org.vcell.api.dto.problem.FieldError.NOT_NONSPATIAL;
 
     /** The batch tables, in {@code info.outputs.tables} order, with the Langevin file each is read from. */
     private static final Map<NonSpatialTableId, LangevinBatchResultSet.LangevinFileType> BATCH_FILES = Map.of(

@@ -25,7 +25,7 @@ import org.vcell.restq.v2.problems.SignInRequiredException;
  *       a VCell account is refused by the endpoint, after the body is read: telling it needs the database);</li>
  *   <li>a body without a {@code Content-Length} (chunked) is {@code 411 Length Required}: without a length it could
  *       only be refused after it was read, up to the server's own 20 MB limit;</li>
- *   <li>a {@code Content-Length} over {@value ClientFunctions#MAX_BODY_BYTES} bytes is {@code 400 validation-failed}
+ *   <li>a {@code Content-Length} over {@value ClientFunctions#MAX_BODY_BYTES} bytes is {@code 413 request-too-large}
  *       (code {@code too-many}, design §2.6).</li>
  * </ol>
  * The read access (resolution) is checked after the body is read, which is then at most 64 KB. The same applies to
@@ -132,16 +132,10 @@ public class FieldValuesQueryBodyLimit {
         if (bytes <= limit) {
             return null;
         }
-        if (timeSeries) {
-            // TS-6: every cap of the time-series queries answers 413, the body's as request-too-large
-            FieldError tooLarge = TimeSeriesResource.bodyTooLarge(bytes, limit);
-            return problemResponses.of(ProblemType.REQUEST_TOO_LARGE, tooLarge.message(), List.of(tooLarge), null);
-        }
-        if (bundle) {
-            return problemResponses.of(ProblemType.VALIDATION_FAILED, "The query body is over its limit of " + limit
-                    + " bytes.", List.of(org.vcell.api.mapping.data.FenicsBundleMapper.bodyTooLarge(bytes, limit)), null);
-        }
-        return problemResponses.of(ProblemType.VALIDATION_FAILED, "The query body is over its limit of "
-                + ClientFunctions.MAX_BODY_BYTES + " bytes.", List.of(ClientFunctions.bodyTooLarge(bytes)), null);
+        // every body over its limit answers 413 request-too-large (TS-6; CD-106, lead architect 2026-12-10)
+        FieldError tooLarge = timeSeries ? TimeSeriesResource.bodyTooLarge(bytes, limit)
+                : bundle ? org.vcell.api.mapping.data.FenicsBundleMapper.bodyTooLarge(bytes, limit)
+                : ClientFunctions.bodyTooLarge(bytes);
+        return problemResponses.of(ProblemType.REQUEST_TOO_LARGE, tooLarge.message(), List.of(tooLarge), null);
     }
 }

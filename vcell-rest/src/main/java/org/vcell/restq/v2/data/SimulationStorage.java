@@ -13,10 +13,17 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Set;
 import java.util.StringTokenizer;
 
+import cbit.vcell.field.FieldDataIdentifierSpec;
+import cbit.vcell.field.FieldFunctionArguments;
+import cbit.vcell.parser.ExpressionException;
 import cbit.vcell.simdata.Cachetable;
+import cbit.vcell.solvers.CartesianMeshFactory;
+import cbit.vcell.solvers.MembraneElement;
+import org.vcell.util.document.ExternalDataIdentifier;
 import cbit.vcell.simdata.DataIdentifier;
 import cbit.vcell.simdata.DataSetControllerImpl;
 import cbit.vcell.simdata.LangevinBatchResultSet;
@@ -262,6 +269,63 @@ public final class SimulationStorage implements DatasetStorage {
             stamp.append(locator == null ? "-" : stamp(locator.getFunctionsFile(false)));
         }
         return stamp.toString();
+    }
+
+    @Override
+    public FieldDataInputs fieldDataInputs(SimResampleInfoProvider id, List<FieldFunctionArguments> calls)
+            throws DataAccessException {
+        if (calls.isEmpty()) {
+            return FieldDataInputs.NONE;
+        }
+        DataSetControllerImpl controller = controllerFor(id);
+        try {
+            if (!(controller.getVCData(id) instanceof SimulationData data)) {
+                throw new DataAccessException("no field data versions for " + id.getID());
+            }
+            FieldDataIdentifierSpec[] specs;
+            try {
+                // looked up as evaluation looks it up, first thing (fieldFunctionSubstitution): by name among the
+                // results' owner's field data, so a set replaced under the same name is another key
+                specs = controller.getFieldDataIdentifierSpecs(calls.toArray(new FieldFunctionArguments[0]), id.getOwner());
+            } catch (org.vcell.util.ObjectNotFoundException e) {
+                // no set of that name: evaluation fails the same way and reports it. Any other failure (no lookup
+                // installed, the database) is the read's failure, as evaluation's would be
+                return new FieldDataInputs("unresolved", 0);
+            }
+            StringBuilder stamp = new StringBuilder();
+            long values = 0;
+            for (FieldDataIdentifierSpec spec : specs) {
+                ExternalDataIdentifier set = spec.getExternalDataIdentifier();
+                double time = spec.getFieldFuncArgs().getTime().evaluateConstant();
+                // the set's identity and its files at the call's time: what a resampled file is made from. Not the
+                // resampled file itself, which the first read writes (its version would change under that read)
+                stamp.append(set.getKey()).append(' ');
+                try {
+                    if (controller.getVCData(set) instanceof SimulationData setData) {
+                        for (File f : setData.getPDEDataFilesOf(time)) {
+                            stamp.append(f == null ? "-" : stamp(f)).append(' ');
+                        }
+                    }
+                } catch (DataAccessException | IOException e) {
+                    // the set's files cannot be read (moved, or no data at that time): its key still versions it, and
+                    // evaluation, which may only read an existing resampled file, decides whether the read fails
+                    stamp.append("unreadable ");
+                }
+                stamp.append('|');
+                if (!data.getFieldDataFile(id, spec.getFieldFuncArgs()).exists()) {
+                    // evaluation resamples it (writeFieldFunctionData keeps an existing resampled file): the block it
+                    // reads, a volume block (any domain) or a membrane one (the same domain only)
+                    CartesianMesh mesh = controller.getMesh(set);
+                    MembraneElement[] membrane = CartesianMeshFactory.membraneElements(mesh);
+                    values += Math.max(mesh.getISize().getXYZ(), membrane == null ? 0 : membrane.length);
+                }
+            }
+            return new FieldDataInputs(stamp.toString(), values);
+        } catch (DataAccessException e) {
+            throw e;
+        } catch (IOException | ExpressionException | MathException | RuntimeException e) {
+            throw new DataAccessException("could not read the field data of " + id.getID() + ": " + e.getMessage(), e);
+        }
     }
 
     @Override
@@ -535,7 +599,7 @@ public final class SimulationStorage implements DatasetStorage {
         }
         VariableKind kind = block.getVariableType() == null ? null : DatasetVariableMapper.kindOf(block.getVariableType());
         // post-processing variables are served as stored, on their own grid (docs/api-v2-3d-viewer-data-design.md VD-5)
-        if (kind == null || !(FieldValuesMapper.FIELD_KINDS.contains(kind) || kind == VariableKind.POSTPROCESSING)) {
+        if (kind == null || !(FieldValuesMapper.FIELD_KINDS.contains(kind) || kind == VariableKind.POST_PROCESSING)) {
             throw new DataAccessException("the values of " + variable + " at time " + time + " in " + id.getID()
                     + " are of type " + block.getVariableType() + ", which has no field values");
         }

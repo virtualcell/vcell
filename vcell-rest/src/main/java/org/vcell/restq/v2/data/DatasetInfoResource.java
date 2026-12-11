@@ -71,6 +71,16 @@ import org.vcell.util.document.User;
 @PermitAll
 public class DatasetInfoResource {
 
+    /**
+     * The {@code 404 no-results} text of every job data operation (DM-8; CD-1, lead architect 2026-12-10): it also
+     * answers a running job whose results file is still being written, so it can turn into results while a run is
+     * active.
+     */
+    public static final String NO_RESULTS = "Problem no-results: the simulation has no results for this job yet (it "
+            + "has not run, or has written nothing readable yet). While a run of the simulation is active this can "
+            + "turn into results: ask again later; it does not mean the run failed.";
+
+
     private static final Logger lg = LogManager.getLogger(DatasetInfoResource.class);
 
     private static final String PROBLEM = Problem.MEDIA_TYPE;
@@ -146,8 +156,7 @@ public class DatasetInfoResource {
             + "than one VCell account. (A login with no linked account reads as anonymous.)",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "404", description = "Problem not-found: no such simulation, not one the caller can "
-            + "read, or no such job index. Problem no-results: the simulation has no results for this job (it has not "
-            + "run, or has written nothing yet).",
+            + "read, or no such job index. " + DatasetInfoResource.NO_RESULTS,
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "500", description = "Problem internal-error: unexpected server error.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))

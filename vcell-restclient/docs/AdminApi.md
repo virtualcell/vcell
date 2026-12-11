@@ -185,9 +185,9 @@ public class Example {
 
         AdminApi apiInstance = new AdminApi(defaultClient);
         String computeHost = "computeHost_example"; // String | Only jobs that ran on this compute host, ignoring case.
-        String cursor = "cursor_example"; // String | Where the page starts: the nextCursor of the previous page, exactly as received, with the same filters. Omit for the first page.
+        String cursor = "cursor_example"; // String | Where the page starts: the nextCursor of the previous page, exactly as received, with the same filters. Omit for the first page. A short or empty page does not mean the list has ended; a null nextCursor does.
         Boolean hasData = true; // Boolean | Only jobs that have (true) or have not (false) written results that can be read.
-        Integer limit = 100; // Integer | The most jobs on one page, from 1 to 500.
+        Integer limit = 100; // Integer | The most jobs on one page, from 1 to 500. A page can hold fewer, even none, and still have a nextCursor: page until nextCursor is null.
         String simulationId = "simulationId_example"; // String | Only jobs of this simulation.
         String site = "REL"; // String | Only jobs of this VCell site, ignoring case.
         List<org.vcell.api.dto.simulations.JobState> state = Arrays.asList(); // List<org.vcell.api.dto.simulations.JobState> | Only jobs in one of these states; repeat the parameter for several (state=running&state=queued). Default: all states.
@@ -215,9 +215,9 @@ public class Example {
 | Name | Type | Description  | Notes |
 |------------- | ------------- | ------------- | -------------|
 | **computeHost** | **String**| Only jobs that ran on this compute host, ignoring case. | [optional] |
-| **cursor** | **String**| Where the page starts: the nextCursor of the previous page, exactly as received, with the same filters. Omit for the first page. | [optional] |
+| **cursor** | **String**| Where the page starts: the nextCursor of the previous page, exactly as received, with the same filters. Omit for the first page. A short or empty page does not mean the list has ended; a null nextCursor does. | [optional] |
 | **hasData** | **Boolean**| Only jobs that have (true) or have not (false) written results that can be read. | [optional] |
-| **limit** | **Integer**| The most jobs on one page, from 1 to 500. | [optional] [default to 100] |
+| **limit** | **Integer**| The most jobs on one page, from 1 to 500. A page can hold fewer, even none, and still have a nextCursor: page until nextCursor is null. | [optional] [default to 100] |
 | **simulationId** | **String**| Only jobs of this simulation. | [optional] |
 | **site** | **String**| Only jobs of this VCell site, ignoring case. | [optional] |
 | **state** | [**List&lt;org.vcell.api.dto.simulations.JobState&gt;**](org.vcell.api.dto.simulations.JobState.md)| Only jobs in one of these states; repeat the parameter for several (state&#x3D;running&amp;state&#x3D;queued). Default: all states. | [optional] |
@@ -281,9 +281,9 @@ public class Example {
 
         AdminApi apiInstance = new AdminApi(defaultClient);
         String computeHost = "computeHost_example"; // String | Only jobs that ran on this compute host, ignoring case.
-        String cursor = "cursor_example"; // String | Where the page starts: the nextCursor of the previous page, exactly as received, with the same filters. Omit for the first page.
+        String cursor = "cursor_example"; // String | Where the page starts: the nextCursor of the previous page, exactly as received, with the same filters. Omit for the first page. A short or empty page does not mean the list has ended; a null nextCursor does.
         Boolean hasData = true; // Boolean | Only jobs that have (true) or have not (false) written results that can be read.
-        Integer limit = 100; // Integer | The most jobs on one page, from 1 to 500.
+        Integer limit = 100; // Integer | The most jobs on one page, from 1 to 500. A page can hold fewer, even none, and still have a nextCursor: page until nextCursor is null.
         String simulationId = "simulationId_example"; // String | Only jobs of this simulation.
         String site = "REL"; // String | Only jobs of this VCell site, ignoring case.
         List<org.vcell.api.dto.simulations.JobState> state = Arrays.asList(); // List<org.vcell.api.dto.simulations.JobState> | Only jobs in one of these states; repeat the parameter for several (state=running&state=queued). Default: all states.
@@ -313,9 +313,9 @@ public class Example {
 | Name | Type | Description  | Notes |
 |------------- | ------------- | ------------- | -------------|
 | **computeHost** | **String**| Only jobs that ran on this compute host, ignoring case. | [optional] |
-| **cursor** | **String**| Where the page starts: the nextCursor of the previous page, exactly as received, with the same filters. Omit for the first page. | [optional] |
+| **cursor** | **String**| Where the page starts: the nextCursor of the previous page, exactly as received, with the same filters. Omit for the first page. A short or empty page does not mean the list has ended; a null nextCursor does. | [optional] |
 | **hasData** | **Boolean**| Only jobs that have (true) or have not (false) written results that can be read. | [optional] |
-| **limit** | **Integer**| The most jobs on one page, from 1 to 500. | [optional] [default to 100] |
+| **limit** | **Integer**| The most jobs on one page, from 1 to 500. A page can hold fewer, even none, and still have a nextCursor: page until nextCursor is null. | [optional] [default to 100] |
 | **simulationId** | **String**| Only jobs of this simulation. | [optional] |
 | **site** | **String**| Only jobs of this VCell site, ignoring case. | [optional] |
 | **state** | [**List&lt;org.vcell.api.dto.simulations.JobState&gt;**](org.vcell.api.dto.simulations.JobState.md)| Only jobs in one of these states; repeat the parameter for several (state&#x3D;running&amp;state&#x3D;queued). Default: all states. | [optional] |

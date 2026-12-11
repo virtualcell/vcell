@@ -15,6 +15,9 @@ import org.vcell.api.dto.Float64;
  * <p>A value is {@code null} where it is missing: outside the variable's domain (FM-5) or where the stored results
  * hold no value (the Chombo solver's sentinel, FM-8). NaN and ±Infinity are the strings {@code "NaN"},
  * {@code "Infinity"} and {@code "-Infinity"} (style §2.3).
+ *
+ * <p>{@link #kind} is the kind of the values produced, not the kind the variable declares in {@code info} (#2429;
+ * contract-defaults CD-10, kept by the lead architect 2026-12-10, documented in the schema).
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)   // absent means null (style §2.2 rule 2)
 @Schema(description = "The values of one variable at one saved time: one value per element of the variable's "
@@ -24,8 +27,10 @@ import org.vcell.api.dto.Float64;
 public record FieldValues(
         @Schema(required = true, description = "The variable's name.", example = "Ca_cyt")
         String variable,
-        @Schema(required = true, description = "Where the variable's values live, which says what the values "
-                + "are indexed by.")
+        @Schema(required = true, description = "The kind of the values this answer carries, which says what they are "
+                + "indexed by: place the values by this kind, not by the kind the dataset's info declares for the "
+                + "variable. The two can differ (a function whose evaluation gives values of another kind than its "
+                + "declared one); info keeps the declared kind. The Arrow form carries the same in vcell.kind.")
         VariableKind kind,
         @Schema(description = "The subdomain or membrane the variable is defined on; null when it is defined "
                 + "everywhere.", example = "cyt")
@@ -43,7 +48,10 @@ public record FieldValues(
                 + "sent as the response's ETag.", example = "51be0f9a2c7d4e18")
         String valuesVersion,
         @Schema(required = true, description = "The values (Float64: a number, null where missing, or \"NaN\", "
-                + "\"Infinity\", \"-Infinity\").")
+                + "\"Infinity\", \"-Infinity\"). Missing means outside the variable's domain, or a solver's "
+                + "no-value. On Chombo results a function's NaN is always sent as missing: Chombo cannot tell a "
+                + "value outside the domain from a NaN the expression produces inside it (0/0), so both are null "
+                + "here and cleared validity bits in Arrow.")
         @Float64(nullable = true)
         List<Double> values) {
 }
