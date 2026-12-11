@@ -952,6 +952,23 @@ public void vetoableChange(java.beans.PropertyChangeEvent evt) throws java.beans
 	}
 
 	/**
+	 * The tip for a Moving Boundary refusal: {@code fenicsTip}, which sends the user to FEniCSx, only when FEniCSx is
+	 * offered and would take this simulation; otherwise what stops FEniCSx too, so a tip never sends the user to a
+	 * solver that refuses the model in turn (a new simulation falls back to Moving Boundary only when FEniCSx refuses it).
+	 */
+	String movingBoundaryTip(String fenicsTip) {
+		if (!SolverDescription.FEniCSx.isOffered()) {
+			return "No other VCell solver runs this moving-boundary simulation here.";
+		}
+		List<org.vcell.solver.fenics.FenicsSolver.Refusal> fenics = org.vcell.solver.fenics.FenicsSolver.refusals(this);
+		if (fenics.isEmpty()) {
+			return fenicsTip;
+		}
+		org.vcell.solver.fenics.FenicsSolver.Refusal first = fenics.get(0);
+		return "The FEniCSx solver cannot run it either: " + first.reason() + " " + first.remedy();
+	}
+
+	/**
 	 * What the Moving Boundary solver's input writer ({@code MovingBoundaryFileWriter}) refuses, so that it is an issue
 	 * before the run instead of "Can't write the input file" after it.
 	 */
@@ -1004,7 +1021,7 @@ public void vetoableChange(java.beans.PropertyChangeEvent evt) throws java.beans
 			issueList.add(new Issue(this, issueContext, IssueCategory.MovingBoundary_Dimension_NotSupported,
 					"The Moving Boundary solver runs 2D geometries only; this one is "
 							+ getMathDescription().getGeometry().getDimension() + "D.",
-					MOVING_BOUNDARY_TIP_3D, Issue.Severity.ERROR));
+					movingBoundaryTip(MOVING_BOUNDARY_TIP_3D), Issue.Severity.ERROR));
 		}
 		if (getSolverTaskDescription().getSolverDescription() == SolverDescription.MovingBoundary
 				&& getMathDescription() != null) {
@@ -1016,7 +1033,7 @@ public void vetoableChange(java.beans.PropertyChangeEvent evt) throws java.beans
 					issueList.add(new Issue(this, issueContext, IssueCategory.MovingBoundary_MembraneSpecies_NotSupported,
 							"The Moving Boundary solver does not solve species on the moving membrane ('" + membrane.getName()
 									+ "'); it would drop them and their membrane fluxes.",
-							MOVING_BOUNDARY_TIP_MEMBRANE_SPECIES, Issue.Severity.ERROR));
+							movingBoundaryTip(MOVING_BOUNDARY_TIP_MEMBRANE_SPECIES), Issue.Severity.ERROR));
 				}
 			}
 		}
@@ -1027,7 +1044,7 @@ public void vetoableChange(java.beans.PropertyChangeEvent evt) throws java.beans
 			// membrane, and anything but exactly one compartment with PDEs
 			for (MovingBoundaryRefusal refusal : movingBoundaryWriterRefusals(getMathDescription())) {
 				issueList.add(new Issue(this, issueContext, IssueCategory.MovingBoundary_Geometry_NotSupported, refusal.reason(),
-						refusal.tip(), Issue.Severity.ERROR));
+						movingBoundaryTip(refusal.tip()), Issue.Severity.ERROR));
 			}
 		}
 		if (getSolverTaskDescription().getSolverDescription() == SolverDescription.Langevin) {

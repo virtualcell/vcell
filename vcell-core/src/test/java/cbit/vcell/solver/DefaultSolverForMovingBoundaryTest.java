@@ -166,6 +166,19 @@ public class DefaultSolverForMovingBoundaryTest {
 		List<String> stored = FenicsSolver.unsupportedReasons(new Simulation(application.getMathDescription(), application));
 		assertEquals(1, stored.size(), stored.toString());
 		assertTrue(stored.get(0).contains("does not state Dilution"), stored.get(0));
+		// on the Moving Boundary solver, which the stored math falls back to, a tip must not send the user to FEniCSx,
+		// which refuses it too: it says why FEniCSx cannot run it either
+		Simulation onStored = new Simulation(application.getMathDescription(), application);
+		onStored.getSolverTaskDescription().setSolverDescription(SolverDescription.MovingBoundary);
+		List<org.vcell.util.Issue> storedIssues = new java.util.ArrayList<>();
+		onStored.gatherIssues(new org.vcell.util.IssueContext(), storedIssues);
+		List<org.vcell.util.Issue> mbIssues = storedIssues.stream()
+				.filter(i -> i.getCategory().name().startsWith("MovingBoundary_")).toList();
+		assertFalse(mbIssues.isEmpty(), storedIssues.toString());
+		for (org.vcell.util.Issue issue : mbIssues) {
+			assertTrue(issue.getTooltip().startsWith("The FEniCSx solver cannot run it either: ")
+					&& issue.getTooltip().contains("does not state Dilution"), issue.getTooltip());
+		}
 		application.setMathDescription(application.createNewMathMapping().getMathDescription());
 		Simulation added = application.addNewSimulation(SimulationOwner.DEFAULT_SIM_NAME_PREFIX,
 				new cbit.vcell.mapping.MathMappingCallbackTaskAdapter(null), cbit.vcell.mapping.SimulationContext.NetworkGenerationRequirements.ComputeFullNoTimeout);
