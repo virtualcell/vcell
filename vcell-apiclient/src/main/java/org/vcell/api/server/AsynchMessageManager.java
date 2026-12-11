@@ -309,12 +309,20 @@ private MessageEvent[] v0SideChannel() {
 }
 
 /**
- * The run-control facade whose v2 calls this session's events are read through; null without one (no connection
- * now: the next poll reconnects first).
+ * The session's exports over v2 ({@code ClientServerManager}, once its data set controller exists). A new data set
+ * controller (a reconnect) takes over the exports the previous one was following.
  */
-/** The session's exports over v2 ({@code ClientServerManager}, once its data set controller exists). */
 public void setExportsV2(org.vcell.api.messaging.ExportsV2Facade exportsV2) {
+	org.vcell.api.messaging.ExportsV2Facade previous = this.exportsV2;
+	if (exportsV2 != null && previous != null && previous != exportsV2) {
+		exportsV2.adopt(previous);
+	}
 	this.exportsV2 = exportsV2;
+}
+
+/** The session's exports over v2, for the download of their files; null before any data set controller. */
+public org.vcell.api.messaging.ExportsV2Facade getExportsV2() {
+	return exportsV2;
 }
 
 /**
@@ -323,7 +331,8 @@ public void setExportsV2(org.vcell.api.messaging.ExportsV2Facade exportsV2) {
  */
 private java.util.List<MessageEvent> withExports(V2EventSession.Result v2) {
 	org.vcell.api.messaging.ExportsV2Facade exports = exportsV2;
-	if (exports == null) {
+	if (exports == null || v2.failure() != null) {
+		// the feed failed: the server is likely unreachable, so no X2 reads under this poll's lock; the next poll tries
 		return v2.events();
 	}
 	java.util.List<MessageEvent> found = exports.polled(v2.events(), v2.resync(), clientServerManager.getUser());
@@ -335,6 +344,10 @@ private java.util.List<MessageEvent> withExports(V2EventSession.Result v2) {
 	return all;
 }
 
+/**
+ * The run-control facade whose v2 calls this session's events are read through; null without one (no connection
+ * now: the next poll reconnects first).
+ */
 private SimulationControllerV2Facade v2EventSource() {
 	try {
 		return V2EventSession.sourceOf(clientServerManager.getSimulationController());

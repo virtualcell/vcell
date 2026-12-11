@@ -247,6 +247,14 @@ public interface SimulationDataClient {
     }
 
     /**
+     * An X2 file {@code location} as the desktop fetches it: X2 gives a path on this API ({@code /api/v2/…}), made
+     * absolute on the API's origin; anything else as it is.
+     */
+    default String exportLocation(String location) {
+        return location;
+    }
+
+    /**
      * X3: the file at {@code location} (an {@link #isExportDownload} location) streamed into {@code target}, its bytes
      * returned. {@code cancelled} is checked as the body arrives; once true the download stops with code 0.
      */
@@ -330,6 +338,15 @@ public interface SimulationDataClient {
             ApiClient c = clients.apply(METADATA_TIMEOUT);
             return send(c, "GET", EXPORTS + "/" + encode(exportJobId), JSON, null, null,
                     in -> c.getObjectMapper().readValue(in, org.vcell.api.dto.exports.ExportJob.class)).body();
+        }
+
+        @Override
+        public String exportLocation(String location) {
+            if (location == null || !location.startsWith("/") || location.startsWith("//")) {
+                return location;
+            }
+            URI api = URI.create(clients.apply(DATA_TIMEOUT).getBaseUri());
+            return api.getScheme() + "://" + api.getRawAuthority() + location;
         }
 
         @Override

@@ -2571,8 +2571,16 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 					File downloaded = File.createTempFile("vcell-export-", ".download");
 					downloaded.deleteOnExit();
 					hashTable.put(DOWNLOADED_FILE_KEY, downloaded);
-					exportsV2.download(evt.getLocation(), downloaded.toPath(),
-							() -> getClientTaskStatusSupport() != null && getClientTaskStatusSupport().isInterrupted());
+					java.util.function.BooleanSupplier cancelled =
+							() -> getClientTaskStatusSupport() != null && getClientTaskStatusSupport().isInterrupted();
+					try {
+						exportsV2.download(evt.getLocation(), downloaded.toPath(), cancelled);
+					} catch (DataAccessException e) {
+						if (cancelled.getAsBoolean()) {
+							throw UserCancelException.CANCEL_GENERIC;   // as the old fetch: no error dialog
+						}
+						throw e;
+					}
 					return;
 				}
 				final Exception[] excArr = new Exception[] { null };
@@ -2758,13 +2766,8 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 					}
 				}
 				if (downloaded != null) {
-					try {
-						Files.move(downloaded.toPath(), selectedFile.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-					} catch (IOException e) {
-						// another file system: copy, then remove the temporary file
-						Files.copy(downloaded.toPath(), selectedFile.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-						Files.deleteIfExists(downloaded.toPath());
-					}
+					// copies across file systems; a failure leaves the temporary file to the clean-up task
+					Files.move(downloaded.toPath(), selectedFile.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
 					return;
 				}
 				byte[] bytes = (byte[]) hashTable.get(BYTES_KEY);
@@ -2773,8 +2776,20 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 				fo.close();
 			}
 		};
+		// a v2 download's temporary file is removed however the chain ends (a cancel or failure skips task3)
+		AsynchClientTask cleanUp = new AsynchClientTask("removing the temporary download",
+				AsynchClientTask.TASKTYPE_NONSWING_BLOCKING, false, false) {
+
+			@Override
+			public void run(Hashtable<String, Object> hashTable) throws Exception {
+				File downloaded = (File) hashTable.get(DOWNLOADED_FILE_KEY);
+				if (downloaded != null) {
+					Files.deleteIfExists(downloaded.toPath());
+				}
+			}
+		};
 		ClientTaskDispatcher.dispatch(requester, new Hashtable<String, Object>(),
-				new AsynchClientTask[] { task1, task2, task3 }, false, true, null);
+				new AsynchClientTask[] { task1, task2, task3, cleanUp }, false, true, null);
 	}
 
 	private static String EXPORT_RECORD_FILE_NAME = "exportRecords";

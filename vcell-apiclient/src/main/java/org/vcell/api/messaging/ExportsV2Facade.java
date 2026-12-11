@@ -158,7 +158,7 @@ public final class ExportsV2Facade {
             throw new DataAccessException("The export was accepted with an id this client cannot follow: " + job.exportJobId());
         }
         synchronized (this) {
-            started.put(jobId, new Started(specs.getFormat().name(), specs.getHumanReadableExportData(), nanoClock.getAsLong()));
+            started.put(jobId, new Started(label(specs.getFormat()), specs.getHumanReadableExportData(), nanoClock.getAsLong()));
             while (started.size() > FOLLOWED) {
                 Iterator<Long> oldest = started.keySet().iterator();
                 oldest.next();
@@ -166,7 +166,7 @@ public final class ExportsV2Facade {
             }
         }
         ExportEvent event = new ExportEvent(this, jobId, null, specs.getVCDataIdentifier(), ExportProgressType.EXPORT_START,
-                specs.getFormat().name(), "", 0.0);
+                label(specs.getFormat()), "", 0.0);
         event.setHumanReadableExportData(specs.getHumanReadableExportData());
         return event;
     }
@@ -250,7 +250,7 @@ public final class ExportsV2Facade {
                 }
                 continue;
             }
-            ExportEvent event = eventOf(jobId, job, caller);
+            ExportEvent event = eventOf(jobId, job, caller, client::exportLocation);
             if (event != null) {
                 Started s;
                 synchronized (this) {
@@ -266,13 +266,13 @@ public final class ExportsV2Facade {
     }
 
     /** The event a final X2 state stands for (what the export pod's event carries); null while it runs. */
-    static ExportEvent eventOf(long jobId, ExportJob job, User caller) {
+    static ExportEvent eventOf(long jobId, ExportJob job, User caller, java.util.function.UnaryOperator<String> locations) {
         ExportProgressType type;
         String location;
         Double progress;
         if (job.state() == ExportJobState.COMPLETED && job.file() != null) {
             type = ExportProgressType.EXPORT_COMPLETE;
-            location = job.file().location();
+            location = locations.apply(job.file().location());   // X2's is a path on this API
             progress = 1.0;
         } else if (job.state() == ExportJobState.FAILED) {
             type = ExportProgressType.EXPORT_FAILURE;
@@ -284,7 +284,42 @@ public final class ExportsV2Facade {
         ExportFormat format = ExportFormats.fromPath(job.format());
         return new ExportEvent(ExportsV2Facade.class, jobId, caller, job.dataId(),
                 job.simulationId() == null ? null : new KeyValue(job.simulationId()), type,
-                format == null ? job.format() : format.name(), location, progress);
+                format == null ? job.format() : label(format), location, progress);
+    }
+
+    /**
+     * The format as the export pod's final events name it (ExportServiceImpl's {@code fileFormat}), so an event built
+     * here and the feed's land on the same row of the local history: CSV for CSV and HDF5, MOV, GIF for both GIFs,
+     * JPEG, NRRD; the volume formats have none (null), as there.
+     */
+    static String label(ExportFormat format) {
+        return switch (format) {
+            case CSV, HDF5 -> "CSV";
+            case QUICKTIME -> "MOV";
+            case GIF, ANIMATED_GIF -> "GIF";
+            case FORMAT_JPEG -> "JPEG";
+            case NRRD -> "NRRD";
+            case N5 -> cbit.vcell.export.server.N5Specs.n5Suffix.toUpperCase();
+            default -> null;
+        };
+    }
+
+    /**
+     * A reconnect's new facade takes over the exports {@code previous} (the old connection's) was following, so their
+     * completions still get labels and X2 reads.
+     */
+    public void adopt(ExportsV2Facade previous) {
+        if (previous == this) {
+            return;
+        }
+        Map<Long, Started> taken;
+        synchronized (previous) {
+            taken = new LinkedHashMap<>(previous.started);
+            previous.started.clear();
+        }
+        synchronized (this) {
+            taken.forEach(started::putIfAbsent);
+        }
     }
 
     private static boolean isFinal(ExportEvent event) {

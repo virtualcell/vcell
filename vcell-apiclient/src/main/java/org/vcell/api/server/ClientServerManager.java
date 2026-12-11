@@ -947,10 +947,12 @@ private void deliverDataJobEvents(DataSetController controller) {
 	}
 }
 
-/** The session's exports over v2, for the download of their files; null before the data set controller exists. */
+/**
+ * The session's exports over v2, for the download of their files; null before any data set controller. Read from
+ * the event manager, which keeps the latest across a reconnect (the data set controller is null during one).
+ */
 public org.vcell.api.messaging.ExportsV2Facade getExportsV2() {
-	return dataSetController instanceof org.vcell.api.messaging.LocalDataSetControllerMessaging
-			? ((org.vcell.api.messaging.LocalDataSetControllerMessaging) dataSetController).exportsV2() : null;
+	return getAsynchMessageManager().getExportsV2();
 }
 
 public synchronized DataSetController getDataSetController() throws DataAccessException {
