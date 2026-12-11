@@ -854,6 +854,28 @@ tables, simulations and models included, are shared outright.
 6. **Retired features keep their tables and rows** (dictionary, testing framework; lead architect 2026-12-01);
    retiring code never drops data.
 
+### Character set
+
+_Checked by the lead architect, 2026-12-11._ Prod's `NLS_CHARACTERSET` is **WE8MSWIN1252**, and its
+`NLS_NCHAR_CHARACTERSET` is AL16UTF16. A `VARCHAR2` or `CLOB` therefore keeps only Windows-1252 characters and stores
+any other character as `?`, silently. The test containers (Oracle Free, PostgreSQL) are UTF-8, so a round trip there
+proves nothing about prod.
+
+- **Text that may hold any Unicode is stored as ASCII** (the lead architect's ruling, 2026-12-11), through
+  `cbit.vcell.modeldb.AsciiStoredText`, with no DDL change:
+  - **JSON** (`AsciiStoredText.json`) has every character above U+007F escaped as `\uXXXX`, one escape per UTF-16
+    unit, so a surrogate pair is two. A JSON parser reads back the original strings exactly.
+  - **Plain text** (`encodeText`/`decodeText`) uses the same escape, with a backslash doubled.
+  - Since the stored form is ASCII, its length in characters is its length in bytes. A cap is applied to the stored
+    form (`truncateEncoded`), never inside an escape or between the halves of a surrogate pair.
+  - A hash of such a value is taken over the stored form.
+- **Tests assert that the stored text is pure ASCII** (read back with a plain `SELECT`), on both databases. That
+  assertion is the proof; the round trip is not.
+- **Columns written before this rule** count bytes of UTF-8 (`vc_eventlog.payload`, `vc_simrunrequest.detail`,
+  `vc_announcement.message`). Their byte bounds hold on prod, since Windows-1252 uses at most as many bytes as UTF-8, but
+  characters outside Windows-1252 in them are lost there. Whether a writer can put such characters into them has not
+  been checked. A writer that may carry user text follows the rule above.
+
 ### Cached VCML (vc_biomodelxml, vc_mathmodelxml)
 
 _Decided by the lead architect, 2026-11-30._
@@ -1012,9 +1034,13 @@ moves it through `started`/`progress` to `completed` or `failed`, and the status
   late progress never moves a finished job back. An unknown stored state reads as `UNKNOWN`.
 - **Inserts lose races with prod's cleanup as "not found".** A foreign-key failure on insert (the user or a simulation
   deleted meanwhile, ORA-02291 / `23503`) is `ReferenceGone`, never an internal error (rule 5).
-- **`request` is a CLOB** (`text` on PostgreSQL), written with `setCharacterStream`: it holds the request body (at most
+- **`request` is a CLOB** (`text` on PostgreSQL), written with `setCharacterStream`. It holds the request body (at most
   the 256 KB body cap), which the download reads back to re-check access on every simulation the export read (EX-7).
-  `problem` is `VARCHAR2(1024)`, truncated by the driver to 1,024 bytes of UTF-8 without splitting a character.
+- **`request` and `problem` are stored as pure ASCII** ("Character set": prod is WE8MSWIN1252; ruling 2026-12-11):
+  - `NewJob` stores the request as `AsciiStoredText.json`, and the driver refuses a non-ASCII request.
+  - `requestHash` is the SHA-256 of that stored form, and an idempotent replay compares it.
+  - `problem` (`VARCHAR2(1024)`) is `AsciiStoredText.encodeText`, cut to 1,024 characters of the encoding, never
+    inside an escape or a surrogate pair. Reads decode it.
 - **Dates** are the database's `current_timestamp` (`createDate`, `updateDate`) or bound as `LocalDateTime`
   (`expireDate` = completion + 30 days; the cleanup's cutoff), read as `LocalDateTime`, the event log's time-zone rule.
 - **Sites stay apart** (`serverID`): reads, the active count, the key and the row cleanup are per site. The row cleanup
@@ -1782,7 +1808,22 @@ SELECT (SELECT COUNT(*) FROM dba_tables  WHERE owner = 'VCELL' AND table_name = 
 EXIT
 ```
 
-### `vc_exportjob` (API v2 exports, design EX-3): **NOT APPLIED: waiting for the lead architect's OK**
+### `vc_exportjob` (API v2 exports, design EX-3): **APPLIED 2026-12-11**
+
+Applied by the lead architect on 2026-12-11 (04:14 EST) through the SYSDBA route (`ORCLPDB1`, Oracle 19c SE2), with the
+script below unchanged (sha256 `a56d8922…4ca4c9`). The pre-check found no `VC_EXPORTJOB`, and the script printed five
+"created" lines and the grant. It created:
+- `VC_EXPORTJOB`, owned by `VCELL` in `USERS`, with 18 columns (`REQUEST CLOB NOT NULL`);
+- the primary key `SYS_C0020183`;
+- the foreign keys `SYS_C0020184` (`VC_USERINFO`) and `SYS_C0020185`/`SYS_C0020186` (`VC_SIMULATION`), all `CASCADE`
+  and `ENABLED`;
+- `EXPORTJOB_OWNER_KEY` (unique: `OWNERREF, SERVERID, IDEMPOTENCYKEY`), `EXPORTJOB_SIMREF`, `EXPORTJOB_DATASIMREF` and
+  `EXPORTJOB_SITE_CREATED`, all `VALID`;
+- the grant of `SELECT, INSERT, UPDATE, DELETE` to `VCELL_ROLE`.
+
+The output matched the rehearsal. The same day's check of the character set gave WE8MSWIN1252 / AL16UTF16 ("Character
+set"). Before writing, `request` and `problem` are therefore made ASCII ("Export jobs"), with no change to this DDL.
+To undo, use the undo script below, and only before an image that reads or writes the table reaches a site.
 
 The export job table ("Export jobs" above; the additive table was approved in principle on 2026-12-09, EX-3; each
 application needs the lead architect's OK at the time). Java definition: `cbit.vcell.modeldb.ExportJobTable`, registered
