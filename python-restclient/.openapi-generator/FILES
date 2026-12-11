@@ -238,13 +238,6 @@ docs/VtuMeshes.md
 docs/VtuVariable.md
 docs/VtuVariables.md
 test/__init__.py
-test/test_post_processing_image.py
-test/test_post_processing_image_values.py
-test/test_post_processing_info.py
-test/test_post_processing_statistic.py
-test/test_post_processing_time_series.py
-test/test_post_processing_time_series_column.py
-test/test_post_processing_time_series_query.py
 tox.ini
 vcell_client/__init__.py
 vcell_client/api/__init__.py

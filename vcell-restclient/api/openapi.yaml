@@ -9,7 +9,7 @@ info:
     name: MIT
     url: http://opensource.org/licenses/MIT
   title: VCell API
-  version: 2.1.0
+  version: 2.0.0
 servers:
 - url: https://vcell.cam.uchc.edu
 tags:
