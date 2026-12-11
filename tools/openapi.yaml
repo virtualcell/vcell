@@ -8788,7 +8788,8 @@ paths:
         \ The post-processing times can differ from info.times; the images and time\
         \ series of the post-processing results are indexed by these. Readable by\
         \ whoever can read the dataset's info. The ETag depends on the post-processing\
-        \ file; send it back in If-None-Match to get 304 while it has not changed."
+        \ file; send it back in If-None-Match to get 304 while it has not changed.\
+        \ Statistics too many for one response are read a page at a time with statisticsFromTimeIndex."
       operationId: getPostProcessingInfo
       parameters:
       - name: simulationId
@@ -8805,6 +8806,20 @@ paths:
         schema:
           type: string
           example: "0"
+      - name: statisticsFromTimeIndex
+        in: query
+        description: "Optional. The statistics' values start at this post-processing\
+          \ time index and carry as many whole times as fit in one response: every\
+          \ statistic has the same number n of values, those of times from to from\
+          \ + n - 1, so the next page starts at from + n; check that every page has\
+          \ the same postProcessingVersion (the results did not change between pages).\
+          \ At or past the last time, the statistics' names and units without values\
+          \ (the times and images alone). Absent: every value, or 413 if they do not\
+          \ fit."
+        schema:
+          minimum: 0
+          type: integer
+          example: 0
       - name: If-None-Match
         in: header
         description: The ETag of a copy the caller already has; 304 if it has not
@@ -8845,8 +8860,10 @@ paths:
                 type: string
         "400":
           description: "Problem validation-failed: an id in the path is not valid\
-            \ (code invalid-id). The dataset has no post-processing results (code\
-            \ no-output; info.outputs.postProcessing says whether it does)."
+            \ (code invalid-id); statisticsFromTimeIndex is repeated or not a whole\
+            \ number from 0 (code invalid-value). The dataset has no post-processing\
+            \ results (code no-output; info.outputs.postProcessing says whether it\
+            \ does)."
           content:
             application/problem+json:
               schema:
@@ -8891,10 +8908,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         "413":
-          description: "Problem too-large: the statistics have more values than the\
-            \ JSON limit (export the results instead). Also when a caller who is not\
-            \ signed in (no token, or a login with no linked VCell account) asks for\
-            \ more than this server reads for such callers at once: sign in."
+          description: "Problem too-large: without statisticsFromTimeIndex, the statistics\
+            \ have more values than the JSON limit (ask for them a page at a time);\
+            \ with it, more statistics than the limit at a single time (export the\
+            \ results instead). Also when a caller who is not signed in (no token,\
+            \ or a login with no linked VCell account) asks for more than this server\
+            \ reads for such callers at once: sign in."
           content:
             application/problem+json:
               schema:
