@@ -877,7 +877,15 @@ public class TimeSeriesResourceTest {
         FieldValuesResourceTest.assertProblem(r, 400, ProblemType.VALIDATION_FAILED);
         r.then().body("errors[0].code", equalTo(org.vcell.api.dto.problem.FieldError.OUT_OF_RANGE))
                 .body("errors[0].field", equalTo("series[0].points.indices[0]"));
+        r = post(Caller.BOB, sim, "time-series", JSON, new TimeSeriesQuery("0", all(info), List.of(new TimeSeriesRequest(
+                "posX", new IndexPoints(IndexPoints.KIND, List.of(0), List.of(0)))), null));
+        FieldValuesResourceTest.assertProblem(r, 400, ProblemType.VALIDATION_FAILED);
+        r.then().body("errors[0].code", equalTo(FieldValuesMapper.WRONG_DOMAIN));
         r = post(Caller.BOB, sim, "region-statistics", JSON, regionOf("0", all(info), "posX", 0, 0));
+        FieldValuesResourceTest.assertProblem(r, 400, ProblemType.VALIDATION_FAILED);
+        r.then().body("errors[0].code", equalTo(FieldValuesMapper.UNSUPPORTED_VARIABLE));
+        r = post(Caller.BOB, sim, "line-scan", JSON, new LineScanQuery("0", 0, "posX", LineScanSelection.VOLUME,
+                new IndexPoints(IndexPoints.KIND, List.of(0, 1), null), null));
         FieldValuesResourceTest.assertProblem(r, 400, ProblemType.VALIDATION_FAILED);
         r.then().body("errors[0].code", equalTo(FieldValuesMapper.UNSUPPORTED_VARIABLE));
         assertReservationsReleased();

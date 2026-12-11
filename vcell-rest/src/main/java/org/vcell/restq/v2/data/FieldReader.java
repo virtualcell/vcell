@@ -486,6 +486,7 @@ public final class FieldReader {
         String block = blockVersion(dataset, v.name(), timeIndex, time, fingerprint);
         String valuesVersion = valuesVersion(block, null, form);
         String key = dataset.storageKey() + "/" + dataset.jobIndex() + "/" + v.name() + "/" + timeIndex + "/" + block;
+        requireWithinJsonCap(form, 1);
         reservation.resize(reservedBytes(1, 1, false, form));
         CachedField field = cache.getIfPresent(key);
         boolean fromCache = field != null;

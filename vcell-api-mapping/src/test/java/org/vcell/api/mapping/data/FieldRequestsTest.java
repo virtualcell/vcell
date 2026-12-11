@@ -82,7 +82,8 @@ public class FieldRequestsTest {
     /**
      * FM-20: a stored point variable (a moving boundary point object's position) has field values, its one value; a
      * function of kind point does not (no solver writes one; RPC sizes it by its arguments). Its array has one value,
-     * index 0, for a time series. Negative control: before FM-20 the stored one was {@code unsupported-variable} too.
+     * index 0, for a time series. (Before FM-20 the stored one was {@code unsupported-variable} too; the HTTP tests'
+     * negative control reverts the acceptance.)
      */
     @Test
     public void aStoredPointVariableIsServedAPointFunctionIsNot() {

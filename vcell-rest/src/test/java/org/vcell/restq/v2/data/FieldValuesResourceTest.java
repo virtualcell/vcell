@@ -845,6 +845,13 @@ public class FieldValuesResourceTest {
         Response r = as(Caller.BOB).get(fieldValues(sim, 0, "posX", "0", "subdomain1"));
         assertProblem(r, 400, ProblemType.VALIDATION_FAILED);
         assertFieldError(r, FieldValuesMapper.SUBDOMAIN_PARAM, FieldError.INVALID_VALUE);
+        // the POST query path reads it the same way (the same answer as the GET's)
+        FieldValues posted = objectMapper.readValue(as(Caller.BOB).contentType("application/json").accept("application/json")
+                .body(objectMapper.writeValueAsString(new org.vcell.api.dto.data.FieldValuesQuery("posX", last, null, List.of())))
+                .post("/api/v2/data/simulations/" + sim + "/jobs/0/field-values/query").then().statusCode(200)
+                .extract().asString(), FieldValues.class);
+        assertEquals(withoutVersion(json(as(Caller.BOB).accept("application/json")
+                .get(fieldValues(sim, 0, "posX", Integer.toString(last), null)))), withoutVersion(posted), "POST query");
         assertReservationsReleased();
     }
 
