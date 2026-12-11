@@ -1042,8 +1042,8 @@ are refused by the unique index, which fails the second request.
 
 ### Export jobs (vc_exportjob)
 
-_Exports design EX-3, EX-4, EX-5, EX-9 (`docs/api-v2-exports-postprocessing-design.md` §4.4); store built, not yet
-applied to the shared database (DDL log below)._ `vc_exportjob` (`ExportJobTable`, `ExportJobDbDriver`,
+_Exports design EX-3, EX-4, EX-5, EX-9 (`docs/api-v2-exports-postprocessing-design.md` §4.4); applied to the shared
+database 2026-12-11 (DDL log below); written by `ExportJobsService` (rest-data, X1) since build step 5._ `vc_exportjob` (`ExportJobTable`, `ExportJobDbDriver`,
 `ExportJobDBTopLevel`) holds one row per `/api/v2` export: rest-data inserts it when it accepts an export, the export pod
 moves it through `started`/`progress` to `completed` or `failed`, and the status read and the download read it.
 
