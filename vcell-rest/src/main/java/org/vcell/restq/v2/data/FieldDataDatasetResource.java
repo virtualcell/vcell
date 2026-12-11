@@ -731,7 +731,7 @@ public class FieldDataDatasetResource {
             throw new ProblemException(ProblemType.VALIDATION_FAILED, "An id in the path is not valid.", idErrors);
         }
         if (!errors.isEmpty()) {
-            throw new ProblemException(ProblemType.VALIDATION_FAILED, errors.get(0).message(), errors);
+            throw TimeSeriesResource.validationFailed(errors);
         }
         return store.resolveFieldData(caller, new KeyValue(fieldDataId));
     }

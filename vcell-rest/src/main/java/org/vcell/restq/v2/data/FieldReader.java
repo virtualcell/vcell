@@ -831,7 +831,7 @@ public final class FieldReader {
     }
 
     private static ProblemException invalid(List<FieldError> errors) {
-        return new ProblemException(ProblemType.VALIDATION_FAILED, errors.get(0).message(), errors);
+        return TimeSeriesResource.validationFailed(errors);
     }
 
     private <T> T onStorage(ResolvedDataset dataset, String what, Callable<T> read) throws DataAccessException {
