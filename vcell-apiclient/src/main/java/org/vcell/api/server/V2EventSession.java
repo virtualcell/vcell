@@ -55,8 +55,9 @@ import cbit.vcell.server.SimulationController;
  *
  * <p><b>When the v2 feed fails</b> (other than an expired or invalid cursor, which the feed resynchronizes), the
  * failure is logged and the next poll asks v2 again; the facade is told job events stopped, so it follows runs by
- * polling v2 meanwhile ({@link SimulationControllerV2Facade#eventsStopped}). A v2 event failure never drops the
- * connection: the v0 heartbeat decides that. The facade counts on v2 events only after it actually received
+ * polling v2 meanwhile ({@link SimulationControllerV2Facade#eventsStopped}). The failure is returned
+ * ({@link Result#failure}); with the events switch off a v2 event failure never drops the connection (the v0 heartbeat
+ * decides that), with it on the v2 poll is the heartbeat ({@link AsynchMessageManager}). The facade counts on v2 events only after it actually received
  * {@code simulation-job} events ({@link SimulationControllerV2Facade#jobEventsReceived}); a successful poll without any
  * proves nothing.
  */
@@ -67,9 +68,12 @@ final class V2EventSession {
     /** Export completions remembered for de-duplication. */
     static final int REMEMBERED_EXPORTS = 1000;
 
-    /** One poll's result: the domain events in log order, whether to resynchronize first, whether more are waiting. */
-    record Result(List<MessageEvent> events, boolean resync, boolean more) {
-        static final Result NONE = new Result(List.of(), false, false);
+    /**
+     * One poll's result: the domain events in log order, whether to resynchronize first, whether more are waiting, and
+     * why the log could not be read (null when it could; with the events switch on, a failed heartbeat).
+     */
+    record Result(List<MessageEvent> events, boolean resync, boolean more, Exception failure) {
+        static final Result NONE = new Result(List.of(), false, false, null);
     }
 
     private V2EventFeed feed = null;
@@ -180,7 +184,7 @@ final class V2EventSession {
                 // the feed is fresh, and so is each of these simulations (the facade reads a silent one over v2)
                 facade.jobEventsReceived(heardFrom);
             }
-            return new Result(events, resync[0], more);
+            return new Result(events, resync[0], more, null);
         } catch (ApiException | RuntimeException e) {
             consecutiveFailures++;
             facade.eventsStopped();
@@ -189,7 +193,7 @@ final class V2EventSession {
                         + (e instanceof ApiException a ? a.getCode() : "-") + "); polling run status over v2 carries runs meanwhile", e);
             }
             // events read before the failure in this poll are still delivered; the cursor is past them
-            return new Result(events, resync[0], false);
+            return new Result(events, resync[0], false, e);
         }
     }
 
