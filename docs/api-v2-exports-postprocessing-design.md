@@ -889,6 +889,15 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
 4. **Export pod.** The v2 consumer on `export-request` (message `version`), owner registration with SEEC, the v2
    directory, the row updates on the writer thread, `vcell.export.timeout`, the retention sweeper. Tests with the
    embedded broker (`ExportRequestTest`'s setup).
+   _Built 2026-12-11 (consumer):_ `ExportV2Runner` (exporter build only), `ExportJobRowUpdater`, SEEC
+   `registerV2Job`, `ExportServiceImpl.makeRemoteFile(..., exportBaseDir, exportBaseURL)`, `ExportJobDBTopLevel.claim`;
+   `ExportV2RunnerTest`. Choices: the pod **claims** the row (`assembling` → `started`, a conditional update) before
+   anything else and runs only on success, so a redelivery, or a message delivered after rest-data's publish timed
+   out and failed the row, is never run (review of #2569); the row, the re-resolution as the creator (access, results,
+   functions) and the export run on the managed executor, never the messaging thread; a refusal before the run fails
+   the row with its problem text; the failure text after the run is the exporter's message, as RPC shows it; the
+   completed file's location is X3's URL on `vcell.s3.export.baseURL`. **Not yet:** display masks (§4.2: images and
+   animations run without one), N5 under random keys (§4.7: a v2 N5 job fails), the retention sweeper (§4.5).
 5. **X1-X3 in rest-data.** The twelve per-format X1 endpoints (EX-1), each taking its family's request, the
    publisher channel, `AccessPolicy` on every simulation, idempotency, limits, X2, X3 (streaming, `Range`),
    `data.exports`. §7.1 and §7.2 for exports.
