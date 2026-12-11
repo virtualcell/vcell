@@ -1,8 +1,10 @@
 package org.vcell.restq.v2.data;
 
 import java.io.File;
+import java.util.List;
 import java.util.Set;
 
+import cbit.vcell.field.FieldFunctionArguments;
 import cbit.vcell.math.RowColumnResultSet;
 import cbit.vcell.math.VariableType;
 import cbit.vcell.simdata.DataSetControllerImpl;
@@ -80,6 +82,49 @@ public interface DatasetStorage {
      */
     default String timeFingerprint(SimResampleInfoProvider id, double time, boolean function) throws DataAccessException {
         throw new UnsupportedOperationException(getClass().getSimpleName() + " has no fields");
+    }
+
+    /**
+     * What the field data a stored or client function reads ({@code vcField} calls, {@code calls}) adds to its version and
+     * to its read's memory (CD-19), from the owner's field data list and {@code stat}s: each distinct call's field data
+     * set, looked up by name among the results' owner's as evaluation looks it up, by its key and the {@code stat}s of
+     * its files at the call's time; and the size of the blocks evaluation will resample, those whose resampled file
+     * ({@code SimulationData.getFieldDataFile}) is missing, each held beside its resampled array.
+     *
+     * @return {@link FieldDataInputs#NONE} for no calls
+     */
+    default FieldDataInputs fieldDataInputs(SimResampleInfoProvider id, List<FieldFunctionArguments> calls)
+            throws DataAccessException {
+        if (calls.isEmpty()) {
+            return FieldDataInputs.NONE;
+        }
+        throw new UnsupportedOperationException(getClass().getSimpleName() + " has no field data");
+    }
+
+    /** {@link #fieldDataInputs}'s answer (a class, not a record: no records in v2 code outside the DTOs). */
+    final class FieldDataInputs {
+        public static final FieldDataInputs NONE = new FieldDataInputs("", 0);
+
+        private final String fingerprint;
+        private final long resamplingValues;
+
+        public FieldDataInputs(String fingerprint, long resamplingValues) {
+            this.fingerprint = fingerprint;
+            this.resamplingValues = resamplingValues;
+        }
+
+        /** The storage part of the field data's version; empty for no calls. */
+        public String fingerprint() {
+            return fingerprint;
+        }
+
+        /**
+         * The values of the field data blocks the read will resample (those whose resampled file is missing), each held
+         * beside its resampled array while it is resampled; 0 when every resampled file exists.
+         */
+        public long resamplingValues() {
+            return resamplingValues;
+        }
     }
 
     /**

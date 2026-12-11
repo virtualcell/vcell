@@ -21,6 +21,13 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   validity bit), as on finite-volume results; it was NaN. The desktop is unaffected (it fills missing Chombo values
   with NaN, as RPC returns them).
 
+### Fixed
+- API v2: a function that reads field data (`vcField`), stored with the results or defined in a query, now reserves
+  the memory of resampling a field data set larger than the results' mesh (GET and `POST …/field-values/query`, time
+  series and line scans), and its cached values and `ETag` change when the field data set it reads is replaced under the same
+  name. Before, the resampled set's own block was not counted, and a replaced set could be served from the field cache
+  for up to 20 minutes (CD-19).
+
 ### Notes for API consumers
 - `/api/v2` (breaking, dev and stage only): `VariableKind`'s value `postprocessing` is now `post-processing`, spelled
   as in `FunctionOrigin` and `VtuDomainKind`. A client built before this reads the new value as `unknown`. An older
