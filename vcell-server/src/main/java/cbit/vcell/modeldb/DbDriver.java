@@ -39,6 +39,7 @@ import org.vcell.db.KeyFactory;
 import org.vcell.pub.Publication;
 import org.vcell.util.*;
 import org.vcell.util.document.*;
+import org.vcell.util.xml.Cp1252CharRefs;
 import org.vcell.util.document.VCDocument.VCDocumentType;
 
 import java.io.Reader;
@@ -2618,7 +2619,8 @@ public abstract class DbDriver {
                         " VALUES (" + keyFactory.nextSEQ() + "," + vKey.toString() + ",EMPTY_CLOB(),current_timestamp)";
                 changed = updateCleanSQL(con, sql);
 
-                updateCleanLOB(con, versionableRefColName, vKey, xmlTableName, xmlCol, xml, dbSyntax);
+                // the column is WE8MSWIN1252: characters outside Windows-1252 go in as character references
+                updateCleanLOB(con, versionableRefColName, vKey, xmlTableName, xmlCol, Cp1252CharRefs.escape(xml), dbSyntax);
                 break;
             }
             case POSTGRES:{
