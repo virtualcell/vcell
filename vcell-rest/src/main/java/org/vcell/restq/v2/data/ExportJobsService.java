@@ -38,10 +38,8 @@ import org.vcell.api.dto.data.DatasetVariable;
 import org.vcell.api.dto.data.FunctionDefinition;
 import org.vcell.api.dto.events.ExportJobState;
 import org.vcell.api.dto.exports.AnimationExportRequest;
-import org.vcell.api.dto.exports.ExportFile;
 import org.vcell.api.dto.exports.ExportJob;
 import org.vcell.api.dto.exports.ExportLabels;
-import org.vcell.api.dto.exports.ExportN5Location;
 import org.vcell.api.dto.exports.ImageExportRequest;
 import org.vcell.api.dto.exports.N5DatasetExportRequest;
 import org.vcell.api.dto.exports.TableDataType;
@@ -52,6 +50,7 @@ import org.vcell.api.dto.problem.FieldError;
 import org.vcell.api.dto.problem.ProblemType;
 import org.vcell.api.mapping.data.ClientFunctions;
 import org.vcell.api.mapping.exports.ExportFormats;
+import org.vcell.api.mapping.exports.ExportJobMapper;
 import org.vcell.api.mapping.exports.ExportRequestValidator;
 import org.vcell.api.mapping.simulations.SimulationIds;
 import org.vcell.restq.activemq.ExportRequestPublisher;
@@ -183,7 +182,22 @@ public class ExportJobsService {
     // ------------------------------------------------------------------ X1
 
     /** An accepted export: {@code created} (202) or a replay of the same key and body (200). */
-    public record Accepted(boolean created, ExportJob job) {
+    public static final class Accepted {
+        private final boolean created;
+        private final ExportJob job;
+
+        Accepted(boolean created, ExportJob job) {
+            this.created = created;
+            this.job = job;
+        }
+
+        public boolean created() {
+            return created;
+        }
+
+        public ExportJob job() {
+            return job;
+        }
     }
 
     /** A {@code 429}: the caller already has {@code active} active exports. */
@@ -197,12 +211,77 @@ public class ExportJobsService {
     }
 
     /** One simulation the body names, with the field that names it and its job indexes. */
-    public record Named(String field, String simulationId, List<Integer> jobIndexes) {
+    static final class Named {
+        private final String field;
+        private final String simulationId;
+        private final List<Integer> jobIndexes;
+
+        Named(String field, String simulationId, List<Integer> jobIndexes) {
+            this.field = field;
+            this.simulationId = simulationId;
+            this.jobIndexes = jobIndexes;
+        }
+
+        String field() {
+            return field;
+        }
+
+        String simulationId() {
+            return simulationId;
+        }
+
+        List<Integer> jobIndexes() {
+            return jobIndexes;
+        }
     }
 
     /** The fields every family shares (§4.1). */
-    public record Shared(List<Named> simulations, List<String> variables, int beginTimeIndex, int endTimeIndex,
-                  List<FunctionDefinition> functions, boolean particles, ExportLabels labels) {
+    static final class Shared {
+        private final List<Named> simulations;
+        private final List<String> variables;
+        private final int beginTimeIndex;
+        private final int endTimeIndex;
+        private final List<FunctionDefinition> functions;
+        private final boolean particles;
+        private final ExportLabels labels;
+
+        Shared(List<Named> simulations, List<String> variables, int beginTimeIndex, int endTimeIndex, List<FunctionDefinition> functions, boolean particles, ExportLabels labels) {
+            this.simulations = simulations;
+            this.variables = variables;
+            this.beginTimeIndex = beginTimeIndex;
+            this.endTimeIndex = endTimeIndex;
+            this.functions = functions;
+            this.particles = particles;
+            this.labels = labels;
+        }
+
+        List<Named> simulations() {
+            return simulations;
+        }
+
+        List<String> variables() {
+            return variables;
+        }
+
+        int beginTimeIndex() {
+            return beginTimeIndex;
+        }
+
+        int endTimeIndex() {
+            return endTimeIndex;
+        }
+
+        List<FunctionDefinition> functions() {
+            return functions;
+        }
+
+        boolean particles() {
+            return particles;
+        }
+
+        ExportLabels labels() {
+            return labels;
+        }
     }
 
     static Shared shared(Object body) {
@@ -257,7 +336,7 @@ public class ExportJobsService {
         // 1. the header, the body, its functions: nothing read yet
         List<FieldError> errors = new ArrayList<>();
         if (idempotencyKey != null && !ExportJobTable.isValidClientKey(idempotencyKey)) {
-            errors.add(new FieldError(IDEMPOTENCY_KEY, FieldError.INVALID_VALUE,
+            errors.add(org.vcell.api.mapping.exports.ExportRequestValidator.error(IDEMPOTENCY_KEY, FieldError.INVALID_VALUE,
                     "An idempotency key is 1 to 200 visible ASCII characters, without spaces."));
         }
         errors.addAll(ExportRequestValidator.validate(path, body));
@@ -267,7 +346,7 @@ public class ExportJobsService {
             errors.addAll(ClientFunctions.validateFunctions(shared.functions()));
             int jobs = shared.simulations().stream().mapToInt(n -> n.jobIndexes().size()).sum();
             if (jobs > MAX_JOBS) {
-                errors.add(new FieldError("simulations", FieldError.TOO_MANY,
+                errors.add(org.vcell.api.mapping.exports.ExportRequestValidator.error("simulations", FieldError.TOO_MANY,
                         "At most " + MAX_JOBS + " jobs in all simulations together."));
             }
         }
@@ -377,10 +456,10 @@ public class ExportJobsService {
         List<FieldError> e = new ArrayList<>();
         int times = info.times() == null ? 0 : info.times().size();
         if (shared.beginTimeIndex() >= times) {
-            e.add(new FieldError("beginTimeIndex", FieldError.OUT_OF_RANGE, "The results have " + times + " times."));
+            e.add(org.vcell.api.mapping.exports.ExportRequestValidator.error("beginTimeIndex", FieldError.OUT_OF_RANGE, "The results have " + times + " times."));
         }
         if (shared.endTimeIndex() >= times) {
-            e.add(new FieldError("endTimeIndex", FieldError.OUT_OF_RANGE, "The results have " + times + " times."));
+            e.add(org.vcell.api.mapping.exports.ExportRequestValidator.error("endTimeIndex", FieldError.OUT_OF_RANGE, "The results have " + times + " times."));
         }
         if (!shared.particles() && shared.variables() != null) {
             Set<String> names = new HashSet<>();
@@ -399,7 +478,7 @@ public class ExportJobsService {
             for (int i = 0; i < shared.variables().size(); i++) {
                 String v = shared.variables().get(i);
                 if (!names.contains(v)) {
-                    e.add(new FieldError("variables[" + i + "]", FieldError.UNKNOWN_NAME,
+                    e.add(org.vcell.api.mapping.exports.ExportRequestValidator.error("variables[" + i + "]", FieldError.UNKNOWN_NAME,
                             "Not a variable or function of the results, or of 'functions'."));
                 }
             }
@@ -463,22 +542,21 @@ public class ExportJobsService {
         };
         String id = Long.toString(job.id());
         boolean n5 = ExportFormats.path(cbit.vcell.export.server.ExportFormat.N5).equals(job.format());
-        ExportFile file = null;
-        ExportN5Location location = null;
+        ExportJobMapper.Output output = ExportJobMapper.Output.none();
         if (job.state() == ExportJobRecord.State.COMPLETED && job.fileName() != null) {
             if (n5) {
                 String base = s3ExportBaseUrl.map(b -> b.endsWith("/") ? b.substring(0, b.length() - 1) : b).orElse("");
-                location = new ExportN5Location(base + "/n5Data/" + job.fileName(), id);
+                output = ExportJobMapper.Output.n5(base + "/n5Data/" + job.fileName());
             } else {
-                file = new ExportFile(job.fileName(), job.fileBytes() == null ? 0 : job.fileBytes(),
+                output = ExportJobMapper.Output.file(job.fileName(), job.fileBytes() == null ? 0 : job.fileBytes(),
                         mediaType(job.fileName()), fileLocation(id, job.fileName()));
             }
         }
         String dataId = new VCSimulationDataIdentifier(new VCSimulationIdentifier(new KeyValue(Long.toString(job.dataSimKey())),
                 owner), job.jobIndex()).getID();
-        return new ExportJob(id, Long.toString(job.simKey()), job.jobIndex(), dataId, job.format(), state, job.progress(),
-                job.problem(), time(job.createDate()), time(job.updateDate()), time(job.expireDate()), file, location,
-                labels(job));
+        return ExportJobMapper.toDto(id, Long.toString(job.simKey()), job.jobIndex(), dataId, job.format(), state,
+                job.progress(), job.problem(), time(job.createDate()), time(job.updateDate()), time(job.expireDate()),
+                output, labels(job));
     }
 
     /** The request's labels, read back from the stored request. */
@@ -522,7 +600,41 @@ public class ExportJobsService {
     // ------------------------------------------------------------------ X3
 
     /** A file X3 may send: where it is, its size and modification time, as stat'ed on a storage worker. */
-    public record Download(Path file, String fileName, String mediaType, long size, long modified) {
+    public static final class Download {
+        private final Path file;
+        private final String fileName;
+        private final String mediaType;
+        private final long size;
+        private final long modified;
+
+        Download(Path file, String fileName, String mediaType, long size, long modified) {
+            this.file = file;
+            this.fileName = fileName;
+            this.mediaType = mediaType;
+            this.size = size;
+            this.modified = modified;
+        }
+
+        public Path file() {
+            return file;
+        }
+
+        public String fileName() {
+            return fileName;
+        }
+
+        public String mediaType() {
+            return mediaType;
+        }
+
+        public long size() {
+            return size;
+        }
+
+        public long modified() {
+            return modified;
+        }
+
         /** The {@code ETag} (§4.5: id, size, mtime). */
         public String version(long exportJobId) {
             return Long.toHexString(exportJobId) + "-" + Long.toHexString(size) + "-" + Long.toHexString(modified);
