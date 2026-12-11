@@ -17,10 +17,76 @@ be able to disappear underneath it.
 | `verify-deploy.sh <version> <site>` | fluxcd commit, image tags, pod readiness, node placement, site HTTP, the site reports `<version>`; then says (informational) whether `webstart/<Site>/updates.xml` offers it yet, and if not the `publish-installers.sh` command |
 | `check-site-version.sh <version> <site> [--wait S]` | the site's `GET /api/v2/version` `serverVersion` (or `/api/v0/swversion` on an older server) is exactly `<version>` |
 | `publish-installers.sh <version> <site> <cd-run-id> [--dry-run]` | publish the installers that CD-sites run built to `webstart/<Site>` (a `publish_installers_only` run); only after `verify-deploy.sh` passed |
-| `send-broadcast.sh <namespace> "<text>"\|clear` | send one broadcast message to every running desktop on a site, or clear it (prod needs the lead architect's permission) |
+| `send-broadcast.sh [--to legacy\|v2\|both] <site> "<text>"\|clear\|show` | send one notice to every running desktop on a site, or clear it, over the legacy broadcast, the `/api/v2` announcement, or both (prod needs the lead architect's permission and `--confirm-prod`); see "Notices to desktops" below |
 
 The ones that call GitHub take `REPO` from the environment (default `virtualcell/vcell`), and
 `verify-deploy.sh` takes `LOKI_KUBECONFIG` (default `~/.kube/kubeconfig_vxrails.yaml`).
+
+## Notices to desktops (`send-broadcast.sh`)
+
+Two paths reach desktops, and until 8.1 is gone a notice has to go both ways:
+
+| path | sent by | read by |
+|---|---|---|
+| legacy broadcast (JMS → vcell-api → v0 `/api/v0/events`) | `--to legacy` (the default): `kubectl exec` into the site's `activemqint` pod | 8.1 desktops, and master-line desktops with the events switch off (prod until the release candidate decides); signed in only |
+| v2 announcement (`PUT`/`DELETE /api/v2/admin/announcement`) | `--to v2`: an HTTPS request as a VCell administrator | master-line desktops (8.3), signed in or not; **the only notice a desktop with `vcell.desktop.eventsV2` on sees** (dev and stage now, the Jan 5, 2027 desktop) |
+
+```bash
+export VCELL_API_TOKEN="$(cat ~/.vcell/admin-token-dev)"   # or pass --token-file ~/.vcell/admin-token-dev
+
+# check first: prints both requests (token redacted), sends nothing
+tools/release/send-broadcast.sh --to both --dry-run dev "VCell 8.3 arrives Jan 5; update when asked. vcell.org"
+
+# send to both paths: v2 first, then the legacy broadcast only if v2 accepted it
+tools/release/send-broadcast.sh --to both dev "VCell 8.3 arrives Jan 5; update when asked. vcell.org"
+tools/release/send-broadcast.sh --to v2 dev show      # what the v2 announcement is now (no token needed)
+tools/release/send-broadcast.sh --to both dev clear   # remove it from both paths
+
+# prod: only with the lead architect's permission. Before the Jan 5 cutover prod has no v2 endpoint (legacy only);
+# after it, both paths with a prod token
+tools/release/send-broadcast.sh --confirm-prod prod "<text>"
+tools/release/send-broadcast.sh --to both --confirm-prod --token-file ~/.vcell/admin-token-prod prod "<text>"
+```
+
+- `<site>` is `dev`, `stage` or `prod`: the Kubernetes namespace for the legacy path and
+  `https://vcell-dev.cam.uchc.edu`, `https://vcell-stage.cam.uchc.edu` or `https://vcell.cam.uchc.edu` for v2
+  (`--base-url` overrides the URL, for a local server).
+- The v2 message is at most 1,000 characters with no control characters but tab and line breaks; the script checks
+  that before sending anything, so `--to both` never sends the legacy half of a notice v2 would refuse. A desktop
+  that reads both paths shows the same text once (it de-duplicates by text within 2 minutes).
+- `show` reads only v2; the legacy broadcast has no read path.
+- **Prod has no v2 announcement until the master-line release** (the script reports the 404 as such): on prod the
+  notice before the Jan 5 cutover goes `--to legacy`. After the cutover use `--to both`: whether a prod desktop reads
+  the v2 announcement or the v0 broadcast depends on prod's `vcell.desktop.eventsV2` default, decided at the release
+  candidate, and a desktop reading both shows the text once. On dev and stage, which already run the master line,
+  use `--to both` now.
+- Exit codes: 0 sent, 1 the server refused or was unreachable (the Problem's type, title and detail are printed,
+  with a hint for 401/403/404), 2 bad arguments, a message v2 would refuse, or prod without `--confirm-prod`.
+- Tests: `python3 -m unittest tools/release/test_send_broadcast.py` (a stub server and a fake `kubectl`; run in CI's
+  `build` job).
+
+### Getting an admin token
+
+The v2 endpoint takes an Auth0 **access token** whose audience is the site's URL, for a login linked to a VCell
+account listed in the database's `admins` (a role in the token is not consulted). A client-credentials token does not
+work: it is linked to no VCell account (`403 account-not-linked`). The way to get one today is the site's Swagger UI,
+which signs in with the webapp's Auth0 client and asks for the site as audience (`docs/swagger-ui-sign-in.md`):
+
+1. Open `https://vcell-dev.cam.uchc.edu/q/swagger-ui/` (or the stage/prod host) and press **Authorize**; sign in
+   with the Auth0 login linked to your VCell administrator account.
+2. Open `GET /api/v2/users/me`, **Try it out**, **Execute**. The response should say `"linked": true` and list
+   `admin` in `roles`; if not, the endpoint will refuse you too.
+3. The **Curl** box shows `-H 'Authorization: Bearer eyJ...'`. Copy the token (the part after `Bearer `) into a file
+   only you can read, without echoing it into your shell history:
+   `( umask 077; mkdir -p ~/.vcell; pbpaste > ~/.vcell/admin-token-dev )` (macOS, after copying), then `--token-file` it or
+   `export VCELL_API_TOKEN="$(cat ~/.vcell/admin-token-dev)"`.
+4. The token expires; when the script reports `401`, get a new one. A token is per site: dev's is refused by stage
+   and prod. Delete the file when the notice period is over.
+
+Prod's Swagger UI asks for the prod audience only once prod runs the master-line configuration
+(`VCELL_SWAGGER_UI_AUDIENCE` in vcell-fluxcd `kustomize/config/prod/rest.env`, on the `prod/master-line-config`
+branch); the v2 announcement reaches prod with that same release. The script never prints, logs or stores the token;
+`--dry-run` shows it as `<redacted>`, and it is passed to the request through the environment, not the command line.
 
 ## Typical cut
 
