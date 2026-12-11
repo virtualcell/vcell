@@ -1165,23 +1165,27 @@ public void pickByAnalytic() {
 	try{
 		String[] surfNames = getSurfaceCollectionDataInfo().getSurfaceNames();
 		String surfSelect = (String)PopupGenerator.showListDialog(this,surfNames,"Apply Analytic Area to Surface");
+		if(null == surfSelect){
+			return; // the user cancelled the surface list
+		}
 
 		DataSelectRetrieve.DSRState dsrState = dsr.getDSRState();
 		boolean pickOP = (dsrState.selectionType == DataSelectRetrieve.SELECT_TYPE_ADD?true:false);
 		cbit.vcell.parser.Expression xyzExp = dsrState.selectAreaAnalytic;
 		
 		if(xyzExp != null){
-			for(int surf=0;surf <surfNames.length;surf+= 1){
-				if(surfNames[surf].equals(surfSelect)){
-					int polygonCount = getSurfaceCollectionDataInfo().getSurfaceCollection().getSurfaces(surf).getPolygonCount();
-					for(int i=0;i<polygonCount;i+= 1){
-						org.vcell.util.Coordinate coord = getSurfaceCollectionDataInfoProvider().getCentroid(surf,i);
-						if(coord == null){
-							coord = ((cbit.vcell.geometry.surface.Quadrilateral)getSurfaceCollectionDataInfo().getSurfaceCollection().getSurfaces(surf).getPolygons(i)).calculateCentroid();
-						}
-						if(xyzExp.evaluateVector(new double[]{coord.getX(),coord.getY(),coord.getZ()}) == 1.0){
-							bAOI[surf][i] = pickOP;
-						}
+			for(int surfaceIndex=0;surfaceIndex <surfNames.length;surfaceIndex+= 1){
+				if(!surfSelect.equals(surfNames[surfaceIndex])){
+					continue;
+				}
+				cbit.vcell.geometry.surface.Surface surface = this.getSurfaceCollectionDataInfo().getSurfaceCollection().getSurfaces(surfaceIndex);
+				for(int polygonIndex=0;polygonIndex<surface.getPolygonCount();polygonIndex+= 1){
+					org.vcell.util.Coordinate coord = this.getSurfaceCollectionDataInfoProvider().getCentroid(surfaceIndex,polygonIndex);
+					if(null == coord){
+						coord = ((cbit.vcell.geometry.surface.Quadrilateral)surface.getPolygons(polygonIndex)).calculateCentroid();
+					}
+					if(1.0 == xyzExp.evaluateVector(new double[]{coord.getX(),coord.getY(),coord.getZ()})){
+						this.bAOI[surfaceIndex][polygonIndex] = pickOP;
 					}
 				}
 			}
@@ -1203,17 +1207,21 @@ private void pickByRange(org.vcell.util.Range pickRange) {
 
 	String[] surfNames = getSurfaceCollectionDataInfo().getSurfaceNames();
 	String surfSelect = (String)cbit.vcell.client.PopupGenerator.showListDialog(this,surfNames,"Pick Surface");
+	if(null == surfSelect){
+		return; // the user cancelled the surface list
+	}
 
 	boolean pickOP = (dsr.getDSRState().selectionType == cbit.vcell.client.data.DataSelectRetrieve.SELECT_TYPE_ADD?true:false);
 	
-	for(int surf=0;surf <surfNames.length;surf+= 1){
-		if(surfNames[surf].equals(surfSelect)){
-			int polygonCount = getSurfaceCollectionDataInfo().getSurfaceCollection().getSurfaces(surf).getPolygonCount();
-			for(int i=0;i<polygonCount;i+= 1){
-				double value = getSurfaceCollectionDataInfoProvider().getValue(surf,i);
-				if(value >= pickRange.getMin() && value <= pickRange.getMax()){
-					bAOI[surf][i] = pickOP;
-				}
+	for(int surfaceIndex=0;surfaceIndex <surfNames.length;surfaceIndex+= 1){
+		if(!surfSelect.equals(surfNames[surfaceIndex])){
+			continue;
+		}
+		int polygonCount = this.getSurfaceCollectionDataInfo().getSurfaceCollection().getSurfaces(surfaceIndex).getPolygonCount();
+		for(int polygonIndex=0;polygonIndex<polygonCount;polygonIndex+= 1){
+			double value = this.getSurfaceCollectionDataInfoProvider().getValue(surfaceIndex,polygonIndex);
+			if(value >= pickRange.getMin() && value <= pickRange.getMax()){
+				this.bAOI[surfaceIndex][polygonIndex] = pickOP;
 			}
 		}
 	}
@@ -1228,13 +1236,16 @@ private void pickByRange(org.vcell.util.Range pickRange) {
  */
 private void pickByRegion(String regionName) {
 	
+	if(null == regionName){
+		return; // no region chosen
+	}
 	String[] surfNames = getSurfaceCollectionDataInfo().getSurfaceNames();
 
 	boolean pickOP = (dsr.getDSRState().selectionType == cbit.vcell.client.data.DataSelectRetrieve.SELECT_TYPE_ADD?true:false);
 	
-	for(int surf=0;surf <surfNames.length;surf+= 1){
-		if(surfNames[surf].equals(regionName)){
-			java.util.Arrays.fill(bAOI[surf],pickOP);
+	for(int surfaceIndex=0;surfaceIndex <surfNames.length;surfaceIndex+= 1){
+		if(regionName.equals(surfNames[surfaceIndex])){
+			java.util.Arrays.fill(this.bAOI[surfaceIndex],pickOP);
 		}
 	}
 	
