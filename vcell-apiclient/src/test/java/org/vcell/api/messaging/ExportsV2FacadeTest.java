@@ -86,6 +86,10 @@ public class ExportsV2FacadeTest {
                             case "isExportDownload" -> {
                                 return true;
                             }
+                            case "exportLocation" -> {
+                                String location = (String) args[0];
+                                return location != null && location.startsWith("/") ? "https://h" + location : location;
+                            }
                             default -> throw new UnsupportedOperationException(method.getName());
                         }
                     });
@@ -157,7 +161,7 @@ public class ExportsV2FacadeTest {
 
         assertEquals(42L, first.getJobID());
         assertEquals(ExportProgressType.EXPORT_START, first.getEventType());
-        assertEquals("UCD", first.getFormat());
+        assertNull(first.getFormat(), "as the export pod names UCD: none");
         assertSame(LABELS, first.getHumanReadableData());
         assertNotNull(second);
         assertEquals(List.of(42L), facade.followed());
@@ -245,14 +249,15 @@ public class ExportsV2FacadeTest {
         assertEquals(2, fake.calls.size(), "running: read again only after another 30 s");
 
         clock.addAndGet(TimeUnit.SECONDS.toNanos(30));
-        fake.next = job("42", ExportJobState.COMPLETED, "https://h/api/v2/data/exports/42/file/SimID_1001_0_.zip", null);
+        // X2 gives the file's location as a path on the API, as ExportJobsService.fileLocation writes it
+        fake.next = job("42", ExportJobState.COMPLETED, "/api/v2/data/exports/42/file/SimID_1001_0_.zip", null);
         List<MessageEvent> found = facade.polled(List.of(), false, OWNER);
         assertEquals(1, found.size());
         ExportEvent event = (ExportEvent) found.get(0);
         assertEquals(ExportProgressType.EXPORT_COMPLETE, event.getEventType());
         assertEquals(42L, event.getJobID());
-        assertEquals("UCD", event.getFormat(), "the format's name, as the export pod's event has it");
-        assertEquals("https://h/api/v2/data/exports/42/file/SimID_1001_0_.zip", event.getLocation());
+        assertNull(event.getFormat(), "as the export pod's final event names UCD");
+        assertEquals("https://h/api/v2/data/exports/42/file/SimID_1001_0_.zip", event.getLocation(), "made absolute on the API's origin");
         assertSame(LABELS, event.getHumanReadableData());
         assertTrue(facade.followed().isEmpty());
     }
@@ -280,6 +285,30 @@ public class ExportsV2FacadeTest {
         fake.getFailure = new ApiException(404, "gone");
         facade.polled(List.of(), true, OWNER);
         assertTrue(facade.followed().isEmpty(), "a 404: nothing to wait for");
+    }
+
+    @Test
+    public void formatsAreNamedAsTheExportPodNamesThem() {
+        assertEquals("CSV", ExportsV2Facade.label(ExportFormat.CSV));
+        assertEquals("CSV", ExportsV2Facade.label(ExportFormat.HDF5));
+        assertEquals("MOV", ExportsV2Facade.label(ExportFormat.QUICKTIME));
+        assertEquals("GIF", ExportsV2Facade.label(ExportFormat.ANIMATED_GIF));
+        assertEquals("JPEG", ExportsV2Facade.label(ExportFormat.FORMAT_JPEG));
+        assertNull(ExportsV2Facade.label(ExportFormat.VTK_IMAGE));
+    }
+
+    @Test
+    public void aReconnectsFacadeTakesOverTheExportsFollowed() throws Exception {
+        Fake fake = new Fake();
+        ExportsV2Facade before = facade(fake, true);
+        before.makeRemoteFile(null, ucd(SIM, "Ca"));
+        ExportsV2Facade after = facade(fake, true);
+        after.adopt(before);
+        assertEquals(List.of(42L), after.followed());
+        assertTrue(before.followed().isEmpty(), "followed by one facade only");
+        ExportEvent done = new ExportEvent(this, 42L, OWNER, SIM.getID(), SIM.getDataKey(), ExportProgressType.EXPORT_COMPLETE, null, "https://h/f", 1.0);
+        after.polled(List.of(done), false, OWNER);
+        assertSame(LABELS, done.getHumanReadableData(), "the labels survive the reconnect");
     }
 
     @Test

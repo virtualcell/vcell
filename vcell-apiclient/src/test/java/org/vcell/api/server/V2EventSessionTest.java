@@ -195,6 +195,9 @@ public class V2EventSessionTest {
         MessageEvent progress = new ExportEvent(V2EventSessionTest.class, 9L, OWNER, "SimID_1001_0_", new KeyValue("1001"),
                 ExportProgressType.EXPORT_PROGRESS, "CSV", null, 0.5);
         assertEquals(2, session.merge(null, List.of(progress, progress)).length);
+        MessageEvent lateProgress = new ExportEvent(V2EventSessionTest.class, 8L, OWNER, "SimID_1001_0_", new KeyValue("1001"),
+                ExportProgressType.EXPORT_PROGRESS, "CSV", null, 0.5);
+        assertEquals(0, session.merge(null, List.of(lateProgress)).length, "nothing after job 8's final event");
     }
 
     static SimulationJobEvent v2JobEvent(String eventId) {

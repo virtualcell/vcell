@@ -78,6 +78,11 @@ public class ExportsV2HttpTest {
                 body = ("{\"exportJobId\":\"42\",\"simulationId\":\"1001\",\"jobIndex\":0,\"format\":\"ucd\","
                         + "\"state\":\"assembling\",\"createdAt\":\"2026-12-11T10:00:00Z\",\"updatedAt\":\"2026-12-11T10:00:00Z\"}")
                         .getBytes(StandardCharsets.UTF_8);
+            } else if (path.equals("/api/v2/data/exports/42")) {
+                body = ("{\"exportJobId\":\"42\",\"simulationId\":\"1001\",\"jobIndex\":0,\"dataId\":\"SimID_1001_0_\",\"format\":\"ucd\","
+                        + "\"state\":\"completed\",\"createdAt\":\"2026-12-11T10:00:00Z\",\"updatedAt\":\"2026-12-11T10:01:00Z\","
+                        + "\"file\":{\"fileName\":\"SimID_1001_0_.zip\",\"bytes\":" + FILE.length + ",\"mediaType\":\"application/zip\","
+                        + "\"location\":\"/api/v2/data/exports/42/file/SimID_1001_0_.zip\"}}").getBytes(StandardCharsets.UTF_8);
             } else if (path.equals("/api/v2/data/exports/42/file/SimID_1001_0_.zip")) {
                 contentType = "application/zip";
                 body = FILE;
@@ -186,6 +191,23 @@ public class ExportsV2HttpTest {
         }
         assertEquals(before, requests.size(), "the session's credentials go nowhere else");
         assertFalse(Files.exists(tmp.resolve("no")));
+    }
+
+    /** A completion found by X2 (the feed silent): X2's location is a path; the download must still work. */
+    @Test
+    public void aCompletionReadFromX2IsDownloadable() throws Exception {
+        VCellConnection connection = signedIn();
+        ExportsV2Facade exports = exports(connection, true);
+        connection.getDataSetController().makeRemoteFile(new OutputContext(new cbit.vcell.solver.AnnotatedFunction[0]),
+                ExportsV2FacadeTest.ucd(ExportsV2FacadeTest.SIM, "Ca"));
+        List<cbit.rmi.event.MessageEvent> found = exports.polled(List.of(), true, ExportsV2FacadeTest.OWNER);
+        assertEquals(1, found.size(), requests.toString());
+        ExportEvent done = (ExportEvent) found.get(0);
+        assertEquals(ExportProgressType.EXPORT_COMPLETE, done.getEventType());
+        assertTrue(exports.downloads(done.getLocation()), done.getLocation());
+        Path target = tmp.resolve("from-x2");
+        exports.download(done.getLocation(), target, () -> false);
+        assertArrayEquals(FILE, Files.readAllBytes(target));
     }
 
     @Test

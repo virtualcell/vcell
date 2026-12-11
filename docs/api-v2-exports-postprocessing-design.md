@@ -787,6 +787,12 @@ is `ExportsV2Facade` (vcell-apiclient). Differences from the text above:
   as well as `EXPORT_COMPLETE`.
 - The download accepts only a location on the API's own scheme, host and port, under `/api/v2/data/exports/…/file/`,
   with no query; anything else keeps today's fetch and never receives the session's token.
+- X2's `file.location` is a path on the API; the facade makes it absolute on the API's origin before the download.
+- Events the facade builds name the format as the export pod's final events do (`ExportServiceImpl`'s `fileFormat`:
+  CSV for CSV and HDF5, MOV, GIF, JPEG, NRRD; none for the volume formats), so either path lands on the same row of
+  the local history. Nothing is delivered for a job after its final event.
+- A reconnect's new facade takes over the exports the old one followed; X2 is not read in a poll whose feed read
+  failed (the server is likely unreachable, and the poll holds the event manager's lock).
 - With the switch on, an export sends no RPC, so EV-1's `V0EventsOnDemand` never registers a wait: no `/api/v0`
   request is made for it (`ExportsV2HttpTest`).
 
