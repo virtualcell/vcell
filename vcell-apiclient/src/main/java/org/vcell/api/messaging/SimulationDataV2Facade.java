@@ -148,7 +148,8 @@ import cbit.vcell.solvers.CartesianMeshChombo;
  * <p><b>What stays on RPC</b>, its only path (no v2 endpoint serves it): every other identifier (merged datasets,
  * DM-16; old-style identifiers), results formats without fields or a mesh here
  * (COMSOL), variables of kinds without field values here (contour, and the rest outside
- * {@link FieldValuesMapper#FIELD_KINDS} but post-processing) and stored post-processing functions of another kind, and a
+ * {@link FieldValuesMapper#FIELD_KINDS} but post-processing; {@code nonspatial} and {@code undetermined} ones are refused
+ * here instead, {@link #REFUSED_KINDS}) and stored post-processing functions of another kind, and a
  * finite volume mesh the server answers {@code 400 unsupported-mesh} for (contour elements, no regions: FM §2.6). The
  * facade decides from the cached {@code DatasetInfo} (its {@code format}, a variable's {@code kind} and
  * {@code functionOrigin}, the mesh's {@code kind}).
@@ -899,6 +900,10 @@ public final class SimulationDataV2Facade {
             // a variable the cached description does not list yet: once more with a fresh one
             info = info(key, Revalidate.ALWAYS, trace);
             stored = FieldValuesMapper.variableOf(info, variable);
+        }
+        if (stored != null && REFUSED_KINDS.contains(stored.kind())) {
+            trace.done("refused: a " + stored.kind().value() + " variable");
+            throw new DataAccessException(refusedKind(variable, stored.kind()));
         }
         // as SimulationData.getFunction: the OutputContext functions added before the first refused one (logged, not
         // thrown); a stored variable or function of the name is read as stored, whatever the OutputContext defines
@@ -1716,6 +1721,20 @@ public final class SimulationDataV2Facade {
     public static final String TIME_STATISTICS_REFUSED = "time statistics are not served";
 
     /**
+     * The kinds of stored variable whose values (D15) and time series (D16) of a spatial result are refused here, with
+     * no request and no RPC path (Jim, 2026-12-11, G2 item 1): a {@code nonspatial} variable (only an old
+     * {@code .functions} file lists one in a spatial result; RPC evaluated it as a volume function, or failed its time
+     * series) and, defensively, an {@code undetermined} one (RPC's {@code getDataIdentifiers} fails before it is listed).
+     */
+    static final java.util.Set<VariableKind> REFUSED_KINDS = java.util.Collections.unmodifiableSet(
+            java.util.EnumSet.of(VariableKind.NONSPATIAL, VariableKind.UNDETERMINED));
+
+    /** The refusal's message, in the style of the server's {@code 400 not-spatial}. */
+    static String refusedKind(String variable, VariableKind kind) {
+        return "Values of '" + variable + "', a " + kind.value() + " variable, are not available in a spatial result.";
+    }
+
+    /**
      * The values read per window the facade aims at: about a second of server time (2^25, a quarter of the server's
      * {@code timeseries-max-work}), so nearly every C1-C3 request is one window.
      */
@@ -1780,6 +1799,13 @@ public final class SimulationDataV2Facade {
         if (!TIME_SERIES_FORMATS.contains(info.format())) {
             trace.done("RPC: " + info.format().value() + " results");
             return rpc.getTimeSeriesValues(outputContext, id, spec);
+        }
+        for (String name : spec.getVariableNames()) {
+            DatasetVariable stored = FieldValuesMapper.variableOf(info, name);
+            if (stored != null && REFUSED_KINDS.contains(stored.kind())) {
+                trace.done("refused: a " + stored.kind().value() + " variable");
+                throw new DataAccessException(refusedKind(name, stored.kind()));
+            }
         }
         if (spec.isCalcTimeStats()) {
             throw new DataAccessException(TIME_STATISTICS_REFUSED);
