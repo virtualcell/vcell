@@ -159,6 +159,11 @@ volume or area), `count` (values used) and `missingCount`; plus the mesh that ap
 
 ## 5. DTO sketches (`org.vcell.api.dto`, PROPOSED — refined in the pilot)
 
+> **Superseded (2026-12-10, lead architect, contract defaults CD-47).** These sketches are not the contract. What is
+> built is the time-series design's; `dimension-mismatch` and `mixed-element-kinds` stay deferred (coordinate points
+> and named regions are not built) and would be added as new codes or types if they are; `mesh-changed` is not needed
+> (CD-44).
+
 Records per style guide §2; `Float64` is a `Double` on the wire as in §2.3; `kind` is the
 discriminator of each union.
 

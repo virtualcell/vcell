@@ -81,7 +81,7 @@ public class VtuResource {
             + "account.";
 
     static final String NOT_FOUND = "Problem not-found: no such simulation, not one the caller can read, or no such job "
-            + "index. Problem no-results: the simulation has no results for this job.";
+            + "index. " + DatasetInfoResource.NO_RESULTS;
 
     static final String UNAVAILABLE = "Problem service-unavailable: simulation storage did not answer in time or is "
             + "busy, or the server is reading too much data now. Retry after the Retry-After header's seconds.";

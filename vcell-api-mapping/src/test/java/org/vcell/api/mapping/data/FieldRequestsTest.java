@@ -65,7 +65,7 @@ public class FieldRequestsTest {
     @Test
     public void eachInvalidRequestHasItsCode() {
         DatasetInfo info = info(ResultsFormat.FINITE_VOLUME, variable("C", VariableKind.VOLUME),
-                variable("pp", VariableKind.POSTPROCESSING), variable("ct", VariableKind.CONTOUR));
+                variable("pp", VariableKind.POST_PROCESSING), variable("ct", VariableKind.CONTOUR));
         assertEquals(FieldValuesMapper.UNKNOWN_NAME, code(FieldValuesMapper.validate(info, "nope", 0)));
         assertEquals(FieldError.OUT_OF_RANGE, code(FieldValuesMapper.validate(info, "C", 3)));
         assertEquals(FieldError.OUT_OF_RANGE, code(FieldValuesMapper.validate(info, "C", -1)));

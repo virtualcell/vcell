@@ -168,6 +168,9 @@ enum VCellRole { ADMIN("admin"), POWER_USER("power-user"), PUBLICATION_EDITOR("p
                  SUPPORT("support"), UNKNOWN("unknown") }
 ```
 
+_Decided 2026-12-10 (lead architect, contract defaults CD-70): the four values are kept, `support` included (the
+database claim it reads is `vcellSupport`)._
+
 - **Names are the API's** (style §2.1): `userId`/`userName` as `SharedUser` and the documents design; roles as
   lowercase hyphenated enum values with `UNKNOWN` for values a client does not know (style §2.2 rule 1). The mapper
   (`vcell-api-mapping`, `MyAccountMapper`) is the only code that knows `SPECIAL_CLAIM`.

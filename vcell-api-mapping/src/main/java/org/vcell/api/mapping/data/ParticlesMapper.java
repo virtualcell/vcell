@@ -61,7 +61,7 @@ public final class ParticlesMapper {
     public static final String META_SPECIES = "vcell.species";
 
     /** {@code validation-failed} code: spatial results without particle positions (design §2.6, step 8). */
-    public static final String NO_PARTICLES = "no-particles";
+    public static final String NO_PARTICLES = org.vcell.api.dto.problem.FieldError.NO_PARTICLES;
 
     /** Values of the JSON form per particle, for its cap ({@code json-max-values}): x, y and z. */
     public static final int JSON_VALUES_PER_PARTICLE = 3;

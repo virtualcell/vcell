@@ -391,7 +391,10 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
    (issue #2369). _Done: #2369 closed 2026-12-04._
 8. **`QUARKUS_OIDC_APPLICATION_TYPE=service` in prod's `rest.env`** (prod runs `hybrid`), so an anonymous request to
    an authenticated `/api/v2` endpoint gets `401`, not a `302` redirect. Dev switched in vcell-fluxcd #74
-   (2026-12-02); see [`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md) AA-9.
+   (2026-12-02); see [`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md) AA-9. _Approved for
+   prod 2026-12-10 (lead architect, contract defaults CD-119): the setting is in vcell-fluxcd #75 (422b870, approval noted in 9f171a0), so it
+   goes live when #75 merges at the cutover. After Flux applies it, check that a signed-out
+   `curl -si https://vcell.cam.uchc.edu/api/v2/users/me` answers `401` with a problem body, not a `302`._
 9. **vcell-rest availability on prod:** at least 2 replicas and the `RollingUpdate` strategy for rest (prod runs one
    replica with `Recreate`), with the cursor-key check of step 4 above. The desktop has no fallback (plan D-25), so a
    vcell-rest outage is a desktop outage (plan §9; decision D, 2026-12-03). The readiness probe uses

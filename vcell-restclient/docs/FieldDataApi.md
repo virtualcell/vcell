@@ -40,7 +40,7 @@ public class Example {
         FieldDataApi apiInstance = new FieldDataApi(defaultClient);
         String fieldDataId = "201234580"; // String | The field data.
         String cursor = "q3v9WkS0bX2pV7cN1eRj8fT4yH6mL0aZ5uQ2iO9gD3sKwE7rY1tB4nC8xM6hJ2vF0lP5zA9"; // String | The page to read: 'nextCursor' of the previous page, exactly as received. Omit it for the first page.
-        Integer limit = 100; // Integer | At most this many items, from 1 to 500; default 100.
+        Integer limit = 100; // Integer | At most this many items, from 1 to 500; default 100. A page can hold fewer, even none, and still have a nextCursor: page until nextCursor is null.
         try {
             org.vcell.api.dto.documents.ReferencingDocumentPage result = apiInstance.listFieldDataReferencingDocuments(fieldDataId, cursor, limit);
             System.out.println(result);
@@ -62,7 +62,7 @@ public class Example {
 |------------- | ------------- | ------------- | -------------|
 | **fieldDataId** | **String**| The field data. | |
 | **cursor** | **String**| The page to read: &#39;nextCursor&#39; of the previous page, exactly as received. Omit it for the first page. | [optional] |
-| **limit** | **Integer**| At most this many items, from 1 to 500; default 100. | [optional] [default to 100] |
+| **limit** | **Integer**| At most this many items, from 1 to 500; default 100. A page can hold fewer, even none, and still have a nextCursor: page until nextCursor is null. | [optional] [default to 100] |
 
 ### Return type
 
@@ -121,7 +121,7 @@ public class Example {
         FieldDataApi apiInstance = new FieldDataApi(defaultClient);
         String fieldDataId = "201234580"; // String | The field data.
         String cursor = "q3v9WkS0bX2pV7cN1eRj8fT4yH6mL0aZ5uQ2iO9gD3sKwE7rY1tB4nC8xM6hJ2vF0lP5zA9"; // String | The page to read: 'nextCursor' of the previous page, exactly as received. Omit it for the first page.
-        Integer limit = 100; // Integer | At most this many items, from 1 to 500; default 100.
+        Integer limit = 100; // Integer | At most this many items, from 1 to 500; default 100. A page can hold fewer, even none, and still have a nextCursor: page until nextCursor is null.
         try {
             ApiResponse<org.vcell.api.dto.documents.ReferencingDocumentPage> response = apiInstance.listFieldDataReferencingDocumentsWithHttpInfo(fieldDataId, cursor, limit);
             System.out.println("Status code: " + response.getStatusCode());
@@ -145,7 +145,7 @@ public class Example {
 |------------- | ------------- | ------------- | -------------|
 | **fieldDataId** | **String**| The field data. | |
 | **cursor** | **String**| The page to read: &#39;nextCursor&#39; of the previous page, exactly as received. Omit it for the first page. | [optional] |
-| **limit** | **Integer**| At most this many items, from 1 to 500; default 100. | [optional] [default to 100] |
+| **limit** | **Integer**| At most this many items, from 1 to 500; default 100. A page can hold fewer, even none, and still have a nextCursor: page until nextCursor is null. | [optional] [default to 100] |
 
 ### Return type
 

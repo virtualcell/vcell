@@ -107,7 +107,7 @@ public class NfsimSpeciesResource {
             + "than one VCell account.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "404", description = "Problem not-found: no such simulation, not one the caller can "
-            + "read, or no such job index. Problem no-results: the simulation has no results for this job.",
+            + "read, or no such job index. " + DatasetInfoResource.NO_RESULTS,
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "406", description = "Problem about:blank: JSON is not acceptable.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
