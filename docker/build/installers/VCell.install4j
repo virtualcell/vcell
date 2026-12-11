@@ -25,6 +25,7 @@
       <variable name="dataV2ViewerDataEnabled" value="false" />
       <variable name="dataV2NonSpatialEnabled" value="false" />
       <variable name="eventsV2Enabled" value="false" />
+      <variable name="identityV2Enabled" value="false" />
       <variable name="timeSeriesV2Enabled" value="false" />
     </variables>
     <codeSigning macEnabled="true" macPkcs12File="${compiler:macKeystore}" windowsEnabled="true" windowsPkcs12File="${compiler:winKeystore}">
@@ -141,6 +142,7 @@ java.base/java.nio=ALL-UNNAMED
 -Dvcell.desktop.dataV2.viewerData=${compiler:dataV2ViewerDataEnabled}
 -Dvcell.desktop.dataV2.nonSpatial=${compiler:dataV2NonSpatialEnabled}
 -Dvcell.desktop.eventsV2=${compiler:eventsV2Enabled}
+-Dvcell.desktop.identityV2=${compiler:identityV2Enabled}
 -Dvcell.desktop.dataV2.timeSeries=${compiler:timeSeriesV2Enabled}
 -Dfile.encoding=UTF-8
 -Dvcell.dummyvm=${compiler:sys.date}</content>
@@ -194,6 +196,7 @@ java.base/java.nio=ALL-UNNAMED
 -Dvcell.desktop.dataV2.viewerData=${compiler:dataV2ViewerDataEnabled}
 -Dvcell.desktop.dataV2.nonSpatial=${compiler:dataV2NonSpatialEnabled}
 -Dvcell.desktop.eventsV2=${compiler:eventsV2Enabled}
+-Dvcell.desktop.identityV2=${compiler:identityV2Enabled}
 -Dvcell.desktop.dataV2.timeSeries=${compiler:timeSeriesV2Enabled}
 -Dfile.encoding=UTF-8
 -Dvcell.dummyvm=${compiler:sys.date}</content>
@@ -240,6 +243,7 @@ java.base/java.nio=ALL-UNNAMED
 -Dvcell.desktop.dataV2.viewerData=${compiler:dataV2ViewerDataEnabled}
 -Dvcell.desktop.dataV2.nonSpatial=${compiler:dataV2NonSpatialEnabled}
 -Dvcell.desktop.eventsV2=${compiler:eventsV2Enabled}
+-Dvcell.desktop.identityV2=${compiler:identityV2Enabled}
 -Dvcell.desktop.dataV2.timeSeries=${compiler:timeSeriesV2Enabled}
 -Dfile.encoding=UTF-8
 -Dvcell.dummyvm=${compiler:sys.date}</content>
@@ -283,6 +287,7 @@ java.base/java.nio=ALL-UNNAMED
 -Dvcell.desktop.dataV2.viewerData=${compiler:dataV2ViewerDataEnabled}
 -Dvcell.desktop.dataV2.nonSpatial=${compiler:dataV2NonSpatialEnabled}
 -Dvcell.desktop.eventsV2=${compiler:eventsV2Enabled}
+-Dvcell.desktop.identityV2=${compiler:identityV2Enabled}
 -Dvcell.desktop.dataV2.timeSeries=${compiler:timeSeriesV2Enabled}
 -Dfile.encoding=UTF-8
 -Dvcell.dummyvm=${compiler:sys.date}</content>
