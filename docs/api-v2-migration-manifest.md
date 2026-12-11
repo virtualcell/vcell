@@ -288,7 +288,7 @@ ids from `api-v0-rpc-inventory.md`), or that had no v1 equivalent at all:
 | `getChomboMeshFile` | RPC D5 for Chombo meshes (3D viewer data design VD-4) |
 | `getVtuVariables`, `getVtuMeshes`, `getVtuFieldValues` | RPC D23, D21, D22 (Chombo and moving boundary VTU; 3D viewer data design) |
 | `getFenicsBundleFile`, `queryFenicsBundleFiles`, `queryFenicsBundleSamples`, `queryFenicsBundleLocatedSamples` | RPC D9, D12, D11, D10 (desktop transport, VD-2) |
-| `getFieldValues`, `queryFieldValues`, `getFieldDataFieldValues`, `queryFieldDataFieldValues` | RPC D15 (`query…` with the client's own functions; post-processing variables since VD-5) |
+| `getFieldValues`, `queryFieldValues`, `getFieldDataFieldValues`, `queryFieldDataFieldValues` | RPC D15 (`query…` with the client's own functions; post-processing variables since VD-5; stored point variables since FM-20, which `queryTimeSeries` serves too, index 0) |
 | `getParticles` | RPC D13 (Smoldyn results) |
 | `getNonSpatialTable`, `getLangevinTrajectory`, `getLangevinSiteIds`, `getNfsimSpecies` | RPC D6, D7, D8, D25 (non-spatial results; #2483) |
 | `getPostProcessingInfo`, `getPostProcessingImage`, `queryPostProcessingTimeSeries` | RPC D18 `doDataOperation` (post-processing info, data values, time series; #2536, statistics paged since #2557) |
