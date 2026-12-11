@@ -839,6 +839,37 @@ public class FieldValuesQueryResourceTest {
     }
 
     /**
+     * The complexity limit ({@value ClientFunctions#MAX_NODES} operations, {@value ClientFunctions#MAX_DEPTH} levels,
+     * with the functions a function uses substituted) is a work cap: {@code 413 too-large} (lead architect 2026-12-10,
+     * CD-106; it was {@code 400 too-many}), with the function's field and code {@code too-many} in {@code errors}, both
+     * for one expression over it (checked before resolution) and for one that is over it only once its functions are
+     * substituted (checked in resolution). Negative control: on master both were {@code 400 validation-failed}. Just
+     * under the limit is served.
+     */
+    @Test
+    public void aFunctionOverTheComplexityLimitIs413() throws Exception {
+        KeyValue sim = bobsSimulation();
+        DatasetVariable v = volumeVariable(info(sim));
+        // "+name" tokens without spaces keep the bodies under the 64 KB body cap (else that 413 would answer first)
+        assertTrue(v.name().length() <= 8, v.name());
+        String own = v.name() + ("+" + v.name()).repeat(ClientFunctions.MAX_NODES / 2 + 1);
+        Response big = post(Caller.BOB, sim, JSON, query1("g", own));
+        FieldValuesResourceTest.assertProblem(big, 413, ProblemType.TOO_LARGE);
+        assertEquals("functions[0].expression", big.jsonPath().getString("errors[0].field"));
+        assertEquals(ClientFunctions.TOO_MANY, big.jsonPath().getString("errors[0].code"));
+        // each under the limit alone; h = f + f + f + f is over it with f substituted
+        String half = v.name() + ("+" + v.name()).repeat(ClientFunctions.MAX_NODES / 6);
+        FieldValuesQuery substituted = new FieldValuesQuery("h", 0, null, List.of(new FunctionDefinition("f", half),
+                new FunctionDefinition("h", "f + f + f + f")));
+        Response expanded = post(Caller.BOB, sim, JSON, substituted);
+        FieldValuesResourceTest.assertProblem(expanded, 413, ProblemType.TOO_LARGE);
+        assertEquals(ClientFunctions.TOO_MANY, expanded.jsonPath().getString("errors[0].code"));
+        assertEquals(0, storage.fieldReads.get(), "refused before any block is read");
+        json(post(Caller.BOB, sim, JSON, query1("g", v.name() + ("+" + v.name()).repeat(ClientFunctions.MAX_NODES / 2 - 1))));
+        assertReservationsReleased();
+    }
+
+    /**
      * The membrane-region scan is counted: a membrane-region function with {@code _INSIDE}/{@code _OUTSIDE} arguments
      * makes evaluation look, per region and per such argument, through the membrane elements (regions × membrane
      * elements × arguments); the same function without them does not.

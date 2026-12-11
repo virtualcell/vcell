@@ -242,8 +242,8 @@ public class FieldValuesResource {
     /** The {@code 413} of the field-values queries (this one and the field data one): every cap answers 413 (CD-106). */
     /** {@link #QUERY_TOO_LARGE} without the anonymous clause: field data is never read anonymously (404 instead). */
     static final String QUERY_TOO_LARGE_SIGNED_IN = "Problem request-too-large: a body over 64 KB (code too-many on "
-            + "field body). Problem too-large: evaluating the functions would take more work than one request may "
-            + "(simplify the function), the JSON form would have more values than its limit (ask for "
+            + "field body). Problem too-large: " + TimeSeriesResource.COMPLEXITY_TOO_LARGE + ", evaluating the "
+            + "functions would take more work than one request may (simplify the function), the JSON form would have more values than its limit (ask for "
             + "application/vnd.apache.arrow.stream, or for one subdomain), or the field more values than one response "
             + "may carry (export the results instead).";
 
@@ -287,7 +287,8 @@ public class FieldValuesResource {
             + "two functions, or a function and the results, have the same name (code duplicate); a function does not "
             + "parse, calls a function it may not call, uses a name that is neither the results' nor the query's, uses "
             + "functions in a cycle, or cannot be evaluated on these results (code expression-rejected); more than 50 "
-            + "functions, or an expression too large or too deep (code too-many); and, as for getFieldValues, out-of-range, unknown-name (also for a function's domain), "
+            + "functions (code too-many); and, as for getFieldValues, out-of-range, unknown-name (also for a "
+            + "function's domain), "
             + "wrong-domain, unsupported-variable and not-spatial.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "401", description = "Problem not-authenticated: a token was sent but is invalid or "
@@ -418,7 +419,7 @@ public class FieldValuesResource {
         }
         DatasetInfoResource.validate(simulationId, jobIndex);
         if (!errors.isEmpty()) {
-            throw new ProblemException(ProblemType.VALIDATION_FAILED, errors.get(0).message(), errors);
+            throw TimeSeriesResource.validationFailed(errors);
         }
         return store.resolve(caller, new KeyValue(simulationId), Integer.parseInt(jobIndex));
     }
