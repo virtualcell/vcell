@@ -21,6 +21,13 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   validity bit), as on finite-volume results; it was NaN. The desktop is unaffected (it fills missing Chombo values
   with NaN, as RPC returns them).
 
+### Removed
+- Desktop: the numerics testing framework (File > Testing Framework..., shown only to the VCell test account) is
+  removed, with its window and the client calls it alone made (`getTestSuite`, `getTestSuiteInfos`,
+  `getSimulationXML` and the test-suite operations of `doTestSuiteOP`). The server's RPC handlers, their allowlist
+  entries and the testing framework's database tables and rows are kept (plan D-21, amended 2026-12-10). Picking a
+  geometry from another model is unaffected (it goes over `/api/v2`).
+
 ### Fixed
 - API v2: a function that reads field data (`vcField`), stored with the results or defined in a query, now reserves
   the memory of resampling a field data set larger than the results' mesh (GET and `POST …/field-values/query`, time

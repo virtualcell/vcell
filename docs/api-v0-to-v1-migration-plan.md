@@ -46,7 +46,7 @@ before any is built. So this plan:
   a backend change (e.g. a new way for vcell-rest to reach the data service), it is called out as a
   decision, not assumed.
 - Porting the testing framework (B5, B16, B17) or B15: delayed indefinitely or discarded (D-21, amended
-  2026-12-01); their data is retained.
+  2026-12-01); their data is retained. Its desktop UI is removed (D-21, amended 2026-12-10).
 - Moving ActiveMQ Classic machinery forward. Per `docs/MESSAGING.md`, Artemis is the destination.
 
 ---
@@ -385,7 +385,7 @@ cost limits (mesh size, rows, points); `Cache-Control`/`ETag` for immutable resu
 simulation's data does not change; a running one does); robots policy for the new public URLs.
 _Decided 2026-12-03 (lead architect):_ [`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md).
 
-**D-21. Scope cuts.** _Decided 2026-11-28: `getSpecialUsers` is not ported (roles on `/users/me` replace it); the dead stubs are deleted; the testing framework (B5, B16, B17) is left out of the migration, and is dropped if prod telemetry shows no calls for 30 days, otherwise it gets an admin-only endpoint later. Amended 2026-12-01 (Phase 4 design Q-3–Q-5): the testing framework is delayed indefinitely or discarded, with no telemetry test, and B15 goes with it; the species and reaction dictionary (B8–B10, B12, B13, B18) is deferred out of Phase 4; the RPC handlers of both stay until RPC retires, and their tables and rows are retained._ Which RPC families are not worth a public API? Candidates to drop or keep
+**D-21. Scope cuts.** _Decided 2026-11-28: `getSpecialUsers` is not ported (roles on `/users/me` replace it); the dead stubs are deleted; the testing framework (B5, B16, B17) is left out of the migration, and is dropped if prod telemetry shows no calls for 30 days, otherwise it gets an admin-only endpoint later. Amended 2026-12-01 (Phase 4 design Q-3–Q-5): the testing framework is delayed indefinitely or discarded, with no telemetry test, and B15 goes with it; the species and reaction dictionary (B8–B10, B12, B13, B18) is deferred out of Phase 4; the RPC handlers of both stay until RPC retires, and their tables and rows are retained. Amended 2026-12-10 (lead architect: drop it): the desktop's testing-framework UI is removed, with the client calls only it made (B16, B17, B15 and B5's test-suite operations; B5's `ModelGeometryOP` stays on v2 #15/#16), so the Jan 5, 2027 desktop sends none of them; the server's RPC handlers, their `RpcMethodAllowlist` entries and the testing framework's tables and rows are kept, no DDL; the four methods move to `RpcWireConfig.PROXY_METHODS_NOT_LIVE` (`docs/rpc-wire-compatibility.md`)._ Which RPC families are not worth a public API? Candidates to drop or keep
 admin-only: testing framework (B5, B16, B17); `getSpecialUsers` (replaceable by roles on
 `/users/me`); dead stubs (inv §2.4).
 
@@ -525,7 +525,7 @@ would replace and the design questions it depends on.
 | **References** | B6 | D-2 | "What uses this", before delete |
 | **Species and reaction dictionary** | B8, B9, B10, B12, B13, B18 | D-11, D-5 | Search endpoints; **deferred 2026-12-01 (Phase 4 design §2.9, Q-3–Q-5)** |
 | **Identity and roles** | B1; `/api/v0/swversion` | D-16, D-19 | Designed in [`api-v2-identity-events-design.md`](api-v2-identity-events-design.md) (decided 2026-12-09, ID-1 to ID-9): `GET /api/v2/users/me` with the caller's own roles; B1 not ported; ID-3 narrows it now to the caller's own entries (build step 2). `/swversion` is replaced for current desktops by `GET /api/v2/version` (#2402); the capabilities endpoint `GET /api/v2/capabilities` (D-16) is built (#2297) |
-| **Testing framework** | B5, B16, B17 | D-21 | Drop, admin-only, or keep on a non-public path; **deferred 2026-12-01 (Phase 4 design §2.9, Q-3–Q-5)** (the geometry lookup inside B5 is ported, Phase 4 #15/#16) |
+| **Testing framework** | B5, B16, B17 | D-21 | Drop, admin-only, or keep on a non-public path; **deferred 2026-12-01 (Phase 4 design §2.9, Q-3–Q-5)** (the geometry lookup inside B5 is ported, Phase 4 #15/#16); **desktop UI removed 2026-12-10** (D-21) |
 | **Public model pages and downloads** | v0 `/biomodel…`, `/publication…`, `/modelbrick` | D-8, D-20 | Finish the 501 stubs; decide on redirects for ~850 external links per URL pattern |
 | **Health** | v0 `/health` | — | Rehome `HealthService` (into vcell-rest or a small service); keep the monitor URL stable or move monitors |
 | **Field viewer data** | the field viewer's routes (§7) | D-4, D-6, D-7, D-20 | No separate group (HV-2): served by Dataset metadata, Field values, Mesh and Time series |
