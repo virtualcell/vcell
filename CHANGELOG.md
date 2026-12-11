@@ -31,6 +31,11 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   with NaN, as RPC returns them).
 
 ### Fixed
+- VirtualFRAP's import of a VCell simulation's post-processing data failed ("Call isAllTimePoints or
+  isSpecificTimePoints before using this method"), and a 3D image would have imported its first plane rather than the
+  chosen slice: the post-processing reader again answers every time for an all-times request, and one slice or
+  specific indexes when asked (as before it was rewritten). Time series of post-processing variables read through
+  `SimulationData` get the values at their indexes again, not whole images.
 - API v2: a function that reads field data (`vcField`), stored with the results or defined in a query, now reserves
   the memory of resampling a field data set larger than the results' mesh (GET and `POST …/field-values/query`, time
   series and line scans), and its cached values and `ETag` change when the field data set it reads is replaced under the same

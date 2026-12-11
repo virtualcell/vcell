@@ -1,5 +1,7 @@
 package cbit.vcell.simdata;
 
+import cbit.vcell.simdata.DataOperation.DataProcessingOutputDataValuesOP.DataIndexHelper;
+import cbit.vcell.simdata.DataOperation.DataProcessingOutputDataValuesOP.TimePointHelper;
 import cbit.vcell.simdata.DataOperationResults.DataProcessingOutputInfo.PostProcessDataType;
 import org.vcell.util.Extent;
 import org.vcell.util.ISize;
@@ -63,9 +65,14 @@ public class Hdf5DataProcessingReaderPure {
     public DataOperationResults.DataProcessingOutputDataValues getDataProcessingOutput(DataOperation.DataProcessingOutputDataValuesOP dataValuesOp, File dataProcessingOutputFileHDF5) throws Exception {
         Hdf5PostProcessor.PostProcessing postProcessing = new Hdf5PostProcessor.PostProcessing(dataProcessingOutputFileHDF5.toPath());
         postProcessing.read();
-        // find indices of time dataValuesOp.getTimePointHelper().getTimePoints() in postProcessing.times
-        int[] timeIndices = new int[dataValuesOp.getTimePointHelper().getTimePoints().length];
-        for (int i = 0; i < timeIndices.length; i++) {
+        // every post-processing time (LoadFRAPData, FrapDataUtils), or the indices of the times asked for, found by ==
+        TimePointHelper timePointHelper = dataValuesOp.getTimePointHelper();
+        int[] timeIndices = new int[timePointHelper.isAllTimePoints() ? postProcessing.times.length
+                : timePointHelper.getTimePoints().length];
+        for (int i = 0; i < timeIndices.length && timePointHelper.isAllTimePoints(); i++) {
+            timeIndices[i] = i;
+        }
+        for (int i = 0; i < timeIndices.length && !timePointHelper.isAllTimePoints(); i++) {
             timeIndices[i] = -1;
             for (int j = 0; j < postProcessing.times.length; j++) {
                 if (postProcessing.times[j] == dataValuesOp.getTimePointHelper().getTimePoints()[i]){
@@ -92,7 +99,7 @@ public class Hdf5DataProcessingReaderPure {
                     }
                 }
             }
-            timeSpecificDataValues[count++] = values1D;
+            timeSpecificDataValues[count++] = selected(values1D, values3D, dataValuesOp.getDataIndexHelper());
         }
 
         return new DataOperationResults.DataProcessingOutputDataValues(
@@ -103,6 +110,28 @@ public class Hdf5DataProcessingReaderPure {
                 timeSpecificDataValues);
     }
 
+
+    /**
+     * The values {@code helper} asks for, as the reader answered before it was rewritten (Hdf5DataProcessingReaderNative):
+     * the whole image (x fastest, then y, then z); one z slice; or the values at the given indexes, in their order.
+     */
+    static double[] selected(double[] image, double[][][] values3D, DataIndexHelper helper) {
+        if (helper == null || helper.isAllDataIndexes()) {
+            return image;
+        }
+        if (helper.isSingleSlice()) {
+            int xy = values3D[0].length * values3D[0][0].length;
+            double[] slice = new double[xy];
+            System.arraycopy(image, helper.getSliceIndex() * xy, slice, 0, xy);
+            return slice;
+        }
+        int[] indexes = helper.getDataIndexes();
+        double[] out = new double[indexes.length];
+        for (int i = 0; i < indexes.length; i++) {
+            out[i] = image[indexes[i]];
+        }
+        return out;
+    }
 
     public DataOperationResults.DataProcessingOutputTimeSeriesValues getDataProcessingOutput(DataOperation.DataProcessingOutputTimeSeriesOP timeSeriesOp, File dataProcessingOutputFileHDF5) throws Exception {
         Hdf5PostProcessor.PostProcessing postProcessing = new Hdf5PostProcessor.PostProcessing(dataProcessingOutputFileHDF5.toPath());
