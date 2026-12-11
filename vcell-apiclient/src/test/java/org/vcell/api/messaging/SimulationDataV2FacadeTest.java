@@ -725,7 +725,7 @@ public class SimulationDataV2FacadeTest {
     public void postProcessingVariablesAreReadOverFieldValues() throws Exception {
         v2.fieldValues = req -> {
             try {
-                return Reply.ok(field("projectionZ", VariableKind.POSTPROCESSING, 1, 0.5, new double[]{1, 2, 3}, null), "\"p\"");
+                return Reply.ok(field("projectionZ", VariableKind.POST_PROCESSING, 1, 0.5, new double[]{1, 2, 3}, null), "\"p\"");
             } catch (IOException e) {
                 throw new RuntimeException(e);
             }

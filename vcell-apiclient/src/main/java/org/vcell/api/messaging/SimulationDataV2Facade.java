@@ -902,7 +902,7 @@ public final class SimulationDataV2Facade {
         if (appended.failure() != null) {
             lg.error(appended.failure());
         }
-        boolean postProcessing = stored != null && stored.kind() == VariableKind.POSTPROCESSING && !key.fieldData();
+        boolean postProcessing = stored != null && stored.kind() == VariableKind.POST_PROCESSING && !key.fieldData();
         if (stored != null && !postProcessing && (!FieldValuesMapper.FIELD_KINDS.contains(stored.kind())
                 || stored.functionOrigin() == FunctionOrigin.POST_PROCESSING)) {
             trace.done("RPC: a " + stored.kind().value() + " variable");

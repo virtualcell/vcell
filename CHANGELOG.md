@@ -65,6 +65,9 @@ instead of a server error, and the "all times" display range on results without 
 with a warning instead of failing.
 
 ### Added
+- Desktop: post-processing results (the post-processing tab, the "Data Processing Output" statistics plot,
+  VirtualFRAP import) over `/api/v2` behind `-Dvcell.desktop.dataV2.postProcessing` (default off: RPC). The installers
+  set it per site: on for dev and stage, off for prod until the release candidate decides.
 - API: `GET /api/v2/users/me` (`getMyAccount`) answers the signed-in user's VCell account: `linked`, `userId`,
   `userName`, `linkedAt` and `roles` (`admin`, `power-user`, `publication-editor`, `support`). Roles come from VCell's
   database (`vc_specialusers`), never from a claim in the sign-in token, and a change shows within a minute. A login
@@ -84,6 +87,8 @@ with a warning instead of failing.
   turns the endpoints off.
 
 ### Changed
+- Desktop: the data viewer reads a simulation's post-processing image variables over `/api/v2` `field-values`
+  instead of RPC, whenever `vcell.desktop.dataV2` is on.
 - `/api/v2`: support read access extends to a shared model's simulations and geometry. For a model a user has shared
   with VCell support, support staff can now also read its simulations' results and run status and its geometry, as
   any reader of the model can; still read-only (no save, delete, sharing, curation, start or stop).
