@@ -15,6 +15,8 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 ## [Unreleased]
 
 ### Changed
+- Generated clients (Java, Python, Angular): `getPostProcessingInfo` takes the optional `statisticsFromTimeIndex`
+  (#2557); the Java client's method gains an `Integer` parameter before `ifNoneMatch`.
 - Desktop: with the new events switch on (`vcell.desktop.eventsV2`; installer gate `VCELL_EVENTS_V2_ENABLED`, on for
   dev and stage, off for prod until the release candidate decides), a signed-in session's connection check is its
   `/api/v2` event poll, and it reads `/api/v0/events` only while an export or background time series it sent over
