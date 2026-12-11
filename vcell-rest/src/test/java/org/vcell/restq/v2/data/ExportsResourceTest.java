@@ -4,6 +4,7 @@ import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.equalTo;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -726,6 +727,12 @@ public class ExportsResourceTest {
         // the same key and body on another path: 422
         Response otherPath = post(Caller.BOB, "jpeg", image(sim, v, SLICE, RENDERING, 0.5f), "key-1");
         assertProblem(otherPath, 422, ProblemType.IDEMPOTENCY_KEY_REUSED);
+        // the same key and an identical body on another path of the same family (ucd and vtk-image take the same
+        // request): 422 from the path, not the hash
+        Response ucd = post(Caller.BOB, "ucd", volume(sim, v, null, null, null, null), "key-3");
+        assertEquals(202, ucd.statusCode(), ucd.asString());
+        Response vtk = post(Caller.BOB, "vtk-image", volume(sim, v, null, null, null, null), "key-3");
+        assertProblem(vtk, 422, ProblemType.IDEMPOTENCY_KEY_REUSED);
         // another user's same key: independent
         KeyValue alices = simulation(DatasetInfoResourceTest.Reach.OTHER_PUBLIC);
         Response alice = post(Caller.ALICE, "gif", image(alices, v, SLICE, RENDERING, null), "key-1");
@@ -839,11 +846,13 @@ public class ExportsResourceTest {
         assertEquals("attachment; filename=\"" + name + "\"", whole.header("Content-Disposition"));
         assertEquals("bytes", whole.header("Accept-Ranges"));
         String etag = whole.header("ETag");
+        assertEquals(String.valueOf(content.length), whole.header("Content-Length"));
 
         Response part = as(Caller.BOB).header("Range", "bytes=70000-140000").get(file(id, name));
         assertEquals(206, part.statusCode());
         assertEquals("bytes 70000-140000/" + content.length, part.header("Content-Range"));
         assertArrayEquals(Arrays.copyOfRange(content, 70000, 140001), part.asByteArray());
+        assertEquals("70001", part.header("Content-Length"));
 
         Response suffix = as(Caller.BOB).header("Range", "bytes=-10").get(file(id, name));
         assertEquals(206, suffix.statusCode());
@@ -937,6 +946,76 @@ public class ExportsResourceTest {
                 NAGIOS.getName(), false);
         accessPolicy.accessChanged(sharedDoc.docKey());   // as an access change made in this process does (else the TTL)
         assertProblem(as(Caller.BOB).get(file(id, "t.zip")), 404, ProblemType.NOT_FOUND);
+    }
+
+    /**
+     * A HEAD runs the GET method, whose entity is never written: it must not open the file (the review of #2569: each
+     * HEAD left an open channel behind).
+     */
+    @Test
+    public void headDoesNotOpenTheFile() throws Exception {
+        KeyValue sim = bobsSimulation();
+        byte[] content = new byte[1000];
+        String name = "SimID_" + sim + "_0__exported.zip";
+        String id = completed(sim, name, content);
+        List<java.nio.channels.FileChannel> opened = java.util.Collections.synchronizedList(new ArrayList<>());
+        service.setFileOpenerForTesting(f -> {
+            java.nio.channels.FileChannel c = java.nio.channels.FileChannel.open(f, java.nio.file.StandardOpenOption.READ);
+            opened.add(c);
+            return c;
+        });
+        try {
+            Response head = as(Caller.BOB).head(file(id, name));
+            assertEquals(200, head.statusCode());
+            assertEquals(String.valueOf(content.length), head.header("Content-Length"));
+            assertEquals(0, opened.size(), "HEAD opened the file");
+            // the negative control: a GET opens it, and closes it once streamed
+            assertEquals(content.length, as(Caller.BOB).get(file(id, name)).asByteArray().length);
+            assertEquals(1, opened.size());
+            assertFalse(opened.get(0).isOpen());
+        } finally {
+            service.setFileOpenerForTesting(null);
+        }
+    }
+
+    /**
+     * An open that answers only after the worker timeout: the caller gets 503, and the channel the worker opens late
+     * is closed, not leaked (the review of #2569).
+     */
+    @Test
+    public void aLateOpenIsClosed() throws Exception {
+        KeyValue sim = bobsSimulation();
+        String name = "SimID_" + sim + "_0__exported.zip";
+        String id = completed(sim, name, new byte[1000]);
+        java.util.concurrent.atomic.AtomicReference<java.nio.channels.FileChannel> opened = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        DataStorageWorkers previous = store.setWorkersForTesting(
+                new DataStorageWorkers(4, 2, java.time.Duration.ofMillis(300), SimulationDataStore.RETRY_AFTER_SECONDS));
+        service.setFileOpenerForTesting(f -> {
+            try {
+                Thread.sleep(1000);
+                java.nio.channels.FileChannel c = java.nio.channels.FileChannel.open(f, java.nio.file.StandardOpenOption.READ);
+                opened.set(c);
+                return c;
+            } catch (InterruptedException e) {
+                throw new java.io.IOException(e);
+            } finally {
+                done.countDown();
+            }
+        });
+        try {
+            Response r = as(Caller.BOB).get(file(id, name));
+            assertProblem(r, 503, ProblemType.SERVICE_UNAVAILABLE);
+            assertTrue(done.await(10, java.util.concurrent.TimeUnit.SECONDS));
+            long until = System.currentTimeMillis() + 5000;
+            while (opened.get().isOpen() && System.currentTimeMillis() < until) {
+                Thread.sleep(20);
+            }
+            assertFalse(opened.get().isOpen(), "the late channel was leaked");
+        } finally {
+            service.setFileOpenerForTesting(null);
+            store.setWorkersForTesting(previous);
+        }
     }
 
     // ------------------------------------------------------------------ the queue, for real

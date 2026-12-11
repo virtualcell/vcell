@@ -1,5 +1,7 @@
 package org.vcell.restq.v2.data;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
@@ -44,10 +46,13 @@ public class ExportsSwitchedOffTest {
             DatasetInfoResourceTest.assertProblem(given().auth().oauth2(token).contentType("application/json")
                     .body("x".repeat(300_000)).post("/api/v2/data/exports/" + path), 404, ProblemType.NOT_FOUND);
         }
-        DatasetInfoResourceTest.assertProblem(given().auth().oauth2(token).get("/api/v2/data/exports/123"), 404,
-                ProblemType.NOT_FOUND);
-        DatasetInfoResourceTest.assertProblem(given().auth().oauth2(token).get("/api/v2/data/exports/123/file/a.zip"), 404,
-                ProblemType.NOT_FOUND);
+        // NOT_SERVED, not the not-found any unknown job gets with the switch on
+        io.restassured.response.Response status = given().auth().oauth2(token).get("/api/v2/data/exports/123");
+        DatasetInfoResourceTest.assertProblem(status, 404, ProblemType.NOT_FOUND);
+        assertEquals(ExportsResource.NOT_SERVED, status.jsonPath().getString("detail"));
+        io.restassured.response.Response file = given().auth().oauth2(token).get("/api/v2/data/exports/123/file/a.zip");
+        DatasetInfoResourceTest.assertProblem(file, 404, ProblemType.NOT_FOUND);
+        assertEquals(ExportsResource.NOT_SERVED, file.jsonPath().getString("detail"));
         given().get("/api/v2/capabilities").then().statusCode(200)
                 .body("featureGroups", not(hasItem(Capabilities.FEATURE_DATA_EXPORTS)))
                 .body("featureGroups", hasItem(Capabilities.FEATURE_DATA_TIME_SERIES));
