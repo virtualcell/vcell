@@ -308,7 +308,7 @@ public class ErrorUtils {
      * The report as the v2 endpoint takes it (its {@code ErrorReport} record): v0's fields under their v2 names
      * ({@code username} is {@code userName}, {@code message} is {@code userMessage}); absent fields are left out.
      */
-    static String v2Json(ErrorReport r){
+    public static String v2Json(ErrorReport r){
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("userName", r.username);
         body.put("userMessage", r.message);
