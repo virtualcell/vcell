@@ -152,15 +152,35 @@ final class TableCache implements ByteReservations.Reclaimer {
             } else {
                 hits.incrementAndGet();
             }
-            mine.complete(data);
+            settle(key, mine, data, null);
             return new Lookup(data, parsedHere);
         } catch (DataAccessException | RuntimeException | Error e) {
-            mine.completeExceptionally(e);
+            settle(key, mine, null, e);
             throw e;
-        } finally {
-            loads.remove(key, mine);
         }
     }
+
+    /**
+     * Ends this caller's parse: takes its future out of {@link #loads} first, then completes it. In that order a waiter
+     * that wakes on a failure and tries again as a loader never finds the failed future still there (it would wait on
+     * it, get the other caller's {@code 503} and, having no retry left, answer it as its own). A success has been
+     * {@linkplain #keep kept} before this, so a caller that arrives between the two steps finds it by {@link #lookup}.
+     */
+    private void settle(String key, CompletableFuture<RowColumnResultSet> mine, RowColumnResultSet data, Throwable failure) {
+        loads.remove(key, mine);
+        if (failure == null) {
+            mine.complete(data);
+        } else {
+            mine.completeExceptionally(failure);
+        }
+        Runnable hook = afterSettle;
+        if (hook != null) {
+            hook.run();
+        }
+    }
+
+    /** Tests: run on the loader's thread once its parse is settled, before it returns. */
+    volatile Runnable afterSettle;
 
     private static RowColumnResultSet await(CompletableFuture<RowColumnResultSet> load) throws DataAccessException {
         try {

@@ -27,6 +27,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
@@ -632,6 +633,108 @@ public class NonSpatialTableCacheTest {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    /**
+     * {@link TableCache} alone, the interleaving that made {@link #aWaiterWhoseLoaderWasRefusedLoadsItself} flaky (and
+     * handed a waiter another caller's {@code 503}): the refused loader is held after its parse settles, before it
+     * returns. The waiter, woken by the failure, retries as a loader and must not find the failed parse still in flight.
+     */
+    @Test
+    public void aWaiterRetryingAfterARefusalNeverFindsTheFailedParse() throws Exception {
+        ByteReservations budget = new ByteReservations(64 * MB, Duration.ofMinutes(5), 10);
+        TableCache cache = new TableCache(16 * MB, t -> 1_000);
+        CountDownLatch loaderIn = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch resume = new CountDownLatch(1);
+        AtomicInteger loads = new AtomicInteger();
+        AtomicBoolean held = new AtomicBoolean();
+        cache.afterSettle = () -> {
+            if (held.compareAndSet(false, true)) {   // only the refused loader's settle is held
+                try {
+                    resume.await(10, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        };
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> refused = pool.submit(() -> cache.getOrLoad("k", () -> {
+                loads.incrementAndGet();
+                loaderIn.countDown();
+                try {
+                    release.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                throw new ServiceUnavailableException("busy", 10, null);
+            }, budget));
+            assertTrue(loaderIn.await(10, TimeUnit.SECONDS));
+            Future<TableCache.Lookup> waiter = pool.submit(() -> cache.getOrLoad("k", () -> {
+                loads.incrementAndGet();
+                return table(3);
+            }, budget));
+            awaitWaiting(cache, 1);
+            release.countDown();
+            // the refused loader is still held in its settle: the waiter's retry must not wait on its failed parse
+            TableCache.Lookup found = waiter.get(10, TimeUnit.SECONDS);
+            assertTrue(held.get(), "the refused loader was held after settling");
+            assertNotNull(found.data);
+            assertTrue(found.parsedHere);
+            assertEquals(2, loads.get());
+            resume.countDown();
+            assertThrows(java.util.concurrent.ExecutionException.class, () -> refused.get(10, TimeUnit.SECONDS));
+        } finally {
+            resume.countDown();
+            pool.shutdownNow();
+        }
+    }
+
+    /**
+     * {@link TableCache} alone: a parse's future leaves the in-flight map before it completes, so a caller arriving in
+     * between must find the table already kept, not start a second parse.
+     */
+    @Test
+    public void aCallerArrivingAsAParseSettlesFindsItKept() throws Exception {
+        ByteReservations budget = new ByteReservations(64 * MB, Duration.ofMinutes(5), 10);
+        TableCache cache = new TableCache(16 * MB, t -> 1_000);
+        CountDownLatch settled = new CountDownLatch(1);
+        CountDownLatch resume = new CountDownLatch(1);
+        AtomicBoolean held = new AtomicBoolean();
+        cache.afterSettle = () -> {
+            if (held.compareAndSet(false, true)) {
+                settled.countDown();
+                try {
+                    resume.await(10, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        };
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<TableCache.Lookup> loader = pool.submit(() -> cache.getOrLoad("k", () -> table(3), budget));
+            assertTrue(settled.await(10, TimeUnit.SECONDS));
+            TableCache.Lookup late = cache.getOrLoad("k", () -> {
+                throw new AssertionError("a second parse of a kept table");
+            }, budget);
+            assertFalse(late.parsedHere);
+            assertEquals(1, cache.parses());
+            resume.countDown();
+            assertSame(loader.get(10, TimeUnit.SECONDS).data, late.data);
+        } finally {
+            resume.countDown();
+            pool.shutdownNow();
+        }
+    }
+
+    private static void awaitWaiting(TableCache cache, long n) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (cache.waiting() < n && System.nanoTime() < deadline) {
+            Thread.sleep(5);
+        }
+        assertEquals(n, cache.waiting(), "callers waiting on another caller's parse");
     }
 
     static RowColumnResultSet table(int rows) {
