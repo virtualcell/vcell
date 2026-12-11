@@ -21,6 +21,8 @@ Method | HTTP request | Description
 [**get_nfsim_species**](SimulationDataApi.md#get_nfsim_species) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/nfsim-species | Get an NFSim run&#39;s species at its end
 [**get_non_spatial_table**](SimulationDataApi.md#get_non_spatial_table) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/tables/{table} | Get a table of a job&#39;s non-spatial results
 [**get_particles**](SimulationDataApi.md#get_particles) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/particles | Get the particle positions at one saved time
+[**get_post_processing_image**](SimulationDataApi.md#get_post_processing_image) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/post-processing/images/{variable} | Get a post-processing image at one post-processing time
+[**get_post_processing_info**](SimulationDataApi.md#get_post_processing_info) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/post-processing | Get a job&#39;s post-processing results: times, statistics, images
 [**get_vtu_field_values**](SimulationDataApi.md#get_vtu_field_values) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/vtu/field-values | Get the values of one VTU variable at one saved time
 [**get_vtu_meshes**](SimulationDataApi.md#get_vtu_meshes) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/vtu/meshes | Get a job&#39;s VTU meshes at one saved time
 [**get_vtu_variables**](SimulationDataApi.md#get_vtu_variables) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/vtu/variables | Get the variables of a job&#39;s VTU meshes
@@ -33,6 +35,7 @@ Method | HTTP request | Description
 [**query_field_data_time_series**](SimulationDataApi.md#query_field_data_time_series) | **POST** /api/v2/data/field-data/{fieldDataId}/time-series/query | Get the values of field data at element indexes over saved times
 [**query_field_values**](SimulationDataApi.md#query_field_values) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/field-values/query | Get the values of one variable at one saved time, with functions of the caller&#39;s own
 [**query_line_scan**](SimulationDataApi.md#query_line_scan) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/line-scan/query | Get the values along a sampled curve at one saved time
+[**query_post_processing_time_series**](SimulationDataApi.md#query_post_processing_time_series) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/post-processing/time-series/query | Get post-processing image values at pixels over post-processing times
 [**query_region_statistics**](SimulationDataApi.md#query_region_statistics) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/region-statistics/query | Get statistics of element regions over saved times
 [**query_time_series**](SimulationDataApi.md#query_time_series) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/time-series/query | Get the values at element indexes over saved times
 
@@ -1564,6 +1567,188 @@ Name | Type | Description  | Notes
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
 
+# **get_post_processing_image**
+> PostProcessingImageValues get_post_processing_image(simulation_id, job_index, variable, time_index, if_none_match=if_none_match)
+
+Get a post-processing image at one post-processing time
+
+Returns every pixel's value of a post-processing image variable at one post-processing time (timeIndex, an index into …/post-processing's times, not info.times), x fastest, then y, then z, as the desktop's post-processing viewer reads it. As an Arrow IPC stream (one non-nullable float64 column 'value'; schema metadata vcell.variable, vcell.timeIndex, vcell.time, vcell.valuesVersion and vcell.rowCount, which a reader must check) or JSON, up to the JSON limit of values. Readable by whoever can read the dataset's info. The ETag depends on the post-processing file, the variable, the time and the representation; send it back in If-None-Match to get 304 while they have not changed. Format: with no Accept header, or JSON and the Arrow stream at equal quality, the answer is JSON. A client that reads Arrow should send Accept: application/vnd.apache.arrow.stream alone (or rank JSON lower, for example application/json;q=0.5).
+
+### Example
+
+* OAuth Authentication (openId):
+```python
+import time
+import os
+import vcell_client
+from vcell_client.models.post_processing_image_values import PostProcessingImageValues
+from vcell_client.rest import ApiException
+from pprint import pprint
+
+# Defining the host is optional and defaults to https://vcell.cam.uchc.edu
+# See configuration.py for a list of all supported configuration parameters.
+configuration = vcell_client.Configuration(
+    host = "https://vcell.cam.uchc.edu"
+)
+
+# The client must configure the authentication and authorization parameters
+# in accordance with the API server security policy.
+# Examples for each auth method are provided below, use the example that
+# satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
+
+# Enter a context with an instance of the API client
+with vcell_client.ApiClient(configuration) as api_client:
+    # Create an instance of the API class
+    api_instance = vcell_client.SimulationDataApi(api_client)
+    simulation_id = '301234567' # str | The simulation.
+    job_index = '0' # str | The job's index, from 0: its parameter scan point.
+    variable = 'fluor' # str | The image variable, as …/post-processing lists it (images[].name).
+    time_index = 0 # int | The post-processing time: an index into …/post-processing's times, from 0.
+    if_none_match = '\"51be0f9a2c7d4e18\"' # str | The ETag of a copy the caller already has; 304 if the values have not changed since. (optional)
+
+    try:
+        # Get a post-processing image at one post-processing time
+        api_response = api_instance.get_post_processing_image(simulation_id, job_index, variable, time_index, if_none_match=if_none_match)
+        print("The response of SimulationDataApi->get_post_processing_image:\n")
+        pprint(api_response)
+    except Exception as e:
+        print("Exception when calling SimulationDataApi->get_post_processing_image: %s\n" % e)
+```
+
+
+
+### Parameters
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+ **simulation_id** | **str**| The simulation. | 
+ **job_index** | **str**| The job&#39;s index, from 0: its parameter scan point. | 
+ **variable** | **str**| The image variable, as …/post-processing lists it (images[].name). | 
+ **time_index** | **int**| The post-processing time: an index into …/post-processing&#39;s times, from 0. | 
+ **if_none_match** | **str**| The ETag of a copy the caller already has; 304 if the values have not changed since. | [optional] 
+
+### Return type
+
+[**PostProcessingImageValues**](PostProcessingImageValues.md)
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+ - **Content-Type**: Not defined
+ - **Accept**: application/json, application/vnd.apache.arrow.stream, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+**200** | The image&#39;s values. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+**304** | Not modified: If-None-Match names the values&#39; current version. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+**400** | Problem validation-failed: an id in the path is not valid (code invalid-id); timeIndex is missing (code required), not a whole number or sent more than once (code invalid-value), or not an index into the post-processing times (code out-of-range); the variable is not an image of the post-processing results (code unknown-name). The dataset has no post-processing results (code no-output; info.outputs.postProcessing says whether it does). |  -  |
+**401** | Problem not-authenticated: a token was sent but is invalid or expired, or this server does not allow anonymous data reads and the caller is anonymous or its login has no linked VCell account. |  * WWW-Authenticate - Bearer <br>  |
+**403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. |  -  |
+**404** | Problem not-found: no such simulation, not one the caller can read, or no such job index. Problem no-results: the simulation has no results for this job yet (it has not run, or has written nothing readable yet). While a run of the simulation is active this can turn into results: ask again later; it does not mean the run failed. Also 404 not-found when this server does not serve post-processing results (the capabilities list data.post-processing when it does). |  -  |
+**406** | Problem about:blank: neither JSON nor the Arrow stream is acceptable. |  -  |
+**413** | Problem too-large: the image has more values than one response may carry (export the results instead), or the JSON form would be over its limit (ask for application/vnd.apache.arrow.stream). Also when a caller who is not signed in (no token, or a login with no linked VCell account) asks for more than this server reads for such callers at once: sign in. |  -  |
+**426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+**429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: a burst of requests, a rate a second or an hour, or a number of requests at once. The limits are this server&#39;s settings (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in, which removes these limits. |  * Retry-After - Seconds to wait before retrying. <br>  |
+**500** | Problem internal-error: unexpected server error, such as a post-processing file that cannot be read. |  -  |
+**503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
+
+# **get_post_processing_info**
+> PostProcessingInfo get_post_processing_info(simulation_id, job_index, if_none_match=if_none_match)
+
+Get a job's post-processing results: times, statistics, images
+
+Returns the post-processing results a run saved (info.outputs.postProcessing is true): the post-processing times, every statistic channel with its value at each of those times, and each image variable's grid (sizes, origin, extent). The post-processing times can differ from info.times; the images and time series of the post-processing results are indexed by these. Readable by whoever can read the dataset's info. The ETag depends on the post-processing file; send it back in If-None-Match to get 304 while it has not changed.
+
+### Example
+
+* OAuth Authentication (openId):
+```python
+import time
+import os
+import vcell_client
+from vcell_client.models.post_processing_info import PostProcessingInfo
+from vcell_client.rest import ApiException
+from pprint import pprint
+
+# Defining the host is optional and defaults to https://vcell.cam.uchc.edu
+# See configuration.py for a list of all supported configuration parameters.
+configuration = vcell_client.Configuration(
+    host = "https://vcell.cam.uchc.edu"
+)
+
+# The client must configure the authentication and authorization parameters
+# in accordance with the API server security policy.
+# Examples for each auth method are provided below, use the example that
+# satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
+
+# Enter a context with an instance of the API client
+with vcell_client.ApiClient(configuration) as api_client:
+    # Create an instance of the API class
+    api_instance = vcell_client.SimulationDataApi(api_client)
+    simulation_id = '301234567' # str | The simulation.
+    job_index = '0' # str | The job's index, from 0: its parameter scan point.
+    if_none_match = '\"51be0f9a2c7d4e18\"' # str | The ETag of a copy the caller already has; 304 if it has not changed since. (optional)
+
+    try:
+        # Get a job's post-processing results: times, statistics, images
+        api_response = api_instance.get_post_processing_info(simulation_id, job_index, if_none_match=if_none_match)
+        print("The response of SimulationDataApi->get_post_processing_info:\n")
+        pprint(api_response)
+    except Exception as e:
+        print("Exception when calling SimulationDataApi->get_post_processing_info: %s\n" % e)
+```
+
+
+
+### Parameters
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+ **simulation_id** | **str**| The simulation. | 
+ **job_index** | **str**| The job&#39;s index, from 0: its parameter scan point. | 
+ **if_none_match** | **str**| The ETag of a copy the caller already has; 304 if it has not changed since. | [optional] 
+
+### Return type
+
+[**PostProcessingInfo**](PostProcessingInfo.md)
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+ - **Content-Type**: Not defined
+ - **Accept**: application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+**200** | The post-processing results&#39; catalogue. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+**304** | Not modified: If-None-Match names the current version. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+**400** | Problem validation-failed: an id in the path is not valid (code invalid-id). The dataset has no post-processing results (code no-output; info.outputs.postProcessing says whether it does). |  -  |
+**401** | Problem not-authenticated: a token was sent but is invalid or expired, or this server does not allow anonymous data reads and the caller is anonymous or its login has no linked VCell account. |  * WWW-Authenticate - Bearer <br>  |
+**403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. |  -  |
+**404** | Problem not-found: no such simulation, not one the caller can read, or no such job index. Problem no-results: the simulation has no results for this job yet (it has not run, or has written nothing readable yet). While a run of the simulation is active this can turn into results: ask again later; it does not mean the run failed. Also 404 not-found when this server does not serve post-processing results (the capabilities list data.post-processing when it does). |  -  |
+**406** | Problem about:blank: JSON is not acceptable. |  -  |
+**413** | Problem too-large: the statistics have more values than the JSON limit (export the results instead). Also when a caller who is not signed in (no token, or a login with no linked VCell account) asks for more than this server reads for such callers at once: sign in. |  -  |
+**426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+**429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: a burst of requests, a rate a second or an hour, or a number of requests at once. The limits are this server&#39;s settings (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in, which removes these limits. |  * Retry-After - Seconds to wait before retrying. <br>  |
+**500** | Problem internal-error: unexpected server error, such as a post-processing file that cannot be read. |  -  |
+**503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
+
 # **get_vtu_field_values**
 > VtuFieldValues get_vtu_field_values(simulation_id, job_index, domain, time_index, variable, if_none_match=if_none_match)
 
@@ -2643,6 +2828,97 @@ Name | Type | Description  | Notes
 **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
 **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: a burst of requests, a rate a second or an hour, or a number of requests at once. The limits are this server&#39;s settings (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in, which removes these limits. |  * Retry-After - Seconds to wait before retrying. <br>  |
 **500** | Problem internal-error: unexpected server error, such as stored values that cannot be read. |  -  |
+**503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
+
+# **query_post_processing_time_series**
+> PostProcessingTimeSeries query_post_processing_time_series(simulation_id, job_index, post_processing_time_series_query)
+
+Get post-processing image values at pixels over post-processing times
+
+Returns, for each image variable of the body (1 to 16) and each of its pixel indices (at most 65,536 in all; x fastest, then y, then z), its values at the post-processing times of the window (fromTimeIndex to toTimeIndex, every step-th; indexes into …/post-processing's times), as the desktop's post-processing time plots read them. As an Arrow IPC stream (one row per time; a float64 column 'time', then one float64 column per variable and index named '<variable>[<index>]'; schema metadata vcell.columns (the JSON list of {variable, index}), vcell.timeIndexes and vcell.rowCount, which a reader must check) or JSON. A safe, side-effect-free query: POST only because its body may be long (at most 64 KB). Readable by whoever can read the dataset's info; not cached. Format: with no Accept header, or JSON and the Arrow stream at equal quality, the answer is JSON. A client that reads Arrow should send Accept: application/vnd.apache.arrow.stream alone (or rank JSON lower, for example application/json;q=0.5).
+
+### Example
+
+* OAuth Authentication (openId):
+```python
+import time
+import os
+import vcell_client
+from vcell_client.models.post_processing_time_series import PostProcessingTimeSeries
+from vcell_client.models.post_processing_time_series_query import PostProcessingTimeSeriesQuery
+from vcell_client.rest import ApiException
+from pprint import pprint
+
+# Defining the host is optional and defaults to https://vcell.cam.uchc.edu
+# See configuration.py for a list of all supported configuration parameters.
+configuration = vcell_client.Configuration(
+    host = "https://vcell.cam.uchc.edu"
+)
+
+# The client must configure the authentication and authorization parameters
+# in accordance with the API server security policy.
+# Examples for each auth method are provided below, use the example that
+# satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
+
+# Enter a context with an instance of the API client
+with vcell_client.ApiClient(configuration) as api_client:
+    # Create an instance of the API class
+    api_instance = vcell_client.SimulationDataApi(api_client)
+    simulation_id = '301234567' # str | The simulation.
+    job_index = '0' # str | The job's index, from 0: its parameter scan point.
+    post_processing_time_series_query = vcell_client.PostProcessingTimeSeriesQuery() # PostProcessingTimeSeriesQuery | 
+
+    try:
+        # Get post-processing image values at pixels over post-processing times
+        api_response = api_instance.query_post_processing_time_series(simulation_id, job_index, post_processing_time_series_query)
+        print("The response of SimulationDataApi->query_post_processing_time_series:\n")
+        pprint(api_response)
+    except Exception as e:
+        print("Exception when calling SimulationDataApi->query_post_processing_time_series: %s\n" % e)
+```
+
+
+
+### Parameters
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+ **simulation_id** | **str**| The simulation. | 
+ **job_index** | **str**| The job&#39;s index, from 0: its parameter scan point. | 
+ **post_processing_time_series_query** | [**PostProcessingTimeSeriesQuery**](PostProcessingTimeSeriesQuery.md)|  | 
+
+### Return type
+
+[**PostProcessingTimeSeries**](PostProcessingTimeSeries.md)
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+ - **Content-Type**: application/json
+ - **Accept**: application/json, application/vnd.apache.arrow.stream, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+**200** | The values. |  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+**400** | Problem bad-request: the body is not JSON of this shape. Problem validation-failed: an id in the path is not valid (code invalid-id); variables, indices, fromTimeIndex or toTimeIndex is missing, or a variable has no index (code required); indices is not one list per variable, an index is negative, or step is below 1 (code invalid-value); a time index outside the post-processing times, toTimeIndex before fromTimeIndex, or an index outside its image&#39;s pixels (code out-of-range); a variable that is not an image of the post-processing results (code unknown-name). The dataset has no post-processing results (code no-output; info.outputs.postProcessing says whether it does). |  -  |
+**401** | Problem not-authenticated: a token was sent but is invalid or expired, or this server does not allow anonymous data reads and the caller is anonymous or its login has no linked VCell account. |  * WWW-Authenticate - Bearer <br>  |
+**403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. |  -  |
+**404** | Problem not-found: no such simulation, not one the caller can read, or no such job index. Problem no-results: the simulation has no results for this job yet (it has not run, or has written nothing readable yet). While a run of the simulation is active this can turn into results: ask again later; it does not mean the run failed. Also 404 not-found when this server does not serve post-processing results (the capabilities list data.post-processing when it does). |  -  |
+**406** | Problem about:blank: neither JSON nor the Arrow stream is acceptable. |  -  |
+**411** | Problem about:blank: the request has no Content-Length (a chunked body); send the body with its length. |  -  |
+**413** | Problem request-too-large: more than 16 variables or 65,536 indices, or a body over 64 KB (code too-many). Problem too-large: the answer would have more values than one response may carry, the request would read more values from storage than one request may (ask for fewer times or variables), or the JSON form over its limit (ask for application/vnd.apache.arrow.stream). Also when a caller who is not signed in (no token, or a login with no linked VCell account) asks for more than this server reads for such callers at once: sign in. |  -  |
+**415** | Problem about:blank: the body is not application/json. |  -  |
+**426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+**429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: a burst of requests, a rate a second or an hour, or a number of requests at once. The limits are this server&#39;s settings (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in, which removes these limits. |  * Retry-After - Seconds to wait before retrying. <br>  |
+**500** | Problem internal-error: unexpected server error, such as a post-processing file that cannot be read. |  -  |
 **503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)

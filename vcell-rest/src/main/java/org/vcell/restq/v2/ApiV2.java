@@ -27,6 +27,16 @@ public final class ApiV2 {
     /** Swagger tag of field data: what uses it (style guide §5.1: "Field data"). */
     public static final String TAG_FIELD_DATA = "Field data";
 
+    /**
+     * Swagger tag of the species and reaction dictionary: reference compounds, enzymes and proteins, and the reactions
+     * saved in readable BioModels (docs/api-v2-database-families-design.md §2.9; after Field data, P4-20).
+     */
+    public static final String TAG_DICTIONARY = "Dictionary";
+
+    /** The description of {@link #TAG_DICTIONARY}, the same on every resource class that carries it. */
+    public static final String TAG_DICTIONARY_DESCRIPTION = "Dictionary: reference compounds, enzymes and proteins, "
+            + "and the reactions saved in BioModels you can read.";
+
     /** Swagger tag of running simulations: run control, and later status and jobs (style guide §5.1: "Simulations"). */
     public static final String TAG_SIMULATIONS = "Simulations";
 
@@ -48,7 +58,7 @@ public final class ApiV2 {
      * {@code TagOrderFilter} applies it; tags not listed (v1's) follow in the order the scan found them.
      */
     public static final List<String> TAG_ORDER = List.of(TAG_BIOMODELS, TAG_MATHMODELS, TAG_GEOMETRIES, TAG_IMAGES,
-            TAG_SIMULATIONS, TAG_SIMULATION_DATA, TAG_FIELD_DATA, TAG_USERS, TAG_SERVER, TAG_ADMIN);
+            TAG_SIMULATIONS, TAG_SIMULATION_DATA, TAG_FIELD_DATA, TAG_DICTIONARY, TAG_USERS, TAG_SERVER, TAG_ADMIN);
 
     private ApiV2() {
     }

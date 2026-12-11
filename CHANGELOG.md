@@ -61,6 +61,13 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   for up to 20 minutes (CD-19).
 
 ### Notes for API consumers
+- `/api/v2` (additive): the species and reaction dictionary, a new tag **Dictionary** with feature
+  groups `dictionary.species` and `dictionary.reactions`: `GET /api/v2/dictionary/compounds`, `…/enzymes`,
+  `…/proteins`, `…/species-name-matches`, `…/reactions`, `…/reaction-sources` and `…/reactions/{reactionId}/model`
+  (thin v2 of the RPC methods `getDatabaseSpecies`, `getUserReactionDescriptions`, `getReactionStepInfos` and
+  `getReactionStepAsModel`). Signed-in callers with a linked account only, as over RPC. Compared with RPC, the
+  BioModel species-name search lists only versions the caller can read and ignores case, and a reaction's model is
+  readable when the caller can read a BioModel that contains it.
 - `/api/v2` (breaking, dev and stage only): `VariableKind`'s value `postprocessing` is now `post-processing`, spelled
   as in `FunctionOrigin` and `VtuDomainKind`. A client built before this reads the new value as `unknown`. An older
   8.3.x dev or stage desktop then lists a simulation's post-processing variables as variables of unknown type in the

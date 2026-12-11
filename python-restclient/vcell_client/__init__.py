@@ -22,6 +22,7 @@ from vcell_client.api.admin_api import AdminApi
 from vcell_client.api.admin_resource_api import AdminResourceApi
 from vcell_client.api.bio_models_api import BioModelsApi
 from vcell_client.api.bio_model_resource_api import BioModelResourceApi
+from vcell_client.api.dictionary_api import DictionaryApi
 from vcell_client.api.export_resource_api import ExportResourceApi
 from vcell_client.api.field_data_resource_api import FieldDataResourceApi
 from vcell_client.api.field_data_api import FieldDataApi
@@ -85,6 +86,12 @@ from vcell_client.models.dataset_info import DatasetInfo
 from vcell_client.models.dataset_outputs import DatasetOutputs
 from vcell_client.models.dataset_variable import DatasetVariable
 from vcell_client.models.detailed_state import DetailedState
+from vcell_client.models.dictionary_compound import DictionaryCompound
+from vcell_client.models.dictionary_compounds import DictionaryCompounds
+from vcell_client.models.dictionary_enzyme import DictionaryEnzyme
+from vcell_client.models.dictionary_enzymes import DictionaryEnzymes
+from vcell_client.models.dictionary_protein import DictionaryProtein
+from vcell_client.models.dictionary_proteins import DictionaryProteins
 from vcell_client.models.document_access import DocumentAccess
 from vcell_client.models.document_geometries import DocumentGeometries
 from vcell_client.models.document_geometry import DocumentGeometry
@@ -144,6 +151,10 @@ from vcell_client.models.mesh_membrane_elements import MeshMembraneElements
 from vcell_client.models.mesh_subdomain import MeshSubdomain
 from vcell_client.models.mesh_summary import MeshSummary
 from vcell_client.models.mesh_volume_elements import MeshVolumeElements
+from vcell_client.models.model_reaction import ModelReaction
+from vcell_client.models.model_reaction_participant import ModelReactionParticipant
+from vcell_client.models.model_reaction_type import ModelReactionType
+from vcell_client.models.model_reactions import ModelReactions
 from vcell_client.models.model_type import ModelType
 from vcell_client.models.my_account import MyAccount
 from vcell_client.models.n5_export_request import N5ExportRequest
@@ -164,6 +175,13 @@ from vcell_client.models.parameter_description import ParameterDescription
 from vcell_client.models.particle_species import ParticleSpecies
 from vcell_client.models.particles import Particles
 from vcell_client.models.point_spec import PointSpec
+from vcell_client.models.post_processing_image import PostProcessingImage
+from vcell_client.models.post_processing_image_values import PostProcessingImageValues
+from vcell_client.models.post_processing_info import PostProcessingInfo
+from vcell_client.models.post_processing_statistic import PostProcessingStatistic
+from vcell_client.models.post_processing_time_series import PostProcessingTimeSeries
+from vcell_client.models.post_processing_time_series_column import PostProcessingTimeSeriesColumn
+from vcell_client.models.post_processing_time_series_query import PostProcessingTimeSeriesQuery
 from vcell_client.models.preference import Preference
 from vcell_client.models.preferences import Preferences
 from vcell_client.models.preview_rep import PreviewRep
@@ -171,6 +189,9 @@ from vcell_client.models.problem import Problem
 from vcell_client.models.publication import Publication
 from vcell_client.models.publication_info_rep import PublicationInfoRep
 from vcell_client.models.publish_models_request import PublishModelsRequest
+from vcell_client.models.reaction_participant_role import ReactionParticipantRole
+from vcell_client.models.reaction_source import ReactionSource
+from vcell_client.models.reaction_sources import ReactionSources
 from vcell_client.models.reference_variable import ReferenceVariable
 from vcell_client.models.reference_variable_reference_variable_type import ReferenceVariableReferenceVariableType
 from vcell_client.models.referencing_document import ReferencingDocument
@@ -207,6 +228,7 @@ from vcell_client.models.spatial_selection import SpatialSelection
 from vcell_client.models.spatial_selection_contour import SpatialSelectionContour
 from vcell_client.models.spatial_selection_membrane import SpatialSelectionMembrane
 from vcell_client.models.spatial_selection_volume import SpatialSelectionVolume
+from vcell_client.models.species_name_matches import SpeciesNameMatches
 from vcell_client.models.spline import Spline
 from vcell_client.models.standard_export_info import StandardExportInfo
 from vcell_client.models.status import Status
