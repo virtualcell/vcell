@@ -10,6 +10,10 @@ import java.util.Objects;
  *
  * @param state the stored wire value of {@code ExportJobState} ({@link State}); a value this software does not know
  *              reads as {@link State#UNKNOWN}, so a row written by a newer writer never fails a read
+ * @param problem the failure text, decoded (stored ASCII-encoded, {@link AsciiStoredText#encodeText})
+ * @param request the request body's JSON in its stored form, {@link AsciiStoredText#json}: pure ASCII, and a JSON
+ *                parser reads back the original strings
+ * @param requestHash the SHA-256 of {@code request} as stored
  */
 public record ExportJobRecord(
 		long id,

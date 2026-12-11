@@ -65,6 +65,10 @@ public class ExportJobDbDriver {
 		checkBytes(row.format(), 20, "format");
 		checkBytes(row.idempotencyKey(), 255, "idempotencyKey");
 		checkBytes(row.requestHash(), 64, "requestHash");
+		if (!AsciiStoredText.isAscii(row.request())) {
+			// prod's character set is WE8MSWIN1252: non-ASCII would be lost (docs/database-design-patterns.md)
+			throw new IllegalArgumentException("request must be stored as ASCII (AsciiStoredText.json)");
+		}
 		String sql = "INSERT INTO " + t.getTableName() + " ("
 				+ String.join(",", col(t.id), col(t.serverID), col(t.ownerRef), col(t.simRef), col(t.dataSimRef),
 				col(t.jobIndex), col(t.format), col(t.state), col(t.request), col(t.requestHash), col(t.idempotencyKey),
@@ -210,8 +214,9 @@ public class ExportJobDbDriver {
 	}
 
 	/**
-	 * Fails a job that is not final, with its problem text truncated to {@link ExportJobTable#PROBLEM_MAX_BYTES} bytes
-	 * of UTF-8.
+	 * Fails a job that is not final. The problem text is stored ASCII-encoded ({@link AsciiStoredText#encodeText}; prod's
+	 * character set is WE8MSWIN1252) and cut to {@link ExportJobTable#PROBLEM_MAX_BYTES} characters of that encoding,
+	 * never inside an escape or a surrogate pair; reads decode it.
 	 *
 	 * @return false if the job does not exist or is already final
 	 */
@@ -221,7 +226,8 @@ public class ExportJobDbDriver {
 				+ " WHERE " + col(t.id) + " = ? AND " + col(t.state) + " NOT IN " + FINAL_STATES;
 		try (PreparedStatement ps = con.prepareStatement(sql)) {
 			ps.setString(1, ExportJobRecord.State.FAILED.dbValue);
-			ps.setString(2, truncateUtf8(problem == null ? "" : problem, ExportJobTable.PROBLEM_MAX_BYTES));
+			ps.setString(2, AsciiStoredText.truncateEncoded(AsciiStoredText.encodeText(problem == null ? "" : problem),
+					ExportJobTable.PROBLEM_MAX_BYTES));
 			ps.setLong(3, id);
 			return ps.executeUpdate() == 1;
 		}
@@ -319,7 +325,7 @@ public class ExportJobDbDriver {
 				progress == null ? null : progress.doubleValue(),
 				rs.getString(col(t.fileName)),
 				bytes == null ? null : bytes.longValueExact(),
-				rs.getString(col(t.problem)),
+				AsciiStoredText.decodeText(rs.getString(col(t.problem))),
 				rs.getString(col(t.request)),
 				rs.getString(col(t.requestHash)),
 				rs.getString(col(t.idempotencyKey)),
@@ -332,24 +338,5 @@ public class ExportJobDbDriver {
 		if (value != null && value.getBytes(StandardCharsets.UTF_8).length > maxBytes) {
 			throw new IllegalArgumentException(what + " is over " + maxBytes + " bytes");
 		}
-	}
-
-	/** The longest prefix of {@code s} whose UTF-8 encoding fits {@code maxBytes}, never splitting a character. */
-	static String truncateUtf8(String s, int maxBytes) {
-		if (s.getBytes(StandardCharsets.UTF_8).length <= maxBytes) {
-			return s;
-		}
-		int bytes = 0;
-		int i = 0;
-		while (i < s.length()) {
-			int cp = s.codePointAt(i);
-			int n = new String(Character.toChars(cp)).getBytes(StandardCharsets.UTF_8).length;
-			if (bytes + n > maxBytes) {
-				break;
-			}
-			bytes += n;
-			i += Character.charCount(cp);
-		}
-		return s.substring(0, i);
 	}
 }

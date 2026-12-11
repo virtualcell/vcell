@@ -50,16 +50,27 @@ public class ExportJobDBTopLevel extends AbstractDBTopLevel {
 	 *
 	 * @param clientKey the caller's {@code Idempotency-Key}, or null; must pass {@link ExportJobTable#isValidClientKey}
 	 */
+	/**
+	 * A job to create. {@code request} is the request body's JSON as the caller wrote it; the record holds its stored
+	 * form, {@link AsciiStoredText#json} (every non-ASCII character escaped, so it survives prod's WE8MSWIN1252
+	 * character set; lead architect 2026-12-11), and {@link #requestHash()} is taken over that form, which is also what
+	 * a replay compares.
+	 */
 	public record NewJob(String serverID, long ownerKey, long simKey, long dataSimKey, int jobIndex, String format,
-						 String request, String requestHash, String clientKey) {
+						 String request, String clientKey) {
 		public NewJob {
 			Objects.requireNonNull(serverID, "serverID");
 			Objects.requireNonNull(format, "format");
 			Objects.requireNonNull(request, "request");
-			Objects.requireNonNull(requestHash, "requestHash");
+			request = AsciiStoredText.json(request);
 			if (clientKey != null && !ExportJobTable.isValidClientKey(clientKey)) {
 				throw new IllegalArgumentException("invalid idempotency key");
 			}
+		}
+
+		/** The SHA-256 of the stored request, as stored in {@code requestHash}. */
+		public String requestHash() {
+			return AsciiStoredText.sha256Hex(request);
 		}
 	}
 
