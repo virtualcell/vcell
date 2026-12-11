@@ -291,6 +291,7 @@ ids from `api-v0-rpc-inventory.md`), or that had no v1 equivalent at all:
 | `getFieldValues`, `queryFieldValues`, `getFieldDataFieldValues`, `queryFieldDataFieldValues` | RPC D15 (`query…` with the client's own functions; post-processing variables since VD-5) |
 | `getParticles` | RPC D13 (Smoldyn results) |
 | `getNonSpatialTable`, `getLangevinTrajectory`, `getLangevinSiteIds`, `getNfsimSpecies` | RPC D6, D7, D8, D25 (non-spatial results; #2483) |
+| `getPostProcessingInfo`, `getPostProcessingImage`, `queryPostProcessingTimeSeries` | RPC D18 `doDataOperation` (post-processing info, data values, time series; #2536, statistics paged since #2557) |
 | `getVersion` | v0 `/swversion` (which stays on the server for older clients) |
 
 Without a predecessor in either API: `getCapabilities`, `getSimulationRun`, `getSimulationRunRequest`, and the read

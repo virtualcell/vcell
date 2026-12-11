@@ -1812,29 +1812,31 @@ public class SimulationDataApi {
   }
   /**
    * Get a job&#39;s post-processing results: times, statistics, images
-   * Returns the post-processing results a run saved (info.outputs.postProcessing is true): the post-processing times, every statistic channel with its value at each of those times, and each image variable&#39;s grid (sizes, origin, extent). The post-processing times can differ from info.times; the images and time series of the post-processing results are indexed by these. Readable by whoever can read the dataset&#39;s info. The ETag depends on the post-processing file; send it back in If-None-Match to get 304 while it has not changed.
+   * Returns the post-processing results a run saved (info.outputs.postProcessing is true): the post-processing times, every statistic channel with its value at each of those times, and each image variable&#39;s grid (sizes, origin, extent). The post-processing times can differ from info.times; the images and time series of the post-processing results are indexed by these. Readable by whoever can read the dataset&#39;s info. The ETag depends on the post-processing file; send it back in If-None-Match to get 304 while it has not changed. Statistics too many for one response are read a page at a time with statisticsFromTimeIndex.
    * @param simulationId The simulation. (required)
    * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param statisticsFromTimeIndex Optional. The statistics&#39; values start at this post-processing time index and carry as many whole times as fit in one response: every statistic has the same number n of values, those of times from to from + n - 1, so the next page starts at from + n; check that every page has the same postProcessingVersion (the results did not change between pages). At or past the last time, the statistics&#39; names and units without values (the times and images alone). Absent: every value, or 413 if they do not fit. (optional)
    * @param ifNoneMatch The ETag of a copy the caller already has; 304 if it has not changed since. (optional)
    * @return org.vcell.api.dto.data.PostProcessingInfo
    * @throws ApiException if fails to make API call
    */
-  public org.vcell.api.dto.data.PostProcessingInfo getPostProcessingInfo(String simulationId, String jobIndex, String ifNoneMatch) throws ApiException {
-    ApiResponse<org.vcell.api.dto.data.PostProcessingInfo> localVarResponse = getPostProcessingInfoWithHttpInfo(simulationId, jobIndex, ifNoneMatch);
+  public org.vcell.api.dto.data.PostProcessingInfo getPostProcessingInfo(String simulationId, String jobIndex, Integer statisticsFromTimeIndex, String ifNoneMatch) throws ApiException {
+    ApiResponse<org.vcell.api.dto.data.PostProcessingInfo> localVarResponse = getPostProcessingInfoWithHttpInfo(simulationId, jobIndex, statisticsFromTimeIndex, ifNoneMatch);
     return localVarResponse.getData();
   }
 
   /**
    * Get a job&#39;s post-processing results: times, statistics, images
-   * Returns the post-processing results a run saved (info.outputs.postProcessing is true): the post-processing times, every statistic channel with its value at each of those times, and each image variable&#39;s grid (sizes, origin, extent). The post-processing times can differ from info.times; the images and time series of the post-processing results are indexed by these. Readable by whoever can read the dataset&#39;s info. The ETag depends on the post-processing file; send it back in If-None-Match to get 304 while it has not changed.
+   * Returns the post-processing results a run saved (info.outputs.postProcessing is true): the post-processing times, every statistic channel with its value at each of those times, and each image variable&#39;s grid (sizes, origin, extent). The post-processing times can differ from info.times; the images and time series of the post-processing results are indexed by these. Readable by whoever can read the dataset&#39;s info. The ETag depends on the post-processing file; send it back in If-None-Match to get 304 while it has not changed. Statistics too many for one response are read a page at a time with statisticsFromTimeIndex.
    * @param simulationId The simulation. (required)
    * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param statisticsFromTimeIndex Optional. The statistics&#39; values start at this post-processing time index and carry as many whole times as fit in one response: every statistic has the same number n of values, those of times from to from + n - 1, so the next page starts at from + n; check that every page has the same postProcessingVersion (the results did not change between pages). At or past the last time, the statistics&#39; names and units without values (the times and images alone). Absent: every value, or 413 if they do not fit. (optional)
    * @param ifNoneMatch The ETag of a copy the caller already has; 304 if it has not changed since. (optional)
    * @return ApiResponse&lt;org.vcell.api.dto.data.PostProcessingInfo&gt;
    * @throws ApiException if fails to make API call
    */
-  public ApiResponse<org.vcell.api.dto.data.PostProcessingInfo> getPostProcessingInfoWithHttpInfo(String simulationId, String jobIndex, String ifNoneMatch) throws ApiException {
-    HttpRequest.Builder localVarRequestBuilder = getPostProcessingInfoRequestBuilder(simulationId, jobIndex, ifNoneMatch);
+  public ApiResponse<org.vcell.api.dto.data.PostProcessingInfo> getPostProcessingInfoWithHttpInfo(String simulationId, String jobIndex, Integer statisticsFromTimeIndex, String ifNoneMatch) throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = getPostProcessingInfoRequestBuilder(simulationId, jobIndex, statisticsFromTimeIndex, ifNoneMatch);
     try {
       HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
           localVarRequestBuilder.build(),
@@ -1862,7 +1864,7 @@ public class SimulationDataApi {
     }
   }
 
-  private HttpRequest.Builder getPostProcessingInfoRequestBuilder(String simulationId, String jobIndex, String ifNoneMatch) throws ApiException {
+  private HttpRequest.Builder getPostProcessingInfoRequestBuilder(String simulationId, String jobIndex, Integer statisticsFromTimeIndex, String ifNoneMatch) throws ApiException {
     // verify the required parameter 'simulationId' is set
     if (simulationId == null) {
       throw new ApiException(400, "Missing the required parameter 'simulationId' when calling getPostProcessingInfo");
@@ -1878,7 +1880,22 @@ public class SimulationDataApi {
         .replace("{simulationId}", ApiClient.urlEncode(simulationId.toString()))
         .replace("{jobIndex}", ApiClient.urlEncode(jobIndex.toString()));
 
-    localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+    List<Pair> localVarQueryParams = new ArrayList<>();
+    StringJoiner localVarQueryStringJoiner = new StringJoiner("&");
+    String localVarQueryParameterBaseName;
+    localVarQueryParameterBaseName = "statisticsFromTimeIndex";
+    localVarQueryParams.addAll(ApiClient.parameterToPairs("statisticsFromTimeIndex", statisticsFromTimeIndex));
+
+    if (!localVarQueryParams.isEmpty() || localVarQueryStringJoiner.length() != 0) {
+      StringJoiner queryJoiner = new StringJoiner("&");
+      localVarQueryParams.forEach(p -> queryJoiner.add(p.getName() + '=' + p.getValue()));
+      if (localVarQueryStringJoiner.length() != 0) {
+        queryJoiner.add(localVarQueryStringJoiner.toString());
+      }
+      localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath + '?' + queryJoiner.toString()));
+    } else {
+      localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+    }
 
     if (ifNoneMatch != null) {
       localVarRequestBuilder.header("If-None-Match", ifNoneMatch.toString());
