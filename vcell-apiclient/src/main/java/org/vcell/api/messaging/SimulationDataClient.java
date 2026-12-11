@@ -226,6 +226,19 @@ public interface SimulationDataClient {
         throw new UnsupportedOperationException("getPostProcessingInfo");
     }
 
+    /**
+     * P1 with {@code statisticsFromTimeIndex}: the statistics' values from that time index, as many whole times as one
+     * response carries; at or past the last time, none (the times and images alone). Null: every value, as above.
+     */
+    default Answer<org.vcell.api.dto.data.PostProcessingInfo> getPostProcessingInfo(String simulationId, int jobIndex,
+                                                                                    Integer statisticsFromTimeIndex)
+            throws ApiException {
+        if (statisticsFromTimeIndex == null) {
+            return getPostProcessingInfo(simulationId, jobIndex);
+        }
+        throw new UnsupportedOperationException("getPostProcessingInfo with statisticsFromTimeIndex");
+    }
+
     default <T> Answer<T> getPostProcessingImage(String simulationId, int jobIndex, String variable, int timeIndex,
                                                  Decoder<T> arrow) throws ApiException {
         throw new UnsupportedOperationException("getPostProcessingImage");
@@ -462,8 +475,17 @@ public interface SimulationDataClient {
         @Override
         public Answer<org.vcell.api.dto.data.PostProcessingInfo> getPostProcessingInfo(String simulationId, int jobIndex)
                 throws ApiException {
+            return getPostProcessingInfo(simulationId, jobIndex, null);
+        }
+
+        @Override
+        public Answer<org.vcell.api.dto.data.PostProcessingInfo> getPostProcessingInfo(String simulationId, int jobIndex,
+                                                                                       Integer statisticsFromTimeIndex)
+                throws ApiException {
             ApiClient c = clients.apply(METADATA_TIMEOUT);
-            return send(c, "GET", job(simulationId, jobIndex) + "/post-processing", JSON, null, null,
+            return send(c, "GET", job(simulationId, jobIndex) + "/post-processing"
+                            + (statisticsFromTimeIndex == null ? "" : "?statisticsFromTimeIndex=" + statisticsFromTimeIndex),
+                    JSON, null, null,
                     in -> c.getObjectMapper().readValue(in, org.vcell.api.dto.data.PostProcessingInfo.class));
         }
 

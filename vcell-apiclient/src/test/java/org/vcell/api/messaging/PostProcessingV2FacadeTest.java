@@ -106,10 +106,31 @@ public class PostProcessingV2FacadeTest {
             }
         }
 
+        /** Statistic times per P1 page (the server's json-max-values over the statistics). */
+        int ppStatisticTimesPerPage = Integer.MAX_VALUE;
+        final List<Integer> ppFroms = new CopyOnWriteArrayList<>();
+
         @Override
         public Answer<PostProcessingInfo> getPostProcessingInfo(String s, int j) throws ApiException {
+            return getPostProcessingInfo(s, j, null);
+        }
+
+        @Override
+        public Answer<PostProcessingInfo> getPostProcessingInfo(String s, int j, Integer from) throws ApiException {
             pp.add("P1 " + s + "/" + j);
-            return reply(ppInfo.apply(s), null);
+            ppFroms.add(from == null ? -1 : from);
+            Object o = ppInfo.apply(s);
+            if (from != null && o instanceof PostProcessingInfo info && info.statistics() != null) {
+                List<org.vcell.api.dto.data.PostProcessingStatistic> page = new ArrayList<>();
+                for (var st : info.statistics()) {
+                    int a = Math.min(from, st.values().size());
+                    int b = (int) Math.min(st.values().size(), (long) a + ppStatisticTimesPerPage);
+                    page.add(new org.vcell.api.dto.data.PostProcessingStatistic(st.name(), st.unit(),
+                            st.values().subList(a, b)));
+                }
+                o = new PostProcessingInfo(info.postProcessingVersion(), info.times(), page, info.images());
+            }
+            return reply(o, null);
         }
 
         @Override
@@ -346,5 +367,52 @@ public class PostProcessingV2FacadeTest {
         assertTrue(byWork.stream().allMatch(r -> r.size() <= 2));
         assertFalse(org.vcell.api.mapping.data.PostProcessingMapper.validateQuery(new PostProcessingTimeSeriesQuery(
                 List.of(variables), java.util.Collections.nCopies(17, List.of(1)), 0, 0, null)).isEmpty());
+    }
+
+    /**
+     * #2557: the info operation reads the statistics a page at a time and puts them together (RPC answers a run whose
+     * statistics one response cannot carry); values and time series read P1 without statistics. Pages of another
+     * results' version are a failure. The comparison is with every value at once, which one page alone does not have.
+     */
+    @Test
+    public void theInfoReadsTheStatisticsAPageAtATime() throws Exception {
+        List<Double> a = new ArrayList<>(), b = new ArrayList<>();
+        for (int t = 0; t < TIMES.size(); t++) {
+            a.add(t + 0.5);
+            b.add(-t - 0.25);
+        }
+        PostProcessingInfo stats = new PostProcessingInfo("v1", TIMES, List.of(
+                new org.vcell.api.dto.data.PostProcessingStatistic("Ca_average", "uM", a),
+                new org.vcell.api.dto.data.PostProcessingStatistic("Ca_total", null, b)), INFO.images());
+        v2.ppInfo = req -> stats;
+        v2.ppStatisticTimesPerPage = 2;
+        PostProcessingV2Facade f = facade(true);
+        DataOperationResults.DataProcessingOutputInfo info = (DataOperationResults.DataProcessingOutputInfo)
+                f.doDataOperation(new DataOperation.DataProcessingOutputInfoOP(ID, true, null));
+        DataOperationResults.DataProcessingOutputInfo whole = PostProcessingMapper.toInfo(stats, ID, null);
+        assertArrayEquals(serialized(whole), serialized(info));
+        int times = stats.times().size();
+        assertTrue(times > 2, "more times than one page");
+        assertEquals(java.util.stream.IntStream.iterate(0, i -> i < times, i -> i + 2).boxed().toList(), v2.ppFroms);
+
+        v2.ppFroms.clear();
+        f.doDataOperation(series(0, 1, 100, null));
+        assertEquals(List.of(Integer.MAX_VALUE), v2.ppFroms, "values and time series read no statistics");
+
+        // a page of another version: the results changed between pages
+        int[] calls = {0};
+        v2.ppInfo = req -> calls[0]++ == 0 ? stats : new PostProcessingInfo("other", stats.times(), stats.statistics(),
+                stats.images());
+        DataAccessException e = assertThrows(DataAccessException.class,
+                () -> f.doDataOperation(new DataOperation.DataProcessingOutputInfoOP(ID, true, null)));
+        assertTrue(e.getMessage().contains("changed"), e.getMessage());
+    }
+
+    static byte[] serialized(Object o) throws Exception {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        try (java.io.ObjectOutputStream oos = new java.io.ObjectOutputStream(bos)) {
+            oos.writeObject(o);
+        }
+        return bos.toByteArray();
     }
 }

@@ -107,7 +107,8 @@ with a warning instead of failing.
   VirtualFRAP import) over `/api/v2` behind `-Dvcell.desktop.dataV2.postProcessing` (default off: RPC). The installers
   set it per site: on for dev and stage, off for prod until the release candidate decides. A time series larger than
   one v2 call carries (16 variables, 65,536 indices, a 64 KB body, the values one call reads) is split into several
-  calls and put back together, so it answers as RPC does.
+  calls and put back together, so it answers as RPC does; so are statistics larger than one response
+  (`statisticsFromTimeIndex`, a page at a time), and values and time series read no statistics at all.
 - API v2 `GET …/post-processing`: optional `statisticsFromTimeIndex` reads the statistics a page at a time (as many
   whole times as fit within `json-max-values`); at or past the last time, the times and images without statistic
   values. Without it, P1 is unchanged (`413` when the statistics do not fit).

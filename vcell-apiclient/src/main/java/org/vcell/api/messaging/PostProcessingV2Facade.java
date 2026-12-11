@@ -190,7 +190,7 @@ public final class PostProcessingV2Facade {
     private DataOperationResults.DataProcessingOutputInfo info(VCSimulationDataIdentifier id,
                                                                  DataOperation.DataProcessingOutputInfoOP op)
             throws DataAccessException {
-        PostProcessingInfo dto = catalogue(id);
+        PostProcessingInfo dto = withStatistics(id);
         if (dto == null) {
             return null;   // RPC's answer for results without a post-processing file
         }
@@ -513,16 +513,63 @@ public final class PostProcessingV2Facade {
 
     // ------------------------------------------------------------------ shared
 
-    /** P1, or null for results without a post-processing file ({@code 400 no-output}). */
+    /**
+     * P1 without the statistics (the times and images; values and time series need no more), or null for results
+     * without a post-processing file ({@code 400 no-output}).
+     */
     private PostProcessingInfo catalogue(VCSimulationDataIdentifier id) throws DataAccessException {
+        return page(id, Integer.MAX_VALUE);
+    }
+
+    /** P1 with the statistics' values from time index {@code from} (a page), or null without a post-processing file. */
+    private PostProcessingInfo page(VCSimulationDataIdentifier id, int from) throws DataAccessException {
         try {
-            return v2.getPostProcessingInfo(id.getSimulationKey().toString(), id.getJobIndex()).body();
+            return v2.getPostProcessingInfo(id.getSimulationKey().toString(), id.getJobIndex(), from).body();
         } catch (ApiException e) {
             if (isNoOutput(e)) {
                 return null;
             }
             throw SimulationDataV2Facade.failure("Reading the post-processing results of " + describe(id) + " failed", e);
         }
+    }
+
+    /**
+     * P1 with every statistic value, a page at a time (#2557: one response carries json-max-values; RPC answers a run
+     * of any size): the pages' values put together, every page of the same results' version; null without the file.
+     */
+    private PostProcessingInfo withStatistics(VCSimulationDataIdentifier id) throws DataAccessException {
+        PostProcessingInfo first = page(id, 0);
+        if (first == null || first.statistics() == null || first.statistics().isEmpty()) {
+            return first;
+        }
+        int times = first.times().size();
+        List<List<Double>> values = new ArrayList<>();
+        for (var st : first.statistics()) {
+            values.add(new ArrayList<>(st.values()));
+        }
+        int from = first.statistics().get(0).values().size();
+        while (from < times) {
+            PostProcessingInfo next = page(id, from);
+            if (next == null || !java.util.Objects.equals(next.postProcessingVersion(), first.postProcessingVersion())
+                    || next.statistics().size() != values.size()) {
+                throw changed(id);
+            }
+            int n = next.statistics().get(0).values().size();
+            if (n == 0) {
+                throw new DataAccessException("Reading the post-processing results of " + describe(id) + " failed: "
+                        + "the page at time index " + from + " has no statistic values");
+            }
+            for (int c = 0; c < values.size(); c++) {
+                values.get(c).addAll(next.statistics().get(c).values());
+            }
+            from += n;
+        }
+        List<org.vcell.api.dto.data.PostProcessingStatistic> statistics = new ArrayList<>(values.size());
+        for (int c = 0; c < values.size(); c++) {
+            var st = first.statistics().get(c);
+            statistics.add(new org.vcell.api.dto.data.PostProcessingStatistic(st.name(), st.unit(), values.get(c)));
+        }
+        return new PostProcessingInfo(first.postProcessingVersion(), first.times(), statistics, first.images());
     }
 
     private PostProcessingInfo requireCatalogue(VCSimulationDataIdentifier id) throws DataAccessException {

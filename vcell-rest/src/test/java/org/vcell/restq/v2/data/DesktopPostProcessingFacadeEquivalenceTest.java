@@ -246,6 +246,13 @@ public class DesktopPostProcessingFacadeEquivalenceTest {
             }
 
             @Override
+            public Answer<org.vcell.api.dto.data.PostProcessingInfo> getPostProcessingInfo(String s, int j, Integer from)
+                    throws org.vcell.restclient.ApiException {
+                v2Calls.add("P1");
+                return http.getPostProcessingInfo(s, j, from);
+            }
+
+            @Override
             public <T> Answer<T> getPostProcessingImage(String s, int j, String v, int t, Decoder<T> d)
                     throws org.vcell.restclient.ApiException {
                 v2Calls.add("P2");
@@ -487,6 +494,46 @@ public class DesktopPostProcessingFacadeEquivalenceTest {
             w.facade().setTimeSeriesLimitsForTesting(Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE,
                     Long.MAX_VALUE, Long.MAX_VALUE);
             assertThrows(DataAccessException.class, () -> w.facade().doDataOperation(op), name + ": one query");
+        } finally {
+            store.setPostProcessingLimitsForTesting(null, null, null);
+        }
+    }
+
+    /**
+     * #2557: with the server's json-max-values below the statistics (two times a page), the facade's info pages through
+     * them and its answer equals RPC's byte for byte, with and without functions; values and time series still read
+     * P1 without them. The negative control: P1 without the parameter is refused at that limit.
+     */
+    @ParameterizedTest
+    @MethodSource("fixtures")
+    public void statisticsOverOneResponseAreReadAPageAtATime(String name) throws Exception {
+        use(PostProcessingResourceTest.FIXTURES.get(name), false);
+        Wired w = wire(true, true);
+        DataOperationResults.DataProcessingOutputInfo info = (DataOperationResults.DataProcessingOutputInfo)
+                w.rpc().doDataOperation(new DataOperation.DataProcessingOutputInfoOP(w.id(), true, null));
+        int times = info.getVariableTimePoints().length;
+        int channels = 0;
+        for (String v : info.getVariableNames()) {
+            if (info.getPostProcessDataType(v) == DataOperationResults.DataProcessingOutputInfo.PostProcessDataType.statistic) {
+                channels++;
+            }
+        }
+        org.junit.jupiter.api.Assumptions.assumeTrue(channels > 0 && times > 2, name + ": statistics over several times");
+        try {
+            store.setPostProcessingLimitsForTesting(1L << 24, 1L << 27, (long) times + 2L * channels + 1);
+            for (DataOperation op : operations(w.id(), info)) {
+                assertArrayEquals(serialized(w.rpc().doDataOperation(op)), serialized(w.facade().doDataOperation(op)),
+                        name + " " + describe(op));
+            }
+            w.v2Calls().clear();
+            w.facade().doDataOperation(new DataOperation.DataProcessingOutputInfoOP(w.id(), true, null));
+            assertEquals((times + 1) / 2, w.v2Calls().stream().filter("P1"::equals).count(), name + ": pages");
+            // the negative control: the whole statistics in one response are refused at this limit
+            SimulationDataClient http = SimulationDataClient.over(timeout ->
+                    TestEndpointUtils.createAuthenticatedAPIClient(keycloakClient, testPort, TestOIDCUsers.bob), true);
+            org.vcell.restclient.ApiException refused = assertThrows(org.vcell.restclient.ApiException.class,
+                    () -> http.getPostProcessingInfo(w.id().getSimulationKey().toString(), 0));
+            assertEquals(413, refused.getCode());
         } finally {
             store.setPostProcessingLimitsForTesting(null, null, null);
         }
