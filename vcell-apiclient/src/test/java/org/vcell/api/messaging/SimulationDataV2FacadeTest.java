@@ -713,11 +713,28 @@ public class SimulationDataV2FacadeTest {
     @Test
     public void variablesWithoutFieldValuesHereStayOnRpc() throws Exception {
         SimulationDataV2Facade f = facade();
-        for (String v : List.of("projectionZ", "contourV", "ppFn")) {
+        for (String v : List.of("contourV", "ppFn")) {
             assertSame(rpc.block, f.getSimDataBlock(null, ID, v, 0.5), v);
         }
-        assertEquals(List.of("getSimDataBlock projectionZ", "getSimDataBlock contourV", "getSimDataBlock ppFn"), rpc.calls);
+        assertEquals(List.of("getSimDataBlock contourV", "getSimDataBlock ppFn"), rpc.calls);
         assertEquals(List.of("info 123/2"), v2.requests);
+    }
+
+    /** Plan §5.1.1 G2 (a): a post-processing image variable is #7 (VD-5), served as stored on its own grid. */
+    @Test
+    public void postProcessingVariablesAreReadOverFieldValues() throws Exception {
+        v2.fieldValues = req -> {
+            try {
+                return Reply.ok(field("projectionZ", VariableKind.POSTPROCESSING, 1, 0.5, new double[]{1, 2, 3}, null), "\"p\"");
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        };
+        SimDataBlock block = facade().getSimDataBlock(null, ID, "projectionZ", 0.5);
+        assertArrayEquals(new double[]{1, 2, 3}, block.getData());
+        assertEquals(VariableType.POSTPROCESSING, block.getVariableType());
+        assertEquals(List.of(), rpc.calls);
+        assertEquals(List.of("info 123/2", "field-values 123/2 projectionZ@1"), v2.requests);
     }
 
     /** A field reply for whatever is asked: the variable's name echoed, time index 1 (t = 0.5). */

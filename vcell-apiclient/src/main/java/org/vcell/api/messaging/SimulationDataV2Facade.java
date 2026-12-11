@@ -31,6 +31,7 @@ import org.vcell.api.dto.data.NonSpatialTable;
 import org.vcell.api.dto.data.NonSpatialTableId;
 import org.vcell.api.dto.data.Particles;
 import org.vcell.api.dto.data.ResultsFormat;
+import org.vcell.api.dto.data.VariableKind;
 import org.vcell.api.dto.data.VtuVariables;
 import org.vcell.api.dto.problem.FieldError;
 import org.vcell.api.dto.problem.Problem;
@@ -140,8 +141,8 @@ import cbit.vcell.solvers.CartesianMeshChombo;
  *
  * <p><b>What stays on RPC</b>, its only path (no v2 endpoint serves it): every other identifier (merged datasets,
  * DM-16; old-style identifiers), results formats without fields or a mesh here
- * (COMSOL), variables of kinds without field values here (post-processing,
- * contour, and the rest outside {@link FieldValuesMapper#FIELD_KINDS}) and stored post-processing functions, and a
+ * (COMSOL), variables of kinds without field values here (contour, and the rest outside
+ * {@link FieldValuesMapper#FIELD_KINDS} but post-processing) and stored post-processing functions of another kind, and a
  * finite volume mesh the server answers {@code 400 unsupported-mesh} for (contour elements, no regions: FM §2.6). The
  * facade decides from the cached {@code DatasetInfo} (its {@code format}, a variable's {@code kind} and
  * {@code functionOrigin}, the mesh's {@code kind}).
@@ -848,7 +849,8 @@ public final class SimulationDataV2Facade {
 
     /**
      * D15. A variable or function stored with the results, of a kind with field values: #7, revalidating the field
-     * cache. One of the {@code OutputContext}'s functions: #8 with it and the {@code OutputContext} functions it uses.
+     * cache. A post-processing image variable (kind {@code post-processing}) is #7 too, served as stored on its own grid
+     * (VD-5; plan §5.1.1 G2 (a)), whatever the post-processing switch says. One of the {@code OutputContext}'s functions: #8 with it and the {@code OutputContext} functions it uses.
      * A clashing {@code OutputContext} is read as RPC reads it: {@code SimulationData} logs the clash and keeps the
      * functions added before it, so a stored name is read as stored, and a function after the clash is not found.
      * The time is matched exactly against {@code info.times}, as {@code SimulationData} does. Field data: a stored
@@ -900,7 +902,8 @@ public final class SimulationDataV2Facade {
         if (appended.failure() != null) {
             lg.error(appended.failure());
         }
-        if (stored != null && (!FieldValuesMapper.FIELD_KINDS.contains(stored.kind())
+        boolean postProcessing = stored != null && stored.kind() == VariableKind.POSTPROCESSING && !key.fieldData();
+        if (stored != null && !postProcessing && (!FieldValuesMapper.FIELD_KINDS.contains(stored.kind())
                 || stored.functionOrigin() == FunctionOrigin.POST_PROCESSING)) {
             trace.done("RPC: a " + stored.kind().value() + " variable");
             return rpc.getSimDataBlock(outputContext, id, variable, time);
