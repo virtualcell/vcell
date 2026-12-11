@@ -148,7 +148,8 @@ import cbit.vcell.solvers.CartesianMeshChombo;
  * <p><b>What stays on RPC</b>, its only path (no v2 endpoint serves it): every other identifier (merged datasets,
  * DM-16; old-style identifiers), results formats without fields or a mesh here
  * (COMSOL), variables of kinds without field values here (contour, and the rest outside
- * {@link FieldValuesMapper#FIELD_KINDS} but post-processing; {@code nonspatial} and {@code undetermined} ones are refused
+ * {@link FieldValuesMapper#FIELD_KINDS} but post-processing and a stored point variable, FM-20; {@code nonspatial} and
+ * {@code undetermined} ones are refused
  * here instead, {@link #REFUSED_KINDS}) and stored post-processing functions of another kind, and a
  * finite volume mesh the server answers {@code 400 unsupported-mesh} for (contour elements, no regions: FM §2.6). The
  * facade decides from the cached {@code DatasetInfo} (its {@code format}, a variable's {@code kind} and
@@ -926,7 +927,9 @@ public final class SimulationDataV2Facade {
             lg.error(appended.failure());
         }
         boolean postProcessing = stored != null && stored.kind() == VariableKind.POST_PROCESSING && !key.fieldData();
-        if (stored != null && !postProcessing && (!FieldValuesMapper.FIELD_KINDS.contains(stored.kind())
+        // a moving boundary point object's position: its one value over #7 (FM-20)
+        boolean point = FieldValuesMapper.isStoredPoint(stored) && !key.fieldData();
+        if (stored != null && !postProcessing && !point && (!FieldValuesMapper.FIELD_KINDS.contains(stored.kind())
                 || stored.functionOrigin() == FunctionOrigin.POST_PROCESSING)) {
             trace.done("RPC: a " + stored.kind().value() + " variable");
             return rpc.getSimDataBlock(outputContext, id, variable, time);

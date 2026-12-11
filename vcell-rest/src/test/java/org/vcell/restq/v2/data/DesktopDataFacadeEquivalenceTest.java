@@ -3,6 +3,7 @@ package org.vcell.restq.v2.data;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
@@ -43,6 +44,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -557,6 +559,36 @@ public class DesktopDataFacadeEquivalenceTest {
                         || v.functionOrigin() == FunctionOrigin.POST_PROCESSING), name + ": " + call + " has a v2 endpoint");
             }
         }
+    }
+
+    /**
+     * FM-20 through the desktop: a moving boundary point object's position (posX, posY of {@code mb_point_1005}) read by
+     * the facade at every saved time is RPC's one-value {@code Point_VariableType} block, bit for bit, over #7 with no
+     * RPC call. Not vacuous: the values change over time.
+     */
+    @Test
+    public void pointVariablesThroughTheDesktopAreWhatRpcAnswers() throws Exception {
+        use(MeshResourceTest.MOVING_BOUNDARY_POINT);
+        Wired w = wire(nagiosSimulation());
+        SimulationDataV2Facade facade = w.facade();
+        DataServerImpl rpc = rpc();
+        double[] times = rpc.getDataSetTimes(MeshResourceTest.FIXTURE_OWNER, storage.fixtureId);
+        for (String v : List.of("posX", "posY")) {
+            double[] values = new double[times.length];
+            for (int ti = 0; ti < times.length; ti++) {
+                String what = v + " at " + ti;
+                SimDataBlock expected = rpc.getSimDataBlock(NONE, MeshResourceTest.FIXTURE_OWNER, storage.fixtureId, v, times[ti]);
+                SimDataBlock block = facade.getSimDataBlock(NONE, w.id(), v, times[ti]);
+                assertEquals(cbit.vcell.math.VariableType.POINT_VARIABLE, expected.getVariableType(), what);
+                assertEquals(expected.getVariableType(), block.getVariableType(), what + ": variable type");
+                assertEquals(expected.getPDEDataInfo().getSimTime(), block.getPDEDataInfo().getSimTime(), what + ": time");
+                assertEquals(null, FieldValuesResourceTest.difference(expected.getData(), block.getData(), new BitSet()), what);
+                values[ti] = block.getData()[0];
+            }
+            assertNotEquals(values[0], values[times.length - 1], v + " moves");
+        }
+        assertEquals(List.of(), w.rpc().calls, "no RPC call");
+        assertTrue(w.v2().requests.stream().anyMatch(r -> r.contains("posX")), w.v2().requests.toString());
     }
 
     /** The dataset's info as the facade read it (one more conditional read). */

@@ -804,6 +804,37 @@ public class SimulationDataV2FacadeTest {
         assertEquals(List.of("info 123/2", "field-values 123/2 projectionZ@1"), v2.requests);
     }
 
+    /**
+     * FM-20: a moving boundary point object's position is #7, its one value, as RPC's one-value Point block. Control: a
+     * point function (which the server does not serve) still goes to RPC.
+     */
+    @Test
+    public void pointVariablesAreReadOverFieldValues() throws Exception {
+        List<DatasetVariable> variables = new java.util.ArrayList<>(VARIABLES);
+        variables.add(variable("posX", VariableKind.POINT, null));
+        variables.add(function("posFn", VariableKind.POINT, null, "(2.0 * posX)", FunctionOrigin.PREDEFINED));
+        DatasetInfo base = info(ResultsFormat.MOVING_BOUNDARY, TIMES, MeshKind.MOVING_BOUNDARY);
+        DatasetInfo withPoints = new DatasetInfo(base.simulationId(), base.jobIndex(), base.dataSimulationId(),
+                base.resultsVersion(), base.resultsFinal(), base.format(), base.times(), List.copyOf(variables),
+                base.outputs(), base.dimension(), base.origin(), base.extent(), base.lengthUnit(), base.meshes());
+        v2.info = req -> Reply.ok(withPoints, INFO_TAG);
+        v2.fieldValues = req -> {
+            try {
+                return Reply.ok(field("posX", VariableKind.POINT, 1, 0.5, new double[]{0.3}, null), "\"pt\"");
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        };
+        SimulationDataV2Facade f = facade();
+        SimDataBlock block = f.getSimDataBlock(null, ID, "posX", 0.5);
+        assertArrayEquals(new double[]{0.3}, block.getData());
+        assertEquals(VariableType.POINT_VARIABLE, block.getVariableType());
+        assertEquals(List.of(), rpc.calls);
+        assertEquals(List.of("info 123/2", "field-values 123/2 posX@1"), v2.requests);
+        assertSame(rpc.block, f.getSimDataBlock(null, ID, "posFn", 0.5), "control: a point function stays on RPC");
+        assertEquals(List.of("getSimDataBlock posFn"), rpc.calls);
+    }
+
     /** A field reply for whatever is asked: the variable's name echoed, time index 1 (t = 0.5). */
     private void serveAnyFieldAtHalf() {
         v2.fieldValues = req -> {
