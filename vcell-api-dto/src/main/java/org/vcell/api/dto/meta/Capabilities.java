@@ -82,6 +82,20 @@ public record Capabilities(
     public static final String FEATURE_DOCUMENTS_GEOMETRIES = "documents.geometries";
 
     /**
+     * The dictionary's species searches: {@code GET /api/v2/dictionary/compounds}, {@code …/enzymes},
+     * {@code …/proteins} and {@code …/species-name-matches} (thin v2 of {@code getDatabaseSpecies};
+     * docs/api-v2-database-families-design.md §2.9).
+     */
+    public static final String FEATURE_DICTIONARY_SPECIES = "dictionary.species";
+
+    /**
+     * The dictionary's reactions: {@code GET /api/v2/dictionary/reactions}, {@code …/reaction-sources} and
+     * {@code …/reactions/{reactionId}/model} (thin v2 of {@code getUserReactionDescriptions},
+     * {@code getReactionStepInfos} and {@code getReactionStepAsModel}; database-families design §2.9).
+     */
+    public static final String FEATURE_DICTIONARY_REACTIONS = "dictionary.reactions";
+
+    /**
      * {@code GET /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/info}: a dataset's metadata (area
      * {@code data}; docs/api-v2-dataset-metadata-design.md §5.1, §8 step 6).
      */
