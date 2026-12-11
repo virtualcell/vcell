@@ -43,6 +43,7 @@ vcell_slurm_qos_pu=vcellpu
 #   VCELL_DATAV2_NONSPATIAL_ENABLED -> -Dvcell.desktop.dataV2.nonSpatial  (non-spatial results over /api/v2)
 #   VCELL_EVENTS_V2_ENABLED   -> -Dvcell.desktop.eventsV2     (signed-in events from /api/v2 only; v0 /events on demand)
 #   VCELL_IDENTITY_V2_ENABLED -> -Dvcell.desktop.identityV2   (the connection's user from /api/v2/users/me; legacy token on demand)
+#   VCELL_DATAV2_EXPORTS_ENABLED -> -Dvcell.desktop.dataV2.exports  (exports over /api/v2/data/exports, not RPC; N5 stays on v1)
 #   VCELL_TIMESERIES_V2_ENABLED -> -Dvcell.desktop.dataV2.timeSeries (time plots, region statistics and line
 #                                  scans over API v2; docs/api-v2-time-series-design.md §6)
 # The field viewer and FEniCSx are on for every site, prod included (team decision 2026-12-07: both go live
@@ -65,6 +66,7 @@ _client_datav2_viewerdata_enabled=true
 _client_datav2_nonspatial_enabled=true
 _client_events_v2_enabled=true
 _client_identity_v2_enabled=true
+_client_datav2_exports_enabled=true
 _client_timeseries_v2_enabled=false
 
 case $VCELL_SITE in
@@ -80,6 +82,8 @@ case $VCELL_SITE in
 		_client_events_v2_enabled=false
 		# the user from /api/v2/users/me, the legacy token on demand (G8/G9): off for prod until the Dec 29 release candidate decides (2026-12-10)
 		_client_identity_v2_enabled=false
+		# exports over /api/v2 (exports design §6): off for prod until the Dec 29 release candidate decides (2026-12-11)
+		_client_datav2_exports_enabled=false
 		# time series over /api/v2: off for prod until the lead architect turns it on (design §0.1 (a))
 		_client_timeseries_v2_enabled=false
 		VCELL_API_HOST_EXTERNAL=vcell.cam.uchc.edu
@@ -196,6 +200,7 @@ VCELL_DATAV2_VIEWERDATA_ENABLED=${_client_datav2_viewerdata_enabled}
 VCELL_DATAV2_NONSPATIAL_ENABLED=${_client_datav2_nonspatial_enabled}
 VCELL_EVENTS_V2_ENABLED=${_client_events_v2_enabled}
 VCELL_IDENTITY_V2_ENABLED=${_client_identity_v2_enabled}
+VCELL_DATAV2_EXPORTS_ENABLED=${_client_datav2_exports_enabled}
 VCELL_FENICS_ENABLED=${_client_fenics_enabled}
 VCELL_FIELDVIEWER_ENABLED=${_client_fieldviewer_enabled}
 VCELL_TIMESERIES_V2_ENABLED=${_client_timeseries_v2_enabled}

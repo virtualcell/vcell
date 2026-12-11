@@ -21,6 +21,7 @@ Seven features are switched on or off in each installer's launcher `vmoptions`:
 | Signed-in events from `/api/v2` only: the v2 event poll is the heartbeat, v0 `/events` is read only while an RPC export or background time series waits for its events (EV-1) | `-Dvcell.desktop.eventsV2` | `eventsV2Enabled` | `VCELL_EVENTS_V2_ENABLED` |
 | Time series, region statistics and line scans over API v2 | `-Dvcell.desktop.dataV2.timeSeries` | `timeSeriesV2Enabled` | `VCELL_TIMESERIES_V2_ENABLED` |
 | The connection's user from `/api/v2/users/me` and the power-user checks from it; the legacy `/api/v0` token only when first needed (G8, G9) | `-Dvcell.desktop.identityV2` | `identityV2Enabled` | `VCELL_IDENTITY_V2_ENABLED` |
+| Exports over `/api/v2/data/exports` instead of RPC: the request, its progress and the download (streamed through the session); N5 and merged datasets stay on the old path (exports design §6) | `-Dvcell.desktop.dataV2.exports` | `dataV2ExportsEnabled` | `VCELL_DATAV2_EXPORTS_ENABLED` |
 
 The values are fixed when the installer is built; they are not server settings.
 
@@ -46,17 +47,18 @@ the events switch likewise, EV-1; the identity switch likewise, G8/G9; the lines
 		_client_datav2_nonspatial_enabled=false
 		_client_events_v2_enabled=false
 		_client_identity_v2_enabled=false
+		_client_datav2_exports_enabled=false
 		_client_timeseries_v2_enabled=false
 ```
 
 The value travels: `serverconfig-uch.sh` (`VCELL_*_ENABLED` in the config file) → `generate_installers.sh`
 (`-e compiler_fieldViewerEnabled=... -e compiler_fenicsEnabled=... -e compiler_dataV2ViewerDataEnabled=...
--e compiler_dataV2NonSpatialEnabled=... -e compiler_eventsV2Enabled=... -e compiler_identityV2Enabled=... -e compiler_timeSeriesV2Enabled=...`) → `build_installers.sh` (`-D fieldViewerEnabled=...,fenicsEnabled=...,
-dataV2ViewerDataEnabled=...,dataV2NonSpatialEnabled=...,eventsV2Enabled=...,identityV2Enabled=...,timeSeriesV2Enabled=...`) → `VCell.install4j`
+-e compiler_dataV2NonSpatialEnabled=... -e compiler_eventsV2Enabled=... -e compiler_identityV2Enabled=... -e compiler_dataV2ExportsEnabled=... -e compiler_timeSeriesV2Enabled=...`) → `build_installers.sh` (`-D fieldViewerEnabled=...,fenicsEnabled=...,
+dataV2ViewerDataEnabled=...,dataV2NonSpatialEnabled=...,eventsV2Enabled=...,identityV2Enabled=...,dataV2ExportsEnabled=...,timeSeriesV2Enabled=...`) → `VCell.install4j`
 (`${compiler:fieldViewerEnabled}` and the others in the four launcher vmoptions blocks).
 
 Every step falls back to the behaviour before the gate was per-site: `true` for the field viewer and FEniCSx,
-`false` for the 3D viewer's data and the non-spatial results over v2, for the events and identity switches and for time series over v2 (the client's own defaults). The variables are declared in `VCell.install4j`
+`false` for the 3D viewer's data and the non-spatial results over v2, for the events and identity switches, for exports over v2 and for time series over v2 (the client's own defaults). The variables are declared in `VCell.install4j`
 with those values, the Dockerfile sets `compiler_*Enabled` to them, `build_installers.sh` defaults an unset or empty
 value to them, and `generate_installers.sh` uses them when the config file has no such key (a config written before
 the gate existed). `generate_installers.sh` stops with an error if a key holds anything but `true` or `false`, so a
