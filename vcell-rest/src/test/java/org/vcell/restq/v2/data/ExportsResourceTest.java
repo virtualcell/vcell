@@ -145,10 +145,15 @@ public class ExportsResourceTest {
     static class RecordingPublisher extends ExportRequestPublisher {
         final List<ExportRequestV2Message> sent = new CopyOnWriteArrayList<>();
         volatile boolean refuse;
+        /** Runs before a refusal: the export pod taking the job while the publish has not confirmed. */
+        volatile java.util.function.LongConsumer beforeRefusal;
 
         @Override
         public void publish(ExportRequestV2Message message) throws PublishFailedException {
             if (refuse) {
+                if (beforeRefusal != null) {
+                    beforeRefusal.accept(Long.parseLong(message.exportJobId()));
+                }
                 throw new PublishFailedException("refused (test)", null);
             }
             sent.add(message);
@@ -162,12 +167,16 @@ public class ExportsResourceTest {
         PropertyLoader.setProperty(PropertyLoader.vcellServerIDProperty, SITE);
         previousMongoEnabled = VCMongoMessage.enabled;
         VCMongoMessage.enabled = false;
+        // the export pod's listener reads these when it is created (the first message): unset, it never consumes
+        String tmp = System.getProperty("java.io.tmpdir");
+        TestEndpointUtils.setSystemProperties(tmp, tmp);
     }
 
     @AfterAll
     public static void restoreConfig() {
         if (previousServerID != null) PropertyLoader.setProperty(PropertyLoader.vcellServerIDProperty, previousServerID);
         VCMongoMessage.enabled = previousMongoEnabled;
+        TestEndpointUtils.restoreSystemProperties();
     }
 
     @BeforeEach
@@ -779,6 +788,29 @@ public class ExportsResourceTest {
         assertEquals(202, post(Caller.BOB, "gif", image(sim, v, SLICE, RENDERING, null), "k2").statusCode());
     }
 
+    /**
+     * The publish did not confirm in time, but the broker delivered and the export pod claimed the job meanwhile: the
+     * job is running, so the answer is the 202 and the row is left to the pod (the review of #2570). The negative
+     * control is {@link #aBrokerRefusalFailsTheJob}: unclaimed, the job fails with a 503.
+     */
+    @Test
+    public void aPublishTimeoutAfterThePodClaimedTheJobIsAccepted() throws Exception {
+        KeyValue sim = bobsSimulation();
+        String v = variable(sim);
+        publisher.refuse = true;
+        publisher.beforeRefusal = id -> {
+            try {
+                assertTrue(db().claim(id));
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        };
+        Response r = post(Caller.BOB, "gif", image(sim, v, SLICE, RENDERING, null));
+        assertEquals(202, r.statusCode(), r.asString());
+        assertEquals(ExportJobRecord.State.STARTED,
+                db().get(Long.parseLong(r.jsonPath().getString("exportJobId")), SITE).state());
+    }
+
     // ------------------------------------------------------------------ X2
 
     private String accepted(KeyValue sim, String path, Object body) throws Exception {
@@ -1021,16 +1053,20 @@ public class ExportsResourceTest {
     // ------------------------------------------------------------------ the queue, for real
 
     /**
-     * Through the test broker: the real publisher sends the message and the 202 follows; the export pod's v1 consumer
-     * (this build has it) leaves the v2 message alone (step 4 adds the v2 consumer), so the job stays assembling.
+     * Through the test broker: the real publisher sends the message and the 202 follows, and the export pod's consumer
+     * (this test build has it) takes the job: it leaves {@code assembling}. The fixture's results are not where the
+     * export pod reads, so the export fails; {@link ExportV2RunnerTest} runs one to completion.
      */
     @Test
     public void theRealPublisherQueuesTheJob() throws Exception {
         KeyValue sim = bobsSimulation();
         Response r = post(Caller.BOB, "gif", image(sim, variable(sim), SLICE, RENDERING, null));
         assertEquals(202, r.statusCode(), r.asString());
-        Thread.sleep(1000);
-        assertEquals(ExportJobRecord.State.ASSEMBLING,
-                db().get(Long.parseLong(r.jsonPath().getString("exportJobId")), SITE).state());
+        long id = Long.parseLong(r.jsonPath().getString("exportJobId"));
+        long until = System.currentTimeMillis() + 30_000;
+        while (db().get(id, SITE).state() == ExportJobRecord.State.ASSEMBLING && System.currentTimeMillis() < until) {
+            Thread.sleep(100);
+        }
+        assertNotEquals(ExportJobRecord.State.ASSEMBLING, db().get(id, SITE).state(), "the export pod took the job");
     }
 }
