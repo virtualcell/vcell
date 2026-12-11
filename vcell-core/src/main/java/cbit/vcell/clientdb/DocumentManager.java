@@ -24,10 +24,6 @@ import cbit.vcell.math.MathException;
 import cbit.vcell.mathmodel.MathModel;
 import cbit.vcell.message.server.bootstrap.client.RemoteProxyException;
 import cbit.vcell.model.*;
-import cbit.vcell.numericstest.TestSuiteInfoNew;
-import cbit.vcell.numericstest.TestSuiteNew;
-import cbit.vcell.numericstest.TestSuiteOP;
-import cbit.vcell.numericstest.TestSuiteOPResults;
 import cbit.vcell.parser.ExpressionException;
 import cbit.vcell.server.DocumentAccessSetting;
 import cbit.vcell.server.ReferencingDocuments;
@@ -154,12 +150,6 @@ FieldDataAllDBEntries getAllFieldDataIDs() throws DataAccessException, RemotePro
 ExternalDataIdentifier analyzeAndSaveFieldFromFile(FieldDataSpec fieldDataSpec) throws DataAccessException;
 
 void fieldDataFromSimulation(KeyValue sourceSim, int jobIndex, String newFieldDataName) throws DataAccessException;
-
-/**
- * Insert the method's description here.
- * Creation date: (10/28/00 12:07:09 AM)
- */
-public TestSuiteOPResults doTestSuiteOP(TestSuiteOP tsop) throws DataAccessException;
 
 
 /**
@@ -401,20 +391,6 @@ public default void forgetServerSimulationStatus(KeyValue simulationKey) {
 
 
 	public SessionManager getSessionManager();
-
-
-/**
- * Insert the method's description here.
- * Creation date: (10/28/00 12:07:09 AM)
- */
-public TestSuiteNew getTestSuite(java.math.BigDecimal getThisTS) throws DataAccessException;
-
-
-/**
- * Insert the method's description here.
- * Creation date: (10/28/00 12:07:09 AM)
- */
-public TestSuiteInfoNew[] getTestSuiteInfos() throws DataAccessException;
 
 
 /**
