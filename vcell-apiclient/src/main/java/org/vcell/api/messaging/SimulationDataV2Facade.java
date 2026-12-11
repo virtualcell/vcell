@@ -903,6 +903,11 @@ public final class SimulationDataV2Facade {
             stored = FieldValuesMapper.variableOf(info, variable);
         }
         if (stored != null && REFUSED_KINDS.contains(stored.kind())) {
+            // the description may predate a re-run that writes the variable with a served kind: refuse on a fresh one
+            info = info(key, Revalidate.ALWAYS, trace);
+            stored = FieldValuesMapper.variableOf(info, variable);
+        }
+        if (stored != null && REFUSED_KINDS.contains(stored.kind())) {
             trace.done("refused: a " + stored.kind().value() + " variable");
             throw new DataAccessException(refusedKind(variable, stored.kind()));
         }

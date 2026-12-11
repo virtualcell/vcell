@@ -753,11 +753,6 @@ public class SimulationDataV2FacadeTest {
         assertEquals(List.of("info 123/2"), v2.requests);
     }
 
-    /**
-     * Plan §5.1.1 G2, Jim 2026-12-11: a nonspatial or undetermined variable of a spatial result is refused here, with
-     * no request but the description and no RPC call. Negative control: a contour variable, also outside the field
-     * kinds, still goes to RPC from the same facade, so the refusal is by kind, not every non-field variable.
-     */
     /** The description of {@link #info} with a nonspatial and an undetermined function (an old functions file). */
     void serveRefusedKinds() {
         List<DatasetVariable> variables = new java.util.ArrayList<>(VARIABLES);
@@ -770,6 +765,11 @@ public class SimulationDataV2FacadeTest {
         v2.info = req -> Reply.ok(withThem, INFO_TAG);
     }
 
+    /**
+     * Plan §5.1.1 G2, Jim 2026-12-11: a nonspatial or undetermined variable of a spatial result is refused here, with
+     * no request but the description and no RPC call. Negative control: a contour variable, also outside the field
+     * kinds, still goes to RPC from the same facade, so the refusal is by kind, not every non-field variable.
+     */
     @Test
     public void nonspatialAndUndeterminedVariablesAreRefusedWithoutARequest() throws Exception {
         serveRefusedKinds();
@@ -784,7 +784,32 @@ public class SimulationDataV2FacadeTest {
         assertEquals(List.of(), rpc.calls, "no RPC path");
         assertSame(rpc.block, f.getSimDataBlock(null, ID, "contourV", 0.5), "control: contour stays on RPC");
         assertEquals(List.of("getSimDataBlock contourV"), rpc.calls);
-        assertEquals(List.of("info 123/2"), v2.requests, "no field request");
+        assertTrue(v2.requests.stream().allMatch(r -> r.startsWith("info 123/2")), "only the description: " + v2.requests);
+    }
+
+    /**
+     * Review of the G2 refusal: a cached description may predate a re-run that writes the variable with a served kind,
+     * so the refusal re-reads it first; then the variable is read over v2. Control: the refusal test above, where the
+     * fresh description still says nonspatial.
+     */
+    @Test
+    public void aStaleDescriptionIsReadAgainBeforeRefusing() throws Exception {
+        serveRefusedKinds();
+        SimulationDataV2Facade f = facade();
+        f.getDataIdentifiers(null, ID);   // the viewer opens: nsV is nonspatial in the cached description
+        List<DatasetVariable> rerun = new java.util.ArrayList<>(VARIABLES);
+        rerun.add(variable("nsV", VariableKind.VOLUME, "cyt"));
+        DatasetInfo base = info(ResultsFormat.FINITE_VOLUME, TIMES, MeshKind.CARTESIAN);
+        DatasetInfo after = new DatasetInfo(base.simulationId(), base.jobIndex(), base.dataSimulationId(),
+                base.resultsVersion(), base.resultsFinal(), base.format(), base.times(), List.copyOf(rerun), base.outputs(),
+                base.dimension(), base.origin(), base.extent(), base.lengthUnit(), base.meshes());
+        v2.info = req -> Reply.ok(after, "\"info-rerun\"");
+        serveAnyFieldAtHalf();
+        v2.requests.clear();
+        SimDataBlock block = f.getSimDataBlock(null, ID, "nsV", 0.5);
+        assertArrayEquals(new double[]{4}, block.getData());
+        assertEquals(List.of(), rpc.calls);
+        assertTrue(v2.requests.contains("field-values 123/2 nsV@1"), v2.requests.toString());
     }
 
     /** Plan §5.1.1 G2 (a): a post-processing image variable is #7 (VD-5), served as stored on its own grid. */

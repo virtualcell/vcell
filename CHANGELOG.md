@@ -17,7 +17,7 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 ### Changed
 - Desktop data (with `vcell.desktop.dataV2`): a moving boundary point object's position is read over `/api/v2`
   field values (FM-20); a nonspatial or undetermined variable of a spatial result is refused with a message instead
-  of being read over RPC (FM-21).
+  of being read over RPC (FM-21; its time series once `vcell.desktop.dataV2.timeSeries` is on too).
 - API v2 data: a moving boundary point object's position variables (kind `point`) are served by field values (one
   value, `kind: point`; a `subdomain` is `400 invalid-value`) and by the time-series query (`indices: [0]`), equal to
   RPC's blocks. Generated clients: only the `FieldValues` and `IndexPoints.indices` descriptions change (FM-20).
