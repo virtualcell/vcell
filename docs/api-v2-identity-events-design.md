@@ -273,7 +273,10 @@ _As built (EV-1, 2026-12-10), behind the desktop switch `vcell.desktop.eventsV2`
   broadcasts). Starting a demand, v0's backlog (its cursor starts at 0 and v0 keeps a day) is read once and
   discarded. If that read fails, an export is not sent (the user sees an error and can try again: v0 `/events` and
   `/rpc` are the same api pod, and discarding later could discard the export's own completion); a background time
-  series goes ahead, as its new job id cannot match an earlier event. A poll's read is filtered under the same lock
+  series goes ahead, as its new job id cannot match an earlier event. While another demand is outstanding a new
+  export does not skip (the cursor is current), so the final event of an earlier export of the same dataset that
+  this session no longer follows (dropped after 120 min of silence, or started on another desktop) and that arrives
+  within the same poll interval could end its wait (accepted, like the two-desktop case above). A poll's read is filtered under the same lock
   that registers an RPC, so an export registered after a read is never matched against it. On-demand v0 reads time
   out after 30 s (per read, not in total; they share the RPCs' connection pool) and are never made while holding
   the lock that registers an RPC needing no v0 events, so such an RPC never waits for one. A v0 failure is logged
