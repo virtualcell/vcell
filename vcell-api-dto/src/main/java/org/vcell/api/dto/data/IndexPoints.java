@@ -19,7 +19,8 @@ public record IndexPoints(
         @Schema(required = true, description = "Always 'indices'.", example = "indices",
                 enumeration = {IndexPoints.KIND})
         String kind,
-        @Schema(required = true, description = "The element indexes, in the order the answer gives their values.")
+        @Schema(required = true, description = "The element indexes, in the order the answer gives their values; "
+                + "for a point variable, 0: the point's single value.")
         List<Integer> indices,
         @Schema(description = "For a volume variable only: per index, the membrane element the point sits on, whose "
                 + "side's value is read there instead of the voxel's, or -1 for none. Absent for none.")

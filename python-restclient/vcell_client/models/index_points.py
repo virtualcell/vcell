@@ -32,7 +32,7 @@ class IndexPoints(BaseModel):
     Points given by element index: positions in the variable's own array (volume elements, membrane elements, or regions for a region variable), as field-values numbers them, answered in the order given.
     """ # noqa: E501
     kind: StrictStr = Field(description="Always 'indices'.")
-    indices: List[StrictInt] = Field(description="The element indexes, in the order the answer gives their values.")
+    indices: List[StrictInt] = Field(description="The element indexes, in the order the answer gives their values; for a point variable, 0: the point's single value.")
     crossing_membrane_indices: Optional[List[StrictInt]] = Field(default=None, description="For a volume variable only: per index, the membrane element the point sits on, whose side's value is read there instead of the voxel's, or -1 for none. Absent for none.", alias="crossingMembraneIndices")
     __properties: ClassVar[List[str]] = ["kind", "indices", "crossingMembraneIndices"]
 

@@ -32,6 +32,7 @@ docs/ExportEvent.md
 docs/ExportProgressType.md
 docs/ExportResourceApi.md
 docs/ExportableDataType.md
+docs/ExportsApi.md
 docs/Extent.md
 docs/ExternalDataIdentifier.md
 docs/FieldData.md
@@ -140,6 +141,7 @@ src/main/java/org/vcell/restclient/api/BioModelResourceApi.java
 src/main/java/org/vcell/restclient/api/BioModelsApi.java
 src/main/java/org/vcell/restclient/api/DictionaryApi.java
 src/main/java/org/vcell/restclient/api/ExportResourceApi.java
+src/main/java/org/vcell/restclient/api/ExportsApi.java
 src/main/java/org/vcell/restclient/api/FieldDataApi.java
 src/main/java/org/vcell/restclient/api/FieldDataResourceApi.java
 src/main/java/org/vcell/restclient/api/GeometriesApi.java

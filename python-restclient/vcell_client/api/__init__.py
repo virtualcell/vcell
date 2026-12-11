@@ -7,6 +7,7 @@ from vcell_client.api.bio_models_api import BioModelsApi
 from vcell_client.api.bio_model_resource_api import BioModelResourceApi
 from vcell_client.api.dictionary_api import DictionaryApi
 from vcell_client.api.export_resource_api import ExportResourceApi
+from vcell_client.api.exports_api import ExportsApi
 from vcell_client.api.field_data_resource_api import FieldDataResourceApi
 from vcell_client.api.field_data_api import FieldDataApi
 from vcell_client.api.geometries_api import GeometriesApi

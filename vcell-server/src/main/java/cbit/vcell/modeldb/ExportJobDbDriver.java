@@ -167,6 +167,25 @@ public class ExportJobDbDriver {
 	}
 
 	/**
+	 * Claims an {@code assembling} job for the export pod that will run it: moves it to {@code started} only if it is
+	 * still {@code assembling} (a conditional update), so of two deliveries of one request only one runs it, and a job
+	 * failed meanwhile (its request could not be queued in time) is never run.
+	 *
+	 * @return true if this call moved the job
+	 */
+	public boolean claim(Connection con, long id) throws SQLException {
+		String sql = "UPDATE " + t.getTableName() + " SET " + col(t.state) + " = ?, "
+				+ col(t.updateDate) + " = current_timestamp"
+				+ " WHERE " + col(t.id) + " = ? AND " + col(t.state) + " = ?";
+		try (PreparedStatement ps = con.prepareStatement(sql)) {
+			ps.setString(1, ExportJobRecord.State.STARTED.dbValue);
+			ps.setLong(2, id);
+			ps.setString(3, ExportJobRecord.State.ASSEMBLING.dbValue);
+			return ps.executeUpdate() == 1;
+		}
+	}
+
+	/**
 	 * Moves a job that is not final to {@code state} ({@code started} or {@code progress}) with its progress (null keeps
 	 * it), and stamps {@code updateDate}.
 	 *
@@ -235,6 +254,47 @@ public class ExportJobDbDriver {
 					ExportJobTable.PROBLEM_MAX_BYTES));
 			ps.setLong(3, id);
 			return ps.executeUpdate() == 1;
+		}
+	}
+
+	/**
+	 * Fails a job only while it is still {@code assembling}: rest-data's publish timed out, but the export pod may have
+	 * the message and have claimed the job meanwhile, and then it is the pod's.
+	 *
+	 * @return true if this call failed the job
+	 */
+	public boolean failIfUnclaimed(Connection con, long id, String problem) throws SQLException {
+		String sql = "UPDATE " + t.getTableName() + " SET " + col(t.state) + " = ?, " + col(t.problem) + " = ?, "
+				+ col(t.updateDate) + " = current_timestamp"
+				+ " WHERE " + col(t.id) + " = ? AND " + col(t.state) + " = ?";
+		try (PreparedStatement ps = con.prepareStatement(sql)) {
+			ps.setString(1, ExportJobRecord.State.FAILED.dbValue);
+			ps.setString(2, AsciiStoredText.truncateEncoded(AsciiStoredText.encodeText(problem == null ? "" : problem),
+					ExportJobTable.PROBLEM_MAX_BYTES));
+			ps.setLong(3, id);
+			ps.setString(4, ExportJobRecord.State.ASSEMBLING.dbValue);
+			return ps.executeUpdate() == 1;
+		}
+	}
+
+	/**
+	 * Fails this site's jobs that are not final and have not changed since {@code updatedBefore}: their export pod went
+	 * away (a restart, a crash), their message was lost, or a final update was lost. Never another site's.
+	 *
+	 * @return how many jobs it failed
+	 */
+	public int failStale(Connection con, String serverID, LocalDateTime updatedBefore, String problem) throws SQLException {
+		String sql = "UPDATE " + t.getTableName() + " SET " + col(t.state) + " = ?, " + col(t.problem) + " = ?, "
+				+ col(t.updateDate) + " = current_timestamp"
+				+ " WHERE " + col(t.serverID) + " = ? AND " + col(t.state) + " IN " + ACTIVE_STATES
+				+ " AND " + col(t.updateDate) + " < " + dateParam();
+		try (PreparedStatement ps = con.prepareStatement(sql)) {
+			ps.setString(1, ExportJobRecord.State.FAILED.dbValue);
+			ps.setString(2, AsciiStoredText.truncateEncoded(AsciiStoredText.encodeText(problem == null ? "" : problem),
+					ExportJobTable.PROBLEM_MAX_BYTES));
+			ps.setString(3, serverID);
+			ReferencingDocumentsQuery.bindDate(ps, 4, updatedBefore, dbSyntax);
+			return ps.executeUpdate();
 		}
 	}
 

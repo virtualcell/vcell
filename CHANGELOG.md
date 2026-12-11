@@ -25,6 +25,9 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   stays for released desktops (CD-118).
 
 ### Changed
+- API v2 data: a moving boundary point object's position variables (kind `point`) are served by field values (one
+  value, `kind: point`; a `subdomain` is `400 invalid-value`) and by the time-series query (`indices: [0]`), equal to
+  RPC's blocks. Generated clients: only the `FieldValues` and `IndexPoints.indices` descriptions change (FM-20).
 - Generated clients (Java, Python, Angular): `getPostProcessingInfo` takes the optional `statisticsFromTimeIndex`
   (#2557); the Java client's method gains an `Integer` parameter before `ifNoneMatch`.
 - Desktop: with the new events switch on (`vcell.desktop.eventsV2`; installer gate `VCELL_EVENTS_V2_ENABLED`, on for
@@ -50,6 +53,11 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   validity bit), as on finite-volume results; it was NaN. Chombo results cannot tell that from a NaN the expression
   produces inside the domain, so every NaN of a Chombo function is sent as missing (stated in the schema). The desktop is unaffected (it fills missing Chombo values
   with NaN, as RPC returns them).
+- Operator tooling: `tools/release/send-broadcast.sh` gains `--to legacy|v2|both` (default `legacy`, as before).
+  `--to v2` sets, shows or clears the site's `/api/v2` announcement as a VCell administrator (token from
+  `--token-file` or `VCELL_API_TOKEN`, never printed); `--to both` sends one notice both ways, v2 first, so it reaches
+  8.1 desktops and desktops with the events switch on alike. `--dry-run` prints the requests with the token redacted.
+  Sending to prod now needs `--confirm-prod`. Usage and how to get an admin token: `tools/release/README.md`.
 
 ### Removed
 - Desktop: the numerics testing framework (File > Testing Framework..., shown only to the VCell test account) is

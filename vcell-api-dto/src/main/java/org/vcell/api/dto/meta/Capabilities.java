@@ -178,6 +178,14 @@ public record Capabilities(
      */
     public static final String FEATURE_DATA_POST_PROCESSING = "data.post-processing";
 
+    /**
+     * {@code POST /api/v2/data/exports/{format}} (one operation per format), {@code GET /api/v2/data/exports/{exportJobId}}
+     * and {@code GET …/{exportJobId}/file/{fileName}}: export jobs, their status and their files (area {@code data};
+     * docs/api-v2-exports-postprocessing-design.md §4, EX-1). Listed only while {@code vcell.api.data.exports.enabled} is
+     * on.
+     */
+    public static final String FEATURE_DATA_EXPORTS = "data.exports";
+
     /** True if this server serves the given area. */
     public boolean servesArea(String area) {
         return areas != null && areas.contains(area);

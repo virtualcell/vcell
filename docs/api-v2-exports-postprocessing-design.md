@@ -889,9 +889,41 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
 4. **Export pod.** The v2 consumer on `export-request` (message `version`), owner registration with SEEC, the v2
    directory, the row updates on the writer thread, `vcell.export.timeout`, the retention sweeper. Tests with the
    embedded broker (`ExportRequestTest`'s setup).
+   _Built 2026-12-11 (consumer):_ `ExportV2Runner` (exporter build only), `ExportJobRowUpdater`, SEEC
+   `registerV2Job`, `ExportServiceImpl.makeRemoteFile(..., exportBaseDir, exportBaseURL)`, `ExportJobDBTopLevel.claim`;
+   `ExportV2RunnerTest`. Choices: the pod **claims** the row (`assembling` → `started`, a conditional update) before
+   anything else and runs only on success, so a redelivery, or a message delivered after rest-data's publish timed
+   out and failed the row, is never run (review of #2569); the row, the re-resolution as the creator (access, results,
+   functions) and the export run on the managed executor, never the messaging thread; a refusal before the run fails
+   the row with its problem text; the failure text after the run is the exporter's message, as RPC shows it; the
+   completed file's location is X3's URL on `vcell.s3.export.baseURL`. From the review of #2570: exports run on the
+   pod's own pool (`vcell.export.concurrency`, default 2), their timeout counted from their start, the thread
+   interrupted past it; the file's size is measured on the export's thread, not the event writer's; a failed
+   `client-status` send no longer stops the event-log and row update; a run that fails fails its row directly too;
+   final row updates are retried; rest-data fails a job whose publish did not confirm only while it is unclaimed
+   (`failIfUnclaimed`; claimed, the answer is `202`); a sweep (`vcell.export.stale-sweep.enabled`, default on, every
+   `vcell.export.stale-sweep-every`, 10 min) fails this site's jobs unchanged for the timeout plus an hour. A timed-out
+   export's late file stays in its job's directory under a failed row (X3 refuses it); the retention sweeper is the
+   step that removes files. **Not yet:** display masks (§4.2: images and
+   animations run without one), N5 under random keys (§4.7: a v2 N5 job fails), the retention sweeper (§4.5).
 5. **X1-X3 in rest-data.** The twelve per-format X1 endpoints (EX-1), each taking its family's request, the
    publisher channel, `AccessPolicy` on every simulation, idempotency, limits, X2, X3 (streaming, `Range`),
    `data.exports`. §7.1 and §7.2 for exports.
+   _Built 2026-12-11 (rest-data side):_ `ExportsResource` (twelve X1 operations, X2, X3), `ExportJobsService`,
+   `ExportBodyLimit` (switch, sign-in, `411` and `413` before the body is read), `ExportRequestPublisher` on its own
+   channel `publisher-export-request-v2` to `export.request.queue` (the address the export pod's subscriber consumes on
+   deployed sites), `vcell.api.data.exports.enabled` (default off). The message carries only `version`, the job id,
+   the site and the format: the export pod reads the request from the row. The v1 consumer acks and logs a v2 message
+   until step 4's consumer handles it (a v1 parse would run it with null fields). Choices made while building: access
+   is decided by resolving each simulation with its first job, and every other job index is checked against the job
+   count (§4.6), with at most 10,000 (simulation, job) pairs per table export (`413`); the time range and variable
+   names are checked against the first simulation's `info` only; a replay compares the format as well as the request
+   hash; X3 answers `409 not-complete` for a failed job too; the expiry is honoured from `expireDate` even before the
+   sweeper removes the file, and a file missing from the directory is `410`; X3 reads in 64 KB chunks on the storage
+   workers (DM-9), retrying a refused chunk for up to 90 s before cutting the response short. Tests:
+   `ExportsResourceTest` (68: the access matrix, a multi-simulation table export with one unreadable simulation,
+   every `invalid-options` row on each path, the other codes, caps, idempotency, a broker refusal, `304`s, `Range`,
+   `409`/`410`, N5, the access re-check at download, one message through the test broker) and `ExportsSwitchedOffTest`.
 6. **P1-P3.** `info.outputs.postProcessing`, `data.post-processing`, §7.1 and §7.2 for post-processing.
    _Built 2026-12-10:_ `PostProcessingResource` and `PostProcessingReader` (every read is
    `DataSetControllerImpl.doDataOperation` on a storage worker), `vcell.api.data.post-processing` (default on; off,
