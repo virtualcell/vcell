@@ -127,7 +127,7 @@ configuration.access_token = os.environ["ACCESS_TOKEN"]
 with vcell_client.ApiClient(configuration) as api_client:
     # Create an instance of the API class
     api_instance = vcell_client.DictionaryApi(api_client)
-    pattern = '%atp%' # str | A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
+    pattern = '%atp%' # str | A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign, '//' a slash; any other character after '/' is refused). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
     field = ['field_example'] # List[str] | The fields to match, repeated (field=name&field=formula); default all. One of: 'name', 'kegg-id', 'cas-id', 'formula'. (optional)
     limit = 200 # int | At most this many names are read, from 1 to 1000; default 200. (optional) (default to 200)
     scope = 'all' # str | Which entries: 'all' (default), 'bound' or 'mine'. (optional) (default to 'all')
@@ -147,7 +147,7 @@ with vcell_client.ApiClient(configuration) as api_client:
 
 Name | Type | Description  | Notes
 ------------- | ------------- | ------------- | -------------
- **pattern** | **str**| A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters, &#39;_&#39; any one character, and &#39;/&#39; makes the next character literal (&#39;/%&#39; is a percent sign). The desktop turns a typed &#39;*&#39; into &#39;%&#39; and searches for the text anywhere when it has no wildcard. | 
+ **pattern** | **str**| A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters, &#39;_&#39; any one character, and &#39;/&#39; makes the next character literal (&#39;/%&#39; is a percent sign, &#39;//&#39; a slash; any other character after &#39;/&#39; is refused). The desktop turns a typed &#39;*&#39; into &#39;%&#39; and searches for the text anywhere when it has no wildcard. | 
  **field** | [**List[str]**](str.md)| The fields to match, repeated (field&#x3D;name&amp;field&#x3D;formula); default all. One of: &#39;name&#39;, &#39;kegg-id&#39;, &#39;cas-id&#39;, &#39;formula&#39;. | [optional] 
  **limit** | **int**| At most this many names are read, from 1 to 1000; default 200. | [optional] [default to 200]
  **scope** | **str**| Which entries: &#39;all&#39; (default), &#39;bound&#39; or &#39;mine&#39;. | [optional] [default to &#39;all&#39;]
@@ -169,7 +169,7 @@ Name | Type | Description  | Notes
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
 **200** | The compounds found. |  -  |
-**400** | Problem validation-failed, with errors[] naming each invalid parameter: &#39;pattern&#39; (required, too-long), &#39;field&#39; or &#39;scope&#39; (invalid-value), &#39;limit&#39; (invalid-value, out-of-range). |  -  |
+**400** | Problem validation-failed, with errors[] naming each invalid parameter: &#39;pattern&#39; (required, too-long, invalid-value: a &#39;/&#39; not before &#39;%&#39;, &#39;_&#39; or &#39;/&#39;), &#39;field&#39; or &#39;scope&#39; (invalid-value), &#39;limit&#39; (invalid-value, out-of-range). |  -  |
 **401** | Problem not-authenticated: no valid sign-in. |  -  |
 **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: the login is linked to more than one VCell account. |  -  |
 **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
@@ -212,7 +212,7 @@ configuration.access_token = os.environ["ACCESS_TOKEN"]
 with vcell_client.ApiClient(configuration) as api_client:
     # Create an instance of the API class
     api_instance = vcell_client.DictionaryApi(api_client)
-    pattern = '%kinase%' # str | A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
+    pattern = '%kinase%' # str | A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign, '//' a slash; any other character after '/' is refused). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
     field = ['field_example'] # List[str] | The fields to match, repeated (field=name&field=formula); default all. One of: 'name', 'ec-number', 'systematic-name', 'reaction', 'cas-id'. (optional)
     limit = 200 # int | At most this many names are read, from 1 to 1000; default 200. (optional) (default to 200)
     scope = 'all' # str | Which entries: 'all' (default), 'bound' or 'mine'. (optional) (default to 'all')
@@ -232,7 +232,7 @@ with vcell_client.ApiClient(configuration) as api_client:
 
 Name | Type | Description  | Notes
 ------------- | ------------- | ------------- | -------------
- **pattern** | **str**| A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters, &#39;_&#39; any one character, and &#39;/&#39; makes the next character literal (&#39;/%&#39; is a percent sign). The desktop turns a typed &#39;*&#39; into &#39;%&#39; and searches for the text anywhere when it has no wildcard. | 
+ **pattern** | **str**| A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters, &#39;_&#39; any one character, and &#39;/&#39; makes the next character literal (&#39;/%&#39; is a percent sign, &#39;//&#39; a slash; any other character after &#39;/&#39; is refused). The desktop turns a typed &#39;*&#39; into &#39;%&#39; and searches for the text anywhere when it has no wildcard. | 
  **field** | [**List[str]**](str.md)| The fields to match, repeated (field&#x3D;name&amp;field&#x3D;formula); default all. One of: &#39;name&#39;, &#39;ec-number&#39;, &#39;systematic-name&#39;, &#39;reaction&#39;, &#39;cas-id&#39;. | [optional] 
  **limit** | **int**| At most this many names are read, from 1 to 1000; default 200. | [optional] [default to 200]
  **scope** | **str**| Which entries: &#39;all&#39; (default), &#39;bound&#39; or &#39;mine&#39;. | [optional] [default to &#39;all&#39;]
@@ -254,7 +254,7 @@ Name | Type | Description  | Notes
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
 **200** | The enzymes found. |  -  |
-**400** | Problem validation-failed, with errors[] naming each invalid parameter: &#39;pattern&#39; (required, too-long), &#39;field&#39; or &#39;scope&#39; (invalid-value), &#39;limit&#39; (invalid-value, out-of-range). |  -  |
+**400** | Problem validation-failed, with errors[] naming each invalid parameter: &#39;pattern&#39; (required, too-long, invalid-value: a &#39;/&#39; not before &#39;%&#39;, &#39;_&#39; or &#39;/&#39;), &#39;field&#39; or &#39;scope&#39; (invalid-value), &#39;limit&#39; (invalid-value, out-of-range). |  -  |
 **401** | Problem not-authenticated: no valid sign-in. |  -  |
 **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: the login is linked to more than one VCell account. |  -  |
 **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
@@ -297,7 +297,7 @@ configuration.access_token = os.environ["ACCESS_TOKEN"]
 with vcell_client.ApiClient(configuration) as api_client:
     # Create an instance of the API class
     api_instance = vcell_client.DictionaryApi(api_client)
-    pattern = '%actin%' # str | A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
+    pattern = '%actin%' # str | A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign, '//' a slash; any other character after '/' is refused). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
     field = ['field_example'] # List[str] | The fields to match, repeated (field=name&field=formula); default all. One of: 'name', 'organism', 'accession', 'swiss-prot-id', 'keyword', 'description'. (optional)
     limit = 200 # int | At most this many names are read, from 1 to 1000; default 200. (optional) (default to 200)
     scope = 'all' # str | Which entries: 'all' (default), 'bound' or 'mine'. (optional) (default to 'all')
@@ -317,7 +317,7 @@ with vcell_client.ApiClient(configuration) as api_client:
 
 Name | Type | Description  | Notes
 ------------- | ------------- | ------------- | -------------
- **pattern** | **str**| A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters, &#39;_&#39; any one character, and &#39;/&#39; makes the next character literal (&#39;/%&#39; is a percent sign). The desktop turns a typed &#39;*&#39; into &#39;%&#39; and searches for the text anywhere when it has no wildcard. | 
+ **pattern** | **str**| A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters, &#39;_&#39; any one character, and &#39;/&#39; makes the next character literal (&#39;/%&#39; is a percent sign, &#39;//&#39; a slash; any other character after &#39;/&#39; is refused). The desktop turns a typed &#39;*&#39; into &#39;%&#39; and searches for the text anywhere when it has no wildcard. | 
  **field** | [**List[str]**](str.md)| The fields to match, repeated (field&#x3D;name&amp;field&#x3D;formula); default all. One of: &#39;name&#39;, &#39;organism&#39;, &#39;accession&#39;, &#39;swiss-prot-id&#39;, &#39;keyword&#39;, &#39;description&#39;. | [optional] 
  **limit** | **int**| At most this many names are read, from 1 to 1000; default 200. | [optional] [default to 200]
  **scope** | **str**| Which entries: &#39;all&#39; (default), &#39;bound&#39; or &#39;mine&#39;. | [optional] [default to &#39;all&#39;]
@@ -339,7 +339,7 @@ Name | Type | Description  | Notes
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
 **200** | The proteins found. |  -  |
-**400** | Problem validation-failed, with errors[] naming each invalid parameter: &#39;pattern&#39; (required, too-long), &#39;field&#39; or &#39;scope&#39; (invalid-value), &#39;limit&#39; (invalid-value, out-of-range). |  -  |
+**400** | Problem validation-failed, with errors[] naming each invalid parameter: &#39;pattern&#39; (required, too-long, invalid-value: a &#39;/&#39; not before &#39;%&#39;, &#39;_&#39; or &#39;/&#39;), &#39;field&#39; or &#39;scope&#39; (invalid-value), &#39;limit&#39; (invalid-value, out-of-range). |  -  |
 **401** | Problem not-authenticated: no valid sign-in. |  -  |
 **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: the login is linked to more than one VCell account. |  -  |
 **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
@@ -383,14 +383,14 @@ with vcell_client.ApiClient(configuration) as api_client:
     # Create an instance of the API class
     api_instance = vcell_client.DictionaryApi(api_client)
     catalyst_dictionary_id = '1004' # str | A catalyst's dictionary entry: a compound, enzyme or protein id, matched against the species bound to it. (optional)
-    catalyst_name = 'catalyst_name_example' # str | A catalyst's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard. (optional)
+    catalyst_name = 'catalyst_name_example' # str | A catalyst's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters and '_' any one character. There is no escape character: every other character, '/' included, is literal. (optional)
     limit = 1000 # int | At most this many reactions, from 1 to 5000; default 1000. (optional) (default to 1000)
     participant_dictionary_id = '1004' # str | Any participant's dictionary entry: a compound, enzyme or protein id, matched against the species bound to it. (optional)
-    participant_name = 'participant_name_example' # str | Any participant's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard. (optional)
+    participant_name = 'participant_name_example' # str | Any participant's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters and '_' any one character. There is no escape character: every other character, '/' included, is literal. (optional)
     product_dictionary_id = '1004' # str | A product's dictionary entry: a compound, enzyme or protein id, matched against the species bound to it. (optional)
-    product_name = 'product_name_example' # str | A product's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard. (optional)
+    product_name = 'product_name_example' # str | A product's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters and '_' any one character. There is no escape character: every other character, '/' included, is literal. (optional)
     reactant_dictionary_id = '1004' # str | A reactant's (or a flux's) dictionary entry: a compound, enzyme or protein id, matched against the species bound to it. (optional)
-    reactant_name = 'reactant_name_example' # str | A reactant's (or a flux's) name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard. (optional)
+    reactant_name = 'reactant_name_example' # str | A reactant's (or a flux's) name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters and '_' any one character. There is no escape character: every other character, '/' included, is literal. (optional)
 
     try:
         # Search reactions in saved models
@@ -408,14 +408,14 @@ with vcell_client.ApiClient(configuration) as api_client:
 Name | Type | Description  | Notes
 ------------- | ------------- | ------------- | -------------
  **catalyst_dictionary_id** | **str**| A catalyst&#39;s dictionary entry: a compound, enzyme or protein id, matched against the species bound to it. | [optional] 
- **catalyst_name** | **str**| A catalyst&#39;s name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters, &#39;_&#39; any one character, and &#39;/&#39; makes the next character literal (&#39;/%&#39; is a percent sign). The desktop turns a typed &#39;*&#39; into &#39;%&#39; and searches for the text anywhere when it has no wildcard. | [optional] 
+ **catalyst_name** | **str**| A catalyst&#39;s name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters and &#39;_&#39; any one character. There is no escape character: every other character, &#39;/&#39; included, is literal. | [optional] 
  **limit** | **int**| At most this many reactions, from 1 to 5000; default 1000. | [optional] [default to 1000]
  **participant_dictionary_id** | **str**| Any participant&#39;s dictionary entry: a compound, enzyme or protein id, matched against the species bound to it. | [optional] 
- **participant_name** | **str**| Any participant&#39;s name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters, &#39;_&#39; any one character, and &#39;/&#39; makes the next character literal (&#39;/%&#39; is a percent sign). The desktop turns a typed &#39;*&#39; into &#39;%&#39; and searches for the text anywhere when it has no wildcard. | [optional] 
+ **participant_name** | **str**| Any participant&#39;s name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters and &#39;_&#39; any one character. There is no escape character: every other character, &#39;/&#39; included, is literal. | [optional] 
  **product_dictionary_id** | **str**| A product&#39;s dictionary entry: a compound, enzyme or protein id, matched against the species bound to it. | [optional] 
- **product_name** | **str**| A product&#39;s name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters, &#39;_&#39; any one character, and &#39;/&#39; makes the next character literal (&#39;/%&#39; is a percent sign). The desktop turns a typed &#39;*&#39; into &#39;%&#39; and searches for the text anywhere when it has no wildcard. | [optional] 
+ **product_name** | **str**| A product&#39;s name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters and &#39;_&#39; any one character. There is no escape character: every other character, &#39;/&#39; included, is literal. | [optional] 
  **reactant_dictionary_id** | **str**| A reactant&#39;s (or a flux&#39;s) dictionary entry: a compound, enzyme or protein id, matched against the species bound to it. | [optional] 
- **reactant_name** | **str**| A reactant&#39;s (or a flux&#39;s) name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters, &#39;_&#39; any one character, and &#39;/&#39; makes the next character literal (&#39;/%&#39; is a percent sign). The desktop turns a typed &#39;*&#39; into &#39;%&#39; and searches for the text anywhere when it has no wildcard. | [optional] 
+ **reactant_name** | **str**| A reactant&#39;s (or a flux&#39;s) name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters and &#39;_&#39; any one character. There is no escape character: every other character, &#39;/&#39; included, is literal. | [optional] 
 
 ### Return type
 
@@ -556,7 +556,7 @@ configuration.access_token = os.environ["ACCESS_TOKEN"]
 with vcell_client.ApiClient(configuration) as api_client:
     # Create an instance of the API class
     api_instance = vcell_client.DictionaryApi(api_client)
-    species_name = ['species_name_example'] # List[str] | A species name pattern, repeated, 1 to 20; every one must match a species of the BioModel. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
+    species_name = ['species_name_example'] # List[str] | A species name pattern, repeated, 1 to 20; every one must match a species of the BioModel. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign, '//' a slash; any other character after '/' is refused). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
     limit = 1000 # int | At most this many versions, from 1 to 10000; default 1000. (optional) (default to 1000)
 
     try:
@@ -574,7 +574,7 @@ with vcell_client.ApiClient(configuration) as api_client:
 
 Name | Type | Description  | Notes
 ------------- | ------------- | ------------- | -------------
- **species_name** | [**List[str]**](str.md)| A species name pattern, repeated, 1 to 20; every one must match a species of the BioModel. A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters, &#39;_&#39; any one character, and &#39;/&#39; makes the next character literal (&#39;/%&#39; is a percent sign). The desktop turns a typed &#39;*&#39; into &#39;%&#39; and searches for the text anywhere when it has no wildcard. | 
+ **species_name** | [**List[str]**](str.md)| A species name pattern, repeated, 1 to 20; every one must match a species of the BioModel. A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters, &#39;_&#39; any one character, and &#39;/&#39; makes the next character literal (&#39;/%&#39; is a percent sign, &#39;//&#39; a slash; any other character after &#39;/&#39; is refused). The desktop turns a typed &#39;*&#39; into &#39;%&#39; and searches for the text anywhere when it has no wildcard. | 
  **limit** | **int**| At most this many versions, from 1 to 10000; default 1000. | [optional] [default to 1000]
 
 ### Return type
@@ -594,7 +594,7 @@ Name | Type | Description  | Notes
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
 **200** | The matching BioModel versions. |  -  |
-**400** | Problem validation-failed, with errors[] naming each invalid parameter: &#39;speciesName&#39; (required, too-many, too-long), &#39;limit&#39; (invalid-value, out-of-range). |  -  |
+**400** | Problem validation-failed, with errors[] naming each invalid parameter: &#39;speciesName&#39; (required, too-many, too-long, invalid-value: a &#39;/&#39; not before &#39;%&#39;, &#39;_&#39; or &#39;/&#39;), &#39;limit&#39; (invalid-value, out-of-range). |  -  |
 **401** | Problem not-authenticated: no valid sign-in. |  -  |
 **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: the login is linked to more than one VCell account. |  -  |
 **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |

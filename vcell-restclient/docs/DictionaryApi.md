@@ -206,7 +206,7 @@ public class Example {
         openId.setAccessToken("YOUR ACCESS TOKEN");
 
         DictionaryApi apiInstance = new DictionaryApi(defaultClient);
-        String pattern = "%atp%"; // String | A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
+        String pattern = "%atp%"; // String | A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign, '//' a slash; any other character after '/' is refused). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
         List<String> field = Arrays.asList(); // List<String> | The fields to match, repeated (field=name&field=formula); default all. One of: 'name', 'kegg-id', 'cas-id', 'formula'.
         Integer limit = 200; // Integer | At most this many names are read, from 1 to 1000; default 200.
         String scope = "all"; // String | Which entries: 'all' (default), 'bound' or 'mine'.
@@ -229,7 +229,7 @@ public class Example {
 
 | Name | Type | Description  | Notes |
 |------------- | ------------- | ------------- | -------------|
-| **pattern** | **String**| A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters, &#39;_&#39; any one character, and &#39;/&#39; makes the next character literal (&#39;/%&#39; is a percent sign). The desktop turns a typed &#39;*&#39; into &#39;%&#39; and searches for the text anywhere when it has no wildcard. | |
+| **pattern** | **String**| A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters, &#39;_&#39; any one character, and &#39;/&#39; makes the next character literal (&#39;/%&#39; is a percent sign, &#39;//&#39; a slash; any other character after &#39;/&#39; is refused). The desktop turns a typed &#39;*&#39; into &#39;%&#39; and searches for the text anywhere when it has no wildcard. | |
 | **field** | [**List&lt;String&gt;**](String.md)| The fields to match, repeated (field&#x3D;name&amp;field&#x3D;formula); default all. One of: &#39;name&#39;, &#39;kegg-id&#39;, &#39;cas-id&#39;, &#39;formula&#39;. | [optional] |
 | **limit** | **Integer**| At most this many names are read, from 1 to 1000; default 200. | [optional] [default to 200] |
 | **scope** | **String**| Which entries: &#39;all&#39; (default), &#39;bound&#39; or &#39;mine&#39;. | [optional] [default to all] [enum: all, bound, mine] |
@@ -252,7 +252,7 @@ public class Example {
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
 | **200** | The compounds found. |  -  |
-| **400** | Problem validation-failed, with errors[] naming each invalid parameter: &#39;pattern&#39; (required, too-long), &#39;field&#39; or &#39;scope&#39; (invalid-value), &#39;limit&#39; (invalid-value, out-of-range). |  -  |
+| **400** | Problem validation-failed, with errors[] naming each invalid parameter: &#39;pattern&#39; (required, too-long, invalid-value: a &#39;/&#39; not before &#39;%&#39;, &#39;_&#39; or &#39;/&#39;), &#39;field&#39; or &#39;scope&#39; (invalid-value), &#39;limit&#39; (invalid-value, out-of-range). |  -  |
 | **401** | Problem not-authenticated: no valid sign-in. |  -  |
 | **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: the login is linked to more than one VCell account. |  -  |
 | **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
@@ -288,7 +288,7 @@ public class Example {
         openId.setAccessToken("YOUR ACCESS TOKEN");
 
         DictionaryApi apiInstance = new DictionaryApi(defaultClient);
-        String pattern = "%atp%"; // String | A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
+        String pattern = "%atp%"; // String | A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign, '//' a slash; any other character after '/' is refused). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
         List<String> field = Arrays.asList(); // List<String> | The fields to match, repeated (field=name&field=formula); default all. One of: 'name', 'kegg-id', 'cas-id', 'formula'.
         Integer limit = 200; // Integer | At most this many names are read, from 1 to 1000; default 200.
         String scope = "all"; // String | Which entries: 'all' (default), 'bound' or 'mine'.
@@ -313,7 +313,7 @@ public class Example {
 
 | Name | Type | Description  | Notes |
 |------------- | ------------- | ------------- | -------------|
-| **pattern** | **String**| A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters, &#39;_&#39; any one character, and &#39;/&#39; makes the next character literal (&#39;/%&#39; is a percent sign). The desktop turns a typed &#39;*&#39; into &#39;%&#39; and searches for the text anywhere when it has no wildcard. | |
+| **pattern** | **String**| A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters, &#39;_&#39; any one character, and &#39;/&#39; makes the next character literal (&#39;/%&#39; is a percent sign, &#39;//&#39; a slash; any other character after &#39;/&#39; is refused). The desktop turns a typed &#39;*&#39; into &#39;%&#39; and searches for the text anywhere when it has no wildcard. | |
 | **field** | [**List&lt;String&gt;**](String.md)| The fields to match, repeated (field&#x3D;name&amp;field&#x3D;formula); default all. One of: &#39;name&#39;, &#39;kegg-id&#39;, &#39;cas-id&#39;, &#39;formula&#39;. | [optional] |
 | **limit** | **Integer**| At most this many names are read, from 1 to 1000; default 200. | [optional] [default to 200] |
 | **scope** | **String**| Which entries: &#39;all&#39; (default), &#39;bound&#39; or &#39;mine&#39;. | [optional] [default to all] [enum: all, bound, mine] |
@@ -336,7 +336,7 @@ ApiResponse<[**org.vcell.api.dto.dictionary.DictionaryCompounds**](org.vcell.api
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
 | **200** | The compounds found. |  -  |
-| **400** | Problem validation-failed, with errors[] naming each invalid parameter: &#39;pattern&#39; (required, too-long), &#39;field&#39; or &#39;scope&#39; (invalid-value), &#39;limit&#39; (invalid-value, out-of-range). |  -  |
+| **400** | Problem validation-failed, with errors[] naming each invalid parameter: &#39;pattern&#39; (required, too-long, invalid-value: a &#39;/&#39; not before &#39;%&#39;, &#39;_&#39; or &#39;/&#39;), &#39;field&#39; or &#39;scope&#39; (invalid-value), &#39;limit&#39; (invalid-value, out-of-range). |  -  |
 | **401** | Problem not-authenticated: no valid sign-in. |  -  |
 | **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: the login is linked to more than one VCell account. |  -  |
 | **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
@@ -372,7 +372,7 @@ public class Example {
         openId.setAccessToken("YOUR ACCESS TOKEN");
 
         DictionaryApi apiInstance = new DictionaryApi(defaultClient);
-        String pattern = "%kinase%"; // String | A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
+        String pattern = "%kinase%"; // String | A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign, '//' a slash; any other character after '/' is refused). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
         List<String> field = Arrays.asList(); // List<String> | The fields to match, repeated (field=name&field=formula); default all. One of: 'name', 'ec-number', 'systematic-name', 'reaction', 'cas-id'.
         Integer limit = 200; // Integer | At most this many names are read, from 1 to 1000; default 200.
         String scope = "all"; // String | Which entries: 'all' (default), 'bound' or 'mine'.
@@ -395,7 +395,7 @@ public class Example {
 
 | Name | Type | Description  | Notes |
 |------------- | ------------- | ------------- | -------------|
-| **pattern** | **String**| A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters, &#39;_&#39; any one character, and &#39;/&#39; makes the next character literal (&#39;/%&#39; is a percent sign). The desktop turns a typed &#39;*&#39; into &#39;%&#39; and searches for the text anywhere when it has no wildcard. | |
+| **pattern** | **String**| A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters, &#39;_&#39; any one character, and &#39;/&#39; makes the next character literal (&#39;/%&#39; is a percent sign, &#39;//&#39; a slash; any other character after &#39;/&#39; is refused). The desktop turns a typed &#39;*&#39; into &#39;%&#39; and searches for the text anywhere when it has no wildcard. | |
 | **field** | [**List&lt;String&gt;**](String.md)| The fields to match, repeated (field&#x3D;name&amp;field&#x3D;formula); default all. One of: &#39;name&#39;, &#39;ec-number&#39;, &#39;systematic-name&#39;, &#39;reaction&#39;, &#39;cas-id&#39;. | [optional] |
 | **limit** | **Integer**| At most this many names are read, from 1 to 1000; default 200. | [optional] [default to 200] |
 | **scope** | **String**| Which entries: &#39;all&#39; (default), &#39;bound&#39; or &#39;mine&#39;. | [optional] [default to all] [enum: all, bound, mine] |
@@ -418,7 +418,7 @@ public class Example {
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
 | **200** | The enzymes found. |  -  |
-| **400** | Problem validation-failed, with errors[] naming each invalid parameter: &#39;pattern&#39; (required, too-long), &#39;field&#39; or &#39;scope&#39; (invalid-value), &#39;limit&#39; (invalid-value, out-of-range). |  -  |
+| **400** | Problem validation-failed, with errors[] naming each invalid parameter: &#39;pattern&#39; (required, too-long, invalid-value: a &#39;/&#39; not before &#39;%&#39;, &#39;_&#39; or &#39;/&#39;), &#39;field&#39; or &#39;scope&#39; (invalid-value), &#39;limit&#39; (invalid-value, out-of-range). |  -  |
 | **401** | Problem not-authenticated: no valid sign-in. |  -  |
 | **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: the login is linked to more than one VCell account. |  -  |
 | **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
@@ -454,7 +454,7 @@ public class Example {
         openId.setAccessToken("YOUR ACCESS TOKEN");
 
         DictionaryApi apiInstance = new DictionaryApi(defaultClient);
-        String pattern = "%kinase%"; // String | A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
+        String pattern = "%kinase%"; // String | A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign, '//' a slash; any other character after '/' is refused). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
         List<String> field = Arrays.asList(); // List<String> | The fields to match, repeated (field=name&field=formula); default all. One of: 'name', 'ec-number', 'systematic-name', 'reaction', 'cas-id'.
         Integer limit = 200; // Integer | At most this many names are read, from 1 to 1000; default 200.
         String scope = "all"; // String | Which entries: 'all' (default), 'bound' or 'mine'.
@@ -479,7 +479,7 @@ public class Example {
 
 | Name | Type | Description  | Notes |
 |------------- | ------------- | ------------- | -------------|
-| **pattern** | **String**| A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters, &#39;_&#39; any one character, and &#39;/&#39; makes the next character literal (&#39;/%&#39; is a percent sign). The desktop turns a typed &#39;*&#39; into &#39;%&#39; and searches for the text anywhere when it has no wildcard. | |
+| **pattern** | **String**| A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters, &#39;_&#39; any one character, and &#39;/&#39; makes the next character literal (&#39;/%&#39; is a percent sign, &#39;//&#39; a slash; any other character after &#39;/&#39; is refused). The desktop turns a typed &#39;*&#39; into &#39;%&#39; and searches for the text anywhere when it has no wildcard. | |
 | **field** | [**List&lt;String&gt;**](String.md)| The fields to match, repeated (field&#x3D;name&amp;field&#x3D;formula); default all. One of: &#39;name&#39;, &#39;ec-number&#39;, &#39;systematic-name&#39;, &#39;reaction&#39;, &#39;cas-id&#39;. | [optional] |
 | **limit** | **Integer**| At most this many names are read, from 1 to 1000; default 200. | [optional] [default to 200] |
 | **scope** | **String**| Which entries: &#39;all&#39; (default), &#39;bound&#39; or &#39;mine&#39;. | [optional] [default to all] [enum: all, bound, mine] |
@@ -502,7 +502,7 @@ ApiResponse<[**org.vcell.api.dto.dictionary.DictionaryEnzymes**](org.vcell.api.d
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
 | **200** | The enzymes found. |  -  |
-| **400** | Problem validation-failed, with errors[] naming each invalid parameter: &#39;pattern&#39; (required, too-long), &#39;field&#39; or &#39;scope&#39; (invalid-value), &#39;limit&#39; (invalid-value, out-of-range). |  -  |
+| **400** | Problem validation-failed, with errors[] naming each invalid parameter: &#39;pattern&#39; (required, too-long, invalid-value: a &#39;/&#39; not before &#39;%&#39;, &#39;_&#39; or &#39;/&#39;), &#39;field&#39; or &#39;scope&#39; (invalid-value), &#39;limit&#39; (invalid-value, out-of-range). |  -  |
 | **401** | Problem not-authenticated: no valid sign-in. |  -  |
 | **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: the login is linked to more than one VCell account. |  -  |
 | **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
@@ -538,7 +538,7 @@ public class Example {
         openId.setAccessToken("YOUR ACCESS TOKEN");
 
         DictionaryApi apiInstance = new DictionaryApi(defaultClient);
-        String pattern = "%actin%"; // String | A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
+        String pattern = "%actin%"; // String | A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign, '//' a slash; any other character after '/' is refused). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
         List<String> field = Arrays.asList(); // List<String> | The fields to match, repeated (field=name&field=formula); default all. One of: 'name', 'organism', 'accession', 'swiss-prot-id', 'keyword', 'description'.
         Integer limit = 200; // Integer | At most this many names are read, from 1 to 1000; default 200.
         String scope = "all"; // String | Which entries: 'all' (default), 'bound' or 'mine'.
@@ -561,7 +561,7 @@ public class Example {
 
 | Name | Type | Description  | Notes |
 |------------- | ------------- | ------------- | -------------|
-| **pattern** | **String**| A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters, &#39;_&#39; any one character, and &#39;/&#39; makes the next character literal (&#39;/%&#39; is a percent sign). The desktop turns a typed &#39;*&#39; into &#39;%&#39; and searches for the text anywhere when it has no wildcard. | |
+| **pattern** | **String**| A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters, &#39;_&#39; any one character, and &#39;/&#39; makes the next character literal (&#39;/%&#39; is a percent sign, &#39;//&#39; a slash; any other character after &#39;/&#39; is refused). The desktop turns a typed &#39;*&#39; into &#39;%&#39; and searches for the text anywhere when it has no wildcard. | |
 | **field** | [**List&lt;String&gt;**](String.md)| The fields to match, repeated (field&#x3D;name&amp;field&#x3D;formula); default all. One of: &#39;name&#39;, &#39;organism&#39;, &#39;accession&#39;, &#39;swiss-prot-id&#39;, &#39;keyword&#39;, &#39;description&#39;. | [optional] |
 | **limit** | **Integer**| At most this many names are read, from 1 to 1000; default 200. | [optional] [default to 200] |
 | **scope** | **String**| Which entries: &#39;all&#39; (default), &#39;bound&#39; or &#39;mine&#39;. | [optional] [default to all] [enum: all, bound, mine] |
@@ -584,7 +584,7 @@ public class Example {
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
 | **200** | The proteins found. |  -  |
-| **400** | Problem validation-failed, with errors[] naming each invalid parameter: &#39;pattern&#39; (required, too-long), &#39;field&#39; or &#39;scope&#39; (invalid-value), &#39;limit&#39; (invalid-value, out-of-range). |  -  |
+| **400** | Problem validation-failed, with errors[] naming each invalid parameter: &#39;pattern&#39; (required, too-long, invalid-value: a &#39;/&#39; not before &#39;%&#39;, &#39;_&#39; or &#39;/&#39;), &#39;field&#39; or &#39;scope&#39; (invalid-value), &#39;limit&#39; (invalid-value, out-of-range). |  -  |
 | **401** | Problem not-authenticated: no valid sign-in. |  -  |
 | **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: the login is linked to more than one VCell account. |  -  |
 | **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
@@ -620,7 +620,7 @@ public class Example {
         openId.setAccessToken("YOUR ACCESS TOKEN");
 
         DictionaryApi apiInstance = new DictionaryApi(defaultClient);
-        String pattern = "%actin%"; // String | A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
+        String pattern = "%actin%"; // String | A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign, '//' a slash; any other character after '/' is refused). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
         List<String> field = Arrays.asList(); // List<String> | The fields to match, repeated (field=name&field=formula); default all. One of: 'name', 'organism', 'accession', 'swiss-prot-id', 'keyword', 'description'.
         Integer limit = 200; // Integer | At most this many names are read, from 1 to 1000; default 200.
         String scope = "all"; // String | Which entries: 'all' (default), 'bound' or 'mine'.
@@ -645,7 +645,7 @@ public class Example {
 
 | Name | Type | Description  | Notes |
 |------------- | ------------- | ------------- | -------------|
-| **pattern** | **String**| A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters, &#39;_&#39; any one character, and &#39;/&#39; makes the next character literal (&#39;/%&#39; is a percent sign). The desktop turns a typed &#39;*&#39; into &#39;%&#39; and searches for the text anywhere when it has no wildcard. | |
+| **pattern** | **String**| A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters, &#39;_&#39; any one character, and &#39;/&#39; makes the next character literal (&#39;/%&#39; is a percent sign, &#39;//&#39; a slash; any other character after &#39;/&#39; is refused). The desktop turns a typed &#39;*&#39; into &#39;%&#39; and searches for the text anywhere when it has no wildcard. | |
 | **field** | [**List&lt;String&gt;**](String.md)| The fields to match, repeated (field&#x3D;name&amp;field&#x3D;formula); default all. One of: &#39;name&#39;, &#39;organism&#39;, &#39;accession&#39;, &#39;swiss-prot-id&#39;, &#39;keyword&#39;, &#39;description&#39;. | [optional] |
 | **limit** | **Integer**| At most this many names are read, from 1 to 1000; default 200. | [optional] [default to 200] |
 | **scope** | **String**| Which entries: &#39;all&#39; (default), &#39;bound&#39; or &#39;mine&#39;. | [optional] [default to all] [enum: all, bound, mine] |
@@ -668,7 +668,7 @@ ApiResponse<[**org.vcell.api.dto.dictionary.DictionaryProteins**](org.vcell.api.
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
 | **200** | The proteins found. |  -  |
-| **400** | Problem validation-failed, with errors[] naming each invalid parameter: &#39;pattern&#39; (required, too-long), &#39;field&#39; or &#39;scope&#39; (invalid-value), &#39;limit&#39; (invalid-value, out-of-range). |  -  |
+| **400** | Problem validation-failed, with errors[] naming each invalid parameter: &#39;pattern&#39; (required, too-long, invalid-value: a &#39;/&#39; not before &#39;%&#39;, &#39;_&#39; or &#39;/&#39;), &#39;field&#39; or &#39;scope&#39; (invalid-value), &#39;limit&#39; (invalid-value, out-of-range). |  -  |
 | **401** | Problem not-authenticated: no valid sign-in. |  -  |
 | **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: the login is linked to more than one VCell account. |  -  |
 | **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
@@ -705,14 +705,14 @@ public class Example {
 
         DictionaryApi apiInstance = new DictionaryApi(defaultClient);
         String catalystDictionaryId = "1004"; // String | A catalyst's dictionary entry: a compound, enzyme or protein id, matched against the species bound to it.
-        String catalystName = "catalystName_example"; // String | A catalyst's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
+        String catalystName = "catalystName_example"; // String | A catalyst's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters and '_' any one character. There is no escape character: every other character, '/' included, is literal.
         Integer limit = 1000; // Integer | At most this many reactions, from 1 to 5000; default 1000.
         String participantDictionaryId = "1004"; // String | Any participant's dictionary entry: a compound, enzyme or protein id, matched against the species bound to it.
-        String participantName = "participantName_example"; // String | Any participant's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
+        String participantName = "participantName_example"; // String | Any participant's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters and '_' any one character. There is no escape character: every other character, '/' included, is literal.
         String productDictionaryId = "1004"; // String | A product's dictionary entry: a compound, enzyme or protein id, matched against the species bound to it.
-        String productName = "productName_example"; // String | A product's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
+        String productName = "productName_example"; // String | A product's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters and '_' any one character. There is no escape character: every other character, '/' included, is literal.
         String reactantDictionaryId = "1004"; // String | A reactant's (or a flux's) dictionary entry: a compound, enzyme or protein id, matched against the species bound to it.
-        String reactantName = "reactantName_example"; // String | A reactant's (or a flux's) name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
+        String reactantName = "reactantName_example"; // String | A reactant's (or a flux's) name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters and '_' any one character. There is no escape character: every other character, '/' included, is literal.
         try {
             org.vcell.api.dto.dictionary.ModelReactions result = apiInstance.listModelReactions(catalystDictionaryId, catalystName, limit, participantDictionaryId, participantName, productDictionaryId, productName, reactantDictionaryId, reactantName);
             System.out.println(result);
@@ -733,14 +733,14 @@ public class Example {
 | Name | Type | Description  | Notes |
 |------------- | ------------- | ------------- | -------------|
 | **catalystDictionaryId** | **String**| A catalyst&#39;s dictionary entry: a compound, enzyme or protein id, matched against the species bound to it. | [optional] |
-| **catalystName** | **String**| A catalyst&#39;s name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters, &#39;_&#39; any one character, and &#39;/&#39; makes the next character literal (&#39;/%&#39; is a percent sign). The desktop turns a typed &#39;*&#39; into &#39;%&#39; and searches for the text anywhere when it has no wildcard. | [optional] |
+| **catalystName** | **String**| A catalyst&#39;s name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters and &#39;_&#39; any one character. There is no escape character: every other character, &#39;/&#39; included, is literal. | [optional] |
 | **limit** | **Integer**| At most this many reactions, from 1 to 5000; default 1000. | [optional] [default to 1000] |
 | **participantDictionaryId** | **String**| Any participant&#39;s dictionary entry: a compound, enzyme or protein id, matched against the species bound to it. | [optional] |
-| **participantName** | **String**| Any participant&#39;s name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters, &#39;_&#39; any one character, and &#39;/&#39; makes the next character literal (&#39;/%&#39; is a percent sign). The desktop turns a typed &#39;*&#39; into &#39;%&#39; and searches for the text anywhere when it has no wildcard. | [optional] |
+| **participantName** | **String**| Any participant&#39;s name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters and &#39;_&#39; any one character. There is no escape character: every other character, &#39;/&#39; included, is literal. | [optional] |
 | **productDictionaryId** | **String**| A product&#39;s dictionary entry: a compound, enzyme or protein id, matched against the species bound to it. | [optional] |
-| **productName** | **String**| A product&#39;s name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters, &#39;_&#39; any one character, and &#39;/&#39; makes the next character literal (&#39;/%&#39; is a percent sign). The desktop turns a typed &#39;*&#39; into &#39;%&#39; and searches for the text anywhere when it has no wildcard. | [optional] |
+| **productName** | **String**| A product&#39;s name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters and &#39;_&#39; any one character. There is no escape character: every other character, &#39;/&#39; included, is literal. | [optional] |
 | **reactantDictionaryId** | **String**| A reactant&#39;s (or a flux&#39;s) dictionary entry: a compound, enzyme or protein id, matched against the species bound to it. | [optional] |
-| **reactantName** | **String**| A reactant&#39;s (or a flux&#39;s) name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters, &#39;_&#39; any one character, and &#39;/&#39; makes the next character literal (&#39;/%&#39; is a percent sign). The desktop turns a typed &#39;*&#39; into &#39;%&#39; and searches for the text anywhere when it has no wildcard. | [optional] |
+| **reactantName** | **String**| A reactant&#39;s (or a flux&#39;s) name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters and &#39;_&#39; any one character. There is no escape character: every other character, &#39;/&#39; included, is literal. | [optional] |
 
 ### Return type
 
@@ -797,14 +797,14 @@ public class Example {
 
         DictionaryApi apiInstance = new DictionaryApi(defaultClient);
         String catalystDictionaryId = "1004"; // String | A catalyst's dictionary entry: a compound, enzyme or protein id, matched against the species bound to it.
-        String catalystName = "catalystName_example"; // String | A catalyst's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
+        String catalystName = "catalystName_example"; // String | A catalyst's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters and '_' any one character. There is no escape character: every other character, '/' included, is literal.
         Integer limit = 1000; // Integer | At most this many reactions, from 1 to 5000; default 1000.
         String participantDictionaryId = "1004"; // String | Any participant's dictionary entry: a compound, enzyme or protein id, matched against the species bound to it.
-        String participantName = "participantName_example"; // String | Any participant's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
+        String participantName = "participantName_example"; // String | Any participant's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters and '_' any one character. There is no escape character: every other character, '/' included, is literal.
         String productDictionaryId = "1004"; // String | A product's dictionary entry: a compound, enzyme or protein id, matched against the species bound to it.
-        String productName = "productName_example"; // String | A product's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
+        String productName = "productName_example"; // String | A product's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters and '_' any one character. There is no escape character: every other character, '/' included, is literal.
         String reactantDictionaryId = "1004"; // String | A reactant's (or a flux's) dictionary entry: a compound, enzyme or protein id, matched against the species bound to it.
-        String reactantName = "reactantName_example"; // String | A reactant's (or a flux's) name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
+        String reactantName = "reactantName_example"; // String | A reactant's (or a flux's) name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters and '_' any one character. There is no escape character: every other character, '/' included, is literal.
         try {
             ApiResponse<org.vcell.api.dto.dictionary.ModelReactions> response = apiInstance.listModelReactionsWithHttpInfo(catalystDictionaryId, catalystName, limit, participantDictionaryId, participantName, productDictionaryId, productName, reactantDictionaryId, reactantName);
             System.out.println("Status code: " + response.getStatusCode());
@@ -827,14 +827,14 @@ public class Example {
 | Name | Type | Description  | Notes |
 |------------- | ------------- | ------------- | -------------|
 | **catalystDictionaryId** | **String**| A catalyst&#39;s dictionary entry: a compound, enzyme or protein id, matched against the species bound to it. | [optional] |
-| **catalystName** | **String**| A catalyst&#39;s name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters, &#39;_&#39; any one character, and &#39;/&#39; makes the next character literal (&#39;/%&#39; is a percent sign). The desktop turns a typed &#39;*&#39; into &#39;%&#39; and searches for the text anywhere when it has no wildcard. | [optional] |
+| **catalystName** | **String**| A catalyst&#39;s name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters and &#39;_&#39; any one character. There is no escape character: every other character, &#39;/&#39; included, is literal. | [optional] |
 | **limit** | **Integer**| At most this many reactions, from 1 to 5000; default 1000. | [optional] [default to 1000] |
 | **participantDictionaryId** | **String**| Any participant&#39;s dictionary entry: a compound, enzyme or protein id, matched against the species bound to it. | [optional] |
-| **participantName** | **String**| Any participant&#39;s name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters, &#39;_&#39; any one character, and &#39;/&#39; makes the next character literal (&#39;/%&#39; is a percent sign). The desktop turns a typed &#39;*&#39; into &#39;%&#39; and searches for the text anywhere when it has no wildcard. | [optional] |
+| **participantName** | **String**| Any participant&#39;s name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters and &#39;_&#39; any one character. There is no escape character: every other character, &#39;/&#39; included, is literal. | [optional] |
 | **productDictionaryId** | **String**| A product&#39;s dictionary entry: a compound, enzyme or protein id, matched against the species bound to it. | [optional] |
-| **productName** | **String**| A product&#39;s name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters, &#39;_&#39; any one character, and &#39;/&#39; makes the next character literal (&#39;/%&#39; is a percent sign). The desktop turns a typed &#39;*&#39; into &#39;%&#39; and searches for the text anywhere when it has no wildcard. | [optional] |
+| **productName** | **String**| A product&#39;s name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters and &#39;_&#39; any one character. There is no escape character: every other character, &#39;/&#39; included, is literal. | [optional] |
 | **reactantDictionaryId** | **String**| A reactant&#39;s (or a flux&#39;s) dictionary entry: a compound, enzyme or protein id, matched against the species bound to it. | [optional] |
-| **reactantName** | **String**| A reactant&#39;s (or a flux&#39;s) name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters, &#39;_&#39; any one character, and &#39;/&#39; makes the next character literal (&#39;/%&#39; is a percent sign). The desktop turns a typed &#39;*&#39; into &#39;%&#39; and searches for the text anywhere when it has no wildcard. | [optional] |
+| **reactantName** | **String**| A reactant&#39;s (or a flux&#39;s) name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters and &#39;_&#39; any one character. There is no escape character: every other character, &#39;/&#39; included, is literal. | [optional] |
 
 ### Return type
 
@@ -1044,7 +1044,7 @@ public class Example {
         openId.setAccessToken("YOUR ACCESS TOKEN");
 
         DictionaryApi apiInstance = new DictionaryApi(defaultClient);
-        List<String> speciesName = Arrays.asList(); // List<String> | A species name pattern, repeated, 1 to 20; every one must match a species of the BioModel. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
+        List<String> speciesName = Arrays.asList(); // List<String> | A species name pattern, repeated, 1 to 20; every one must match a species of the BioModel. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign, '//' a slash; any other character after '/' is refused). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
         Integer limit = 1000; // Integer | At most this many versions, from 1 to 10000; default 1000.
         try {
             org.vcell.api.dto.dictionary.SpeciesNameMatches result = apiInstance.listSpeciesNameMatches(speciesName, limit);
@@ -1065,7 +1065,7 @@ public class Example {
 
 | Name | Type | Description  | Notes |
 |------------- | ------------- | ------------- | -------------|
-| **speciesName** | [**List&lt;String&gt;**](String.md)| A species name pattern, repeated, 1 to 20; every one must match a species of the BioModel. A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters, &#39;_&#39; any one character, and &#39;/&#39; makes the next character literal (&#39;/%&#39; is a percent sign). The desktop turns a typed &#39;*&#39; into &#39;%&#39; and searches for the text anywhere when it has no wildcard. | |
+| **speciesName** | [**List&lt;String&gt;**](String.md)| A species name pattern, repeated, 1 to 20; every one must match a species of the BioModel. A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters, &#39;_&#39; any one character, and &#39;/&#39; makes the next character literal (&#39;/%&#39; is a percent sign, &#39;//&#39; a slash; any other character after &#39;/&#39; is refused). The desktop turns a typed &#39;*&#39; into &#39;%&#39; and searches for the text anywhere when it has no wildcard. | |
 | **limit** | **Integer**| At most this many versions, from 1 to 10000; default 1000. | [optional] [default to 1000] |
 
 ### Return type
@@ -1086,7 +1086,7 @@ public class Example {
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
 | **200** | The matching BioModel versions. |  -  |
-| **400** | Problem validation-failed, with errors[] naming each invalid parameter: &#39;speciesName&#39; (required, too-many, too-long), &#39;limit&#39; (invalid-value, out-of-range). |  -  |
+| **400** | Problem validation-failed, with errors[] naming each invalid parameter: &#39;speciesName&#39; (required, too-many, too-long, invalid-value: a &#39;/&#39; not before &#39;%&#39;, &#39;_&#39; or &#39;/&#39;), &#39;limit&#39; (invalid-value, out-of-range). |  -  |
 | **401** | Problem not-authenticated: no valid sign-in. |  -  |
 | **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: the login is linked to more than one VCell account. |  -  |
 | **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
@@ -1122,7 +1122,7 @@ public class Example {
         openId.setAccessToken("YOUR ACCESS TOKEN");
 
         DictionaryApi apiInstance = new DictionaryApi(defaultClient);
-        List<String> speciesName = Arrays.asList(); // List<String> | A species name pattern, repeated, 1 to 20; every one must match a species of the BioModel. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
+        List<String> speciesName = Arrays.asList(); // List<String> | A species name pattern, repeated, 1 to 20; every one must match a species of the BioModel. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign, '//' a slash; any other character after '/' is refused). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
         Integer limit = 1000; // Integer | At most this many versions, from 1 to 10000; default 1000.
         try {
             ApiResponse<org.vcell.api.dto.dictionary.SpeciesNameMatches> response = apiInstance.listSpeciesNameMatchesWithHttpInfo(speciesName, limit);
@@ -1145,7 +1145,7 @@ public class Example {
 
 | Name | Type | Description  | Notes |
 |------------- | ------------- | ------------- | -------------|
-| **speciesName** | [**List&lt;String&gt;**](String.md)| A species name pattern, repeated, 1 to 20; every one must match a species of the BioModel. A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters, &#39;_&#39; any one character, and &#39;/&#39; makes the next character literal (&#39;/%&#39; is a percent sign). The desktop turns a typed &#39;*&#39; into &#39;%&#39; and searches for the text anywhere when it has no wildcard. | |
+| **speciesName** | [**List&lt;String&gt;**](String.md)| A species name pattern, repeated, 1 to 20; every one must match a species of the BioModel. A name pattern in SQL LIKE syntax, compared without regard to case: &#39;%&#39; matches any run of characters, &#39;_&#39; any one character, and &#39;/&#39; makes the next character literal (&#39;/%&#39; is a percent sign, &#39;//&#39; a slash; any other character after &#39;/&#39; is refused). The desktop turns a typed &#39;*&#39; into &#39;%&#39; and searches for the text anywhere when it has no wildcard. | |
 | **limit** | **Integer**| At most this many versions, from 1 to 10000; default 1000. | [optional] [default to 1000] |
 
 ### Return type
@@ -1166,7 +1166,7 @@ ApiResponse<[**org.vcell.api.dto.dictionary.SpeciesNameMatches**](org.vcell.api.
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
 | **200** | The matching BioModel versions. |  -  |
-| **400** | Problem validation-failed, with errors[] naming each invalid parameter: &#39;speciesName&#39; (required, too-many, too-long), &#39;limit&#39; (invalid-value, out-of-range). |  -  |
+| **400** | Problem validation-failed, with errors[] naming each invalid parameter: &#39;speciesName&#39; (required, too-many, too-long, invalid-value: a &#39;/&#39; not before &#39;%&#39;, &#39;_&#39; or &#39;/&#39;), &#39;limit&#39; (invalid-value, out-of-range). |  -  |
 | **401** | Problem not-authenticated: no valid sign-in. |  -  |
 | **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: the login is linked to more than one VCell account. |  -  |
 | **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |

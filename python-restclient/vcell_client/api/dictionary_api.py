@@ -339,7 +339,7 @@ class DictionaryApi:
     @validate_call
     def list_dictionary_compounds(
         self,
-        pattern: Annotated[str, Field(strict=True, max_length=255, description="A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.")],
+        pattern: Annotated[str, Field(strict=True, max_length=255, description="A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign, '//' a slash; any other character after '/' is refused). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.")],
         field: Annotated[Optional[List[StrictStr]], Field(description="The fields to match, repeated (field=name&field=formula); default all. One of: 'name', 'kegg-id', 'cas-id', 'formula'.")] = None,
         limit: Annotated[Optional[Annotated[int, Field(le=1000, strict=True, ge=1)]], Field(description="At most this many names are read, from 1 to 1000; default 200.")] = None,
         scope: Annotated[Optional[StrictStr], Field(description="Which entries: 'all' (default), 'bound' or 'mine'.")] = None,
@@ -360,7 +360,7 @@ class DictionaryApi:
 
         Searches the reference dictionary's compounds whose chosen fields match a name pattern. 'scope' chooses the entries: 'all' (default), 'bound' (only entries linked to a species in some saved model; each item then carries its 'bindingId'), or 'mine' (only entries linked in the caller's own models). Results come in the order of their entry ids. The search reads at most 'limit' names, and an entry has one or more, so when 'truncated' is true the last entry may lack some of its names and more may match. Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
 
-        :param pattern: A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard. (required)
+        :param pattern: A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign, '//' a slash; any other character after '/' is refused). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard. (required)
         :type pattern: str
         :param field: The fields to match, repeated (field=name&field=formula); default all. One of: 'name', 'kegg-id', 'cas-id', 'formula'.
         :type field: List[str]
@@ -424,7 +424,7 @@ class DictionaryApi:
     @validate_call
     def list_dictionary_compounds_with_http_info(
         self,
-        pattern: Annotated[str, Field(strict=True, max_length=255, description="A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.")],
+        pattern: Annotated[str, Field(strict=True, max_length=255, description="A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign, '//' a slash; any other character after '/' is refused). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.")],
         field: Annotated[Optional[List[StrictStr]], Field(description="The fields to match, repeated (field=name&field=formula); default all. One of: 'name', 'kegg-id', 'cas-id', 'formula'.")] = None,
         limit: Annotated[Optional[Annotated[int, Field(le=1000, strict=True, ge=1)]], Field(description="At most this many names are read, from 1 to 1000; default 200.")] = None,
         scope: Annotated[Optional[StrictStr], Field(description="Which entries: 'all' (default), 'bound' or 'mine'.")] = None,
@@ -445,7 +445,7 @@ class DictionaryApi:
 
         Searches the reference dictionary's compounds whose chosen fields match a name pattern. 'scope' chooses the entries: 'all' (default), 'bound' (only entries linked to a species in some saved model; each item then carries its 'bindingId'), or 'mine' (only entries linked in the caller's own models). Results come in the order of their entry ids. The search reads at most 'limit' names, and an entry has one or more, so when 'truncated' is true the last entry may lack some of its names and more may match. Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
 
-        :param pattern: A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard. (required)
+        :param pattern: A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign, '//' a slash; any other character after '/' is refused). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard. (required)
         :type pattern: str
         :param field: The fields to match, repeated (field=name&field=formula); default all. One of: 'name', 'kegg-id', 'cas-id', 'formula'.
         :type field: List[str]
@@ -509,7 +509,7 @@ class DictionaryApi:
     @validate_call
     def list_dictionary_compounds_without_preload_content(
         self,
-        pattern: Annotated[str, Field(strict=True, max_length=255, description="A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.")],
+        pattern: Annotated[str, Field(strict=True, max_length=255, description="A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign, '//' a slash; any other character after '/' is refused). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.")],
         field: Annotated[Optional[List[StrictStr]], Field(description="The fields to match, repeated (field=name&field=formula); default all. One of: 'name', 'kegg-id', 'cas-id', 'formula'.")] = None,
         limit: Annotated[Optional[Annotated[int, Field(le=1000, strict=True, ge=1)]], Field(description="At most this many names are read, from 1 to 1000; default 200.")] = None,
         scope: Annotated[Optional[StrictStr], Field(description="Which entries: 'all' (default), 'bound' or 'mine'.")] = None,
@@ -530,7 +530,7 @@ class DictionaryApi:
 
         Searches the reference dictionary's compounds whose chosen fields match a name pattern. 'scope' chooses the entries: 'all' (default), 'bound' (only entries linked to a species in some saved model; each item then carries its 'bindingId'), or 'mine' (only entries linked in the caller's own models). Results come in the order of their entry ids. The search reads at most 'limit' names, and an entry has one or more, so when 'truncated' is true the last entry may lack some of its names and more may match. Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
 
-        :param pattern: A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard. (required)
+        :param pattern: A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign, '//' a slash; any other character after '/' is refused). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard. (required)
         :type pattern: str
         :param field: The fields to match, repeated (field=name&field=formula); default all. One of: 'name', 'kegg-id', 'cas-id', 'formula'.
         :type field: List[str]
@@ -671,7 +671,7 @@ class DictionaryApi:
     @validate_call
     def list_dictionary_enzymes(
         self,
-        pattern: Annotated[str, Field(strict=True, max_length=255, description="A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.")],
+        pattern: Annotated[str, Field(strict=True, max_length=255, description="A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign, '//' a slash; any other character after '/' is refused). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.")],
         field: Annotated[Optional[List[StrictStr]], Field(description="The fields to match, repeated (field=name&field=formula); default all. One of: 'name', 'ec-number', 'systematic-name', 'reaction', 'cas-id'.")] = None,
         limit: Annotated[Optional[Annotated[int, Field(le=1000, strict=True, ge=1)]], Field(description="At most this many names are read, from 1 to 1000; default 200.")] = None,
         scope: Annotated[Optional[StrictStr], Field(description="Which entries: 'all' (default), 'bound' or 'mine'.")] = None,
@@ -692,7 +692,7 @@ class DictionaryApi:
 
         Searches the reference dictionary's enzymes whose chosen fields match a name pattern. 'scope' chooses the entries: 'all' (default), 'bound' (only entries linked to a species in some saved model; each item then carries its 'bindingId'), or 'mine' (only entries linked in the caller's own models). Results come in the order of their entry ids. The search reads at most 'limit' names, and an entry has one or more, so when 'truncated' is true the last entry may lack some of its names and more may match. Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
 
-        :param pattern: A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard. (required)
+        :param pattern: A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign, '//' a slash; any other character after '/' is refused). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard. (required)
         :type pattern: str
         :param field: The fields to match, repeated (field=name&field=formula); default all. One of: 'name', 'ec-number', 'systematic-name', 'reaction', 'cas-id'.
         :type field: List[str]
@@ -756,7 +756,7 @@ class DictionaryApi:
     @validate_call
     def list_dictionary_enzymes_with_http_info(
         self,
-        pattern: Annotated[str, Field(strict=True, max_length=255, description="A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.")],
+        pattern: Annotated[str, Field(strict=True, max_length=255, description="A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign, '//' a slash; any other character after '/' is refused). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.")],
         field: Annotated[Optional[List[StrictStr]], Field(description="The fields to match, repeated (field=name&field=formula); default all. One of: 'name', 'ec-number', 'systematic-name', 'reaction', 'cas-id'.")] = None,
         limit: Annotated[Optional[Annotated[int, Field(le=1000, strict=True, ge=1)]], Field(description="At most this many names are read, from 1 to 1000; default 200.")] = None,
         scope: Annotated[Optional[StrictStr], Field(description="Which entries: 'all' (default), 'bound' or 'mine'.")] = None,
@@ -777,7 +777,7 @@ class DictionaryApi:
 
         Searches the reference dictionary's enzymes whose chosen fields match a name pattern. 'scope' chooses the entries: 'all' (default), 'bound' (only entries linked to a species in some saved model; each item then carries its 'bindingId'), or 'mine' (only entries linked in the caller's own models). Results come in the order of their entry ids. The search reads at most 'limit' names, and an entry has one or more, so when 'truncated' is true the last entry may lack some of its names and more may match. Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
 
-        :param pattern: A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard. (required)
+        :param pattern: A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign, '//' a slash; any other character after '/' is refused). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard. (required)
         :type pattern: str
         :param field: The fields to match, repeated (field=name&field=formula); default all. One of: 'name', 'ec-number', 'systematic-name', 'reaction', 'cas-id'.
         :type field: List[str]
@@ -841,7 +841,7 @@ class DictionaryApi:
     @validate_call
     def list_dictionary_enzymes_without_preload_content(
         self,
-        pattern: Annotated[str, Field(strict=True, max_length=255, description="A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.")],
+        pattern: Annotated[str, Field(strict=True, max_length=255, description="A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign, '//' a slash; any other character after '/' is refused). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.")],
         field: Annotated[Optional[List[StrictStr]], Field(description="The fields to match, repeated (field=name&field=formula); default all. One of: 'name', 'ec-number', 'systematic-name', 'reaction', 'cas-id'.")] = None,
         limit: Annotated[Optional[Annotated[int, Field(le=1000, strict=True, ge=1)]], Field(description="At most this many names are read, from 1 to 1000; default 200.")] = None,
         scope: Annotated[Optional[StrictStr], Field(description="Which entries: 'all' (default), 'bound' or 'mine'.")] = None,
@@ -862,7 +862,7 @@ class DictionaryApi:
 
         Searches the reference dictionary's enzymes whose chosen fields match a name pattern. 'scope' chooses the entries: 'all' (default), 'bound' (only entries linked to a species in some saved model; each item then carries its 'bindingId'), or 'mine' (only entries linked in the caller's own models). Results come in the order of their entry ids. The search reads at most 'limit' names, and an entry has one or more, so when 'truncated' is true the last entry may lack some of its names and more may match. Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
 
-        :param pattern: A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard. (required)
+        :param pattern: A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign, '//' a slash; any other character after '/' is refused). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard. (required)
         :type pattern: str
         :param field: The fields to match, repeated (field=name&field=formula); default all. One of: 'name', 'ec-number', 'systematic-name', 'reaction', 'cas-id'.
         :type field: List[str]
@@ -1003,7 +1003,7 @@ class DictionaryApi:
     @validate_call
     def list_dictionary_proteins(
         self,
-        pattern: Annotated[str, Field(strict=True, max_length=255, description="A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.")],
+        pattern: Annotated[str, Field(strict=True, max_length=255, description="A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign, '//' a slash; any other character after '/' is refused). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.")],
         field: Annotated[Optional[List[StrictStr]], Field(description="The fields to match, repeated (field=name&field=formula); default all. One of: 'name', 'organism', 'accession', 'swiss-prot-id', 'keyword', 'description'.")] = None,
         limit: Annotated[Optional[Annotated[int, Field(le=1000, strict=True, ge=1)]], Field(description="At most this many names are read, from 1 to 1000; default 200.")] = None,
         scope: Annotated[Optional[StrictStr], Field(description="Which entries: 'all' (default), 'bound' or 'mine'.")] = None,
@@ -1024,7 +1024,7 @@ class DictionaryApi:
 
         Searches the reference dictionary's proteins whose chosen fields match a name pattern. 'scope' chooses the entries: 'all' (default), 'bound' (only entries linked to a species in some saved model; each item then carries its 'bindingId'), or 'mine' (only entries linked in the caller's own models). Results come in the order of their entry ids. The search reads at most 'limit' names, and an entry has one or more, so when 'truncated' is true the last entry may lack some of its names and more may match. Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
 
-        :param pattern: A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard. (required)
+        :param pattern: A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign, '//' a slash; any other character after '/' is refused). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard. (required)
         :type pattern: str
         :param field: The fields to match, repeated (field=name&field=formula); default all. One of: 'name', 'organism', 'accession', 'swiss-prot-id', 'keyword', 'description'.
         :type field: List[str]
@@ -1088,7 +1088,7 @@ class DictionaryApi:
     @validate_call
     def list_dictionary_proteins_with_http_info(
         self,
-        pattern: Annotated[str, Field(strict=True, max_length=255, description="A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.")],
+        pattern: Annotated[str, Field(strict=True, max_length=255, description="A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign, '//' a slash; any other character after '/' is refused). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.")],
         field: Annotated[Optional[List[StrictStr]], Field(description="The fields to match, repeated (field=name&field=formula); default all. One of: 'name', 'organism', 'accession', 'swiss-prot-id', 'keyword', 'description'.")] = None,
         limit: Annotated[Optional[Annotated[int, Field(le=1000, strict=True, ge=1)]], Field(description="At most this many names are read, from 1 to 1000; default 200.")] = None,
         scope: Annotated[Optional[StrictStr], Field(description="Which entries: 'all' (default), 'bound' or 'mine'.")] = None,
@@ -1109,7 +1109,7 @@ class DictionaryApi:
 
         Searches the reference dictionary's proteins whose chosen fields match a name pattern. 'scope' chooses the entries: 'all' (default), 'bound' (only entries linked to a species in some saved model; each item then carries its 'bindingId'), or 'mine' (only entries linked in the caller's own models). Results come in the order of their entry ids. The search reads at most 'limit' names, and an entry has one or more, so when 'truncated' is true the last entry may lack some of its names and more may match. Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
 
-        :param pattern: A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard. (required)
+        :param pattern: A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign, '//' a slash; any other character after '/' is refused). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard. (required)
         :type pattern: str
         :param field: The fields to match, repeated (field=name&field=formula); default all. One of: 'name', 'organism', 'accession', 'swiss-prot-id', 'keyword', 'description'.
         :type field: List[str]
@@ -1173,7 +1173,7 @@ class DictionaryApi:
     @validate_call
     def list_dictionary_proteins_without_preload_content(
         self,
-        pattern: Annotated[str, Field(strict=True, max_length=255, description="A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.")],
+        pattern: Annotated[str, Field(strict=True, max_length=255, description="A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign, '//' a slash; any other character after '/' is refused). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.")],
         field: Annotated[Optional[List[StrictStr]], Field(description="The fields to match, repeated (field=name&field=formula); default all. One of: 'name', 'organism', 'accession', 'swiss-prot-id', 'keyword', 'description'.")] = None,
         limit: Annotated[Optional[Annotated[int, Field(le=1000, strict=True, ge=1)]], Field(description="At most this many names are read, from 1 to 1000; default 200.")] = None,
         scope: Annotated[Optional[StrictStr], Field(description="Which entries: 'all' (default), 'bound' or 'mine'.")] = None,
@@ -1194,7 +1194,7 @@ class DictionaryApi:
 
         Searches the reference dictionary's proteins whose chosen fields match a name pattern. 'scope' chooses the entries: 'all' (default), 'bound' (only entries linked to a species in some saved model; each item then carries its 'bindingId'), or 'mine' (only entries linked in the caller's own models). Results come in the order of their entry ids. The search reads at most 'limit' names, and an entry has one or more, so when 'truncated' is true the last entry may lack some of its names and more may match. Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
 
-        :param pattern: A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard. (required)
+        :param pattern: A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign, '//' a slash; any other character after '/' is refused). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard. (required)
         :type pattern: str
         :param field: The fields to match, repeated (field=name&field=formula); default all. One of: 'name', 'organism', 'accession', 'swiss-prot-id', 'keyword', 'description'.
         :type field: List[str]
@@ -1336,14 +1336,14 @@ class DictionaryApi:
     def list_model_reactions(
         self,
         catalyst_dictionary_id: Annotated[Optional[StrictStr], Field(description="A catalyst's dictionary entry: a compound, enzyme or protein id, matched against the species bound to it.")] = None,
-        catalyst_name: Annotated[Optional[Annotated[str, Field(strict=True, max_length=255)]], Field(description="A catalyst's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.")] = None,
+        catalyst_name: Annotated[Optional[Annotated[str, Field(strict=True, max_length=255)]], Field(description="A catalyst's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters and '_' any one character. There is no escape character: every other character, '/' included, is literal.")] = None,
         limit: Annotated[Optional[Annotated[int, Field(le=5000, strict=True, ge=1)]], Field(description="At most this many reactions, from 1 to 5000; default 1000.")] = None,
         participant_dictionary_id: Annotated[Optional[StrictStr], Field(description="Any participant's dictionary entry: a compound, enzyme or protein id, matched against the species bound to it.")] = None,
-        participant_name: Annotated[Optional[Annotated[str, Field(strict=True, max_length=255)]], Field(description="Any participant's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.")] = None,
+        participant_name: Annotated[Optional[Annotated[str, Field(strict=True, max_length=255)]], Field(description="Any participant's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters and '_' any one character. There is no escape character: every other character, '/' included, is literal.")] = None,
         product_dictionary_id: Annotated[Optional[StrictStr], Field(description="A product's dictionary entry: a compound, enzyme or protein id, matched against the species bound to it.")] = None,
-        product_name: Annotated[Optional[Annotated[str, Field(strict=True, max_length=255)]], Field(description="A product's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.")] = None,
+        product_name: Annotated[Optional[Annotated[str, Field(strict=True, max_length=255)]], Field(description="A product's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters and '_' any one character. There is no escape character: every other character, '/' included, is literal.")] = None,
         reactant_dictionary_id: Annotated[Optional[StrictStr], Field(description="A reactant's (or a flux's) dictionary entry: a compound, enzyme or protein id, matched against the species bound to it.")] = None,
-        reactant_name: Annotated[Optional[Annotated[str, Field(strict=True, max_length=255)]], Field(description="A reactant's (or a flux's) name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.")] = None,
+        reactant_name: Annotated[Optional[Annotated[str, Field(strict=True, max_length=255)]], Field(description="A reactant's (or a flux's) name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters and '_' any one character. There is no escape character: every other character, '/' included, is literal.")] = None,
         _request_timeout: Union[
             None,
             Annotated[StrictFloat, Field(gt=0)],
@@ -1363,21 +1363,21 @@ class DictionaryApi:
 
         :param catalyst_dictionary_id: A catalyst's dictionary entry: a compound, enzyme or protein id, matched against the species bound to it.
         :type catalyst_dictionary_id: str
-        :param catalyst_name: A catalyst's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
+        :param catalyst_name: A catalyst's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters and '_' any one character. There is no escape character: every other character, '/' included, is literal.
         :type catalyst_name: str
         :param limit: At most this many reactions, from 1 to 5000; default 1000.
         :type limit: int
         :param participant_dictionary_id: Any participant's dictionary entry: a compound, enzyme or protein id, matched against the species bound to it.
         :type participant_dictionary_id: str
-        :param participant_name: Any participant's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
+        :param participant_name: Any participant's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters and '_' any one character. There is no escape character: every other character, '/' included, is literal.
         :type participant_name: str
         :param product_dictionary_id: A product's dictionary entry: a compound, enzyme or protein id, matched against the species bound to it.
         :type product_dictionary_id: str
-        :param product_name: A product's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
+        :param product_name: A product's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters and '_' any one character. There is no escape character: every other character, '/' included, is literal.
         :type product_name: str
         :param reactant_dictionary_id: A reactant's (or a flux's) dictionary entry: a compound, enzyme or protein id, matched against the species bound to it.
         :type reactant_dictionary_id: str
-        :param reactant_name: A reactant's (or a flux's) name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
+        :param reactant_name: A reactant's (or a flux's) name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters and '_' any one character. There is no escape character: every other character, '/' included, is literal.
         :type reactant_name: str
         :param _request_timeout: timeout setting for this request. If one
                                  number provided, it will be total request
@@ -1441,14 +1441,14 @@ class DictionaryApi:
     def list_model_reactions_with_http_info(
         self,
         catalyst_dictionary_id: Annotated[Optional[StrictStr], Field(description="A catalyst's dictionary entry: a compound, enzyme or protein id, matched against the species bound to it.")] = None,
-        catalyst_name: Annotated[Optional[Annotated[str, Field(strict=True, max_length=255)]], Field(description="A catalyst's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.")] = None,
+        catalyst_name: Annotated[Optional[Annotated[str, Field(strict=True, max_length=255)]], Field(description="A catalyst's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters and '_' any one character. There is no escape character: every other character, '/' included, is literal.")] = None,
         limit: Annotated[Optional[Annotated[int, Field(le=5000, strict=True, ge=1)]], Field(description="At most this many reactions, from 1 to 5000; default 1000.")] = None,
         participant_dictionary_id: Annotated[Optional[StrictStr], Field(description="Any participant's dictionary entry: a compound, enzyme or protein id, matched against the species bound to it.")] = None,
-        participant_name: Annotated[Optional[Annotated[str, Field(strict=True, max_length=255)]], Field(description="Any participant's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.")] = None,
+        participant_name: Annotated[Optional[Annotated[str, Field(strict=True, max_length=255)]], Field(description="Any participant's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters and '_' any one character. There is no escape character: every other character, '/' included, is literal.")] = None,
         product_dictionary_id: Annotated[Optional[StrictStr], Field(description="A product's dictionary entry: a compound, enzyme or protein id, matched against the species bound to it.")] = None,
-        product_name: Annotated[Optional[Annotated[str, Field(strict=True, max_length=255)]], Field(description="A product's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.")] = None,
+        product_name: Annotated[Optional[Annotated[str, Field(strict=True, max_length=255)]], Field(description="A product's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters and '_' any one character. There is no escape character: every other character, '/' included, is literal.")] = None,
         reactant_dictionary_id: Annotated[Optional[StrictStr], Field(description="A reactant's (or a flux's) dictionary entry: a compound, enzyme or protein id, matched against the species bound to it.")] = None,
-        reactant_name: Annotated[Optional[Annotated[str, Field(strict=True, max_length=255)]], Field(description="A reactant's (or a flux's) name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.")] = None,
+        reactant_name: Annotated[Optional[Annotated[str, Field(strict=True, max_length=255)]], Field(description="A reactant's (or a flux's) name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters and '_' any one character. There is no escape character: every other character, '/' included, is literal.")] = None,
         _request_timeout: Union[
             None,
             Annotated[StrictFloat, Field(gt=0)],
@@ -1468,21 +1468,21 @@ class DictionaryApi:
 
         :param catalyst_dictionary_id: A catalyst's dictionary entry: a compound, enzyme or protein id, matched against the species bound to it.
         :type catalyst_dictionary_id: str
-        :param catalyst_name: A catalyst's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
+        :param catalyst_name: A catalyst's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters and '_' any one character. There is no escape character: every other character, '/' included, is literal.
         :type catalyst_name: str
         :param limit: At most this many reactions, from 1 to 5000; default 1000.
         :type limit: int
         :param participant_dictionary_id: Any participant's dictionary entry: a compound, enzyme or protein id, matched against the species bound to it.
         :type participant_dictionary_id: str
-        :param participant_name: Any participant's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
+        :param participant_name: Any participant's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters and '_' any one character. There is no escape character: every other character, '/' included, is literal.
         :type participant_name: str
         :param product_dictionary_id: A product's dictionary entry: a compound, enzyme or protein id, matched against the species bound to it.
         :type product_dictionary_id: str
-        :param product_name: A product's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
+        :param product_name: A product's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters and '_' any one character. There is no escape character: every other character, '/' included, is literal.
         :type product_name: str
         :param reactant_dictionary_id: A reactant's (or a flux's) dictionary entry: a compound, enzyme or protein id, matched against the species bound to it.
         :type reactant_dictionary_id: str
-        :param reactant_name: A reactant's (or a flux's) name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
+        :param reactant_name: A reactant's (or a flux's) name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters and '_' any one character. There is no escape character: every other character, '/' included, is literal.
         :type reactant_name: str
         :param _request_timeout: timeout setting for this request. If one
                                  number provided, it will be total request
@@ -1546,14 +1546,14 @@ class DictionaryApi:
     def list_model_reactions_without_preload_content(
         self,
         catalyst_dictionary_id: Annotated[Optional[StrictStr], Field(description="A catalyst's dictionary entry: a compound, enzyme or protein id, matched against the species bound to it.")] = None,
-        catalyst_name: Annotated[Optional[Annotated[str, Field(strict=True, max_length=255)]], Field(description="A catalyst's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.")] = None,
+        catalyst_name: Annotated[Optional[Annotated[str, Field(strict=True, max_length=255)]], Field(description="A catalyst's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters and '_' any one character. There is no escape character: every other character, '/' included, is literal.")] = None,
         limit: Annotated[Optional[Annotated[int, Field(le=5000, strict=True, ge=1)]], Field(description="At most this many reactions, from 1 to 5000; default 1000.")] = None,
         participant_dictionary_id: Annotated[Optional[StrictStr], Field(description="Any participant's dictionary entry: a compound, enzyme or protein id, matched against the species bound to it.")] = None,
-        participant_name: Annotated[Optional[Annotated[str, Field(strict=True, max_length=255)]], Field(description="Any participant's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.")] = None,
+        participant_name: Annotated[Optional[Annotated[str, Field(strict=True, max_length=255)]], Field(description="Any participant's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters and '_' any one character. There is no escape character: every other character, '/' included, is literal.")] = None,
         product_dictionary_id: Annotated[Optional[StrictStr], Field(description="A product's dictionary entry: a compound, enzyme or protein id, matched against the species bound to it.")] = None,
-        product_name: Annotated[Optional[Annotated[str, Field(strict=True, max_length=255)]], Field(description="A product's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.")] = None,
+        product_name: Annotated[Optional[Annotated[str, Field(strict=True, max_length=255)]], Field(description="A product's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters and '_' any one character. There is no escape character: every other character, '/' included, is literal.")] = None,
         reactant_dictionary_id: Annotated[Optional[StrictStr], Field(description="A reactant's (or a flux's) dictionary entry: a compound, enzyme or protein id, matched against the species bound to it.")] = None,
-        reactant_name: Annotated[Optional[Annotated[str, Field(strict=True, max_length=255)]], Field(description="A reactant's (or a flux's) name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.")] = None,
+        reactant_name: Annotated[Optional[Annotated[str, Field(strict=True, max_length=255)]], Field(description="A reactant's (or a flux's) name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters and '_' any one character. There is no escape character: every other character, '/' included, is literal.")] = None,
         _request_timeout: Union[
             None,
             Annotated[StrictFloat, Field(gt=0)],
@@ -1573,21 +1573,21 @@ class DictionaryApi:
 
         :param catalyst_dictionary_id: A catalyst's dictionary entry: a compound, enzyme or protein id, matched against the species bound to it.
         :type catalyst_dictionary_id: str
-        :param catalyst_name: A catalyst's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
+        :param catalyst_name: A catalyst's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters and '_' any one character. There is no escape character: every other character, '/' included, is literal.
         :type catalyst_name: str
         :param limit: At most this many reactions, from 1 to 5000; default 1000.
         :type limit: int
         :param participant_dictionary_id: Any participant's dictionary entry: a compound, enzyme or protein id, matched against the species bound to it.
         :type participant_dictionary_id: str
-        :param participant_name: Any participant's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
+        :param participant_name: Any participant's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters and '_' any one character. There is no escape character: every other character, '/' included, is literal.
         :type participant_name: str
         :param product_dictionary_id: A product's dictionary entry: a compound, enzyme or protein id, matched against the species bound to it.
         :type product_dictionary_id: str
-        :param product_name: A product's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
+        :param product_name: A product's name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters and '_' any one character. There is no escape character: every other character, '/' included, is literal.
         :type product_name: str
         :param reactant_dictionary_id: A reactant's (or a flux's) dictionary entry: a compound, enzyme or protein id, matched against the species bound to it.
         :type reactant_dictionary_id: str
-        :param reactant_name: A reactant's (or a flux's) name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.
+        :param reactant_name: A reactant's (or a flux's) name pattern. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters and '_' any one character. There is no escape character: every other character, '/' included, is literal.
         :type reactant_name: str
         :param _request_timeout: timeout setting for this request. If one
                                  number provided, it will be total request
@@ -2032,7 +2032,7 @@ class DictionaryApi:
     @validate_call
     def list_species_name_matches(
         self,
-        species_name: Annotated[List[StrictStr], Field(description="A species name pattern, repeated, 1 to 20; every one must match a species of the BioModel. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.")],
+        species_name: Annotated[List[StrictStr], Field(description="A species name pattern, repeated, 1 to 20; every one must match a species of the BioModel. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign, '//' a slash; any other character after '/' is refused). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.")],
         limit: Annotated[Optional[Annotated[int, Field(le=10000, strict=True, ge=1)]], Field(description="At most this many versions, from 1 to 10000; default 1000.")] = None,
         _request_timeout: Union[
             None,
@@ -2051,7 +2051,7 @@ class DictionaryApi:
 
         Returns the BioModel versions the caller can read (their own, shared with them, or public) that have, for every 'speciesName' pattern, a species whose name matches it, newest first, at most 'limit'. Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
 
-        :param species_name: A species name pattern, repeated, 1 to 20; every one must match a species of the BioModel. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard. (required)
+        :param species_name: A species name pattern, repeated, 1 to 20; every one must match a species of the BioModel. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign, '//' a slash; any other character after '/' is refused). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard. (required)
         :type species_name: List[str]
         :param limit: At most this many versions, from 1 to 10000; default 1000.
         :type limit: int
@@ -2109,7 +2109,7 @@ class DictionaryApi:
     @validate_call
     def list_species_name_matches_with_http_info(
         self,
-        species_name: Annotated[List[StrictStr], Field(description="A species name pattern, repeated, 1 to 20; every one must match a species of the BioModel. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.")],
+        species_name: Annotated[List[StrictStr], Field(description="A species name pattern, repeated, 1 to 20; every one must match a species of the BioModel. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign, '//' a slash; any other character after '/' is refused). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.")],
         limit: Annotated[Optional[Annotated[int, Field(le=10000, strict=True, ge=1)]], Field(description="At most this many versions, from 1 to 10000; default 1000.")] = None,
         _request_timeout: Union[
             None,
@@ -2128,7 +2128,7 @@ class DictionaryApi:
 
         Returns the BioModel versions the caller can read (their own, shared with them, or public) that have, for every 'speciesName' pattern, a species whose name matches it, newest first, at most 'limit'. Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
 
-        :param species_name: A species name pattern, repeated, 1 to 20; every one must match a species of the BioModel. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard. (required)
+        :param species_name: A species name pattern, repeated, 1 to 20; every one must match a species of the BioModel. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign, '//' a slash; any other character after '/' is refused). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard. (required)
         :type species_name: List[str]
         :param limit: At most this many versions, from 1 to 10000; default 1000.
         :type limit: int
@@ -2186,7 +2186,7 @@ class DictionaryApi:
     @validate_call
     def list_species_name_matches_without_preload_content(
         self,
-        species_name: Annotated[List[StrictStr], Field(description="A species name pattern, repeated, 1 to 20; every one must match a species of the BioModel. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.")],
+        species_name: Annotated[List[StrictStr], Field(description="A species name pattern, repeated, 1 to 20; every one must match a species of the BioModel. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign, '//' a slash; any other character after '/' is refused). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard.")],
         limit: Annotated[Optional[Annotated[int, Field(le=10000, strict=True, ge=1)]], Field(description="At most this many versions, from 1 to 10000; default 1000.")] = None,
         _request_timeout: Union[
             None,
@@ -2205,7 +2205,7 @@ class DictionaryApi:
 
         Returns the BioModel versions the caller can read (their own, shared with them, or public) that have, for every 'speciesName' pattern, a species whose name matches it, newest first, at most 'limit'. Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
 
-        :param species_name: A species name pattern, repeated, 1 to 20; every one must match a species of the BioModel. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard. (required)
+        :param species_name: A species name pattern, repeated, 1 to 20; every one must match a species of the BioModel. A name pattern in SQL LIKE syntax, compared without regard to case: '%' matches any run of characters, '_' any one character, and '/' makes the next character literal ('/%' is a percent sign, '//' a slash; any other character after '/' is refused). The desktop turns a typed '*' into '%' and searches for the text anywhere when it has no wildcard. (required)
         :type species_name: List[str]
         :param limit: At most this many versions, from 1 to 10000; default 1000.
         :type limit: int

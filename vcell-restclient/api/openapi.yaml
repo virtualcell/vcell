@@ -10678,9 +10678,9 @@ paths:
         style: form
       - description: "A name pattern in SQL LIKE syntax, compared without regard to\
           \ case: '%' matches any run of characters, '_' any one character, and '/'\
-          \ makes the next character literal ('/%' is a percent sign). The desktop\
-          \ turns a typed '*' into '%' and searches for the text anywhere when it\
-          \ has no wildcard."
+          \ makes the next character literal ('/%' is a percent sign, '//' a slash;\
+          \ any other character after '/' is refused). The desktop turns a typed '*'\
+          \ into '%' and searches for the text anywhere when it has no wildcard."
         explode: true
         in: query
         name: pattern
@@ -10716,8 +10716,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem validation-failed, with errors[] naming each invalid\
-            \ parameter: 'pattern' (required, too-long), 'field' or 'scope' (invalid-value),\
-            \ 'limit' (invalid-value, out-of-range)."
+            \ parameter: 'pattern' (required, too-long, invalid-value: a '/' not before\
+            \ '%', '_' or '/'), 'field' or 'scope' (invalid-value), 'limit' (invalid-value,\
+            \ out-of-range)."
         "401":
           content:
             application/problem+json:
@@ -10788,9 +10789,9 @@ paths:
         style: form
       - description: "A name pattern in SQL LIKE syntax, compared without regard to\
           \ case: '%' matches any run of characters, '_' any one character, and '/'\
-          \ makes the next character literal ('/%' is a percent sign). The desktop\
-          \ turns a typed '*' into '%' and searches for the text anywhere when it\
-          \ has no wildcard."
+          \ makes the next character literal ('/%' is a percent sign, '//' a slash;\
+          \ any other character after '/' is refused). The desktop turns a typed '*'\
+          \ into '%' and searches for the text anywhere when it has no wildcard."
         explode: true
         in: query
         name: pattern
@@ -10826,8 +10827,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem validation-failed, with errors[] naming each invalid\
-            \ parameter: 'pattern' (required, too-long), 'field' or 'scope' (invalid-value),\
-            \ 'limit' (invalid-value, out-of-range)."
+            \ parameter: 'pattern' (required, too-long, invalid-value: a '/' not before\
+            \ '%', '_' or '/'), 'field' or 'scope' (invalid-value), 'limit' (invalid-value,\
+            \ out-of-range)."
         "401":
           content:
             application/problem+json:
@@ -10899,9 +10901,9 @@ paths:
         style: form
       - description: "A name pattern in SQL LIKE syntax, compared without regard to\
           \ case: '%' matches any run of characters, '_' any one character, and '/'\
-          \ makes the next character literal ('/%' is a percent sign). The desktop\
-          \ turns a typed '*' into '%' and searches for the text anywhere when it\
-          \ has no wildcard."
+          \ makes the next character literal ('/%' is a percent sign, '//' a slash;\
+          \ any other character after '/' is refused). The desktop turns a typed '*'\
+          \ into '%' and searches for the text anywhere when it has no wildcard."
         explode: true
         in: query
         name: pattern
@@ -10937,8 +10939,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem validation-failed, with errors[] naming each invalid\
-            \ parameter: 'pattern' (required, too-long), 'field' or 'scope' (invalid-value),\
-            \ 'limit' (invalid-value, out-of-range)."
+            \ parameter: 'pattern' (required, too-long, invalid-value: a '/' not before\
+            \ '%', '_' or '/'), 'field' or 'scope' (invalid-value), 'limit' (invalid-value,\
+            \ out-of-range)."
         "401":
           content:
             application/problem+json:
@@ -11061,10 +11064,9 @@ paths:
           type: string
         style: form
       - description: "A catalyst's name pattern. A name pattern in SQL LIKE syntax,\
-          \ compared without regard to case: '%' matches any run of characters, '_'\
-          \ any one character, and '/' makes the next character literal ('/%' is a\
-          \ percent sign). The desktop turns a typed '*' into '%' and searches for\
-          \ the text anywhere when it has no wildcard."
+          \ compared without regard to case: '%' matches any run of characters and\
+          \ '_' any one character. There is no escape character: every other character,\
+          \ '/' included, is literal."
         explode: true
         in: query
         name: catalystName
@@ -11096,10 +11098,9 @@ paths:
           type: string
         style: form
       - description: "Any participant's name pattern. A name pattern in SQL LIKE syntax,\
-          \ compared without regard to case: '%' matches any run of characters, '_'\
-          \ any one character, and '/' makes the next character literal ('/%' is a\
-          \ percent sign). The desktop turns a typed '*' into '%' and searches for\
-          \ the text anywhere when it has no wildcard."
+          \ compared without regard to case: '%' matches any run of characters and\
+          \ '_' any one character. There is no escape character: every other character,\
+          \ '/' included, is literal."
         explode: true
         in: query
         name: participantName
@@ -11119,10 +11120,9 @@ paths:
           type: string
         style: form
       - description: "A product's name pattern. A name pattern in SQL LIKE syntax,\
-          \ compared without regard to case: '%' matches any run of characters, '_'\
-          \ any one character, and '/' makes the next character literal ('/%' is a\
-          \ percent sign). The desktop turns a typed '*' into '%' and searches for\
-          \ the text anywhere when it has no wildcard."
+          \ compared without regard to case: '%' matches any run of characters and\
+          \ '_' any one character. There is no escape character: every other character,\
+          \ '/' included, is literal."
         explode: true
         in: query
         name: productName
@@ -11142,10 +11142,9 @@ paths:
           type: string
         style: form
       - description: "A reactant's (or a flux's) name pattern. A name pattern in SQL\
-          \ LIKE syntax, compared without regard to case: '%' matches any run of characters,\
-          \ '_' any one character, and '/' makes the next character literal ('/%'\
-          \ is a percent sign). The desktop turns a typed '*' into '%' and searches\
-          \ for the text anywhere when it has no wildcard."
+          \ LIKE syntax, compared without regard to case: '%' matches any run of characters\
+          \ and '_' any one character. There is no escape character: every other character,\
+          \ '/' included, is literal."
         explode: true
         in: query
         name: reactantName
@@ -11301,8 +11300,9 @@ paths:
           \ a species of the BioModel. A name pattern in SQL LIKE syntax, compared\
           \ without regard to case: '%' matches any run of characters, '_' any one\
           \ character, and '/' makes the next character literal ('/%' is a percent\
-          \ sign). The desktop turns a typed '*' into '%' and searches for the text\
-          \ anywhere when it has no wildcard."
+          \ sign, '//' a slash; any other character after '/' is refused). The desktop\
+          \ turns a typed '*' into '%' and searches for the text anywhere when it\
+          \ has no wildcard."
         explode: true
         in: query
         name: speciesName
@@ -11325,8 +11325,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem validation-failed, with errors[] naming each invalid\
-            \ parameter: 'speciesName' (required, too-many, too-long), 'limit' (invalid-value,\
-            \ out-of-range)."
+            \ parameter: 'speciesName' (required, too-many, too-long, invalid-value:\
+            \ a '/' not before '%', '_' or '/'), 'limit' (invalid-value, out-of-range)."
         "401":
           content:
             application/problem+json:
