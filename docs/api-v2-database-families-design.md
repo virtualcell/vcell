@@ -1168,6 +1168,10 @@ _Taken while building step 3, where §2.4–§2.6 left a choice open. The lead a
   `Content-Encoding`. So `If-Match` keeps strict comparison. If compression is ever turned on, accepting `W/"x"` as
   matching `"x"` here would be safe (the tag is computed from row state, not from the bytes sent), as a documented
   deviation from RFC 9110.
+- **Prod too (checked 2026-12-10, read-only; lead architect, contract defaults CD-65: strict `If-Match` kept).**
+  Neither the `rke2-ingress-nginx-controller` ConfigMap nor any prod, stage or dev Ingress turns on gzip or brotli,
+  so ingress-nginx's default (gzip off) applies and strong tags reach clients strong. Any future ingress compression
+  must be re-checked against the strong `ETag`s (style §9.2's rule, CD-54) before it is turned on.
 - **`unknown-user` names the entries it refuses** (`sharedWith[i].userName` and the name in the message): the same
   information RPC's `groupAddUser` gives, one name at a time, to the owner who sent the names.
 - **A concurrent reader can put back a cached VCML row with the earlier access.** A reader that loaded the version

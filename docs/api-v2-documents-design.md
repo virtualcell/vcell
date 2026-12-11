@@ -655,6 +655,9 @@ _Decided 2026-12-06 (lead architect): (A). A stale base on #6 is refused with `4
 its existing `ServerRejectedSaveException` handling.
 
 _Decided 2026-12-06 (lead architect): (A). An unchanged save on #6 returns `200` with the base's VCML and creates nothing._
+_2026-12-10 (lead architect, CD-62): a document whose stored math carries old physical-constant values is never
+"unchanged" (§12.1 item 1), so its save is a `201` and a new version, by design: the stored math description is
+authoritative for stored simulations, and re-saving or re-running such a model gives it a new math description._
 
 **Q-5. Atomicity.**
 - (A) keep the incremental child commits and make the final step one guarded transaction (§4.4).
@@ -818,7 +821,10 @@ path RPC and v1 share and v2 #5–#7 will call. Step 7 reruns them against v2 as
    holds only for math generated with the current constants; step 7's equivalence tests must use a stable fixture.
    How many stored documents carry the old constants was not measured; how simulation results follow the re-keyed
    simulations was not checked. A decision for the lead architect, not changed here (the save path is a plan §5.2
-   risky area).
+   risky area). _Decided 2026-12-10 (lead architect, contract defaults CD-62): kept as is, intentionally. The stored
+   math description is authoritative for stored simulations; a model whose math carries old physical-constant values
+   gets a new math description when re-saved or re-run, on purpose, so it correctly never compares as "unchanged"
+   (Q-4)._
 2. **No document version records a branch point.** A new document's `versionPRef` is null, and a new version copies
    its base's (null) value, not the base's key (`DbDriver.java` `insertVersionableInit`, `updateVersionableInit`).
    So §5.1's "a later row's `versionPRef` points at it" refusal, and the matching part of `document-in-use` (§5.2),

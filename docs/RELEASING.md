@@ -379,7 +379,8 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
    desktops that are not signed in can view public spatial results from day one (non-spatial ones: parity is not met unless the non-spatial desktop switch (NS-6) meets its dev budget before the RC cut (~Dec 29); otherwise a patch follows; see item 13). It said before: "`false` until
    D-20's rate limits exist" (DM-22). Turning it off again alone is always safe (D-20 design §6.2).
 4. **The event-volume measurement:** the event log's rows per minute
-   ([`api-v2-run-control-design.md`](api-v2-run-control-design.md) §5.4), recorded in run-control §3.
+   ([`api-v2-run-control-design.md`](api-v2-run-control-design.md) §5.4), recorded in run-control §3. It sets the
+   per-job progress interval (30 s today), left open by the lead architect until then (contract defaults CD-78).
 5. **The check of sched's 2 s event-insert timeout on the real Oracle path:** whether the route from sched to
    prod's database carries out-of-band breaks
    ([`sched-event-log-proposal.md`](sched-event-log-proposal.md) §3.7). Dev's reading (2026-12-06) is in §3.7,

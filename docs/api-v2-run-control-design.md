@@ -829,7 +829,10 @@ SYSDBA route after a rehearsal on the Oracle test container (`database-design-pa
 
 - **Progress is coalesced; transitions never are.** Solvers report every 5 s per job (§1.2), and a large
   parameter scan has hundreds of jobs. The 30 s interval is a starting value to tune on dev against
-  measured rows per minute (§5.4). The latest progress is also in `vc_simulationjob.statusMsg` (stored as
+  measured rows per minute (§5.4). _2026-12-10 (lead architect, contract defaults CD-78): the 5 s settle window,
+  the 23 h 59 min readable retention and export progress at most every 10 s are confirmed; this per-job progress
+  interval stays open until the dev event-volume measurement (`RELEASING.md` item 4), before the release
+  candidate._ The latest progress is also in `vc_simulationjob.statusMsg` (stored as
   `WORKEREVENT_PROGRESS|<value>`, `SimulationMessage.java:197-199,378-380`), which is where #4 reads it.
 - **Ordering per job.** Each job's row write and its event commit in one transaction, under that job's state
   machine lock, so for one job, id order is transition order. No order is promised across the jobs of a run

@@ -86,6 +86,16 @@ implementation.
 
 ## 4. The compute resources
 
+> **§4.1–§4.2's limits are superseded (lead architect, 2026-12-10, contract defaults CD-46)** by the
+> [time-series design](api-v2-time-series-design.md), which built the compute resources with its own caps (TS-6: a
+> 1 MB body, 64 series or regions, 65,536 points or samples, 2²⁴ result values, 2²⁷ values read, all `413`). The
+> numbers below (`PathPoints` 2–64 vertices and 2–2,000 samples, `series-max-values` 500,000 with `suggestedEvery`,
+> 8 variables per statistics request, a pool of 4 with a 60 s timeout, a 32 MB cache) are not built and do not apply.
+> Checked the same day: the viewer's kymograph retry on `suggestedEvery` (`webapp-viewer/data.js`, `legacyRoutes`)
+> runs only against the desktop's loopback `FieldViewerServer`, which still sends the stride (`suggestedTstep`);
+> `v2Routes` has no kymograph or time-series route yet. When step V2 moves the kymograph to v2's line scan or time
+> series, it must work within TS-6's caps, since v2 sends no `suggestedEvery`.
+
 They are the time-series group's (TS §3), already decided in shape. This proposal adds only what the viewer needs and
 the cost and concurrency rules.
 

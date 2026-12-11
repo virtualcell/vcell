@@ -199,7 +199,8 @@ database claim it reads is `vcellSupport`)._
   (`UserDbDriver.getUserIdentitiesFromSubjectAndIssuer`) and the whole-table read (`DbDriver.getSpecialUsers`) still
   throw on an unknown claim value, as they did before, so such a row makes every v2 call of that user (and the RPC
   B1 answer, and sched's read) fail with `500` rather than show nothing. Not changed here: the whole-table read is
-  under sched, and making those parsers skip unknown values is a separate change.
+  under sched, and making those parsers skip unknown values is a separate change. _Scheduled after Jan 5 (#2531;
+  contract defaults CD-72)._
 - **No token claim is read** for roles (style §10.7).
 - `Cache-Control: no-cache` (`@NoCache`, as `users/me/preferences`; corrected from "no-store" as built in #2508).
   Revoking a role shows within 60 s.
