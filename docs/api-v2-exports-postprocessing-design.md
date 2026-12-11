@@ -893,6 +893,16 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
    publisher channel, `AccessPolicy` on every simulation, idempotency, limits, X2, X3 (streaming, `Range`),
    `data.exports`. §7.1 and §7.2 for exports.
 6. **P1-P3.** `info.outputs.postProcessing`, `data.post-processing`, §7.1 and §7.2 for post-processing.
+   _Built 2026-12-10:_ `PostProcessingResource` and `PostProcessingReader` (every read is
+   `DataSetControllerImpl.doDataOperation` on a storage worker), `vcell.api.data.post-processing` (default on; off,
+   the three endpoints answer `404` and the capability is not listed). Equal to RPC bit for bit on fv3d_1003,
+   MembraneFrap3D, scan_1002 jobs 0 and 1, and a Chombo run with statistics only, P3 including a shifted window with
+   step 2; moving-boundary results answer `400 no-output`. Two additions to §5.3, for the lead architect: P3 also has
+   `timeseries-max-work` (values read, counted as whole images per time, a quarter for anonymous callers, `413
+   too-large`), D-20's convention for the time series, because the reader reads each variable's whole image at each
+   time; and a body over 64 KB (field `body`, code `too-many`) is reached long before the 65,536-index limit (each
+   index takes at least two bytes of JSON; about 20,000 small indices fit). _Conformed 2026-12-10 to CD-48 with
+   CD-106:_ the body, 16 variables and 65,536 indices each answer `413 request-too-large` (they were `400 too-many`).
 7. **Clients and contract.** `tools/openapi-clients.sh --update-spec`, the three clients, `mvn compile test-compile
    -pl vcell-rest -am`; manifest: v1 `exportN5` → `replaced` by `createN5Export`, `exportStatus` → `replaced` by
    `getExport` (with `listMyEvents`); the "v2 operations that replace v0 or RPC" rows for D17 and D18.

@@ -167,6 +167,10 @@ public class DataOperationResults implements Serializable{
 		public double[] getVariableTimePoints() {
 			return variableTimePoints;
 		}
+		/** The units as stored, one per variable in {@link #getVariableNames()} order ({@link #getVariableUnits} turns "" into null). */
+		public String[] getVariableUnitsAsStored(){
+			return variableUnits;
+		}
 		public String getVariableUnits(String variableName){
 			if(variableUnits == null){
 				return null;
