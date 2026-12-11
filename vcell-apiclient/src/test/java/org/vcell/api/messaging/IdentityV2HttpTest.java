@@ -109,10 +109,16 @@ public class IdentityV2HttpTest {
         }
     }
 
+    /** The identity switch, with the events switch on (the case the token on demand is for). */
     private RemoteProxyVCellConnectionFactory factory(boolean identityV2) throws Exception {
+        return factory(identityV2, true);
+    }
+
+    private RemoteProxyVCellConnectionFactory factory(boolean identityV2, boolean eventsV2) throws Exception {
         int port = server.getAddress().getPort();
         RemoteProxyVCellConnectionFactory factory = new RemoteProxyVCellConnectionFactory("localhost", port, "/api/v0", "localhost", port);
         factory.setIdentityV2ForTests(() -> identityV2);
+        factory.setV0DemandForTests(new V0EventsOnDemand(() -> eventsV2, System::nanoTime));
         factory.getAuth0ConnectionUtils().auth0SignIn(true);
         Field field = VCellApiClient.class.getDeclaredField("apiClient");
         field.setAccessible(true);
@@ -202,6 +208,35 @@ public class IdentityV2HttpTest {
         anRpc(connection);
         anRpc(connection);
         assertEquals(List.of("POST /api/v1/users/bearerToken"), paths(), "asked once; the RPCs are not sent without it");
+    }
+
+    @Test
+    public void switchOnACancelledLegacyTokenRequestIsNoFailure() throws Exception {
+        VCellConnection connection = connect(factory(true), true);
+        requests.clear();
+        bearerTokenDelayMillis = 2_000;
+        Thread cancelled = new Thread(() -> anRpc(connection));
+        cancelled.start();
+        long deadline = System.currentTimeMillis() + 5_000;
+        while (paths().isEmpty() && System.currentTimeMillis() < deadline) {
+            Thread.onSpinWait();
+        }
+        cancelled.interrupt();   // a progress dialog's Cancel
+        cancelled.join(5_000);
+        bearerTokenDelayMillis = 0;
+        anRpc(connection);
+        assertEquals(2, paths().stream().filter(p -> p.equals("POST /api/v1/users/bearerToken")).count(),
+                "asked again at once: a cancel is not a failed request: " + paths());
+    }
+
+    @Test
+    public void switchOnWithTheEventsSwitchOffTheLegacyTokenAtConnectAndItsFailureFailsTheConnect() throws Exception {
+        // the v0 /events poll needs it at once: as before, rather than connect, fail three polls and reconnect
+        RemoteProxyVCellConnectionFactory factory = factory(true, false);
+        connect(factory, true);
+        assertEquals(List.of("GET /api/v2/users/me", "POST /api/v1/users/bearerToken"), paths());
+        bearerTokenStatus = 500;
+        assertThrows(RuntimeException.class, () -> factory.createVCellConnection(new UserLoginInfo("owner")));
     }
 
     @Test

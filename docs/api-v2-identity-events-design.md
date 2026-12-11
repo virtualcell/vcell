@@ -322,10 +322,12 @@ key; a login that is not linked cannot connect (as the legacy-token request fail
 longer requested at connect: `VCellApiClient` requests it at the first RPC or v0 `/events` read of the connection and
 keeps it for that connection (a reconnect or another user's sign-in drops it). Concurrent RPCs make one request
 (its own lock, not the client's, so the sign-in methods on the Swing thread never wait for it; 30 s read timeout);
-after a failure, requests fail at once for 60 s instead of asking again. A session never asks for it only if the
-events switch (`vcell.desktop.eventsV2`, EV-1) and every other group's switch are on too: with the events switch off
-the v0 `/events` poll needs it seconds after connecting. With the identity switch on and `bearerToken` failing, the connection now shows connected and
-its RPCs fail, where before the connect failed. `getSpecialUsers` answers as the table says. The sign-in poll's v1 `mappedUser` (row 1)
+after a failure, requests fail at once for 60 s instead of asking again (a cancelled request, an interrupt, is not a
+failure). With the events switch (`vcell.desktop.eventsV2`, EV-1) off, the v0 `/events` poll needs the token at once,
+so it is requested at connect and its failure fails the connect, exactly as before (otherwise the session would show
+connected, fail three polls and reconnect every few seconds). With the events switch on, a `bearerToken` failure fails
+only the RPCs and v0 reads that need it, and the connection stays up (its heartbeat is the v2 poll). A session never
+asks for it only if the events switch and every other group's switch are on too. `getSpecialUsers` answers as the table says. The sign-in poll's v1 `mappedUser` (row 1)
 is **not** switched here: it is a v1 call, which the RPC-free goal allows, and it runs inside the pending sign-in's
 own client; it moves with Phase 6b area 2. A separate switch from the events switch (`vcell.desktop.eventsV2`): the
 two fail differently (a `users/me` failure stops every sign-in; an events failure only the event poll), so each needs

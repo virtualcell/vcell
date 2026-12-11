@@ -590,6 +590,14 @@ public class VCellApiClient implements AutoCloseable {
 	/** When the last on-demand request failed (monotonic); null if it did not. Guarded by legacyTokenLock. */
 	private Long lastLegacyTokenFailureNanos = null;
 
+	/**
+	 * The identity switch with the events switch off: the v0 /events poll needs the token within seconds, so it is
+	 * requested at connect, and a failure fails the connect (and the reconnector backs off) as before.
+	 */
+	public void requestLegacyTokenNow() throws IOException {
+		legacyToken();
+	}
+
 	/** The legacy token for /api/v0: this connection's, requested now if it is requested on demand and not yet held. */
 	private String legacyToken() throws IOException {
 		if (!legacyTokenOnDemand) {
@@ -614,7 +622,12 @@ public class VCellApiClient implements AutoCloseable {
 				lastLegacyTokenFailureNanos = null;
 				return record.getToken();
 			} catch (ApiException | RuntimeException e) {
-				lastLegacyTokenFailureNanos = now;
+				if (Thread.currentThread().isInterrupted() || e.getCause() instanceof InterruptedException) {
+					// cancelled here (a progress dialog's Cancel, a poll stopped), not a failed request: no back-off
+					Thread.currentThread().interrupt();
+				} else {
+					lastLegacyTokenFailureNanos = now;
+				}
 				throw new IOException("the legacy token for /api/v0 could not be requested ("
 						+ (e instanceof ApiException a ? "HTTP " + a.getCode() : e.getMessage()) + ")", e);
 			}

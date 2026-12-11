@@ -248,6 +248,15 @@ public class RemoteProxyVCellConnectionFactory implements VCellConnectionFactory
 				throw new RuntimeException(apiException);
 			}
 			this.getVCellApiClient().requestLegacyTokenWhenNeeded();
+			if (!v0Demand.v2Only()) {
+				// the events switch off: v0 /events is polled at once and needs the token; a failure fails the connect
+				// as before, rather than a connected session that disconnects and reconnects every few seconds
+				try {
+					this.getVCellApiClient().requestLegacyTokenNow();
+				} catch (java.io.IOException e) {
+					throw new RuntimeException(e.getMessage(), e);
+				}
+			}
 			return new LocalVCellConnectionMessaging(userLoginInfo, rpcSender, vcellApiClient);
 		}
 		try {
