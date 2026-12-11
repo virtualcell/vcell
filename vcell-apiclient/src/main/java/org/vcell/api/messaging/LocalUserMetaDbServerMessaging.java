@@ -70,6 +70,16 @@ public class LocalUserMetaDbServerMessaging implements UserMetaDbServer {
 	/** The pause before a preference read is asked again once (a transient failure while logging in or reconnecting). */
 	public static final long PREFERENCES_RETRY_DELAY_MILLIS = 2000;
 
+	/** The identity switch (IdentityV2.PROPERTY): B1 from users/me's roles, not RPC. */
+	private java.util.function.BooleanSupplier identityV2 = IdentityV2::fromProperty;
+	private IdentityV2.MyAccountSource myAccount;
+
+	/** Tests: the identity switch and users/me (tests must not set a JVM-wide property). */
+	void setIdentityV2ForTests(java.util.function.BooleanSupplier identityV2, IdentityV2.MyAccountSource myAccount) {
+		this.identityV2 = identityV2;
+		this.myAccount = myAccount;
+	}
+
 /**
  * This method was created in VisualAge.
  */
@@ -86,9 +96,26 @@ LocalUserMetaDbServerMessaging(UserLoginInfo userLoginInfo, RpcSender rpcSender,
 	this.documentsV2 = new DocumentFamiliesV2Facade(new LegacyDocumentCalls(), DocumentsClient.of(vCellApiClient));
 	this.localPreferences = localPreferences;
 	this.preferencesRetryDelayMillis = preferencesRetryDelayMillis;
+	this.myAccount = vCellApiClient == null ? null : IdentityV2.MyAccountSource.of(vCellApiClient);
 }
 
+/**
+ * RPC B1, or with the identity switch on, the caller's own roles from {@code GET /api/v2/users/me} as a map holding
+ * only the caller (IdentityV2; docs/api-v2-identity-events-design.md §6): both callers only test the caller. Not signed
+ * in: an empty map, with no request.
+ */
 public TreeMap<SpecialUser.SPECIAL_CLAIM,TreeMap<User,String>> getSpecialUsers() throws DataAccessException{
+	if (identityV2.getAsBoolean()) {
+		if (userLoginInfo.getUser() == null) {
+			return new TreeMap<>();   // not signed in: no roles, and users/me would be 401
+		}
+		try {
+			return IdentityV2.specialUsers(myAccount.read());
+		} catch (Exception e) {
+			lg.error("reading the caller's roles from /api/v2/users/me failed: " + e.getMessage(), e);
+			throw new DataAccessException("Could not read your VCell roles: " + e.getMessage(), e);
+		}
+	}
 	try {
 	return dbServerProxy.getSpecialUsers();
 	} catch (DataAccessException e) {
@@ -209,7 +236,7 @@ public void deleteVCImage(org.vcell.util.document.KeyValue key) throws DataAcces
 
 
 public cbit.vcell.numericstest.TestSuiteOPResults doTestSuiteOP(cbit.vcell.numericstest.TestSuiteOP tsop) throws DataAccessException {
-	// ModelGeometryOP over /api/v2; the testing framework has no v2 endpoint and stays on RPC
+	// ModelGeometryOP over /api/v2; other test-suite operations go to RPC, but the desktop no longer sends any (its testing framework was removed)
 	return documentsV2.doTestSuiteOP(tsop);
 }
 

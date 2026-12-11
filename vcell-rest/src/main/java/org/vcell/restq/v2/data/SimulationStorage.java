@@ -134,7 +134,8 @@ public final class SimulationStorage implements DatasetStorage {
             return null;
         }
         File log = locator.getLogFile();
-        String stamp = stamp(log) + "|" + stamp(locator.getFunctionsFile(false));
+        // and the post-processing file info.outputs.postProcessing reports: its appearing or going changes the version
+        String stamp = stamp(log) + "|" + stamp(locator.getFunctionsFile(false)) + "|" + stamp(locator.getPostProcessFile());
         String dataFile = nonSpatialDataFile(log);
         if (dataFile == null) {
             return stamp;
@@ -196,8 +197,11 @@ public final class SimulationStorage implements DatasetStorage {
                 }
             }
             ResultsFormat format = DatasetInfoMapper.formatOf(nonSpatial, chombo, movingBoundary, comsol);
+            // the file RPC D18 reads (DataSetControllerImpl.doDataOperation): a simulation's own data only
+            boolean postProcessing = vcData instanceof SimulationData sd
+                    && sd.getDataProcessingOutputSourceFileHDF5().isFile();
             return new StoredMetadata(format, times, identifiers, functions, particles, nfsim, batchTables, trajectory,
-                    siteIds, hasVtu(id, format, vcData));
+                    siteIds, hasVtu(id, format, vcData), postProcessing);
         } catch (DataAccessException e) {
             throw e;
         } catch (IOException | RuntimeException | cbit.vcell.parser.ExpressionBindingException e) {
@@ -583,6 +587,13 @@ public final class SimulationStorage implements DatasetStorage {
     }
 
     @Override
+    public cbit.vcell.simdata.DataOperationResults postProcessing(SimResampleInfoProvider id,
+                                                                  cbit.vcell.simdata.DataOperation operation)
+            throws DataAccessException {
+        return controllerFor(id).doDataOperation(operation);
+    }
+
+    @Override
     public String postProcessingFingerprint(SimResampleInfoProvider id) {
         SimulationData.SimDataFileLocator locator = locate(id);
         return locator == null ? "-" : stamp(locator.getPostProcessFile());
@@ -598,8 +609,10 @@ public final class SimulationStorage implements DatasetStorage {
             throw new DataAccessException("no values of " + variable + " at time " + time + " in " + id.getID());
         }
         VariableKind kind = block.getVariableType() == null ? null : DatasetVariableMapper.kindOf(block.getVariableType());
-        // post-processing variables are served as stored, on their own grid (docs/api-v2-3d-viewer-data-design.md VD-5)
-        if (kind == null || !(FieldValuesMapper.FIELD_KINDS.contains(kind) || kind == VariableKind.POST_PROCESSING)) {
+        // post-processing variables are served as stored, on their own grid (docs/api-v2-3d-viewer-data-design.md VD-5),
+        // and a point variable as its one value (FM-20)
+        if (kind == null || !(FieldValuesMapper.FIELD_KINDS.contains(kind) || kind == VariableKind.POST_PROCESSING
+                || kind == VariableKind.POINT)) {
             throw new DataAccessException("the values of " + variable + " at time " + time + " in " + id.getID()
                     + " are of type " + block.getVariableType() + ", which has no field values");
         }

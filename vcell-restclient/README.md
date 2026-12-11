@@ -134,10 +134,52 @@ Class | Method | HTTP request | Description
 *BioModelsApi* | [**replaceBioModelAccessWithHttpInfo**](docs/BioModelsApi.md#replaceBioModelAccessWithHttpInfo) | **PUT** /api/v2/biomodels/{bioModelId}/access | Set who may read a BioModel
 *BioModelsApi* | [**replaceBioModelCurationStatus**](docs/BioModelsApi.md#replaceBioModelCurationStatus) | **PUT** /api/v2/biomodels/{bioModelId}/curation-status | Set a BioModel&#39;s curation state
 *BioModelsApi* | [**replaceBioModelCurationStatusWithHttpInfo**](docs/BioModelsApi.md#replaceBioModelCurationStatusWithHttpInfo) | **PUT** /api/v2/biomodels/{bioModelId}/curation-status | Set a BioModel&#39;s curation state
+*DictionaryApi* | [**getModelReactionModelVcml**](docs/DictionaryApi.md#getModelReactionModelVcml) | **GET** /api/v2/dictionary/reactions/{reactionId}/model | Get a reaction&#39;s model as VCML
+*DictionaryApi* | [**getModelReactionModelVcmlWithHttpInfo**](docs/DictionaryApi.md#getModelReactionModelVcmlWithHttpInfo) | **GET** /api/v2/dictionary/reactions/{reactionId}/model | Get a reaction&#39;s model as VCML
+*DictionaryApi* | [**listDictionaryCompounds**](docs/DictionaryApi.md#listDictionaryCompounds) | **GET** /api/v2/dictionary/compounds | Search the dictionary&#39;s compounds
+*DictionaryApi* | [**listDictionaryCompoundsWithHttpInfo**](docs/DictionaryApi.md#listDictionaryCompoundsWithHttpInfo) | **GET** /api/v2/dictionary/compounds | Search the dictionary&#39;s compounds
+*DictionaryApi* | [**listDictionaryEnzymes**](docs/DictionaryApi.md#listDictionaryEnzymes) | **GET** /api/v2/dictionary/enzymes | Search the dictionary&#39;s enzymes
+*DictionaryApi* | [**listDictionaryEnzymesWithHttpInfo**](docs/DictionaryApi.md#listDictionaryEnzymesWithHttpInfo) | **GET** /api/v2/dictionary/enzymes | Search the dictionary&#39;s enzymes
+*DictionaryApi* | [**listDictionaryProteins**](docs/DictionaryApi.md#listDictionaryProteins) | **GET** /api/v2/dictionary/proteins | Search the dictionary&#39;s proteins
+*DictionaryApi* | [**listDictionaryProteinsWithHttpInfo**](docs/DictionaryApi.md#listDictionaryProteinsWithHttpInfo) | **GET** /api/v2/dictionary/proteins | Search the dictionary&#39;s proteins
+*DictionaryApi* | [**listModelReactions**](docs/DictionaryApi.md#listModelReactions) | **GET** /api/v2/dictionary/reactions | Search reactions in saved models
+*DictionaryApi* | [**listModelReactionsWithHttpInfo**](docs/DictionaryApi.md#listModelReactionsWithHttpInfo) | **GET** /api/v2/dictionary/reactions | Search reactions in saved models
+*DictionaryApi* | [**listReactionSources**](docs/DictionaryApi.md#listReactionSources) | **GET** /api/v2/dictionary/reaction-sources | List BioModels containing reactions
+*DictionaryApi* | [**listReactionSourcesWithHttpInfo**](docs/DictionaryApi.md#listReactionSourcesWithHttpInfo) | **GET** /api/v2/dictionary/reaction-sources | List BioModels containing reactions
+*DictionaryApi* | [**listSpeciesNameMatches**](docs/DictionaryApi.md#listSpeciesNameMatches) | **GET** /api/v2/dictionary/species-name-matches | Find BioModels by species names
+*DictionaryApi* | [**listSpeciesNameMatchesWithHttpInfo**](docs/DictionaryApi.md#listSpeciesNameMatchesWithHttpInfo) | **GET** /api/v2/dictionary/species-name-matches | Find BioModels by species names
 *ExportResourceApi* | [**exportN5**](docs/ExportResourceApi.md#exportN5) | **POST** /api/v1/export/N5 | 
 *ExportResourceApi* | [**exportN5WithHttpInfo**](docs/ExportResourceApi.md#exportN5WithHttpInfo) | **POST** /api/v1/export/N5 | 
 *ExportResourceApi* | [**exportStatus**](docs/ExportResourceApi.md#exportStatus) | **GET** /api/v1/export/status | 
 *ExportResourceApi* | [**exportStatusWithHttpInfo**](docs/ExportResourceApi.md#exportStatusWithHttpInfo) | **GET** /api/v1/export/status | 
+*ExportsApi* | [**createAnimatedGifExport**](docs/ExportsApi.md#createAnimatedGifExport) | **POST** /api/v2/data/exports/animated-gif | Export an animated GIF
+*ExportsApi* | [**createAnimatedGifExportWithHttpInfo**](docs/ExportsApi.md#createAnimatedGifExportWithHttpInfo) | **POST** /api/v2/data/exports/animated-gif | Export an animated GIF
+*ExportsApi* | [**createCsvExport**](docs/ExportsApi.md#createCsvExport) | **POST** /api/v2/data/exports/csv | Export tables as CSV
+*ExportsApi* | [**createCsvExportWithHttpInfo**](docs/ExportsApi.md#createCsvExportWithHttpInfo) | **POST** /api/v2/data/exports/csv | Export tables as CSV
+*ExportsApi* | [**createGifExport**](docs/ExportsApi.md#createGifExport) | **POST** /api/v2/data/exports/gif | Export images as GIF
+*ExportsApi* | [**createGifExportWithHttpInfo**](docs/ExportsApi.md#createGifExportWithHttpInfo) | **POST** /api/v2/data/exports/gif | Export images as GIF
+*ExportsApi* | [**createHdf5Export**](docs/ExportsApi.md#createHdf5Export) | **POST** /api/v2/data/exports/hdf5 | Export tables as HDF5
+*ExportsApi* | [**createHdf5ExportWithHttpInfo**](docs/ExportsApi.md#createHdf5ExportWithHttpInfo) | **POST** /api/v2/data/exports/hdf5 | Export tables as HDF5
+*ExportsApi* | [**createJpegExport**](docs/ExportsApi.md#createJpegExport) | **POST** /api/v2/data/exports/jpeg | Export images as JPEG
+*ExportsApi* | [**createJpegExportWithHttpInfo**](docs/ExportsApi.md#createJpegExportWithHttpInfo) | **POST** /api/v2/data/exports/jpeg | Export images as JPEG
+*ExportsApi* | [**createN5Export**](docs/ExportsApi.md#createN5Export) | **POST** /api/v2/data/exports/n5 | Export an N5 dataset
+*ExportsApi* | [**createN5ExportWithHttpInfo**](docs/ExportsApi.md#createN5ExportWithHttpInfo) | **POST** /api/v2/data/exports/n5 | Export an N5 dataset
+*ExportsApi* | [**createNrrdExport**](docs/ExportsApi.md#createNrrdExport) | **POST** /api/v2/data/exports/nrrd | Export NRRD volumes
+*ExportsApi* | [**createNrrdExportWithHttpInfo**](docs/ExportsApi.md#createNrrdExportWithHttpInfo) | **POST** /api/v2/data/exports/nrrd | Export NRRD volumes
+*ExportsApi* | [**createPlyExport**](docs/ExportsApi.md#createPlyExport) | **POST** /api/v2/data/exports/ply | Export PLY surfaces
+*ExportsApi* | [**createPlyExportWithHttpInfo**](docs/ExportsApi.md#createPlyExportWithHttpInfo) | **POST** /api/v2/data/exports/ply | Export PLY surfaces
+*ExportsApi* | [**createQuicktimeExport**](docs/ExportsApi.md#createQuicktimeExport) | **POST** /api/v2/data/exports/quicktime | Export a QuickTime movie
+*ExportsApi* | [**createQuicktimeExportWithHttpInfo**](docs/ExportsApi.md#createQuicktimeExportWithHttpInfo) | **POST** /api/v2/data/exports/quicktime | Export a QuickTime movie
+*ExportsApi* | [**createUcdExport**](docs/ExportsApi.md#createUcdExport) | **POST** /api/v2/data/exports/ucd | Export UCD meshes
+*ExportsApi* | [**createUcdExportWithHttpInfo**](docs/ExportsApi.md#createUcdExportWithHttpInfo) | **POST** /api/v2/data/exports/ucd | Export UCD meshes
+*ExportsApi* | [**createVtkImageExport**](docs/ExportsApi.md#createVtkImageExport) | **POST** /api/v2/data/exports/vtk-image | Export VTK image data
+*ExportsApi* | [**createVtkImageExportWithHttpInfo**](docs/ExportsApi.md#createVtkImageExportWithHttpInfo) | **POST** /api/v2/data/exports/vtk-image | Export VTK image data
+*ExportsApi* | [**createVtkUnstructuredExport**](docs/ExportsApi.md#createVtkUnstructuredExport) | **POST** /api/v2/data/exports/vtk-unstructured | Export VTK unstructured meshes
+*ExportsApi* | [**createVtkUnstructuredExportWithHttpInfo**](docs/ExportsApi.md#createVtkUnstructuredExportWithHttpInfo) | **POST** /api/v2/data/exports/vtk-unstructured | Export VTK unstructured meshes
+*ExportsApi* | [**getExport**](docs/ExportsApi.md#getExport) | **GET** /api/v2/data/exports/{exportJobId} | Get an export job
+*ExportsApi* | [**getExportWithHttpInfo**](docs/ExportsApi.md#getExportWithHttpInfo) | **GET** /api/v2/data/exports/{exportJobId} | Get an export job
+*ExportsApi* | [**getExportFile**](docs/ExportsApi.md#getExportFile) | **GET** /api/v2/data/exports/{exportJobId}/file/{fileName} | Download an export&#39;s file
+*ExportsApi* | [**getExportFileWithHttpInfo**](docs/ExportsApi.md#getExportFileWithHttpInfo) | **GET** /api/v2/data/exports/{exportJobId}/file/{fileName} | Download an export&#39;s file
 *FieldDataApi* | [**listFieldDataReferencingDocuments**](docs/FieldDataApi.md#listFieldDataReferencingDocuments) | **GET** /api/v2/field-data/{fieldDataId}/referencing-documents | List documents that use field data
 *FieldDataApi* | [**listFieldDataReferencingDocumentsWithHttpInfo**](docs/FieldDataApi.md#listFieldDataReferencingDocumentsWithHttpInfo) | **GET** /api/v2/field-data/{fieldDataId}/referencing-documents | List documents that use field data
 *FieldDataResourceApi* | [**advancedCreate**](docs/FieldDataResourceApi.md#advancedCreate) | **POST** /api/v1/fieldData/advancedCreate | Create Field Data with granular detail in one request.The following files are accepted: .tif and .zip.
@@ -260,6 +302,10 @@ Class | Method | HTTP request | Description
 *SimulationDataApi* | [**getNonSpatialTableWithHttpInfo**](docs/SimulationDataApi.md#getNonSpatialTableWithHttpInfo) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/tables/{table} | Get a table of a job&#39;s non-spatial results
 *SimulationDataApi* | [**getParticles**](docs/SimulationDataApi.md#getParticles) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/particles | Get the particle positions at one saved time
 *SimulationDataApi* | [**getParticlesWithHttpInfo**](docs/SimulationDataApi.md#getParticlesWithHttpInfo) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/particles | Get the particle positions at one saved time
+*SimulationDataApi* | [**getPostProcessingImage**](docs/SimulationDataApi.md#getPostProcessingImage) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/post-processing/images/{variable} | Get a post-processing image at one post-processing time
+*SimulationDataApi* | [**getPostProcessingImageWithHttpInfo**](docs/SimulationDataApi.md#getPostProcessingImageWithHttpInfo) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/post-processing/images/{variable} | Get a post-processing image at one post-processing time
+*SimulationDataApi* | [**getPostProcessingInfo**](docs/SimulationDataApi.md#getPostProcessingInfo) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/post-processing | Get a job&#39;s post-processing results: times, statistics, images
+*SimulationDataApi* | [**getPostProcessingInfoWithHttpInfo**](docs/SimulationDataApi.md#getPostProcessingInfoWithHttpInfo) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/post-processing | Get a job&#39;s post-processing results: times, statistics, images
 *SimulationDataApi* | [**getVtuFieldValues**](docs/SimulationDataApi.md#getVtuFieldValues) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/vtu/field-values | Get the values of one VTU variable at one saved time
 *SimulationDataApi* | [**getVtuFieldValuesWithHttpInfo**](docs/SimulationDataApi.md#getVtuFieldValuesWithHttpInfo) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/vtu/field-values | Get the values of one VTU variable at one saved time
 *SimulationDataApi* | [**getVtuMeshes**](docs/SimulationDataApi.md#getVtuMeshes) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/vtu/meshes | Get a job&#39;s VTU meshes at one saved time
@@ -284,6 +330,8 @@ Class | Method | HTTP request | Description
 *SimulationDataApi* | [**queryFieldValuesWithHttpInfo**](docs/SimulationDataApi.md#queryFieldValuesWithHttpInfo) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/field-values/query | Get the values of one variable at one saved time, with functions of the caller&#39;s own
 *SimulationDataApi* | [**queryLineScan**](docs/SimulationDataApi.md#queryLineScan) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/line-scan/query | Get the values along a sampled curve at one saved time
 *SimulationDataApi* | [**queryLineScanWithHttpInfo**](docs/SimulationDataApi.md#queryLineScanWithHttpInfo) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/line-scan/query | Get the values along a sampled curve at one saved time
+*SimulationDataApi* | [**queryPostProcessingTimeSeries**](docs/SimulationDataApi.md#queryPostProcessingTimeSeries) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/post-processing/time-series/query | Get post-processing image values at pixels over post-processing times
+*SimulationDataApi* | [**queryPostProcessingTimeSeriesWithHttpInfo**](docs/SimulationDataApi.md#queryPostProcessingTimeSeriesWithHttpInfo) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/post-processing/time-series/query | Get post-processing image values at pixels over post-processing times
 *SimulationDataApi* | [**queryRegionStatistics**](docs/SimulationDataApi.md#queryRegionStatistics) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/region-statistics/query | Get statistics of element regions over saved times
 *SimulationDataApi* | [**queryRegionStatisticsWithHttpInfo**](docs/SimulationDataApi.md#queryRegionStatisticsWithHttpInfo) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/region-statistics/query | Get statistics of element regions over saved times
 *SimulationDataApi* | [**queryTimeSeries**](docs/SimulationDataApi.md#queryTimeSeries) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/time-series/query | Get the values at element indexes over saved times
@@ -314,6 +362,8 @@ Class | Method | HTTP request | Description
 *SolverResourceApi* | [**getFVSolverInputFromSBMLWithHttpInfo**](docs/SolverResourceApi.md#getFVSolverInputFromSBMLWithHttpInfo) | **POST** /api/v1/solver/getFVSolverInput | Retrieve finite volume input from SBML spatial model.
 *SolverResourceApi* | [**getFVSolverInputFromVCML**](docs/SolverResourceApi.md#getFVSolverInputFromVCML) | **POST** /api/v1/solver/getFVSolverInputFromVCML | Retrieve finite volume input from SBML spatial model.
 *SolverResourceApi* | [**getFVSolverInputFromVCMLWithHttpInfo**](docs/SolverResourceApi.md#getFVSolverInputFromVCMLWithHttpInfo) | **POST** /api/v1/solver/getFVSolverInputFromVCML | Retrieve finite volume input from SBML spatial model.
+*SupportApi* | [**createErrorReport**](docs/SupportApi.md#createErrorReport) | **POST** /api/v2/support/error-reports | Send an error report to VCell support
+*SupportApi* | [**createErrorReportWithHttpInfo**](docs/SupportApi.md#createErrorReportWithHttpInfo) | **POST** /api/v2/support/error-reports | Send an error report to VCell support
 *UsersAccountsApi* | [**getMyAccount**](docs/UsersAccountsApi.md#getMyAccount) | **GET** /api/v2/users/me | Get your VCell account and roles
 *UsersAccountsApi* | [**getMyAccountWithHttpInfo**](docs/UsersAccountsApi.md#getMyAccountWithHttpInfo) | **GET** /api/v2/users/me | Get your VCell account and roles
 *UsersAccountsApi* | [**getMyPreferences**](docs/UsersAccountsApi.md#getMyPreferences) | **GET** /api/v2/users/me/preferences | Get your preferences

@@ -455,6 +455,10 @@ of stored variables; line scans, with and without membrane crossings.
    values at every point and time, and to RPC's answer wherever RPC answers (large regions, line scans; D4 reads a
    whole block and works). Production (Loki, namespace prod, container data, 30 days to 2026-12-09): no occurrence
    of the failure's signature.
+   _Point variables (FM-20, 2026-12-11):_ a stored `point` variable (a moving boundary point object's position) is
+   served by `time-series/query` with `indices: [0]`, its array being one value (`arraySize`); any other index is
+   `out-of-range`. Read the same whole-block way, its values equal RPC's D15 blocks at every time, while RPC's own D16
+   fails for it as above. Region statistics and line scans of a point variable stay `unsupported-variable`.
 
 Line scans on Chombo are RPC's bit for bit. The desktop's sampler (`SpatialSelectionVolume.resampleMeshBoundaries`,
 :445, "Couldn't adjust for corners") throws on a corner-to-corner diagonal of a 3D Chombo mesh; it runs on the client
@@ -568,6 +572,35 @@ whole-mesh time series. This is TSP §3's decision ("whole-field reads over time
 equal by construction: with every element requested, DSI always takes the special path (all indices > 20 %), which
 is a `getSimDataBlock` per time followed by `data[i]` for i = 0..n-1. Memory drops from n × frames held at once to one
 frame.
+
+### 6.3a As built (desktop PR, 2026-12-09)
+
+- **Switch:** `vcell.desktop.dataV2.timeSeries` (JVM property, read on each call, **default `false`**). The
+  installers set it per site (`VCELL_TIMESERIES_V2_ENABLED` in `docker/swarm/serverconfig-uch.sh` → compiler
+  variable `timeSeriesV2Enabled` → `-Dvcell.desktop.dataV2.timeSeries` in the four launcher vmoptions): **on for
+  dev (`ALPHA`) and stage (`TEST`)** (stage from 2026-12-10), off for prod, and off in every fallback (a config file without the key, the
+  clientgen Dockerfile, `build_installers.sh`). Off sends D16 and D4 to RPC exactly as before; `vcell.desktop.dataV2=false`
+  still sends everything to RPC.
+- **Formats:** finite volume, Chombo and moving boundary over v2 (§0.1 (a)); other formats (VTU families) stay on RPC.
+- **Stays on RPC by design:** contour selections; statistics of a volume-region or membrane-region variable (v2 refuses
+  them, §4.2a); a line scan or a time series (a kymograph) with membrane crossings on a region variable (v2 refuses
+  those crossings); a job with more than 64 series or a series of more than 65,536 points (windows split by time
+  only).
+- **Windows (TS-5):** about 2²⁵ values read per window and at most 2²² result values; a whole job above 2³⁰ values
+  read is refused before any request ("Job too large … Choose fewer datapoints or times", in values read, not RPC's
+  bytes). "Values read" is the server's measure (`TimeSeriesReader`): each series' whole array, and each function
+  argument's, per time, **even for a few points** (RPC's indexed read also inflates each file up to its last index).
+  So §1.4's "C1: points × times" understates the work; a one-point plot of a 500,000-element mesh over 3,001 times
+  (1.5·10⁹ values) is refused locally, where RPC would read the same 12 GB against its 120 s timeout. `DATA_PROGRESS` events go to `ClientServerManager`'s `AsynchMessageManager` for background jobs only;
+  cancelling (the task's thread interrupted) stops between windows with `UserCancelException`.
+- **Tests:** `SimulationDataV2FacadeTest` (fakes: the switch off, TS-2 refused before any request but the
+  description, other formats on RPC, windows with local progress and equal to one window, cancel between windows,
+  job too large before any query with its control, only the needed functions sent, a line scan's samples,
+  contours and region-variable statistics on RPC); `SimulationDataClientHttpTest` (the three query paths, `Accept`,
+  JSON body); vcell-rest `DesktopDataFacadeEquivalenceTest.theDesktopsTimePlotsAndLineScansAreWhatRpcAnswers`
+  (the real facade over HTTP against `DataServerImpl` on all six fixture families: time series bit-equal to RPC
+  with Chombo's sentinel NaN, equal to the field values; moving boundary where RPC's indexed read fails, the negative
+  control; in-domain statistics and an axis-aligned line scan equal to RPC's; nothing of these over RPC).
 
 ### 6.4 Gate
 

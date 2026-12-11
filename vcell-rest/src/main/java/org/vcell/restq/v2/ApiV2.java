@@ -27,6 +27,16 @@ public final class ApiV2 {
     /** Swagger tag of field data: what uses it (style guide §5.1: "Field data"). */
     public static final String TAG_FIELD_DATA = "Field data";
 
+    /**
+     * Swagger tag of the species and reaction dictionary: reference compounds, enzymes and proteins, and the reactions
+     * saved in readable BioModels (docs/api-v2-database-families-design.md §2.9; after Field data, P4-20).
+     */
+    public static final String TAG_DICTIONARY = "Dictionary";
+
+    /** The description of {@link #TAG_DICTIONARY}, the same on every resource class that carries it. */
+    public static final String TAG_DICTIONARY_DESCRIPTION = "Dictionary: reference compounds, enzymes and proteins, "
+            + "and the reactions saved in BioModels you can read.";
+
     /** Swagger tag of running simulations: run control, and later status and jobs (style guide §5.1: "Simulations"). */
     public static final String TAG_SIMULATIONS = "Simulations";
 
@@ -36,6 +46,9 @@ public final class ApiV2 {
     /** Swagger tag of the signed-in user's own resources (style guide §5.1: "Users & accounts"). */
     public static final String TAG_USERS = "Users & accounts";
 
+    /** Swagger tag of what is sent to the VCell team: the desktop's error reports (contract-defaults sheet CD-118). */
+    public static final String TAG_SUPPORT = "Support";
+
     /** Swagger tag of what the server itself is and serves (its capabilities, D-16). */
     public static final String TAG_SERVER = "Server";
 
@@ -44,11 +57,12 @@ public final class ApiV2 {
 
     /**
      * The order the v2 tags are declared in at the top of the spec, which Swagger UI keeps (style guide §5.1; CD-108,
-     * lead architect 2026-12-10): core documents first, simulation results after simulations, admin last.
+     * lead architect 2026-12-10): core documents first, simulation results after simulations, admin last;
+     * Support (CD-118) added before Server.
      * {@code TagOrderFilter} applies it; tags not listed (v1's) follow in the order the scan found them.
      */
     public static final List<String> TAG_ORDER = List.of(TAG_BIOMODELS, TAG_MATHMODELS, TAG_GEOMETRIES, TAG_IMAGES,
-            TAG_SIMULATIONS, TAG_SIMULATION_DATA, TAG_FIELD_DATA, TAG_USERS, TAG_SERVER, TAG_ADMIN);
+            TAG_SIMULATIONS, TAG_SIMULATION_DATA, TAG_FIELD_DATA, TAG_DICTIONARY, TAG_USERS, TAG_SUPPORT, TAG_SERVER, TAG_ADMIN);
 
     private ApiV2() {
     }

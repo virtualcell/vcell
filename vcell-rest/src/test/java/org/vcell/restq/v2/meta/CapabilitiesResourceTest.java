@@ -116,8 +116,8 @@ public class CapabilitiesResourceTest {
         as(Caller.ANONYMOUS).get(PATH).then().statusCode(200).contentType(ContentType.JSON)
                 .body("serverVersion", equalTo("8.0.0"))    // %test.vcell.softwareVersion
                 .body("areas", equalTo(List.of("core", "data")))    // vcell.api.areas default
-                .body("featureGroups", equalTo(List.of("data.dataset-info", "data.fenics-bundle", "data.field-data", "data.field-values", "data.mesh", "data.nonspatial", "data.particles", "data.time-series", "data.vtu", "documents.access", "documents.curation",
-                        "documents.geometries", "documents.references", "simulations.runs", "users.me", "users.preferences")));
+                .body("featureGroups", equalTo(List.of("data.dataset-info", "data.exports", "data.fenics-bundle", "data.field-data", "data.field-values", "data.mesh", "data.nonspatial", "data.particles", "data.post-processing", "data.time-series", "data.vtu", "dictionary.reactions", "dictionary.species", "documents.access", "documents.curation",
+                        "documents.geometries", "documents.references", "simulations.runs", "support.error-reports", "users.me", "users.preferences")));
     }
 
     @Test

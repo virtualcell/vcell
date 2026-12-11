@@ -239,4 +239,28 @@ public class ErrorUtilsTest {
         assertEquals("{\"userMessage\":\"msg\",\"softwareVersion\":\"7.5\",\"platform\":\"no platform\"}",
                 ErrorUtils.v2Json(layout1), "a report signed out has no user name, as on v0");
     }
+
+    /** The dedupe of a layout-1 report takes time linear in the report's size. */
+    @Test
+    @Tag("Fast")
+    public void aLayout1ReportOfACraftedLogIsLaidOutQuickly() {
+        String log = "a".repeat(999_999) + "b";
+        String trace = "a".repeat(3_000_000);
+        ErrorUtils.ErrorReport r = new ErrorUtils.ErrorReport(null, "msg", log, trace, "8.3", "p");
+        long start = System.nanoTime();
+        String text = r.toEmailText();
+        long millis = (System.nanoTime() - start) / 1_000_000;
+        assertTrue(millis < 2_000, "laid out in " + millis + " ms");
+        assertTrue(text.length() > 3_900_000, "nothing was replaced, both parts carried");
+    }
+
+    @Test
+    @Tag("Fast")
+    public void replaceAllMatchesStringReplace() {
+        String[][] cases = {{"xabcabcy", "abc"}, {"aaaa", "aa"}, {"abc", "abcd"}, {"no match here", "zz"},
+                {"abababab", "abab"}, {"ab" + "x".repeat(300) + "ab", "x".repeat(300)}};
+        for (String[] c : cases) {
+            assertEquals(c[0].replace(c[1], "<M>"), ErrorUtils.ErrorReport.replaceAll(c[0], c[1], "<M>"), c[0] + " / " + c[1]);
+        }
+    }
 }

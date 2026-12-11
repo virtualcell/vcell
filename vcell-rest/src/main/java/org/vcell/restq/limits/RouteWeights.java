@@ -8,8 +8,8 @@ import org.vcell.restq.v2.meta.VersionResource;
 /**
  * What an anonymous request costs up front (docs/api-v2-anonymous-limits-design.md §3.2, D20-5): 1 token for every
  * request, {@code 304}, {@code 404} and every other {@code 4xx} included, because each costs database queries;
- * {@code heavy-weight} (10) for the few anonymous v1 routes that parse a whole document or compute
- * ({@code heavy-routes}); 0 for the {@code free-routes}, by default {@code GET /api/v2/announcement}, the heartbeat of
+ * {@code heavy-weight} (10) for the few anonymous v1 routes that parse a whole document or compute, and for the error
+ * reports, each of which is an email ({@code heavy-routes}); 0 for the {@code free-routes}, by default {@code GET /api/v2/announcement}, the heartbeat of
  * every signed-out desktop (D20-5 as amended 2026-12-04: a classroom of desktops behind one address must not spend its
  * budget polling). A route of weight 0 is still admitted through the limiter, so it still holds an address and a pod
  * concurrency slot, and is still counted and logged; it can never be refused for rate or hourly.
@@ -29,7 +29,9 @@ final class RouteWeights {
     static final String DEFAULT_HEAVY_ROUTES = "GET /api/v1/bioModel/{bioModelID},"
             + "GET /api/v1/bioModel/{bioModelID}/vcml_download,"
             + "GET /api/v1/vcInfoContainer,"
-            + "POST /api/v1/solver/*";
+            + "POST /api/v1/solver/*,"
+            // each report is an email to VCell support (CD-118)
+            + "POST /api/v2/support/error-reports";
 
     /** The default of {@code free-routes}. */
     static final String DEFAULT_FREE_ROUTES = "GET /api/v2/announcement";

@@ -40,6 +40,12 @@ public record Capabilities(
     /** Area of the simulation-results and field-data reads under {@code /api/v2/data} (D-22). */
     public static final String AREA_DATA = "data";
 
+    /**
+     * {@code POST /api/v2/support/error-reports}: an error report for VCell support, signed in or not (contract-defaults
+     * sheet CD-118; it replaces {@code POST /api/v0/contactus}).
+     */
+    public static final String FEATURE_SUPPORT_ERROR_REPORTS = "support.error-reports";
+
     /** {@code GET} and {@code PUT /api/v2/users/me/preferences} (the Phase 2 pilot). */
     public static final String FEATURE_USERS_PREFERENCES = "users.preferences";
 
@@ -80,6 +86,20 @@ public record Capabilities(
      * (docs/api-v2-database-families-design.md §2.1 #15, #16, build step 5).
      */
     public static final String FEATURE_DOCUMENTS_GEOMETRIES = "documents.geometries";
+
+    /**
+     * The dictionary's species searches: {@code GET /api/v2/dictionary/compounds}, {@code …/enzymes},
+     * {@code …/proteins} and {@code …/species-name-matches} (thin v2 of {@code getDatabaseSpecies};
+     * docs/api-v2-database-families-design.md §2.9).
+     */
+    public static final String FEATURE_DICTIONARY_SPECIES = "dictionary.species";
+
+    /**
+     * The dictionary's reactions: {@code GET /api/v2/dictionary/reactions}, {@code …/reaction-sources} and
+     * {@code …/reactions/{reactionId}/model} (thin v2 of {@code getUserReactionDescriptions},
+     * {@code getReactionStepInfos} and {@code getReactionStepAsModel}; database-families design §2.9).
+     */
+    public static final String FEATURE_DICTIONARY_REACTIONS = "dictionary.reactions";
 
     /**
      * {@code GET /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/info}: a dataset's metadata (area
@@ -149,6 +169,22 @@ public record Capabilities(
      * (area {@code data}; docs/api-v2-time-series-design.md §3, TS-1, TS-4).
      */
     public static final String FEATURE_DATA_TIME_SERIES = "data.time-series";
+
+    /**
+     * {@code GET …/jobs/{jobIndex}/post-processing}, {@code …/post-processing/images/{variable}} and
+     * {@code POST …/post-processing/time-series/query}: the post-processing results of a job (statistics, images and
+     * values at pixels over time; area {@code data}; docs/api-v2-exports-postprocessing-design.md §5, PP-1). Listed only
+     * while {@code vcell.api.data.post-processing} is on.
+     */
+    public static final String FEATURE_DATA_POST_PROCESSING = "data.post-processing";
+
+    /**
+     * {@code POST /api/v2/data/exports/{format}} (one operation per format), {@code GET /api/v2/data/exports/{exportJobId}}
+     * and {@code GET …/{exportJobId}/file/{fileName}}: export jobs, their status and their files (area {@code data};
+     * docs/api-v2-exports-postprocessing-design.md §4, EX-1). Listed only while {@code vcell.api.data.exports.enabled} is
+     * on.
+     */
+    public static final String FEATURE_DATA_EXPORTS = "data.exports";
 
     /** True if this server serves the given area. */
     public boolean servesArea(String area) {
