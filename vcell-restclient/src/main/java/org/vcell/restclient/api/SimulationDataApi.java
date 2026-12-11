@@ -1699,6 +1699,202 @@ public class SimulationDataApi {
     return localVarRequestBuilder;
   }
   /**
+   * Get a post-processing image at one post-processing time
+   * Returns every pixel&#39;s value of a post-processing image variable at one post-processing time (timeIndex, an index into …/post-processing&#39;s times, not info.times), x fastest, then y, then z, as the desktop&#39;s post-processing viewer reads it. As an Arrow IPC stream (one non-nullable float64 column &#39;value&#39;; schema metadata vcell.variable, vcell.timeIndex, vcell.time, vcell.valuesVersion and vcell.rowCount, which a reader must check) or JSON, up to the JSON limit of values. Readable by whoever can read the dataset&#39;s info. The ETag depends on the post-processing file, the variable, the time and the representation; send it back in If-None-Match to get 304 while they have not changed. Format: with no Accept header, or JSON and the Arrow stream at equal quality, the answer is JSON. A client that reads Arrow should send Accept: application/vnd.apache.arrow.stream alone (or rank JSON lower, for example application/json;q&#x3D;0.5).
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param variable The image variable, as …/post-processing lists it (images[].name). (required)
+   * @param timeIndex The post-processing time: an index into …/post-processing&#39;s times, from 0. (required)
+   * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the values have not changed since. (optional)
+   * @return org.vcell.api.dto.data.PostProcessingImageValues
+   * @throws ApiException if fails to make API call
+   */
+  public org.vcell.api.dto.data.PostProcessingImageValues getPostProcessingImage(String simulationId, String jobIndex, String variable, Integer timeIndex, String ifNoneMatch) throws ApiException {
+    ApiResponse<org.vcell.api.dto.data.PostProcessingImageValues> localVarResponse = getPostProcessingImageWithHttpInfo(simulationId, jobIndex, variable, timeIndex, ifNoneMatch);
+    return localVarResponse.getData();
+  }
+
+  /**
+   * Get a post-processing image at one post-processing time
+   * Returns every pixel&#39;s value of a post-processing image variable at one post-processing time (timeIndex, an index into …/post-processing&#39;s times, not info.times), x fastest, then y, then z, as the desktop&#39;s post-processing viewer reads it. As an Arrow IPC stream (one non-nullable float64 column &#39;value&#39;; schema metadata vcell.variable, vcell.timeIndex, vcell.time, vcell.valuesVersion and vcell.rowCount, which a reader must check) or JSON, up to the JSON limit of values. Readable by whoever can read the dataset&#39;s info. The ETag depends on the post-processing file, the variable, the time and the representation; send it back in If-None-Match to get 304 while they have not changed. Format: with no Accept header, or JSON and the Arrow stream at equal quality, the answer is JSON. A client that reads Arrow should send Accept: application/vnd.apache.arrow.stream alone (or rank JSON lower, for example application/json;q&#x3D;0.5).
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param variable The image variable, as …/post-processing lists it (images[].name). (required)
+   * @param timeIndex The post-processing time: an index into …/post-processing&#39;s times, from 0. (required)
+   * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the values have not changed since. (optional)
+   * @return ApiResponse&lt;org.vcell.api.dto.data.PostProcessingImageValues&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<org.vcell.api.dto.data.PostProcessingImageValues> getPostProcessingImageWithHttpInfo(String simulationId, String jobIndex, String variable, Integer timeIndex, String ifNoneMatch) throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = getPostProcessingImageRequestBuilder(simulationId, jobIndex, variable, timeIndex, ifNoneMatch);
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("getPostProcessingImage", localVarResponse);
+        }
+        return new ApiResponse<org.vcell.api.dto.data.PostProcessingImageValues>(
+          localVarResponse.statusCode(),
+          localVarResponse.headers().map(),
+          localVarResponse.body() == null ? null : memberVarObjectMapper.readValue(localVarResponse.body(), new TypeReference<org.vcell.api.dto.data.PostProcessingImageValues>() {}) // closes the InputStream
+        );
+      } finally {
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder getPostProcessingImageRequestBuilder(String simulationId, String jobIndex, String variable, Integer timeIndex, String ifNoneMatch) throws ApiException {
+    // verify the required parameter 'simulationId' is set
+    if (simulationId == null) {
+      throw new ApiException(400, "Missing the required parameter 'simulationId' when calling getPostProcessingImage");
+    }
+    // verify the required parameter 'jobIndex' is set
+    if (jobIndex == null) {
+      throw new ApiException(400, "Missing the required parameter 'jobIndex' when calling getPostProcessingImage");
+    }
+    // verify the required parameter 'variable' is set
+    if (variable == null) {
+      throw new ApiException(400, "Missing the required parameter 'variable' when calling getPostProcessingImage");
+    }
+    // verify the required parameter 'timeIndex' is set
+    if (timeIndex == null) {
+      throw new ApiException(400, "Missing the required parameter 'timeIndex' when calling getPostProcessingImage");
+    }
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/post-processing/images/{variable}"
+        .replace("{simulationId}", ApiClient.urlEncode(simulationId.toString()))
+        .replace("{jobIndex}", ApiClient.urlEncode(jobIndex.toString()))
+        .replace("{variable}", ApiClient.urlEncode(variable.toString()));
+
+    List<Pair> localVarQueryParams = new ArrayList<>();
+    StringJoiner localVarQueryStringJoiner = new StringJoiner("&");
+    String localVarQueryParameterBaseName;
+    localVarQueryParameterBaseName = "timeIndex";
+    localVarQueryParams.addAll(ApiClient.parameterToPairs("timeIndex", timeIndex));
+
+    if (!localVarQueryParams.isEmpty() || localVarQueryStringJoiner.length() != 0) {
+      StringJoiner queryJoiner = new StringJoiner("&");
+      localVarQueryParams.forEach(p -> queryJoiner.add(p.getName() + '=' + p.getValue()));
+      if (localVarQueryStringJoiner.length() != 0) {
+        queryJoiner.add(localVarQueryStringJoiner.toString());
+      }
+      localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath + '?' + queryJoiner.toString()));
+    } else {
+      localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+    }
+
+    if (ifNoneMatch != null) {
+      localVarRequestBuilder.header("If-None-Match", ifNoneMatch.toString());
+    }
+    localVarRequestBuilder.header("Accept", "application/json, application/vnd.apache.arrow.stream, application/problem+json");
+
+    localVarRequestBuilder.method("GET", HttpRequest.BodyPublishers.noBody());
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
+  /**
+   * Get a job&#39;s post-processing results: times, statistics, images
+   * Returns the post-processing results a run saved (info.outputs.postProcessing is true): the post-processing times, every statistic channel with its value at each of those times, and each image variable&#39;s grid (sizes, origin, extent). The post-processing times can differ from info.times; the images and time series of the post-processing results are indexed by these. Readable by whoever can read the dataset&#39;s info. The ETag depends on the post-processing file; send it back in If-None-Match to get 304 while it has not changed.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param ifNoneMatch The ETag of a copy the caller already has; 304 if it has not changed since. (optional)
+   * @return org.vcell.api.dto.data.PostProcessingInfo
+   * @throws ApiException if fails to make API call
+   */
+  public org.vcell.api.dto.data.PostProcessingInfo getPostProcessingInfo(String simulationId, String jobIndex, String ifNoneMatch) throws ApiException {
+    ApiResponse<org.vcell.api.dto.data.PostProcessingInfo> localVarResponse = getPostProcessingInfoWithHttpInfo(simulationId, jobIndex, ifNoneMatch);
+    return localVarResponse.getData();
+  }
+
+  /**
+   * Get a job&#39;s post-processing results: times, statistics, images
+   * Returns the post-processing results a run saved (info.outputs.postProcessing is true): the post-processing times, every statistic channel with its value at each of those times, and each image variable&#39;s grid (sizes, origin, extent). The post-processing times can differ from info.times; the images and time series of the post-processing results are indexed by these. Readable by whoever can read the dataset&#39;s info. The ETag depends on the post-processing file; send it back in If-None-Match to get 304 while it has not changed.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param ifNoneMatch The ETag of a copy the caller already has; 304 if it has not changed since. (optional)
+   * @return ApiResponse&lt;org.vcell.api.dto.data.PostProcessingInfo&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<org.vcell.api.dto.data.PostProcessingInfo> getPostProcessingInfoWithHttpInfo(String simulationId, String jobIndex, String ifNoneMatch) throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = getPostProcessingInfoRequestBuilder(simulationId, jobIndex, ifNoneMatch);
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("getPostProcessingInfo", localVarResponse);
+        }
+        return new ApiResponse<org.vcell.api.dto.data.PostProcessingInfo>(
+          localVarResponse.statusCode(),
+          localVarResponse.headers().map(),
+          localVarResponse.body() == null ? null : memberVarObjectMapper.readValue(localVarResponse.body(), new TypeReference<org.vcell.api.dto.data.PostProcessingInfo>() {}) // closes the InputStream
+        );
+      } finally {
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder getPostProcessingInfoRequestBuilder(String simulationId, String jobIndex, String ifNoneMatch) throws ApiException {
+    // verify the required parameter 'simulationId' is set
+    if (simulationId == null) {
+      throw new ApiException(400, "Missing the required parameter 'simulationId' when calling getPostProcessingInfo");
+    }
+    // verify the required parameter 'jobIndex' is set
+    if (jobIndex == null) {
+      throw new ApiException(400, "Missing the required parameter 'jobIndex' when calling getPostProcessingInfo");
+    }
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/post-processing"
+        .replace("{simulationId}", ApiClient.urlEncode(simulationId.toString()))
+        .replace("{jobIndex}", ApiClient.urlEncode(jobIndex.toString()));
+
+    localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+
+    if (ifNoneMatch != null) {
+      localVarRequestBuilder.header("If-None-Match", ifNoneMatch.toString());
+    }
+    localVarRequestBuilder.header("Accept", "application/json, application/problem+json");
+
+    localVarRequestBuilder.method("GET", HttpRequest.BodyPublishers.noBody());
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
+  /**
    * Get the values of one VTU variable at one saved time
    * Returns the values of one variable of a job&#39;s VTU meshes at one saved time, one per cell (or point) of the variable&#39;s VTU mesh, in the mesh&#39;s order, as the desktop&#39;s 3D viewer reads them. The variable is named by its name and domain, as getVtuVariables lists it; functions stored with the results are evaluated on the server. A value is missing (null in JSON, a cleared validity bit in Arrow) where the results stored none. As an Arrow IPC stream (one float64 column &#39;value&#39;; the schema metadata carries vcell.variable, vcell.domain, vcell.timeIndex, vcell.time, vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). Only results with VTU meshes, as the dataset&#39;s info.outputs.vtu says: Chombo results saved in Chombo&#39;s format, and moving boundary results (finite volume results have the mesh endpoints instead, and Chombo results saved only in VCell&#39;s format the field values and the Chombo mesh file); others are 400 unsupported-format. Readable by whoever can read the dataset&#39;s info. The ETag is the valuesVersion, which also depends on the representation; send it back in If-None-Match to get 304 while the values have not changed. Format: with no Accept header, or JSON and the Arrow stream at equal quality, the answer is JSON. A client that reads Arrow should send Accept: application/vnd.apache.arrow.stream alone (or rank JSON lower, for example application/json;q&#x3D;0.5).
    * @param simulationId The simulation. (required)
@@ -2787,6 +2983,97 @@ public class SimulationDataApi {
 
     try {
       byte[] localVarPostBody = memberVarObjectMapper.writeValueAsBytes(orgVcellApiDtoDataLineScanQuery);
+      localVarRequestBuilder.method("POST", HttpRequest.BodyPublishers.ofByteArray(localVarPostBody));
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
+  /**
+   * Get post-processing image values at pixels over post-processing times
+   * Returns, for each image variable of the body (1 to 16) and each of its pixel indices (at most 65,536 in all; x fastest, then y, then z), its values at the post-processing times of the window (fromTimeIndex to toTimeIndex, every step-th; indexes into …/post-processing&#39;s times), as the desktop&#39;s post-processing time plots read them. As an Arrow IPC stream (one row per time; a float64 column &#39;time&#39;, then one float64 column per variable and index named &#39;&lt;variable&gt;[&lt;index&gt;]&#39;; schema metadata vcell.columns (the JSON list of {variable, index}), vcell.timeIndexes and vcell.rowCount, which a reader must check) or JSON. A safe, side-effect-free query: POST only because its body may be long (at most 64 KB). Readable by whoever can read the dataset&#39;s info; not cached. Format: with no Accept header, or JSON and the Arrow stream at equal quality, the answer is JSON. A client that reads Arrow should send Accept: application/vnd.apache.arrow.stream alone (or rank JSON lower, for example application/json;q&#x3D;0.5).
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param orgVcellApiDtoDataPostProcessingTimeSeriesQuery  (required)
+   * @return org.vcell.api.dto.data.PostProcessingTimeSeries
+   * @throws ApiException if fails to make API call
+   */
+  public org.vcell.api.dto.data.PostProcessingTimeSeries queryPostProcessingTimeSeries(String simulationId, String jobIndex, org.vcell.api.dto.data.PostProcessingTimeSeriesQuery orgVcellApiDtoDataPostProcessingTimeSeriesQuery) throws ApiException {
+    ApiResponse<org.vcell.api.dto.data.PostProcessingTimeSeries> localVarResponse = queryPostProcessingTimeSeriesWithHttpInfo(simulationId, jobIndex, orgVcellApiDtoDataPostProcessingTimeSeriesQuery);
+    return localVarResponse.getData();
+  }
+
+  /**
+   * Get post-processing image values at pixels over post-processing times
+   * Returns, for each image variable of the body (1 to 16) and each of its pixel indices (at most 65,536 in all; x fastest, then y, then z), its values at the post-processing times of the window (fromTimeIndex to toTimeIndex, every step-th; indexes into …/post-processing&#39;s times), as the desktop&#39;s post-processing time plots read them. As an Arrow IPC stream (one row per time; a float64 column &#39;time&#39;, then one float64 column per variable and index named &#39;&lt;variable&gt;[&lt;index&gt;]&#39;; schema metadata vcell.columns (the JSON list of {variable, index}), vcell.timeIndexes and vcell.rowCount, which a reader must check) or JSON. A safe, side-effect-free query: POST only because its body may be long (at most 64 KB). Readable by whoever can read the dataset&#39;s info; not cached. Format: with no Accept header, or JSON and the Arrow stream at equal quality, the answer is JSON. A client that reads Arrow should send Accept: application/vnd.apache.arrow.stream alone (or rank JSON lower, for example application/json;q&#x3D;0.5).
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param orgVcellApiDtoDataPostProcessingTimeSeriesQuery  (required)
+   * @return ApiResponse&lt;org.vcell.api.dto.data.PostProcessingTimeSeries&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<org.vcell.api.dto.data.PostProcessingTimeSeries> queryPostProcessingTimeSeriesWithHttpInfo(String simulationId, String jobIndex, org.vcell.api.dto.data.PostProcessingTimeSeriesQuery orgVcellApiDtoDataPostProcessingTimeSeriesQuery) throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = queryPostProcessingTimeSeriesRequestBuilder(simulationId, jobIndex, orgVcellApiDtoDataPostProcessingTimeSeriesQuery);
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("queryPostProcessingTimeSeries", localVarResponse);
+        }
+        return new ApiResponse<org.vcell.api.dto.data.PostProcessingTimeSeries>(
+          localVarResponse.statusCode(),
+          localVarResponse.headers().map(),
+          localVarResponse.body() == null ? null : memberVarObjectMapper.readValue(localVarResponse.body(), new TypeReference<org.vcell.api.dto.data.PostProcessingTimeSeries>() {}) // closes the InputStream
+        );
+      } finally {
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder queryPostProcessingTimeSeriesRequestBuilder(String simulationId, String jobIndex, org.vcell.api.dto.data.PostProcessingTimeSeriesQuery orgVcellApiDtoDataPostProcessingTimeSeriesQuery) throws ApiException {
+    // verify the required parameter 'simulationId' is set
+    if (simulationId == null) {
+      throw new ApiException(400, "Missing the required parameter 'simulationId' when calling queryPostProcessingTimeSeries");
+    }
+    // verify the required parameter 'jobIndex' is set
+    if (jobIndex == null) {
+      throw new ApiException(400, "Missing the required parameter 'jobIndex' when calling queryPostProcessingTimeSeries");
+    }
+    // verify the required parameter 'orgVcellApiDtoDataPostProcessingTimeSeriesQuery' is set
+    if (orgVcellApiDtoDataPostProcessingTimeSeriesQuery == null) {
+      throw new ApiException(400, "Missing the required parameter 'orgVcellApiDtoDataPostProcessingTimeSeriesQuery' when calling queryPostProcessingTimeSeries");
+    }
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/post-processing/time-series/query"
+        .replace("{simulationId}", ApiClient.urlEncode(simulationId.toString()))
+        .replace("{jobIndex}", ApiClient.urlEncode(jobIndex.toString()));
+
+    localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+
+    localVarRequestBuilder.header("Content-Type", "application/json");
+    localVarRequestBuilder.header("Accept", "application/json, application/vnd.apache.arrow.stream, application/problem+json");
+
+    try {
+      byte[] localVarPostBody = memberVarObjectMapper.writeValueAsBytes(orgVcellApiDtoDataPostProcessingTimeSeriesQuery);
       localVarRequestBuilder.method("POST", HttpRequest.BodyPublishers.ofByteArray(localVarPostBody));
     } catch (IOException e) {
       throw new ApiException(e);
