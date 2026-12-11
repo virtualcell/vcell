@@ -32,6 +32,7 @@ public class CapabilitiesApiTest {
                     Capabilities.FEATURE_DATA_MESH, Capabilities.FEATURE_DATA_NONSPATIAL,
                     Capabilities.FEATURE_DATA_PARTICLES, Capabilities.FEATURE_DATA_TIME_SERIES,
                     Capabilities.FEATURE_DATA_VTU,
+                    Capabilities.FEATURE_DICTIONARY_REACTIONS, Capabilities.FEATURE_DICTIONARY_SPECIES,
                     Capabilities.FEATURE_DOCUMENTS_ACCESS,
                     Capabilities.FEATURE_DOCUMENTS_CURATION, Capabilities.FEATURE_DOCUMENTS_GEOMETRIES,
                     Capabilities.FEATURE_DOCUMENTS_REFERENCES, Capabilities.FEATURE_SIMULATIONS_RUNS,
