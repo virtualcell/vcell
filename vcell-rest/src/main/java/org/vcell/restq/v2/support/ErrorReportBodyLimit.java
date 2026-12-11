@@ -10,6 +10,7 @@ import jakarta.ws.rs.core.Response;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.resteasy.reactive.server.ServerRequestFilter;
 import org.vcell.api.dto.problem.FieldError;
+import org.vcell.api.mapping.support.ErrorReportRequests;
 import org.vcell.api.dto.problem.ProblemType;
 import org.vcell.restq.v2.problems.ProblemResponses;
 
@@ -62,8 +63,7 @@ public class ErrorReportBodyLimit {
         if (bytes <= maxBytes) {
             return null;
         }
-        FieldError tooLarge = new FieldError("body", FieldError.TOO_MANY,
-                "The report is " + bytes + " bytes, over the limit of " + maxBytes + ". Shorten the client log.");
+        FieldError tooLarge = ErrorReportRequests.bodyTooLarge(bytes, maxBytes);
         return problemResponses.of(ProblemType.REQUEST_TOO_LARGE, tooLarge.message(), List.of(tooLarge), null);
     }
 }

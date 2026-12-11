@@ -1,7 +1,6 @@
 package org.vcell.restq.v2.support;
 
 import java.util.List;
-import java.util.stream.Stream;
 
 import jakarta.annotation.security.PermitAll;
 import jakarta.inject.Inject;
@@ -9,7 +8,6 @@ import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.core.MediaType;
-import jakarta.ws.rs.core.Response;
 import org.eclipse.microprofile.openapi.annotations.Operation;
 import org.eclipse.microprofile.openapi.annotations.media.Content;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
@@ -17,6 +15,8 @@ import org.eclipse.microprofile.openapi.annotations.parameters.RequestBody;
 import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 import org.eclipse.microprofile.openapi.annotations.tags.Tag;
 import org.vcell.api.dto.problem.FieldError;
+import org.vcell.api.mapping.support.ErrorReportRequests;
+import org.jboss.resteasy.reactive.ResponseStatus;
 import org.vcell.api.dto.problem.Problem;
 import org.vcell.api.dto.problem.ProblemType;
 import org.vcell.api.dto.support.ErrorReport;
@@ -78,25 +78,12 @@ public class ErrorReportResource {
     @APIResponse(responseCode = "503", description = "Problem service-unavailable: the mail server could not take the "
             + "report. Retry after Retry-After seconds.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
-    public Response createErrorReport(ErrorReport report) {
-        if (isEmpty(report)) {
-            throw new ProblemException(ProblemType.VALIDATION_FAILED, "The error report is empty.",
-                    List.of(new FieldError("body", FieldError.REQUIRED, "Give at least one field of the report.")));
-        }
-        if ((report.reportVersion() == null || report.reportVersion() < 2)
-                && Stream.of(report.modelInfo(), report.clientLog(), report.userEvents()).anyMatch(s -> s != null && !s.isBlank())) {
-            // the layout-1 email has no place for them: refused rather than mailed without them
-            throw new ProblemException(ProblemType.VALIDATION_FAILED, "modelInfo, clientLog and userEvents need reportVersion 2.",
-                    List.of(new FieldError("reportVersion", FieldError.REQUIRED,
-                            "Give reportVersion 2 with modelInfo, clientLog or userEvents.")));
+    @ResponseStatus(202)
+    public void createErrorReport(ErrorReport report) {
+        List<FieldError> errors = ErrorReportRequests.validate(report);
+        if (!errors.isEmpty()) {
+            throw new ProblemException(ProblemType.VALIDATION_FAILED, errors.get(0).message(), errors);
         }
         mailer.send(report);
-        return Response.accepted().build();
-    }
-
-    static boolean isEmpty(ErrorReport r) {
-        return r == null || Stream.of(r.userName(), r.userMessage(), r.exceptionMessage(), r.stackTrace(),
-                r.softwareVersion(), r.platform(), r.modelInfo(), r.clientLog(), r.userEvents())
-                .allMatch(s -> s == null || s.isBlank());
     }
 }
