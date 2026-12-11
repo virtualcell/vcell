@@ -57,6 +57,8 @@ Status:
 | `tools/spectral/vcell-api.spectral.yaml` | contract | authoritative | Spectral rules for the style guide; `baseline.txt` records legacy violations |
 | `tools/openapi-clients.sh` | contract | authoritative | regenerates the spec and the Java, Python and TypeScript clients |
 | `tools/validate-openapi-spec.sh` | contract | authoritative | validates the generated spec |
+| `tools/java-config.yaml` | contract | authoritative | OpenAPI Generator configuration of the Java client (`vcell-restclient`); sets its own package version, not the spec's `info.version` (style guide §6.1) |
+| `tools/python-config.yaml` | contract | authoritative | OpenAPI Generator configuration of the Python client (`python-restclient`); sets its own package version, not the spec's `info.version` (style guide §6.1) |
 | `tools/python-fix.sh` | contract | authoritative | post-generation fixes to the Python client (style guide §2.5) |
 | `tools/float64-nullable-fix.py` | contract | authoritative | post-generation fix to the Python client: each `Float64OrNull` field becomes `Optional[float]` (style guide §2.5; field values step 6) |
 | `tools/release/` | rules | authoritative | the release scripts behind `RELEASING.md`: cut and deploy, verify the rollout, publish the installers, check the site's version |
@@ -94,7 +96,7 @@ deleted. Reviewers treat these rows as binding.
 | 2026-12-09 | Q-12 extends to reach: a `vcellSupport` caller reads (never changes) what an ordinary reader of a support-shared BioModel/MathModel version reaches (results, run status, simulation, geometry, image) | documents design §12.4 (PR in progress) |
 | 2026-12-09 | 3D viewer data desktop switch (`vcell.desktop.dataV2.viewerData`): fix the B4 located-samples p95 miss, then a per-site installer gate, ON for alpha and test, OFF for REL until a clean dev soak; prod decided by the lead architect before the Dec 29 release candidate | 3D viewer data design §9 and `docs/RELEASING.md` (PR in progress) |
 | 2026-12-09 | The time-series desktop switch's default for the Jan 5 release is decided by the lead architect before the release candidate; the 8.3 notes' statistics item depends on it | time-series design (when the desktop switch merges) |
-| 2026-12-09 | Prod solvers after the cutover mirror dev's per-family set, FEniCSx at vcell-fenics 0.2.0 (dev moved first, vcell-fluxcd #85); prod config in draft vcell-fluxcd #75 | `docs/RELEASING.md` cutover section (PR in progress) |
+| 2026-12-09 | Prod solvers after the cutover mirror dev's per-family set, FEniCSx at vcell-fenics 0.3.0 (dev and stage moved first, vcell-fluxcd #89, 2026-12-11, after 0.2.0 in #85; with vcell #2578); prod config in draft vcell-fluxcd #75's branch | `docs/RELEASING.md` cutover section (PR in progress) |
 | 2026-12-10 | RPC-free Jan 5 (plan §5.1.1): each group's desktop switch name, its per-site gate and prod's setting (decided Dec 22–26) are recorded by the group's desktop PR; the dictionary's thin v2 port has no design document yet | the group designs, `docker/build/installers/README.md`, and plan §5.1.1's gap table |
 | 2026-12-01 | Known, accepted gaps are tracked by reference to issue #2321 | issue #2321, then the design each one belongs to |
 
