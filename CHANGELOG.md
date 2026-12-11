@@ -47,6 +47,11 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   time or with a step); region statistics count only elements in the variable's domain, and a NaN value makes min and
   max NaN; on Chombo results "no value" is NaN instead of 1.23456789e300; moving-boundary time plots of small regions,
   which failed, work.
+- Desktop, time series over API v2 (switch on): a request over one query's limits (more than 64 series, more than
+  65,536 points in a series, or a large index list) is split into several v2 queries instead of going to RPC, and
+  statistics of a volume-region or membrane-region variable are computed in the desktop from its v2 values, equal to
+  RPC's. Only other result formats, contour selections and kymographs or line scans across a membrane on a
+  volume-region variable still use RPC.
 - `/api/v2` contract rulings of 2026-12-10 (`docs/api-v2-contract-defaults.md`, PR #2537): the contract's open
   defaults are settled before it freezes for the Jan 5 release. Wire changes are listed under Notes for API consumers.
 - `/api/v2` data: outside its domain, a Chombo function's value is now missing (`null` in JSON, a cleared Arrow
