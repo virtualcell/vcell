@@ -66,7 +66,7 @@ public class ExportBodyLimit {
 
     /** The body over its limit. */
     static FieldError bodyTooLarge(long bytes, long limit) {
-        return new FieldError("body", FieldError.TOO_MANY, "The body has " + bytes + " bytes; an export request has at "
+        return org.vcell.api.mapping.exports.ExportRequestValidator.error("body", FieldError.TOO_MANY, "The body has " + bytes + " bytes; an export request has at "
                 + "most " + limit + ".");
     }
 

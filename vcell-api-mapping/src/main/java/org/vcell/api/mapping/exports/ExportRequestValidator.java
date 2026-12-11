@@ -45,6 +45,11 @@ public final class ExportRequestValidator {
     }
 
     /** The problems of {@code body} on {@code path}; empty when it may be mapped. */
+    /** A field error of an export request that vcell-rest finds against the dataset or the request's limits. */
+    public static FieldError error(String field, String code, String message) {
+        return new FieldError(field, code, message);
+    }
+
     public static List<FieldError> validate(String path, Object body) {
         List<FieldError> e = new ArrayList<>();
         ExportFormat format = ExportFormats.fromPath(path);
