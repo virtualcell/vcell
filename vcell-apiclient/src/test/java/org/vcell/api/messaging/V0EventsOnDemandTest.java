@@ -102,7 +102,7 @@ public class V0EventsOnDemandTest {
     }
 
     @Test
-    public void withTheSwitchOffNothingIsRegisteredAndNothingIsRead() {
+    public void withTheSwitchOffNothingIsRegisteredAndNothingIsRead() throws IOException {
         // the control: off is the fallback, the sender reads v0 on every poll without asking this class
         switchOn.set(false);
         assertNull(demand.beforeRpc("makeRemoteFile", exportArgs(SIM), v0));
@@ -156,7 +156,7 @@ public class V0EventsOnDemandTest {
     }
 
     @Test
-    public void anExportCallThatFailedIsStillWaitedForUntilTheIdleLimit() {
+    public void anExportCallThatFailedIsStillWaitedForUntilTheIdleLimit() throws IOException {
         // a failure on the way back may come after the server queued the export
         demand.afterRpc(demand.beforeRpc("makeRemoteFile", exportArgs(SIM), v0));
         assertTrue(demand.active());
@@ -165,17 +165,39 @@ public class V0EventsOnDemandTest {
     }
 
     @Test
-    public void aBacklogThatCouldNotBeSkippedIsSkippedByTheNextPoll() throws IOException {
+    public void anExportWhoseBacklogCannotBeSkippedIsNotSent() {
+        // discarding later could discard this export's own completion; not skipping could take an old one for it
         v0Answers.add(new IOException("v0 down"));
-        demand.afterRpc(demand.beforeRpc("makeRemoteFile", exportArgs(SIM), v0));
-        v0Answers.add(new MessageEvent[] {export(SIM, ExportProgressType.EXPORT_COMPLETE)});   // the backlog
-        ExportEvent started = export(SIM, ExportProgressType.EXPORT_START);
-        v0Answers.add(new MessageEvent[] {started});
-        assertArrayEquals(new MessageEvent[] {started}, demand.poll(v0), "the old completion skipped, not delivered");
-        assertTrue(demand.active(), "and it did not end this export's wait");
+        assertThrows(IOException.class, () -> demand.beforeRpc("makeRemoteFile", exportArgs(SIM), v0));
+        assertFalse(demand.active(), "nothing registered: the RPC is not sent");
+    }
+
+    @Test
+    public void aBackgroundTimeSeriesGoesAheadWhenTheBacklogCannotBeSkippedAndItsFirstEventsAreDelivered() throws IOException {
+        VCDataJobID job = VCDataJobID.createVCDataJobID(OWNER, true);
+        v0Answers.add(new IOException("v0 down"));
+        V0EventsOnDemand.Ticket ticket = demand.beforeRpc("getTimeSeriesValues", timeSeriesArgs(job), v0);
+        assertNotNull(ticket, "its job id is new: no earlier event can be taken for its own");
+        // the first poll reads the backlog together with the job's first progress: the progress is delivered
+        DataJobEvent progress = dataJob(job, MessageEvent.DATA_PROGRESS);
+        v0Answers.add(new MessageEvent[] {export(SIM, ExportProgressType.EXPORT_COMPLETE), progress});
+        assertArrayEquals(new MessageEvent[] {progress}, demand.poll(v0));
+        // the cursor is now current: an export registered while the job is outstanding needs no skip
         int reads = v0Reads;
-        demand.poll(v0);
-        assertEquals(reads + 1, v0Reads, "skipped once only");
+        demand.afterRpc(demand.beforeRpc("makeRemoteFile", exportArgs(SIM), v0));
+        assertEquals(reads, v0Reads);
+        demand.afterRpc(ticket);
+    }
+
+    @Test
+    public void anExportJoiningADemandWhoseBacklogWasNotSkippedSkipsItFirst() throws IOException {
+        VCDataJobID job = VCDataJobID.createVCDataJobID(OWNER, true);
+        v0Answers.add(new IOException("v0 down"));
+        demand.beforeRpc("getTimeSeriesValues", timeSeriesArgs(job), v0);
+        v0Answers.add(new MessageEvent[] {export(SIM, ExportProgressType.EXPORT_COMPLETE)});   // the backlog
+        demand.afterRpc(demand.beforeRpc("makeRemoteFile", exportArgs(SIM), v0));
+        assertEquals(0, demand.poll(v0).length, "the old completion was skipped, not taken for this export's");
+        assertTrue(demand.active());
     }
 
     @Test
@@ -202,8 +224,13 @@ public class V0EventsOnDemandTest {
         assertTrue(reading.await(5, TimeUnit.SECONDS));
         try {
             // while the poll's read hangs: an RPC with no v0 events, and the state queries, do not wait for it
-            java.util.concurrent.CompletableFuture<Object> rpc = java.util.concurrent.CompletableFuture.supplyAsync(() ->
-                    demand.beforeRpc("getDataSetTimes", new Object[] {OWNER, SIM}, v0) == null && demand.active());
+            java.util.concurrent.CompletableFuture<Object> rpc = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+                try {
+                    return demand.beforeRpc("getDataSetTimes", new Object[] {OWNER, SIM}, v0) == null && demand.active();
+                } catch (IOException e) {
+                    throw new java.io.UncheckedIOException(e);
+                }
+            });
             assertEquals(Boolean.TRUE, rpc.get(5, TimeUnit.SECONDS));
         } finally {
             release.countDown();
@@ -218,14 +245,6 @@ public class V0EventsOnDemandTest {
         demand.afterRpc(demand.beforeRpc("makeRemoteFile", exportArgs(SIM), v0));
         assertEquals(0, demand.poll(v0).length, "the old completion was skipped, not delivered as this export's");
         assertTrue(demand.active(), "and it did not end this export's demand");
-    }
-
-    @Test
-    public void aBacklogThatCannotBeReadDoesNotStopTheRpc() throws IOException {
-        v0Answers.add(new IOException("v0 down"));
-        V0EventsOnDemand.Ticket ticket = demand.beforeRpc("makeRemoteFile", exportArgs(SIM), v0);
-        assertNotNull(ticket, "registered all the same");
-        assertTrue(demand.active());
     }
 
     @Test
@@ -252,7 +271,20 @@ public class V0EventsOnDemandTest {
     }
 
     @Test
-    public void clearingForgetsEveryDemand() {
+    public void aDemandThatRanOutSkipsTheBacklogAgainWhenANewOneStarts() throws IOException {
+        demand.afterRpc(demand.beforeRpc("makeRemoteFile", exportArgs(SIM), v0));
+        v0Answers.add(new MessageEvent[] {export(SIM, ExportProgressType.EXPORT_COMPLETE)});
+        assertEquals(1, demand.poll(v0).length);
+        assertFalse(demand.active(), "completed: v0 is no longer read, and events pile up unread");
+        int reads = v0Reads;
+        v0Answers.add(new MessageEvent[] {export(SIM, ExportProgressType.EXPORT_COMPLETE)});   // a later run's
+        demand.afterRpc(demand.beforeRpc("makeRemoteFile", exportArgs(SIM), v0));
+        assertEquals(reads + 1, v0Reads, "the events since were skipped");
+        assertTrue(demand.active());
+    }
+
+    @Test
+    public void clearingForgetsEveryDemand() throws IOException {
         demand.beforeRpc("makeRemoteFile", exportArgs(SIM), v0);
         demand.beforeRpc("getTimeSeriesValues", timeSeriesArgs(VCDataJobID.createVCDataJobID(OWNER, true)), v0);
         assertTrue(demand.active());

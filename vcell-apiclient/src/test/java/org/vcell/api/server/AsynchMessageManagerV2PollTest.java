@@ -61,6 +61,8 @@ public class AsynchMessageManagerV2PollTest {
     private java.io.IOException v0Failure = null;
     /** Who the session is signed in as; null: connected without signing in. */
     private volatile User signedInAs = null;
+    /** getSimulationController() throws this, if set (no connection's controller: no v2 feed). */
+    private volatile RuntimeException noController = null;
     /** The events switch the manager is built with. */
     private boolean eventsV2 = false;
     /** v0 /events requests made (each read of the stubbed v0). */
@@ -122,6 +124,9 @@ public class AsynchMessageManagerV2PollTest {
 
             @Override
             public synchronized SimulationController getSimulationController() {
+                if (noController != null) {
+                    throw noController;
+                }
                 return facade;
             }
 
@@ -329,6 +334,30 @@ public class AsynchMessageManagerV2PollTest {
     }
 
     @Test
+    public void eventsV2SignedInWithNoV2FeedThreePollsReconnect() {
+        // no controller to read v2 events through: the connection check cannot run, a failed heartbeat
+        AsynchMessageManager amm = pollingManagerWithEventsV2("owner");
+        noController = new RuntimeException("no controller");
+        for (int i = 0; i < 3; i++) {
+            amm.poll();
+        }
+        assertEquals(1, disconnects.size(), "three polls without a heartbeat reconnect");
+        assertEquals(0, v0Requests, "and v0 is still not read with nothing outstanding");
+    }
+
+    @Test
+    public void eventsV2OffWithNoV2FeedV0IsStillTheHeartbeat() {
+        // the control: off, v0 is read and answers, so the connection holds
+        AsynchMessageManager amm = pollingManager();
+        noController = new RuntimeException("no controller");
+        for (int i = 0; i < 3; i++) {
+            amm.poll();
+        }
+        assertEquals(0, disconnects.size());
+        assertTrue(v0Requests >= 3);
+    }
+
+    @Test
     public void eventsV2OffFailedV2PollsDoNotReconnect() {
         // the control: off, v2 failures are only logged (v0 is the heartbeat)
         AsynchMessageManager amm = pollingManager();
@@ -395,7 +424,7 @@ public class AsynchMessageManagerV2PollTest {
     }
 
     @Test
-    public void eventsV2NoV0RequestWhileNoRpcWaitsAndV0FailuresAreNotCounted() {
+    public void eventsV2NoV0RequestWhileNoRpcWaitsAndV0FailuresAreNotCounted() throws java.io.IOException {
         AsynchMessageManager amm = pollingManagerWithEventsV2("owner");
         v0Events.add(v0JobEvent);
         for (int i = 0; i < 5; i++) {

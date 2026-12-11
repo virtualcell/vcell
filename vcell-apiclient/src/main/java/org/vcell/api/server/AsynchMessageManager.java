@@ -214,8 +214,13 @@ void poll( )  {
 				if (v2.more()) {
 					nextPollSeconds = 0;   // hasMore: ask again at once
 				}
+			} else if (eventsV2Only.getAsBoolean()) {
+				// no v2 feed this poll (no connection's controller): the connection check could not run, a failed
+				// heartbeat; v0 still only for an outstanding RPC
+				queuedEvents = v0SideChannel();
+				heartbeatFailure = new IllegalStateException("no connection to read v2 events through");
 			} else {
-				queuedEvents = eventsV2Only.getAsBoolean() ? v0SideChannel() : clientServerManager.getMessageEvents();
+				queuedEvents = clientServerManager.getMessageEvents();
 			}
 		}
     	if (report) {
