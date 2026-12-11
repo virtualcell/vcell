@@ -165,8 +165,8 @@ telemetry (§6.3 of the style guide) says that.
 
 | v1 operation | v2 equivalent | Status | Where planned (`not yet`) | Known callers |
 |---|---|---|---|---|
-| `POST /api/v1/export/N5` `exportN5` | — | not yet | plan §4 groups "Export" and "Bulk results", Phase 3 (D-12; `/api/v2/data/exports` in the D-22 area table); design: `api-v2-exports-postprocessing-design.md` X1, `createN5Export` (decided 2026-12-09, #2489; not built) | desktop (`LocalDataSetControllerMessaging`); pyvcell (`vcml_remote.py`); webapp-ng, vcell-ai, vcell-fiji: none found (vcell-fiji reads the N5 output through `/n5Data`, outside v1; design §2.6) |
-| `GET /api/v1/export/status` `exportStatus` | `listMyEvents` `GET /api/v2/users/me/events` (`export-job` events) | partial: events announce progress and completion, but v2 has no read of an export job by id; plan §4 says a dropped event means no download prompt (#2390) and lists a v2 export-status read, which is not built | plan §4 groups "Export" and "Bulk results" (the export-status read); design: `api-v2-exports-postprocessing-design.md` X2 (decided 2026-12-09, #2489; not built) | desktop: none (no longer reads it); pyvcell (`vcml_remote.py`); webapp-ng, vcell-ai: none found |
+| `POST /api/v1/export/N5` `exportN5` | — | not yet | plan §4 groups "Export" and "Bulk results", Phase 3 (D-12; `/api/v2/data/exports` in the D-22 area table); design: `api-v2-exports-postprocessing-design.md` X1, `createN5Export` (decided 2026-12-09, #2489; endpoint built 2026-12-11 behind `vcell.api.data.exports.enabled`, default off; replaced once the export pod runs v2 exports and the switch is on) | desktop (`LocalDataSetControllerMessaging`); pyvcell (`vcml_remote.py`); webapp-ng, vcell-ai, vcell-fiji: none found (vcell-fiji reads the N5 output through `/n5Data`, outside v1; design §2.6) |
+| `GET /api/v1/export/status` `exportStatus` | `listMyEvents` `GET /api/v2/users/me/events` (`export-job` events) | partial: events announce progress and completion, but v2 has no read of an export job by id; plan §4 says a dropped event means no download prompt (#2390) and lists a v2 export-status read, which is not built | plan §4 groups "Export" and "Bulk results" (the export-status read); design: `api-v2-exports-postprocessing-design.md` X2 `getExport` (decided 2026-12-09, #2489; built 2026-12-11 behind the same switch) | desktop: none (no longer reads it); pyvcell (`vcml_remote.py`); webapp-ng, vcell-ai: none found |
 
 #### Field data
 
@@ -292,6 +292,7 @@ ids from `api-v0-rpc-inventory.md`), or that had no v1 equivalent at all:
 | `getParticles` | RPC D13 (Smoldyn results) |
 | `getNonSpatialTable`, `getLangevinTrajectory`, `getLangevinSiteIds`, `getNfsimSpecies` | RPC D6, D7, D8, D25 (non-spatial results; #2483) |
 | `getPostProcessingInfo`, `getPostProcessingImage`, `queryPostProcessingTimeSeries` | RPC D18 `doDataOperation` (post-processing info, data values, time series; #2536, statistics paged since #2557) |
+| `createCsvExport` … `createN5Export` (twelve, one per format), `getExport`, `getExportFile` | RPC D17 `makeRemoteFile` (every format), v1 `exportN5` and `exportStatus` (exports design X1-X3; built behind `vcell.api.data.exports.enabled`, default off; the export pod runs them from build step 4) |
 | `getVersion` | v0 `/swversion` (which stays on the server for older clients) |
 
 Without a predecessor in either API: `getCapabilities`, `getSimulationRun`, `getSimulationRunRequest`, and the read

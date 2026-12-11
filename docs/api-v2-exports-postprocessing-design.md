@@ -892,6 +892,21 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
 5. **X1-X3 in rest-data.** The twelve per-format X1 endpoints (EX-1), each taking its family's request, the
    publisher channel, `AccessPolicy` on every simulation, idempotency, limits, X2, X3 (streaming, `Range`),
    `data.exports`. §7.1 and §7.2 for exports.
+   _Built 2026-12-11 (rest-data side):_ `ExportsResource` (twelve X1 operations, X2, X3), `ExportJobsService`,
+   `ExportBodyLimit` (switch, sign-in, `411` and `413` before the body is read), `ExportRequestPublisher` on its own
+   channel `publisher-export-request-v2` to `export.request.queue` (the address the export pod's subscriber consumes on
+   deployed sites), `vcell.api.data.exports.enabled` (default off). The message carries only `version`, the job id,
+   the site and the format: the export pod reads the request from the row. The v1 consumer acks and logs a v2 message
+   until step 4's consumer handles it (a v1 parse would run it with null fields). Choices made while building: access
+   is decided by resolving each simulation with its first job, and every other job index is checked against the job
+   count (§4.6), with at most 10,000 (simulation, job) pairs per table export (`413`); the time range and variable
+   names are checked against the first simulation's `info` only; a replay compares the format as well as the request
+   hash; X3 answers `409 not-complete` for a failed job too; the expiry is honoured from `expireDate` even before the
+   sweeper removes the file, and a file missing from the directory is `410`; X3 reads in 64 KB chunks on the storage
+   workers (DM-9), retrying a refused chunk for up to 90 s before cutting the response short. Tests:
+   `ExportsResourceTest` (68: the access matrix, a multi-simulation table export with one unreadable simulation,
+   every `invalid-options` row on each path, the other codes, caps, idempotency, a broker refusal, `304`s, `Range`,
+   `409`/`410`, N5, the access re-check at download, one message through the test broker) and `ExportsSwitchedOffTest`.
 6. **P1-P3.** `info.outputs.postProcessing`, `data.post-processing`, §7.1 and §7.2 for post-processing.
    _Built 2026-12-10:_ `PostProcessingResource` and `PostProcessingReader` (every read is
    `DataSetControllerImpl.doDataOperation` on a storage worker), `vcell.api.data.post-processing` (default on; off,
