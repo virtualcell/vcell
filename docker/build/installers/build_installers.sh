@@ -37,16 +37,18 @@ BUILD_IDS="${BUILD_IDS:-349 652 105}"
 
 #
 # Per-site client feature gates (vmoptions -Dvcell.fieldViewer.enabled / -Dvcell.fenics.enabled /
-# -Dvcell.desktop.dataV2.viewerData / -Dvcell.desktop.dataV2.nonSpatial). generate_installers.sh passes
-# the site's values; the Dockerfile and this fallback default each to its value before the gates were
-# per-site (true, true, false, false), so a run that does not set them builds the same installer as before.
+# -Dvcell.desktop.dataV2.viewerData / -Dvcell.desktop.dataV2.nonSpatial / -Dvcell.desktop.eventsV2).
+# generate_installers.sh passes the site's values; the Dockerfile and this fallback default each to its value
+# before the gates were per-site (true, true, false, false, false), so a run that does not set them builds the
+# same installer as before.
 # Never let one reach install4jc empty: an empty -D value would ship "-Dvcell.fenics.enabled=".
 #
 compiler_fieldViewerEnabled="${compiler_fieldViewerEnabled:-true}"
 compiler_fenicsEnabled="${compiler_fenicsEnabled:-true}"
 compiler_dataV2ViewerDataEnabled="${compiler_dataV2ViewerDataEnabled:-false}"
 compiler_dataV2NonSpatialEnabled="${compiler_dataV2NonSpatialEnabled:-false}"
-echo "client feature gates: fieldViewerEnabled=$compiler_fieldViewerEnabled fenicsEnabled=$compiler_fenicsEnabled dataV2ViewerDataEnabled=$compiler_dataV2ViewerDataEnabled dataV2NonSpatialEnabled=$compiler_dataV2NonSpatialEnabled"
+compiler_eventsV2Enabled="${compiler_eventsV2Enabled:-false}"
+echo "client feature gates: fieldViewerEnabled=$compiler_fieldViewerEnabled fenicsEnabled=$compiler_fenicsEnabled dataV2ViewerDataEnabled=$compiler_dataV2ViewerDataEnabled dataV2NonSpatialEnabled=$compiler_dataV2NonSpatialEnabled eventsV2Enabled=$compiler_eventsV2Enabled"
 
 # map install4j build id -> platform suffix used in the updates_<suffix>.xml fragment name
 media_suffix() {
@@ -91,6 +93,7 @@ fieldViewerEnabled=$compiler_fieldViewerEnabled,\
 fenicsEnabled=$compiler_fenicsEnabled,\
 dataV2ViewerDataEnabled=$compiler_dataV2ViewerDataEnabled,\
 dataV2NonSpatialEnabled=$compiler_dataV2NonSpatialEnabled,\
+eventsV2Enabled=$compiler_eventsV2Enabled,\
 vcellClasspathColonSep=$compiler_vcellClasspathColonSep\
 		VCell.install4j
 
