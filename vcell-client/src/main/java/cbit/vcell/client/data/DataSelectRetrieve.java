@@ -62,11 +62,14 @@ public class DataSelectRetrieve extends javax.swing.JPanel implements java.awt.e
 			selectAreaRange = rangeTemp;
 
 			Expression expTemp = null;
-			try{
-				expTemp = getAreaAnalyticExpression();
+			// a state is made for every button, so skip parsing an empty field (Expression logs each failed parse)
+			if(!DataSelectRetrieve.this.isAreaAnalyticBlank()){
+				try{
+					expTemp = DataSelectRetrieve.this.getAreaAnalyticExpression();
 				
-			}catch(Throwable e){
-				expTemp = null;
+				}catch(Throwable e){
+					expTemp = null;
+				}
 			}
 			selectAreaAnalytic = expTemp;
 			
@@ -251,6 +254,10 @@ public void actionPerformed(java.awt.event.ActionEvent e) {
 				PopupGenerator.showErrorDialog(this, "Any use of X,Y,Z in Analytic must be lower case (x,y,z)");
 				return;
 			}
+		}
+		if(this.isAreaAnalyticBlank()){
+			PopupGenerator.showErrorDialog(this, "Enter a 'Select Area Analytic' expression in x, y and z first");
+			return;
 		}
 		DSRState dsrState = getDSRState();
 		if(dsrState.selectAreaAnalytic == null){
@@ -721,6 +728,12 @@ protected void fireActionPerformed(java.awt.event.ActionEvent e) {
  * Insert the method's description here.
  * Creation date: (2/22/2006 6:20:43 PM)
  */
+private boolean isAreaAnalyticBlank(){
+	String analyticText = this.getJTextFieldAreaAnalytic().getText();
+	return null == analyticText || analyticText.isBlank();
+}
+
+
 public cbit.vcell.parser.Expression getAreaAnalyticExpression() throws cbit.vcell.parser.ExpressionException{
 	
 	cbit.vcell.parser.Expression expTemp = new cbit.vcell.parser.Expression(getJTextFieldAreaAnalytic().getText());
