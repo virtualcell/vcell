@@ -417,7 +417,40 @@ public class ExportV2Runner {
     }
 
     /** A job ready to run. */
-    record Prepared(User requester, ExportSpecs specs, OutputContext outputContext, Path dir, String urlBase) {
+    static final class Prepared {
+        private final User requester;
+        private final ExportSpecs specs;
+        private final OutputContext outputContext;
+        private final Path dir;
+        private final String urlBase;
+
+        Prepared(User requester, ExportSpecs specs, OutputContext outputContext, Path dir, String urlBase) {
+            this.requester = requester;
+            this.specs = specs;
+            this.outputContext = outputContext;
+            this.dir = dir;
+            this.urlBase = urlBase;
+        }
+
+        User requester() {
+            return requester;
+        }
+
+        ExportSpecs specs() {
+            return specs;
+        }
+
+        OutputContext outputContext() {
+            return outputContext;
+        }
+
+        Path dir() {
+            return dir;
+        }
+
+        String urlBase() {
+            return urlBase;
+        }
     }
 
     /** Resolution and mapping, before anything runs. */
