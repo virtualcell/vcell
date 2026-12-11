@@ -20,6 +20,7 @@ import jakarta.ws.rs.core.EntityTag;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
+import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.StreamingOutput;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -864,7 +865,8 @@ public class ExportsResource {
             @Parameter(description = "With Range: the ETag the range must belong to; another version gets the whole file.")
             @HeaderParam("If-Range") String ifRange,
             @Parameter(description = "The ETag of a copy the caller already has; 304 if it has not changed since.")
-            @HeaderParam(HttpHeaders.IF_NONE_MATCH) String ifNoneMatch) throws DataAccessException, SQLException {
+            @HeaderParam(HttpHeaders.IF_NONE_MATCH) String ifNoneMatch,
+            @Context jakarta.ws.rs.core.Request request) throws DataAccessException, SQLException {
         requireServed();
         User caller = callers.requireLinkedUser(securityIdentity);
         ExportJobsService.Download download = service.download(caller, exportJobId, fileName);
@@ -883,10 +885,15 @@ public class ExportsResource {
         }
         long first = span == null ? 0 : span[0];
         long length = span == null ? size : span[1] - span[0] + 1;
-        FileChannel channel = service.open(download.file(), id);
-        StreamingOutput body = out -> stream(channel, first, length, id, out);
-        Response.ResponseBuilder builder = Response.status(span == null ? 200 : 206).entity(body)
-                .type(download.mediaType())
+        Response.ResponseBuilder builder = Response.status(span == null ? 200 : 206);
+        if (!"HEAD".equals(request.getMethod())) {
+            // a HEAD runs this method too, and its entity is never written: the file is opened only for a GET, or
+            // the channel would never be closed
+            FileChannel channel = service.open(download.file(), id);
+            StreamingOutput body = out -> stream(channel, first, length, id, out);
+            builder.entity(body);
+        }
+        builder.type(download.mediaType())
                 .tag(new EntityTag(version))
                 .header(HttpHeaders.CACHE_CONTROL, DatasetInfoResource.CACHE_CONTROL)
                 .header("Accept-Ranges", "bytes")

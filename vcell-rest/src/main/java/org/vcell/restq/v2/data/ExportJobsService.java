@@ -523,16 +523,24 @@ public class ExportJobsService {
     }
 
     /**
-     * X3's checks, in order: the caller's job ({@code 404}); not N5 ({@code 404}: read in place); completed
-     * ({@code 409 not-complete}); not expired ({@code 410 export-expired}); the file name ({@code 404}); read access on
-     * every simulation the export read, re-checked now (EX-7, {@code 404}); then the file, stat'ed on a storage worker
-     * (gone: {@code 410}).
+     * X3's checks, in order: the caller's job ({@code 404}); not N5 ({@code 404}: read in place); read access on every
+     * simulation the export read, re-checked now (EX-7, {@code 404}: a creator who lost access learns nothing more);
+     * the file name, once the job has one ({@code 404}); completed ({@code 409 not-complete}); not expired
+     * ({@code 410 export-expired}); then the file, stat'ed on a storage worker (gone: {@code 410}).
      */
     public Download download(User caller, String exportJobId, String fileName) throws DataAccessException, SQLException {
         ExportJobRecord job = own(caller, exportJobId);
         if (ExportFormats.path(cbit.vcell.export.server.ExportFormat.N5).equals(job.format())) {
             throw new ProblemException(ProblemType.NOT_FOUND, "An N5 export has no file: it is read in place, at its n5 "
                     + "location.");
+        }
+        for (KeyValue sim : simulationsOf(job)) {
+            if (!store.canReadResults(caller, sim)) {
+                throw new ProblemException(ProblemType.NOT_FOUND, "No such export job.");
+            }
+        }
+        if (job.fileName() != null && !job.fileName().equals(fileName)) {
+            throw new ProblemException(ProblemType.NOT_FOUND, "The export has no file of this name.");
         }
         if (job.state() != ExportJobRecord.State.COMPLETED) {
             throw new ProblemException(ProblemType.NOT_COMPLETE, job.state() == ExportJobRecord.State.FAILED
@@ -541,14 +549,6 @@ public class ExportJobsService {
         if (job.fileName() == null || (job.expireDate() != null && job.expireDate().isBefore(LocalDateTime.now()))) {
             throw new ProblemException(ProblemType.EXPORT_EXPIRED, "The export's file was removed after its retention "
                     + "time; export again.");
-        }
-        if (!job.fileName().equals(fileName)) {
-            throw new ProblemException(ProblemType.NOT_FOUND, "The export has no file of this name.");
-        }
-        for (KeyValue sim : simulationsOf(job)) {
-            if (!store.canReadResults(caller, sim)) {
-                throw new ProblemException(ProblemType.NOT_FOUND, "No such export job.");
-            }
         }
         Path dir = exportDir();
         Path file = dir.resolve(Long.toString(job.id())).resolve(job.fileName()).normalize();
@@ -573,9 +573,10 @@ public class ExportJobsService {
         try {
             body = mapper.readValue(job.request(), requestClass(job.format()));
         } catch (Exception e) {
-            // the row's own simulation at least; a request this build cannot read is a server fault, logged
+            // a request this build cannot read is a server fault: refuse rather than check fewer simulations than
+            // the export read
             lg.error("export job {}: unreadable stored request", job.id(), e);
-            return List.of(new KeyValue(Long.toString(job.simKey())));
+            throw new IllegalStateException("export job " + job.id() + ": its stored request cannot be read", e);
         }
         List<KeyValue> keys = new ArrayList<>();
         keys.add(new KeyValue(Long.toString(job.simKey())));
@@ -616,9 +617,56 @@ public class ExportJobsService {
         });
     }
 
+    /**
+     * Opens the file on a storage worker. When the worker answers only after the caller gave up (a timeout: the
+     * worker is not interrupted), whichever of the two comes second closes the channel, so it never leaks.
+     */
     java.nio.channels.FileChannel open(Path file, long exportJobId) throws DataAccessException {
-        return store.onStorageWorker("open export file " + exportJobId,
-                () -> java.nio.channels.FileChannel.open(file, java.nio.file.StandardOpenOption.READ));
+        java.util.concurrent.atomic.AtomicReference<java.nio.channels.FileChannel> opened = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicInteger state = new java.util.concurrent.atomic.AtomicInteger(OPEN_PENDING);
+        try {
+            return store.onStorageWorker("open export file " + exportJobId, () -> {
+                java.nio.channels.FileChannel channel = openForTesting.open(file);
+                opened.set(channel);
+                if (!state.compareAndSet(OPEN_PENDING, OPEN_HANDED)) {
+                    channel.close();   // the caller gave up
+                    return null;
+                }
+                return channel;
+            });
+        } catch (RuntimeException e) {
+            if (!state.compareAndSet(OPEN_PENDING, OPEN_ABANDONED)) {
+                closeQuietly(opened.get());   // opened just as the caller gave up
+            }
+            throw e;
+        }
+    }
+
+    private static final int OPEN_PENDING = 0;
+    private static final int OPEN_HANDED = 1;
+    private static final int OPEN_ABANDONED = 2;
+
+    /** Opens a file for reading; replaceable in tests (a slow open). */
+    @FunctionalInterface
+    interface FileOpener {
+        java.nio.channels.FileChannel open(Path file) throws java.io.IOException;
+    }
+
+    private volatile FileOpener openForTesting = f -> java.nio.channels.FileChannel.open(f, java.nio.file.StandardOpenOption.READ);
+
+    void setFileOpenerForTesting(FileOpener opener) {
+        this.openForTesting = opener != null ? opener
+                : f -> java.nio.channels.FileChannel.open(f, java.nio.file.StandardOpenOption.READ);
+    }
+
+    private static void closeQuietly(java.nio.channels.FileChannel channel) {
+        if (channel != null) {
+            try {
+                channel.close();
+            } catch (java.io.IOException e) {
+                lg.debug("closing an abandoned export file", e);
+            }
+        }
     }
 
     static long key(KeyValue key) {
