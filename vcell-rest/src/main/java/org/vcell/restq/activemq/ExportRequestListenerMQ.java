@@ -115,6 +115,24 @@ public class ExportRequestListenerMQ implements ExportMQInterface {
         }
     }
 
+    /**
+     * v2 export requests, on their own address (application.properties, publisher-export-request-v2). The v1 channel
+     * above still runs a v2 message it is given, for a rest-data that publishes on the old address during a rollout.
+     */
+    @Incoming("subscriber-export-request-v2")
+    public Uni<Void> consumeExportRequestV2(Message<String> message) {
+        try {
+            if (!ExportRequestV2Message.isV2(mapper.readTree(message.getPayload()))) {
+                throw new IllegalArgumentException("not a v2 export request");
+            }
+            v2Runner.run(mapper.readValue(message.getPayload(), ExportRequestV2Message.class));
+            return Uni.createFrom().completionStage(message.ack());
+        } catch (Exception e) {
+            logger.error("v2 export request refused: {}", e.getMessage());
+            return Uni.createFrom().completionStage(message.nack(e));
+        }
+    }
+
     public CompletableFuture<Void> startJob(Message<String> message) throws JsonProcessingException {
         return startJob(message, true);
     }
