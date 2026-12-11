@@ -36,17 +36,21 @@ The gate still matters for each group whose switch is off on some site, or can b
 Its methods stay in `LIVE_METHODS` until `VCELL_CLIENT_MINIMUM_VERSION` passes a release whose desktop no longer has
 that group's RPC code (EX-10, PP-5, VD-6). Two exceptions leave `LIVE_METHODS` when their PRs merge:
 
-- the testing framework's calls, because its desktop UI is removed;
+- the testing framework's calls, because its desktop UI is removed (left 2026-12-10);
+- sched's `getSimpleJobStatus`, because the jobs dialog's RPC branch is replaced by a local refusal (plan §5.1.1, G12;
+  left 2026-12-10);
 - the dictionary's calls, because the dictionary is ported to v2 (plan D-21, amended 2026-12-10).
 
 ## What is on the wire
 
 The **live** scope: the RPC methods a current desktop still calls (simulation results, export, the field viewer,
-`getSpecialUsers`, and sched's `getSimpleJobStatus` for the job queries no `/api/v2` endpoint answers), plus the
+and `getSpecialUsers`), plus the
 shelved reaction-database calls, which stay live until that feature is hidden (_2026-12-10:_ the dictionary is
 ported to v2 before the release candidate, so it leaves the live scope then). The testing-framework calls
 (`doTestSuiteOP`, `getSimulationXML`, `getTestSuite`, `getTestSuiteInfos`) left the live scope on 2026-12-10, when
-the desktop's testing-framework UI was removed (plan D-21); 44 classes left the closure with them. The list, and
+the desktop's testing-framework UI was removed (plan D-21); 44 classes left the closure with them. So did sched's
+`getSimpleJobStatus` (G12): the jobs dialog reads `/api/v2` #7 and refuses any other query locally; 44 more classes
+left. Their pins stay in the classes. The list, and
 the class closure that follows from it, are in
 `vcell-server/src/test/java/cbit/vcell/message/rpcwire/RpcWireConfig.java`. At the baseline the closure had 248
 classes: 195 VCell classes with a stream descriptor, 23 enums, 5 interfaces, 21 JDK classes and 4 classes that are
@@ -248,3 +252,5 @@ This step is in [`RELEASING.md`](RELEASING.md), in the checklist before the firs
 | 2026-12-09 | `getSimpleJobStatus` (sched, `SimulationDispatcher$SimulationServiceImpl`) added to the live scope: the desktop's jobs dialog still sends it for queries `/api/v2` cannot answer. 44 classes join the closure; the 34 unpinned ones are pinned to the values they computed on `ddcc4f9097` (the parent of #2451), recorded in `pre-pin-uids.tsv`. For 32 of them that is their computed value on master (wire unchanged). | — |
 | 2026-12-09 | `RunningStateInfo` pinned back to `2536080454675987159`, its UID before #2451 (8.3.7.14) added `estimatedDurationSec` and changed it to `-3354170003316373417`; desktops 8.2.0.09 to 8.3.7.13 failed with `InvalidClassException` on any job list with a running job. (Earlier desktops, 8.1 included, cannot read any job list from master anyway: `SimulationMessage`, in every job status, has computed `-3133774116261079272` since 8.2.0.09 and `1541401245614464902` before; it is pinned at the master value, as `SimulationStatus` was, and 8.1 desktops are refused at the cutover.) The added field is compatible both ways under the old UID (an old reader skips it, a new reader of old bytes gets `null`). Desktops 8.3.7.14 to 8.3.9.01 (dev and stage only) have the other value and fail on such a list until they update. | — (a UID change, but before the 2027-01-05 baseline is cut; restores the earlier wire) |
 | 2026-12-09 | `RefinementRoi` pinned back to `3024107315149238791`, its UID before #2496 (8.3.7.19) added the package-private `getLegacyTagsGrow()` and changed it to `-5602542149167683192`; its serialized fields did not change. It reaches the wire in the `ChomboSolverSpec` of a Chombo job's task description. Desktops 8.3.7.19 to 8.3.9.01 (dev and stage only) have the other value. | — (a UID change, but before the 2027-01-05 baseline is cut; restores the earlier wire) |
+| 2026-12-10 | The testing-framework calls (`doTestSuiteOP`, `getSimulationXML`, `getTestSuite`, `getTestSuiteInfos`) leave the live scope: the desktop's testing-framework UI is removed (plan D-21). 44 classes leave the closure; none enters; no remaining class changes. | classes leaving only (safe) |
+| 2026-12-10 | `getSimpleJobStatus` leaves the live scope (plan §5.1.1, G12): the jobs dialog's queries go over `/api/v2` #7, and a query #7 cannot answer (or one without a signed-in user) is refused locally. 44 classes leave the closure; their `serialVersionUID` pins stay in the classes; no remaining class changes. | classes leaving only (safe) |
