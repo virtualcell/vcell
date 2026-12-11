@@ -116,12 +116,21 @@ public final class ExportsV2Facade {
         this.nanoClock = nanoClock;
     }
 
-    /** Whether {@link #makeRemoteFile} takes this export: the switch on, an exact simulation dataset, not N5. */
+    /**
+     * The formats v2 exports as RPC does: tables (CSV, HDF5) and volumes (NRRD, UCD, VTK, PLY). Not N5 (v1 until the
+     * export pod writes it, step 9), and not images and animations (GIF, JPEG, animated GIF, QuickTime): the export
+     * pod does not yet compute their display masks (§4.2), so they stay on RPC until it does.
+     */
+    static final java.util.Set<ExportFormat> FORMATS = java.util.Collections.unmodifiableSet(java.util.EnumSet.of(
+            ExportFormat.CSV, ExportFormat.HDF5, ExportFormat.NRRD, ExportFormat.UCD, ExportFormat.VTK_IMAGE,
+            ExportFormat.VTK_UNSTRUCT, ExportFormat.PLY));
+
+    /** Whether {@link #makeRemoteFile} takes this export: the switch on, an exact simulation dataset, a {@link #FORMATS} format. */
     public boolean handles(ExportSpecs specs) {
         return enabled.getAsBoolean()
                 && specs.getVCDataIdentifier() != null
                 && specs.getVCDataIdentifier().getClass() == VCSimulationDataIdentifier.class
-                && specs.getFormat() != ExportFormat.N5;
+                && FORMATS.contains(specs.getFormat());
     }
 
     /** D17 over X1: the export's {@code EXPORT_START} event. */

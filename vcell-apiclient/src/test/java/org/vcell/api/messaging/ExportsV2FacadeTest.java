@@ -137,6 +137,23 @@ public class ExportsV2FacadeTest {
         assertTrue(fake.calls.isEmpty());
     }
 
+    /** Images and animations need a display mask the export pod does not compute yet: RPC, as are N5 and the rest. */
+    @Test
+    public void onlyFormatsV2ExportsAsRpcDoesGoToV2() {
+        ExportsV2Facade on = facade(new Fake(), true);
+        java.util.Set<ExportFormat> routed = java.util.EnumSet.noneOf(ExportFormat.class);
+        for (ExportFormat format : ExportFormat.values()) {
+            ExportSpecs specs = new ExportSpecs(SIM, format, new VariableSpecs(new String[] {"Ca"}, ExportEnums.VariableMode.VARIABLE_MULTI),
+                    new TimeSpecs(0, 1, new double[] {0.0, 1.0}, ExportEnums.TimeMode.TIME_RANGE),
+                    new GeometrySpecs(null, 2, 0, ExportEnums.GeometryMode.GEOMETRY_FULL), null, "s", "a");
+            if (on.handles(specs)) {
+                routed.add(format);
+            }
+        }
+        assertEquals(java.util.EnumSet.of(ExportFormat.CSV, ExportFormat.HDF5, ExportFormat.NRRD, ExportFormat.UCD,
+                ExportFormat.VTK_IMAGE, ExportFormat.VTK_UNSTRUCT, ExportFormat.PLY), routed);
+    }
+
     // ---- X1
 
     @Test
