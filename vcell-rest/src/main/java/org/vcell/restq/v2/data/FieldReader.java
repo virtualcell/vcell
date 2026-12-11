@@ -88,8 +88,11 @@ import org.vcell.util.DataAccessException;
  */
 public final class FieldReader {
 
-    /** Changes whenever the values read from the same files change (masking rules): every block version changes. */
-    static final String BLOCK_VERSION = "field-block/1";
+    /**
+     * Changes whenever the values read from the same files change (masking rules): every block version changes. 2: a
+     * Chombo function's NaN values are missing (CD-14 (2)), so a client holding version 1's NaN must not get a 304.
+     */
+    static final String BLOCK_VERSION = "field-block/2";
 
     /**
      * Changes whenever the representation of the same values changes: every {@code valuesVersion} changes. 2: a
@@ -256,7 +259,7 @@ public final class FieldReader {
             DatasetInfo info = infos.info(dataset);
             DatasetVariable v = validated(info, variable, timeIndex);
             double time = info.times().get(timeIndex);
-            String fingerprint = v.kind() == VariableKind.POSTPROCESSING
+            String fingerprint = v.kind() == VariableKind.POST_PROCESSING
                     ? POST_PROCESSING_FINGERPRINT + store.postProcessingFingerprint(dataset.dataIdentifier())
                     : fingerprint(store.timeFingerprint(dataset.dataIdentifier(), time, v.function()),
                             fieldDataInputs(store, dataset.dataIdentifier(), fieldDataCalls(info, v)));
@@ -284,7 +287,7 @@ public final class FieldReader {
         }
         DatasetVariable v = validated(info, variable, timeIndex);
         double time = info.times().get(timeIndex);
-        if (v.kind() == VariableKind.POSTPROCESSING) {
+        if (v.kind() == VariableKind.POST_PROCESSING) {
             // VD-5: served as stored, on the variable's own grid, not on the dataset's mesh
             return readPostProcessing(dataset, store, id, info, v, timeIndex, time, subdomain, form, reservation);
         }
@@ -326,7 +329,9 @@ public final class FieldReader {
             long values = whole >= 0 ? whole : Math.max(expectedValues(mesh, VariableKind.VOLUME), 0);
             long work = evaluationWork(client, variable, v.kind(), values, arguments, mesh);
             if (work > functionMaxWork) {
-                throw invalid(List.of(ClientFunctions.tooCostly(variable, work, values, functionMaxWork)));
+                // a work limit answers 413 too-large, as the time-series one does (CD-12, CD-106)
+                throw new ProblemException(ProblemType.TOO_LARGE,
+                        ClientFunctions.tooCostly(variable, work, values, functionMaxWork));
             }
         }
         // the field data its vcField calls read (CD-19): their version, and the blocks resampling a missing
@@ -442,11 +447,11 @@ public final class FieldReader {
             field = call(() -> {
                 storageReads.incrementAndGet();
                 DatasetStorage.StoredField stored = store.readField(id, v.name(), time, v.function());
-                if (stored.kind() != VariableKind.POSTPROCESSING) {
+                if (stored.kind() != VariableKind.POST_PROCESSING) {
                     throw new DataAccessException("the stored values of post-processing variable " + v.name()
                             + " at time " + time + " are of kind " + stored.kind().value());
                 }
-                return new CachedField(stored.values(), new BitSet(stored.values().length), VariableKind.POSTPROCESSING);
+                return new CachedField(stored.values(), new BitSet(stored.values().length), VariableKind.POST_PROCESSING);
             });
             if (fits(field.values.length)) {
                 cache.put(key, field);
@@ -455,7 +460,7 @@ public final class FieldReader {
         requireWithinFieldMax(field.values.length);
         requireWithinJsonCap(form, field.values.length);
         reservation.resize(reservedBytes(field.values.length, field.values.length, false, form));
-        return new FieldRead(v.name(), VariableKind.POSTPROCESSING, v.domain(), timeIndex, time, POST_PROCESSING_MESH_ID,
+        return new FieldRead(v.name(), VariableKind.POST_PROCESSING, v.domain(), timeIndex, time, POST_PROCESSING_MESH_ID,
                 null, valuesVersion, info.format(), field.values, field.missing, fromCache, reservation, batchValues);
     }
 
@@ -492,6 +497,17 @@ public final class FieldReader {
                 values[i] = Double.NaN;
             }
             missing.or(sentinel);
+        } else if (format == ResultsFormat.CHOMBO) {
+            // CD-14 (2), lead architect 2026-12-10: a Chombo function is evaluated through DSI, whose arguments carry
+            // NaN for the sentinel, so its values outside the domain are NaN; they are missing, as outside the domain
+            // on finite volume (FM-5). Chombo results cannot tell such a NaN from one the expression makes inside the
+            // domain (0/0) without reading every argument again, so every NaN of a Chombo function is missing. The
+            // desktop fills missing Chombo values with NaN (FieldValuesMapper.fillFor), so it reads what RPC gives.
+            for (int i = 0; i < values.length; i++) {
+                if (Double.isNaN(values[i])) {
+                    missing.set(i);
+                }
+            }
         }
         try {
             // FM-5, by the kind the values are indexed by; nothing for a mesh that cannot tell (Chombo, moving boundary,

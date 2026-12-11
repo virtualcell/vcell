@@ -644,7 +644,7 @@ public class FieldValuesQueryResourceTest {
                 {query1("t", "1"), "functions[0].name", FieldError.INVALID_VALUE},
                 {new FieldValuesQuery("g", 0, null, List.of(new FunctionDefinition("g", "1"), new FunctionDefinition("g", "2"))),
                         "functions[1].name", FieldError.DUPLICATE},
-                {new FieldValuesQuery("g", 0, null, List.of(new FunctionDefinition("g", "1", null, VariableKind.POSTPROCESSING))),
+                {new FieldValuesQuery("g", 0, null, List.of(new FunctionDefinition("g", "1", null, VariableKind.POST_PROCESSING))),
                         "functions[0].kind", FieldError.INVALID_VALUE},
         };
         for (Object[] c : cases) {
@@ -668,17 +668,19 @@ public class FieldValuesQueryResourceTest {
     }
 
     /**
-     * §4.3: a body over 64 KB is {@code too-many}: refused by its {@code Content-Length} before it is read, and, sent
-     * without one (chunked), after it is read by the bytes it took. Just under the limit is read.
+     * §4.3: a body over 64 KB is {@code 413 request-too-large} (CD-106, lead architect 2026-12-10: every size cap answers
+     * 413; it was {@code 400 too-many}): refused by its {@code Content-Length} before it is read; the bytes read are
+     * checked again after the read, in case the length understated the body. A body sent without a length (chunked) is
+     * {@code 411}, never read. Just under the limit is read.
      */
     @Test
-    public void aBodyOver64KbIs400() throws Exception {
+    public void aBodyOver64KbIs413() throws Exception {
         KeyValue sim = bobsSimulation();
         String padding = " ".repeat(ClientFunctions.MAX_BODY_BYTES);
         String big = "{\"variable\":\"g\",\"timeIndex\":0,\"functions\":[{\"name\":\"g\",\"expression\":\"C_cyt" + padding + "\"}]}";
         Response withLength = post(Caller.BOB, sim, JSON, big);
-        FieldValuesResourceTest.assertProblem(withLength, 400, ProblemType.VALIDATION_FAILED);
-        FieldValuesResourceTest.assertFieldError(withLength, "functions", ClientFunctions.TOO_MANY);
+        FieldValuesResourceTest.assertProblem(withLength, 413, ProblemType.REQUEST_TOO_LARGE);
+        FieldValuesResourceTest.assertFieldError(withLength, "body", ClientFunctions.TOO_MANY);
         assertEquals(0, storage.touched.get(), "refused before storage");
         String fits = "{\"variable\":\"g\",\"timeIndex\":0,\"functions\":[{\"name\":\"g\",\"expression\":\"C_cyt"
                 + " ".repeat(ClientFunctions.MAX_BODY_BYTES - 200) + "\"}]}";
@@ -688,7 +690,7 @@ public class FieldValuesQueryResourceTest {
 
     /**
      * Step 7's review: the limits hold <b>before the body is read</b>. Over a raw socket, the headers alone, with no body
-     * sent: a {@code Content-Length} over 64 KB is answered {@code 400 too-many} and a chunked body {@code 411} at once.
+     * sent: a {@code Content-Length} over 64 KB is answered {@code 413 request-too-large} and a chunked body {@code 411} at once.
      * Without the pre-read filter (the negative control this test is) the server would wait for the body and the
      * socket read would time out, failing the test; a length within the limit (the third case) is indeed waited for.
      */
@@ -698,7 +700,7 @@ public class FieldValuesQueryResourceTest {
         String path = query(sim, 0);
         String over = rawStatus("POST " + path + " HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n"
                 + "Content-Length: " + (ClientFunctions.MAX_BODY_BYTES + 1) + "\r\n\r\n");
-        assertTrue(over.startsWith("HTTP/1.1 400"), over);
+        assertTrue(over.startsWith("HTTP/1.1 413"), over);
         String chunked = rawStatus("POST " + path + " HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n"
                 + "Transfer-Encoding: chunked\r\n\r\n");
         assertTrue(chunked.startsWith("HTTP/1.1 411"), chunked);
@@ -727,7 +729,7 @@ public class FieldValuesQueryResourceTest {
                     + "Content-Length: " + (ClientFunctions.MAX_BODY_BYTES + 1) + "\r\n\r\n");
             if (status == 200) {
                 served++;
-                assertTrue(over.startsWith("HTTP/1.1 400"), path + " is served, so its body limit holds before reading: " + over);
+                assertTrue(over.startsWith("HTTP/1.1 413"), path + " is served, so its body limit holds before reading: " + over);
             } else {
                 assertNotEquals("timeout", over, path + " is not served, and is not read either");
             }
@@ -804,7 +806,8 @@ public class FieldValuesQueryResourceTest {
     }
 
     /**
-     * {@code function-max-work}: the evaluation's work over the limit is {@code too-many} before any block is read; the
+     * {@code function-max-work}: the evaluation's work over the limit is {@code 413 too-large} (CD-12; it was
+     * {@code 400 too-many}), like the time-series work limit, before any block is read; the
      * same query fits a limit of exactly its work. The work counts (step 7's review) the operations at every value
      * (10,201 values; {@code C_cyt * 2 + t} is 5 operations), the argument blocks read, and the stored functions
      * re-read and re-bound once per lookup: the negative control is that a limit of operations × values alone, the
@@ -825,8 +828,8 @@ public class FieldValuesQueryResourceTest {
         for (long limit : new long[]{5L * 10_201, work - 1}) {
             reservations = limits(limit);
             Response refused = post(Caller.BOB, sim, JSON, q);
-            FieldValuesResourceTest.assertProblem(refused, 400, ProblemType.VALIDATION_FAILED);
-            FieldValuesResourceTest.assertFieldError(refused, "functions", ClientFunctions.TOO_MANY);
+            FieldValuesResourceTest.assertProblem(refused, 413, ProblemType.TOO_LARGE);
+            assertTrue(refused.jsonPath().getString("detail").contains("Simplify the function"), refused.asString());
         }
         assertEquals(0, storage.fieldReads.get(), "refused before any block is read");
         reservations = limits(work);

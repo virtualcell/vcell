@@ -18,7 +18,7 @@ import org.vcell.solver.nfsim.NFSimMolecularConfigurations;
 public final class NfsimSpeciesMapper {
 
     /** {@code validation-failed} code: an output the results do not have (§5.4). */
-    public static final String NO_OUTPUT = "no-output";
+    public static final String NO_OUTPUT = org.vcell.api.dto.problem.FieldError.NO_OUTPUT;
 
     private NfsimSpeciesMapper() {
     }

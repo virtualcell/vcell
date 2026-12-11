@@ -95,13 +95,13 @@ v1 endpoints do (inv §5.1). The intent is that the agreed answers become a shor
 | D-7 | decided 2026-12-01: a **VCell mesh record**, `Mesh` JSON (structure, regions) plus per-element tables in Arrow or JSON, keyed by `meshId`; body-fitted meshes add an `unstructured` kind (hosted viewer design HV-5) | field values and mesh design FM-3 |
 | D-8 | decided for documents 2026-12-06 (lead architect): VCML is `application/xml`, also accepting `text/xml`, gzip both ways | documents design §4.2, Q-9 |
 | D-9 | decided: saved functions by name; unsaved expressions only in the `POST` form | time-series plan §4 |
-| D-10 | open; JSON over a threshold gets 413 | style §2.4 |
+| D-10 | **decided 2026-12-10 (lead architect, contract defaults CD-104, CD-106):** v2's default request-body cap is the framework's 20 MB (`413 request-too-large`); endpoints may set smaller caps; JSON over a threshold gets `413 too-large`; every size or work cap answers `413`, and `400 too-many` is only for counts inside a request of valid size | style §2.4, §9.2 |
 | D-11 | decided 2026-11-30: `limit` + opaque keyset `cursor`, answering `{items, nextCursor}`; the event log polls with `after` | style §1.2, §8.3; run-control design §2.6 |
-| D-12 | partly: background work is a job resource. _2026-12-09:_ per feature for exports (a `vc_exportjob` record and the export-status read, exports design EX-3); time series are synchronous within per-request caps, with no job and no `data-job` events (time-series design TS-5). Whether a generic job resource is wanted is still open | style §1.3; exports design §4.4; time-series design §0 |
+| D-12 | partly: background work is a job resource. _2026-12-09:_ per feature for exports (a `vc_exportjob` record and the export-status read, exports design EX-3); time series are synchronous within per-request caps, with no job and no `data-job` events (time-series design TS-5). _Decided 2026-12-10 (lead architect, CD-105):_ jobs are per feature in v2, final; there is no generic job resource, so the exports job shape (`ExportJob`, exports design §4.2) is final | style §1.3; exports design §4.4; time-series design §0 |
 | D-13 | decided 2026-11-28: cursor polling over a persisted event log | §3.3 below |
 | D-14 | decided (RFC 9457) | style §9 |
 | D-15 | decided (additive within a version; `/api/v2` is the break) | style §6 |
-| D-16 | decided 2026-11-30 (default taken in review round 2, overturnable): one `GET /api/v2/capabilities` endpoint, built before the first desktop step that needs it. **Built** 2026-11-30 (#2297); the desktop reads it once per session (run-control 8a/8b; Phase 4 step 7). _Superseded for the desktop 2026-12-02 (D-25):_ the desktop no longer checks it; it stays for pyvcell and the hosted viewer. _2026-12-03 (decision C):_ `GET /api/v2/version` for current clients, v0 `/swversion` kept permanently, forced update below a per-site minimum (`426 client-too-old`); **built** (#2402: the endpoint, the `426` filter, the desktop's check at connect and its refusal of an older server) | D-16 below |
+| D-16 | decided 2026-11-30; _confirmed 2026-12-10 (lead architect, CD-101): no longer overturnable; its 16 feature-group names are decided too (CD-102), and the anonymous-access design's AA-8 (`anonymousReads`) is dropped, not built:_ one `GET /api/v2/capabilities` endpoint, built before the first desktop step that needs it. **Built** 2026-11-30 (#2297); the desktop reads it once per session (run-control 8a/8b; Phase 4 step 7). _Superseded for the desktop 2026-12-02 (D-25):_ the desktop no longer checks it; it stays for pyvcell and the hosted viewer. _2026-12-03 (decision C):_ `GET /api/v2/version` for current clients, v0 `/swversion` kept permanently, forced update below a per-site minimum (`426 client-too-old`); **built** (#2402: the endpoint, the `426` filter, the desktop's check at connect and its refusal of an older server) | D-16 below |
 | D-17 | decided | style §1.4, §5 |
 | D-18 | partly decided 2026-12-02: anonymous access for public data; the guest account `vcellguest` and its guest token retired, through [`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md) (all defaults accepted, PR #2387); _decided 2026-12-05 (lead architect):_ the signed-in legacy token (`/users/bearerToken`) gets no v2 equivalent; it retires with v0 in Phase 8 (#1979), after vcell-ai moves to v2. D-18 is fully decided | style §10.3; anonymous-access design |
 | D-19 | decided; roles come from VCell's database | style §10 |
@@ -111,6 +111,36 @@ v1 endpoints do (inv §5.1). The intent is that the agreed answers become a shor
 | D-23 | decided | style §3 |
 | D-24 | decided 2026-11-28 | §3.6 below |
 | D-25 | decided 2026-12-02 (lead architect): **the desktop has no RPC fallback.** No per-call fallback (transport errors, `5xx`, `401`; every session, signed in or not), and no capability check per feature group: the desktop uses v2 for every feature that has a v2 endpoint. Supersedes the RPC-fallback part of D-24 and of §5.1 rule 3, §6 and §9. pyvcell keeps its own capability check; the capabilities endpoint (D-16) stays on the server. Point 2 clarified 2026-12-03 (per-group desktop switches) | D-25 below the table |
+
+**Contract-defaults rulings (2026-12-10, lead architect).** The ruling sheet
+[`api-v2-contract-defaults.md`](api-v2-contract-defaults.md) (PR #2537) listed 119 values picked by builders and
+never ruled. Ruled on 2026-12-10, each as the sheet recommended unless noted:
+- **Changed in code** (PR #2543): CD-8 (`VariableKind` sends `post-processing`), CD-106 (an `errors[].code`
+  catalogue in `FieldError`; every size or work cap answers `413`: CD-12's work limit and the 3D viewer's JSON row cap
+  `413 too-large`, CD-30's and the field-values query's body caps `413 request-too-large`, CD-42's unreachable `400`
+  now `413 too-large`, reachable only if a site lowers `json-max-values`; the two `413` types kept apart, since they
+  mean different things), CD-107 (`info.version` `2.0.0`, style §6.1's scheme; no
+  placeholder terms), CD-108 (the ten tag names kept, declared in style §5.1's order), CD-109 (no numbers in the
+  anonymous `429` text), CD-14 (2) (a Chombo function is missing, not NaN, outside its domain), and the spec text of
+  CD-1, CD-7, CD-10, CD-68, CD-84 and CD-89.
+- **Confirmed as built or designed:** CD-82 (run-control §6.1, P5-1 to P5-23), CD-85 (the server-sent `unknown` of the
+  run enums, a style §2.2 exception), CD-75 to CD-77 (the events contract), CD-101 and CD-102 (capabilities and its 16
+  groups; AA-8 dropped), CD-44 (a moving-boundary job has one `meshId` for all times, so no `409 mesh-changed`), CD-50
+  (the per-list page sizes), CD-54 (style §9.2's ETag rule), CD-58 (the scope rules), CD-104 (D-10), CD-105 (D-12),
+  CD-119 (prod's OIDC application type `service` at the cutover, vcell-fluxcd #75), and every other row the sheet
+  recommended **keep** (72 rows).
+- **Recorded in designs not yet built:** CD-48 (post-processing P3's caps answer `413 request-too-large`), CD-51 (a
+  signed-out caller's document list defaults to `latest=true`), CD-52 (`ApplicationSummary.mathType` an enum with
+  `unknown`), CD-56 (a save waits 10 s for the row lock, as sharing does).
+- **Ruled, built elsewhere:** CD-19, CD-116 and CD-118 (in progress in other PRs). CD-93 (4 active exports a user,
+  the 256 KB body cap, the `429` `reason` `active-exports`) is recorded in the exports design, not built.
+- **Ruled later the same day** (records only): CD-46 (hosted viewer §4.1–4.2's limits superseded by the time-series
+  design), CD-62 (old-constant math never "unchanged", intentionally), CD-65 (strict `If-Match` kept; no ingress
+  compresses, prod checked), CD-78 (settle 5 s, retention 23 h 59 min, export progress ≤ every 10 s; the per-job
+  progress interval waits for the event-volume measurement).
+- **Still open:** CD-32, CD-39 and CD-45 (at the release candidate), CD-79 (after Jan 5), CD-98 (documents step 9),
+  CD-100 (the retention sweep, per site), CD-72 (scheduled after Jan 5, #2531), CD-78's per-job progress interval,
+  CD-48's Arrow form for P1, and the `change` rows CD-43 and CD-112.
 
 **D-25. The desktop has no RPC fallback.** _Decided 2026-12-02 by the lead architect._
 
@@ -214,7 +244,9 @@ functions, evaluate user functions client-side (the field viewer already does th
 
 ### 3.3 Large results, async work and events
 
-**D-10. Size limits and partial results.** The FEniCSx calls cap replies (8 MB, 1 M values) and answer
+**D-10. Size limits and partial results.** _Decided 2026-12-10 (lead architect, contract defaults CD-104): 20 MB, the
+framework's `quarkus.http.limits.max-body-size`, is v2's default body cap; with CD-106, every cap answers `413`
+(style §9.2). Closed._ The FEniCSx calls cap replies (8 MB, 1 M values) and answer
 a prefix, telling the caller to ask again. Options: (a) adopt that pattern generally (with a
 continuation token or "rows answered" field); (b) server-side streaming (chunked responses); (c) hard
 4xx above a limit plus pagination. Also the max request body (20 MB today).
@@ -223,7 +255,7 @@ continuation token or "rows answered" field); (b) server-side streaming (chunked
 or none for bounded collections. Needed for job lists (S4), dictionary searches (B9, B10, B18),
 event history.
 
-**D-12. Long-running operations.** Exports and background time series are asynchronous. Options:
+**D-12. Long-running operations.** _Decided 2026-12-10 (lead architect, CD-105): (b), per-feature jobs, final for v2._ Exports and background time series are asynchronous. Options:
 (a) generic job resource (`POST` returns a job id; `GET` job status; result link) shared by export,
 optimization, time-series and future work; (b) per-feature job endpoints (today: export and
 optimization each have their own). Retention and cleanup of job records.

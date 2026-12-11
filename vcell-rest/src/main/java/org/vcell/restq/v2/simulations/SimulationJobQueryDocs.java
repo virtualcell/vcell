@@ -22,9 +22,12 @@ public final class SimulationJobQueryDocs {
             + "the years 1970 to 9999).";
     public static final String SIMULATION_ID = "Only jobs of this simulation.";
     public static final String HAS_DATA = "Only jobs that have (true) or have not (false) written results that can be read.";
-    public static final String LIMIT = "The most jobs on one page, from 1 to 500.";
+    // CD-84 (kept by the lead architect, 2026-12-10): the short-page rule is said on the parameters too
+    public static final String LIMIT = "The most jobs on one page, from 1 to 500. A page can hold fewer, even none, and "
+            + "still have a nextCursor: page until nextCursor is null.";
     public static final String CURSOR = "Where the page starts: the nextCursor of the previous page, exactly as "
-            + "received, with the same filters. Omit for the first page.";
+            + "received, with the same filters. Omit for the first page. A short or empty page does not mean the "
+            + "list has ended; a null nextCursor does.";
 
     public static final String VALIDATION = "Problem validation-failed, with errors[] naming each invalid parameter: "
             + "invalid-value (state, a date, an id, hasData, an empty site or computeHost), out-of-range (limit, or a date "

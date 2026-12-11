@@ -34,7 +34,6 @@ oas3-operation-security-defined	["paths","/api/v1/users/mappedUser","get","secur
 oas3-operation-security-defined	["paths","/api/v1/users/newUser","post","security","0","openId","0"]
 oas3-operation-security-defined	["paths","/api/v1/users/requestRecoveryEmail","post","security","0","openId","0"]
 oas3-operation-security-defined	["paths","/api/v1/users/unmapUser/{userName}","put","security","0","openId","0"]
-oas3-schema	["info","termsOfService"]
 oas3-unused-component	["components","schemas","AnalyticCurve"]
 oas3-unused-component	["components","schemas","CompositeCurve"]
 oas3-unused-component	["components","schemas","SpatialSelectionContour"]

@@ -102,7 +102,7 @@ public class SimulationDataV2FacadeTest {
     static final List<DatasetVariable> VARIABLES = List.of(
             variable("C", VariableKind.VOLUME, "cyt"),
             variable("J", VariableKind.MEMBRANE, "pm"),
-            variable("projectionZ", VariableKind.POSTPROCESSING, null),
+            variable("projectionZ", VariableKind.POST_PROCESSING, null),
             variable("contourV", VariableKind.CONTOUR, null),
             function("fStored", VariableKind.VOLUME, "cyt", "(2.0 * C)", FunctionOrigin.PREDEFINED),
             function("ppFn", VariableKind.VOLUME, "cyt", "C", FunctionOrigin.POST_PROCESSING));

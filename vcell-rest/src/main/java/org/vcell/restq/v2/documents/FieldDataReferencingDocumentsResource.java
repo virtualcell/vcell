@@ -82,7 +82,8 @@ public class FieldDataReferencingDocumentsResource {
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     public ReferencingDocumentPage listFieldDataReferencingDocuments(
             @PathParam("fieldDataId") String fieldDataId,
-            @Parameter(description = "At most this many items, from 1 to 500; default 100.",
+            @Parameter(description = "At most this many items, from 1 to 500; default 100. A page can hold fewer, even "
+                    + "none, and still have a nextCursor: page until nextCursor is null.",
                     schema = @Schema(type = SchemaType.INTEGER, format = "int32", minimum = "1", maximum = "500",
                             defaultValue = "100"))
             @QueryParam("limit") String limit,
