@@ -1,7 +1,7 @@
 # API v2: thin v2 for exports (D17) and post-processing data (D18) (design)
 
 Status: **proposed 2026-12-07, decided 2026-12-09** (lead architect; every question in §10, EX-1 to EX-11 and PP-1
-to PP-7, is decided): EX-1 **against the recommendation** (one endpoint per format; request bodies grouped in five
+to PP-7, is decided; EX-11 reversed 2026-12-10, §10): EX-1 **against the recommendation** (one endpoint per format; request bodies grouped in five
 families, amended 2026-12-09; display masks computed by the server, 2026-12-09), EX-8 **against the
 recommendation** (new N5 under random keys at `/n5Data`, no token), the rest as recommended. Nothing here is built.
 
@@ -1042,6 +1042,11 @@ signed-in Jan 5 desktops export over RPC and v1 as today, and 8.1 guests could n
 to close by Jan 5.
 
 _Decided 2026-12-09 (lead architect): EX-11: option (a). The exports server goes to dev as it is ready; the desktop switch comes after Jan 5._
+
+_Decided 2026-12-10 (lead architect): EX-11 reversed, now option (b)._ The exports desktop switch is aimed at the Jan 5, 2027
+release, in NS-6's form (aimed, not held), as part of the goal that the Jan 5 desktop makes no `/api/v0` call (plan
+§5.1.1). The switch's off position is RPC D17 with its v0 completion events; prod's setting is decided Dec 22–26.
+EX-10 is unchanged: `makeRemoteFile` stays live and in the wire gate while any Jan 5 desktop can switch exports off.
 
 **PP-1. Endpoint shape for post-processing.**
 (a) Three endpoints under `{job}/post-processing`, one per operation, indexed by the post-processing times (§5.1).

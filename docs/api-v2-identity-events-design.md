@@ -44,7 +44,13 @@ Every question was decided as recommended; the notes below record what each ruli
 - **ID-8: (a).** `AccessPolicy.rolesOf`, using the `isAdmin` cache.
 - **ID-9: (a).** v1 `getMe` is dropped (build step 1, not step 5); account linking and `processMagicLink` stay on v1.
 - **EV-1: (a).** The v2 events poll becomes the signed-in desktop's heartbeat now (build step 6).
-- **EV-2: (a).** The v0 poll ends once time series and exports have moved to v2. Time-series design TS-5 (decided
+  _Amended 2026-12-10 (lead architect):_ the desktop moves to the v2 events feed **before the release candidate**
+  (about Dec 29), as part of the goal that the Jan 5, 2027 desktop makes no `/api/v0` call (plan §5.1.1). That takes
+  step 6 and step 8 (the end of the v0 poll) before the RC. Step 8 can no longer wait for both other groups to finish:
+  a signed-in session polls v0 `/events` only while the exports or the time-series desktop switch is off, since those
+  are the only paths whose results arrive through v0 (plan §5.1.1, fallback rule 5). With both switches on, it makes
+  no v0 request.
+- **EV-2: (a)**, _amended 2026-12-10 by EV-1's amendment above_. The v0 poll ends once time series and exports have moved to v2. Time-series design TS-5 (decided
   2026-12-09, PR #2488) removed data-job events: the desktop splits long time-series jobs into synchronous windows, so
   time series need no events at all. In practice the v0 poll therefore ends when **exports** move, after the
   2027-01-05 release.
@@ -239,7 +245,8 @@ What this design can do now is make v0 a **side channel**, not the connection's 
 1. **Now (step 6):** the v2 poll is the heartbeat for signed-in sessions: a failed `listMyEvents` counts toward the
    three-in-a-row reconnect, as the signed-out announcement poll already does. The v0 poll goes on in the same loop,
    its failures logged (at most once a minute) and not counted. An `IOException` from v0 no longer disconnects.
-2. **When D16 background and D17 have both moved (step 8):** a signed-in session stops calling `getMessageEvents()`;
+2. **When D16 background and D17 have both moved (step 8):** _(amended 2026-12-10: before the RC, per session, by
+   the export and time-series switches; §0, EV-1)_ a signed-in session stops calling `getMessageEvents()`;
    `V2EventSession.merge` and the broadcast de-duplication go; `RemoteProxyRpcSender.getMessageEvents` and the
    `lastProcessedEventTimestamp` cursor are deleted. The desktop then makes no v0 request.
 3. The server keeps v0 `/events` (and `send-broadcast.sh` keeps working) for 8.1 desktops until telemetry retires it
@@ -341,9 +348,11 @@ Each one PR.
 5. **Auth0 roles unread** (ID-3): the augmentor stops copying `vcellapi.cam.uchc.edu/roles` into the identity (it keeps
    `user` until §10.7 item 2 is built); `RequestLogLine` labels `admin` from `AccessPolicy.isAdmin` or drops the label.
    (v1 `getMe` is removed in step 1, ID-9.) After this, nothing in VCell reads the Auth0 roles claim.
-6. **Events heartbeat on v2** (§5.3 point 1, EV-1).
+6. **Events heartbeat on v2** (§5.3 point 1, EV-1). _Before the RC (2026-12-10)._
 7. VCell-AI, in its repository, when it moves to v2.
-8. **v0 poll removed** (§5.3 point 2, EV-2): after the time-series and Export groups' desktop switches.
+8. **v0 poll removed** (§5.3 point 2, EV-2): after the time-series and Export groups' desktop switches. _Amended 2026-12-10:_ before the RC, polling v0
+   only while either of those switches is off (§0, EV-1). Step 3 (the identity facade, ID-6 and B1) is also needed for
+   the RPC-free goal and had no owner on 2026-12-10 (plan §5.1.1, G8 and G9).
 
 The RPC B1 handler and v0 `/events` stay on the server, wire-compatible, until telemetry retires them (D-24, Phases
 7-8).
