@@ -930,11 +930,6 @@ public boolean isStatusConnected(){
 }
 
 /**
- * Insert the method's description here.
- * Creation date: (5/13/2004 1:54:04 PM)
- * @return UserMetaDbServer
- */
-/**
  * A background post-processing time-series job read over API v2 completes in the facade, not the data service: its
  * DataJobEvent goes to this session's AsynchMessageManager, as the service's did (docs/api-v2-exports-postprocessing-design.md §6).
  */
@@ -944,6 +939,11 @@ private void deliverPostProcessingDataJobEvents(DataSetController controller) {
 	}
 }
 
+/**
+ * Insert the method's description here.
+ * Creation date: (5/13/2004 1:54:04 PM)
+ * @return UserMetaDbServer
+ */
 public synchronized DataSetController getDataSetController() throws DataAccessException {
 	VCellThreadChecker.checkRemoteInvocation();
 	if (dataSetController!=null){

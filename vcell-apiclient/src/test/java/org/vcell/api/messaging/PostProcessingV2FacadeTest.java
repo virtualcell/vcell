@@ -234,6 +234,32 @@ public class PostProcessingV2FacadeTest {
         assertEquals(MessageEvent.DATA_FAILURE, events.get(1).getEventTypeID());
     }
 
+    /** Review finding 1: a re-run between P1 and P2 or P3 is detected, not answered under the old times. */
+    @Test
+    public void resultsChangedBetweenRequestsAreAFailure() {
+        v2.ppImage = t -> new PostProcessingImageValues("fluor", t, TIMES.get(t) + 0.25, "iv", List.of(1.0, 2.0, 3.0, 4.0));
+        DataAccessException values = assertThrows(DataAccessException.class, () -> facade(true).doDataOperation(
+                new DataOperation.DataProcessingOutputDataValuesOP(ID, "fluor",
+                        TimePointHelper.createSingleTimeTimePointHelper(0.5),
+                        DataIndexHelper.createAllDataIndexesDataIndexHelper(), null, null)));
+        assertTrue(values.getMessage().contains("changed while being read"), values.getMessage());
+        v2.ppSeries = q -> {
+            PostProcessingTimeSeries ts = (PostProcessingTimeSeries) Fake.series(q);
+            return new PostProcessingTimeSeries(ts.timeIndexes(), ts.times().stream().map(t -> t + 1).toList(), ts.columns());
+        };
+        DataAccessException series = assertThrows(DataAccessException.class,
+                () -> facade(true).doDataOperation(series(0, 1, 2, null)));
+        assertTrue(series.getMessage().contains("changed while being read"), series.getMessage());
+    }
+
+    /** Review finding 5: an unchecked failure is a DataAccessException, as DataSetControllerImpl wraps it. */
+    @Test
+    public void anUncheckedFailureIsWrappedAsRpcWrapsIt() {
+        DataAccessException e = assertThrows(DataAccessException.class, () -> facade(true).doDataOperation(
+                new DataOperation.DataProcessingOutputTimeSeriesOP(ID, null, null, new double[0])));
+        assertTrue(e.getMessage().startsWith("Datasetcontrollerimpl.doDataOperation error: "), e.getMessage());
+    }
+
     @Test
     public void withoutArrowTheBulkReadsFail() {
         PostProcessingV2Facade f = new PostProcessingV2Facade(rpc, v2, () -> false, () -> true);

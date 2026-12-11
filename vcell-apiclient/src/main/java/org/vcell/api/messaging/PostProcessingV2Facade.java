@@ -69,7 +69,8 @@ public final class PostProcessingV2Facade {
     /** P2 requests in flight for one data-values call. */
     static final int PARALLEL_IMAGES = 4;
 
-    private static final ExecutorService IMAGES = Executors.newFixedThreadPool(PARALLEL_IMAGES, r -> {
+    /** Threads for the P2 reads; each call keeps at most {@link #PARALLEL_IMAGES} of its own in flight. */
+    private static final ExecutorService IMAGES = Executors.newCachedThreadPool(r -> {
         Thread t = new Thread(r, "post-processing-v2");
         t.setDaemon(true);
         return t;
@@ -110,12 +111,30 @@ public final class PostProcessingV2Facade {
 
     public DataOperationResults doDataOperation(DataOperation operation) throws DataAccessException {
         VCDataIdentifier id = operation == null ? null : operation.getVCDataIdentifier();
-        if (!enabled.getAsBoolean() || id == null || id.getClass() != VCSimulationDataIdentifier.class) {
+        boolean postProcessing = operation instanceof DataOperation.DataProcessingOutputInfoOP
+                || operation instanceof DataOperation.DataProcessingOutputDataValuesOP
+                || operation instanceof DataOperation.DataProcessingOutputTimeSeriesOP;
+        if (!postProcessing || !enabled.getAsBoolean() || id == null || id.getClass() != VCSimulationDataIdentifier.class) {
             return rpc.doDataOperation(operation);
         }
         VCSimulationDataIdentifier sim = (VCSimulationDataIdentifier) id;
         long started = System.nanoTime();
         String what = operation.getClass().getSimpleName() + " " + describe(sim);
+        DataOperationResults answer;
+        try {
+            answer = overV2(sim, operation);
+        } catch (RuntimeException e) {
+            // as DataSetControllerImpl.doDataOperation wraps what is not a DataAccessException
+            throw new DataAccessException("Datasetcontrollerimpl.doDataOperation error: " + e.getMessage(), e);
+        }
+        Level level = Boolean.getBoolean(SimulationDataV2Facade.TIMING_PROPERTY) ? Level.INFO : Level.DEBUG;
+        if (lg.isEnabled(level)) {
+            lg.log(level, "data v2 {}: {} ms", what, (System.nanoTime() - started) / 1_000_000);
+        }
+        return answer;
+    }
+
+    private DataOperationResults overV2(VCSimulationDataIdentifier sim, DataOperation operation) throws DataAccessException {
         DataOperationResults answer;
         if (operation instanceof DataOperation.DataProcessingOutputInfoOP infoOp) {
             answer = info(sim, infoOp);
@@ -133,11 +152,7 @@ public final class PostProcessingV2Facade {
             }
             fire(job, MessageEvent.DATA_COMPLETE, sim);
         } else {
-            return rpc.doDataOperation(operation);
-        }
-        Level level = Boolean.getBoolean(SimulationDataV2Facade.TIMING_PROPERTY) ? Level.INFO : Level.DEBUG;
-        if (lg.isEnabled(level)) {
-            lg.log(level, "data v2 {}: {} ms", what, (System.nanoTime() - started) / 1_000_000);
+            throw new IllegalStateException("not a post-processing operation: " + operation.getClass().getName());
         }
         return answer;
     }
@@ -185,34 +200,42 @@ public final class PostProcessingV2Facade {
             }
         }
         String variable = op.getVariableName();
-        List<CompletableFuture<double[]>> reads = new ArrayList<>(indexes.length);
-        for (int timeIndex : indexes) {
-            reads.add(CompletableFuture.supplyAsync(() -> {
-                try {
-                    return image(id, variable, timeIndex);
-                } catch (DataAccessException e) {
-                    throw new CompletionException(e);
-                }
-            }, IMAGES));
-        }
         double[][] values = new double[indexes.length][];
-        for (int i = 0; i < values.length; i++) {
-            try {
-                values[i] = reads.get(i).join();
-            } catch (CompletionException e) {
-                reads.forEach(f -> f.cancel(true));
-                if (e.getCause() instanceof DataAccessException d) {
-                    throw d;
+        // at most PARALLEL_IMAGES of this call's reads in flight; another call does not wait behind them
+        for (int start = 0; start < indexes.length; start += PARALLEL_IMAGES) {
+            int end = Math.min(indexes.length, start + PARALLEL_IMAGES);
+            List<CompletableFuture<double[]>> reads = new ArrayList<>(end - start);
+            for (int i = start; i < end; i++) {
+                int timeIndex = indexes[i];
+                double expectedTime = dto.times().get(timeIndex);
+                reads.add(CompletableFuture.supplyAsync(() -> {
+                    try {
+                        return image(id, variable, timeIndex, expectedTime);
+                    } catch (DataAccessException e) {
+                        throw new CompletionException(e);
+                    }
+                }, IMAGES));
+            }
+            for (int i = start; i < end; i++) {
+                try {
+                    values[i] = reads.get(i - start).join();
+                } catch (CompletionException | java.util.concurrent.CancellationException e) {
+                    reads.forEach(f -> f.cancel(true));
+                    Throwable cause = e.getCause() == null ? e : e.getCause();
+                    if (cause instanceof DataAccessException d) {
+                        throw d;
+                    }
+                    throw new DataAccessException("Reading post-processing image " + variable + " of " + describe(id)
+                            + " failed: " + cause, cause);
                 }
-                throw new DataAccessException("Reading post-processing image " + variable + " of " + describe(id)
-                        + " failed: " + e.getCause(), e.getCause());
             }
         }
         return new DataOperationResults.DataProcessingOutputDataValues(id, variable, op.getTimePointHelper(),
                 op.getDataIndexHelper(), values);
     }
 
-    private double[] image(VCSimulationDataIdentifier id, String variable, int timeIndex) throws DataAccessException {
+    private double[] image(VCSimulationDataIdentifier id, String variable, int timeIndex, double expectedTime)
+            throws DataAccessException {
         SimulationDataClient.Answer<PostProcessingImageValues> answer;
         try {
             answer = v2.getPostProcessingImage(id.getSimulationKey().toString(), id.getJobIndex(), variable, timeIndex,
@@ -221,6 +244,11 @@ public final class PostProcessingV2Facade {
             throw noOutputOr(id, e, "Reading post-processing image " + variable + " of " + describe(id) + " failed");
         }
         PostProcessingImageValues v = answer.body();
+        if (v != null && variable.equals(v.variable()) && v.timeIndex() == timeIndex
+                && Double.compare(v.time(), expectedTime) != 0) {
+            // the post-processing file changed between P1 and P2 (a re-run): the index names another time now
+            throw changed(id);
+        }
         if (v == null || !variable.equals(v.variable()) || v.timeIndex() != timeIndex) {
             throw new DataAccessException("Reading post-processing image " + variable + " of " + describe(id)
                     + " failed: the server answered " + (v == null ? "nothing" : v.variable() + " at " + v.timeIndex()));
@@ -280,9 +308,15 @@ public final class PostProcessingV2Facade {
         } catch (ApiException e) {
             throw noOutputOr(id, e, "Reading the post-processing time series of " + describe(id) + " failed");
         }
+        PostProcessingTimeSeries body = answer.body();
+        if (body != null && (!selected.equals(body.timeIndexes())
+                || !selected.stream().map(dto.times()::get).toList().equals(body.times()))) {
+            // the post-processing file changed between P1 and P3 (a re-run)
+            throw changed(id);
+        }
         try {
             return new DataOperationResults.DataProcessingOutputTimeSeriesValues(id,
-                    PostProcessingMapper.toResults(answer.body(), variables, indices));
+                    PostProcessingMapper.toResults(body, variables, indices));
         } catch (IllegalArgumentException | NullPointerException e) {
             throw new DataAccessException("Reading the post-processing time series of " + describe(id)
                     + " failed: the answer could not be read (" + e.getMessage() + ")", e);
@@ -354,6 +388,12 @@ public final class PostProcessingV2Facade {
 
     private static DataAccessException noOutputOr(VCSimulationDataIdentifier id, ApiException e, String what) {
         return isNoOutput(e) ? noOutput(id) : SimulationDataV2Facade.failure(what, e);
+    }
+
+    /** The post-processing results changed while one operation read them (RPC reads the file once). */
+    static DataAccessException changed(VCSimulationDataIdentifier id) {
+        return new DataAccessException("Reading the post-processing results of " + describe(id) + " failed: they "
+                + "changed while being read (the simulation was run again); try again");
     }
 
     /** RPC's answer for data values or a time series of results without a post-processing file. */

@@ -193,7 +193,6 @@ public interface SimulationDataClient {
         throw new UnsupportedOperationException("getNfsimSpecies");
     }
 
-    /** The session's generated client, with gzip. */
     // post-processing results (docs/api-v2-exports-postprocessing-design.md §5: P1-P3, RPC D18). Defaults refuse, as above.
 
     default Answer<org.vcell.api.dto.data.PostProcessingInfo> getPostProcessingInfo(String simulationId, int jobIndex)
@@ -212,6 +211,7 @@ public interface SimulationDataClient {
         throw new UnsupportedOperationException("queryPostProcessingTimeSeries");
     }
 
+    /** The session's generated client, with gzip. */
     static SimulationDataClient of(VCellApiClient apiClient) {
         return over(apiClient::getApiClient, true);
     }
