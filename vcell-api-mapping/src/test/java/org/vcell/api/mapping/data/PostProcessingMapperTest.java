@@ -260,6 +260,9 @@ public class PostProcessingMapperTest {
             assertEquals(PostProcessingMapper.STATISTICS_FROM_PARAM, errors.get(0).field());
         }
         assertEquals(3, PostProcessingMapper.statisticsFromOf("3"));
+        assertEquals(1, PostProcessingMapper.statisticsFromOf("00000000001"), "leading zeros");
+        assertEquals(0, PostProcessingMapper.statisticsFromOf("000"));
+        assertEquals(null, PostProcessingMapper.statisticsFromOf("\uff13"), "ASCII digits only");
     }
 
     @Test

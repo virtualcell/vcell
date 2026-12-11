@@ -98,8 +98,10 @@ public final class PostProcessingMapper {
 
     /**
      * P1's query parameter: the statistics' values start at this post-processing time index and carry as many whole
-     * times as fit within {@code json-max-values} (a page); at or past the last time, the statistics' names and units
-     * without values. Absent, every value (or {@code 413} over the limit), as before.
+     * times as fit within {@code json-max-values} with the times themselves (a page; every statistic has the same
+     * number, n, the values of times [from, from + n)); at or past the last time, the statistics' names and units
+     * without values. A client paging checks that every page has the same {@code postProcessingVersion}. Absent, every
+     * value (or {@code 413} over the limit), as before.
      */
     public static final String STATISTICS_FROM_PARAM = "statisticsFromTimeIndex";
 
@@ -117,10 +119,14 @@ public final class PostProcessingMapper {
 
     /** {@value #STATISTICS_FROM_PARAM}'s value, or null when it is not a whole number from 0. */
     public static Integer statisticsFromOf(String from) {
-        if (from == null || from.isEmpty() || from.length() > 10 || !from.chars().allMatch(Character::isDigit)) {
+        if (from == null || from.isEmpty() || !from.chars().allMatch(c -> c >= '0' && c <= '9')) {
             return null;
         }
-        long v = Long.parseLong(from);
+        String digits = from.replaceFirst("^0+(?=.)", "");
+        if (digits.length() > 10) {
+            return null;
+        }
+        long v = Long.parseLong(digits);
         return v > Integer.MAX_VALUE ? null : (int) v;
     }
 

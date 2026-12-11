@@ -8806,10 +8806,13 @@ paths:
       - name: statisticsFromTimeIndex
         in: query
         description: "Optional. The statistics' values start at this post-processing\
-          \ time index and carry as many whole times as fit in one response (the values\
-          \ lists say how many); at or past the last time, the statistics' names and\
-          \ units without values (the times and images alone). Absent: every value,\
-          \ or 413 if they do not fit."
+          \ time index and carry as many whole times as fit in one response: every\
+          \ statistic has the same number n of values, those of times from to from\
+          \ + n - 1, so the next page starts at from + n; check that every page has\
+          \ the same postProcessingVersion (the results did not change between pages).\
+          \ At or past the last time, the statistics' names and units without values\
+          \ (the times and images alone). Absent: every value, or 413 if they do not\
+          \ fit."
         schema:
           minimum: 0
           type: integer

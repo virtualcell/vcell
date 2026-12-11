@@ -116,24 +116,35 @@ public final class PostProcessingReader {
                 abandoned(reservation);
                 long values = PostProcessingMapper.statisticValueCount(info);
                 PostProcessingInfo dto;
+                int channels = PostProcessingMapper.statisticCount(info);
+                int times = info.getVariableTimePoints() == null ? 0 : info.getVariableTimePoints().length;
                 if (from == null) {
                     if (values > jsonMaxValues) {
                         throw new ProblemException(ProblemType.TOO_LARGE, "The post-processing results have " + values
-                                + " statistic values, more than the " + jsonMaxValues + " one response may carry. Ask "
-                                + "for them a page at a time with " + PostProcessingMapper.STATISTICS_FROM_PARAM + ".");
+                                + " statistic values, more than the " + jsonMaxValues + " one response may carry. "
+                                + (fitsAPage(channels, times) ? "Ask for them a page at a time with "
+                                + PostProcessingMapper.STATISTICS_FROM_PARAM + "." : "Export the results instead."));
                     }
                     dto = PostProcessingMapper.toDto(info, infoVersion(dataset, fingerprint));
                 } else {
-                    int channels = PostProcessingMapper.statisticCount(info);
-                    int perPage = PostProcessingMapper.statisticTimesPerPage(channels, jsonMaxValues);
-                    if ((long) channels > jsonMaxValues) {
-                        throw new ProblemException(ProblemType.TOO_LARGE, "The post-processing results have " + channels
-                                + " statistics, more than the " + jsonMaxValues + " values one response may carry for a "
-                                + "single time. Export the results instead.");
+                    // a page: whole times, the times themselves counted (every page carries them); the statistics read
+                    // for each page are bounded by what one unknown-size read may hold (each page reads them all)
+                    if (!fitsAPage(channels, times) || 8 * values > unknownSize(reservation)) {
+                        throw new ProblemException(ProblemType.TOO_LARGE, "The post-processing results have " + times
+                                + " times and " + channels + " statistics (" + values + " values): more than one "
+                                + "response may page through. Export the results instead.");
                     }
+                    for (String name : info.getVariableNames()) {
+                        double[] v = info.getVariableStatValues() == null ? null : info.getVariableStatValues().get(name);
+                        if (v != null && v.length != times) {
+                            throw new DataAccessException("post-processing statistic " + name + " has " + v.length
+                                    + " values for " + times + " times");
+                        }
+                    }
+                    int perPage = PostProcessingMapper.statisticTimesPerPage(channels, jsonMaxValues - times);
                     dto = PostProcessingMapper.toDto(info, infoVersion(dataset, fingerprint), from,
                             (int) Math.min(Integer.MAX_VALUE, (long) from + perPage));
-                    values = 0;
+                    values = times;
                     for (var st : dto.statistics()) {
                         values += st.values().size();
                     }
@@ -313,6 +324,11 @@ public final class PostProcessingReader {
                     + r.getClass().getSimpleName());
         }
         return info;
+    }
+
+    /** Whether a page of one time fits: the times, then one value of each statistic, within {@code json-max-values}. */
+    private boolean fitsAPage(int channels, int times) {
+        return (long) times + channels <= jsonMaxValues;
     }
 
     private long unknownSize(ByteReservations.Reservation reservation) {

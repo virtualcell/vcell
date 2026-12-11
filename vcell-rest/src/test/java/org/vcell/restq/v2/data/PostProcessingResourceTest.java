@@ -725,9 +725,13 @@ public class PostProcessingResourceTest {
         if (channels == 0 || times < 2) {
             return;
         }
-        // a limit of a bit more than two times' values: pages of two times
-        store.setPostProcessingLimitsForTesting(1L << 40, 1L << 40, 2L * channels + 1);
-        assertProblem(as(Caller.BOB).get(info(sim)), 413, ProblemType.TOO_LARGE);
+        // a limit of the times plus a bit more than two times' values: pages of two times
+        long limit = times + 2L * channels + 1;
+        store.setPostProcessingLimitsForTesting(1L << 40, 1L << 40, limit);
+        if ((long) channels * times > limit) {
+            // the negative control: without the parameter the same limit refuses
+            assertProblem(as(Caller.BOB).get(info(sim)), 413, ProblemType.TOO_LARGE);
+        }
         List<List<Double>> merged = new ArrayList<>();
         whole.statistics().forEach(st -> merged.add(new ArrayList<>()));
         int pages = 0;
@@ -736,6 +740,9 @@ public class PostProcessingResourceTest {
                     PostProcessingInfo.class);
             int n = page.statistics().get(0).values().size();
             assertEquals(Math.min(2, times - from), n, name + " page at " + from);
+            assertEquals(whole.postProcessingVersion(), page.postProcessingVersion());
+            int pageSize = n;
+            assertTrue(page.statistics().stream().allMatch(st -> st.values().size() == pageSize), name);
             for (int c = 0; c < channels; c++) {
                 merged.get(c).addAll(page.statistics().get(c).values());
             }
@@ -745,8 +752,8 @@ public class PostProcessingResourceTest {
         for (int c = 0; c < channels; c++) {
             assertEquals(whole.statistics().get(c).values(), merged.get(c), name + " " + whole.statistics().get(c).name());
         }
-        // more statistics than the limit at one time: 413 even a page at a time
-        store.setPostProcessingLimitsForTesting(1L << 40, 1L << 40, channels - 1L);
+        // the times and one time's statistics over the limit: 413 even a page at a time
+        store.setPostProcessingLimitsForTesting(1L << 40, 1L << 40, times + channels - 1L);
         assertProblem(as(Caller.BOB).get(info(sim) + param + "0"), 413, ProblemType.TOO_LARGE);
         store.setPostProcessingLimitsForTesting(null, null, null);
         for (String bad : List.of("-1", "x", "1.5")) {

@@ -169,9 +169,12 @@ public class PostProcessingResource {
                     example = "\"51be0f9a2c7d4e18\"")
             @HeaderParam(HttpHeaders.IF_NONE_MATCH) String ifNoneMatch,
             @Parameter(name = PostProcessingMapper.STATISTICS_FROM_PARAM, description = "Optional. The statistics' values "
-                    + "start at this post-processing time index and carry as many whole times as fit in one response "
-                    + "(the values lists say how many); at or past the last time, the statistics' names and units "
-                    + "without values (the times and images alone). Absent: every value, or 413 if they do not fit.",
+                    + "start at this post-processing time index and carry as many whole times as fit in one response: "
+                    + "every statistic has the same number n of values, those of times from to from + n - 1, so the "
+                    + "next page starts at from + n; check that every page has the same postProcessingVersion (the "
+                    + "results did not change between pages). At or past the last time, the statistics' names and "
+                    + "units without values (the times and images alone). Absent: every value, or 413 if they do not "
+                    + "fit.",
                     schema = @Schema(type = SchemaType.INTEGER, minimum = "0", example = "0"))
             @QueryParam(PostProcessingMapper.STATISTICS_FROM_PARAM) String statisticsFrom,
             @Context HttpHeaders headers) throws DataAccessException, SQLException {
