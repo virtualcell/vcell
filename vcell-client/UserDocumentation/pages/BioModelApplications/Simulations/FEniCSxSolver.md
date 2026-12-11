@@ -29,7 +29,7 @@ A **new** simulation in a moving-boundary application uses FEniCSx when FEniCSx 
 (see [What FEniCSx supports](#what-fenicsx-supports)), and the Moving Boundary solver otherwise:
 for example with more than one moving membrane, with a species that does not diffuse, in 1D,
 when the math predates the membrane's `Dilution` setting, or on a 3D image geometry with species
-outside the moving compartment. The same holds
+outside the moving compartment or on its membrane. The same holds
 for a new simulation in a MathModel whose math has a moving membrane. The new simulation starts
 with the same settings it would have if you had chosen FEniCSx in the **Solver** tab yourself.
 

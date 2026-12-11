@@ -378,6 +378,13 @@ public class FenicsSolver extends SimpleCompiledSolver {
 	 * than one subdomain; with one moving membrane that means any equation off the front's inside compartment.
 	 * (Species outside the front alone are refused by the solver on any geometry, the single-domain path solving
 	 * only the volume the front encloses; on a 3D image this refusal names them first.)
+	 * <p>
+	 * Two cases where this is stricter than vcell-fenics 0.3.0's code, and deliberately so: species on the moving
+	 * membrane alone (one subdomain, so the solver's single-domain path, which its runner does not refuse, though ADR
+	 * 025 decision 3 lists membrane species as refused), and a MathModel whose {@code MembraneSubDomain} names the
+	 * enclosed volume as its outside compartment ("inside" here is the math's naming; the solver finds the volume
+	 * the front encloses). Refusing them before the run costs nothing that runs today: every image moving-boundary
+	 * simulation was refused before vcell-fenics 0.3.0.
 	 *
 	 * @return the refusal, or null when the geometry is not a 3D image or every species is inside the front
 	 */

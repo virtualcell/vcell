@@ -287,7 +287,7 @@ cytosolic field (vcell-fenics `cross_validation/README.md`).
   images is `sha-a651c4b`, and `sha-cf08ec2` fixes a segfault it had meshing 3D images on Linux.
   *(2026-12-11: superseded. The default image is now the release `vcell-fenics:0.3.0`, which also runs moving
   boundaries on image geometries (vcell-fenics ADR 025), so image geometries in moving-boundary applications are
-  no longer refused, except a 3D image with species outside the moving compartment.)*
+  no longer refused, except a 3D image with species outside the moving compartment or on its membrane.)*
 
 ## 3D moving boundaries (V-3D)
 
