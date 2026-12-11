@@ -41,6 +41,7 @@ import cbit.vcell.model.DBFormalSpecies;
 import cbit.vcell.model.FormalSpeciesType;
 import cbit.vcell.model.ReactionDescription;
 import cbit.vcell.model.ReactionQuerySpec;
+import cbit.vcell.resource.ClientIdentification;
 import cbit.vcell.model.ReactionStepInfo;
 
 /**
@@ -234,6 +235,7 @@ public class DictionaryV2FacadeTest {
 
     private HttpServer server;
     private final List<String> httpPaths = Collections.synchronizedList(new ArrayList<>());
+    private final List<String> httpQueries = Collections.synchronizedList(new ArrayList<>());
 
     @AfterEach
     public void stop() {
@@ -246,7 +248,8 @@ public class DictionaryV2FacadeTest {
     private LocalUserMetaDbServerMessaging messaging() throws Exception {
         server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
         server.createContext("/api/v2/dictionary", exchange -> {
-            httpPaths.add(exchange.getRequestURI().getPath() + " " + exchange.getRequestHeaders().getFirst("Authorization"));
+            httpPaths.add(exchange.getRequestURI().getPath() + " " + exchange.getRequestHeaders().getFirst(ClientIdentification.CLIENT_HEADER));
+            httpQueries.add(String.valueOf(exchange.getRequestURI().getRawQuery()));
             boolean model = exchange.getRequestURI().getPath().endsWith("/model");
             byte[] bytes = (model ? "<Model Name=\"m\"/>" : "{\"items\":[],\"truncated\":false}").getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", model ? "application/xml" : "application/json");
@@ -283,8 +286,17 @@ public class DictionaryV2FacadeTest {
         System.setProperty(DictionaryV2Facade.SWITCH_PROPERTY, "true");
         LocalUserMetaDbServerMessaging m = messaging();
         assertNull(m.getDatabaseSpecies("%ATP%", false, FormalSpeciesType.compound, ALL_COMPOUND_FIELDS, 200, false));
-        assertNull(m.getUserReactionDescriptions(new ReactionQuerySpec("%a%", null)));
+        assertNull(m.getUserReactionDescriptions(new ReactionQuerySpec("%A%", null, null, null, "%B%", null)));
         assertEquals("<Model Name=\"m\"/>", m.getReactionStepAsModel(new KeyValue("91")));
+        // the generated client's parameters land on the right query names, and every call, the hand-built VCML read
+        // included, goes through the connection's request interceptors (identification here; the sign-in's token
+        // interceptor is chained after it on a signed-in connection)
+        java.util.Set<String> compounds = java.util.Set.of(httpQueries.get(0).split("&"));
+        assertEquals(java.util.Set.of("pattern=%25ATP%25", "field=name", "field=kegg-id", "field=cas-id", "field=formula",
+                "limit=200", "scope=all"), compounds);
+        assertEquals(java.util.Set.of("reactantName=%25A%25", "productName=%25B%25", "limit=5000"),
+                java.util.Set.of(httpQueries.get(1).split("&")));
+        assertTrue(httpPaths.stream().allMatch(p -> p.endsWith(" " + ClientIdentification.DESKTOP_CLIENT_NAME)), httpPaths.toString());
         assertEquals(List.of("/api/v2/dictionary/compounds", "/api/v2/dictionary/reactions",
                 "/api/v2/dictionary/reactions/91/model"), httpPaths.stream().map(p -> p.split(" ")[0]).toList());
         assertEquals(List.of(), rpcCalls);

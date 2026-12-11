@@ -31,8 +31,11 @@ import org.vcell.restclient.api.DictionaryApi;
  */
 public interface DictionaryClient {
 
-    /** Read timeout of every dictionary call: a search reads the dictionary tables or the saved reactions. */
-    Duration READ_TIMEOUT = Duration.ofSeconds(60);
+    /**
+     * Read timeout of every dictionary call: a search reads the dictionary tables or every readable saved reaction.
+     * RPC's, so a search that finished over RPC finishes here ({@code AbstractRpcServerProxy}, 120 s).
+     */
+    Duration READ_TIMEOUT = Duration.ofSeconds(120);
 
     /** {@code GET …/compounds}. */
     DictionaryCompounds listCompounds(String pattern, List<String> fields, String scope, int limit) throws ApiException;
