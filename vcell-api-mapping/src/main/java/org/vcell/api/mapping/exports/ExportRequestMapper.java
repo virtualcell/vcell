@@ -228,9 +228,10 @@ public final class ExportRequestMapper {
     // ExportSpecs -> request (desktop)
 
     /**
-     * The v2 request of the desktop's RPC export specification. Throws {@link IllegalArgumentException} (or its
-     * subclass {@link ExportSelectionMapper.UnsupportedSelectionException}) for a specification v2 does not carry:
-     * the caller then uses the RPC path.
+     * The v2 request of the desktop's RPC export specification, without {@code functions} (the facade adds the
+     * user's functions from the {@code OutputContext}). Throws {@link IllegalArgumentException} (or its subclass
+     * {@link ExportSelectionMapper.UnsupportedSelectionException}) for a specification v2 does not carry; the
+     * facade reports it as an error (design §6: no RPC fallback once the switch is on).
      */
     public static ExportCall toRequest(ExportSpecs specs) {
         String path = ExportFormats.path(specs.getFormat());
@@ -296,13 +297,27 @@ public final class ExportRequestMapper {
             case PDE_PARTICLE_DATA -> particles = true;
             default -> throw new IllegalArgumentException("table data type " + s.getDataType() + " is not offered by v2");
         }
+        if (particles) {
+            // the particle exporter reads only the export's own data identifier (ASCIIExporter.exportParticleData)
+            VCSimulationDataIdentifier vcd = (VCSimulationDataIdentifier) specs.getVCDataIdentifier();
+            TableSimulation viewed = new TableSimulation(vcd.getVcSimID().getSimulationKey().toString(), List.of(vcd.getJobIndex()),
+                    ids[0].getSimulationName(), null, null);
+            return new TableExportRequest(List.of(viewed), variables, begin, end, null, TableDataType.PARTICLES, null,
+                    s.getSwitchRowsColumns(), specs.getFormat() == ExportFormat.HDF5 ? null : CsvLayout.VAR_TIME_VAL,
+                    specs.getContextName(), labels);
+        }
         List<TableSimulation> simulations = new ArrayList<>(ids.length);
         int[] multiple = s.getExportMultipleParamScans();
         for (SimNameSimDataID id : ids) {
             ExportParamScanInfo info = id.getExportParamScanInfo();
             List<Integer> jobs = new ArrayList<>();
             if (multiple != null && info != null) {
-                for (int m : multiple) jobs.add(info.getParamScanJobIndexes()[m]);
+                for (int m : multiple) {
+                    if (m < 0 || m >= info.getParamScanJobIndexes().length) {
+                        throw new IllegalArgumentException("scan index " + m + " is outside simulation '" + id.getSimulationName() + "'");
+                    }
+                    jobs.add(info.getParamScanJobIndexes()[m]);
+                }
             } else {
                 jobs.add(id.getDefaultJobIndex());
             }
@@ -312,7 +327,8 @@ public final class ExportRequestMapper {
                 names = Arrays.asList(info.getParamScanConstantNames());
                 values = new ArrayList<>();
                 for (int job : jobs) {
-                    String[] row = info.getParamScanConstantValues()[job];
+                    String[][] all = info.getParamScanConstantValues();
+                    String[] row = all != null && job >= 0 && job < all.length ? all[job] : null;
                     values.add(row == null ? null : Arrays.asList(row));
                 }
             }

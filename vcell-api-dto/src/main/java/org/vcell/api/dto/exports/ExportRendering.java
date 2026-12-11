@@ -12,7 +12,7 @@ public record ExportRendering(
         @Schema(required = true) ExportMirroring mirroring,
         @Schema(required = true, description = "The outline thickness of volume variables at membranes, in pixels.", minimum = "0") int outlineThickness,
         @Schema(required = true, description = "Pixels per mesh element.", minimum = "1") int imageScale,
-        @Schema(required = true, description = "The membranes' drawing scale.", minimum = "1") int membraneScale,
+        @Schema(required = true, description = "The membranes' drawing scale; 0 when no membrane variable is drawn.", minimum = "0") int membraneScale,
         @Schema(required = true) ExportMeshMode meshMode,
         @Schema(required = true, description = "Whether all variables are drawn into one image.") boolean overlay,
         @Schema(required = true) ExportParticleMode particleMode) {

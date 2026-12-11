@@ -159,6 +159,56 @@ public class ExportRequestValidatorTest {
         options("ply", volume(null, null, null, List.of(DISPLAY)), "displays");
     }
 
+    // ---- review findings (PR #2561)
+
+    @Test
+    public void membraneScaleZeroIsTheDesktopsVolumeOnlyValue() {
+        ExportRendering volumeOnly = new ExportRendering(List.of(DISPLAY, DISPLAY), ExportMirroring.NONE, 1, 1, 0,
+                ExportMeshMode.NORMAL, false, ExportParticleMode.NONE);
+        ok("gif", image(SLICE, volumeOnly, null));
+        ExportRendering negative = new ExportRendering(List.of(DISPLAY, DISPLAY), ExportMirroring.NONE, 1, 1, -1,
+                ExportMeshMode.NORMAL, false, ExportParticleMode.NONE);
+        error("gif", image(SLICE, negative, null), "rendering.membraneScale", FieldError.OUT_OF_RANGE);
+    }
+
+    @Test
+    public void severalSimulationsWithOneJobEachMayDiffer() {
+        // the desktop: the viewed job of a scan, and job 0 of a simulation without a scan
+        ok("csv", table(List.of(sim("12", 3), sim("13", 0)), TableDataType.VARIABLES, SLICE, CsvLayout.VAR_TIME_VAL));
+        options("csv", table(List.of(sim("12", 0, 1), sim("13", 0, 2)), TableDataType.VARIABLES, SLICE, CsvLayout.VAR_TIME_VAL),
+                "simulations[1].jobIndexes");
+        options("csv", table(List.of(sim("12", 0), sim("13", 0, 1)), TableDataType.VARIABLES, SLICE, CsvLayout.VAR_TIME_VAL),
+                "simulations[1].jobIndexes");
+    }
+
+    @Test
+    public void particlesAreCsvOnly() {
+        options("hdf5", table(List.of(sim("12", 0)), TableDataType.PARTICLES, null, null), "dataType");
+    }
+
+    @Test
+    public void membraneRunAgainstItsDirectionOnAnOpenCurve() {
+        List<ExportPoint> five = List.of(new ExportPoint(0, 0, 0), new ExportPoint(1, 0, 0), new ExportPoint(2, 0, 0),
+                new ExportPoint(3, 0, 0), new ExportPoint(4, 0, 0));
+        List<Integer> four = List.of(7, 8, 9, 10);
+        for (boolean closed : List.of(false, true)) {
+            List<Integer> indexes = closed ? List.of(7, 8, 9, 10, 11) : four;
+            for (int[] run : new int[][] {{1, 3}, {3, 1}, {2, 2}}) {
+                for (boolean negative : List.of(false, true)) {
+                    TableExportRequest r = table(List.of(sim("12", 0)), TableDataType.VARIABLES, new ExportSelections(List.of(
+                            new org.vcell.api.dto.exports.MembraneCurveSelection(org.vcell.api.dto.exports.MembraneCurveSelection.KIND, "m",
+                                    five.get(0), five.get(4), five, closed, indexes, run[0], run[1], negative, SelectionVariableKind.MEMBRANE))),
+                            CsvLayout.VAR_TIME_VAL);
+                    boolean bad = !closed && ((run[0] < run[1] && negative) || (run[0] > run[1] && !negative));
+                    List<FieldError> e = ExportRequestValidator.validate("csv", r);
+                    assertEquals(bad, e.stream().anyMatch(f -> f.field().endsWith(".directionNegative")),
+                            "closed " + closed + " run " + run[0] + "->" + run[1] + " negative " + negative + ": " + e);
+                    if (!bad) assertEquals(List.of(), e);
+                }
+            }
+        }
+    }
+
     @Test
     public void unknownKindsFromJson() throws Exception {
         ObjectMapper json = new ObjectMapper();

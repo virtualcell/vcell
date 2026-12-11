@@ -39,7 +39,7 @@ import org.vcell.util.Coordinate;
  */
 public final class ExportSelectionMapper {
 
-    /** A selection this mapper cannot express: answered {@code 400 unsupported-selection}, or the desktop's RPC fallback. */
+    /** A selection this mapper cannot express: on the server {@code 400 unsupported-selection}; on the desktop, an error. */
     public static final class UnsupportedSelectionException extends IllegalArgumentException {
         public UnsupportedSelectionException(String message) {
             super(message);

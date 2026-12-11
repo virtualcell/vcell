@@ -99,17 +99,23 @@ public final class ExportRequestValidator {
             if (simsOk && (sims.size() != 1 || sims.get(0).jobIndexes().size() != 1)) {
                 options(e, "simulations", "A particles table reads one simulation and one job.");
             }
+            if (format == ExportFormat.HDF5) {
+                // ASCIIExporter writes particles as CSV only; the HDF5 path would read its output as a file name
+                options(e, "dataType", "Particles are exported as CSV only.");
+            }
         } else if (r.dataType() == TableDataType.VARIABLES) {
             if (r.geometry() == null) {
                 options(e, "geometry", "A variables table needs a geometry: selections, slice or full.");
             } else {
                 geometry("geometry", r.geometry(), true, true, true, e);
             }
-            if (simsOk && sims.size() > 1) {
+            // the exporter applies one list of scan jobs to every simulation (ASCIIExporter :659-669); with one job each,
+            // every simulation reads its own (the desktop sends the viewed job of a scan and job 0 of a simulation without)
+            if (simsOk && sims.size() > 1 && sims.stream().anyMatch(t -> t.jobIndexes().size() > 1)) {
                 List<Integer> first = sims.get(0).jobIndexes();
                 for (int i = 1; i < sims.size(); i++) {
                     if (!first.equals(sims.get(i).jobIndexes())) {
-                        options(e, "simulations[" + i + "].jobIndexes", "With several simulations, every one lists the same jobs.");
+                        options(e, "simulations[" + i + "].jobIndexes", "With several jobs per simulation, every simulation lists the same jobs.");
                     }
                 }
             }
@@ -350,6 +356,12 @@ public final class ExportRequestValidator {
             int segments = membrane(at, m.membraneCurve(), m.membraneCurveClosed(), m.membraneIndexes(), m.variableKind(), e);
             segment(at + ".beginSegment", m.beginSegment(), segments, e);
             segment(at + ".endSegment", m.endSegment(), segments, e);
+            // CurveSelectionInfo refuses, on an open curve, a run against its direction ("curve selection is corrupted")
+            if (segments >= 0 && !m.membraneCurveClosed()
+                    && ((m.beginSegment() < m.endSegment() && m.directionNegative()) || (m.beginSegment() > m.endSegment() && !m.directionNegative()))) {
+                e.add(new FieldError(at + ".directionNegative", FieldError.INVALID_VALUE,
+                        "On an open membrane curve, a run from a lower to a higher segment is not negative, and the reverse is."));
+            }
         } else {
             e.add(new FieldError(at + ".kind", FieldError.UNSUPPORTED_SELECTION,
                     "Must be volume-point, volume-curve, membrane-point or membrane-curve."));
@@ -427,7 +439,8 @@ public final class ExportRequestValidator {
         }
         if (g.outlineThickness() < 0) e.add(new FieldError("rendering.outlineThickness", FieldError.OUT_OF_RANGE, "0 or more."));
         if (g.imageScale() < 1) e.add(new FieldError("rendering.imageScale", FieldError.OUT_OF_RANGE, "1 or more."));
-        if (g.membraneScale() < 1) e.add(new FieldError("rendering.membraneScale", FieldError.OUT_OF_RANGE, "1 or more."));
+        // 0 when no membrane variable is drawn (MediaSettingsPanel disables the slider and sends 0)
+        if (g.membraneScale() < 0) e.add(new FieldError("rendering.membraneScale", FieldError.OUT_OF_RANGE, "0 or more."));
     }
 
     private static void displays(String at, List<ExportDisplay> displays, List<String> variables, List<FieldError> e) {

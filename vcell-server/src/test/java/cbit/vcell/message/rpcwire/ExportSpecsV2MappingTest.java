@@ -211,6 +211,66 @@ public class ExportSpecsV2MappingTest {
     }
 
     @Test
+    public void membraneDirectionRuleMatchesCurveSelectionInfo() throws Exception {
+        // the validator's rule for begin/end/direction agrees with what CurveSelectionInfo can actually run
+        for (boolean closed : List.of(false, true)) {
+            SampledCurve curve = new SampledCurve(new Coordinate[] {new Coordinate(0, 0, 0), new Coordinate(1, 0, 0),
+                    new Coordinate(2, 0, 0), new Coordinate(3, 0, 0), new Coordinate(4, 0, 0)});
+            curve.setClosed(closed);
+            int segments = curve.getSegmentCount();
+            List<org.vcell.api.dto.exports.ExportPoint> points = new ArrayList<>();
+            for (int i = 0; i < 5; i++) points.add(new org.vcell.api.dto.exports.ExportPoint(i, 0, 0));
+            List<Integer> indexes = new ArrayList<>();
+            for (int i = 0; i < segments; i++) indexes.add(i);
+            for (int begin = 0; begin < segments; begin++) {
+                for (int end = 0; end < segments; end++) {
+                    for (boolean negative : List.of(false, true)) {
+                        boolean runs;
+                        try {
+                            new CurveSelectionInfo(curve, begin, end, negative).getSegmentsInSelectionOrder();
+                            runs = true;
+                        } catch (RuntimeException e) {
+                            runs = false;
+                        }
+                        TableExportRequest r = new TableExportRequest(List.of(new org.vcell.api.dto.exports.TableSimulation("12", List.of(0), null, null, null)),
+                                List.of("Ca"), 0, 0, null, org.vcell.api.dto.exports.TableDataType.VARIABLES,
+                                new ExportSelections(List.of(new org.vcell.api.dto.exports.MembraneCurveSelection(
+                                        org.vcell.api.dto.exports.MembraneCurveSelection.KIND, "m", points.get(0), points.get(4), points, closed,
+                                        indexes, begin, end, negative, org.vcell.api.dto.exports.SelectionVariableKind.MEMBRANE))),
+                                false, org.vcell.api.dto.exports.CsvLayout.VAR_TIME_VAL, null, null);
+                        boolean accepted = ExportRequestValidator.validate("csv", r).isEmpty();
+                        assertEquals(runs, accepted, "closed " + closed + " " + begin + "->" + end + " negative " + negative);
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    public void particleTableReadsTheViewedJob() throws Exception {
+        // the desktop picked another simulation in "Select Simulations"; the particle exporter reads the viewed one
+        SimNameSimDataID other = new SimNameSimDataID("other", new cbit.vcell.solver.VCSimulationIdentifier(
+                new org.vcell.util.document.KeyValue("999"), RpcWireSamples.USER), null);
+        ExportSpecs specs = RpcWireSamples.export(ExportFormat.CSV,
+                new ASCIISpecs(new SimNameSimDataID[] {other}, ExportEnums.ExportableDataType.PDE_PARTICLE_DATA, ExportFormat.CSV, null,
+                        ASCIISpecs.CsvRoiLayout.var_time_val, false, false),
+                new GeometrySpecs(null, 2, 0, ExportEnums.GeometryMode.GEOMETRY_FULL), labels(null));
+        TableExportRequest r = (TableExportRequest) ExportRequestMapper.toRequest(specs).body();
+        assertEquals(List.of(RpcWireSamples.VCDATA_ID.getVcSimID().getSimulationKey().toString()),
+                r.simulations().stream().map(org.vcell.api.dto.exports.TableSimulation::simulationId).toList());
+        assertEquals(List.of(0), r.simulations().get(0).jobIndexes());
+        assertEquals(List.of(), ExportRequestValidator.validate("csv", r));
+    }
+
+    @Test
+    public void volumeOnlyImageWithMembraneScaleZero() throws Exception {
+        roundTrip(RpcWireSamples.export(ExportFormat.GIF, new ImageSpecs(new DisplayPreferences[] {RpcWireSamples.prefs(), RpcWireSamples.prefs()}, ExportFormat.GIF,
+                        ExportEnums.CompressionFormats.COMPRESSED_GIF_DEFAULT, ExportEnums.MirroringMethod.NO_MIRRORING, 0.0, 0, 1, 2, 0, 0, 1.0f, false, 0),
+                new GeometrySpecs(null, 2, 0, ExportEnums.GeometryMode.GEOMETRY_SLICE), labels(null)), 1, List.of(),
+                List.of("$.contextName: expected \"app one\" but read \"\""));
+    }
+
+    @Test
     public void unsupportedSelectionIsRefusedOnTheDesktop() throws Exception {
         CartesianMesh mesh = RpcWireSamples.mesh2d();
         SpatialSelection spline = new SpatialSelectionVolume(new CurveSelectionInfo(new cbit.vcell.geometry.Spline(
