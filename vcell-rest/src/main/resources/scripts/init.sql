@@ -80,6 +80,7 @@ CREATE TABLE vc_simdelfromdisk(deldate varchar(20) ,userid varchar(255) NOT NULL
 CREATE TABLE vc_useridentity(id bigint PRIMARY KEY,userRef bigint NOT NULL REFERENCES vc_userinfo(id),authSubject varchar(128) NOT NULL,authIssuer varchar(128) NOT NULL,insertDate timestamp NOT NULL);
 CREATE TABLE vc_optjob(id bigint PRIMARY KEY,ownerRef bigint NOT NULL REFERENCES vc_userinfo(id),status varchar(32) NOT NULL,optProblemFile varchar(512) NOT NULL,optOutputFile varchar(512) NOT NULL,optReportFile varchar(512) NOT NULL,htcJobId varchar(128) ,statusMessage varchar(4000) ,insertDate timestamp NOT NULL,updateDate timestamp NOT NULL);
 CREATE TABLE vc_simrunrequest(id bigint PRIMARY KEY,simRef bigint NOT NULL REFERENCES vc_simulation(id) ON DELETE CASCADE,serverID varchar(20) NOT NULL,kind varchar(10) NOT NULL,ownerRef bigint NOT NULL REFERENCES vc_userinfo(id) ON DELETE CASCADE,requesterRef bigint NOT NULL REFERENCES vc_userinfo(id) ON DELETE CASCADE,baseTaskID bigint ,runID bigint ,state varchar(10) NOT NULL,problem varchar(64) ,detail varchar(1024) ,createDate timestamp NOT NULL,processDate timestamp );
+CREATE TABLE vc_exportjob(id bigint PRIMARY KEY,serverID varchar(20) NOT NULL,ownerRef bigint NOT NULL REFERENCES vc_userinfo(id) ON DELETE CASCADE,simRef bigint NOT NULL REFERENCES vc_simulation(id) ON DELETE CASCADE,dataSimRef bigint NOT NULL REFERENCES vc_simulation(id) ON DELETE CASCADE,jobIndex bigint NOT NULL,format varchar(20) NOT NULL,state varchar(20) NOT NULL,progress numeric ,fileName varchar(255) ,fileBytes bigint ,problem varchar(1024) ,request text NOT NULL,requestHash varchar(64) NOT NULL,idempotencyKey varchar(255) NOT NULL,createDate timestamp NOT NULL,updateDate timestamp NOT NULL,expireDate timestamp );
 
 CREATE VIEW public.dual AS SELECT CAST('X' as varchar) AS dummy;
 
@@ -108,6 +109,10 @@ CREATE INDEX simrunreq_requesterref ON vc_simrunrequest(requesterRef);
 CREATE INDEX eventlog_owner_id ON vc_eventlog(ownerRef,id);
 CREATE INDEX eventlog_site_insertdate ON vc_eventlog(serverID,insertDate);
 CREATE UNIQUE INDEX announcement_site ON vc_announcement(serverID);
+CREATE UNIQUE INDEX exportjob_owner_key ON vc_exportjob(ownerRef,serverID,idempotencyKey);
+CREATE INDEX exportjob_simref ON vc_exportjob(simRef);
+CREATE INDEX exportjob_datasimref ON vc_exportjob(dataSimRef);
+CREATE INDEX exportjob_site_created ON vc_exportjob(serverID,createDate);
 
 
 INSERT INTO vc_userinfo VALUES ( 0,'void','1700596370242','void@example.com','empty','empty','empty','empty','empty','empty','empty','empty','empty','empty','empty',CURRENT_TIMESTAMP,'B9BDD75BC5382CA83D5AB82172A98D869555899C' );

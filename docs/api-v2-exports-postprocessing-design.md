@@ -873,6 +873,12 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
 2. **Job table.** `vc_exportjob` DDL (approved 2026-12-09, EX-3; rehearsed on dev first, prod only with the lead
    architect's permission for the release; `database-design-patterns.md` DDL log),
    `ExportJobDbDriver`, the `site` filter, cleanup of rows after 90 days (core pods, as `EventLogCleanup`).
+   _Store built 2026-12-10, DDL not yet applied:_ `ExportJobTable`, `ExportJobDbDriver`, `ExportJobDBTopLevel`,
+   `ExportJobSqlTest` (both databases); the apply and undo scripts, rehearsed, in `database-design-patterns.md`'s DDL
+   log. Column names follow the schema's convention (`serverID`, `ownerRef`, `simRef`, `dataSimRef`, `createDate`, …).
+   **The idempotency key is never NULL** (`"none <id>"` for a request without one): Oracle treats `(owner, NULL)` twice
+   as a duplicate under a composite unique index. The active limit ignores jobs unchanged for 5 h, so a job lost with
+   its pod frees its slot.
 3. **DTOs and mappers** (vcell-api-dto, vcell-api-mapping): §4.2 and §5.2: the five family requests
    (`TableExportRequest`, `ImageExportRequest`, `AnimationExportRequest`, `VolumeExportRequest`,
    `N5ExportRequest`) ↔ `ExportSpecs` (selections against a mesh, the tables' simulations rebuilt as

@@ -46,7 +46,7 @@ private JobRequest(User user, int jobType) {
 /**
  * A new export job id: uniformly random in {@code [1, Long.MAX_VALUE]}.
  */
-static long newExportJobId() {
+public static long newExportJobId() {
 	long id;
 	do {
 		id = random.nextLong() & Long.MAX_VALUE;
