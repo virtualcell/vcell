@@ -856,26 +856,49 @@ tables, simulations and models included, are shared outright.
 
 ### Character set
 
-_Checked by the lead architect, 2026-12-11._ Prod's `NLS_CHARACTERSET` is **WE8MSWIN1252**, and its
-`NLS_NCHAR_CHARACTERSET` is AL16UTF16. A `VARCHAR2` or `CLOB` therefore keeps only Windows-1252 characters and stores
-any other character as `?`, silently. The test containers (Oracle Free, PostgreSQL) are UTF-8, so a round trip there
-proves nothing about prod.
+_Checked 2026-12-11 (`nls_database_parameters`, Oracle 19c SE2)._
 
-- **Text that may hold any Unicode is stored as ASCII** (the lead architect's ruling, 2026-12-11), through
-  `cbit.vcell.modeldb.AsciiStoredText`, with no DDL change:
-  - **JSON** (`AsciiStoredText.json`) has every character above U+007F escaped as `\uXXXX`, one escape per UTF-16
-    unit, so a surrogate pair is two. A JSON parser reads back the original strings exactly.
-  - **Plain text** (`encodeText`/`decodeText`) uses the same escape, also for control characters other than tab
-    and line breaks (PostgreSQL refuses U+0000), with a backslash doubled.
-  - Since the stored form is ASCII, its length in characters is its length in bytes. A cap is applied to the stored
-    form (`truncateEncoded`), never inside an escape or between the halves of a surrogate pair.
-  - A hash of such a value is taken over the stored form.
-- **Tests assert that the stored text is pure ASCII** (read back with a plain `SELECT`), on both databases. That
-  assertion is the proof; the round trip is not.
-- **Columns written before this rule** count bytes of UTF-8 (`vc_eventlog.payload`, `vc_simrunrequest.detail`,
-  `vc_announcement.message`). Their byte bounds hold on prod, since Windows-1252 uses at most as many bytes as UTF-8, but
-  characters outside Windows-1252 in them are lost there. Whether a writer can put such characters into them has not
-  been checked. A writer that may carry user text follows the rule above.
+The shared database has `NLS_CHARACTERSET = WE8MSWIN1252` and `NLS_NCHAR_CHARACTERSET = AL16UTF16`. **VARCHAR2 and
+CLOB columns hold only the characters of Windows-1252** (ASCII plus 123 others, such as `µ ² ³ é – ™ €`). Oracle
+replaces any other character on write, silently: with `¿` (byte 191), or with a "best-fit" lookalike (a superscript
+`⁶` becomes `6`, Greek `μ` U+03BC becomes the micro sign `µ` U+00B5). The original text is gone, and a lookalike is
+not even visibly damaged. Only `NCHAR`/`NVARCHAR2`/`NCLOB` columns hold all of Unicode; VCell has none.
+
+**Text written to an Oracle text column must be Windows-1252, with everything else escaped** in a form that the
+reader decodes:
+
+- **XML** (VCML and other documents): `org.vcell.util.xml.Cp1252CharRefs.escape` writes each character outside
+  Windows-1252 as a decimal numeric character reference (`&#8315;`). Any XML parser turns it back into the character,
+  so nothing changes on the read side. ASCII and Windows-1252 text is returned unchanged (the same instance), so it
+  is stored byte for byte as before. Apply it on the Oracle branch only: PostgreSQL is UTF-8.
+  Written this way: the cached VCML (`DbDriver.insertVersionableXML`) and the VCMetaData
+  (`VCMetaDataTable.insertVCMetaData`). Test: `VcmlCp1252SaveSqlTest` (`Oracle_IT`).
+  Not yet: the smaller XML fragments in relational columns (application components, analysis tasks, output
+  functions, diagrams, rule-based model XML). They hold mostly identifiers, but a save re-reads them into the cached
+  VCML, and a cache rebuild reads them, so free text in them is still lost.
+- **JSON** (`cbit.vcell.modeldb.AsciiStoredText.json`, the lead architect's ruling, 2026-12-11): every character
+  above U+007F escaped as `\uXXXX`, one escape per UTF-16 unit, so a surrogate pair is two. The stored text is pure
+  ASCII, and a JSON parser reads back the original strings exactly. A hash of such a value is taken over the stored
+  form. Written this way: `vc_exportjob.request`.
+- **Plain text in a new column** (`AsciiStoredText.encodeText`/`decodeText`): the same `\uXXXX` escape, also for
+  control characters other than tab and line breaks (PostgreSQL refuses U+0000), with a backslash doubled. A cap
+  applies to the stored form (`truncateEncoded`), never inside an escape or between the halves of a surrogate pair;
+  since the form is ASCII, its length in characters is its length in bytes. Written this way:
+  `vc_exportjob.problem`. Test: `ExportJobSqlTest` asserts, on both databases, that the stored text is pure ASCII.
+- **Plain text in existing columns** (names, version annotations, publication fields, …): no escaping yet. These columns lose characters
+  outside Windows-1252 today, and a save re-reads several of them (the version annotation, i.e. the description,
+  among others) into the cached VCML it writes. Escaping them needs a decode on every read path and room for the
+  longer text in `VARCHAR2(4000)` columns; it is an open item, not a pattern to copy.
+- A new column that must hold arbitrary Unicode can instead be `NVARCHAR2`/`NCLOB` (a schema change: rule 4).
+
+Byte-length checks against Oracle are in Windows-1252 bytes (one per character). The `Oracle_IT` image
+(`gvenzl/oracle-free`) is AL32UTF8 and cannot be created with another character set, so a round trip on it proves
+nothing about this: a test must assert that what was sent to the column is all Windows-1252.
+
+Columns written before this rule count bytes of UTF-8 (`vc_eventlog.payload`, `vc_simrunrequest.detail`,
+`vc_announcement.message`). Their byte bounds hold on prod, since Windows-1252 uses at most as many bytes as UTF-8,
+but characters outside Windows-1252 in them are lost there. Whether a writer can put such characters into them has
+not been checked; a writer that may carry user text follows the rules above.
 
 ### Cached VCML (vc_biomodelxml, vc_mathmodelxml)
 
