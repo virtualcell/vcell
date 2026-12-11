@@ -17,7 +17,7 @@ import org.vcell.restq.v2.ApiV2;
 /**
  * The committed spec's {@code info} block and tag order (lead architect's rulings of 2026-12-10 on the contract
  * defaults): CD-109, the anonymous 429 text carries no numbers; CD-7, every operation answering JSON and Arrow says JSON wins a tie; CD-107, {@code info.version} versions the contract on its own scheme (style guide §6.1) and the placeholder
- * terms of service are gone; CD-108, the ten v2 tags keep their names and are declared in style §5.1's order.
+ * terms of service are gone; CD-108, the v2 tags keep their names and are declared in style §5.1's order (ApiV2.TAG_ORDER), Admin last.
  */
 @Tag("Fast")
 public class SpecInfoAndTagsTest {
@@ -42,7 +42,7 @@ public class SpecInfoAndTagsTest {
                 "tag names are frozen (CD-108); Dictionary added with the dictionary's port (database-families §2.9); Support by CD-118;"
                         + " Exports in style §5.1's place, with its v2 operations");
         List<String> all = spec.getTags().stream().map(io.swagger.v3.oas.models.tags.Tag::getName).collect(Collectors.toList());
-        assertEquals("Admin", all.get(all.size() - 1), "Admin last (style §5.1, CD-108): every tag is in TAG_ORDER; " + all);
+        assertEquals("Admin", all.get(all.size() - 1), "Admin last (style §5.1, CD-108): a tag after it is missing from ApiV2.TAG_ORDER; " + all);
     }
 
     @Test
