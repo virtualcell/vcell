@@ -35,7 +35,9 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   isSpecificTimePoints before using this method"), and a 3D image would have imported its first plane rather than the
   chosen slice: the post-processing reader again answers every time for an all-times request, and one slice or
   specific indexes when asked (as before it was rewritten). Time series of post-processing variables read through
-  `SimulationData` get the values at their indexes again, not whole images.
+  `SimulationData` get the values at their indexes again, not whole images. A post-processing image that is not
+  square again reports its width as x and its height as y (they were swapped, shearing the image in the
+  post-processing viewer, VirtualFRAP and exports; API v2's post-processing image sizes too).
 - API v2: a function that reads field data (`vcField`), stored with the results or defined in a query, now reserves
   the memory of resampling a field data set larger than the results' mesh (GET and `POST …/field-values/query`, time
   series and line scans), and its cached values and `ETag` change when the field data set it reads is replaced under the same

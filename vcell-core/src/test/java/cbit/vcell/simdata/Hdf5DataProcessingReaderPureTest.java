@@ -183,6 +183,88 @@ public class Hdf5DataProcessingReaderPureTest {
         }
     }
 
+    /**
+     * A 3D image whose sides all differ, written as the solver writes it (GaussianConvolutionDataGenerator: dimensions
+     * (ny, nx, nz), the buffer x fastest, then y, then z): plane z is values [z nx ny, (z + 1) nx ny). Each value is its
+     * own position in the buffer, so a plane cut from the wrong sides (nx nz) is caught; the info's size is (nx, ny, nz),
+     * not with x and y swapped.
+     */
+    @Test
+    public void aSliceOfAnImageWithUnequalSidesIsOneXYPlane() throws Exception {
+        int nx = 4, ny = 3, nz = 2;
+        File f = File.createTempFile("SimID_1_0_", ".hdf5");
+        try {
+            try (io.jhdf.WritableHdfFile out = io.jhdf.HdfFile.write(f.toPath())) {
+                io.jhdf.api.WritableGroup pp = out.putGroup("PostProcessing");
+                pp.putDataset("Times", new double[] {0.0});
+                io.jhdf.api.WritableGroup stats = pp.putGroup("VariableStatistics");
+                stats.putAttribute("comp_0_name", "fluor_average");
+                stats.putAttribute("comp_0_unit", "uM");
+                stats.putDataset("time000000", new double[] {1.0});
+                double[][][] buffer = new double[ny][nx][nz];
+                for (int a = 0, n = 0; a < ny; a++) {
+                    for (int b = 0; b < nx; b++) {
+                        for (int c = 0; c < nz; c++) {
+                            buffer[a][b][c] = n++;
+                        }
+                    }
+                }
+                withExtentAndOrigin(pp.putGroup("fluor")).putDataset("time000000", buffer);
+            }
+            Hdf5DataProcessingReaderPure reader = new Hdf5DataProcessingReaderPure();
+            // the info's size is (nx, ny, nz), as the size LoadFRAPData lays each plane out with
+            org.vcell.util.ISize size = reader.getDataProcessingOutput(new DataOperation.DataProcessingOutputInfoOP(null,
+                    false, null), f).getVariableISize("fluor");
+            assertEquals(java.util.List.of(nx, ny, nz), java.util.List.of(size.getX(), size.getY(), size.getZ()));
+            for (int z = 0; z < nz; z++) {
+                double[] slice = reader.getDataProcessingOutput(new DataOperation.DataProcessingOutputDataValuesOP(null,
+                        "fluor", TimePointHelper.createSingleTimeTimePointHelper(0.0),
+                        DataIndexHelper.createSliceDataIndexHelper(z), null, null), f).getDataValues()[0];
+                double[] expected = new double[nx * ny];
+                for (int i = 0; i < expected.length; i++) {
+                    expected[i] = z * nx * ny + i;
+                }
+                assertArrayEquals(expected, slice, "plane " + z);
+            }
+        } finally {
+            //noinspection ResultOfMethodCallIgnored
+            f.delete();
+        }
+    }
+
+    /** A 2D image wider than tall, written as the solver writes it ((ny, nx), x fastest): its size is (nx, ny, 1). */
+    @Test
+    public void a2DImageWiderThanTallHasItsWidthAsX() throws Exception {
+        int nx = 5, ny = 2;
+        File f = File.createTempFile("SimID_1_0_", ".hdf5");
+        try {
+            try (io.jhdf.WritableHdfFile out = io.jhdf.HdfFile.write(f.toPath())) {
+                io.jhdf.api.WritableGroup pp = out.putGroup("PostProcessing");
+                pp.putDataset("Times", new double[] {0.0});
+                io.jhdf.api.WritableGroup stats = pp.putGroup("VariableStatistics");
+                stats.putAttribute("comp_0_name", "fluor_average");
+                stats.putAttribute("comp_0_unit", "uM");
+                stats.putDataset("time000000", new double[] {1.0});
+                withExtentAndOrigin(pp.putGroup("fluor")).putDataset("time000000", new double[ny][nx]);
+            }
+            org.vcell.util.ISize size = new Hdf5DataProcessingReaderPure().getDataProcessingOutput(
+                    new DataOperation.DataProcessingOutputInfoOP(null, false, null), f).getVariableISize("fluor");
+            assertEquals(java.util.List.of(nx, ny, 1), java.util.List.of(size.getX(), size.getY(), size.getZ()));
+        } finally {
+            //noinspection ResultOfMethodCallIgnored
+            f.delete();
+        }
+    }
+
+    /** The attributes the solver writes on an image's group (as floats). */
+    static io.jhdf.api.WritableGroup withExtentAndOrigin(io.jhdf.api.WritableGroup group) {
+        for (String axis : new String[] {"X", "Y", "Z"}) {
+            group.putAttribute("Extent" + axis, 1.0f);
+            group.putAttribute("Origin" + axis, 0.0f);
+        }
+        return group;
+    }
+
     static double[] image(File f, String variable, double time) throws Exception {
         return new Hdf5DataProcessingReaderPure().getDataProcessingOutput(new DataOperation.DataProcessingOutputDataValuesOP(
                 null, variable, TimePointHelper.createSingleTimeTimePointHelper(time),

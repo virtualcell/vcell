@@ -41,7 +41,9 @@ public class Hdf5DataProcessingReaderPure {
             varNames.add(imageMetadata.name);
             units.add(null);
             vtypes.add(PostProcessDataType.image);
-            isizes.add(new ISize(imageMetadata.shape[2],imageMetadata.shape[1],imageMetadata.shape[0]));  // shape is (z, y, x)
+            // shape is the dataset's dimensions reversed: (1, nx, ny) for 2D, (nz, nx, ny) for 3D (the solver writes (ny, nx)
+            // and (ny, nx, nz)), so x is shape[1] and y shape[2], as Hdf5DataProcessingReaderNative swapped them
+            isizes.add(new ISize(imageMetadata.shape[1],imageMetadata.shape[2],imageMetadata.shape[0]));
             origins.add(new Origin(imageMetadata.origin[0],imageMetadata.origin[1],imageMetadata.origin[2]));
             extents.add(new Extent(imageMetadata.extent[0],imageMetadata.extent[1],imageMetadata.extent[2]));
         }
@@ -99,7 +101,7 @@ public class Hdf5DataProcessingReaderPure {
                     }
                 }
             }
-            timeSpecificDataValues[count++] = selected(values1D, values3D, dataValuesOp.getDataIndexHelper());
+            timeSpecificDataValues[count++] = selected(values1D, imageMetadata.shape[0], dataValuesOp.getDataIndexHelper());
         }
 
         return new DataOperationResults.DataProcessingOutputDataValues(
@@ -113,14 +115,16 @@ public class Hdf5DataProcessingReaderPure {
 
     /**
      * The values {@code helper} asks for, as the reader answered before it was rewritten (Hdf5DataProcessingReaderNative):
-     * the whole image (x fastest, then y, then z); one z slice; or the values at the given indexes, in their order.
+     * the whole image; one z plane; or the values at the given indexes, in their order. The image is the solver's buffer,
+     * x fastest, then y, then z, whatever its dataset's dimensions say (GaussianConvolutionDataGenerator writes 3D as
+     * (ny, nx, nz)), so a plane is the image's values divided by its {@code planes} (nz).
      */
-    static double[] selected(double[] image, double[][][] values3D, DataIndexHelper helper) {
+    static double[] selected(double[] image, int planes, DataIndexHelper helper) {
         if (helper == null || helper.isAllDataIndexes()) {
             return image;
         }
         if (helper.isSingleSlice()) {
-            int xy = values3D[0].length * values3D[0][0].length;
+            int xy = image.length / planes;
             double[] slice = new double[xy];
             System.arraycopy(image, helper.getSliceIndex() * xy, slice, 0, xy);
             return slice;
