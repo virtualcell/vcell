@@ -449,6 +449,11 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
       about 60 requests in flight). _Accepted 2026-12-09 (lead architect), from the dev trial (D-20 design §4.1.4):_
       40 rps, burst ×5 (200), 96 connections. A class's `429`s from the app's token bucket on dev's single `rest-data`
       pod are acceptable for this release ("leave it, watch"; prod runs 2 replicas).
+    - _Decided 2026-12-11 (lead architect, CD-116):_ the anonymous share of in-flight bytes **stays 96 MiB** of 256 MiB
+      (D20-6), and the gap against 8.1 guests is **accepted**: **functions with field arguments on public 3D results
+      above roughly 3.5–5M elements need sign-in.** Every stored variable, and every function without field arguments,
+      of the 98 public spatial results measured on dev reads signed out (a stored field of 10.06M elements reserves
+      99.8 MB); only such functions on the two largest need sign-in (D-20 design §3.3, measured 2026-12-10).
 14. **Move the RPC wire-compatibility baseline to the release tag**, once the release is tagged
     ([`rpc-wire-compatibility.md`](rpc-wire-compatibility.md), "Moving the baseline at a release"): set
     `vcell-server/src/test/resources/rpc-wire/baseline-ref` to the tag, rewrite the golden samples from a checkout of

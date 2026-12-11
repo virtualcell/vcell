@@ -139,7 +139,9 @@ never ruled. Ruled on 2026-12-10, each as the sheet recommended unless noted:
 - **Recorded in designs not yet built:** CD-48 (post-processing P3's caps answer `413 request-too-large`), CD-51 (a
   signed-out caller's document list defaults to `latest=true`), CD-52 (`ApplicationSummary.mathType` an enum with
   `unknown`), CD-56 (a save waits 10 s for the row lock, as sharing does).
-- **Ruled, built elsewhere:** CD-19, CD-116 and CD-118 (in progress in other PRs). CD-93 (4 active exports a user,
+- **Ruled, built elsewhere:** CD-19 (#2544) and CD-118 (#2545; the desktop switch in draft #2546; the email's sender
+  `vcellserver`, as v0's, lead architect 2026-12-11). CD-116 (2026-12-11): the anonymous byte share stays 96 MiB and the
+  parity gap is accepted (D-20 design §3.3 and D20-6, `RELEASING.md` item 13). CD-93 (4 active exports a user,
   the 256 KB body cap, the `429` `reason` `active-exports`) is recorded in the exports design, not built.
 - **Ruled later the same day** (records only): CD-46 (hosted viewer §4.1–4.2's limits superseded by the time-series
   design), CD-62 (old-constant math never "unchanged", intentionally), CD-65 (strict `If-Match` kept; no ingress
