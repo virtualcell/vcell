@@ -30,6 +30,12 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   RPC's blocks. Generated clients: only the `FieldValues` and `IndexPoints.indices` descriptions change (FM-20).
 - Generated clients (Java, Python, Angular): `getPostProcessingInfo` takes the optional `statisticsFromTimeIndex`
   (#2557); the Java client's method gains an `Integer` parameter before `ifNoneMatch`.
+- FEniCSx: moving-boundary applications on image-based geometries are offered (vcell-fenics ADR 025;
+  vcell-fenics 0.3.0, to which the FEniCSx image pins move).
+  In 2D as on an analytic geometry; in 3D only with every species inside the moving compartment, which VCell checks
+  before the run. The moving membrane's shape (one closed curve or surface) is checked by the solver on its mesh.
+  The Moving Boundary solver's refusals now send the user to FEniCSx, and the error dialog shows each FEniCSx or
+  Moving Boundary refusal's remedy under its message. (#2262)
 - Desktop: with the new events switch on (`vcell.desktop.eventsV2`; installer gate `VCELL_EVENTS_V2_ENABLED`, on for
   dev and stage, off for prod until the release candidate decides), a signed-in session's connection check is its
   `/api/v2` event poll, and it reads `/api/v0/events` only while an export or background time series it sent over
