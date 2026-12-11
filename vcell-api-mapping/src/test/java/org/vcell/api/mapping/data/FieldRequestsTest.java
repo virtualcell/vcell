@@ -79,6 +79,27 @@ public class FieldRequestsTest {
         assertEquals(2, FieldValuesMapper.validate(info, "nope", 7).size(), "every error is reported");
     }
 
+    /**
+     * FM-20: a stored point variable (a moving boundary point object's position) has field values, its one value; a
+     * function of kind point does not (no solver writes one; RPC sizes it by its arguments). Its array has one value,
+     * index 0, for a time series. Negative control: before FM-20 the stored one was {@code unsupported-variable} too.
+     */
+    @Test
+    public void aStoredPointVariableIsServedAPointFunctionIsNot() {
+        DatasetVariable posX = new DatasetVariable("posX", "posX", VariableKind.POINT, null, false, false, null, null, null);
+        DatasetVariable fn = new DatasetVariable("fn", "fn", VariableKind.POINT, null, true, false, "posX", null, null);
+        DatasetInfo info = info(ResultsFormat.MOVING_BOUNDARY, variable("C", VariableKind.VOLUME), posX, fn);
+        assertTrue(FieldValuesMapper.isStoredPoint(posX));
+        assertFalse(FieldValuesMapper.isStoredPoint(fn));
+        assertFalse(FieldValuesMapper.isStoredPoint(variable("C", VariableKind.VOLUME)));
+        assertTrue(FieldValuesMapper.validate(info, "posX", 2).isEmpty());
+        assertEquals(FieldError.OUT_OF_RANGE, code(FieldValuesMapper.validate(info, "posX", 3)));
+        assertEquals(FieldValuesMapper.UNSUPPORTED_VARIABLE, code(FieldValuesMapper.validate(info, "fn", 0)));
+        assertEquals(FieldError.INVALID_VALUE, FieldValuesMapper.pointSubdomain("posX").code());
+        assertEquals(FieldValuesMapper.SUBDOMAIN_PARAM, FieldValuesMapper.pointSubdomain("posX").field());
+        assertEquals(1, TimeSeriesMapper.arraySize(null, VariableKind.POINT));
+    }
+
     @Test
     public void aSubdomainIsCheckedAgainstTheMesh() throws Exception {
         DataFixtures.Server s = DataFixtures.install(DataFixtures.FV_2D_101, root);

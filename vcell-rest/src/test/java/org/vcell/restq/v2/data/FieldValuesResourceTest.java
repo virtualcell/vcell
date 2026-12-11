@@ -796,6 +796,59 @@ public class FieldValuesResourceTest {
     }
 
     /**
+     * FM-20: a stored point variable (the moving boundary point object's position, posX and posY) is served as its one
+     * value at each saved time: both representations equal, {@code kind: point}, and mapped back by the desktop
+     * ({@code toSimDataBlock}) RPC's {@code getSimDataBlock} block exactly (its type, {@code Point_VariableType}, and the
+     * value's bits). Not vacuous: the values change over time, and serving the last time for the first fails the
+     * comparison (negative control). An explicit {@code If-None-Match} revalidates (the version {@code readPoint} issues
+     * is the one {@code valuesVersion} computes); a subdomain is {@code 400 invalid-value}.
+     */
+    @Test
+    public void pointVariablesAreTheirOneValueAsRpcAnswersThem() throws Exception {
+        use(MeshResourceTest.MOVING_BOUNDARY_POINT);
+        KeyValue sim = bobsSimulation();
+        DatasetInfo info = info(sim);
+        DataServerImpl rpc = rpc();
+        double fill = FieldValuesMapper.fillFor(info.format());
+        List<String> points = info.variables().stream().filter(FieldValuesMapper::isStoredPoint)
+                .map(DatasetVariable::name).sorted().toList();
+        assertEquals(List.of("posX", "posY"), points, "the fixture's point variables");
+        int last = info.times().size() - 1;
+        for (String v : points) {
+            double[] served = new double[last + 1];
+            for (int ti = 0; ti <= last; ti++) {
+                String what = v + " at " + ti;
+                double time = info.times().get(ti);
+                String path = fieldValues(sim, 0, v, Integer.toString(ti), null);
+                SimDataBlock expected = rpc.getSimDataBlock(NONE, MeshResourceTest.FIXTURE_OWNER, storage.fixtureId, v, time);
+                assertEquals(VariableType.POINT_VARIABLE, expected.getVariableType(), what + ": RPC's block");
+                Response response = as(Caller.BOB).accept("application/json").get(path);
+                FieldValues fromJson = json(response);
+                FieldValues fromArrow = arrow(Caller.BOB, path);
+                assertEquals(withoutVersion(fromJson), withoutVersion(fromArrow), what + ": JSON and Arrow");
+                assertEquals(VariableKind.POINT, fromJson.kind(), what);
+                assertEquals(1, fromJson.values().size(), what);
+                assertEquals(time, fromJson.time(), what);
+                SimDataBlock desktop = FieldValuesMapper.toSimDataBlock(fromArrow, MeshResourceTest.FIXTURE_OWNER,
+                        storage.fixtureId.getID(), 1L, fill);
+                assertEquals(expected.getVariableType(), desktop.getVariableType(), what + ": the block's type");
+                assertEquals(null, difference(expected.getData(), desktop.getData(), new BitSet()), what);
+                served[ti] = desktop.getData()[0];
+                as(Caller.BOB).accept("application/json").header("If-None-Match", response.getHeader("ETag"))
+                        .get(path).then().statusCode(304);
+            }
+            double[] first = rpc.getSimDataBlock(NONE, MeshResourceTest.FIXTURE_OWNER, storage.fixtureId, v,
+                    info.times().get(0)).getData();
+            assertNotEquals(null, difference(first, new double[]{served[last]}, new BitSet()),
+                    v + ": the last time served for the first is caught");
+        }
+        Response r = as(Caller.BOB).get(fieldValues(sim, 0, "posX", "0", "subdomain1"));
+        assertProblem(r, 400, ProblemType.VALIDATION_FAILED);
+        assertFieldError(r, FieldValuesMapper.SUBDOMAIN_PARAM, FieldError.INVALID_VALUE);
+        assertReservationsReleased();
+    }
+
+    /**
      * CD-14 (2), lead architect 2026-12-10: outside its domain a Chombo function's value is missing (null in JSON, a
      * cleared validity bit in Arrow), as on finite volume, never "NaN". Negative control: before the change the same
      * reads sent "NaN" there (DSI evaluates the function with NaN for its arguments' sentinel), so this test failed;
