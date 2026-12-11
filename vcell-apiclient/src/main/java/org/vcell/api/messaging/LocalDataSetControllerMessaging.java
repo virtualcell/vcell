@@ -57,6 +57,12 @@ public class LocalDataSetControllerMessaging implements DataSetController {
 	 */
 	private final SimulationDataV2Facade dataV2;
 
+	/**
+	 * RPC D18 doDataOperation (post-processing results) over /api/v2 with its own switch
+	 * (PostProcessingV2Facade.PROPERTY, default off: RPC); docs/api-v2-exports-postprocessing-design.md §6.
+	 */
+	private final PostProcessingV2Facade postProcessingV2;
+
 /**
  * This method was created by a SmartGuide.
  */
@@ -64,6 +70,12 @@ public LocalDataSetControllerMessaging (UserLoginInfo userLoginInfo, RpcSender r
 	this.dataServerProxy = new RpcDataServerProxy(userLoginInfo, rpcSender);
 	this.vCellApiClient = vCellApiClient;
 	this.dataV2 = new SimulationDataV2Facade(new RpcData(dataServerProxy), SimulationDataClient.of(vCellApiClient));
+	this.postProcessingV2 = new PostProcessingV2Facade(dataServerProxy::doDataOperation, SimulationDataClient.of(vCellApiClient));
+}
+
+/** Where a background post-processing time-series job's completion goes (the session's AsynchMessageManager). */
+public void setPostProcessingDataJobEvents(java.util.function.Consumer<cbit.rmi.event.DataJobEvent> sink) {
+	postProcessingV2.setDataJobEvents(sink);
 }
 
 /** The RPC calls of the facade's methods: what has no v2 endpoint, and every call with the measurement switch off. */
@@ -552,7 +564,7 @@ public ExportEvent makeRemoteFile(OutputContext outputContext,ExportSpecs export
 public DataOperationResults doDataOperation(DataOperation dataOperation) throws DataAccessException, RemoteProxyException {
 	if (lg.isTraceEnabled()) lg.trace("LocalDataSetControllerMessaging.doDataOperation(...)");
 	try {
-		return dataServerProxy.doDataOperation(dataOperation);
+		return postProcessingV2.doDataOperation(dataOperation);
 	} catch (DataAccessException e){
 		lg.error(e.getMessage(),e);
 		throw e;
