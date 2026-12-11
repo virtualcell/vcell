@@ -774,6 +774,22 @@ record PostProcessingTimeSeriesQuery(List<String> variables, List<List<Integer>>
 - the local history (`updateExportMetaData`) reads its labels from X2's `labels` when the event lacks them;
 - `401` → "Sign in to export"; `404`, `400` → `DataAccessException` with the problem's text; no RPC fallback (D-25).
 
+*As built (step 11, exports half, 2026-12-11; draft PR).* Behind `vcell.desktop.dataV2.exports` (and the master
+`vcell.desktop.dataV2`); installer gate `VCELL_DATAV2_EXPORTS_ENABLED`, on for dev and stage, off for REL. The facade
+is `ExportsV2Facade` (vcell-apiclient). Differences from the text above:
+- **N5 stays on its v1 call** until step 9 (the export pod writes no v2 N5 yet); merged datasets stay on RPC (DM-16).
+  Every other format of an exact `VCSimulationDataIdentifier` goes to X1; a request the mapper cannot express is an
+  error ("This export is not available: …"), not an RPC.
+- An X1 that gets no answer (a transport failure) is sent once more **with the same key**; a refusal is not.
+- The labels for the local history come from the `ExportSpecs` the session started with (kept per job id), not from
+  X2's `labels`: an export the session did not start is not followed, so X2's copy is never the only one.
+- At most 10 X2 reads a poll; a `404` forgets the job; `V2EventSession` now de-duplicates a final `EXPORT_FAILURE`
+  as well as `EXPORT_COMPLETE`.
+- The download accepts only a location on the API's own scheme, host and port, under `/api/v2/data/exports/…/file/`,
+  with no query; anything else keeps today's fetch and never receives the session's token.
+- With the switch on, an export sends no RPC, so EV-1's `V0EventsOnDemand` never registers a wait: no `/api/v0`
+  request is made for it (`ExportsV2HttpTest`).
+
 **Post-processing.** LDSCM `doDataOperation` goes to `SimulationDataV2Facade` for an exact
 `VCSimulationDataIdentifier`: Info → P1 (plus the client-side function map), DataValues → P2 per requested time (in
 parallel inside the facade for VirtualFRAP's all-times read; each time's index found in P1's `times` with

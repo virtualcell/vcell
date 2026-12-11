@@ -26,6 +26,11 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   on for dev and stage, off for prod until the release candidate decides), a signed-in connection learns its user
   from `GET /api/v2/users/me` and the power-user checks read it there instead of RPC `getSpecialUsers`; the legacy
   `/api/v0` token is requested only when an RPC or a v0 `/events` read first needs it (G8, G9).
+- Desktop: with the new exports switch on (`vcell.desktop.dataV2.exports`; installer gate
+  `VCELL_DATAV2_EXPORTS_ENABLED`, on for dev and stage, off for prod until the release candidate decides), an export
+  of a simulation's results is sent to `POST /api/v2/data/exports/{format}` instead of RPC, its progress comes from
+  the `/api/v2` event feed (and `GET /api/v2/data/exports/{id}` when the feed is silent), and the file is streamed
+  to disk through the signed-in session. N5 exports and exports of merged datasets keep the old path for now.
 - Desktop: time plots, region-statistics plots, kymographs and line scans read results over API v2 when
   `-Dvcell.desktop.dataV2.timeSeries=true` (on in dev and stage installers; off on prod until the switch is
   turned on there). Long jobs are read in time windows with progress and can be cancelled between windows; time
