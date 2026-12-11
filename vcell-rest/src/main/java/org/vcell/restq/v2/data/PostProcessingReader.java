@@ -96,6 +96,14 @@ public final class PostProcessingReader {
 
     /** P1: the catalogue (JSON only), holding its memory reservation. */
     public HeldRead<PostProcessingInfo> info(ResolvedDataset dataset) throws DataAccessException {
+        return info(dataset, null);
+    }
+
+    /**
+     * P1 with {@code statisticsFromTimeIndex}: the statistics' values from that time, as many whole times as fit within
+     * {@code json-max-values}; at or past the last time, none. {@code from} null: every value, {@code 413} over the limit.
+     */
+    public HeldRead<PostProcessingInfo> info(ResolvedDataset dataset, Integer from) throws DataAccessException {
         String what = "post-processing info of " + dataset;
         ByteReservations.Reservation reservation = reservations.get().open(what, dataset.share());
         try {
@@ -107,12 +115,29 @@ public final class PostProcessingReader {
                 DataOperationResults.DataProcessingOutputInfo info = readInfo(dataset);
                 abandoned(reservation);
                 long values = PostProcessingMapper.statisticValueCount(info);
-                if (values > jsonMaxValues) {
-                    throw new ProblemException(ProblemType.TOO_LARGE, "The post-processing results have " + values
-                            + " statistic values, more than the " + jsonMaxValues + " one response may carry. Export the "
-                            + "results instead.");
+                PostProcessingInfo dto;
+                if (from == null) {
+                    if (values > jsonMaxValues) {
+                        throw new ProblemException(ProblemType.TOO_LARGE, "The post-processing results have " + values
+                                + " statistic values, more than the " + jsonMaxValues + " one response may carry. Ask "
+                                + "for them a page at a time with " + PostProcessingMapper.STATISTICS_FROM_PARAM + ".");
+                    }
+                    dto = PostProcessingMapper.toDto(info, infoVersion(dataset, fingerprint));
+                } else {
+                    int channels = PostProcessingMapper.statisticCount(info);
+                    int perPage = PostProcessingMapper.statisticTimesPerPage(channels, jsonMaxValues);
+                    if ((long) channels > jsonMaxValues) {
+                        throw new ProblemException(ProblemType.TOO_LARGE, "The post-processing results have " + channels
+                                + " statistics, more than the " + jsonMaxValues + " values one response may carry for a "
+                                + "single time. Export the results instead.");
+                    }
+                    dto = PostProcessingMapper.toDto(info, infoVersion(dataset, fingerprint), from,
+                            (int) Math.min(Integer.MAX_VALUE, (long) from + perPage));
+                    values = 0;
+                    for (var st : dto.statistics()) {
+                        values += st.values().size();
+                    }
                 }
-                PostProcessingInfo dto = PostProcessingMapper.toDto(info, infoVersion(dataset, fingerprint));
                 reservation.countRead(8 * values);
                 reservation.resize(OVERHEAD_BYTES + (8 + JSON_BYTES_PER_VALUE) * values);
                 lg.info("post-processing info of {}: {} statistics, {} images, {} times ({} ms)", dataset,

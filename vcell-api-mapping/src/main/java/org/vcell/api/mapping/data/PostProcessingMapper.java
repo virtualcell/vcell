@@ -93,6 +93,58 @@ public final class PostProcessingMapper {
      * @throws IllegalArgumentException a statistic has no values, or a variable is neither a statistic nor an image
      */
     public static PostProcessingInfo toDto(DataProcessingOutputInfo info, String version) {
+        return toDto(info, version, 0, Integer.MAX_VALUE);
+    }
+
+    /**
+     * P1's query parameter: the statistics' values start at this post-processing time index and carry as many whole
+     * times as fit within {@code json-max-values} (a page); at or past the last time, the statistics' names and units
+     * without values. Absent, every value (or {@code 413} over the limit), as before.
+     */
+    public static final String STATISTICS_FROM_PARAM = "statisticsFromTimeIndex";
+
+    /** {@value #STATISTICS_FROM_PARAM} as sent: absent is fine; else once, a whole number from 0 ({@code invalid-value}). */
+    public static List<FieldError> validateStatisticsFrom(List<String> from) {
+        if (from == null || from.isEmpty()) {
+            return List.of();
+        }
+        if (from.size() > 1 || statisticsFromOf(from.get(0)) == null) {
+            return List.of(new FieldError(STATISTICS_FROM_PARAM, FieldError.INVALID_VALUE, STATISTICS_FROM_PARAM
+                    + " is sent at most once, as a whole number from 0: a post-processing time index."));
+        }
+        return List.of();
+    }
+
+    /** {@value #STATISTICS_FROM_PARAM}'s value, or null when it is not a whole number from 0. */
+    public static Integer statisticsFromOf(String from) {
+        if (from == null || from.isEmpty() || from.length() > 10 || !from.chars().allMatch(Character::isDigit)) {
+            return null;
+        }
+        long v = Long.parseLong(from);
+        return v > Integer.MAX_VALUE ? null : (int) v;
+    }
+
+    /** The number of statistic channels of {@code info}. */
+    public static int statisticCount(DataProcessingOutputInfo info) {
+        int n = 0;
+        for (String name : info.getVariableNames()) {
+            if (info.getPostProcessDataType(name) == PostProcessDataType.statistic) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    /** How many whole times of {@code channels} statistics one page carries within {@code jsonMaxValues} (at least 1). */
+    public static int statisticTimesPerPage(int channels, long jsonMaxValues) {
+        return channels == 0 ? Integer.MAX_VALUE : (int) Math.max(1, Math.min(Integer.MAX_VALUE, jsonMaxValues / channels));
+    }
+
+    /**
+     * {@link #toDto(DataProcessingOutputInfo, String)} with each statistic's values cut to the post-processing times
+     * {@code [from, to)} (clamped to the times; empty when {@code from} is at or past the last).
+     */
+    public static PostProcessingInfo toDto(DataProcessingOutputInfo info, String version, int from, int to) {
         String[] names = info.getVariableNames();
         String[] units = units(info);
         Map<String, double[]> statValues = info.getVariableStatValues();
@@ -106,7 +158,10 @@ public final class PostProcessingMapper {
                 if (values == null) {
                     throw new IllegalArgumentException("statistic " + name + " has no values");
                 }
-                statistics.add(new PostProcessingStatistic(name, units == null ? null : units[i], boxed(values)));
+                int a = Math.min(Math.max(from, 0), values.length);
+                int b = Math.max(a, Math.min(to, values.length));
+                statistics.add(new PostProcessingStatistic(name, units == null ? null : units[i],
+                        boxed(a == 0 && b == values.length ? values : java.util.Arrays.copyOfRange(values, a, b))));
             } else if (type == PostProcessDataType.image) {
                 ISize size = info.getVariableISize(name);
                 Origin o = info.getVariableOrigin(name);

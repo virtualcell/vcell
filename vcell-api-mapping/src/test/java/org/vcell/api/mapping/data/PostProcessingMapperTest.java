@@ -246,4 +246,27 @@ public class PostProcessingMapperTest {
         assertThrows(IllegalArgumentException.class, () -> PostProcessingMapper.toResults(ts, new String[] {"fluor"}, new int[][] {{7, 8}}));
         assertEquals(1, PostProcessingMapper.toResults(ts, new String[] {"fluor"}, new int[][] {{7}}).getIndices()[0].length);
     }
+
+    @Test
+    public void statisticsFromIsAWholeNumberFromZeroSentOnce() {
+        assertEquals(List.of(), PostProcessingMapper.validateStatisticsFrom(null));
+        assertEquals(List.of(), PostProcessingMapper.validateStatisticsFrom(List.of("0")));
+        assertEquals(List.of(), PostProcessingMapper.validateStatisticsFrom(List.of("2147483647")));
+        for (List<String> bad : List.of(List.of("-1"), List.of("x"), List.of("1.5"), List.of(""), List.of("2147483648"),
+                List.of("1", "2"))) {
+            List<FieldError> errors = PostProcessingMapper.validateStatisticsFrom(bad);
+            assertEquals(1, errors.size(), bad.toString());
+            assertEquals(FieldError.INVALID_VALUE, errors.get(0).code());
+            assertEquals(PostProcessingMapper.STATISTICS_FROM_PARAM, errors.get(0).field());
+        }
+        assertEquals(3, PostProcessingMapper.statisticsFromOf("3"));
+    }
+
+    @Test
+    public void aPageIsWholeTimesWithinTheLimit() {
+        assertEquals(Integer.MAX_VALUE, PostProcessingMapper.statisticTimesPerPage(0, 100));
+        assertEquals(25, PostProcessingMapper.statisticTimesPerPage(4, 100));
+        assertEquals(33, PostProcessingMapper.statisticTimesPerPage(3, 100));
+        assertEquals(1, PostProcessingMapper.statisticTimesPerPage(200, 100), "at least one time");
+    }
 }

@@ -73,6 +73,9 @@ instead of a server error, and the "all times" display range on results without 
 with a warning instead of failing.
 
 ### Added
+- API v2 `GET …/post-processing`: optional `statisticsFromTimeIndex` reads the statistics a page at a time (as many
+  whole times as fit within `json-max-values`); at or past the last time, the times and images without statistic
+  values. Without it, P1 is unchanged (`413` when the statistics do not fit).
 - API: `GET /api/v2/users/me` (`getMyAccount`) answers the signed-in user's VCell account: `linked`, `userId`,
   `userName`, `linkedAt` and `roles` (`admin`, `power-user`, `publication-editor`, `support`). Roles come from VCell's
   database (`vc_specialusers`), never from a claim in the sign-in token, and a change shows within a minute. A login
