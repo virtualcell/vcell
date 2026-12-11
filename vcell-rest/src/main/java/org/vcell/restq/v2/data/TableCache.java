@@ -138,10 +138,12 @@ final class TableCache implements ByteReservations.Reclaimer {
                 waiting.decrementAndGet();
             }
         }
+        RowColumnResultSet data;
+        boolean parsedHere;
         try {
             // a parse that finished between the lookup and putIfAbsent has kept its table
-            RowColumnResultSet data = lookup(key);
-            boolean parsedHere = data == null;
+            data = lookup(key);
+            parsedHere = data == null;
             if (parsedHere) {
                 parses.incrementAndGet();
                 data = loader.load();
@@ -152,12 +154,13 @@ final class TableCache implements ByteReservations.Reclaimer {
             } else {
                 hits.incrementAndGet();
             }
-            settle(key, mine, data, null);
-            return new Lookup(data, parsedHere);
-        } catch (DataAccessException | RuntimeException | Error e) {
+        } catch (Throwable e) {
+            // every failure, even a checked one thrown sneakily, settles the future: none is left in flight
             settle(key, mine, null, e);
             throw e;
         }
+        settle(key, mine, data, null);
+        return new Lookup(data, parsedHere);
     }
 
     /**

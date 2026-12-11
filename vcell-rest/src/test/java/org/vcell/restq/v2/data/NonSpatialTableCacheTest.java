@@ -29,6 +29,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 
 import cbit.vcell.math.RowColumnResultSet;
@@ -648,9 +649,11 @@ public class NonSpatialTableCacheTest {
         CountDownLatch release = new CountDownLatch(1);
         CountDownLatch resume = new CountDownLatch(1);
         AtomicInteger loads = new AtomicInteger();
+        AtomicReference<Thread> refusedThread = new AtomicReference<>();
         AtomicBoolean held = new AtomicBoolean();
         cache.afterSettle = () -> {
-            if (held.compareAndSet(false, true)) {   // only the refused loader's settle is held
+            if (Thread.currentThread() == refusedThread.get()) {   // only the refused loader's settle is held
+                held.set(true);
                 try {
                     resume.await(10, TimeUnit.SECONDS);
                 } catch (InterruptedException e) {
@@ -662,6 +665,7 @@ public class NonSpatialTableCacheTest {
         try {
             Future<?> refused = pool.submit(() -> cache.getOrLoad("k", () -> {
                 loads.incrementAndGet();
+                refusedThread.set(Thread.currentThread());
                 loaderIn.countDown();
                 try {
                     release.await();
@@ -692,8 +696,8 @@ public class NonSpatialTableCacheTest {
     }
 
     /**
-     * {@link TableCache} alone: a parse's future leaves the in-flight map before it completes, so a caller arriving in
-     * between must find the table already kept, not start a second parse.
+     * {@link TableCache} alone: a parse is kept before it leaves the in-flight map, so a caller arriving once it has left
+     * (the loader held before returning) finds the table cached and does not start a second parse.
      */
     @Test
     public void aCallerArrivingAsAParseSettlesFindsItKept() throws Exception {
