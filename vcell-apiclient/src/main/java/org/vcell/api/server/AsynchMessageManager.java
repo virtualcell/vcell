@@ -66,8 +66,8 @@ import edu.uchc.connjur.wb.ExecutionTrace;
  * After a failed poll, after (re)starting, and once signed in, the next poll is {@value #BASE_POLL_SECONDS} s away.
  * <p>
  * <b>The events switch</b> ({@value V0EventsOnDemand#PROPERTY}; docs/api-v2-identity-events-design.md §5.3, EV-1). On:
- * a signed-in session's heartbeat is its v2 event poll (three failed reads of {@code /users/me/events} in a row
- * reconnect), and v0 {@code /events} is read only while an RPC waits for events only v0 carries
+ * a signed-in session's heartbeat is its v2 event poll (three reads of {@code /users/me/events} in a row with no
+ * answer or a {@code 5xx} reconnect; a {@code 4xx}, such as a lost sign-in, is an answer), and v0 {@code /events} is read only while an RPC waits for events only v0 carries
  * ({@link V0EventsOnDemand}); a v0 failure is then logged, at most once a minute, and never counted. Off (the default,
  * the fallback): v0 is read on every poll and is the heartbeat, and a v2 failure is only logged, as before.
  */
@@ -208,13 +208,14 @@ void poll( )  {
 				queuedEvents = v2Events.merge(queuedEvents, v2.events());
 				resyncFirst = v2.resync();
 				if (v2Only) {
-					heartbeatFailure = v2.failure();   // the heartbeat; the events read before it are still delivered
+					// the heartbeat; the events read before it are still delivered
+					heartbeatFailure = isServerUnreachable(v2.failure()) ? v2.failure() : null;
 				}
 				if (v2.more()) {
 					nextPollSeconds = 0;   // hasMore: ask again at once
 				}
 			} else {
-				queuedEvents = clientServerManager.getMessageEvents();
+				queuedEvents = eventsV2Only.getAsBoolean() ? v0SideChannel() : clientServerManager.getMessageEvents();
 			}
 		}
     	if (report) {
@@ -265,6 +266,21 @@ void poll( )  {
     		schedule(nextPollSeconds >= 0 ? nextPollSeconds : pollTime);
     	}
     }
+}
+
+/**
+ * Whether a failed v2 event read means the server is not there (the heartbeat fails): no answer (a transport failure,
+ * HTTP code 0) or a server error ({@code 5xx}, which is also what the ingress answers when the pod is down). A {@code 4xx}
+ * is an answer: a lost sign-in ({@code 401}) is the sign-in watch's to handle, not a reason to reconnect.
+ */
+static boolean isServerUnreachable(Exception failure) {
+	if (failure == null) {
+		return false;
+	}
+	if (failure instanceof org.vcell.restclient.ApiException apiException) {
+		return apiException.getCode() == 0 || apiException.getCode() >= 500;
+	}
+	return true;
 }
 
 /**

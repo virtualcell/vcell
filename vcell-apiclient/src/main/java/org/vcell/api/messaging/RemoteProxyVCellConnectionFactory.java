@@ -59,6 +59,7 @@ public class RemoteProxyVCellConnectionFactory implements VCellConnectionFactory
 	private V0EventsOnDemand v0Demand = new V0EventsOnDemand();
 	/** The user of the last connection made; another user's (or none) forgets the v0 demand. */
 	private String lastConnectionUser = null;
+	private final Object lastConnectionLock = new Object();
 
 	/**
 	 * The RPC sender of a session that is not signed in (docs/api-v2-anonymous-access-design.md §4.2): RPC and v0
@@ -110,14 +111,11 @@ public class RemoteProxyVCellConnectionFactory implements VCellConnectionFactory
 					rpcDestination, vcRpcRequest.getMethodName(), vcRpcRequest.getArguments());
 			// an RPC whose results arrive as v0 events (switch on): v0 /events is read until they have
 			V0EventsOnDemand.Ticket ticket = v0Demand.beforeRpc(vcRpcRequest.getMethodName(), vcRpcRequest.getArguments(), this::readV0Events);
-			boolean accepted = false;
 			try {
-				Object result = vcellApiClient.sendRpcMessage(rpcDestination,apiRpcRequest,returnRequired,timeoutMS,specialProperties,specialValues);
-				accepted = true;
-				return result;
+				return vcellApiClient.sendRpcMessage(rpcDestination,apiRpcRequest,returnRequired,timeoutMS,specialProperties,specialValues);
 			} finally {
 				if (ticket != null) {
-					v0Demand.afterRpc(ticket, accepted);
+					v0Demand.afterRpc(ticket);
 				}
 			}
 		}
@@ -140,7 +138,9 @@ public class RemoteProxyVCellConnectionFactory implements VCellConnectionFactory
 		private MessageEvent[] readV0Events() throws IOException {
 			long previousTimestamp = lastProcessedEventTimestamp.get();
 			long latestTimestapRetrieved = previousTimestamp;
-			EventWrapper[] eventWrappers = vcellApiClient.getEvents(previousTimestamp);
+			// on demand (the events switch on): with a timeout, as an RPC may be waiting to register
+			EventWrapper[] eventWrappers = vcellApiClient.getEvents(previousTimestamp,
+					v0Demand.v2Only() ? V0EventsOnDemand.READ_TIMEOUT : null);
 			if (eventWrappers == null || eventWrappers.length==0) {
 				return new MessageEvent[0];
 			}
@@ -230,7 +230,7 @@ public class RemoteProxyVCellConnectionFactory implements VCellConnectionFactory
 	 */
 	@Override
 	public VCellConnection createVCellConnection(UserLoginInfo userLoginInfo) {
-		synchronized (v0Demand) {
+		synchronized (lastConnectionLock) {
 			if (!java.util.Objects.equals(lastConnectionUser, userLoginInfo.getUserName())) {
 				v0Demand.clear();   // signed out, or another user: the earlier user's RPCs wait for nothing here
 			}

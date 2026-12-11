@@ -37,15 +37,22 @@ import cbit.vcell.export.server.ExportSpecs;
  *   <li><b>D17 {@code makeRemoteFile}</b> (every export but N5, until the export switch): the reply is empty, and the
  *   export's progress, completion (the download prompt) and failure arrive only as v0 {@link ExportEvent}s. v0 is read
  *   from the call until an {@code EXPORT_COMPLETE} or {@code EXPORT_FAILURE} for that dataset arrives, or until nothing
- *   was heard about it for {@link #EXPORT_IDLE_LIMIT} (a lost event must not keep the poll alive forever). Only
- *   export events for an outstanding export's dataset are delivered.</li>
+ *   was heard about it for {@link #EXPORT_IDLE_LIMIT} (a lost event must not keep the poll alive forever), also when
+ *   the call failed (a transport failure may come after the server queued the export). Only export events for an
+ *   outstanding export's dataset are delivered. The reply names no export job, so an export is matched by its dataset:
+ *   if the same user exports the same dataset from two desktops at once, the first completion ends both waits.</li>
  * </ul>
  * Everything else v0 carries is left out: job events (v2 carries them), broadcasts (the v2 announcement carries
  * master-line notices; operators send both, EV-3), and events of exports this session did not start.
  *
  * <p><b>The backlog is skipped.</b> v0's cursor is a server timestamp shared by the whole process, starting at 0, and v0
  * keeps a day of events. Before the first read of a new demand (nothing outstanding until now), v0 is read once and its
- * answer discarded, so an export of the same dataset that completed earlier today is not taken for this one.
+ * answer discarded, so an export of the same dataset that completed earlier today is not taken for this one. If that read
+ * fails, the next poll reads and discards once more before it delivers anything.
+ *
+ * <p><b>Locking.</b> v0 is read under {@code readLock} only; the demand's sets are updated under this object's monitor,
+ * never held across a request. An RPC that needs no v0 events never waits on either. The read itself has a timeout
+ * ({@code VCellApiClient.getEvents}).
  *
  * <p>With the switch off, none of this applies: the poll reads v0 on every pass, as before (the fallback).
  */
@@ -61,7 +68,10 @@ public final class V0EventsOnDemand {
     public static final String PROPERTY = "vcell.desktop.eventsV2";
 
     /** How long an outstanding export is waited for with nothing heard about it before v0 is no longer read for it. */
-    public static final Duration EXPORT_IDLE_LIMIT = Duration.ofMinutes(60);
+    public static final Duration EXPORT_IDLE_LIMIT = Duration.ofMinutes(120);
+
+    /** The longest an on-demand v0 read waits (to connect, and for each read). */
+    public static final Duration READ_TIMEOUT = Duration.ofSeconds(30);
 
     /** The events switch, read on every call (the installer's vmoptions set it). */
     public static boolean v2OnlyFromProperty() {
@@ -95,6 +105,10 @@ public final class V0EventsOnDemand {
     private final LongSupplier nanoClock;
     private final Set<VCDataJobID> dataJobs = new HashSet<>();
     private final List<ExportTicket> exports = new ArrayList<>();
+    /** Held while v0 is read (the shared timestamp cursor), never while waiting on this object's monitor. */
+    private final Object readLock = new Object();
+    /** The backlog skip of the current demand failed: the next poll skips first. Guarded by readLock. */
+    private boolean skipOwed = false;
 
     /** The switch from {@value #PROPERTY}, on the system clock. */
     public V0EventsOnDemand() {
@@ -119,7 +133,7 @@ public final class V0EventsOnDemand {
      *
      * @return the ticket to pass to {@link #afterRpc}; null when the RPC needs no v0 events
      */
-    public synchronized Ticket beforeRpc(String methodName, Object[] arguments, V0Reader v0) {
+    public Ticket beforeRpc(String methodName, Object[] arguments, V0Reader v0) {
         if (!v2Only()) {
             return null;
         }
@@ -127,27 +141,34 @@ public final class V0EventsOnDemand {
         if (ticket == null) {
             return null;
         }
-        expire();
-        if (dataJobs.isEmpty() && exports.isEmpty()) {
-            skipBacklog(v0);
-        }
-        if (ticket instanceof DataJobTicket dataJob) {
-            dataJobs.add(dataJob.jobID());
-        } else {
-            exports.add((ExportTicket) ticket);
+        synchronized (readLock) {
+            boolean idle;
+            synchronized (this) {
+                expire();
+                idle = dataJobs.isEmpty() && exports.isEmpty();
+            }
+            if (idle) {
+                skipOwed = !skipBacklog(v0);
+            }
+            synchronized (this) {
+                if (ticket instanceof DataJobTicket dataJob) {
+                    dataJobs.add(dataJob.jobID());
+                } else {
+                    exports.add((ExportTicket) ticket);
+                }
+            }
         }
         return ticket;
     }
 
     /**
      * After the RPC returned or failed. A data job's events are no longer wanted either way (the reply carries the
-     * result); an export's are wanted until its completion, unless the request was not accepted.
+     * result); an export's are wanted until its completion or {@link #EXPORT_IDLE_LIMIT}, whether or not the call
+     * succeeded (a failure on the way back may come after the server queued it).
      */
-    public synchronized void afterRpc(Ticket ticket, boolean accepted) {
+    public synchronized void afterRpc(Ticket ticket) {
         if (ticket instanceof DataJobTicket dataJob) {
             dataJobs.remove(dataJob.jobID());
-        } else if (ticket instanceof ExportTicket export && !accepted) {
-            exports.remove(export);
         }
     }
 
@@ -163,11 +184,23 @@ public final class V0EventsOnDemand {
      *
      * @throws IOException when v0 cannot be read; the demand stays (the next poll tries again)
      */
-    public synchronized MessageEvent[] poll(V0Reader v0) throws IOException {
-        if (!active()) {
-            return new MessageEvent[0];
+    public MessageEvent[] poll(V0Reader v0) throws IOException {
+        MessageEvent[] read;
+        synchronized (readLock) {
+            if (!active()) {
+                return new MessageEvent[0];
+            }
+            if (skipOwed) {
+                v0.read();   // the backlog the demand's start could not skip (a failure throws; still owed)
+                skipOwed = false;
+            }
+            read = v0.read();
         }
-        MessageEvent[] read = v0.read();
+        return wanted(read);
+    }
+
+    /** The events of one read that an outstanding data job or export waits for. */
+    private synchronized MessageEvent[] wanted(MessageEvent[] read) {
         List<MessageEvent> wanted = new ArrayList<>();
         if (read != null) {
             for (MessageEvent event : read) {
@@ -187,9 +220,14 @@ public final class V0EventsOnDemand {
     }
 
     /** Forgets every demand: a different user signed in, or the session signed out. */
-    public synchronized void clear() {
-        dataJobs.clear();
-        exports.clear();
+    public void clear() {
+        synchronized (readLock) {
+            skipOwed = false;
+            synchronized (this) {
+                dataJobs.clear();
+                exports.clear();
+            }
+        }
     }
 
     /** An export event for an outstanding export's dataset: refreshes it, and a final event ends it. */
@@ -221,14 +259,18 @@ public final class V0EventsOnDemand {
         }
     }
 
-    private void skipBacklog(V0Reader v0) {
+    /** Reads and discards v0's backlog; false if it could not be read (the next poll skips it). */
+    private boolean skipBacklog(V0Reader v0) {
         try {
             MessageEvent[] skipped = v0.read();
             if (lg.isDebugEnabled()) {
                 lg.debug("events: skipped " + (skipped == null ? 0 : skipped.length) + " earlier v0 events");
             }
+            return true;
         } catch (IOException | RuntimeException e) {
-            lg.warn("events: reading v0 /events before an RPC that needs it failed; going ahead (" + e.getMessage() + ")");
+            lg.warn("events: reading v0 /events before an RPC that needs it failed; going ahead, the next poll skips"
+                    + " the earlier events first (" + e.getMessage() + ")");
+            return false;
         }
     }
 

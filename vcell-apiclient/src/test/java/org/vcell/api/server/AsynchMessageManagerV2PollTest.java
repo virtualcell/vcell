@@ -343,6 +343,26 @@ public class AsynchMessageManagerV2PollTest {
     }
 
     @Test
+    public void eventsV2ALostSignInIsAnAnswerNotAFailedHeartbeat() {
+        // 401: the sign-in watch asks to sign in again; the server is there, so no reconnect
+        AsynchMessageManager amm = pollingManagerWithEventsV2("owner");
+        v2.pages.add(new EventPage(List.of(), "head", false));
+        amm.poll();
+        for (int i = 0; i < 3; i++) {
+            v2.pages.add(new ApiException(401, "HTTP 401"));
+            amm.poll();
+        }
+        assertEquals(0, disconnects.size());
+        v2.pages.add(new ApiException(0, "no answer"));
+        amm.poll();
+        v2.pages.add(new ApiException(502, "HTTP 502"));
+        amm.poll();
+        v2.pages.add(new ApiException(0, "no answer"));
+        amm.poll();
+        assertEquals(1, disconnects.size(), "no answer and 5xx are failed heartbeats");
+    }
+
+    @Test
     public void eventsV2ASuccessfulV2PollStartsTheCountAgain() {
         AsynchMessageManager amm = pollingManagerWithEventsV2("owner");
         v2.pages.add(new EventPage(List.of(), "head", false));
@@ -388,7 +408,7 @@ public class AsynchMessageManagerV2PollTest {
         v0Events.clear();
         V0EventsOnDemand.Ticket ticket = v0Demand.beforeRpc("makeRemoteFile",
                 new Object[] {null, OWNER, new ExportSpecs(data, ExportFormat.CSV, null, null, null, null, "s", "a")}, () -> new MessageEvent[0]);
-        v0Demand.afterRpc(ticket, true);
+        v0Demand.afterRpc(ticket);
         v0Failure = new java.io.IOException("v0 down");
         for (int i = 0; i < 3; i++) {
             v2.pages.add(new EventPage(List.of(), "d" + i, false));

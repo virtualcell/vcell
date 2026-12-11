@@ -100,6 +100,8 @@ public class V0EventsOnDemandHttpTest {
         }
     }
 
+    private RemoteProxyVCellConnectionFactory lastFactory;
+
     private VCellConnection signedIn(boolean eventsV2) throws Exception {
         int port = server.getAddress().getPort();
         RemoteProxyVCellConnectionFactory factory = new RemoteProxyVCellConnectionFactory("localhost", port, "/api/v0", "localhost", port);
@@ -113,6 +115,7 @@ public class V0EventsOnDemandHttpTest {
             interceptor.accept(builder);
             builder.header("Authorization", "Bearer auth0-token");
         });
+        lastFactory = factory;
         return factory.createVCellConnection(new UserLoginInfo("owner"));
     }
 
@@ -151,6 +154,21 @@ public class V0EventsOnDemandHttpTest {
             connection.getMessageEvents();
         }
         assertEquals(before, v0EventRequests(), "completed: no more /api/v0/events requests");
+    }
+
+    @Test
+    public void aSignOutForgetsTheEarlierUsersExport() throws Exception {
+        VCellConnection connection = signedIn(true);
+        connection.getDataSetController().makeRemoteFile(new OutputContext(new cbit.vcell.solver.AnnotatedFunction[0]),
+                new ExportSpecs(SIM, ExportFormat.CSV, null, null, null, null, "sim", "app"));
+        connection.getMessageEvents();
+        long before = v0EventRequests();
+        assertTrue(before >= 2, "waiting for the export: v0 read");
+        // a sign-out: a connection with no user (the RPC sender, and its demand, are the factory's, shared)
+        lastFactory.createVCellConnection(new UserLoginInfo(null));
+        connection.getMessageEvents();
+        connection.getMessageEvents();
+        assertEquals(before, v0EventRequests(), "nothing waited for after the sign-out: no v0 request");
     }
 
     @Test

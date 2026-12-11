@@ -122,7 +122,7 @@ public class V0EventsOnDemandTest {
         v0Answers.add(new MessageEvent[] {JOB_EVENT, progress, dataJob(otherJob, MessageEvent.DATA_PROGRESS), BROADCAST});
         assertArrayEquals(new MessageEvent[] {progress}, demand.poll(v0),
                 "only this job's events: not v0's job events (v2), its broadcasts (the v2 announcement), nor others' jobs");
-        demand.afterRpc(ticket, true);
+        demand.afterRpc(ticket);
         int reads = v0Reads;
         assertEquals(0, demand.poll(v0).length);
         assertEquals(reads, v0Reads, "the reply carried the result: v0 is no longer read");
@@ -132,7 +132,7 @@ public class V0EventsOnDemandTest {
     public void anExportReadsV0UntilItCompletesAndDeliversOnlyItsEvents() throws IOException {
         V0EventsOnDemand.Ticket ticket = demand.beforeRpc("makeRemoteFile", exportArgs(SIM), v0);
         assertNotNull(ticket);
-        demand.afterRpc(ticket, true);
+        demand.afterRpc(ticket);
         assertTrue(demand.active(), "the RPC's reply is empty: the export's events are still to come");
         ExportEvent started = export(SIM, ExportProgressType.EXPORT_START);
         v0Answers.add(new MessageEvent[] {started, export(OTHER_SIM, ExportProgressType.EXPORT_COMPLETE), BROADCAST});
@@ -148,7 +148,7 @@ public class V0EventsOnDemandTest {
 
     @Test
     public void aFailedExportEndsTheDemandToo() throws IOException {
-        demand.afterRpc(demand.beforeRpc("makeRemoteFile", exportArgs(SIM), v0), true);
+        demand.afterRpc(demand.beforeRpc("makeRemoteFile", exportArgs(SIM), v0));
         ExportEvent failed = export(SIM, ExportProgressType.EXPORT_FAILURE);
         v0Answers.add(new MessageEvent[] {failed});
         assertArrayEquals(new MessageEvent[] {failed}, demand.poll(v0));
@@ -156,16 +156,66 @@ public class V0EventsOnDemandTest {
     }
 
     @Test
-    public void anExportRequestThatFailedWaitsForNothing() {
-        demand.afterRpc(demand.beforeRpc("makeRemoteFile", exportArgs(SIM), v0), false);
+    public void anExportCallThatFailedIsStillWaitedForUntilTheIdleLimit() {
+        // a failure on the way back may come after the server queued the export
+        demand.afterRpc(demand.beforeRpc("makeRemoteFile", exportArgs(SIM), v0));
+        assertTrue(demand.active());
+        nanos.addAndGet(V0EventsOnDemand.EXPORT_IDLE_LIMIT.toNanos() + 1);
         assertFalse(demand.active());
+    }
+
+    @Test
+    public void aBacklogThatCouldNotBeSkippedIsSkippedByTheNextPoll() throws IOException {
+        v0Answers.add(new IOException("v0 down"));
+        demand.afterRpc(demand.beforeRpc("makeRemoteFile", exportArgs(SIM), v0));
+        v0Answers.add(new MessageEvent[] {export(SIM, ExportProgressType.EXPORT_COMPLETE)});   // the backlog
+        ExportEvent started = export(SIM, ExportProgressType.EXPORT_START);
+        v0Answers.add(new MessageEvent[] {started});
+        assertArrayEquals(new MessageEvent[] {started}, demand.poll(v0), "the old completion skipped, not delivered");
+        assertTrue(demand.active(), "and it did not end this export's wait");
+        int reads = v0Reads;
+        demand.poll(v0);
+        assertEquals(reads + 1, v0Reads, "skipped once only");
+    }
+
+    @Test
+    public void anRpcThatNeedsNoEventsNeverWaitsForAV0Read() throws Exception {
+        demand.afterRpc(demand.beforeRpc("makeRemoteFile", exportArgs(SIM), v0));
+        java.util.concurrent.CountDownLatch reading = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        Thread poller = new Thread(() -> {
+            try {
+                demand.poll(() -> {
+                    reading.countDown();
+                    try {
+                        release.await();
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                    return new MessageEvent[0];
+                });
+            } catch (Exception e) {
+                // released
+            }
+        });
+        poller.start();
+        assertTrue(reading.await(5, TimeUnit.SECONDS));
+        try {
+            // while the poll's read hangs: an RPC with no v0 events, and the state queries, do not wait for it
+            java.util.concurrent.CompletableFuture<Object> rpc = java.util.concurrent.CompletableFuture.supplyAsync(() ->
+                    demand.beforeRpc("getDataSetTimes", new Object[] {OWNER, SIM}, v0) == null && demand.active());
+            assertEquals(Boolean.TRUE, rpc.get(5, TimeUnit.SECONDS));
+        } finally {
+            release.countDown();
+            poller.join(5000);
+        }
     }
 
     @Test
     public void anEarlierCompletionOfTheSameDatasetInTheBacklogIsNotTakenForThisExport() throws IOException {
         // the backlog: v0's cursor starts at 0 and v0 keeps a day of events
         v0Answers.add(new MessageEvent[] {export(SIM, ExportProgressType.EXPORT_COMPLETE)});
-        demand.afterRpc(demand.beforeRpc("makeRemoteFile", exportArgs(SIM), v0), true);
+        demand.afterRpc(demand.beforeRpc("makeRemoteFile", exportArgs(SIM), v0));
         assertEquals(0, demand.poll(v0).length, "the old completion was skipped, not delivered as this export's");
         assertTrue(demand.active(), "and it did not end this export's demand");
     }
@@ -180,22 +230,22 @@ public class V0EventsOnDemandTest {
 
     @Test
     public void aFailedReadKeepsTheDemandForTheNextPoll() throws IOException {
-        demand.afterRpc(demand.beforeRpc("makeRemoteFile", exportArgs(SIM), v0), true);
+        demand.afterRpc(demand.beforeRpc("makeRemoteFile", exportArgs(SIM), v0));
         v0Answers.add(new IOException("v0 down"));
         assertThrows(IOException.class, () -> demand.poll(v0));
         assertTrue(demand.active());
     }
 
     @Test
-    public void anExportNotHeardOfForAnHourIsNoLongerWaitedFor() throws IOException {
-        demand.afterRpc(demand.beforeRpc("makeRemoteFile", exportArgs(SIM), v0), true);
-        nanos.addAndGet(TimeUnit.MINUTES.toNanos(50));
+    public void anExportNotHeardOfForTwoHoursIsNoLongerWaitedFor() throws IOException {
+        demand.afterRpc(demand.beforeRpc("makeRemoteFile", exportArgs(SIM), v0));
+        nanos.addAndGet(TimeUnit.MINUTES.toNanos(100));
         v0Answers.add(new MessageEvent[] {export(SIM, ExportProgressType.EXPORT_PROGRESS)});
         assertEquals(1, demand.poll(v0).length);
-        nanos.addAndGet(TimeUnit.MINUTES.toNanos(50));
-        assertTrue(demand.active(), "progress 50 min ago: still waited for");
-        nanos.addAndGet(TimeUnit.MINUTES.toNanos(11));
-        assertFalse(demand.active(), "silent for more than an hour: a lost event must not keep v0 polled forever");
+        nanos.addAndGet(TimeUnit.MINUTES.toNanos(100));
+        assertTrue(demand.active(), "progress 100 min ago: still waited for");
+        nanos.addAndGet(TimeUnit.MINUTES.toNanos(21));
+        assertFalse(demand.active(), "silent for more than two hours: a lost event must not keep v0 polled forever");
         int reads = v0Reads;
         demand.poll(v0);
         assertEquals(reads, v0Reads);
@@ -212,11 +262,11 @@ public class V0EventsOnDemandTest {
 
     @Test
     public void aSecondDemandWhileOneIsOutstandingSkipsNoEvents() throws IOException {
-        demand.afterRpc(demand.beforeRpc("makeRemoteFile", exportArgs(SIM), v0), true);
+        demand.afterRpc(demand.beforeRpc("makeRemoteFile", exportArgs(SIM), v0));
         int reads = v0Reads;
         ExportEvent progress = export(SIM, ExportProgressType.EXPORT_PROGRESS);
         v0Answers.add(new MessageEvent[] {progress});
-        demand.afterRpc(demand.beforeRpc("makeRemoteFile", exportArgs(OTHER_SIM), v0), true);
+        demand.afterRpc(demand.beforeRpc("makeRemoteFile", exportArgs(OTHER_SIM), v0));
         assertEquals(reads, v0Reads, "no backlog read: it would discard the first export's events");
         assertArrayEquals(new MessageEvent[] {progress}, demand.poll(v0));
     }
