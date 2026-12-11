@@ -224,7 +224,9 @@ final class V2EventSession {
                     continue;
                 }
                 remember(text);
-            } else if (event instanceof ExportEvent export && export.getEventType() == ExportProgressType.EXPORT_COMPLETE) {
+            } else if (event instanceof ExportEvent export && (export.getEventType() == ExportProgressType.EXPORT_COMPLETE
+                    || export.getEventType() == ExportProgressType.EXPORT_FAILURE)) {
+                // a final event once per export job: the feed's, or the one an X2 read stands for (ExportsV2Facade)
                 if (!completedExports.add(export.getJobID())) {
                     continue;
                 }

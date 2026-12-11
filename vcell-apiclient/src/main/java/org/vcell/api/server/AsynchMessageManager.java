@@ -90,6 +90,8 @@ public class AsynchMessageManager implements AsyncMessageManagerInterface {
 	private ScheduledFuture<?> pollingHandle = null;
 	/** The v2 event log's reader, kept across reconnects of the same user. */
 	private final V2EventSession v2Events = new V2EventSession();
+	/** The session's exports over v2, followed through the v2 events (null: none started over v2). */
+	private volatile org.vcell.api.messaging.ExportsV2Facade exportsV2;
 	/** The announcement poll of a session that is not signed in: its heartbeat. */
 	private final AnnouncementPoll announcements = new AnnouncementPoll();
 	/** The events switch ({@value V0EventsOnDemand#PROPERTY}), read on every poll. */
@@ -205,7 +207,7 @@ void poll( )  {
 				// v2 events, whatever the server's capabilities say; v0's are kept only for what v2 does not carry
 				// (data-job, legacy export and broadcast events), merged without repeats (V2EventSession)
 				V2EventSession.Result v2 = v2Events.poll(v2Session, clientServerManager.getUser());
-				queuedEvents = v2Events.merge(queuedEvents, v2.events());
+				queuedEvents = v2Events.merge(queuedEvents, withExports(v2));
 				resyncFirst = v2.resync();
 				if (v2Only) {
 					// the heartbeat; the events read before it are still delivered
@@ -310,6 +312,29 @@ private MessageEvent[] v0SideChannel() {
  * The run-control facade whose v2 calls this session's events are read through; null without one (no connection
  * now: the next poll reconnects first).
  */
+/** The session's exports over v2 ({@code ClientServerManager}, once its data set controller exists). */
+public void setExportsV2(org.vcell.api.messaging.ExportsV2Facade exportsV2) {
+	this.exportsV2 = exportsV2;
+}
+
+/**
+ * A poll's v2 events with those of this session's v2 exports that X2 found finished with no event (exports design
+ * §6); the exports' events get the labels they were sent with.
+ */
+private java.util.List<MessageEvent> withExports(V2EventSession.Result v2) {
+	org.vcell.api.messaging.ExportsV2Facade exports = exportsV2;
+	if (exports == null) {
+		return v2.events();
+	}
+	java.util.List<MessageEvent> found = exports.polled(v2.events(), v2.resync(), clientServerManager.getUser());
+	if (found.isEmpty()) {
+		return v2.events();
+	}
+	java.util.List<MessageEvent> all = new java.util.ArrayList<>(v2.events());
+	all.addAll(found);
+	return all;
+}
+
 private SimulationControllerV2Facade v2EventSource() {
 	try {
 		return V2EventSession.sourceOf(clientServerManager.getSimulationController());

@@ -942,7 +942,15 @@ public boolean isStatusConnected(){
 private void deliverDataJobEvents(DataSetController controller) {
 	if (controller instanceof org.vcell.api.messaging.LocalDataSetControllerMessaging) {
 		((org.vcell.api.messaging.LocalDataSetControllerMessaging) controller).setDataJobEvents(event -> getAsynchMessageManager().fireDataJobEvent(event));
+		// exports over v2: the event poll follows them (docs/api-v2-exports-postprocessing-design.md §6)
+		getAsynchMessageManager().setExportsV2(((org.vcell.api.messaging.LocalDataSetControllerMessaging) controller).exportsV2());
 	}
+}
+
+/** The session's exports over v2, for the download of their files; null before the data set controller exists. */
+public org.vcell.api.messaging.ExportsV2Facade getExportsV2() {
+	return dataSetController instanceof org.vcell.api.messaging.LocalDataSetControllerMessaging
+			? ((org.vcell.api.messaging.LocalDataSetControllerMessaging) dataSetController).exportsV2() : null;
 }
 
 public synchronized DataSetController getDataSetController() throws DataAccessException {

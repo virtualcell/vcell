@@ -2539,6 +2539,19 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 	 */
 	public static void downloadExportedData(final Component requester, final UserPreferences userPrefs,
 											final ExportEvent evt) {
+		downloadExportedData(requester, userPrefs, evt, null);
+	}
+
+	/** Where a v2 export's file was streamed to, before it is moved to the chosen name. */
+	private final static String DOWNLOADED_FILE_KEY = "downloadedFile";
+
+	/**
+	 * Downloads an export's file and saves it where the user chooses. A v2 export's file ({@code exportsV2} downloads
+	 * its location) comes through the session's client, streamed to a temporary file that is then moved to the chosen
+	 * name: no size limit (docs/api-v2-exports-postprocessing-design.md §6). Any other location is fetched as before.
+	 */
+	public static void downloadExportedData(final Component requester, final UserPreferences userPrefs,
+											final ExportEvent evt, final org.vcell.api.messaging.ExportsV2Facade exportsV2) {
 		TreeSet<String> exportsRecord = getExportsRecord();
 		if (exportsRecord.contains(evt.getJobID() + "")) {
 			return;
@@ -2551,6 +2564,17 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 
 			@Override
 			public void run(Hashtable<String, Object> hashTable) throws Exception {
+				if (exportsV2 != null && exportsV2.downloads(evt.getLocation())) {
+					if (getClientTaskStatusSupport() != null) {
+						getClientTaskStatusSupport().setMessage("downloading data...");
+					}
+					File downloaded = File.createTempFile("vcell-export-", ".download");
+					downloaded.deleteOnExit();
+					hashTable.put(DOWNLOADED_FILE_KEY, downloaded);
+					exportsV2.download(evt.getLocation(), downloaded.toPath(),
+							() -> getClientTaskStatusSupport() != null && getClientTaskStatusSupport().isInterrupted());
+					return;
+				}
 				final Exception[] excArr = new Exception[] { null };
 				final boolean[] bFlagArr = new boolean[] { false };
 				final ByteArrayOutputStream[] baosArr = new ByteArrayOutputStream[1];
@@ -2706,7 +2730,11 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 				addExportRecord(evt.getJobID() + "");
 
 				File selectedFile = (File) hashTable.get("selectedFile");
+				File downloaded = (File) hashTable.get(DOWNLOADED_FILE_KEY);
 				if (selectedFile == null) {
+					if (downloaded != null) {
+						Files.deleteIfExists(downloaded.toPath());
+					}
 					return;
 				}
 				setPreferredPath(userPrefs, selectedFile);
@@ -2723,8 +2751,21 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 								UserMessage.OPTION_OVERWRITE_FILE);
 					}
 					if (question != null && question.equals(UserMessage.OPTION_CANCEL)) {
+						if (downloaded != null) {
+							Files.deleteIfExists(downloaded.toPath());
+						}
 						return;
 					}
+				}
+				if (downloaded != null) {
+					try {
+						Files.move(downloaded.toPath(), selectedFile.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+					} catch (IOException e) {
+						// another file system: copy, then remove the temporary file
+						Files.copy(downloaded.toPath(), selectedFile.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+						Files.deleteIfExists(downloaded.toPath());
+					}
+					return;
 				}
 				byte[] bytes = (byte[]) hashTable.get(BYTES_KEY);
 				FileOutputStream fo = new FileOutputStream(selectedFile);
@@ -2933,7 +2974,8 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 		if (event.getEventType() == ExportEnums.ExportProgressType.EXPORT_COMPLETE) {
 			// try to download the thing
 			if(!Objects.equals(event.getFormat(), ExportFormat.N5.name())){
-				downloadExportedData(getMdiManager().getFocusedWindowManager().getComponent(), getUserPreferences(), event);
+				downloadExportedData(getMdiManager().getFocusedWindowManager().getComponent(), getUserPreferences(), event,
+						getClientServerManager().getExportsV2());
 			}
 			// create export metadata
 			updateExportMetaData(event);
