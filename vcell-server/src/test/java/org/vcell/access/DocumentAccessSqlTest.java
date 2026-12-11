@@ -40,8 +40,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *   <li>{@link AccessPolicy#isOwner}: the owner only, from the row; never an admin or support staff;</li>
  *   <li>{@link AccessPolicy#listPredicate}: own access (own, public, shared through a group), per scope;</li>
  *   <li>Q-12: a caller with the {@code vcellSupport} claim in the database reads (never changes) versions whose group
- *       includes the support account through {@link AccessPolicy#canReadVersion} and the lists, and nothing else
- *       through that rule: the reach-granting {@code canReadBioModel} and the others leave it out;</li>
+ *       includes the support account, and, extended to reach (decided 2026-12-09), what an ordinary reader of such a
+ *       version reaches: its simulations and their results, its geometries and their images. Never through a
+ *       private-group row, a share with another user, or a claim on the {@link User} object; a revoked share stops
+ *       reach at once ({@link AccessPolicy#accessChanged});</li>
  *   <li>with every scope, a list holds exactly the versions the single read allows by the version's own row.</li>
  * </ul>
  *
@@ -59,12 +61,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *     B+4  OWNER group 600        B+9  OTHER group 600
  *     B+5  OWNER group 700        B+10 OWNER group 900 (a group that includes the owner)
  *   reach   geometry 6011 (OWNER, private) is used by an application of BioModel 2005 (group 700);
- *           image 7011 (OWNER, private) is used by geometry 6004 (group 600)
+ *           image 7011 (OWNER, private) is used by geometry 6004 (group 600);
+ *           every object below is OWNER's and private itself, reached only through the document named:
+ *           BioModel 2004 (group 600): application → geometry 6012 → image 7012; simulation 9001; simulation 9004, a
+ *             child of 9003 (same owner; 9003 itself is linked by no document)
+ *           MathModel 3004 (group 600): math → geometry 6013 → image 7013; simulation 9011
+ *           BioModel 2001 (private, with the support account's stray group-1 row): geometry 6014; simulation 9021
+ *           BioModel 2003 (group 500, MEMBER only): geometry 6015; simulation 9031
  * </pre>
  *
  * <p>Tagged Oracle_IT (regression group) because it needs the Oracle image, like {@link AccessPolicySqlTest}.
- * Negative controls (the rows failing against a deliberately loosened policy) are recorded in the PR that added this
- * test.
+ * Negative controls (the rows failing against a deliberately loosened policy) are recorded in the PRs that added this
+ * test (#2503) and extended Q-12 to reach.
  */
 @Tag("Oracle_IT")
 public class DocumentAccessSqlTest {
@@ -186,9 +194,48 @@ public class DocumentAccessSqlTest {
 			checkListsEqualOwnAccess(db, policy, type, failures);
 			checkScopes(db, policy, type, failures);
 		}
-		checkNoReachThroughSupport(policy, failures);
+		checkSupportReach(policy, failures);
 		assertTrue(failures.isEmpty(), db.syntax + ": " + failures.size() + " rows wrong:\n  " + String.join("\n  ", failures));
 		accessChangedForgetsSupportDecisions(db);
+		revokingTheShareEndsSupportReach(db);
+	}
+
+	/**
+	 * Revoking the share from the support account ends support staff's reach at once once {@link AccessPolicy#accessChanged}
+	 * runs for the document, with a frozen clock (the TTL never passes): the simulations, results, geometry and image
+	 * reached through BioModel 2004, and a support decision cached before the change is not kept.
+	 */
+	private static void revokingTheShareEndsSupportReach(AccessPolicySqlTest.TestConnections db) throws Exception {
+		AccessPolicy policy = new AccessPolicy(db, Duration.ofSeconds(60), 1000, new com.google.common.base.Ticker() {
+			@Override public long read() { return 0; }
+		});
+		String label = db.syntax + " revoke: ";
+		KeyValue bm = key(2004);
+		assertTrue(policy.canReadResults(SUPPORT, key(9001)), label + "results while shared");
+		assertTrue(policy.canReadResults(SUPPORT, key(9003)), label + "parent's results while shared");
+		assertTrue(policy.canReadSimulation(SUPPORT, key(9001)), label + "simulation while shared");
+		assertTrue(policy.canReadGeometry(SUPPORT, key(6012)), label + "geometry while shared");
+		assertTrue(policy.canReadImage(SUPPORT, key(7012)), label + "image while shared");
+		assertTrue(policy.canReadBioModel(SUPPORT, bm), label + "BioModel while shared");
+		try {
+			try (Connection con = db.open(); Statement s = con.createStatement()) {
+				s.executeUpdate("UPDATE vc_biomodel SET privacy = 1 WHERE id = 2004");
+			}
+			assertTrue(policy.canReadResults(SUPPORT, key(9001)), label + "cached until the change is announced");
+			policy.accessChanged(bm);
+			org.junit.jupiter.api.Assertions.assertFalse(policy.canReadResults(SUPPORT, key(9001)), label + "results forgotten");
+			org.junit.jupiter.api.Assertions.assertFalse(policy.canReadResults(SUPPORT, key(9003)), label + "parent's results forgotten");
+			org.junit.jupiter.api.Assertions.assertFalse(policy.canReadSimulation(SUPPORT, key(9001)), label + "simulation forgotten");
+			org.junit.jupiter.api.Assertions.assertFalse(policy.canReadGeometry(SUPPORT, key(6012)), label + "geometry forgotten");
+			org.junit.jupiter.api.Assertions.assertFalse(policy.canReadImage(SUPPORT, key(7012)), label + "image forgotten");
+			org.junit.jupiter.api.Assertions.assertFalse(policy.canReadBioModel(SUPPORT, bm), label + "BioModel forgotten");
+			assertTrue(policy.canReadResults(OWNER, key(9001)), label + "the owner still reads its results");
+		} finally {
+			try (Connection con = db.open(); Statement s = con.createStatement()) {
+				s.executeUpdate("UPDATE vc_biomodel SET privacy = 600 WHERE id = 2004");
+			}
+			policy.accessChanged(bm);
+		}
 	}
 
 	/**
@@ -242,12 +289,13 @@ public class DocumentAccessSqlTest {
 				check(f, type + " read: " + name(caller) + ", version +" + offset, canRead(p, type, caller, type.base + offset), expected);
 			}
 		}
-		// the reach-granting reads leave Q-12 out: support staff read +4, +5 and +9 only through canReadVersion
-		for (int offset : OFFSETS) {
-			boolean expected = Set.of(2, 7, 8).contains(offset);
-			check(f, type + " reach-granting read: support staff, version +" + offset, canReadGrantingReach(p, type, SUPPORT, type.base + offset), expected);
-			check(f, type + " reach-granting read equals canReadVersion: owner, version +" + offset,
-					canReadGrantingReach(p, type, OWNER, type.base + offset), canRead(p, type, OWNER, type.base + offset));
+		// Q-12 extended to reach (2026-12-09): the reach-granting reads include it, so they equal canReadVersion for
+		// every caller, support staff's +4, +5 and +9 included
+		for (User caller : CALLERS) {
+			for (int offset : OFFSETS) {
+				check(f, type + " reach-granting read equals canReadVersion: " + name(caller) + ", version +" + offset,
+						canReadGrantingReach(p, type, caller, type.base + offset), canRead(p, type, caller, type.base + offset));
+			}
 		}
 		check(f, type + " read: admin, version that does not exist", canRead(p, type, ADMIN, type.base + 99), false);
 		check(f, type + " read: support, version that does not exist", canRead(p, type, SUPPORT, type.base + 99), false);
@@ -313,18 +361,73 @@ public class DocumentAccessSqlTest {
 		scope(db, p, f, type, ANONYMOUS, pub, Set.of(2, 7));
 	}
 
+	/** A reach target: what is read, and the key. */
+	enum Target { RESULTS, SIMULATION, GEOMETRY, IMAGE }
+
+	/** One reach row: the target, the key, why, and every caller who may read it (an admin always may). */
+	record Reach(Target target, int key, String why, Set<User> readers) { }
+
 	/**
-	 * Q-12 is a rule on the version's own row: reach through a version readable only by it grants nothing. A group
-	 * member reaches the same geometry through the same BioModel (the control).
+	 * Q-12 extended to reach (decided 2026-12-09): through a BioModel or MathModel version shared with the support
+	 * account, support staff read what any reader of that version reaches. Each target has its controls in the same
+	 * row: the support account (a group member), the owner, another user, a forged claim on the {@link User} object.
+	 * The private group (a stray row for the support account in group 1) and a share with another user grant support
+	 * staff nothing; a child's link does not make its parent's definition readable.
 	 */
-	private static void checkNoReachThroughSupport(AccessPolicy p, List<String> f) throws DataAccessException {
-		check(f, "geometry reach: member, private geometry in BioModel 2005 (group 700)", p.canReadGeometry(MEMBER, key(6011)), true);
-		check(f, "geometry reach: support staff, the same geometry", p.canReadGeometry(SUPPORT, key(6011)), false);
-		check(f, "geometry reach: support staff, the same geometry by canReadVersion", p.canReadVersion(SUPPORT, VersionableType.Geometry, key(6011)), false);
-		check(f, "image reach: owner, private image of its geometry 6004", p.canReadImage(OWNER, key(7011)), true);
-		check(f, "image reach: support staff, private image of geometry 6004 (group 600)", p.canReadImage(SUPPORT, key(7011)), false);
-		check(f, "image reach: support staff, the same image by canReadVersion", p.canReadVersion(SUPPORT, VersionableType.VCImage, key(7011)), false);
-		check(f, "image reach: support account (a member of group 600), the same image", p.canReadImage(SUPPORT_ACCOUNT, key(7011)), true);
+	static final List<Reach> REACH = List.of(
+			new Reach(Target.RESULTS, 9001, "linked by BioModel 2004 (support)", Set.of(OWNER, SUPPORT, SUPPORT_ACCOUNT)),
+			new Reach(Target.SIMULATION, 9001, "linked by BioModel 2004 (support)", Set.of(OWNER, SUPPORT, SUPPORT_ACCOUNT)),
+			new Reach(Target.RESULTS, 9003, "parent of 9004, linked by BioModel 2004 (support)", Set.of(OWNER, SUPPORT, SUPPORT_ACCOUNT)),
+			new Reach(Target.SIMULATION, 9003, "parent of 9004: a child's link gives no definition", Set.of(OWNER)),
+			new Reach(Target.RESULTS, 9011, "linked by MathModel 3004 (support)", Set.of(OWNER, SUPPORT, SUPPORT_ACCOUNT)),
+			new Reach(Target.SIMULATION, 9011, "linked by MathModel 3004 (support)", Set.of(OWNER, SUPPORT, SUPPORT_ACCOUNT)),
+			new Reach(Target.RESULTS, 9021, "linked by private BioModel 2001 (group 1)", Set.of(OWNER)),
+			new Reach(Target.SIMULATION, 9021, "linked by private BioModel 2001 (group 1)", Set.of(OWNER)),
+			new Reach(Target.RESULTS, 9031, "linked by BioModel 2003 (another user's share)", Set.of(OWNER, MEMBER)),
+			new Reach(Target.SIMULATION, 9031, "linked by BioModel 2003 (another user's share)", Set.of(OWNER, MEMBER)),
+			new Reach(Target.GEOMETRY, 6011, "in BioModel 2005 (group 700)", Set.of(OWNER, MEMBER, SUPPORT, SUPPORT_ACCOUNT)),
+			new Reach(Target.GEOMETRY, 6012, "in BioModel 2004 (support)", Set.of(OWNER, SUPPORT, SUPPORT_ACCOUNT)),
+			new Reach(Target.IMAGE, 7012, "of geometry 6012 in BioModel 2004 (support)", Set.of(OWNER, SUPPORT, SUPPORT_ACCOUNT)),
+			new Reach(Target.GEOMETRY, 6013, "in MathModel 3004 (support)", Set.of(OWNER, SUPPORT, SUPPORT_ACCOUNT)),
+			new Reach(Target.IMAGE, 7013, "of geometry 6013 in MathModel 3004 (support)", Set.of(OWNER, SUPPORT, SUPPORT_ACCOUNT)),
+			new Reach(Target.IMAGE, 7011, "of geometry 6004 (support)", Set.of(OWNER, SUPPORT, SUPPORT_ACCOUNT)),
+			new Reach(Target.GEOMETRY, 6014, "in private BioModel 2001 (group 1)", Set.of(OWNER)),
+			new Reach(Target.GEOMETRY, 6015, "in BioModel 2003 (another user's share)", Set.of(OWNER, MEMBER)));
+
+	private static void checkSupportReach(AccessPolicy p, List<String> f) throws DataAccessException {
+		for (Reach r : REACH) {
+			for (User caller : CALLERS) {
+				boolean expected = caller == ADMIN || (caller != null && r.readers().contains(caller));   // Set.of refuses null
+				check(f, r.target() + " " + r.key() + " " + r.why() + ": " + name(caller), reach(p, r.target(), caller, r.key()), expected);
+			}
+			// canReadVersion of a reached geometry or image is the reach-granting read: one rule for both
+			if (r.target() == Target.GEOMETRY || r.target() == Target.IMAGE) {
+				VersionableType t = r.target() == Target.GEOMETRY ? VersionableType.Geometry : VersionableType.VCImage;
+				check(f, r.target() + " " + r.key() + " by canReadVersion: support staff",
+						p.canReadVersion(SUPPORT, t, key(r.key())), r.readers().contains(SUPPORT));
+				// reach grants read only: support staff own nothing they reach
+				check(f, r.target() + " " + r.key() + " isOwner: support staff", p.isOwner(SUPPORT, t, key(r.key())), false);
+			}
+		}
+		// the documents reached through: read, never owned
+		for (int doc : new int[]{2004, 3004}) {
+			VersionableType t = doc < 3000 ? VersionableType.BioModelMetaData : VersionableType.MathModelMetaData;
+			check(f, "document " + doc + " read: support staff", p.canReadVersion(SUPPORT, t, key(doc)), true);
+			check(f, "document " + doc + " isOwner: support staff", p.isOwner(SUPPORT, t, key(doc)), false);
+			check(f, "document " + doc + " isOwner: support account", p.isOwner(SUPPORT_ACCOUNT, t, key(doc)), false);
+		}
+		// reads never make support staff an admin (stop, admin reads)
+		check(f, "isAdmin: support staff, still not an admin after reads", p.isAdmin(SUPPORT), false);
+	}
+
+	private static boolean reach(AccessPolicy p, Target target, User caller, int key) throws DataAccessException {
+		KeyValue k = key(key);
+		return switch (target) {
+			case RESULTS -> p.canReadResults(caller, k);
+			case SIMULATION -> p.canReadSimulation(caller, k);
+			case GEOMETRY -> p.canReadGeometry(caller, k);
+			case IMAGE -> p.canReadImage(caller, k);
+		};
 	}
 
 	// ------------------------------------------------------------------------------------------------------
@@ -336,7 +439,7 @@ public class DocumentAccessSqlTest {
 		return p.canReadVersion(caller, type.versionableType, key(key));
 	}
 
-	/** The reach-granting reads ({@code canReadBioModel} and the others), which Q-12 does not extend. */
+	/** The reach-granting reads ({@code canReadBioModel} and the others), which include Q-12 since 2026-12-09. */
 	private static boolean canReadGrantingReach(AccessPolicy p, Type type, User caller, int key) throws DataAccessException {
 		KeyValue k = key(key);
 		return switch (type) {
@@ -417,6 +520,9 @@ public class DocumentAccessSqlTest {
 			stmt.executeUpdate("CREATE TABLE vc_biomodel (id " + n + " PRIMARY KEY, ownerRef " + n + " NOT NULL REFERENCES vc_userinfo(id), privacy " + n + " NOT NULL)");
 			stmt.executeUpdate("CREATE TABLE vc_mathmodel (id " + n + " PRIMARY KEY, ownerRef " + n + " NOT NULL REFERENCES vc_userinfo(id), privacy " + n + " NOT NULL, mathRef " + n + " REFERENCES vc_math(id))");
 			stmt.executeUpdate("CREATE TABLE vc_biomodelsimcontext (id " + n + " PRIMARY KEY, biomodelRef " + n + " NOT NULL REFERENCES vc_biomodel(id) ON DELETE CASCADE, simContextRef " + n + " NOT NULL REFERENCES vc_simcontext(id))");
+			stmt.executeUpdate("CREATE TABLE vc_simulation (id " + n + " PRIMARY KEY, ownerRef " + n + " NOT NULL REFERENCES vc_userinfo(id), privacy " + n + " NOT NULL, parentSimRef " + n + " REFERENCES vc_simulation(id))");
+			stmt.executeUpdate("CREATE TABLE vc_biomodelsim (id " + n + " PRIMARY KEY, biomodelRef " + n + " NOT NULL REFERENCES vc_biomodel(id) ON DELETE CASCADE, simRef " + n + " NOT NULL REFERENCES vc_simulation(id))");
+			stmt.executeUpdate("CREATE TABLE vc_mathmodelsim (id " + n + " PRIMARY KEY, mathmodelRef " + n + " NOT NULL REFERENCES vc_mathmodel(id) ON DELETE CASCADE, simRef " + n + " NOT NULL REFERENCES vc_simulation(id))");
 			// as SQLCreateAllTables creates them
 			stmt.executeUpdate("CREATE INDEX grp_grpid ON vc_group(groupid)");
 			stmt.executeUpdate("CREATE INDEX geom_imageref ON vc_geometry(imageRef)");
@@ -469,6 +575,36 @@ public class DocumentAccessSqlTest {
 			}
 			s.executeUpdate("INSERT INTO vc_simcontext VALUES (8001, 6011)");
 			s.executeUpdate("INSERT INTO vc_biomodelsimcontext VALUES (8501, 2005, 8001)");
+
+			// reach through support-shared, private and other-shared documents (all OWNER's, private themselves)
+			version(s, Type.IMAGE, 7012, 101, 1);
+			version(s, Type.IMAGE, 7013, 101, 1);
+			version(s, Type.GEOMETRY, 6012, 101, 1);
+			version(s, Type.GEOMETRY, 6013, 101, 1);
+			version(s, Type.GEOMETRY, 6014, 101, 1);
+			version(s, Type.GEOMETRY, 6015, 101, 1);
+			s.executeUpdate("UPDATE vc_geometry SET imageRef = 7012 WHERE id = 6012");
+			s.executeUpdate("UPDATE vc_geometry SET imageRef = 7013 WHERE id = 6013");
+			s.executeUpdate("INSERT INTO vc_simcontext VALUES (8002, 6012)");
+			s.executeUpdate("INSERT INTO vc_biomodelsimcontext VALUES (8502, 2004, 8002)");
+			s.executeUpdate("INSERT INTO vc_math VALUES (8101, 6013)");
+			s.executeUpdate("UPDATE vc_mathmodel SET mathRef = 8101 WHERE id = 3004");
+			s.executeUpdate("INSERT INTO vc_simcontext VALUES (8004, 6014)");
+			s.executeUpdate("INSERT INTO vc_biomodelsimcontext VALUES (8504, 2001, 8004)");
+			s.executeUpdate("INSERT INTO vc_simcontext VALUES (8005, 6015)");
+			s.executeUpdate("INSERT INTO vc_biomodelsimcontext VALUES (8505, 2003, 8005)");
+			// simulations: (id, owner, privacy, parent); privacy is never used
+			s.executeUpdate("INSERT INTO vc_simulation VALUES (9001, 101, 1, NULL)");
+			s.executeUpdate("INSERT INTO vc_simulation VALUES (9003, 101, 1, NULL)");
+			s.executeUpdate("INSERT INTO vc_simulation VALUES (9004, 101, 1, 9003)");
+			s.executeUpdate("INSERT INTO vc_simulation VALUES (9011, 101, 1, NULL)");
+			s.executeUpdate("INSERT INTO vc_simulation VALUES (9021, 101, 1, NULL)");
+			s.executeUpdate("INSERT INTO vc_simulation VALUES (9031, 101, 1, NULL)");
+			s.executeUpdate("INSERT INTO vc_biomodelsim VALUES (8601, 2004, 9001)");
+			s.executeUpdate("INSERT INTO vc_biomodelsim VALUES (8602, 2004, 9004)");
+			s.executeUpdate("INSERT INTO vc_mathmodelsim VALUES (8611, 3004, 9011)");
+			s.executeUpdate("INSERT INTO vc_biomodelsim VALUES (8621, 2001, 9021)");
+			s.executeUpdate("INSERT INTO vc_biomodelsim VALUES (8631, 2003, 9031)");
 		}
 	}
 

@@ -92,7 +92,7 @@ Name | Type | Description  | Notes
 **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. (A login with no linked account reads as anonymous.) |  -  |
 **404** | Problem not-found: no such simulation or run, or not one the caller can read. |  -  |
 **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
-**429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+**429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: a burst of requests, a rate a second or an hour, or a number of requests at once. The limits are this server&#39;s settings (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in, which removes these limits. |  * Retry-After - Seconds to wait before retrying. <br>  |
 **500** | Problem internal-error: unexpected server error. |  -  |
 **503** | Problem service-unavailable: this server&#39;s capacity for anonymous callers is full. Retry after Retry-After seconds, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
 
@@ -103,7 +103,7 @@ Name | Type | Description  | Notes
 
 Get a run request
 
-Returns a start or stop request of the simulation and where it stands: 'pending' until the scheduler carries it out (within a few seconds), then 'accepted' (a start carries the run it created), 'rejected' (with a problem: simulation-running, too-many-jobs, wrong-site, not-found or internal-error), or 'cancelled' (a start that a stop overtook while it was pending). Decided requests are kept for about a day. The simulation's owner and administrators may read it; another user who can read the simulation's results (through a public or group-shared document) gets 403 (forbidden), and a caller who cannot see it 404 (not-found). Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked VCell account 403 (account-not-linked).
+Returns a start or stop request of the simulation and where it stands: 'pending' until the scheduler carries it out (within a few seconds), then 'accepted' (a start carries the run it created), 'rejected' (with a problem: simulation-running, too-many-jobs, wrong-site, not-found or internal-error), or 'cancelled' (a start that a stop overtook while it was pending). Decided requests are kept for at least 24 hours (removed within the hour after); then reading one is 404 (not-found). The simulation's owner and administrators may read it; another user who can read the simulation's results (through a public or group-shared document) gets 403 (forbidden), and a caller who cannot see it 404 (not-found). Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked VCell account 403 (account-not-linked).
 
 ### Example
 
@@ -256,7 +256,7 @@ Name | Type | Description  | Notes
 **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. (A login with no linked account reads as anonymous.) |  -  |
 **404** | Problem not-found: no such simulation, or not one the caller can read. |  -  |
 **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
-**429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+**429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: a burst of requests, a rate a second or an hour, or a number of requests at once. The limits are this server&#39;s settings (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in, which removes these limits. |  * Retry-After - Seconds to wait before retrying. <br>  |
 **500** | Problem internal-error: unexpected server error. |  -  |
 **503** | Problem service-unavailable: this server&#39;s capacity for anonymous callers is full. Retry after Retry-After seconds, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
 
@@ -338,7 +338,7 @@ Name | Type | Description  | Notes
 **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. (A login with no linked account reads as anonymous.) |  -  |
 **404** | Problem not-found: no such BioModel, or not one the caller can read. |  -  |
 **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
-**429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+**429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: a burst of requests, a rate a second or an hour, or a number of requests at once. The limits are this server&#39;s settings (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in, which removes these limits. |  * Retry-After - Seconds to wait before retrying. <br>  |
 **500** | Problem internal-error: unexpected server error. |  -  |
 **503** | Problem service-unavailable: this server&#39;s capacity for anonymous callers is full. Retry after Retry-After seconds, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
 
@@ -420,7 +420,7 @@ Name | Type | Description  | Notes
 **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. (A login with no linked account reads as anonymous.) |  -  |
 **404** | Problem not-found: no such MathModel, or not one the caller can read. |  -  |
 **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
-**429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+**429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: a burst of requests, a rate a second or an hour, or a number of requests at once. The limits are this server&#39;s settings (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in, which removes these limits. |  * Retry-After - Seconds to wait before retrying. <br>  |
 **500** | Problem internal-error: unexpected server error. |  -  |
 **503** | Problem service-unavailable: this server&#39;s capacity for anonymous callers is full. Retry after Retry-After seconds, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
 
@@ -462,9 +462,9 @@ configuration.access_token = os.environ["ACCESS_TOKEN"]
 with vcell_client.ApiClient(configuration) as api_client:
     # Create an instance of the API class
     api_instance = vcell_client.SimulationsApi(api_client)
-    cursor = 'cursor_example' # str | Where the page starts: the nextCursor of the previous page, exactly as received, with the same filters. Omit for the first page. (optional)
+    cursor = 'cursor_example' # str | Where the page starts: the nextCursor of the previous page, exactly as received, with the same filters. Omit for the first page. A short or empty page does not mean the list has ended; a null nextCursor does. (optional)
     has_data = True # bool | Only jobs that have (true) or have not (false) written results that can be read. (optional)
-    limit = 100 # int | The most jobs on one page, from 1 to 500. (optional) (default to 100)
+    limit = 100 # int | The most jobs on one page, from 1 to 500. A page can hold fewer, even none, and still have a nextCursor: page until nextCursor is null. (optional) (default to 100)
     simulation_id = 'simulation_id_example' # str | Only jobs of this simulation. (optional)
     state = [vcell_client.JobState()] # List[JobState] | Only jobs in one of these states; repeat the parameter for several (state=running&state=queued). Default: all states. (optional)
     submitted_from = '2013-10-20T19:20:30+01:00' # datetime | Only jobs submitted at or after this time (RFC 3339, with an offset, in the years 1970 to 9999). Submit times are kept in whole seconds. (optional)
@@ -485,9 +485,9 @@ with vcell_client.ApiClient(configuration) as api_client:
 
 Name | Type | Description  | Notes
 ------------- | ------------- | ------------- | -------------
- **cursor** | **str**| Where the page starts: the nextCursor of the previous page, exactly as received, with the same filters. Omit for the first page. | [optional] 
+ **cursor** | **str**| Where the page starts: the nextCursor of the previous page, exactly as received, with the same filters. Omit for the first page. A short or empty page does not mean the list has ended; a null nextCursor does. | [optional] 
  **has_data** | **bool**| Only jobs that have (true) or have not (false) written results that can be read. | [optional] 
- **limit** | **int**| The most jobs on one page, from 1 to 500. | [optional] [default to 100]
+ **limit** | **int**| The most jobs on one page, from 1 to 500. A page can hold fewer, even none, and still have a nextCursor: page until nextCursor is null. | [optional] [default to 100]
  **simulation_id** | **str**| Only jobs of this simulation. | [optional] 
  **state** | [**List[JobState]**](JobState.md)| Only jobs in one of these states; repeat the parameter for several (state&#x3D;running&amp;state&#x3D;queued). Default: all states. | [optional] 
  **submitted_from** | **datetime**| Only jobs submitted at or after this time (RFC 3339, with an offset, in the years 1970 to 9999). Submit times are kept in whole seconds. | [optional] 

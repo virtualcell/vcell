@@ -50,6 +50,18 @@ public class DataJsonTest {
     }
 
     @Test
+    public void postProcessingIsSpelledTheSameInEveryEnum() throws Exception {
+        // CD-8 (lead architect, 2026-12-10): VariableKind sent "postprocessing" while FunctionOrigin and VtuDomainKind
+        // sent "post-processing"; one spelling, before the contract freezes
+        assertEquals("\"post-processing\"", JSON.writeValueAsString(VariableKind.POST_PROCESSING));
+        assertEquals("\"post-processing\"", JSON.writeValueAsString(FunctionOrigin.POST_PROCESSING));
+        assertEquals("\"post-processing\"", JSON.writeValueAsString(org.vcell.api.dto.data.VtuDomainKind.POST_PROCESSING));
+        assertEquals(VariableKind.POST_PROCESSING, JSON.readValue("\"post-processing\"", VariableKind.class));
+        // the old spelling is no longer a value: a client reads it as one it does not know
+        assertEquals(VariableKind.UNKNOWN, JSON.readValue("\"postprocessing\"", VariableKind.class));
+    }
+
+    @Test
     public void valuesAddedLaterReadAsUnknown() throws Exception {
         assertEquals(ResultsFormat.UNKNOWN, JSON.readValue("\"fenicsx\"", ResultsFormat.class));
         assertEquals(VariableKind.UNKNOWN, JSON.readValue("\"filament\"", VariableKind.class));

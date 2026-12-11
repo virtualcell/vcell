@@ -43,7 +43,7 @@ public class ClientFunctionsTest {
             variable("R_cyt", VariableKind.VOLUME_REGION, "cyt"),
             new DatasetVariable("J_flux", "J_flux", VariableKind.MEMBRANE, "pm", true, false,
                     "(C_cyt_INSIDE - C_ec_OUTSIDE)", FunctionOrigin.PREDEFINED, null),
-            variable("projectionZ", VariableKind.POSTPROCESSING, null)),
+            variable("projectionZ", VariableKind.POST_PROCESSING, null)),
             new DatasetOutputs(false, false), 2, List.of(0.0, 0.0), List.of(1.0, 1.0), "um", List.of());
 
     static DatasetVariable variable(String name, VariableKind kind, String domain) {
@@ -268,7 +268,7 @@ public class ClientFunctionsTest {
                 {f("g", "field(secret, v, 0.0)"), "functions[0].expression", ClientFunctions.EXPRESSION_REJECTED},
                 {f("g", "exec('rm -rf /')"), "functions[0].expression", ClientFunctions.EXPRESSION_REJECTED},
                 {new FunctionDefinition("g", "1", "", null), "functions[0].domain", FieldError.INVALID_VALUE},
-                {new FunctionDefinition("g", "1", null, VariableKind.POSTPROCESSING), "functions[0].kind", FieldError.INVALID_VALUE},
+                {new FunctionDefinition("g", "1", null, VariableKind.POST_PROCESSING), "functions[0].kind", FieldError.INVALID_VALUE},
                 {new FunctionDefinition("g", "1", null, VariableKind.NONSPATIAL), "functions[0].kind", FieldError.INVALID_VALUE},
         };
         for (Object[] c : cases) {

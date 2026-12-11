@@ -111,6 +111,44 @@ public class DataOperationResults implements Serializable{
 			);
 			this.mapFunctionNameToStateVarName = mapFunctionNameToStateVarName;
 		}
+		/**
+		 * {@code info} with the map from each post-processing function of {@code outputContext} to the image variable it
+		 * uses (the first symbol of its flattened expression that names one of {@code info}'s image variables), as RPC
+		 * {@code doDataOperation} answers {@code DataProcessingOutputInfoOP}; {@code info} itself when there is no context
+		 * or no such function. Shared by the reader and the desktop's API v2 facade, which builds the map on the client
+		 * (docs/api-v2-exports-postprocessing-design.md PP-2).
+		 */
+		public static DataProcessingOutputInfo withFunctionMap(DataProcessingOutputInfo info, OutputContext outputContext)
+				throws cbit.vcell.parser.ExpressionException {
+			if(outputContext == null){
+				return info;
+			}
+			ArrayList<String> postProcessImageVarNames = new ArrayList<>();
+			for (int i = 0; i < info.getVariableNames().length; i++) {
+				String variableName = info.getVariableNames()[i];
+				if(info.getPostProcessDataType(variableName).equals(PostProcessDataType.image)){
+					postProcessImageVarNames.add(variableName);
+				}
+			}
+			HashMap<String, String> mapFunctionNameToStateVarName = new HashMap<>();
+			for (int i = 0; i < outputContext.getOutputFunctions().length; i++) {
+				cbit.vcell.solver.AnnotatedFunction annotatedFunction = outputContext.getOutputFunctions()[i];
+				if(annotatedFunction.getFunctionType().equals(cbit.vcell.math.VariableType.POSTPROCESSING)){
+					String[] symbols = annotatedFunction.getExpression().flatten().getSymbols();
+					//Find any PostProcess state var that matches a symbol in the function
+					for (int j = 0; j < symbols.length; j++) {
+						if(postProcessImageVarNames.contains(symbols[j])){
+							mapFunctionNameToStateVarName.put(annotatedFunction.getName(), symbols[j]);
+							break;
+						}
+					}
+				}
+			}
+			if(mapFunctionNameToStateVarName.isEmpty()){
+				return info;
+			}
+			return new DataProcessingOutputInfo(info,mapFunctionNameToStateVarName);
+		}
 		public HashMap<String, double[]> getVariableStatValues(){
 			return variableStatValues;
 		}

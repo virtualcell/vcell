@@ -58,6 +58,7 @@ import org.vcell.solver.fenics.FenicsLocatedSamples;
 import org.vcell.solver.fenics.FenicsSamples;
 import org.vcell.util.DataAccessException;
 import org.vcell.util.ObjectNotFoundException;
+import org.vcell.util.ResultsNotAvailableYetException;
 import org.vcell.util.document.ExternalDataIdentifier;
 import org.vcell.util.document.VCDataIdentifier;
 import org.vcell.vis.io.VtuFileContainer;
@@ -155,8 +156,8 @@ import cbit.vcell.solvers.CartesianMeshChombo;
  * <p><b>No RPC fallback and no capability check</b> (plan D-25). A v2 failure, a transport failure, a timeout, a
  * {@code 5xx}, a {@code 503}, a {@code 401} or a {@code 400}, is reported as a {@link DataAccessException} and never
  * repeated over RPC; a {@code 401} is not retried after a token refresh. A {@code 404} ({@code not-found},
- * {@code no-results}) is final: an {@link ObjectNotFoundException} or the plain {@link DataAccessException} the viewers
- * show for missing data.
+ * {@code no-results}) is final: an {@link ObjectNotFoundException} or the {@link ResultsNotAvailableYetException} (a
+ * {@link DataAccessException}) the viewers show for missing data.
  *
  * <p><b>Arrow</b> (FM-16, §6.1): #5-#9 are read as Arrow IPC streams through {@link ArrowStream#read}, which checks the
  * declared row count. A JVM started without {@code --add-opens=java.base/java.nio=ALL-UNNAMED} cannot read them, and
@@ -2161,7 +2162,8 @@ public final class SimulationDataV2Facade {
 
     /**
      * A v2 failure as the exceptions the viewers handle: {@code 404} an {@link ObjectNotFoundException}
-     * ({@code not-found}) or a {@link DataAccessException} ({@code no-results}), both final; everything else (a
+     * ({@code not-found}) or a {@link ResultsNotAvailableYetException} ({@code no-results}, with the server's detail
+     * alone: not yet written, or still being written), both final; everything else (a
      * {@code 400}, {@code 401}, {@code 403}, {@code 5xx}, {@code 503}, no answer) a {@link DataAccessException} with
      * the problem's text. A {@code 429} ({@code too-many-requests}, or any {@code 429}: the client already waited its
      * {@code Retry-After} and asked once more, {@code RetryAfterHttpClient}) is {@link ProblemMapper#toDomainException}'s
@@ -2182,6 +2184,11 @@ public final class SimulationDataV2Facade {
         if (problem != null) {
             if (domain instanceof ObjectNotFoundException) {
                 return new ObjectNotFoundException(what + ": " + text, e);
+            }
+            if (org.vcell.api.dto.problem.ProblemType.fromType(problem.type()) == org.vcell.api.dto.problem.ProblemType.NO_RESULTS) {
+                // not a failure: nothing written yet, or a running solver still writing its results file (the
+                // server's detail says which, and to try again); the desktop shows it as a notice, not an error
+                return new ResultsNotAvailableYetException(problem.detail() != null ? problem.detail() : text, e);
             }
         } else if (e.getCode() == 404) {
             return new ObjectNotFoundException(what + ": not found (HTTP 404)", e);

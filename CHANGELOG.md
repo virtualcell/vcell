@@ -14,13 +14,6 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
-### Added
-- API v2: time series, region statistics and line scans (docs/api-v2-time-series-design.md):
-  `POST /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/time-series/query`, `…/region-statistics/query` and
-  `…/line-scan/query`, and the same under `/api/v2/data/field-data/{fieldDataId}`; JSON, and Arrow for the first two.
-  Finite-volume, Chombo and moving-boundary results. Caps (413): a 1 MB body, 64 series or regions, 65,536 points, 2^24 result values and
-  2^27 values read (a quarter for signed-out callers). Capability feature `data.time-series`.
-
 ### Changed
 - Desktop: time plots, region-statistics plots, kymographs and line scans read results over API v2 when
   `-Dvcell.desktop.dataV2.timeSeries=true` (on in dev and stage installers; off on prod until the switch is
@@ -30,6 +23,63 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   time or with a step); region statistics count only elements in the variable's domain, and a NaN value makes min and
   max NaN; on Chombo results "no value" is NaN instead of 1.23456789e300; moving-boundary time plots of small regions,
   which failed, work.
+- `/api/v2` contract rulings of 2026-12-10 (`docs/api-v2-contract-defaults.md`, PR #2537): the contract's open
+  defaults are settled before it freezes for the Jan 5 release. Wire changes are listed under Notes for API consumers.
+- `/api/v2` data: outside its domain, a Chombo function's value is now missing (`null` in JSON, a cleared Arrow
+  validity bit), as on finite-volume results; it was NaN. The desktop is unaffected (it fills missing Chombo values
+  with NaN, as RPC returns them).
+
+### Notes for API consumers
+- `/api/v2` (breaking, dev and stage only): `VariableKind`'s value `postprocessing` is now `post-processing`, spelled
+  as in `FunctionOrigin` and `VtuDomainKind`. A client built before this reads the new value as `unknown`. An older
+  8.3.x dev or stage desktop then lists a simulation's post-processing variables as variables of unknown type in the
+  results viewer's variable list (its Post Processing tab is unaffected); prod 8.1 desktops do not use `/api/v2`.
+- `/api/v2` (breaking): every size or work cap answers `413`. A field-values query body over 64 KB
+  (`…/field-values/query`, on simulations and on field data) and a 3D-viewer bundle query body over 1 MB are now
+  `413 request-too-large` with `errors[{field: "body", code: "too-many"}]` (were `400 too-many`); a client function
+  over the work limit (`vcell.api.data.function-max-work`) and a 3D-viewer samples query whose one JSON row is more
+  values than one JSON reply are now `413 too-large` (were `400 too-many` and `400 invalid-value`). `400
+  too-many` remains for counts inside a request of valid size (more than 50 functions, too many indices). A line
+  scan over the server's JSON limit (`json-max-values`, unreachable at the default 100,000) is now `413 too-large`.
+- `/api/v2`: the `errors[].code` values are catalogued (`FieldError` constants; the full list is in the spec's
+  `FieldError.code` description and style guide §9.3). No code changed.
+- `/api/v2`: the anonymous `429` text no longer quotes numbers; the member `reason` (`rate`, `hourly`, `concurrency`)
+  says which limit applied.
+- Spec: `info.version` is now `2.0.0` (was `1.0.1`; style guide §6.1's scheme) and the placeholder `termsOfService`
+  is removed. Generated clients show it in their READMEs and file headers only; their package versions are unchanged.
+  The ten v2 tags keep their names (they are class names in the generated clients) and are declared in a fixed order,
+  Simulation data after Simulations and Admin last. Description text added: `no-results` 404s, JSON or Arrow
+  negotiation on bulk reads, `FieldValues.kind`, short pages on job and reference listings, run-request retention.
+
+## [8.3.11.01] - 2026-12-10
+
+**Highlights.** `/api/v2` now serves time series, region statistics and line scans of finite-volume, Chombo and
+moving-boundary results (and field data), with JSON and Arrow answers. `GET /api/v2/users/me` returns the signed-in
+user's VCell account and roles, and the unused v1 `getMe` is removed. Support staff can read the simulations, results
+and geometry of models shared with VCell support. A new simulation of a moving-boundary application now defaults to
+FEniCSx where FEniCSx can solve it. While a run is still writing its results, the results show as "not available yet"
+instead of a server error, and the "all times" display range on results without post-processing output turns itself off
+with a warning instead of failing.
+
+### Added
+- API: `GET /api/v2/users/me` (`getMyAccount`) answers the signed-in user's VCell account: `linked`, `userId`,
+  `userName`, `linkedAt` and `roles` (`admin`, `power-user`, `publication-editor`, `support`). Roles come from VCell's
+  database (`vc_specialusers`), never from a claim in the sign-in token, and a change shows within a minute. A login
+  with no linked VCell account gets `200` with `linked: false` and no roles; anonymous callers get `401`. New feature
+  group `users.me` in `GET /api/v2/capabilities` (`docs/api-v2-identity-events-design.md`, build step 1).
+- API v2: time series, region statistics and line scans (docs/api-v2-time-series-design.md):
+  `POST /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/time-series/query`, `…/region-statistics/query` and
+  `…/line-scan/query`, and the same under `/api/v2/data/field-data/{fieldDataId}`; JSON, and Arrow for the first two.
+  Finite-volume, Chombo and moving-boundary results. Caps (413): a 1 MB body, 64 series or regions, 65,536 points, 2^24 result values and
+  2^27 values read (a quarter for signed-out callers). Capability feature `data.time-series`.
+
+### Changed
+- `/api/v2`: support read access extends to a shared model's simulations and geometry. For a model a user has shared
+  with VCell support, support staff can now also read its simulations' results and run status and its geometry, as
+  any reader of the model can; still read-only (no save, delete, sharing, curation, start or stop).
+- RPC `getSpecialUsers` returns only the caller's own entries (the same type, so every released desktop reads it
+  unchanged: both of its callers ask only whether the signed-in user is a power user). Server code that needs every
+  user's entries reads them in-process (`docs/api-v2-identity-events-design.md` ID-3).
 - API v2 region statistics follow the statistics contract P-4 (TS-7), so they can differ from the desktop's RPC
   answers: only elements in the variable's own domain count (with `count` and `missingCount`); a NaN value makes `min`
   and `max` NaN; each region of a request uses its own variable's weights (RPC used the first variable's, and failed when
@@ -38,6 +88,56 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   On Chombo results the solver's "no value" sentinel is NaN in time series and missing in region statistics (FM-8;
   RPC returned it as the number 1.23456789e300). Moving-boundary time series of small regions, which fail over RPC,
   are served.
+- API docs (description text only; no contract change): the anonymous `429` text in the spec now gives the real
+  per-address concurrency, 64 at once (was "4 at once"); the time-series, region-statistics and line-scan operations
+  say they serve finite-volume, Chombo and moving-boundary results (was "Finite-volume results only"). Design and
+  config comments brought in line with the code (the fix list of the API v2 contract-defaults ruling sheet, #2537).
+- Desktop: a new simulation of moving-boundary math (in a BioModel application or a MathModel) defaults to FEniCSx
+  when FEniCSx is offered (`vcell.fenics.enabled` is not false) and solves it (no refusal: 2D or 3D analytic geometry,
+  one moving membrane, every species diffusing, math stating `Dilution`); otherwise to Moving Boundary, as before. Its
+  settings are those the solver list sets when FEniCSx is picked there. Saved simulations, copies and the database
+  read path keep their solver (`SolverDescription.getDefaultSolverDescription(Simulation)`); no wire or server change.
+
+### Fixed
+- Post-processing time plots (the PDE data viewer's "Post Processing" tab, RPC `doDataOperation` time series): a time
+  window that does not start at the first post-processing time, or a time step above 1, failed with an error; a request
+  whose variables have different numbers of points failed, or gave extra rows of zeros; a step of 0 never answered.
+  They now answer each selected time's values at each variable's own points (step 0: the start time only, as other
+  time series). The whole window with step 1 and one point count is unchanged
+  (`docs/api-v2-exports-postprocessing-design.md` §3.4).
+
+### Removed
+- API consumers: `GET /api/v1/users/me` (`getMe`) is removed, with its `Identity` schema, from the spec and the
+  generated Java, Python and TypeScript clients (`UsersResourceApi.getMe`, `get_me`). No VCell client called it. Use
+  `GET /api/v2/users/me` (`getMyAccount`) for the signed-in user's account and VCell roles; `GET
+  /api/v1/users/mappedUser` stays for now (`docs/api-v2-identity-events-design.md` ID-9).
+
+### Fixed
+- Desktop results viewer: choosing the "all times" display range on a spatial result without post-processing output
+  (MovingBoundary, FEniCSx, spatial Smoldyn) failed with "Failed to open file 'SimID_…_.hdf5'. Is it a HDF5 file?".
+  It now turns "all times" off with the usual "has no PostProcessing Data" warning, as before 7.5.0.109. The server
+  answers a request for post-processing info with "none" when the run wrote no post-processing file, and a request for
+  its values with "has no post-processing output". Server results are fixed by the server update alone; local
+  (quick-run) results need the new desktop.
+- Data service: showing the results of a running moving-boundary (or Chombo) simulation could fail with "Reading the
+  description of simulation … failed: Unexpected server error" (`500` on `/api/v2/data/.../info`). The solver writes
+  its HDF5 results file on a batch node, and over NFS the data service can see the file before its header arrives
+  (seen on dev for the first ~30 s of a run). While the run is not done, `/api/v2` info, mesh, field values, time
+  series and the other data reads now answer `404 no-results` ("still being written … Try again shortly") instead of
+  `500`; a run that has ended keeps the `500`. The desktop shows "The results of '…' are not available yet" as a
+  notice, not an error. RPC behaviour change: a failed read of a results mesh file no longer sticks in the data
+  service's cache (a later read at the same modification time parsed nothing and answered no mesh); it is read again.
+
+### Notes for API consumers
+- `/api/v1`: `GET /api/v1/users/me` (`getMe`) and its `Identity` schema are removed from the spec and the generated
+  Java, Python and TypeScript clients; use `GET /api/v2/users/me` (`getMyAccount`). No other `/api/v1/` schema changes
+  in this build.
+- `/api/v2`: new `GET /api/v2/users/me` (capability feature `users.me`) and the time-series, region-statistics and
+  line-scan queries (capability feature `data.time-series`). v2 region statistics follow contract P-4 and can differ
+  from the RPC answers (see Changed).
+- `/api/v2` data: a results file that a running simulation is still writing is now `404` `no-results` instead of
+  `500`; a request for post-processing info on a result with no post-processing file answers "none".
+- RPC: `getSpecialUsers` returns only the caller's own entries (same type; released desktops are unaffected).
 
 ## [8.3.10.01] - 2026-12-09
 

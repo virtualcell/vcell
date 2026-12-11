@@ -535,7 +535,7 @@ public final class SimulationStorage implements DatasetStorage {
         }
         VariableKind kind = block.getVariableType() == null ? null : DatasetVariableMapper.kindOf(block.getVariableType());
         // post-processing variables are served as stored, on their own grid (docs/api-v2-3d-viewer-data-design.md VD-5)
-        if (kind == null || !(FieldValuesMapper.FIELD_KINDS.contains(kind) || kind == VariableKind.POSTPROCESSING)) {
+        if (kind == null || !(FieldValuesMapper.FIELD_KINDS.contains(kind) || kind == VariableKind.POST_PROCESSING)) {
             throw new DataAccessException("the values of " + variable + " at time " + time + " in " + id.getID()
                     + " are of type " + block.getVariableType() + ", which has no field values");
         }

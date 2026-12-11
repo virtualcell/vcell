@@ -16,10 +16,10 @@
 import unittest
 import datetime
 
-from vcell_client.models.identity import Identity
+from vcell_client.models.my_account import MyAccount
 
-class TestIdentity(unittest.TestCase):
-    """Identity unit test stubs"""
+class TestMyAccount(unittest.TestCase):
+    """MyAccount unit test stubs"""
 
     def setUp(self):
         pass
@@ -27,34 +27,35 @@ class TestIdentity(unittest.TestCase):
     def tearDown(self):
         pass
 
-    def make_instance(self, include_optional) -> Identity:
-        """Test Identity
+    def make_instance(self, include_optional) -> MyAccount:
+        """Test MyAccount
             include_option is a boolean, when False only required
             params are included, when True both required and
             optional params are included """
-        # uncomment below to create an instance of `Identity`
+        # uncomment below to create an instance of `MyAccount`
         """
-        model = Identity()
+        model = MyAccount()
         if include_optional:
-            return Identity(
-                principal_name = '',
+            return MyAccount(
+                linked = True,
+                user_id = '1234567',
+                user_name = 'jdoe',
                 roles = [
-                    ''
+                    'admin'
                     ],
-                attributes = [
-                    ''
-                    ],
-                credentials = [
-                    ''
-                    ]
+                linked_at = '2022-03-10T12:15:50-04:00'
             )
         else:
-            return Identity(
+            return MyAccount(
+                linked = True,
+                roles = [
+                    'admin'
+                    ],
         )
         """
 
-    def testIdentity(self):
-        """Test Identity"""
+    def testMyAccount(self):
+        """Test MyAccount"""
         # inst_req_only = self.make_instance(include_optional=False)
         # inst_req_and_optional = self.make_instance(include_optional=True)
 

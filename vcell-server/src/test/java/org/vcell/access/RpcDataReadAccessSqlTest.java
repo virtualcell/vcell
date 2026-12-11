@@ -122,7 +122,7 @@ public class RpcDataReadAccessSqlTest {
 				// support staff (Q-12): a claim holder, the support account, and a document shared with it only
 				s.executeUpdate("INSERT INTO vc_userinfo (id, userid) VALUES (" + SUPPORT.getID() + ", '" + SUPPORT.getName() + "')");
 				s.executeUpdate("INSERT INTO vc_userinfo (id, userid) VALUES (" + SUPPORT_ACCOUNT + ", 'VCellSupport')");
-				s.executeUpdate("INSERT INTO vc_specialusers VALUES (64, 'vcellSupport', " + SUPPORT.getID() + ")");
+				s.executeUpdate("INSERT INTO vc_specialusers VALUES (70, 'vcellSupport', " + SUPPORT.getID() + ")");
 				s.executeUpdate("INSERT INTO vc_group VALUES (55, " + SUPPORT_GROUP + ", " + SUPPORT_ACCOUNT + ")");
 				s.executeUpdate("INSERT INTO vc_simulation VALUES (" + S_SUPPORT_SHARED + ", 101, 0, NULL)");
 				s.executeUpdate("INSERT INTO vc_biomodel (id, ownerRef, privacy) VALUES (2013, 101, " + SUPPORT_GROUP + ")");

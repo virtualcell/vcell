@@ -90,6 +90,7 @@ public class SpatialSBMLSimResults {
         OutputContext outputContext = new OutputContext(annotatedFunctions);
         DataOperation dataOperation = new DataOperation.DataProcessingOutputInfoOP(vcDId,true, outputContext);
         DataOperationResults.DataProcessingOutputInfo results = (DataOperationResults.DataProcessingOutputInfo) this.dataSetController.doDataOperation(dataOperation);
+        if (results == null) throw new DataAccessException("Simulation '" + vcDId.getID() + "' has no post-processing output");
         Set<String> varNamesSet = new HashSet<>(Arrays.asList(results.getVariableNames()));
 
         SBase sBase = this.sbmlMapping.getMappedSBase(sbmlId);

@@ -303,10 +303,13 @@ public final class TimeSeriesReader {
                 if (!errors.isEmpty()) {
                     throw invalid(errors);
                 }
+                // at most MAX_POINTS samples (65,536), refused 413 before this (TS-6). The reply is JSON only, so it is
+                // also held to json-max-values: unreachable at the default (100,000), reachable if a site lowers it; a
+                // reply-size cap, so 413 too-large (CD-42, CD-106; it was 400 too-many)
                 int samples = query.samples().indices().size();
                 if (samples > jsonMaxValues) {
-                    throw invalid(List.of(TimeSeriesMapper.fieldError(LineScanMapper.SAMPLES + ".indices", ClientFunctions.TOO_MANY,
-                            "A line scan has at most " + jsonMaxValues + " samples; it has " + samples + ".")));
+                    throw new ProblemException(ProblemType.TOO_LARGE, "A line scan's reply has at most " + jsonMaxValues
+                            + " samples; this one has " + samples + ". Ask for fewer samples.");
                 }
                 DatasetVariable v = FieldValuesMapper.variableOf(p.info, query.variable());
                 // the block is read whole (a function evaluated over the whole field, its arguments' blocks besides)
@@ -506,7 +509,7 @@ public final class TimeSeriesReader {
         DataStorageWorkers w = workers.get();
         SimResampleInfoProvider id = dataset.dataIdentifier();
         try {
-            return w.call(dataset.share(), what, () -> store.onPrimary(id) ? read.call() : w.onSecondary(what, read));
+            return ResultsInProgress.guard(dataset, () -> w.call(dataset.share(), what, () -> store.onPrimary(id) ? read.call() : w.onSecondary(what, read)));
         } catch (DatasetStorage.ClientFunctionException e) {
             // an expression storage could not evaluate: the client's, so 400, as field-values/query answers it
             throw invalid(List.of(ClientFunctions.notEvaluable("functions", e.getMessage())));

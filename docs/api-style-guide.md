@@ -235,6 +235,12 @@ mapping list is produced from the DTO module, not maintained by hand.
    enum value (§6.1). The tolerance lives in the DTO, not in client configuration: the generated
    `ApiClient.getObjectMapper()` returns a *copy*, so enabling a Jackson feature on it has no effect.
    The server never sends `UNKNOWN`.
+   _Exception (CD-85, lead architect 2026-12-10):_ the run enums `SimulationState`, `JobState`,
+   `RunRequestState` and `RunRequestKind` list `unknown` as a value the **server** sends, for a kind or
+   state stored in the database that this server does not know (a newer component wrote it). Reason: a
+   new stored value fails soft. The caller sees one row it cannot classify instead of a `500` for the
+   whole list. Clients treat it as they treat any value they do not know. No other enum may send
+   `unknown`.
 2. **Absent means null.** Clients omit null fields from request bodies; servers treat an absent field
    as null.
 3. Cosmetic: the generator names request-body parameters after the mapped class
@@ -369,7 +375,8 @@ drifts from the code (`tools/validate-openapi-spec.sh`). These rules build on th
    must get. The table is the endpoint's authorization rule (D-19), written down.
 3. **Error-case tests** for invalid input (`400`) and missing resources (`404`), and for size caps
    where the endpoint has them (D-10). They assert the status and the stable error code (D-14),
-   **not** message text or Java exception class names.
+   **not** message text or Java exception class names. Every `errors[].code` is a constant of the
+   catalogue in `FieldError` (§9.3).
 4. **Responses validated against `tools/openapi.yaml`.** The raw-HTTP tests attach an OpenAPI
    validation filter (for example `swagger-request-validator`'s RestAssured filter), so every response
    is checked for field names, required fields, status codes and content types.
@@ -491,8 +498,11 @@ The published spec is read by people (Swagger UI) as much as by generators. It m
 - **Each resource class carries an `@Tag`** with a user-facing name and a one-sentence
   description. Never the default derived from the Java class name ("Bio Model Resource").
 - **Tags are declared once at the top level of the spec, in a deliberate order:** core documents
-  first, admin last. Proposed order: *BioModels, MathModels, Geometries, Images, Simulations,
+  first, admin last. The order: *BioModels, MathModels, Geometries, Images, Simulations,
   Simulation data, Exports, Field data, Publications, Optimization, Users & accounts, Server, Admin.*
+  _Decided 2026-12-10 (lead architect, CD-108):_ the ten tags served keep their names, and are declared
+  in this order (`ApiV2.TAG_ORDER`, applied by the build filter `TagOrderFilter`). Exports, Publications
+  and Optimization take their places when they gain v2 operations.
   *Server* (added by #2297) holds server-wide information that belongs to no resource family, such as
   `GET /api/v2/capabilities` (D-16).
 - **Exactly one tag per operation.**
@@ -533,6 +543,7 @@ Admin and internal operations are in the `Admin` tag, last, or filtered out of t
 with a SmallRye `OASFilter`; the generated clients may use the full document.
 
 The spec's `info` block is real: actual terms of service (or none), and a working contact address.
+_Done 2026-12-10 (CD-107):_ the placeholder `termsOfService` was removed; there are none.
 
 Spectral enforces: an `@Tag` on every operation that is declared at the top level, a `summary` and a
 `description` on every operation (§4).
@@ -555,6 +566,14 @@ Spectral enforces: an `@Tag` on every operation that is declared at the top leve
 - `info.version` versions the API contract (semantic: minor for additions, major only with a new path
   version), separately from the VCell build version. API changes are listed under "Notes for API
   consumers" in CHANGELOG.md.
+  _Decided 2026-12-10 (lead architect, CD-107):_ the contract is **`2.0.0`** at the `/api/v2` cutover
+  (`quarkus.smallrye-openapi.info-version`). It is independent of the VCell release version. A change
+  that adds to the contract (an endpoint, an optional field, an enum value) bumps the **minor** version in
+  the same PR; a breaking change bumps the **major** version, and is made only by the rules above. A
+  change of description text alone bumps nothing. The spec is shared with `/api/v1`, so the number
+  covers both while v1 exists. It feeds no package version: the generated clients' versions are set in
+  their own configuration (`tools/java-config.yaml`, `tools/python-config.yaml`, pyvcell's
+  `pyproject.toml`); `info.version` reaches only their README, file headers and Python's debug report.
 
 ### 6.2 Major versions: `/api/v2` is the clean break
 
@@ -601,11 +620,17 @@ Spectral enforces: an `@Tag` on every operation that is declared at the top leve
   `/api/v2/simulations/{simulationId}/runs`), or `documents` when they span the document families (`biomodels`,
   `mathmodels`, `geometries`, `images`, `field-data`). Groups of the `data` area are `data.<feature>`, where the feature
   names what the group serves (`data.dataset-info`: `/api/v2/data/simulations/…/info`). The names stay as served
-  (lead architect, 2026-12-01). _Listed by `/api/v2/capabilities` on master (2026-12-02):_ `users.preferences`,
-  `simulations.runs`, `documents.curation`, `documents.references`, `documents.geometries`, `data.dataset-info` and
-  `documents.access` (8.3.7.03 on dev lists the first three; 8.3.7.04 adds the next three; 8.3.7.05 adds
-  `documents.access`). The planned `data.field-data-info` (dataset-metadata step 8) and `data.mesh`,
-  `data.field-values` and `data.particles` (field values and mesh design FM-17) follow the same pattern.
+  (lead architect, 2026-12-01). _Listed by `/api/v2/capabilities` on master (2026-12-10; the list is
+  `CapabilitiesService.FEATURE_GROUPS`, a group listed only where its area is served):_ in the `core` area
+  `users.preferences`, `users.me`, `documents.access`, `documents.curation`, `documents.references`,
+  `documents.geometries` and `simulations.runs`; in the `data` area `data.dataset-info`, `data.mesh`,
+  `data.field-values`, `data.particles`, `data.field-data`, `data.nonspatial`, `data.vtu`, `data.fenics-bundle` and
+  `data.time-series`. Dataset-metadata step 8 planned `data.field-data-info`; it was built as `data.field-data`, one
+  group for field data's `info`, mesh and values (field values and mesh design §9 row 10).
+  _Decided 2026-12-10 (lead architect, CD-101, CD-102):_ the capabilities endpoint as built (one public
+  `GET /api/v2/capabilities` answering `{serverVersion, areas, featureGroups}`, `Cache-Control: no-cache`) and all
+  16 group names above are the contract; they are no longer defaults. The anonymous-access design's AA-8
+  (an `anonymousReads` flag) is **dropped**, not built.
 
 ## 7. Observability
 
@@ -801,8 +826,8 @@ The full internal detail (exception, stack trace, cause) goes to the server log 
 | `404` | Not found, **or the caller cannot see it** (a private resource of another user), so its existence is not revealed. |
 | `409` | Conflict: duplicate name, or the resource's state does not allow the operation. |
 | `410` | Gone: an event-log cursor older than the log's retention (`cursor-expired`). The client re-reads the resources it follows and continues from the head cursor the problem carries (extension member `cursor`). A malformed cursor is `400`. (Added 2026-11-30, run-control design P5-9.) |
-| `412` | Precondition failed (`If-Match` with a stale ETag). |
-| `413` | Request or result over the size limits (D-10). |
+| `412` | Precondition failed (`If-Match` with a stale ETag). _Rule (CD-54, lead architect 2026-12-10):_ an `ETag` a client may send back in `If-Match` (a resource it may change, such as a document's access) is **strong**, compared strictly; an `ETag` that only validates a read-only cache (`If-None-Match`, `304`) may be weak. |
+| `413` | Request or result over the size limits (D-10). **Every size or work cap answers `413`** (CD-106, 2026-12-10): `request-too-large` for the request (its body, or the counts of series, regions and points TS-6 treats as its size), `too-large` for the result or the work it needs. A count inside a request of valid size (more functions, paths or arrays than one request may carry) stays `400 validation-failed` with code `too-many`. |
 | `426` | A VCell desktop below the site's minimum client version (`client-too-old`; plan D-16, decision C). Answered by a filter in front of every `/api/v2` endpoint but `GET /api/v2/version`, only to `VCell-Client: vcell-desktop` requests; the detail says where to download the current version. |
 | `429` | Rate or cost limit exceeded (§8.3), with `Retry-After`. |
 | `500` | Unexpected server fault: a bug. |
@@ -837,11 +862,24 @@ each cause maps to its own problem type and status.
   anonymous caller over its per-address share, with `Retry-After` and the extension member `reason`: `rate`,
   `hourly` or `concurrency`; documented, with the `503` of the server's anonymous capacity, on every operation that
   admits anonymous callers by an OpenAPI build filter, `AnonymousLimitResponsesFilter`). Clients map a slug they do not know to `unknown` and fall back on the status.
+- **The `errors[].code` catalogue is part of the contract too** (CD-106, lead architect 2026-12-10). Every
+  code is a constant of `org.vcell.api.dto.problem.FieldError`; the mappers' own names for them are aliases.
+  The spec lists them in the `code` property's description (`FieldError.CODE_CATALOGUE`, checked against the
+  constants by `FieldErrorTest`). Adding a code is additive; renaming or removing one is breaking. The codes:
+  `required`, `too-long`, `duplicate`, `invalid-id`, `invalid-value`, `out-of-range`, `invalid-cursor`,
+  `too-many`; for a document's access `unknown-user`, `owner-in-list`, `duplicate-user`, `user-id-mismatch`,
+  `members-not-allowed`, `members-required`; for simulation data `unknown-name`, `wrong-domain`,
+  `unsupported-variable`, `not-spatial`, `not-nonspatial`, `expression-rejected`, `no-output`, `no-particles`,
+  `unsupported-format`, `unsupported-mesh`. Designed but not built (they join the catalogue with their endpoints):
+  documents' `invalid-vcml`, `base-mismatch`, `name-required`, `scope-requires-sign-in`; exports'
+  `invalid-options`, `unsupported-selection`.
 - **Two `413` types, one rule:** `request-too-large` means the **request body** is too large (the framework's
   `quarkus.http.limits.max-body-size`, or an endpoint's own body limit); `too-large` means the **response or the
   computation** would be too large (the JSON form of a bulk array over its cap, whose detail names the Arrow media type;
-  any form over the hard limit, whose detail points to an export; §2.4 rule 4). A framework `413` is always
-  `request-too-large`.
+  any form over the hard limit, whose detail points to an export; §2.4 rule 4), or a computation over its work
+  limit (a client function's `function-max-work`, the time series' read limit). A framework `413` is always
+  `request-too-large`. _Kept apart 2026-12-10 (CD-106):_ the ruling asked to unify the two if they meant the same;
+  they do not (what the caller sent, against what it asked the server to produce), so both stay.
 - **A `4xx` the framework produces with no catalogue type** (`405`, `406`, `415`, …) is answered as
   problems with `type: "about:blank"` (RFC 9457 §4.2.1) and the standard reason phrase as title, not
   given catalogue entries. So is a `404` for a path no endpoint matches (run-control P5-10): `not-found` means
@@ -945,8 +983,9 @@ document version (BioModel or MathModel) that links that simulation**, judged by
 document links any more is readable only by its owner and admins. The simulation's owner can always read its
 results (decided 2026-11-30), whichever documents link it. Support staff have one read path: a caller with
 the `vcellSupport` claim may read, never change, a document version whose group includes the support account
-(documents design Q-12, decided 2026-12-06, partly reversing the 2026-11-30 decision). It applies to the version's
-own row only and grants no reach to simulation results.
+(documents design Q-12, decided 2026-12-06, partly reversing the 2026-11-30 decision). Since 2026-12-09 it extends
+to reach: such a version counts as a readable document for this rule, so support staff read the results and run status
+of the simulations it links, and its geometries, read-only (documents design §12.4).
 
 - **Implementation:** one indexed query in the `AccessPolicy` (a link row joined to a document version
   the caller can read, for BioModels and MathModels), cached briefly per caller and simulation.

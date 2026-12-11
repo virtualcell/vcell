@@ -182,7 +182,7 @@ Notes:
 
 | DTO | Form | Fields (and how it maps back to the RPC class) |
 |---|---|---|
-| `VtuVariables` | JSON `{variables: [VtuVariable]}` | `VtuVariable {name, displayName, domain, domainKind (volume, membrane, contour, nonspatial, post-processing, unknown), location (cell, point), expression (nullable), meshVariable}`. One-to-one with `VtuVarInfo`; unknown enum values map to `UNKNOWN` (style §6.1) |
+| `VtuVariables` | JSON `{variables: [VtuVariable]}` | `VtuVariable {name, displayName, domain, domainKind (volume, membrane, contour, nonspatial, point, post-processing, undetermined), location (cell, point), expression (nullable), meshVariable}`. One-to-one with `VtuVarInfo`; `undetermined` is sent for `VARIABLEDOMAIN_UNKNOWN`; enum values a client does not know map to `UNKNOWN`, which the server never sends (style §6.1; `VtuDomainKind`) |
 | `VtuMeshes` | Arrow IPC (`application/vnd.apache.arrow.stream`): one row per domain, `domain` utf8, `time` float64, `content` binary | metadata `vcell.timeIndex`, `vcell.meshVersion`, `vcell.rowCount`. Maps back to `VtuFileContainer` in row order. The VTU bytes are unchanged |
 | V3 field | Arrow: a single float64 column `value`, as #7 (FM §2.3: row count, batches of at most 1 M) | metadata `vcell.variable`, `vcell.domain`, `vcell.timeIndex`, `vcell.time`, `vcell.valuesVersion`. A Chombo sentinel is **missing**, as in #7 (style §2.3 rule 3); the Facade fills it back with what RPC returned (`fillFor`), proven by the equality test (§8) |
 | B1 file | raw bytes. `.vtu` is served as `application/xml`; `.zattrs`, `.zarray`, `.zgroup` as `application/json`; anything else as `application/octet-stream` | the media type only drives gzip (§6). Chunks are already zlib, so they are sent as they are. Absent file: `404` (RPC: `null`) |
@@ -280,7 +280,7 @@ per request is the per-row work (positions decoded, a cell locator built on each
 | over FB's or B2's count limits; a non-finite number in `points` (style §2.3 rule 5) | `400`, `too-many` / `invalid-value` |
 | an absent bundle file (a chunk not yet written) | `404 not-found`, logged at debug; the client reads it as `null` |
 | no job row or no `hasData` | `404 no-results` |
-| over a size cap | `413 too-large` |
+| over a size cap | `413 too-large`; a query body over 1 MB `413 request-too-large` (field `body`, code `too-many`), and one row of B3's JSON form over `json-max-values` `413 too-large` (_2026-12-10, lead architect, CD-30 with CD-106; they were `400 too-many` and `400 invalid-value`_) |
 | busy; anonymous limits | `503` + `Retry-After`; `429 too-many-requests` |
 | a VTU generation or HDF5 read that throws | `500 internal-error`, logged with the dataset; never a partial body |
 

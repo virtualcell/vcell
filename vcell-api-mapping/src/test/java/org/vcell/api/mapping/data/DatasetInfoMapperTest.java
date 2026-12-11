@@ -44,7 +44,7 @@ public class DatasetInfoMapperTest {
             {VariableType.CONTOUR_REGION, VariableKind.CONTOUR_REGION},
             {VariableType.NONSPATIAL, VariableKind.NONSPATIAL},
             {VariableType.POINT_VARIABLE, VariableKind.POINT},
-            {VariableType.POSTPROCESSING, VariableKind.POSTPROCESSING},
+            {VariableType.POSTPROCESSING, VariableKind.POST_PROCESSING},
             {VariableType.UNKNOWN, VariableKind.UNDETERMINED},
     };
 
@@ -190,7 +190,7 @@ public class DatasetInfoMapperTest {
         int i = 0;
         for (Object[] row : TYPES) {
             VariableKind kind = (VariableKind) row[1];
-            String domain = kind == VariableKind.NONSPATIAL || kind == VariableKind.POSTPROCESSING ? null : "d" + i;
+            String domain = kind == VariableKind.NONSPATIAL || kind == VariableKind.POST_PROCESSING ? null : "d" + i;
             variables.add(new DatasetVariable("v" + i, "V " + i, kind, domain, false, false, null, null, null));
             i++;
         }

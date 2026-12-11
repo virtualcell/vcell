@@ -37,12 +37,15 @@ import java.sql.SQLException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * The object-level authorization policy of {@code /api/v2} (docs/api-style-guide.md §10.2): who may read a
@@ -91,11 +94,14 @@ import java.util.concurrent.atomic.AtomicLong;
  *       a BioModel, MathModel, geometry or image version whose group ({@code privacy}, not public or private) includes
  *       the support account (the {@code vc_userinfo} row whose {@code userid} is
  *       {@link PropertyLoader#VCELL_SUPPORT_USERID}): the access a user grants with the desktop's support checkbox.
- *       Only {@link #canReadVersion} and {@link #listPredicate} apply it. The rule is on the version's own row only:
- *       it adds no reach, so {@link #canReadBioModel}, {@link #canReadMathModel}, {@link #canReadGeometry} and
- *       {@link #canReadImage}, whose answer grants reach to the simulations and geometries a version links, do not
- *       include it; nor do the results checks. It never grants a change ({@link #isOwner}). The 2026-11-30 decision
- *       stands otherwise: there is no other support-staff path.</li>
+ *       Such a version counts as readable for support staff wherever a readable version counts (extended to reach,
+ *       decided 2026-12-09): the version itself ({@link #canReadVersion}, {@link #canReadBioModel},
+ *       {@link #canReadMathModel}, {@link #canReadGeometry}, {@link #canReadImage}), and what a reader of it reaches:
+ *       the simulations it links and their results ({@link #canReadSimulation}, {@link #canReadResults}), the
+ *       geometries it links and their images. Every one is a read. It never grants a change ({@link #isOwner}), and
+ *       a private-group (group 1) row never grants anything. Lists ({@link #listPredicate}) include such versions
+ *       by their own row, as for any group share. The 2026-11-30 decision stands otherwise: there is no other
+ *       support-staff path.</li>
  *   <li><b>Change</b> (save a new version, delete) is for the owner only ({@link #isOwner}): the {@code ownerRef} of
  *       the version's row. Admins and support staff never change another user's version (Phase 4 P4-24, Q-12).</li>
  *   <li><b>Lists</b> ({@link #listPredicate}) contain the versions a caller can read by the version's <b>own</b>
@@ -127,22 +133,40 @@ public class AccessPolicy {
 	public static final long DEFAULT_MAX_ENTRIES = 10_000;
 
 	private enum Kind { RESULTS, SIMULATION, BIOMODEL, MATHMODEL, GEOMETRY, IMAGE, FIELD_DATA, ADMIN, SUPPORT,
-		BIOMODEL_SUPPORT, MATHMODEL_SUPPORT, GEOMETRY_SUPPORT, IMAGE_SUPPORT,
+		POWER_USER, PUBLICATION_EDITOR,
 		SIMULATION_EXISTS, BIOMODEL_EXISTS, MATHMODEL_EXISTS, GEOMETRY_EXISTS, IMAGE_EXISTS, FIELD_DATA_EXISTS;
 
 		/** Decisions that can reach through another object's access: a document version, or a geometry's own. */
 		boolean reachesThroughOthers() {
-			return this == RESULTS || this == SIMULATION || this == GEOMETRY || this == IMAGE
-					|| this == GEOMETRY_SUPPORT || this == IMAGE_SUPPORT;
+			return this == RESULTS || this == SIMULATION || this == GEOMETRY || this == IMAGE;
+		}
+
+		/** Decisions an access change can change: all but admin and support status and the existence checks of admin reads. */
+		boolean dependsOnAccess() {
+			return this == RESULTS || this == SIMULATION || this == BIOMODEL || this == MATHMODEL || this == GEOMETRY || this == IMAGE;
+		}
+
+		/** The claim kind of each {@code vc_specialusers} claim: whether the caller holds it ({@link #rolesOf}). */
+		static Kind ofClaim(SpecialUser.SPECIAL_CLAIM claim) {
+			return switch (claim) {
+				case admins -> ADMIN;
+				case vcellSupport -> SUPPORT;
+				case powerUsers -> POWER_USER;
+				case publicationEditors -> PUBLICATION_EDITOR;
+			};
+		}
+
+		/** Whether the caller holds a {@code vc_specialusers} claim. */
+		boolean isClaim() {
+			return this == ADMIN || this == SUPPORT || this == POWER_USER || this == PUBLICATION_EDITOR;
 		}
 
 		/**
-		 * Decisions an access change can change: all but admin and support status and the existence checks of admin
-		 * reads. The {@code *_SUPPORT} kinds are a support-staff caller's reads (Q-12).
+		 * The read decisions that Q-12 extends for a support-staff caller: each has a support branch in {@code query}.
+		 * Listed, not derived, so a new access-dependent kind is not extended by accident.
 		 */
-		boolean dependsOnAccess() {
-			return this == RESULTS || this == SIMULATION || this == BIOMODEL || this == MATHMODEL || this == GEOMETRY || this == IMAGE
-					|| this == BIOMODEL_SUPPORT || this == MATHMODEL_SUPPORT || this == GEOMETRY_SUPPORT || this == IMAGE_SUPPORT;
+		boolean extendedForSupport() {
+			return this == RESULTS || this == SIMULATION || this == BIOMODEL || this == MATHMODEL || this == GEOMETRY || this == IMAGE;
 		}
 	}
 
@@ -193,8 +217,17 @@ public class AccessPolicy {
 		}
 	}
 
-	/** {@code caller} is null for anonymous and for the *_EXISTS kinds (admin reads); {@code object} is null for {@link Kind#ADMIN}. */
-	private record Key(Kind kind, KeyValue caller, KeyValue object) { }
+	/**
+	 * {@code caller} is null for anonymous and for the *_EXISTS kinds (admin reads); {@code object} is null for
+	 * {@link Kind#ADMIN} and {@link Kind#SUPPORT}. {@code support} marks a support-staff caller's read decision, which
+	 * also counts versions shared with the support account (Q-12); it is set only after {@link #isVCellSupport} said so
+	 * from the database, so it is a separate cache entry from the same caller's ordinary decision.
+	 */
+	private record Key(Kind kind, KeyValue caller, KeyValue object, boolean support) {
+		Key(Kind kind, KeyValue caller, KeyValue object) {
+			this(kind, caller, object, false);
+		}
+	}
 
 	private final ConnectionFactory connectionFactory;
 	private final Cache<Key, Boolean> decisions;
@@ -253,7 +286,7 @@ public class AccessPolicy {
 		if (isAdmin(caller)) {
 			return decide(new Key(Kind.SIMULATION_EXISTS, null, simulationKey));
 		}
-		return decide(new Key(Kind.RESULTS, callerKey(caller), simulationKey));
+		return decideRead(Kind.RESULTS, caller, simulationKey);
 	}
 
 	/**
@@ -273,7 +306,7 @@ public class AccessPolicy {
 		if (isAdmin(caller)) {
 			return decide(new Key(Kind.SIMULATION_EXISTS, null, simulationKey));
 		}
-		return decide(new Key(Kind.SIMULATION, callerKey(caller), simulationKey));
+		return decideRead(Kind.SIMULATION, caller, simulationKey);
 	}
 
 	/**
@@ -290,7 +323,7 @@ public class AccessPolicy {
 		if (isAdmin(caller)) {
 			return decide(new Key(Kind.BIOMODEL_EXISTS, null, bioModelKey));
 		}
-		return decide(new Key(Kind.BIOMODEL, callerKey(caller), bioModelKey));
+		return decideRead(Kind.BIOMODEL, caller, bioModelKey);
 	}
 
 	/** As {@link #canReadBioModel}, for a MathModel version. */
@@ -302,7 +335,7 @@ public class AccessPolicy {
 		if (isAdmin(caller)) {
 			return decide(new Key(Kind.MATHMODEL_EXISTS, null, mathModelKey));
 		}
-		return decide(new Key(Kind.MATHMODEL, callerKey(caller), mathModelKey));
+		return decideRead(Kind.MATHMODEL, caller, mathModelKey);
 	}
 
 	/**
@@ -319,7 +352,7 @@ public class AccessPolicy {
 		if (isAdmin(caller)) {
 			return decide(new Key(Kind.GEOMETRY_EXISTS, null, geometryKey));
 		}
-		return decide(new Key(Kind.GEOMETRY, callerKey(caller), geometryKey));
+		return decideRead(Kind.GEOMETRY, caller, geometryKey);
 	}
 
 	/**
@@ -336,7 +369,7 @@ public class AccessPolicy {
 		if (isAdmin(caller)) {
 			return decide(new Key(Kind.IMAGE_EXISTS, null, imageKey));
 		}
-		return decide(new Key(Kind.IMAGE, callerKey(caller), imageKey));
+		return decideRead(Kind.IMAGE, caller, imageKey);
 	}
 
 	/**
@@ -359,10 +392,8 @@ public class AccessPolicy {
 	/**
 	 * May {@code caller} read version {@code key} of document type {@code type} itself: its summary, VCML, preview or
 	 * version history (documents design #2, #3, #29, #4)? As {@link #canReadBioModel}, {@link #canReadMathModel},
-	 * {@link #canReadGeometry} or {@link #canReadImage}, plus, for a caller with the {@code vcellSupport} claim, a
-	 * version whose group includes the support account (Q-12). A {@code true} from the Q-12 rule grants no reach: a
-	 * view of what the version links (its simulations, run statuses, geometries) keeps checking the reach-granting
-	 * {@code canRead…} method.
+	 * {@link #canReadGeometry} or {@link #canReadImage}, which, for a caller with the {@code vcellSupport} claim,
+	 * include a version whose group includes the support account (Q-12).
 	 *
 	 * @return false also when the version does not exist
 	 */
@@ -371,11 +402,6 @@ public class AccessPolicy {
 		Objects.requireNonNull(key, "key");
 		if (toLong(key) == null) {
 			return false; // not a key any row can have
-		}
-		if (!isAdmin(caller) && isVCellSupport(caller)) {
-			Kind kind = table == bm ? Kind.BIOMODEL_SUPPORT : table == mm ? Kind.MATHMODEL_SUPPORT
-					: table == geom ? Kind.GEOMETRY_SUPPORT : Kind.IMAGE_SUPPORT;
-			return decide(new Key(kind, callerKey(caller), key));
 		}
 		if (table == bm) return canReadBioModel(caller, key);
 		if (table == mm) return canReadMathModel(caller, key);
@@ -488,8 +514,8 @@ public class AccessPolicy {
 	/**
 	 * Does {@code caller} hold the {@code vcellSupport} claim in the database's special users
 	 * ({@code vc_specialusers})? Claims on the {@link User} object or in a token are never used. False for anonymous.
-	 * Cached like {@link #isAdmin}. Grants only the read rule of Q-12 ({@link #canReadVersion},
-	 * {@link ListScope#SHARED_WITH_ME}).
+	 * Cached like {@link #isAdmin}. Grants only the read rule of Q-12: the {@code canRead…} methods (never
+	 * {@link #canReadFieldData}) and {@link ListScope#SHARED_WITH_ME}; never {@link #isOwner}.
 	 */
 	public boolean isVCellSupport(User caller) throws DataAccessException {
 		KeyValue callerKey = callerKey(caller);
@@ -518,6 +544,52 @@ public class AccessPolicy {
 		return decide(new Key(Kind.ADMIN, callerKey, null));
 	}
 
+	/**
+	 * The claims {@code caller} holds in the database's special users ({@code vc_specialusers}): {@code admins},
+	 * {@code powerUsers}, {@code publicationEditors}, {@code vcellSupport} (old values read as {@link #isAdmin} reads
+	 * them). Claims on the {@link User} object or in a token are never used. Empty for anonymous; a claim value this
+	 * software does not know is left out.
+	 *
+	 * <p><b>For display only</b> ({@code GET /api/v2/users/me}, docs/api-v2-identity-events-design.md ID-8): it never
+	 * authorizes anything; {@link #isAdmin} stays the single admin check. It shares {@link #isAdmin}'s and
+	 * {@link #isVCellSupport}'s cache entries (one per caller and claim, {@link #DEFAULT_TTL}), so the two always agree
+	 * within the TTL; a cold cache costs one query for all four claims.
+	 */
+	public Set<SpecialUser.SPECIAL_CLAIM> rolesOf(User caller) throws DataAccessException {
+		EnumSet<SpecialUser.SPECIAL_CLAIM> roles = EnumSet.noneOf(SpecialUser.SPECIAL_CLAIM.class);
+		KeyValue callerKey = callerKey(caller);
+		if (callerKey == null) {
+			return roles;
+		}
+		// one query for every claim not cached, shared by the loaders of this call
+		AtomicReference<Set<SpecialUser.SPECIAL_CLAIM>> held = new AtomicReference<>();
+		for (SpecialUser.SPECIAL_CLAIM claim : SpecialUser.SPECIAL_CLAIM.values()) {
+			Callable<Boolean> loader = () -> {
+				if (held.get() == null) {
+					held.set(queryClaims(callerKey));
+				}
+				return held.get().contains(claim);
+			};
+			if (decide(new Key(Kind.ofClaim(claim), callerKey, null), loader)) {
+				roles.add(claim);
+			}
+		}
+		return roles;
+	}
+
+	/**
+	 * Forgets, in this process, the cached claims of {@code user} ({@link #isAdmin}, {@link #isVCellSupport},
+	 * {@link #rolesOf}), so a change of their {@code vc_specialusers} rows shows here at once rather than within the
+	 * TTL. Nothing in VCell changes those rows through this process today; tests that change them call it. A load of
+	 * those claims already running when this is called is not covered (Guava's removal skips an entry still loading,
+	 * and claims are not tracked by the access generation), so a writer that relies on this must also make no
+	 * concurrent read, or add that tracking.
+	 */
+	public void rolesChanged(User user) {
+		KeyValue key = callerKey(Objects.requireNonNull(user, "user"));
+		decisions.asMap().keySet().removeIf(k -> k.kind().isClaim() && key.equals(k.caller()));
+	}
+
 	private static KeyValue callerKey(User caller) {
 		if (caller == null) {
 			return null;
@@ -529,10 +601,28 @@ public class AccessPolicy {
 		return key;
 	}
 
+	/**
+	 * A read decision of a non-admin caller: the ordinary rule first; only if it says no, and the database lists the
+	 * caller as support staff, the same rule with versions shared with the support account counted as readable (Q-12).
+	 * So an ordinary caller's decision, and its query, are unchanged, and a support-staff caller's ordinary {@code true}
+	 * costs nothing extra.
+	 */
+	private boolean decideRead(Kind kind, User caller, KeyValue object) throws DataAccessException {
+		KeyValue c = callerKey(caller);
+		if (decide(new Key(kind, c, object))) {
+			return true;
+		}
+		return c != null && kind.extendedForSupport() && isVCellSupport(caller) && decide(new Key(kind, c, object, true));
+	}
+
 	private boolean decide(Key key) throws DataAccessException {
+		return decide(key, () -> query(key));
+	}
+
+	private boolean decide(Key key, Callable<Boolean> loader) throws DataAccessException {
 		try {
 			long generation = accessGeneration.get();
-			boolean decision = decisions.get(key, () -> query(key));
+			boolean decision = decisions.get(key, loader);
 			if (key.kind().dependsOnAccess() && accessGeneration.get() != generation) {
 				// an access change happened while this was loaded (or before it was found): it may be stale, so it is
 				// not kept; this caller, whose request began before the change, still gets it
@@ -556,28 +646,29 @@ public class AccessPolicy {
 			return switch (key.kind()) {
 				case ADMIN -> queryHasClaim(con, key.caller(), SpecialUser.SPECIAL_CLAIM.admins);
 				case SUPPORT -> queryHasClaim(con, key.caller(), SpecialUser.SPECIAL_CLAIM.vcellSupport);
-				case RESULTS -> queryCanReadResults(con, key.caller(), key.object());
-				case SIMULATION -> queryCanReadSimulation(con, key.caller(), key.object());
-				case BIOMODEL -> queryCanReadDocument(con, key.caller(), key.object(), BIOMODEL_READABLE_ANONYMOUS, BIOMODEL_READABLE);
-				case MATHMODEL -> queryCanReadDocument(con, key.caller(), key.object(), MATHMODEL_READABLE_ANONYMOUS, MATHMODEL_READABLE);
-				case BIOMODEL_SUPPORT -> queryCanReadDocument(con, key.caller(), key.object(), BIOMODEL_READABLE_ANONYMOUS, BIOMODEL_READABLE)
-						|| supportCanRead(con, SUPPORT_READABLE.get(bm), key.object());
-				case MATHMODEL_SUPPORT -> queryCanReadDocument(con, key.caller(), key.object(), MATHMODEL_READABLE_ANONYMOUS, MATHMODEL_READABLE)
-						|| supportCanRead(con, SUPPORT_READABLE.get(mm), key.object());
+				case POWER_USER -> queryHasClaim(con, key.caller(), SpecialUser.SPECIAL_CLAIM.powerUsers);
+				case PUBLICATION_EDITOR -> queryHasClaim(con, key.caller(), SpecialUser.SPECIAL_CLAIM.publicationEditors);
+				case RESULTS -> key.support() ? queryCanReadResultsAsSupport(con, key.caller(), key.object())
+						: queryCanReadResults(con, key.caller(), key.object());
+				case SIMULATION -> key.support() ? queryCanReadSimulationAsSupport(con, key.caller(), key.object())
+						: queryCanReadSimulation(con, key.caller(), key.object());
+				case BIOMODEL -> key.support() ? existsAsSupport(con, BIOMODEL_READABLE_SUPPORT, 1, key.object(), key.caller())
+						: queryCanReadDocument(con, key.caller(), key.object(), BIOMODEL_READABLE_ANONYMOUS, BIOMODEL_READABLE);
+				case MATHMODEL -> key.support() ? existsAsSupport(con, MATHMODEL_READABLE_SUPPORT, 1, key.object(), key.caller())
+						: queryCanReadDocument(con, key.caller(), key.object(), MATHMODEL_READABLE_ANONYMOUS, MATHMODEL_READABLE);
 				case SIMULATION_EXISTS -> exists(con, SIMULATION_EXISTS, key.object());
 				case BIOMODEL_EXISTS -> exists(con, BIOMODEL_EXISTS, key.object());
 				case MATHMODEL_EXISTS -> exists(con, MATHMODEL_EXISTS, key.object());
-				case GEOMETRY -> queryCanReadInnerObject(con, key.caller(), key.object(),
+				// a support-staff caller's: its own row first (one primary-key lookup), then the reach union
+				case GEOMETRY -> key.support()
+						? existsAsSupport(con, GEOMETRY_OWN_SUPPORT, 1, key.object(), key.caller())
+						|| existsAsSupport(con, GEOMETRY_REACH_SUPPORT, GEOMETRY_REACH_BRANCHES, key.object(), key.caller())
+						: queryCanReadInnerObject(con, key.caller(), key.object(),
 						GEOMETRY_OWN_ANONYMOUS, GEOMETRY_OWN, GEOMETRY_REACH_ANONYMOUS, GEOMETRY_REACH, GEOMETRY_REACH_BRANCHES);
-				case IMAGE -> queryCanReadInnerObject(con, key.caller(), key.object(),
-						IMAGE_OWN_ANONYMOUS, IMAGE_OWN, IMAGE_REACH_ANONYMOUS, IMAGE_REACH, IMAGE_REACH_BRANCHES);
-				// support's own-row read first (one primary-key lookup), then the ordinary own row and reach; reach
-				// itself is never through support's rule
-				case GEOMETRY_SUPPORT -> supportCanRead(con, SUPPORT_READABLE.get(geom), key.object())
-						|| queryCanReadInnerObject(con, key.caller(), key.object(),
-						GEOMETRY_OWN_ANONYMOUS, GEOMETRY_OWN, GEOMETRY_REACH_ANONYMOUS, GEOMETRY_REACH, GEOMETRY_REACH_BRANCHES);
-				case IMAGE_SUPPORT -> supportCanRead(con, SUPPORT_READABLE.get(img), key.object())
-						|| queryCanReadInnerObject(con, key.caller(), key.object(),
+				case IMAGE -> key.support()
+						? existsAsSupport(con, IMAGE_OWN_SUPPORT, 1, key.object(), key.caller())
+						|| existsAsSupport(con, IMAGE_REACH_SUPPORT, IMAGE_REACH_BRANCHES, key.object(), key.caller())
+						: queryCanReadInnerObject(con, key.caller(), key.object(),
 						IMAGE_OWN_ANONYMOUS, IMAGE_OWN, IMAGE_REACH_ANONYMOUS, IMAGE_REACH, IMAGE_REACH_BRANCHES);
 				case FIELD_DATA -> exists(con, FIELD_DATA_OWNED, toLong(key.object()), toLong(key.caller()));
 				case FIELD_DATA_EXISTS -> exists(con, FIELD_DATA_EXISTS, key.object());
@@ -615,6 +706,7 @@ public class AccessPolicy {
 	private static final MathDescTable math = MathDescTable.table;
 	private static final SimContextTable sc = SimContextTable.table;
 	private static final BioModelSimContextLinkTable bmsc = BioModelSimContextLinkTable.table;
+	private static final UserTable userInfo = UserTable.table;
 
 	private static final String PUBLIC = GroupAccess.GROUPACCESS_ALL.toString();
 	private static final String PRIVATE = GroupAccess.GROUPACCESS_NONE.toString();
@@ -625,10 +717,23 @@ public class AccessPolicy {
 	 * {@code vc_group} row belongs to the void user, and private means owner only.
 	 */
 	private static String readableBy(String ownerCol, String privacyCol) {
+		return readableBy(ownerCol, privacyCol, false);
+	}
+
+	/**
+	 * As {@link #readableBy(String, String)}; with {@code support}, for a support-staff caller (Q-12), the group may
+	 * include the caller <b>or</b> the support account, bound as a third parameter
+	 * ({@link PropertyLoader#VCELL_SUPPORT_USERID}). The private group never matches either.
+	 */
+	private static String readableBy(String ownerCol, String privacyCol, boolean support) {
+		String member = "g." + grp.userRef.getUnqualifiedColName() + " = ?";
+		if (support) {
+			member = "(" + member + " OR " + supportAccountIs("g." + grp.userRef.getUnqualifiedColName()) + ")";
+		}
 		return "(d." + ownerCol + " = ? OR d." + privacyCol + " = " + PUBLIC
 				+ " OR (d." + privacyCol + " <> " + PRIVATE + " AND EXISTS (SELECT 1 FROM " + grp.getTableName() + " g"
 				+ " WHERE g." + grp.groupid.getUnqualifiedColName() + " = d." + privacyCol
-				+ " AND g." + grp.userRef.getUnqualifiedColName() + " = ?)))";
+				+ " AND " + member + ")))";
 	}
 
 	private static String readableByAnonymous(String privacyCol) {
@@ -686,6 +791,10 @@ public class AccessPolicy {
 			reachQuery(readableByAnonymous(bm.privacy.getUnqualifiedColName()),
 					readableByAnonymous(mm.privacy.getUnqualifiedColName()));
 
+	/** {@link #REACH} and {@link #DIRECT_REACH} for a support-staff caller (Q-12): each branch binds a third value. */
+	static final String REACH_SUPPORT = reachQuery(readableBy(bm, true), readableBy(mm, true));
+	static final String DIRECT_REACH_SUPPORT = directReachQuery(readableBy(bm, true), readableBy(mm, true));
+
 	/** S exists and is owned by the caller, whichever documents link it (decided 2026-11-30). */
 	static final String OWNER_OF_SIMULATION =
 			"SELECT 1 FROM " + sim.getTableName() + " s WHERE s." + sim.id.getUnqualifiedColName() + " = ?"
@@ -700,6 +809,10 @@ public class AccessPolicy {
 	private static final String MATHMODEL_READABLE =
 			"SELECT 1 FROM " + mm.getTableName() + " d WHERE d." + mm.id.getUnqualifiedColName() + " = ? AND "
 					+ readableBy(mm.ownerRef.getUnqualifiedColName(), mm.privacy.getUnqualifiedColName());
+	private static final String BIOMODEL_READABLE_SUPPORT =
+			"SELECT 1 FROM " + bm.getTableName() + " d WHERE d." + bm.id.getUnqualifiedColName() + " = ? AND " + readableBy(bm, true);
+	private static final String MATHMODEL_READABLE_SUPPORT =
+			"SELECT 1 FROM " + mm.getTableName() + " d WHERE d." + mm.id.getUnqualifiedColName() + " = ? AND " + readableBy(mm, true);
 	private static final String MATHMODEL_READABLE_ANONYMOUS =
 			"SELECT 1 FROM " + mm.getTableName() + " d WHERE d." + mm.id.getUnqualifiedColName() + " = ? AND "
 					+ readableByAnonymous(mm.privacy.getUnqualifiedColName());
@@ -766,7 +879,11 @@ public class AccessPolicy {
 	}
 
 	private static String readableBy(VersionTable t) {
-		return readableBy(t.ownerRef.getUnqualifiedColName(), t.privacy.getUnqualifiedColName());
+		return readableBy(t, false);
+	}
+
+	private static String readableBy(VersionTable t, boolean support) {
+		return readableBy(t.ownerRef.getUnqualifiedColName(), t.privacy.getUnqualifiedColName(), support);
 	}
 
 	private static String readableByAnonymous(VersionTable t) {
@@ -786,6 +903,12 @@ public class AccessPolicy {
 	static final String IMAGE_REACH = imageReach(readableBy(geom), readableBy(bm), readableBy(mm));
 	static final String IMAGE_REACH_ANONYMOUS = imageReach(readableByAnonymous(geom), readableByAnonymous(bm), readableByAnonymous(mm));
 
+	// for a support-staff caller (Q-12): versions shared with the support account count as readable, along the same links
+	static final String GEOMETRY_OWN_SUPPORT = ownRowReadable(geom, readableBy(geom, true));
+	static final String IMAGE_OWN_SUPPORT = ownRowReadable(img, readableBy(img, true));
+	static final String GEOMETRY_REACH_SUPPORT = geometryReach(readableBy(bm, true), readableBy(mm, true));
+	static final String IMAGE_REACH_SUPPORT = imageReach(readableBy(geom, true), readableBy(bm, true), readableBy(mm, true));
+
 	private static final String GEOMETRY_EXISTS =
 			"SELECT 1 FROM " + geom.getTableName() + " WHERE " + geom.id.getUnqualifiedColName() + " = ?";
 	private static final String IMAGE_EXISTS =
@@ -799,8 +922,6 @@ public class AccessPolicy {
 			"SELECT 1 FROM " + extData.getTableName() + " WHERE " + extData.id.getUnqualifiedColName() + " = ?";
 
 	// ---- ownership, support staff and lists (documents design §5.3, Q-12) ------------------------------------------
-
-	private static final UserTable userInfo = UserTable.table;
 
 	/** The version table of a document type; anything else is refused. */
 	private static VersionTable documentTable(VersionableType type) {
@@ -828,33 +949,6 @@ public class AccessPolicy {
 	private static String supportAccountIs(String userRefColumn) {
 		return userRefColumn + " IN (SELECT ap_sup." + userInfo.id.getUnqualifiedColName() + " FROM " + userInfo.getTableName()
 				+ " ap_sup WHERE ap_sup." + userInfo.userid.getUnqualifiedColName() + " = ?)";
-	}
-
-	/**
-	 * Version {@code ?} of table {@code t} has a group ({@code privacy} neither public nor private) that includes the
-	 * support account bound as the second parameter (Q-12). Public versions are readable without this rule; a
-	 * {@code vc_group} row for the private group grants nothing.
-	 */
-	private static String supportReadable(VersionTable t) {
-		return "SELECT 1 FROM " + t.getTableName() + " d WHERE d." + t.id.getUnqualifiedColName() + " = ?"
-				+ " AND d." + t.privacy.getUnqualifiedColName() + " <> " + PUBLIC
-				+ " AND d." + t.privacy.getUnqualifiedColName() + " <> " + PRIVATE
-				+ " AND EXISTS (SELECT 1 FROM " + grp.getTableName() + " g WHERE g." + grp.groupid.getUnqualifiedColName()
-				+ " = d." + t.privacy.getUnqualifiedColName() + " AND " + supportAccountIs("g." + grp.userRef.getUnqualifiedColName()) + ")";
-	}
-
-	static final java.util.Map<VersionTable, String> SUPPORT_READABLE = java.util.Map.of(
-			bm, supportReadable(bm), mm, supportReadable(mm), geom, supportReadable(geom), img, supportReadable(img));
-
-	private static boolean supportCanRead(Connection con, String sql, KeyValue objectKey) throws SQLException {
-		try (PreparedStatement ps = con.prepareStatement(sql)) {
-			ps.setLong(1, toLong(objectKey));
-			ps.setString(2, PropertyLoader.VCELL_SUPPORT_USERID);
-			ps.setMaxRows(1);
-			try (ResultSet rs = ps.executeQuery()) {
-				return rs.next();
-			}
-		}
 	}
 
 	private static final String SPECIAL_CLAIMS =
@@ -885,6 +979,41 @@ public class AccessPolicy {
 			return true;
 		}
 		return exists(con, OWNER_OF_SIMULATION, s, c);
+	}
+
+	/** {@link #queryCanReadResults} for a support-staff caller (Q-12); never anonymous. */
+	private static boolean queryCanReadResultsAsSupport(Connection con, KeyValue callerKey, KeyValue simKey) throws SQLException {
+		return existsAsSupport(con, REACH_SUPPORT, 4, simKey, callerKey)
+				|| exists(con, OWNER_OF_SIMULATION, toLong(simKey), toLong(callerKey));
+	}
+
+	/** {@link #queryCanReadSimulation} for a support-staff caller (Q-12); never anonymous. */
+	private static boolean queryCanReadSimulationAsSupport(Connection con, KeyValue callerKey, KeyValue simKey) throws SQLException {
+		return existsAsSupport(con, DIRECT_REACH_SUPPORT, 2, simKey, callerKey)
+				|| exists(con, OWNER_OF_SIMULATION, toLong(simKey), toLong(callerKey));
+	}
+
+	/**
+	 * Runs a support-staff statement (Q-12) of {@code branches} branches, each binding the object key, then the support
+	 * readable clause's three values: the caller (owner), the caller (group member) and the support account's userid.
+	 */
+	private static boolean existsAsSupport(Connection con, String sql, int branches, KeyValue objectKey, KeyValue callerKey)
+			throws SQLException {
+		long o = toLong(objectKey);
+		long c = toLong(Objects.requireNonNull(callerKey, "support staff are never anonymous"));
+		try (PreparedStatement ps = con.prepareStatement(sql)) {
+			int i = 1;
+			for (int b = 0; b < branches; b++) {
+				ps.setLong(i++, o);
+				ps.setLong(i++, c);
+				ps.setLong(i++, c);
+				ps.setString(i++, PropertyLoader.VCELL_SUPPORT_USERID);
+			}
+			ps.setMaxRows(1);
+			try (ResultSet rs = ps.executeQuery()) {
+				return rs.next();
+			}
+		}
 	}
 
 	private static boolean queryCanReadDocument(Connection con, KeyValue callerKey, KeyValue docKey,
@@ -927,16 +1056,43 @@ public class AccessPolicy {
 		return binds;
 	}
 
-	/** The claim query; called only for {@link #isAdmin}'s and {@link #isVCellSupport}'s cache entries. */
+	/** The claim query for one claim; called only for the claim kinds' cache entries. */
 	private static boolean queryHasClaim(Connection con, KeyValue callerKey, SpecialUser.SPECIAL_CLAIM claim) throws SQLException {
+		return queryClaims(con, callerKey).contains(claim);
+	}
+
+	/** Every claim the caller holds, in one query on its own connection; for {@link #rolesOf}'s cache loads. */
+	private Set<SpecialUser.SPECIAL_CLAIM> queryClaims(KeyValue callerKey) throws DataAccessException {
+		Object lock = new Object();
+		Connection con = null;
+		try {
+			con = connectionFactory.getConnection(lock);
+			return queryClaims(con, callerKey);
+		} catch (SQLException e) {
+			lg.error("reading the claims of user " + callerKey + " failed: " + e.getMessage(), e);
+			throw new DataAccessException("access check failed: " + e.getMessage(), e);
+		} finally {
+			if (con != null) {
+				try {
+					connectionFactory.release(con, lock);
+				} catch (SQLException e) {
+					lg.warn("releasing a connection failed: " + e.getMessage(), e);
+				}
+			}
+		}
+	}
+
+	/** The claims the caller holds; a claim value this software does not know is left out (it grants nothing). */
+	private static Set<SpecialUser.SPECIAL_CLAIM> queryClaims(Connection con, KeyValue callerKey) throws SQLException {
+		EnumSet<SpecialUser.SPECIAL_CLAIM> claims = EnumSet.noneOf(SpecialUser.SPECIAL_CLAIM.class);
 		try (PreparedStatement ps = con.prepareStatement(SPECIAL_CLAIMS)) {
 			bindKeys(ps, toLong(callerKey));
 			try (ResultSet rs = ps.executeQuery()) {
 				while (rs.next()) {
 					String value = rs.getString(1);
 					try {
-						if (value != null && SpecialUser.SPECIAL_CLAIM.fromDatabase(value) == claim) {
-							return true;
+						if (value != null) {
+							claims.add(SpecialUser.SPECIAL_CLAIM.fromDatabase(value));
 						}
 					} catch (IllegalArgumentException e) {
 						// a claim this software does not know grants nothing
@@ -944,7 +1100,7 @@ public class AccessPolicy {
 				}
 			}
 		}
-		return false;
+		return claims;
 	}
 
 	private static boolean exists(Connection con, String sql, KeyValue key) throws SQLException {

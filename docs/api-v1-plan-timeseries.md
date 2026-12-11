@@ -4,12 +4,17 @@
 > wherever this document says "v1" for new endpoints, read "v2". The style guide is
 > [`api-style-guide.md`](api-style-guide.md).
 
-Status: **in progress**, updated 2026-11-28. §3 (decomposition) and §4 (P-1 to P-5) are **decided**
-(P-1 to P-5 confirmed by the lead architect 2026-11-28); the DTO sketches stay PROPOSED until built.
-This is the style guide's worked example (plan Phase 1 item 2). First catch-all RPC worked through under the style
-guide's rule §1.3 ("one endpoint, one purpose, one response type",
-[`api-style-guide.md`](api-style-guide.md)). Endpoint shapes below are **PROPOSED — needs
-agreement**; paths are placeholders.
+> **Superseded for what is built, 2026-12-09.** The endpoints and request shapes were decided in the thin-v2
+> [time-series design](api-v2-time-series-design.md) (lead architect, 2026-12-09, TS-1 to TS-9; plan §4 Phase 3).
+> TS-3 supersedes this document's §5 DTO sketches, and TS-5 amends §3's job bullet (see §3). §3 otherwise and P-1 to
+> P-5 stay decided; the time-series design's §8 says, per decision, what it honours and what it defers.
+
+Status: **superseded for what is built** (above); updated 2026-11-28. §3 (decomposition) and §4 (P-1 to P-5) are
+**decided** (P-1 to P-5 confirmed by the lead architect 2026-11-28); the DTO sketches were PROPOSED and are superseded
+by TS-3. This is the style guide's worked example (plan Phase 1 item 2). First catch-all RPC worked through under the
+style guide's rule §1.3 ("one endpoint, one purpose, one response type",
+[`api-style-guide.md`](api-style-guide.md)). The endpoint shapes below were proposals, and the paths placeholders;
+the decided shapes are the time-series design's.
 
 ## 1. What the RPC does today
 
@@ -153,6 +158,11 @@ volume or area), `count` (values used) and `missingCount`; plus the mesh that ap
 3. Clients may evaluate on their side where it is cheap, as the field viewer does for FEniCSx.
 
 ## 5. DTO sketches (`org.vcell.api.dto`, PROPOSED — refined in the pilot)
+
+> **Superseded (2026-12-10, lead architect, contract defaults CD-47).** These sketches are not the contract. What is
+> built is the time-series design's; `dimension-mismatch` and `mixed-element-kinds` stay deferred (coordinate points
+> and named regions are not built) and would be added as new codes or types if they are; `mesh-changed` is not needed
+> (CD-44).
 
 Records per style guide §2; `Float64` is a `Double` on the wire as in §2.3; `kind` is the
 discriminator of each union.

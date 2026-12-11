@@ -3,7 +3,6 @@ openapi: 3.0.3
 info:
   title: VCell API
   description: VCell API
-  termsOfService: Your terms of service here
   contact:
     name: VCell API Support
     url: https://vcell.org
@@ -11,7 +10,7 @@ info:
   license:
     name: MIT
     url: http://opensource.org/licenses/MIT
-  version: 1.0.1
+  version: 2.0.0
 servers:
 - url: https://vcell.cam.uchc.edu
 tags:
@@ -26,6 +25,8 @@ tags:
   description: "Images: saved geometry images and who may read them."
 - name: Simulations
   description: "Simulations: start and stop runs, follow them, and list their jobs."
+- name: Simulation data
+  description: "Simulation data: the results of simulation runs."
 - name: Field data
   description: "Field data: a user's stored data sets and the documents that use them."
 - name: Users & accounts
@@ -34,8 +35,6 @@ tags:
   description: What this server is and what it serves.
 - name: Admin
   description: Operations for VCell administrators only.
-- name: Simulation data
-  description: "Simulation data: the results of simulation runs."
 paths:
   /api/v1/Simulation/{simID}/simulationStatus:
     get:
@@ -325,10 +324,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -392,10 +392,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -454,10 +455,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -522,10 +524,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -589,10 +592,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -1222,10 +1226,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -1290,10 +1295,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -1357,10 +1363,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -1425,10 +1432,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -1480,10 +1488,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -1549,10 +1558,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -1608,10 +1618,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -1676,10 +1687,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -1749,10 +1761,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -1817,10 +1830,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -1933,10 +1947,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -2001,10 +2016,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -2068,10 +2084,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -2136,10 +2153,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -2339,10 +2357,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -2484,10 +2503,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -2663,10 +2683,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -2724,10 +2745,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -2825,10 +2847,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -2933,49 +2956,6 @@ paths:
       security:
       - openId:
         - user
-  /api/v1/users/me:
-    get:
-      tags:
-      - Users Resource
-      summary: Get current user
-      operationId: getMe
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Identity'
-        "429":
-          description: "Problem too-many-requests: an anonymous caller (no token,\
-            \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
-          headers:
-            Retry-After:
-              description: Seconds to wait before retrying.
-              style: simple
-              schema:
-                type: integer
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        "503":
-          description: "Problem service-unavailable: this server's capacity for anonymous\
-            \ callers is full. Retry after Retry-After seconds, or sign in."
-          headers:
-            Retry-After:
-              description: Seconds to wait before retrying.
-              style: simple
-              schema:
-                type: integer
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
   /api/v1/users/newUser:
     post:
       tags:
@@ -3034,10 +3014,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -3169,10 +3150,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -3345,7 +3327,9 @@ paths:
       - name: cursor
         in: query
         description: "Where the page starts: the nextCursor of the previous page,\
-          \ exactly as received, with the same filters. Omit for the first page."
+          \ exactly as received, with the same filters. Omit for the first page. A\
+          \ short or empty page does not mean the list has ended; a null nextCursor\
+          \ does."
         schema:
           type: string
       - name: hasData
@@ -3356,7 +3340,8 @@ paths:
           type: boolean
       - name: limit
         in: query
-        description: "The most jobs on one page, from 1 to 500."
+        description: "The most jobs on one page, from 1 to 500. A page can hold fewer,\
+          \ even none, and still have a nextCursor: page until nextCursor is null."
         schema:
           format: int32
           default: 100
@@ -3502,10 +3487,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -3617,10 +3603,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -3862,10 +3849,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -4061,10 +4049,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -4166,10 +4155,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -4240,10 +4230,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -4293,7 +4284,10 @@ paths:
         \ and administrators only; anyone else, anonymous callers included, gets 404\
         \ (not-found), as for field data that does not exist. The ETag is the valuesVersion,\
         \ which also depends on the subdomain and the representation; send it back\
-        \ in If-None-Match to get 304 while the values have not changed."
+        \ in If-None-Match to get 304 while the values have not changed. Format: with\
+        \ no Accept header, or JSON and the Arrow stream at equal quality, the answer\
+        \ is JSON. A client that reads Arrow should send Accept: application/vnd.apache.arrow.stream\
+        \ alone (or rank JSON lower, for example application/json;q=0.5)."
       operationId: getFieldDataFieldValues
       parameters:
       - name: fieldDataId
@@ -4433,10 +4427,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -4484,7 +4479,10 @@ paths:
         \ same body, limits and evaluation. Readable by the field data's owner and\
         \ administrators only; anyone else, anonymous callers included, gets 404 (not-found),\
         \ as for field data that does not exist. A POST is not cached: the response\
-        \ carries the valuesVersion but no ETag."
+        \ carries the valuesVersion but no ETag. Format: with no Accept header, or\
+        \ JSON and the Arrow stream at equal quality, the answer is JSON. A client\
+        \ that reads Arrow should send Accept: application/vnd.apache.arrow.stream\
+        \ alone (or rank JSON lower, for example application/json;q=0.5)."
       operationId: queryFieldDataFieldValues
       parameters:
       - name: fieldDataId
@@ -4565,9 +4563,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         "413":
-          description: "Problem too-large: the JSON form would have more values than\
-            \ its limit (ask for application/vnd.apache.arrow.stream, or for one subdomain),\
-            \ or the field more values than one response may carry."
+          description: "Problem request-too-large: a body over 64 KB (code too-many\
+            \ on field body). Problem too-large: evaluating the functions would take\
+            \ more work than one request may (simplify the function), the JSON form\
+            \ would have more values than its limit (ask for application/vnd.apache.arrow.stream,\
+            \ or for one subdomain), or the field more values than one response may\
+            \ carry (export the results instead)."
           content:
             application/problem+json:
               schema:
@@ -4588,10 +4589,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -4735,10 +4737,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -4785,10 +4788,10 @@ paths:
         \ or regions of a membrane selection. Functions are evaluated over the whole\
         \ field, as the desktop's line scans show them. JSON only. A safe, side-effect-free\
         \ query: POST only because its body may be long. Readable by whoever can read\
-        \ the dataset's info; not cached. Finite-volume results only. As for a job's\
-        \ results; Readable by the field data's owner and administrators only; anyone\
-        \ else, anonymous callers included, gets 404 (not-found), as for field data\
-        \ that does not exist."
+        \ the dataset's info; not cached. Finite-volume, Chombo and moving-boundary\
+        \ results only. As for a job's results; Readable by the field data's owner\
+        \ and administrators only; anyone else, anonymous callers included, gets 404\
+        \ (not-found), as for field data that does not exist."
       operationId: queryFieldDataLineScan
       parameters:
       - name: fieldDataId
@@ -4881,14 +4884,16 @@ paths:
                 $ref: '#/components/schemas/Problem'
         "413":
           description: "Problem request-too-large: a body over its limit (1 MB), more\
-            \ than 64 series or regions, or more than 65,536 points a series (code\
-            \ too-many). Problem too-large: the answer would have more values than\
-            \ one response may carry, the request would read more values from storage\
-            \ than one request may (ask for fewer saved times per request), RPC's\
-            \ own job-size rule, or the JSON form over its limit (ask for application/vnd.apache.arrow.stream).\
-            \ Also when a caller who is not signed in (no token, or a login with no\
-            \ linked VCell account) asks for more than this server reads for such\
-            \ callers at once: sign in."
+            \ than 64 series or regions, more than 65,536 points a series, or more\
+            \ than 65,536 samples in a line scan (code too-many). Problem too-large:\
+            \ the answer would have more values than one response may carry (a line\
+            \ scan: more samples than the server's JSON limit), the request would\
+            \ read more values from storage than one request may (ask for fewer saved\
+            \ times per request), RPC's own job-size rule, or the JSON form over its\
+            \ limit (ask for application/vnd.apache.arrow.stream). Also when a caller\
+            \ who is not signed in (no token, or a login with no linked VCell account)\
+            \ asks for more than this server reads for such callers at once: sign\
+            \ in."
           content:
             application/problem+json:
               schema:
@@ -4909,10 +4914,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -5058,10 +5064,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -5109,7 +5116,10 @@ paths:
         \ columns (413 above it). Readable by the field data's owner and administrators\
         \ only; anyone else, anonymous callers included, gets 404 (not-found), as\
         \ for field data that does not exist. ETag and 304 as for the mesh; the ETag\
-        \ also depends on the columns and the representation."
+        \ also depends on the columns and the representation. Format: with no Accept\
+        \ header, or JSON and the Arrow stream at equal quality, the answer is JSON.\
+        \ A client that reads Arrow should send Accept: application/vnd.apache.arrow.stream\
+        \ alone (or rank JSON lower, for example application/json;q=0.5)."
       operationId: getFieldDataMeshMembraneElements
       parameters:
       - name: fieldDataId
@@ -5236,10 +5246,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -5287,7 +5298,10 @@ paths:
         \ of values (413 above it). Readable by the field data's owner and administrators\
         \ only; anyone else, anonymous callers included, gets 404 (not-found), as\
         \ for field data that does not exist. ETag and 304 as for the mesh; the ETag\
-        \ also depends on the representation."
+        \ also depends on the representation. Format: with no Accept header, or JSON\
+        \ and the Arrow stream at equal quality, the answer is JSON. A client that\
+        \ reads Arrow should send Accept: application/vnd.apache.arrow.stream alone\
+        \ (or rank JSON lower, for example application/json;q=0.5)."
       operationId: getFieldDataMeshVolumeElements
       parameters:
       - name: fieldDataId
@@ -5403,10 +5417,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -5459,10 +5474,13 @@ paths:
         \ 'sum', nullable 'weightedMean' and 'integral'; metadata vcell.meshId, vcell.timeIndexes,\
         \ vcell.times, vcell.regions and vcell.rowCount) or JSON. A safe, side-effect-free\
         \ query: POST only because its body may be long. Readable by whoever can read\
-        \ the dataset's info; not cached. Finite-volume results only. As for a job's\
-        \ results; Readable by the field data's owner and administrators only; anyone\
-        \ else, anonymous callers included, gets 404 (not-found), as for field data\
-        \ that does not exist."
+        \ the dataset's info; not cached. Finite-volume, Chombo and moving-boundary\
+        \ results only. As for a job's results; Readable by the field data's owner\
+        \ and administrators only; anyone else, anonymous callers included, gets 404\
+        \ (not-found), as for field data that does not exist. Format: with no Accept\
+        \ header, or JSON and the Arrow stream at equal quality, the answer is JSON.\
+        \ A client that reads Arrow should send Accept: application/vnd.apache.arrow.stream\
+        \ alone (or rank JSON lower, for example application/json;q=0.5)."
       operationId: queryFieldDataRegionStatistics
       parameters:
       - name: fieldDataId
@@ -5559,14 +5577,16 @@ paths:
                 $ref: '#/components/schemas/Problem'
         "413":
           description: "Problem request-too-large: a body over its limit (1 MB), more\
-            \ than 64 series or regions, or more than 65,536 points a series (code\
-            \ too-many). Problem too-large: the answer would have more values than\
-            \ one response may carry, the request would read more values from storage\
-            \ than one request may (ask for fewer saved times per request), RPC's\
-            \ own job-size rule, or the JSON form over its limit (ask for application/vnd.apache.arrow.stream).\
-            \ Also when a caller who is not signed in (no token, or a login with no\
-            \ linked VCell account) asks for more than this server reads for such\
-            \ callers at once: sign in."
+            \ than 64 series or regions, more than 65,536 points a series, or more\
+            \ than 65,536 samples in a line scan (code too-many). Problem too-large:\
+            \ the answer would have more values than one response may carry (a line\
+            \ scan: more samples than the server's JSON limit), the request would\
+            \ read more values from storage than one request may (ask for fewer saved\
+            \ times per request), RPC's own job-size rule, or the JSON form over its\
+            \ limit (ask for application/vnd.apache.arrow.stream). Also when a caller\
+            \ who is not signed in (no token, or a login with no linked VCell account)\
+            \ asks for more than this server reads for such callers at once: sign\
+            \ in."
           content:
             application/problem+json:
               schema:
@@ -5587,10 +5607,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -5643,10 +5664,14 @@ paths:
         \ IPC stream (one float64 column 'value'; schema metadata vcell.meshId, vcell.timeIndexes,\
         \ vcell.times, vcell.series and vcell.rowCount, which a reader must check)\
         \ or JSON. A safe, side-effect-free query: POST only because its body may\
-        \ be long. Readable by whoever can read the dataset's info; not cached. Finite-volume\
-        \ results only. As for a job's results; Readable by the field data's owner\
-        \ and administrators only; anyone else, anonymous callers included, gets 404\
-        \ (not-found), as for field data that does not exist."
+        \ be long. Readable by whoever can read the dataset's info; not cached. Finite-volume,\
+        \ Chombo and moving-boundary results only. As for a job's results; Readable\
+        \ by the field data's owner and administrators only; anyone else, anonymous\
+        \ callers included, gets 404 (not-found), as for field data that does not\
+        \ exist. Format: with no Accept header, or JSON and the Arrow stream at equal\
+        \ quality, the answer is JSON. A client that reads Arrow should send Accept:\
+        \ application/vnd.apache.arrow.stream alone (or rank JSON lower, for example\
+        \ application/json;q=0.5)."
       operationId: queryFieldDataTimeSeries
       parameters:
       - name: fieldDataId
@@ -5743,14 +5768,16 @@ paths:
                 $ref: '#/components/schemas/Problem'
         "413":
           description: "Problem request-too-large: a body over its limit (1 MB), more\
-            \ than 64 series or regions, or more than 65,536 points a series (code\
-            \ too-many). Problem too-large: the answer would have more values than\
-            \ one response may carry, the request would read more values from storage\
-            \ than one request may (ask for fewer saved times per request), RPC's\
-            \ own job-size rule, or the JSON form over its limit (ask for application/vnd.apache.arrow.stream).\
-            \ Also when a caller who is not signed in (no token, or a login with no\
-            \ linked VCell account) asks for more than this server reads for such\
-            \ callers at once: sign in."
+            \ than 64 series or regions, more than 65,536 points a series, or more\
+            \ than 65,536 samples in a line scan (code too-many). Problem too-large:\
+            \ the answer would have more values than one response may carry (a line\
+            \ scan: more samples than the server's JSON limit), the request would\
+            \ read more values from storage than one request may (ask for fewer saved\
+            \ times per request), RPC's own job-size rule, or the JSON form over its\
+            \ limit (ask for application/vnd.apache.arrow.stream). Also when a caller\
+            \ who is not signed in (no token, or a login with no linked VCell account)\
+            \ asks for more than this server reads for such callers at once: sign\
+            \ in."
           content:
             application/problem+json:
               schema:
@@ -5771,10 +5798,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -5931,8 +5959,10 @@ paths:
         "404":
           description: "Problem not-found: no such simulation, not one the caller\
             \ can read, or no such job index. Problem no-results: the simulation has\
-            \ no results for this job. Problem not-found also when the bundle has\
-            \ no such file (yet)."
+            \ no results for this job yet (it has not run, or has written nothing\
+            \ readable yet). While a run of the simulation is active this can turn\
+            \ into results: ask again later; it does not mean the run failed. Problem\
+            \ not-found also when the bundle has no such file (yet)."
           content:
             application/problem+json:
               schema:
@@ -5956,10 +5986,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -6011,7 +6042,10 @@ paths:
         \ limit of bytes). A safe, side-effect-free query: POST only because its body\
         \ may be long. Readable by whoever can read the dataset's info; not cached.\
         \ Desktop transport: the bundle's layout is the FEniCSx solver's, not a stable\
-        \ public contract; it may change with the solver."
+        \ public contract; it may change with the solver. Format: with no Accept header,\
+        \ or JSON and the Arrow stream at equal quality, the answer is JSON. A client\
+        \ that reads Arrow should send Accept: application/vnd.apache.arrow.stream\
+        \ alone (or rank JSON lower, for example application/json;q=0.5)."
       operationId: queryFenicsBundleFiles
       parameters:
       - name: simulationId
@@ -6054,10 +6088,10 @@ paths:
         "400":
           description: "Problem bad-request: the body is not JSON of this shape. Problem\
             \ validation-failed: an id in the path is not valid (code invalid-id);\
-            \ paths is missing or empty (code required); more than 256 paths or a\
-            \ body over 1 MB (code too-many); a path is not a plain path relative\
-            \ to the bundle, escapes it or is not a regular file of it (code invalid-value);\
-            \ the results are not FEniCSx results (code unsupported-format)."
+            \ paths is missing or empty (code required); more than 256 paths (code\
+            \ too-many); a path is not a plain path relative to the bundle, escapes\
+            \ it or is not a regular file of it (code invalid-value); the results\
+            \ are not FEniCSx results (code unsupported-format)."
           content:
             application/problem+json:
               schema:
@@ -6086,7 +6120,9 @@ paths:
         "404":
           description: "Problem not-found: no such simulation, not one the caller\
             \ can read, or no such job index. Problem no-results: the simulation has\
-            \ no results for this job."
+            \ no results for this job yet (it has not run, or has written nothing\
+            \ readable yet). While a run of the simulation is active this can turn\
+            \ into results: ask again later; it does not mean the run failed."
           content:
             application/problem+json:
               schema:
@@ -6106,8 +6142,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         "413":
-          description: "Problem too-large: a file is larger than one response may\
-            \ carry, or than the JSON limit (ask for application/vnd.apache.arrow.stream).\
+          description: "Problem request-too-large: a body over 1 MB (code too-many\
+            \ on field body). Problem too-large: a file is larger than one response\
+            \ may carry, or than the JSON limit (ask for application/vnd.apache.arrow.stream).\
             \ Also when a caller who is not signed in (no token, or a login with no\
             \ linked VCell account) asks for more than this server reads for such\
             \ callers at once: sign in."
@@ -6131,10 +6168,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -6224,12 +6262,11 @@ paths:
           description: "Problem bad-request: the body is not JSON of this shape. Problem\
             \ validation-failed: an id in the path is not valid (code invalid-id);\
             \ meshPath, coordsPath, arrays, points or rows is missing (code required);\
-            \ more than 16 arrays, 4,096 points or 1,000 rows, or a body over 1 MB\
-            \ (code too-many); a path is not a plain relative path or names no file\
-            \ of the bundle, points are not finite x, y, z triples, the arrays do\
-            \ not fit the mesh, or a row is negative (code invalid-value); a row is\
-            \ past the arrays' rows (code out-of-range); the results are not FEniCSx\
-            \ results (code unsupported-format)."
+            \ more than 16 arrays, 4,096 points or 1,000 rows (code too-many); a path\
+            \ is not a plain relative path or names no file of the bundle, points\
+            \ are not finite x, y, z triples, the arrays do not fit the mesh, or a\
+            \ row is negative (code invalid-value); a row is past the arrays' rows\
+            \ (code out-of-range); the results are not FEniCSx results (code unsupported-format)."
           content:
             application/problem+json:
               schema:
@@ -6258,7 +6295,9 @@ paths:
         "404":
           description: "Problem not-found: no such simulation, not one the caller\
             \ can read, or no such job index. Problem no-results: the simulation has\
-            \ no results for this job."
+            \ no results for this job yet (it has not run, or has written nothing\
+            \ readable yet). While a run of the simulation is active this can turn\
+            \ into results: ask again later; it does not mean the run failed."
           content:
             application/problem+json:
               schema:
@@ -6271,10 +6310,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         "413":
-          description: "Problem too-large: the reply needs more server memory than\
-            \ one read may hold. Also when a caller who is not signed in (no token,\
-            \ or a login with no linked VCell account) asks for more than this server\
-            \ reads for such callers at once: sign in."
+          description: "Problem request-too-large: a body over 1 MB (code too-many\
+            \ on field body). Problem too-large: the reply needs more server memory\
+            \ than one read may hold. Also when a caller who is not signed in (no\
+            \ token, or a login with no linked VCell account) asks for more than this\
+            \ server reads for such callers at once: sign in."
           content:
             application/problem+json:
               schema:
@@ -6295,10 +6335,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -6352,7 +6393,10 @@ paths:
         \ which a reader must check) or as JSON. A safe, side-effect-free query: POST\
         \ only because its body may be long. Readable by whoever can read the dataset's\
         \ info; not cached. Desktop transport: the bundle's layout is the FEniCSx\
-        \ solver's, not a stable public contract; it may change with the solver."
+        \ solver's, not a stable public contract; it may change with the solver. Format:\
+        \ with no Accept header, or JSON and the Arrow stream at equal quality, the\
+        \ answer is JSON. A client that reads Arrow should send Accept: application/vnd.apache.arrow.stream\
+        \ alone (or rank JSON lower, for example application/json;q=0.5)."
       operationId: queryFenicsBundleSamples
       parameters:
       - name: simulationId
@@ -6396,13 +6440,12 @@ paths:
           description: "Problem bad-request: the body is not JSON of this shape. Problem\
             \ validation-failed: an id in the path is not valid (code invalid-id);\
             \ arrays, indices or rows is missing or empty (code required); more than\
-            \ 16 arrays, 65,536 indices or 1,000 rows, or a body over 1 MB (code too-many);\
-            \ an array path is not a plain relative path or names no array of the\
-            \ bundle, indices are not strictly increasing from 0 or lie outside a\
-            \ row, the arrays' rows differ in length, a row is negative, or one row\
-            \ is more values than one reply (code invalid-value); a row is past the\
-            \ arrays' rows (code out-of-range); the results are not FEniCSx results\
-            \ (code unsupported-format)."
+            \ 16 arrays, 65,536 indices or 1,000 rows (code too-many); an array path\
+            \ is not a plain relative path or names no array of the bundle, indices\
+            \ are not strictly increasing from 0 or lie outside a row, the arrays'\
+            \ rows differ in length, or a row is negative (code invalid-value); a\
+            \ row is past the arrays' rows (code out-of-range); the results are not\
+            \ FEniCSx results (code unsupported-format)."
           content:
             application/problem+json:
               schema:
@@ -6431,7 +6474,9 @@ paths:
         "404":
           description: "Problem not-found: no such simulation, not one the caller\
             \ can read, or no such job index. Problem no-results: the simulation has\
-            \ no results for this job."
+            \ no results for this job yet (it has not run, or has written nothing\
+            \ readable yet). While a run of the simulation is active this can turn\
+            \ into results: ask again later; it does not mean the run failed."
           content:
             application/problem+json:
               schema:
@@ -6451,10 +6496,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         "413":
-          description: "Problem too-large: the samples need more server memory than\
-            \ one read may hold. Also when a caller who is not signed in (no token,\
-            \ or a login with no linked VCell account) asks for more than this server\
-            \ reads for such callers at once: sign in."
+          description: "Problem request-too-large: a body over 1 MB (code too-many\
+            \ on field body). Problem too-large: the samples need more server memory\
+            \ than one read may hold, or one row of the JSON form is more values than\
+            \ one JSON reply (ask for Arrow). Also when a caller who is not signed\
+            \ in (no token, or a login with no linked VCell account) asks for more\
+            \ than this server reads for such callers at once: sign in."
           content:
             application/problem+json:
               schema:
@@ -6475,10 +6522,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -6537,7 +6585,10 @@ paths:
         \ can read the dataset's info. The ETag is the valuesVersion, which also depends\
         \ on the subdomain and the representation; send it back in If-None-Match to\
         \ get 304 while the values have not changed. Saving later times does not change\
-        \ it."
+        \ it. Format: with no Accept header, or JSON and the Arrow stream at equal\
+        \ quality, the answer is JSON. A client that reads Arrow should send Accept:\
+        \ application/vnd.apache.arrow.stream alone (or rank JSON lower, for example\
+        \ application/json;q=0.5)."
       operationId: getFieldValues
       parameters:
       - name: simulationId
@@ -6661,7 +6712,9 @@ paths:
         "404":
           description: "Problem not-found: no such simulation, not one the caller\
             \ can read, or no such job index. Problem no-results: the simulation has\
-            \ no results for this job."
+            \ no results for this job yet (it has not run, or has written nothing\
+            \ readable yet). While a run of the simulation is active this can turn\
+            \ into results: ask again later; it does not mean the run failed."
           content:
             application/problem+json:
               schema:
@@ -6694,10 +6747,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -6752,7 +6806,10 @@ paths:
         \ it uses substituted, has at most 10,000 operations 250 levels deep, and\
         \ its evaluation over the field's values is limited in work. Readable by whoever\
         \ can read the dataset's info. A POST is not cached: the response carries\
-        \ the valuesVersion but no ETag, and conditional headers are ignored."
+        \ the valuesVersion but no ETag, and conditional headers are ignored. Format:\
+        \ with no Accept header, or JSON and the Arrow stream at equal quality, the\
+        \ answer is JSON. A client that reads Arrow should send Accept: application/vnd.apache.arrow.stream\
+        \ alone (or rank JSON lower, for example application/json;q=0.5)."
       operationId: queryFieldValues
       parameters:
       - name: simulationId
@@ -6802,11 +6859,10 @@ paths:
             \ have the same name (code duplicate); a function does not parse, calls\
             \ a function it may not call, uses a name that is neither the results'\
             \ nor the query's, uses functions in a cycle, or cannot be evaluated on\
-            \ these results (code expression-rejected); more than 50 functions, a\
-            \ body over 64 KB, an expression too large or too deep, or an evaluation\
-            \ over the work limit (code too-many); and, as for getFieldValues, out-of-range,\
-            \ unknown-name (also for a function's domain), wrong-domain, unsupported-variable\
-            \ and not-spatial."
+            \ these results (code expression-rejected); more than 50 functions, or\
+            \ an expression too large or too deep (code too-many); and, as for getFieldValues,\
+            \ out-of-range, unknown-name (also for a function's domain), wrong-domain,\
+            \ unsupported-variable and not-spatial."
           content:
             application/problem+json:
               schema:
@@ -6835,7 +6891,9 @@ paths:
         "404":
           description: "Problem not-found: no such simulation, not one the caller\
             \ can read, or no such job index. Problem no-results: the simulation has\
-            \ no results for this job."
+            \ no results for this job yet (it has not run, or has written nothing\
+            \ readable yet). While a run of the simulation is active this can turn\
+            \ into results: ask again later; it does not mean the run failed."
           content:
             application/problem+json:
               schema:
@@ -6855,12 +6913,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         "413":
-          description: "Problem too-large: the JSON form would have more values than\
-            \ its limit (ask for application/vnd.apache.arrow.stream, or for one subdomain),\
-            \ or the field more values than one response may carry (export the results\
-            \ instead). Also when a caller who is not signed in (no token, or a login\
-            \ with no linked VCell account) asks for more than this server reads for\
-            \ such callers at once: sign in."
+          description: "Problem request-too-large: a body over 64 KB (code too-many\
+            \ on field body). Problem too-large: evaluating the functions would take\
+            \ more work than one request may (simplify the function), the JSON form\
+            \ would have more values than its limit (ask for application/vnd.apache.arrow.stream,\
+            \ or for one subdomain), or the field more values than one response may\
+            \ carry (export the results instead). Also when a caller who is not signed\
+            \ in (no token, or a login with no linked VCell account) asks for more\
+            \ than this server reads for such callers at once: sign in."
           content:
             application/problem+json:
               schema:
@@ -6881,10 +6941,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -7026,7 +7087,9 @@ paths:
         "404":
           description: "Problem not-found: no such simulation, not one the caller\
             \ can read, or no such job index. Problem no-results: the simulation has\
-            \ no results for this job (it has not run, or has written nothing yet)."
+            \ no results for this job yet (it has not run, or has written nothing\
+            \ readable yet). While a run of the simulation is active this can turn\
+            \ into results: ask again later; it does not mean the run failed."
           content:
             application/problem+json:
               schema:
@@ -7041,10 +7104,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -7177,7 +7241,9 @@ paths:
         "404":
           description: "Problem not-found: no such simulation, not one the caller\
             \ can read, or no such job index. Problem no-results: the simulation has\
-            \ no results for this job."
+            \ no results for this job yet (it has not run, or has written nothing\
+            \ readable yet). While a run of the simulation is active this can turn\
+            \ into results: ask again later; it does not mean the run failed."
           content:
             application/problem+json:
               schema:
@@ -7207,10 +7273,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -7342,7 +7409,10 @@ paths:
         "404":
           description: "Problem not-found: no such simulation, not one the caller\
             \ can read, no such job index, or the run saved no site names. Problem\
-            \ no-results: the simulation has no results for this job."
+            \ no-results: the simulation has no results for this job yet (it has not\
+            \ run, or has written nothing readable yet). While a run of the simulation\
+            \ is active this can turn into results: ask again later; it does not mean\
+            \ the run failed."
           content:
             application/problem+json:
               schema:
@@ -7372,10 +7442,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -7422,7 +7493,8 @@ paths:
         \ or regions of a membrane selection. Functions are evaluated over the whole\
         \ field, as the desktop's line scans show them. JSON only. A safe, side-effect-free\
         \ query: POST only because its body may be long. Readable by whoever can read\
-        \ the dataset's info; not cached. Finite-volume results only."
+        \ the dataset's info; not cached. Finite-volume, Chombo and moving-boundary\
+        \ results only."
       operationId: queryLineScan
       parameters:
       - name: simulationId
@@ -7475,8 +7547,7 @@ paths:
             \ variable without element values here (post-processing, contour: code\
             \ unsupported-variable); more elements in a region than its variable has\
             \ values, or the field-values query's function limits (code too-many);\
-            \ and the function codes of queryFieldValues (expression-rejected, duplicate).\
-            \ More samples than the JSON limit (code too-many)."
+            \ and the function codes of queryFieldValues (expression-rejected, duplicate)."
           content:
             application/problem+json:
               schema:
@@ -7505,8 +7576,11 @@ paths:
         "404":
           description: "Problem not-found: no such simulation, not one the caller\
             \ can read, or no such job index. Problem no-results: the simulation has\
-            \ no results for this job. Also no mesh of that meshId, and for a line\
-            \ scan no values of the variable at that time."
+            \ no results for this job yet (it has not run, or has written nothing\
+            \ readable yet). While a run of the simulation is active this can turn\
+            \ into results: ask again later; it does not mean the run failed. Also\
+            \ no mesh of that meshId, and for a line scan no values of the variable\
+            \ at that time."
           content:
             application/problem+json:
               schema:
@@ -7526,14 +7600,16 @@ paths:
                 $ref: '#/components/schemas/Problem'
         "413":
           description: "Problem request-too-large: a body over its limit (1 MB), more\
-            \ than 64 series or regions, or more than 65,536 points a series (code\
-            \ too-many). Problem too-large: the answer would have more values than\
-            \ one response may carry, the request would read more values from storage\
-            \ than one request may (ask for fewer saved times per request), RPC's\
-            \ own job-size rule, or the JSON form over its limit (ask for application/vnd.apache.arrow.stream).\
-            \ Also when a caller who is not signed in (no token, or a login with no\
-            \ linked VCell account) asks for more than this server reads for such\
-            \ callers at once: sign in."
+            \ than 64 series or regions, more than 65,536 points a series, or more\
+            \ than 65,536 samples in a line scan (code too-many). Problem too-large:\
+            \ the answer would have more values than one response may carry (a line\
+            \ scan: more samples than the server's JSON limit), the request would\
+            \ read more values from storage than one request may (ask for fewer saved\
+            \ times per request), RPC's own job-size rule, or the JSON form over its\
+            \ limit (ask for application/vnd.apache.arrow.stream). Also when a caller\
+            \ who is not signed in (no token, or a login with no linked VCell account)\
+            \ asks for more than this server reads for such callers at once: sign\
+            \ in."
           content:
             application/problem+json:
               schema:
@@ -7554,10 +7630,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -7701,7 +7778,10 @@ paths:
         "404":
           description: "Problem not-found: no such simulation, not one the caller\
             \ can read, no such job index, or no such mesh (non-spatial results have\
-            \ none). Problem no-results: the simulation has no results for this job."
+            \ none). Problem no-results: the simulation has no results for this job\
+            \ yet (it has not run, or has written nothing readable yet). While a run\
+            \ of the simulation is active this can turn into results: ask again later;\
+            \ it does not mean the run failed."
           content:
             application/problem+json:
               schema:
@@ -7716,10 +7796,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -7861,7 +7942,10 @@ paths:
         "404":
           description: "Problem not-found: no such simulation, not one the caller\
             \ can read, no such job index, no such mesh, or no mesh file. Problem\
-            \ no-results: the simulation has no results for this job."
+            \ no-results: the simulation has no results for this job yet (it has not\
+            \ run, or has written nothing readable yet). While a run of the simulation\
+            \ is active this can turn into results: ask again later; it does not mean\
+            \ the run failed."
           content:
             application/problem+json:
               schema:
@@ -7885,10 +7969,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -7940,7 +8025,10 @@ paths:
         \ must check) or as JSON, column-major, up to the JSON limit of values, counted\
         \ as rows times columns (413 above it). Moving boundary and Chombo meshes\
         \ have no element tables (400 unsupported-mesh). Access, ETag and 304 as for\
-        \ the mesh; the ETag also depends on the columns and the representation."
+        \ the mesh; the ETag also depends on the columns and the representation. Format:\
+        \ with no Accept header, or JSON and the Arrow stream at equal quality, the\
+        \ answer is JSON. A client that reads Arrow should send Accept: application/vnd.apache.arrow.stream\
+        \ alone (or rank JSON lower, for example application/json;q=0.5)."
       operationId: getMeshMembraneElements
       parameters:
       - name: simulationId
@@ -8077,10 +8165,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -8127,7 +8216,10 @@ paths:
         \ which a reader must check) or as JSON, column-major, up to the JSON limit\
         \ of values (413 above it). Moving boundary and Chombo meshes have no element\
         \ tables (400 unsupported-mesh). Access, ETag and 304 as for the mesh; the\
-        \ ETag also depends on the representation."
+        \ ETag also depends on the representation. Format: with no Accept header,\
+        \ or JSON and the Arrow stream at equal quality, the answer is JSON. A client\
+        \ that reads Arrow should send Accept: application/vnd.apache.arrow.stream\
+        \ alone (or rank JSON lower, for example application/json;q=0.5)."
       operationId: getMeshVolumeElements
       parameters:
       - name: simulationId
@@ -8253,10 +8345,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -8387,7 +8480,9 @@ paths:
         "404":
           description: "Problem not-found: no such simulation, not one the caller\
             \ can read, or no such job index. Problem no-results: the simulation has\
-            \ no results for this job."
+            \ no results for this job yet (it has not run, or has written nothing\
+            \ readable yet). While a run of the simulation is active this can turn\
+            \ into results: ask again later; it does not mean the run failed."
           content:
             application/problem+json:
               schema:
@@ -8417,10 +8512,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -8475,7 +8571,10 @@ paths:
         \ by whoever can read the dataset's info. The ETag depends on that time's\
         \ particle file, the species and the representation; send it back in If-None-Match\
         \ to get 304 while they have not changed. Saving later times does not change\
-        \ it."
+        \ it. Format: with no Accept header, or JSON and the Arrow stream at equal\
+        \ quality, the answer is JSON. A client that reads Arrow should send Accept:\
+        \ application/vnd.apache.arrow.stream alone (or rank JSON lower, for example\
+        \ application/json;q=0.5)."
       operationId: getParticles
       parameters:
       - name: simulationId
@@ -8585,7 +8684,9 @@ paths:
         "404":
           description: "Problem not-found: no such simulation, not one the caller\
             \ can read, or no such job index. Problem no-results: the simulation has\
-            \ no results for this job."
+            \ no results for this job yet (it has not run, or has written nothing\
+            \ readable yet). While a run of the simulation is active this can turn\
+            \ into results: ask again later; it does not mean the run failed."
           content:
             application/problem+json:
               schema:
@@ -8618,10 +8719,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -8675,7 +8777,11 @@ paths:
         \ 'sum', nullable 'weightedMean' and 'integral'; metadata vcell.meshId, vcell.timeIndexes,\
         \ vcell.times, vcell.regions and vcell.rowCount) or JSON. A safe, side-effect-free\
         \ query: POST only because its body may be long. Readable by whoever can read\
-        \ the dataset's info; not cached. Finite-volume results only."
+        \ the dataset's info; not cached. Finite-volume, Chombo and moving-boundary\
+        \ results only. Format: with no Accept header, or JSON and the Arrow stream\
+        \ at equal quality, the answer is JSON. A client that reads Arrow should send\
+        \ Accept: application/vnd.apache.arrow.stream alone (or rank JSON lower, for\
+        \ example application/json;q=0.5)."
       operationId: queryRegionStatistics
       parameters:
       - name: simulationId
@@ -8761,8 +8867,11 @@ paths:
         "404":
           description: "Problem not-found: no such simulation, not one the caller\
             \ can read, or no such job index. Problem no-results: the simulation has\
-            \ no results for this job. Also no mesh of that meshId, and for a line\
-            \ scan no values of the variable at that time."
+            \ no results for this job yet (it has not run, or has written nothing\
+            \ readable yet). While a run of the simulation is active this can turn\
+            \ into results: ask again later; it does not mean the run failed. Also\
+            \ no mesh of that meshId, and for a line scan no values of the variable\
+            \ at that time."
           content:
             application/problem+json:
               schema:
@@ -8783,14 +8892,16 @@ paths:
                 $ref: '#/components/schemas/Problem'
         "413":
           description: "Problem request-too-large: a body over its limit (1 MB), more\
-            \ than 64 series or regions, or more than 65,536 points a series (code\
-            \ too-many). Problem too-large: the answer would have more values than\
-            \ one response may carry, the request would read more values from storage\
-            \ than one request may (ask for fewer saved times per request), RPC's\
-            \ own job-size rule, or the JSON form over its limit (ask for application/vnd.apache.arrow.stream).\
-            \ Also when a caller who is not signed in (no token, or a login with no\
-            \ linked VCell account) asks for more than this server reads for such\
-            \ callers at once: sign in."
+            \ than 64 series or regions, more than 65,536 points a series, or more\
+            \ than 65,536 samples in a line scan (code too-many). Problem too-large:\
+            \ the answer would have more values than one response may carry (a line\
+            \ scan: more samples than the server's JSON limit), the request would\
+            \ read more values from storage than one request may (ask for fewer saved\
+            \ times per request), RPC's own job-size rule, or the JSON form over its\
+            \ limit (ask for application/vnd.apache.arrow.stream). Also when a caller\
+            \ who is not signed in (no token, or a login with no linked VCell account)\
+            \ asks for more than this server reads for such callers at once: sign\
+            \ in."
           content:
             application/problem+json:
               schema:
@@ -8811,10 +8922,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -8871,7 +8983,10 @@ paths:
         \ table with more values than one response may carry is 413: export it instead.\
         \ Readable by whoever can read the dataset's info. The ETag depends on the\
         \ table's files and the representation; send it back in If-None-Match to get\
-        \ 304 while they have not changed."
+        \ 304 while they have not changed. Format: with no Accept header, or JSON\
+        \ and the Arrow stream at equal quality, the answer is JSON. A client that\
+        \ reads Arrow should send Accept: application/vnd.apache.arrow.stream alone\
+        \ (or rank JSON lower, for example application/json;q=0.5)."
       operationId: getNonSpatialTable
       parameters:
       - name: simulationId
@@ -8971,7 +9086,9 @@ paths:
           description: "Problem not-found: no such simulation, not one the caller\
             \ can read, no such job index, or a table the dataset does not have (info.outputs.tables\
             \ lists those it has). Problem no-results: the simulation has no results\
-            \ for this job."
+            \ for this job yet (it has not run, or has written nothing readable yet).\
+            \ While a run of the simulation is active this can turn into results:\
+            \ ask again later; it does not mean the run failed."
           content:
             application/problem+json:
               schema:
@@ -9004,10 +9121,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -9060,8 +9178,11 @@ paths:
         \ IPC stream (one float64 column 'value'; schema metadata vcell.meshId, vcell.timeIndexes,\
         \ vcell.times, vcell.series and vcell.rowCount, which a reader must check)\
         \ or JSON. A safe, side-effect-free query: POST only because its body may\
-        \ be long. Readable by whoever can read the dataset's info; not cached. Finite-volume\
-        \ results only."
+        \ be long. Readable by whoever can read the dataset's info; not cached. Finite-volume,\
+        \ Chombo and moving-boundary results only. Format: with no Accept header,\
+        \ or JSON and the Arrow stream at equal quality, the answer is JSON. A client\
+        \ that reads Arrow should send Accept: application/vnd.apache.arrow.stream\
+        \ alone (or rank JSON lower, for example application/json;q=0.5)."
       operationId: queryTimeSeries
       parameters:
       - name: simulationId
@@ -9147,8 +9268,11 @@ paths:
         "404":
           description: "Problem not-found: no such simulation, not one the caller\
             \ can read, or no such job index. Problem no-results: the simulation has\
-            \ no results for this job. Also no mesh of that meshId, and for a line\
-            \ scan no values of the variable at that time."
+            \ no results for this job yet (it has not run, or has written nothing\
+            \ readable yet). While a run of the simulation is active this can turn\
+            \ into results: ask again later; it does not mean the run failed. Also\
+            \ no mesh of that meshId, and for a line scan no values of the variable\
+            \ at that time."
           content:
             application/problem+json:
               schema:
@@ -9169,14 +9293,16 @@ paths:
                 $ref: '#/components/schemas/Problem'
         "413":
           description: "Problem request-too-large: a body over its limit (1 MB), more\
-            \ than 64 series or regions, or more than 65,536 points a series (code\
-            \ too-many). Problem too-large: the answer would have more values than\
-            \ one response may carry, the request would read more values from storage\
-            \ than one request may (ask for fewer saved times per request), RPC's\
-            \ own job-size rule, or the JSON form over its limit (ask for application/vnd.apache.arrow.stream).\
-            \ Also when a caller who is not signed in (no token, or a login with no\
-            \ linked VCell account) asks for more than this server reads for such\
-            \ callers at once: sign in."
+            \ than 64 series or regions, more than 65,536 points a series, or more\
+            \ than 65,536 samples in a line scan (code too-many). Problem too-large:\
+            \ the answer would have more values than one response may carry (a line\
+            \ scan: more samples than the server's JSON limit), the request would\
+            \ read more values from storage than one request may (ask for fewer saved\
+            \ times per request), RPC's own job-size rule, or the JSON form over its\
+            \ limit (ask for application/vnd.apache.arrow.stream). Also when a caller\
+            \ who is not signed in (no token, or a login with no linked VCell account)\
+            \ asks for more than this server reads for such callers at once: sign\
+            \ in."
           content:
             application/problem+json:
               schema:
@@ -9197,10 +9323,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -9256,7 +9383,10 @@ paths:
         \ saved only in VCell's format the field values and the Chombo mesh file);\
         \ others are 400 unsupported-format. Readable by whoever can read the dataset's\
         \ info. The ETag is the valuesVersion, which also depends on the representation;\
-        \ send it back in If-None-Match to get 304 while the values have not changed."
+        \ send it back in If-None-Match to get 304 while the values have not changed.\
+        \ Format: with no Accept header, or JSON and the Arrow stream at equal quality,\
+        \ the answer is JSON. A client that reads Arrow should send Accept: application/vnd.apache.arrow.stream\
+        \ alone (or rank JSON lower, for example application/json;q=0.5)."
       operationId: getVtuFieldValues
       parameters:
       - name: simulationId
@@ -9375,7 +9505,9 @@ paths:
         "404":
           description: "Problem not-found: no such simulation, not one the caller\
             \ can read, or no such job index. Problem no-results: the simulation has\
-            \ no results for this job."
+            \ no results for this job yet (it has not run, or has written nothing\
+            \ readable yet). While a run of the simulation is active this can turn\
+            \ into results: ask again later; it does not mean the run failed."
           content:
             application/problem+json:
               schema:
@@ -9407,10 +9539,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -9466,7 +9599,10 @@ paths:
         \ saved only in VCell's format the field values and the Chombo mesh file);\
         \ others are 400 unsupported-format. Readable by whoever can read the dataset's\
         \ info. The ETag depends on the meshVersion and the representation; send it\
-        \ back in If-None-Match to get 304 while the mesh has not changed."
+        \ back in If-None-Match to get 304 while the mesh has not changed. Format:\
+        \ with no Accept header, or JSON and the Arrow stream at equal quality, the\
+        \ answer is JSON. A client that reads Arrow should send Accept: application/vnd.apache.arrow.stream\
+        \ alone (or rank JSON lower, for example application/json;q=0.5)."
       operationId: getVtuMeshes
       parameters:
       - name: simulationId
@@ -9569,7 +9705,9 @@ paths:
         "404":
           description: "Problem not-found: no such simulation, not one the caller\
             \ can read, or no such job index. Problem no-results: the simulation has\
-            \ no results for this job."
+            \ no results for this job yet (it has not run, or has written nothing\
+            \ readable yet). While a run of the simulation is active this can turn\
+            \ into results: ask again later; it does not mean the run failed."
           content:
             application/problem+json:
               schema:
@@ -9601,10 +9739,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -9741,7 +9880,9 @@ paths:
         "404":
           description: "Problem not-found: no such simulation, not one the caller\
             \ can read, or no such job index. Problem no-results: the simulation has\
-            \ no results for this job."
+            \ no results for this job yet (it has not run, or has written nothing\
+            \ readable yet). While a run of the simulation is active this can turn\
+            \ into results: ask again later; it does not mean the run failed."
           content:
             application/problem+json:
               schema:
@@ -9756,10 +9897,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -9834,7 +9976,9 @@ paths:
           example: q3v9WkS0bX2pV7cN1eRj8fT4yH6mL0aZ5uQ2iO9gD3sKwE7rY1tB4nC8xM6hJ2vF0lP5zA9
       - name: limit
         in: query
-        description: "At most this many items, from 1 to 500; default 100."
+        description: "At most this many items, from 1 to 500; default 100. A page\
+          \ can hold fewer, even none, and still have a nextCursor: page until nextCursor\
+          \ is null."
         schema:
           format: int32
           default: 100
@@ -9971,10 +10115,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -10191,7 +10336,9 @@ paths:
           example: q3v9WkS0bX2pV7cN1eRj8fT4yH6mL0aZ5uQ2iO9gD3sKwE7rY1tB4nC8xM6hJ2vF0lP5zA9
       - name: limit
         in: query
-        description: "At most this many items, from 1 to 500; default 100."
+        description: "At most this many items, from 1 to 500; default 100. A page\
+          \ can hold fewer, even none, and still have a nextCursor: page until nextCursor\
+          \ is null."
         schema:
           format: int32
           default: 100
@@ -10329,10 +10476,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -10586,10 +10734,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -10831,10 +10980,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -11029,10 +11179,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -11135,10 +11286,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -11181,7 +11333,8 @@ paths:
         \ then 'accepted' (a start carries the run it created), 'rejected' (with a\
         \ problem: simulation-running, too-many-jobs, wrong-site, not-found or internal-error),\
         \ or 'cancelled' (a start that a stop overtook while it was pending). Decided\
-        \ requests are kept for about a day. The simulation's owner and administrators\
+        \ requests are kept for at least 24 hours (removed within the hour after);\
+        \ then reading one is 404 (not-found). The simulation's owner and administrators\
         \ may read it; another user who can read the simulation's results (through\
         \ a public or group-shared document) gets 403 (forbidden), and a caller who\
         \ cannot see it 404 (not-found). Requires a signed-in user with a linked VCell\
@@ -11327,10 +11480,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -11538,10 +11692,11 @@ paths:
         "429":
           description: "Problem too-many-requests: an anonymous caller (no token,\
             \ or a login with no linked VCell account) is over its share of this server,\
-            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
-            \ an hour, 4 at once (per server instance; heavier requests cost more).\
-            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
-            \ seconds and retry, or sign in."
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -11653,6 +11808,53 @@ paths:
                 $ref: '#/components/schemas/Problem'
         "409":
           description: "Problem wrong-site: the run belongs to another VCell site."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "426":
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+  /api/v2/users/me:
+    get:
+      tags:
+      - Users & accounts
+      summary: Get your VCell account and roles
+      description: "Returns the VCell account linked to the signed-in login: its user\
+        \ id and name, when it was linked, and the VCell roles it holds. Roles come\
+        \ from VCell's database, never from a claim in the sign-in token; a change\
+        \ of roles shows within a minute. A login with no linked VCell account gets\
+        \ 200 with linked false and no roles. Anonymous callers get 401 (not-authenticated)."
+      operationId: getMyAccount
+      responses:
+        "200":
+          description: "The caller's account, or linked false for a login with no\
+            \ linked VCell account."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyAccount'
+        "401":
+          description: "Problem not-authenticated: no valid sign-in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem forbidden: the login is linked to more than one VCell\
+            \ account."
           content:
             application/problem+json:
               schema:
@@ -11905,7 +12107,9 @@ paths:
       - name: cursor
         in: query
         description: "Where the page starts: the nextCursor of the previous page,\
-          \ exactly as received, with the same filters. Omit for the first page."
+          \ exactly as received, with the same filters. Omit for the first page. A\
+          \ short or empty page does not mean the list has ended; a null nextCursor\
+          \ does."
         schema:
           type: string
       - name: hasData
@@ -11916,7 +12120,8 @@ paths:
           type: boolean
       - name: limit
         in: query
-        description: "The most jobs on one page, from 1 to 500."
+        description: "The most jobs on one page, from 1 to 500. A page can hold fewer,\
+          \ even none, and still have a nextCursor: page until nextCursor is null."
         schema:
           format: int32
           default: 100
@@ -13479,11 +13684,15 @@ components:
           type: string
           example: "preferences[2].value"
         code:
-          description: "Stable machine-readable reason: 'required', 'too-long', 'duplicate',\
-            \ 'invalid-id' (a path id not of the id's form), 'invalid-value', 'out-of-range',\
-            \ 'invalid-cursor', and for a document's access: 'unknown-user', 'owner-in-list',\
-            \ 'duplicate-user', 'user-id-mismatch', 'members-not-allowed' or 'members-required'.\
-            \ Clients branch on this, not on the message; more codes may be added."
+          description: "Stable machine-readable reason. Clients branch on this, not\
+            \ on the message. The codes: required, too-long, duplicate, invalid-id,\
+            \ invalid-value, out-of-range, invalid-cursor, too-many; for a document's\
+            \ access: unknown-user, owner-in-list, duplicate-user, user-id-mismatch,\
+            \ members-not-allowed, members-required; for simulation data: unknown-name,\
+            \ wrong-domain, unsupported-variable, not-spatial, not-nonspatial, expression-rejected,\
+            \ no-output, no-particles, unsupported-format, unsupported-mesh. More\
+            \ codes may be added: a client treats a code it does not know as a validation\
+            \ failure of that field."
           type: string
           example: too-long
         message:
@@ -13511,8 +13720,12 @@ components:
           type: string
           example: Ca_cyt
         kind:
-          description: "Where the variable's values live, which says what the values\
-            \ are indexed by."
+          description: "The kind of the values this answer carries, which says what\
+            \ they are indexed by: place the values by this kind, not by the kind\
+            \ the dataset's info declares for the variable. The two can differ (a\
+            \ function whose evaluation gives values of another kind than its declared\
+            \ one); info keeps the declared kind. The Arrow form carries the same\
+            \ in vcell.kind."
           type: string
           allOf:
           - $ref: '#/components/schemas/VariableKind'
@@ -13746,23 +13959,6 @@ components:
         z:
           format: int32
           type: integer
-    Identity:
-      type: object
-      properties:
-        principal_name:
-          type: string
-        roles:
-          type: array
-          items:
-            type: string
-        attributes:
-          type: array
-          items:
-            type: string
-        credentials:
-          type: array
-          items:
-            type: string
     IndexPoints:
       description: "Points given by element index: positions in the variable's own\
         \ array (volume elements, membrane elements, or regions for a region variable),\
@@ -14311,6 +14507,38 @@ components:
       - BIOMODEL
       - MATHMODEL
       type: string
+    MyAccount:
+      description: "The signed-in user's VCell account and roles. For a login with\
+        \ no linked VCell account, 'linked' is false, 'roles' is empty and the other\
+        \ fields are absent."
+      required:
+      - linked
+      - roles
+      type: object
+      properties:
+        linked:
+          description: Whether this login is linked to a VCell account.
+          type: boolean
+        userId:
+          description: The VCell user's id. Absent when not linked.
+          type: string
+          example: "1234567"
+        userName:
+          description: The VCell user name. Absent when not linked.
+          type: string
+          example: jdoe
+        roles:
+          description: "The VCell roles this user holds, from VCell's database (never\
+            \ from a claim in the sign-in token), sorted; empty when none or not linked."
+          type: array
+          items:
+            $ref: '#/components/schemas/VCellRole'
+        linkedAt:
+          description: When this login was linked to the VCell account. Absent when
+            not linked.
+          type: string
+          allOf:
+          - $ref: '#/components/schemas/OffsetDateTime'
     N5ExportRequest:
       type: object
       properties:
@@ -16064,6 +16292,17 @@ components:
           type: string
         message:
           type: string
+    VCellRole:
+      description: "A VCell role of the signed-in user, from VCell's database: 'admin'\
+        \ (VCell administrator), 'power-user' (exempt from the desktop's run-size\
+        \ checks), 'publication-editor' (edits publications), 'support' (VCell support\
+        \ staff). A client must accept values it does not know."
+      enum:
+      - admin
+      - power-user
+      - publication-editor
+      - support
+      type: string
     VariableDomain:
       enum:
       - VARIABLEDOMAIN_POSTPROCESSING
@@ -16089,7 +16328,7 @@ components:
       - contour-region
       - nonspatial
       - point
-      - postprocessing
+      - post-processing
       - undetermined
       type: string
     VariableMode:

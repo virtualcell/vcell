@@ -654,7 +654,7 @@ audit (§2.6):
 | Setting | Default | Effect |
 |---|---|---|
 | `vcell.api.data.export-body-max-bytes` (new) | 256 KB | X1 bodies over it: `413` before the body is read (the `FieldValuesQueryBodyLimit` pattern, #8). No body carries a mesh-sized array (the server computes the display masks, §4.2): the largest measured request is 6.6 KB (§2.5), and #8 caps a whole query body, functions included, at 64 KB (`ClientFunctions.MAX_BODY_BYTES`); step 1 checks the longest drawn curves against it |
-| `vcell.api.data.export-active-max` (new) | 4 per user | a fifth active (`assembling`, `started`, `progress`) export: `429 too-many-requests` with `Retry-After: 30` |
+| `vcell.api.data.export-active-max` (new) | 4 per user | a fifth active (`assembling`, `started`, `progress`) export: `429 too-many-requests` with `Retry-After: 30` and the extension member `reason` `active-exports` (beside D-20's `rate`, `hourly`, `concurrency`). _Decided 2026-12-10 (lead architect, contract defaults CD-93): 4 per user and the 256 KB body cap kept; the `reason` added._ |
 | `vcell.export.timeout` (new, export pod) | 4 h | §4.3 |
 | `vcell.export.retention` (new, export pod) | 30 days | §4.5 |
 | function limits | #8's (`ClientFunctions`: 10,000 operations, 250 levels) | the `OutputContext` is validated as #8 validates it; the per-read work limit does not apply (an export is a job bounded by its timeout) |
@@ -740,8 +740,10 @@ record PostProcessingTimeSeriesQuery(List<String> variables, List<List<Integer>>
   guests (`RELEASING.md` item 13).
 - **Limits**: P1 at most `json-max-values` (100,000) statistic values, else `413 too-large` (no Arrow form; step 1
   checks no real file comes near it); P2 at `field-max-values` (2²⁴) and the JSON cap, reserved as a field of
-  unknown size then resized, as `readPostProcessing` does; P3 at most 16 variables and 65,536 indices in all
-  (`400 too-many`), a 64 KB body, `field-max-values` on rows × columns. Each read opens the HDF5 file on a storage
+  unknown size then resized, as `readPostProcessing` does; P3 at most 16 variables and 65,536 indices in all, and a
+  64 KB body, each `413 request-too-large` (_2026-12-10, lead architect, CD-48 with CD-106: every size cap answers
+  `413`, as TS-6's 65,536 points; it was `400 too-many`; P1's missing Arrow form is still open_), `field-max-values`
+  on rows × columns. Each read opens the HDF5 file on a storage
   worker (DM-9) with D-20's anonymous shares.
 - **Errors**: `400 validation-failed` (`out-of-range` time index or window, `unknown-name` for a variable that is not
   an image, `too-many`; `no-output` when the run has no post-processing file, following NS's code); `404`,
@@ -831,11 +833,15 @@ Spectral and oasdiff (additive).
 ### 7.3 Wire gate (EX-10, PP-5)
 
 - `makeRemoteFile` and `doDataOperation` **stay in `RpcWireConfig.LIVE_METHODS`** after the switch: Jan 5 desktops
-  call them (VD-6's reasoning). `docs/rpc-wire-compatibility.md` is not edited.
+  call them (VD-6's reasoning). `docs/rpc-wire-compatibility.md`'s policy is not edited (its list of strong-tier cases grows by PP-5's).
 - **New strong-tier cases** (PP-5), added before the baseline is cut, written on a commit whose wire code is the
   baseline's: `DataOperation-info`, `-values`, `-time-series` (requests) and `DataProcessingOutputInfo-fv3d`,
   `DataProcessingOutputDataValues-fv3d`, `DataProcessingOutputTimeSeriesValues-fv3d` (results), and an
   `ExportEvent-complete` case with `HumanReadableExportData`. Step 1's reader fix changes no wire class.
+  _Built 2026-12-10 (PR "post-processing reader and wire samples"):_ the six post-processing cases, named by their own
+  nested class as the manifest check requires (`DataProcessingOutputInfoOP-info`, `DataProcessingOutputDataValuesOP-values`,
+  `DataProcessingOutputTimeSeriesOP-time-series`, and the three results above), written on `fdd3490af7` before the
+  reader fix. `ExportEvent-complete` is left to the exports' step 1 (exports are after Jan 5).
 - The v2 DTOs are governed by the OpenAPI contract, not the gate; the mappers are the only code that knows
   `ExportSpecs` and `DataOperationResults` (NS §3's rule), so a domain refactor cannot change the wire.
 
@@ -857,6 +863,13 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
    sizes, times, and where post-processing times differ from `info.times`); the `SpatialSelection` curve classes the
    desktop sends. Fix the TimeSeries window bug (§3.4) with a failing-first test. Add PP-5's strong-tier cases.
    Recorded in §2.5 and §3.5.
+   _Post-processing part built 2026-12-10:_ the window fix (4 of 5 windows in `Hdf5DataProcessingReaderPureTest`
+   threw `ArrayIndexOutOfBoundsException` before it; RPC answered a `DataAccessException`, now it answers values; the
+   whole window is unchanged), two more reader fixes found in review (variables with different numbers of indices were
+   all sized by the first one's: an exception or trailing rows of zeros; a step below 1 looped forever, now the start
+   time only, as `DataSetControllerImpl` answers), PP-5's six cases (§7.3), and PP-2's static `DataProcessingOutputInfo.withFunctionMap`
+   (§5.2). The dev counts of post-processing files are taken with step 10's measurement, after the server is on dev;
+   the exports' counts with the exports.
 2. **Job table.** `vc_exportjob` DDL (approved 2026-12-09, EX-3; rehearsed on dev first, prod only with the lead
    architect's permission for the release; `database-design-patterns.md` DDL log),
    `ExportJobDbDriver`, the `site` filter, cleanup of rows after 90 days (core pods, as `EventLogCleanup`).

@@ -949,6 +949,15 @@ public class ViewerDataResourceTest {
         samplesJson.then().statusCode(200);
         ViewerDataStorageTest.assertSameSamples(rpcSamples, FenicsBundleMapper.samplesFromDto(objectMapper.readValue(
                 samplesJson.asString(), org.vcell.api.dto.data.FenicsSamples.class)), array + " JSON");
+        // CD-106: one row of the JSON form over the JSON reply's values is a reply-size cap, 413 too-large (it was 400
+        // invalid-value); the Arrow form of the same query is served. A JSON cap of 2 values makes 3 indices too many.
+        store.setBundleLimitsForTesting(128L << 20, FenicsBundleMapper.MAX_FILES_BYTES, (long) FenicsBundle.MAX_SAMPLE_VALUES,
+                0L, 2L);
+        FenicsSamplesQuery oneRow = new FenicsSamplesQuery(List.of(array), indices, List.of(0));
+        Response overJson = post(Caller.BOB, job(sim) + "/fenics-bundle/samples/query", oneRow, "application/json");
+        assertProblem(overJson, 413, ProblemType.TOO_LARGE);
+        post(Caller.BOB, job(sim) + "/fenics-bundle/samples/query", oneRow, ARROW).then().statusCode(200);
+        store.setBundleLimitsForTesting(null, null, null);
         // B4: the moving mesh
         if (fixture == MOVING_TRANSLATE) {
             List<Double> points = new ArrayList<>();
@@ -1002,11 +1011,11 @@ public class ViewerDataResourceTest {
                 .body("{\"meshPath\":\"mesh/cyto_dom.vtu\",\"coordsPath\":\"c\",\"arrays\":[],\"points\":[0,\"NaN\",0],\"rows\":[0]}")
                 .post(job(sim) + "/fenics-bundle/located-samples/query");
         assertProblem(nonFinite, 400, ProblemType.VALIDATION_FAILED);
-        // a body over the limit is refused before it is read
+        // a body over the limit is refused before it is read: 413 request-too-large (CD-30; it was 400 too-many)
         Response huge = as(Caller.BOB).contentType("application/json")
                 .body("{\"paths\":[\"" + "a".repeat((int) FenicsBundleResource.MAX_BODY_BYTES) + "\"]}")
                 .post(job(sim) + "/fenics-bundle/files/query");
-        assertProblem(huge, 400, ProblemType.VALIDATION_FAILED);
+        assertProblem(huge, 413, ProblemType.REQUEST_TOO_LARGE);
         assertFieldError(huge, "body", ClientFunctions.TOO_MANY);
         // a file over the size cap, from its size, before it is read
         store.setBundleLimitsForTesting(10L, FenicsBundleMapper.MAX_FILES_BYTES, (long) FenicsBundle.MAX_SAMPLE_VALUES);
@@ -1066,7 +1075,7 @@ public class ViewerDataResourceTest {
                             rpc.getSimDataBlock(EMPTY, FIXTURE_OWNER, storage.fixtureId, variable, times[t])).getData();
                     String path = job(sim) + "/field-values?variable=" + variable + "&timeIndex=" + t;
                     Response json = as(Caller.BOB).accept("application/json").get(path);
-                    json.then().statusCode(200).body("kind", equalTo(VariableKind.POSTPROCESSING.value()))
+                    json.then().statusCode(200).body("kind", equalTo(VariableKind.POST_PROCESSING.value()))
                             .body("meshId", equalTo(FieldReader.POST_PROCESSING_MESH_ID));
                     FieldValues dto = objectMapper.readValue(json.asString(), FieldValues.class);
                     double[] actual = dto.values().stream().mapToDouble(v -> v == null ? Double.NaN : v).toArray();

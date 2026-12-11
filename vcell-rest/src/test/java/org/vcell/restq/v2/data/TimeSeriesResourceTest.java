@@ -617,6 +617,14 @@ public class TimeSeriesResourceTest {
         post(Caller.BOB, sim, "time-series", JSON, q).then().statusCode(200);
         store.setTimeSeriesLimitsForTesting(1L << 24, 4 * read, 100_000L);
         post(Caller.ANONYMOUS, sim, "time-series", JSON, q).then().statusCode(200);
+        // CD-42 with CD-106: a line scan's reply is JSON only, so over json-max-values (reachable only below 65,536,
+        // the points cap) it is 413 too-large, not 400 too-many; at the limit it is served
+        LineScanQuery scan = new LineScanQuery("0", 0, "C_cyt", LineScanSelection.VOLUME,
+                new IndexPoints(IndexPoints.KIND, List.of(5050, 5051, 5052), null), null);
+        store.setTimeSeriesLimitsForTesting(1L << 24, 1L << 27, 2L);
+        FieldValuesResourceTest.assertProblem(post(Caller.BOB, sim, "line-scan", JSON, scan), 413, ProblemType.TOO_LARGE);
+        store.setTimeSeriesLimitsForTesting(1L << 24, 1L << 27, 3L);
+        post(Caller.BOB, sim, "line-scan", JSON, scan).then().statusCode(200);
         assertReservationsReleased();
     }
 
@@ -829,5 +837,83 @@ public class TimeSeriesResourceTest {
         }
         regionStatistics(sim, JSON, regionOf("0", all(info), v, 0, 20));
         assertReservationsReleased();
+    }
+    /**
+     * A running solver's HDF5 results file the data area cannot read yet (dev, 2026-12-10: a moving boundary run's
+     * {@code .h5} had its size and no HDF5 signature over NFS for its first ~30 s, and info answered {@code 500}). While the
+     * run is not done, info, the mesh, field values and the time series answer {@code 404 no-results} ("still being
+     * written, try again shortly"), as for results not written yet; RPC throws a {@code DataAccessException} for the same
+     * file. A run that has ended keeps the {@code 500}. Nothing is cached on that path: once the file is readable, the
+     * same requests answer.
+     */
+    @Test
+    public void aRunningResultsFileNotReadableYetIsNoResultsNotA500() throws Exception {
+        use(MeshResourceTest.MOVING_BOUNDARY);
+        KeyValue ended = bobsSimulation();
+        DatasetInfo readable = info(ended);
+        String v = firstVolume(readable);
+        TimeSeriesQuery q = pointsOf("0", all(readable), v, 0, 9, 18);
+        Doc doc = bioModel(NAGIOS);
+        rows.insert(doc.owner(), doc.simKey(), 0, 16, SimulationJobRows.DAY1, SchedulerStatus.RUNNING, SITE, "nodeA", true);
+        KeyValue running = doc.simKey();
+
+        Path h5 = storage.file(".h5").toPath();
+        byte[] content = Files.readAllBytes(h5);
+        java.nio.file.attribute.FileTime written = Files.getLastModifiedTime(h5);
+        // as the data area saw the file mid-run: its size, not yet its signature
+        Files.write(h5, new byte[content.length]);
+        Files.setLastModifiedTime(h5, java.nio.file.attribute.FileTime.fromMillis(written.toMillis() + 60_000L));
+        store.clearCachesForTesting();
+        org.junit.jupiter.api.Assertions.assertThrows(org.vcell.util.DataAccessException.class,
+                () -> rpc().getDataIdentifiers(NONE, MeshResourceTest.FIXTURE_OWNER, storage.fixtureId),
+                "RPC D1 fails on the same file");
+
+        String[] gets = {DatasetInfoResourceTest.info(running, 0), MeshResourceTest.mesh(running, 0, "0"),
+                FieldValuesResourceTest.fieldValues(running, 0, v, "0", null)};
+        for (String path : gets) {
+            Response r = as(Caller.BOB, true).get(path);
+            MeshResourceTest.assertProblem(r, 404, ProblemType.NO_RESULTS);
+            String detail = r.then().extract().path("detail");
+            assertTrue(detail.contains("still being written") && detail.contains("Try again shortly"), path + ": " + detail);
+        }
+        MeshResourceTest.assertProblem(post(Caller.BOB, running, "time-series", JSON, q), 404, ProblemType.NO_RESULTS);
+
+        // a run that has ended has closed its file: unreadable then is a fault
+        MeshResourceTest.assertProblem(as(Caller.BOB, true).get(DatasetInfoResourceTest.info(ended, 0)), 500,
+                ProblemType.INTERNAL_ERROR);
+
+        // the writer's pages arrive: nothing of the failed reads was kept
+        Files.write(h5, content);
+        Files.setLastModifiedTime(h5, java.nio.file.attribute.FileTime.fromMillis(written.toMillis() + 120_000L));
+        as(Caller.BOB, true).get(DatasetInfoResourceTest.info(running, 0)).then().statusCode(200);
+        as(Caller.BOB, true).get(MeshResourceTest.mesh(running, 0, "0")).then().statusCode(200);
+        as(Caller.BOB, false).accept(ARROW).get(FieldValuesResourceTest.fieldValues(running, 0, v, "0", null)).then().statusCode(200);
+        timeSeries(running, ARROW, q);
+        assertReservationsReleased();
+    }
+
+    /**
+     * The correctness review of the fix above, risk 3: the solver rewrites a moving boundary run's {@code .h5} between
+     * info's metadata read and its mesh read, so only the mesh read fails. For a running dataset info must not be
+     * answered (and cached, by a version built from {@code .log} and {@code .functions}) without spatial fields: it is
+     * {@code no-results}, and the next request, the file readable, has its mesh. A run that has ended keeps info without
+     * spatial fields (#2407 review).
+     */
+    @Test
+    public void aRunningMeshUnreadableAfterTheMetadataIsNoResultsNotInfoWithoutAMesh() throws Exception {
+        use(MeshResourceTest.MOVING_BOUNDARY);
+        KeyValue ended = bobsSimulation();
+        Doc doc = bioModel(NAGIOS);
+        rows.insert(doc.owner(), doc.simKey(), 0, 16, SimulationJobRows.DAY1, SchedulerStatus.RUNNING, SITE, "nodeA", true);
+        KeyValue running = doc.simKey();
+        storage.meshFailure = new org.vcell.util.DataAccessException("mid-write",
+                new io.jhdf.exceptions.HdfException("Invalid object header signature"));
+        MeshResourceTest.assertProblem(as(Caller.BOB, true).get(DatasetInfoResourceTest.info(running, 0)), 404,
+                ProblemType.NO_RESULTS);
+        DatasetInfo endedInfo = info(ended);
+        assertTrue(endedInfo.meshes() == null || endedInfo.meshes().isEmpty(), "an ended run: info without spatial fields");
+        storage.meshFailure = null;
+        DatasetInfo info = info(running);
+        assertFalse(info.meshes() == null || info.meshes().isEmpty(), "the failed read was not kept: the mesh is listed");
     }
 }

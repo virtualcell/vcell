@@ -17,7 +17,6 @@ import org.eclipse.microprofile.jwt.JsonWebToken;
 import org.eclipse.microprofile.openapi.annotations.Operation;
 import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 import org.eclipse.microprofile.openapi.annotations.responses.APIResponses;
-import org.jboss.resteasy.reactive.NoCache;
 import org.jose4j.jwt.MalformedClaimException;
 import org.jose4j.jwt.consumer.InvalidJwtException;
 import org.jose4j.lang.JoseException;
@@ -60,20 +59,6 @@ public class UsersResource {
     @Inject
     public UsersResource(UserRestService userRestService) {
         this.userRestService = userRestService;
-    }
-
-    @GET
-    @Path("/me")
-//    @RolesAllowed("user")
-//    @SecurityRequirement(name = "openId", scopes = {"roles"})
-    @Operation(operationId = "getMe", summary = "Get current user")
-    @Produces(MediaType.APPLICATION_JSON)
-    @NoCache
-    public Identity me() {
-        if (securityIdentity.isAnonymous()){
-            return new Identity("anonymous", null, null, null);
-        }
-        return Identity.fromSecurityIdentity(securityIdentity);
     }
 
     @POST
@@ -335,25 +320,4 @@ public class UsersResource {
         }
     }
 
-    public record Identity(
-            String principal_name,
-            String[] roles,
-            String[] attributes,
-            String[] credentials
-    ) {
-        static Identity fromSecurityIdentity(SecurityIdentity securityIdentity) {
-            return new Identity(
-                    securityIdentity.getPrincipal().getName(),
-                    securityIdentity.getRoles().toArray(String[]::new),
-                    securityIdentity.getAttributes().keySet().stream()
-                            .map(key -> key + "=" + securityIdentity.getAttribute(key))
-                            .toList()
-                            .toArray(String[]::new),
-                    securityIdentity.getCredentials().stream()
-                            .map(credential -> credential.toString())
-                            .toList()
-                            .toArray(String[]::new)
-            );
-        }
-    }
 }

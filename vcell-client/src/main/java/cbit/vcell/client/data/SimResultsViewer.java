@@ -459,7 +459,9 @@ private void updateScanParamChoices(final String message,ListReset listReset){
 				} catch (Exception e) {
 					// TODO Auto-generated catch block
 					e.printStackTrace();
-					if(e.getMessage() != null && e.getMessage().contains("no results are available yet")) {
+					// RPC's "no results are available yet", and v2's no-results (ResultsNotAvailableYetException): nothing to show yet
+					if(org.vcell.util.ResultsNotAvailableYetException.isCause(e)
+							|| (e.getMessage() != null && e.getMessage().contains("no results are available yet"))) {
 						throw UserCancelException.CANCEL_GENERIC;
 					}
 					throw e;

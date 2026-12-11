@@ -32,7 +32,7 @@ membrane area/normal/centroid sha256 (float64): e3b0c44298fc1c149afbf4c8996fb924
 == D1 getDataIdentifiers
 2 identifiers
 == D19 getDataSetMetadata (post-processing names)
-! DataAccessException: Datasetcontrollerimpl.doDataOperation error: Failed to open file '<root>/primary/schaff/SimID_1004_0_.hdf5' . Is it a HDF5 file?
+! DataAccessException: Simulation 'SimID_1004_0_' has neither ODE data nor post-processing output
 == D15 ch0 @ 0.0
 Volume n=384 nan=0 inf=0 first=0.0 last=-0.4575358937753198 sha256=b692f5e5716d7433b02a99231de24b65ee26040a49c550d4963609b1ae8ba08d
 == D15 ch1 @ 0.0
