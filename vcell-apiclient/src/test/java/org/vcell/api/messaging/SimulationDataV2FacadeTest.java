@@ -1757,9 +1757,9 @@ public class SimulationDataV2FacadeTest {
         assertEquals(List.of(), rpc.calls, "no RPC fallback");
     }
 
-    /** A contour selection, and statistics of a region variable, stay on RPC. */
+    /** A contour selection stays on RPC (G5: kept on RPC fallback, no desktop caller builds one). */
     @Test
-    public void contoursAndRegionVariableStatisticsAreRpcs() throws Exception {
+    public void contoursAreRpcs() throws Exception {
         serveMesh(mesh(), "mv1");
         SimulationDataV2Facade f = timeSeriesFacade();
         f.getLineScan(null, ID, "C", 0.5, new cbit.vcell.simdata.SpatialSelectionContour(
@@ -1767,15 +1767,103 @@ public class SimulationDataV2FacadeTest {
                         new org.vcell.util.Coordinate(0, 0, 0), new org.vcell.util.Coordinate(1, 0, 0)})), VariableType.CONTOUR,
                 mesh(), new int[]{0, 1}));
         assertEquals(List.of("getLineScan C"), rpc.calls);
+    }
+
+    /** The dataset's info with a volume-region variable R and a membrane-region variable M besides VARIABLES. */
+    void serveRegionVariables() {
         List<DatasetVariable> withRegion = new ArrayList<>(VARIABLES);
         withRegion.add(variable("R", VariableKind.VOLUME_REGION, null));
+        withRegion.add(variable("M", VariableKind.MEMBRANE_REGION, null));
         v2.info = req -> Reply.ok(new DatasetInfo("123", 2, "123", "rv", true, ResultsFormat.FINITE_VOLUME, TIMES,
                 withRegion, new DatasetOutputs(true, false), 2, List.of(0.0, 0.0, 0.0), List.of(3.0, 1.0, 1.0), "um",
                 List.of(new MeshSummary("0", MeshKind.CARTESIAN, 0, 2))), INFO_TAG);
-        SimulationDataV2Facade g = timeSeriesFacade();
-        g.getTimeSeriesValues(null, ID, new org.vcell.util.document.TimeSeriesJobSpec(new String[]{"R"}, new int[][]{{0}},
-                0.0, 1, 1.0, true, false, BACKGROUND));
-        assertEquals(List.of("getLineScan C", "getTimeSeriesValues"), rpc.calls);
+    }
+
+    /**
+     * G5: statistics of a region variable (v2 computes none) are computed here from its v2 time series, with RPC's
+     * arithmetic (VCData.calcSpaceStats): weights the volumes of the volume elements of the same indexes, min and max
+     * skip a NaN while the sums and means take it. Nothing goes to RPC. Equality with RPC itself is
+     * DesktopDataFacadeEquivalenceTest's.
+     */
+    @Test
+    public void regionVariableStatisticsAreComputedFromV2Values() throws Exception {
+        CartesianMesh mesh = mesh();
+        serveMesh(mesh, "mv1");
+        serveRegionVariables();
+        // value 100 * index + time index; index 2 at time index 1 is NaN
+        v2.timeSeries = q -> {
+            org.vcell.api.dto.data.TimeSeriesQuery query = (org.vcell.api.dto.data.TimeSeriesQuery) q;
+            int[] ti = org.vcell.api.mapping.data.TimeSeriesMapper.timeIndexes(query.window());
+            List<org.vcell.api.dto.data.TimeSeriesValues> series = new ArrayList<>();
+            for (org.vcell.api.dto.data.TimeSeriesRequest r : query.series()) {
+                List<Integer> idx = ((org.vcell.api.dto.data.IndexPoints) r.points()).indices();
+                List<Double> values = new ArrayList<>();
+                for (int p : idx) {
+                    for (int t : ti) {
+                        values.add(p == 2 && t == 1 ? Double.NaN : 100.0 * p + t);
+                    }
+                }
+                series.add(new org.vcell.api.dto.data.TimeSeriesValues(r.variable(), VariableKind.VOLUME_REGION, idx.size(), values));
+            }
+            List<Integer> indexes = Arrays.stream(ti).boxed().toList();
+            try {
+                return Reply.ok(bytes(org.vcell.api.mapping.data.TimeSeriesMapper.toArrow(new org.vcell.api.dto.data.TimeSeries(
+                        "0", indexes, indexes.stream().map(TIMES::get).toList(), series), 3)), null);
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        };
+        int[] ix = {0, 2, 3};
+        org.vcell.util.document.TSJobResultsSpaceStats s = (org.vcell.util.document.TSJobResultsSpaceStats)
+                timeSeriesFacade().getTimeSeriesValues(null, ID, new org.vcell.util.document.TimeSeriesJobSpec(
+                        new String[]{"R"}, new int[][]{ix}, 0.0, 1, 1.0, true, false, BACKGROUND));
+        assertEquals(List.of(), rpc.calls, "no RPC");
+        assertEquals(1, v2.timeSeriesQueries.size());
+        assertTrue(v2.timeSeriesQueries.get(0) instanceof org.vcell.api.dto.data.TimeSeriesQuery, "R's values, as a time series");
+        assertArrayEquals(new double[]{0, 0.5, 1}, s.getTimes());
+        double total = 0;
+        double[] w = new double[ix.length];
+        for (int j = 0; j < ix.length; j++) {
+            w[j] = mesh.calculateMeshElementVolumeFromVolumeIndex(ix[j]);
+            total += w[j];
+        }
+        for (int t = 0; t < 3; t++) {
+            double[] vals = {t, t == 1 ? Double.NaN : 200 + t, 300 + t};
+            double sum = vals[0] + vals[1] + vals[2];
+            double wsum = vals[0] * w[0] + vals[1] * w[1] + vals[2] * w[2];
+            assertEquals(t, s.getMinimums()[0][t], "min at " + t + ": a NaN skipped, as RPC");
+            assertEquals(300 + t, s.getMaximums()[0][t], "max at " + t);
+            assertEquals(sum, s.getUnweightedSum()[0][t]);
+            assertEquals(sum / 3, s.getUnweightedMean()[0][t]);
+            assertEquals(wsum, s.getWeightedSum()[0][t]);
+            assertEquals(wsum / total, s.getWeightedMean()[0][t]);
+        }
+        assertTrue(Double.isNaN(s.getUnweightedSum()[0][1]), "a NaN makes the sum NaN");
+        assertEquals(total, s.getTotalSpace()[0]);
+    }
+
+    /**
+     * G5: a membrane-region variable's statistics are weighed by the areas of the membrane elements of the same
+     * indexes; an undefined area leaves the whole answer without weighted statistics, as RPC's.
+     */
+    @Test
+    public void membraneRegionStatisticsAreWeighedByArea() throws Exception {
+        CartesianMesh mesh = mesh();
+        serveMesh(mesh, "mv1");
+        serveRegionVariables();
+        serveTimeSeries();
+        org.vcell.util.document.TSJobResultsSpaceStats s = (org.vcell.util.document.TSJobResultsSpaceStats)
+                timeSeriesFacade().getTimeSeriesValues(null, ID, new org.vcell.util.document.TimeSeriesJobSpec(
+                        new String[]{"M"}, new int[][]{{0, 1}}, 0.0, 1, 1.0, true, false, BACKGROUND));
+        double a0 = mesh.getMembraneElements()[0].getArea();
+        double a1 = mesh.getMembraneElements()[1].getArea();
+        if (a0 == MembraneElement.AREA_UNDEFINED || a1 == MembraneElement.AREA_UNDEFINED) {
+            assertEquals(null, s.getWeightedMean());
+        } else {
+            assertEquals((0 * a0 + 100 * a1) / (a0 + a1), s.getWeightedMean()[0][0], 1e-12);
+            assertEquals(a0 + a1, s.getTotalSpace()[0]);
+        }
+        assertEquals(List.of(), rpc.calls);
     }
 
     /**
@@ -1841,22 +1929,71 @@ public class SimulationDataV2FacadeTest {
         assertEquals(1, v2.timeSeriesQueries.size(), "no crossing: v2's");
     }
 
-    /** Review finding 4: more series than one query carries is RPC's (v2 windows split by time only); at the cap, v2's. */
+    /**
+     * G5: more series than one query carries is split over several queries, joined in the request's order; at the cap,
+     * one query (the control). Nothing goes to RPC.
+     */
     @Test
-    public void moreSeriesThanOneQueryCarriesAreRpcs() throws Exception {
+    public void moreSeriesThanOneQueryCarriesAreSplit() throws Exception {
         serveMesh(mesh(), "mv1");
         serveTimeSeries();
         SimulationDataV2Facade f = timeSeriesFacade();
         int cap = org.vcell.api.mapping.data.TimeSeriesMapper.MAX_SERIES;
-        for (int n : new int[]{cap + 1, cap}) {
+        for (int n : new int[]{cap, 2 * cap + 1}) {
+            v2.timeSeriesQueries.clear();
             String[] names = new String[n];
             int[][] indices = new int[n][];
             java.util.Arrays.fill(names, "C");
-            java.util.Arrays.fill(indices, new int[]{1});
-            f.getTimeSeriesValues(null, ID, new org.vcell.util.document.TimeSeriesJobSpec(names, indices, null, 0.0, 1,
-                    1.0, BACKGROUND));
+            for (int v = 0; v < n; v++) {
+                indices[v] = new int[]{v % 8};
+            }
+            org.vcell.util.document.TSJobResultsNoStats r = (org.vcell.util.document.TSJobResultsNoStats)
+                    f.getTimeSeriesValues(null, ID, new org.vcell.util.document.TimeSeriesJobSpec(names, indices, null,
+                            0.0, 1, 1.0, BACKGROUND));
+            assertEquals(n == cap ? 1 : 3, v2.timeSeriesQueries.size(), n + " series");
+            for (Object q : v2.timeSeriesQueries) {
+                assertTrue(((org.vcell.api.dto.data.TimeSeriesQuery) q).series().size() <= cap);
+            }
+            for (int v = 0; v < n; v++) {
+                assertArrayEquals(new double[]{100.0 * (v % 8), 100.0 * (v % 8) + 1, 100.0 * (v % 8) + 2},
+                        r.getTimesAndValues(v)[1], "series " + v);
+            }
         }
-        assertEquals(List.of("getTimeSeriesValues"), rpc.calls);
-        assertEquals(1, v2.timeSeriesQueries.size(), "at the cap: v2's");
+        assertEquals(List.of(), rpc.calls);
+    }
+
+    /**
+     * G5: a series of more points than one query carries, or more bytes, is split over several queries and joined in
+     * point order; a series with crossings goes alone (v2 takes crossings in a one-series query).
+     */
+    @Test
+    public void morePointsThanOneQueryCarriesAreSplit() throws Exception {
+        serveMesh(mesh(), "mv1");
+        serveTimeSeries();
+        SimulationDataV2Facade f = timeSeriesFacade();
+        f.setTimeSeriesWorkForTesting(1L << 25, 1L << 40);
+        int max = org.vcell.api.mapping.data.TimeSeriesMapper.MAX_POINTS;
+        int[] many = java.util.stream.IntStream.range(0, max + 3).map(i -> i % 8).toArray();
+        org.vcell.util.document.TSJobResultsNoStats r = (org.vcell.util.document.TSJobResultsNoStats)
+                f.getTimeSeriesValues(null, ID, points(many, BACKGROUND));
+        // two series of C in one query: the point cap is per series
+        assertEquals(1, v2.timeSeriesQueries.size());
+        assertEquals(List.of(max, 3), ((org.vcell.api.dto.data.TimeSeriesQuery) v2.timeSeriesQueries.get(0)).series()
+                .stream().map(x -> ((org.vcell.api.dto.data.IndexPoints) x.points()).indices().size()).toList());
+        for (int p = 0; p < many.length; p += 4099) {
+            assertEquals(100.0 * many[p] + 2, r.getTimesAndValues(0)[p + 1][2], "point " + p);
+        }
+        assertEquals(100.0 * many[many.length - 1], r.getTimesAndValues(0)[many.length][0]);
+        // bytes: 60,000 eight-digit indexes are over the query's byte budget though under the point cap
+        v2.timeSeriesQueries.clear();
+        int[] wide = java.util.stream.IntStream.range(0, 60_000).map(i -> 10_000_000 + i).toArray();
+        f.getTimeSeriesValues(null, ID, points(wide, BACKGROUND));
+        assertEquals(2, v2.timeSeriesQueries.size(), "bytes over the budget");
+        // crossings: the series with them alone, the other in its own query
+        v2.timeSeriesQueries.clear();
+        f.getTimeSeriesValues(null, ID, new org.vcell.util.document.TimeSeriesJobSpec(new String[]{"C", "C"},
+                new int[][]{{0, 1}, {1, 2}}, new int[][]{{-1, 0}, null}, 0.0, 1, 1.0, BACKGROUND));
+        assertEquals(2, v2.timeSeriesQueries.size(), "a series with crossings goes alone");
+        assertEquals(List.of(), rpc.calls);
     }
 }
