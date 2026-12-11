@@ -59,12 +59,7 @@ final class RpcWireConfig {
 					"getDatabaseSpecies",
 					"getReactionStepAsModel",
 					"getReactionStepInfos",
-					"getUserReactionDescriptions",
-					// shelved: the numerics testing framework. Same as above
-					"doTestSuiteOP",
-					"getSimulationXML",
-					"getTestSuite",
-					"getTestSuiteInfos"),
+					"getUserReactionDescriptions"),
 			SIM_IMPL, List.of(
 					// the jobs dialog: SimulationControllerV2Facade sends a query no /api/v2 endpoint can answer (another
 					// user's jobs, a compute host, a job id ...) over RPC, its only path
@@ -90,11 +85,17 @@ final class RpcWireConfig {
 					"getVtuTimes"),
 			DB_PROXY, Set.of(
 					"curate",
+					// the numerics testing framework: its desktop UI was removed (D-21, amended 2026-12-10); the
+					// ModelGeometryOP that doTestSuiteOP also carries goes over /api/v2 (#15/#16)
+					"doTestSuiteOP",
 					"findReferences",
 					"getBoundSpecies",
 					"getDictionaryReactions",
 					"getPreferences",
 					"getSimulationStatus",
+					"getSimulationXML",
+					"getTestSuite",
+					"getTestSuiteInfos",
 					"groupAddUser",
 					"groupRemoveUser",
 					"groupSetPrivate",

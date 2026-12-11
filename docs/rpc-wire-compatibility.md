@@ -20,7 +20,9 @@ It is interim. It ends when the remaining RPC paths move to thin `/api/v2` endpo
 
 The **live** scope: the RPC methods a current desktop still calls (simulation results, export, the field viewer,
 `getSpecialUsers`, and sched's `getSimpleJobStatus` for the job queries no `/api/v2` endpoint answers), plus the
-shelved reaction-database and testing-framework calls, which stay live until those features are hidden. The list, and
+shelved reaction-database calls, which stay live until that feature is hidden. The testing-framework calls
+(`doTestSuiteOP`, `getSimulationXML`, `getTestSuite`, `getTestSuiteInfos`) left the live scope on 2026-12-10, when
+the desktop's testing-framework UI was removed (plan D-21); 44 classes left the closure with them. The list, and
 the class closure that follows from it, are in
 `vcell-server/src/test/java/cbit/vcell/message/rpcwire/RpcWireConfig.java`. At the baseline the closure had 248
 classes: 195 VCell classes with a stream descriptor, 23 enums, 5 interfaces, 21 JDK classes and 4 classes that are
