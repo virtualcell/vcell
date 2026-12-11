@@ -270,7 +270,11 @@ record ElementRanges(String kind,          // "elements"
 
 - **`meshId`** is on every query (P-2: every numbered reference names its mesh). A finite volume dataset has one mesh,
   `0`; a `meshId` that `info.meshes` does not list is `404 not-found`, one whose time range does not cover the window
-  `409 mesh-changed` (P-2; unreachable on a fixed mesh).
+  `409 mesh-changed` (P-2; unreachable on a fixed mesh). _Decided 2026-12-10 (lead architect, contract defaults CD-44):
+  not built and not needed._ Checked that day: a moving-boundary job also has one mesh for every saved time. Its `.h5`
+  holds one `/mesh` group (dimension, origin, extent, size), read by `CartesianMeshMovingBoundary.readMeshFile`, and
+  `DatasetInfoMapper.withMesh` gives every spatial dataset one `meshId` `0` covering all its times; the front moves
+  across a fixed grid. A format with a mesh per time would add the `409` with its own meshes.
 - **The element kind is the variable's**, as in RPC: there is no `element` field to disagree with it. An index is
   checked against the size of the variable's array (`400 out-of-range`); RPC failed later with an index exception.
 - **Crossings** are an attribute of the point (P-1); allowed only for a volume or volume-region variable, and only in a
@@ -346,7 +350,10 @@ record LineScan(String variable, VariableKind kind, int timeIndex, @Float64 doub
   world-coordinate lengths and the server's values. The server keeps everything after the sampling: the block read with
   functions evaluated over the whole field, the per-kind value pick, the crossing adjustment **with the block**, and
   Chombo's NaN → 0, extracted from `getLineScan` into one method both call (step 2), so RPC and v2 run the same code.
-- **JSON only**: at most `json-max-values` samples (a curve has hundreds), `400 too-many` above, checked before reading.
+- **JSON only**: at most 65,536 samples, as points (TS-6, `413 request-too-large`), checked before reading. _2026-12-10
+  (lead architect, CD-42):_ the separate `400 too-many` above `json-max-values` (100,000) was dropped from the spec: the
+  65,536 cap answers first at the default. The check stays, as `413 too-large` (CD-106), for a site that lowers
+  `json-max-values` below 65,536.
 
 ---
 

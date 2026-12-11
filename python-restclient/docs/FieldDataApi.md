@@ -44,7 +44,7 @@ with vcell_client.ApiClient(configuration) as api_client:
     api_instance = vcell_client.FieldDataApi(api_client)
     field_data_id = '201234580' # str | The field data.
     cursor = 'q3v9WkS0bX2pV7cN1eRj8fT4yH6mL0aZ5uQ2iO9gD3sKwE7rY1tB4nC8xM6hJ2vF0lP5zA9' # str | The page to read: 'nextCursor' of the previous page, exactly as received. Omit it for the first page. (optional)
-    limit = 100 # int | At most this many items, from 1 to 500; default 100. (optional) (default to 100)
+    limit = 100 # int | At most this many items, from 1 to 500; default 100. A page can hold fewer, even none, and still have a nextCursor: page until nextCursor is null. (optional) (default to 100)
 
     try:
         # List documents that use field data
@@ -63,7 +63,7 @@ Name | Type | Description  | Notes
 ------------- | ------------- | ------------- | -------------
  **field_data_id** | **str**| The field data. | 
  **cursor** | **str**| The page to read: &#39;nextCursor&#39; of the previous page, exactly as received. Omit it for the first page. | [optional] 
- **limit** | **int**| At most this many items, from 1 to 500; default 100. | [optional] [default to 100]
+ **limit** | **int**| At most this many items, from 1 to 500; default 100. A page can hold fewer, even none, and still have a nextCursor: page until nextCursor is null. | [optional] [default to 100]
 
 ### Return type
 

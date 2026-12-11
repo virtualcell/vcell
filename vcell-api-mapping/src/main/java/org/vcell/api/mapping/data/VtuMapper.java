@@ -67,7 +67,7 @@ public final class VtuMapper {
     public static final String META_VALUES_VERSION = "vcell.valuesVersion";
 
     /** The new {@code validation-failed} code of design §7: results of a format these endpoints do not serve. */
-    public static final String UNSUPPORTED_FORMAT = "unsupported-format";
+    public static final String UNSUPPORTED_FORMAT = org.vcell.api.dto.problem.FieldError.UNSUPPORTED_FORMAT;
 
     /** The results formats with VTU meshes here (design §4 notes). */
     public static final Set<ResultsFormat> VTU_FORMATS = Collections.unmodifiableSet(

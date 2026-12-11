@@ -511,7 +511,8 @@ path and its checks. Where it differs from §2.1–§2.5, or settles what they l
   from the database's owner, and the mapper refuses a run without them.
 - **A stored request of a kind or state this server does not know** (a newer writer's row) reads `unknown` on #12
   instead of failing (style §2.2 rule 1). `unknown` is therefore listed in the `RunRequestKind` and
-  `RunRequestState` schemas: the server sends it, unlike the other enums' client-only `UNKNOWN`.
+  `RunRequestState` schemas: the server sends it, unlike the other enums' client-only `UNKNOWN`. _Decided 2026-12-10
+  (lead architect, CD-85): kept, as a documented exception in style §2.2: a new stored value fails soft._
 - **The per-scan admin exemption is asked only for a scan over the limit** (`SimulationRestService.AdminCheck`), as
   before the shared writer, so an ordinary start makes no admin query.
 - `SimulationStatusMapper.toRunDto` takes the run id from job 0 (P5-1a), not from the highest task, and gives it to
@@ -828,7 +829,10 @@ SYSDBA route after a rehearsal on the Oracle test container (`database-design-pa
 
 - **Progress is coalesced; transitions never are.** Solvers report every 5 s per job (§1.2), and a large
   parameter scan has hundreds of jobs. The 30 s interval is a starting value to tune on dev against
-  measured rows per minute (§5.4). The latest progress is also in `vc_simulationjob.statusMsg` (stored as
+  measured rows per minute (§5.4). _2026-12-10 (lead architect, contract defaults CD-78): the 5 s settle window,
+  the 23 h 59 min readable retention and export progress at most every 10 s are confirmed; this per-job progress
+  interval stays open until the dev event-volume measurement (`RELEASING.md` item 4), before the release
+  candidate._ The latest progress is also in `vc_simulationjob.statusMsg` (stored as
   `WORKEREVENT_PROGRESS|<value>`, `SimulationMessage.java:197-199,378-380`), which is where #4 reads it.
 - **Ordering per job.** Each job's row write and its event commit in one transaction, under that job's state
   machine lock, so for one job, id order is transition order. No order is promised across the jobs of a run
@@ -1514,6 +1518,13 @@ request, and sched carries it out. Built in step 2 (2c #2302 moved v1 and delete
 ## 6. Decisions
 
 ### 6.1 Recommended defaults
+
+_Confirmed 2026-12-10 by the lead architect (contract defaults CD-82): P5-1 to P5-23 below are decided, as built. The
+events contract (CD-75 to CD-77) is confirmed with them: the event poll's `limit` (default 500, max 1000), the
+envelope `{type, eventId, occurredAt}` with the types `simulation-job`, `export-job` and `announcement` (no
+`data-job`), the page `{items, nextCursor, hasMore}`, and `410 cursor-expired` with a head `cursor` for an expired or
+unopenable event cursor, while job and reference listings keep `400 invalid-cursor`. The run enums' values (CD-85)
+are confirmed too, the server-sent `unknown` included (§2.6, style §2.2's exception)._
 
 | # | Decision | Default | Why |
 |---|---|---|---|

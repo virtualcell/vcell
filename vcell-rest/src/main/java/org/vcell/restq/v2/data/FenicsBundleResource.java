@@ -83,6 +83,9 @@ public class FenicsBundleResource {
     static final String TRANSPORT = " Desktop transport: the bundle's layout is the FEniCSx solver's, not a stable "
             + "public contract; it may change with the solver.";
 
+    /** A query body over {@link #MAX_BODY_BYTES}: {@code 413}, as every cap (CD-30, CD-106; was {@code 400 too-many}). */
+    static final String BODY_TOO_LARGE = "Problem request-too-large: a body over 1 MB (code too-many on field body). ";
+
     static final String NOT_BUNDLE = "the results are not FEniCSx results (code unsupported-format)";
 
     @Inject
@@ -256,7 +259,7 @@ public class FenicsBundleResource {
                     @Content(mediaType = ArrowStream.MEDIA_TYPE, schema = @Schema(type = SchemaType.STRING, format = "binary"))})
     @APIResponse(responseCode = "400", description = "Problem bad-request: the body is not JSON of this shape. Problem "
             + "validation-failed: an id in the path is not valid (code invalid-id); paths is missing or empty (code "
-            + "required); more than 256 paths or a body over 1 MB (code too-many); a path is not a plain path relative "
+            + "required); more than 256 paths (code too-many); a path is not a plain path relative "
             + "to the bundle, escapes it or is not a regular file of it (code invalid-value); " + NOT_BUNDLE + ".",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "401", description = VtuResource.UNAUTHENTICATED,
@@ -271,8 +274,8 @@ public class FenicsBundleResource {
     @APIResponse(responseCode = "411", description = "Problem about:blank: the request has no Content-Length (a chunked "
             + "body); send the body with its length.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
-    @APIResponse(responseCode = "413", description = "Problem too-large: a file is larger than one response may carry, "
-            + "or than the JSON limit (ask for application/vnd.apache.arrow.stream)."
+    @APIResponse(responseCode = "413", description = BODY_TOO_LARGE + "Problem too-large: a file is larger than one "
+            + "response may carry, or than the JSON limit (ask for application/vnd.apache.arrow.stream)."
             + DataShare.ANONYMOUS_TOO_LARGE_DESCRIPTION,
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "415", description = "Problem about:blank: the body is not application/json.",
@@ -331,10 +334,10 @@ public class FenicsBundleResource {
                     @Content(mediaType = ArrowStream.MEDIA_TYPE, schema = @Schema(type = SchemaType.STRING, format = "binary"))})
     @APIResponse(responseCode = "400", description = "Problem bad-request: the body is not JSON of this shape. Problem "
             + "validation-failed: an id in the path is not valid (code invalid-id); arrays, indices or rows is missing "
-            + "or empty (code required); more than 16 arrays, 65,536 indices or 1,000 rows, or a body over 1 MB (code "
-            + "too-many); an array path is not a plain relative path or names no array of the bundle, indices are not "
-            + "strictly increasing from 0 or lie outside a row, the arrays' rows differ in length, a row is negative, or "
-            + "one row is more values than one reply (code invalid-value); a row is past the arrays' rows (code "
+            + "or empty (code required); more than 16 arrays, 65,536 indices or 1,000 rows (code too-many)"
+            + "; an array path is not a plain relative path or names no array of the bundle, indices are not "
+            + "strictly increasing from 0 or lie outside a row, the arrays' rows differ in length, or a row is "
+            + "negative (code invalid-value); a row is past the arrays' rows (code "
             + "out-of-range); " + NOT_BUNDLE + ".",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "401", description = VtuResource.UNAUTHENTICATED,
@@ -349,8 +352,9 @@ public class FenicsBundleResource {
     @APIResponse(responseCode = "411", description = "Problem about:blank: the request has no Content-Length (a chunked "
             + "body); send the body with its length.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
-    @APIResponse(responseCode = "413", description = "Problem too-large: the samples need more server memory than one "
-            + "read may hold." + DataShare.ANONYMOUS_TOO_LARGE_DESCRIPTION,
+    @APIResponse(responseCode = "413", description = BODY_TOO_LARGE + "Problem too-large: the samples need more server memory than one "
+            + "read may hold, or one row of the JSON form is more values than one JSON reply (ask for Arrow)."
+            + DataShare.ANONYMOUS_TOO_LARGE_DESCRIPTION,
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "415", description = "Problem about:blank: the body is not application/json.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
@@ -405,7 +409,7 @@ public class FenicsBundleResource {
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = FenicsLocatedSamples.class)))
     @APIResponse(responseCode = "400", description = "Problem bad-request: the body is not JSON of this shape. Problem "
             + "validation-failed: an id in the path is not valid (code invalid-id); meshPath, coordsPath, arrays, points "
-            + "or rows is missing (code required); more than 16 arrays, 4,096 points or 1,000 rows, or a body over 1 MB "
+            + "or rows is missing (code required); more than 16 arrays, 4,096 points or 1,000 rows "
             + "(code too-many); a path is not a plain relative path or names no file of the bundle, points are not "
             + "finite x, y, z triples, the arrays do not fit the mesh, or a row is negative (code invalid-value); a row "
             + "is past the arrays' rows (code out-of-range); " + NOT_BUNDLE + ".",
@@ -420,8 +424,9 @@ public class FenicsBundleResource {
     @APIResponse(responseCode = "411", description = "Problem about:blank: the request has no Content-Length (a chunked "
             + "body); send the body with its length.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
-    @APIResponse(responseCode = "413", description = "Problem too-large: the reply needs more server memory than one "
-            + "read may hold." + DataShare.ANONYMOUS_TOO_LARGE_DESCRIPTION,
+    @APIResponse(responseCode = "413", description = BODY_TOO_LARGE + "Problem too-large: the reply needs more server memory than one "
+            + "read may hold, or the first row's located samples are more values than one reply (ask for fewer points "
+            + "or arrays)." + DataShare.ANONYMOUS_TOO_LARGE_DESCRIPTION,
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "415", description = "Problem about:blank: the body is not application/json.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
@@ -445,11 +450,14 @@ public class FenicsBundleResource {
 
     // ------------------------------------------------------------------ shared
 
-    /** The body's errors, or {@code too-many} for a body over the limit (a Content-Length that understated it). */
+    /**
+     * The body's errors; a body over the limit (a Content-Length that understated it) is {@code 413 request-too-large}
+     * (CD-30, CD-106).
+     */
     private List<FieldError> bodyErrors(List<FieldError> errors) {
         long bytes = routingContext.request().bytesRead();
         if (bytes > MAX_BODY_BYTES) {
-            return List.of(FenicsBundleMapper.bodyTooLarge(bytes, MAX_BODY_BYTES));
+            throw TimeSeriesResource.requestTooLarge(List.of(FenicsBundleMapper.bodyTooLarge(bytes, MAX_BODY_BYTES)));
         }
         return errors;
     }

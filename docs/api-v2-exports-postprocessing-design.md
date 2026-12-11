@@ -1,7 +1,7 @@
 # API v2: thin v2 for exports (D17) and post-processing data (D18) (design)
 
 Status: **proposed 2026-12-07, decided 2026-12-09** (lead architect; every question in §10, EX-1 to EX-11 and PP-1
-to PP-7, is decided): EX-1 **against the recommendation** (one endpoint per format; request bodies grouped in five
+to PP-7, is decided; EX-11 reversed 2026-12-10, §10): EX-1 **against the recommendation** (one endpoint per format; request bodies grouped in five
 families, amended 2026-12-09; display masks computed by the server, 2026-12-09), EX-8 **against the
 recommendation** (new N5 under random keys at `/n5Data`, no token), the rest as recommended. Nothing here is built.
 
@@ -654,7 +654,7 @@ audit (§2.6):
 | Setting | Default | Effect |
 |---|---|---|
 | `vcell.api.data.export-body-max-bytes` (new) | 256 KB | X1 bodies over it: `413` before the body is read (the `FieldValuesQueryBodyLimit` pattern, #8). No body carries a mesh-sized array (the server computes the display masks, §4.2): the largest measured request is 6.6 KB (§2.5), and #8 caps a whole query body, functions included, at 64 KB (`ClientFunctions.MAX_BODY_BYTES`); step 1 checks the longest drawn curves against it |
-| `vcell.api.data.export-active-max` (new) | 4 per user | a fifth active (`assembling`, `started`, `progress`) export: `429 too-many-requests` with `Retry-After: 30` |
+| `vcell.api.data.export-active-max` (new) | 4 per user | a fifth active (`assembling`, `started`, `progress`) export: `429 too-many-requests` with `Retry-After: 30` and the extension member `reason` `active-exports` (beside D-20's `rate`, `hourly`, `concurrency`). _Decided 2026-12-10 (lead architect, contract defaults CD-93): 4 per user and the 256 KB body cap kept; the `reason` added._ |
 | `vcell.export.timeout` (new, export pod) | 4 h | §4.3 |
 | `vcell.export.retention` (new, export pod) | 30 days | §4.5 |
 | function limits | #8's (`ClientFunctions`: 10,000 operations, 250 levels) | the `OutputContext` is validated as #8 validates it; the per-read work limit does not apply (an export is a job bounded by its timeout) |
@@ -740,8 +740,10 @@ record PostProcessingTimeSeriesQuery(List<String> variables, List<List<Integer>>
   guests (`RELEASING.md` item 13).
 - **Limits**: P1 at most `json-max-values` (100,000) statistic values, else `413 too-large` (no Arrow form; step 1
   checks no real file comes near it); P2 at `field-max-values` (2²⁴) and the JSON cap, reserved as a field of
-  unknown size then resized, as `readPostProcessing` does; P3 at most 16 variables and 65,536 indices in all
-  (`400 too-many`), a 64 KB body, `field-max-values` on rows × columns. Each read opens the HDF5 file on a storage
+  unknown size then resized, as `readPostProcessing` does; P3 at most 16 variables and 65,536 indices in all, and a
+  64 KB body, each `413 request-too-large` (_2026-12-10, lead architect, CD-48 with CD-106: every size cap answers
+  `413`, as TS-6's 65,536 points; it was `400 too-many`; P1's missing Arrow form is still open_), `field-max-values`
+  on rows × columns. Each read opens the HDF5 file on a storage
   worker (DM-9) with D-20's anonymous shares.
 - **Errors**: `400 validation-failed` (`out-of-range` time index or window, `unknown-name` for a variable that is not
   an image, `too-many`; `no-output` when the run has no post-processing file, following NS's code); `404`,
@@ -892,8 +894,9 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
    step 2; moving-boundary results answer `400 no-output`. Two additions to §5.3, for the lead architect: P3 also has
    `timeseries-max-work` (values read, counted as whole images per time, a quarter for anonymous callers, `413
    too-large`), D-20's convention for the time series, because the reader reads each variable's whole image at each
-   time; and a body over 64 KB is `400 too-many` (field `body`), which means the 65,536-index limit cannot be reached
-   (each index takes at least two bytes of JSON; about 20,000 small indices fit).
+   time; and a body over 64 KB (field `body`, code `too-many`) is reached long before the 65,536-index limit (each
+   index takes at least two bytes of JSON; about 20,000 small indices fit). _Conformed 2026-12-10 to CD-48 with
+   CD-106:_ the body, 16 variables and 65,536 indices each answer `413 request-too-large` (they were `400 too-many`).
 7. **Clients and contract.** `tools/openapi-clients.sh --update-spec`, the three clients, `mvn compile test-compile
    -pl vcell-rest -am`; manifest: v1 `exportN5` → `replaced` by `createN5Export`, `exportStatus` → `replaced` by
    `getExport` (with `listMyEvents`); the "v2 operations that replace v0 or RPC" rows for D17 and D18.
@@ -1049,6 +1052,11 @@ signed-in Jan 5 desktops export over RPC and v1 as today, and 8.1 guests could n
 to close by Jan 5.
 
 _Decided 2026-12-09 (lead architect): EX-11: option (a). The exports server goes to dev as it is ready; the desktop switch comes after Jan 5._
+
+_Decided 2026-12-10 (lead architect): EX-11 reversed, now option (b)._ The exports desktop switch is aimed at the Jan 5, 2027
+release, in NS-6's form (aimed, not held), as part of the goal that the Jan 5 desktop makes no `/api/v0` call (plan
+§5.1.1). The switch's off position is RPC D17 with its v0 completion events; prod's setting is decided Dec 22–26.
+EX-10 is unchanged: `makeRemoteFile` stays live and in the wire gate while any Jan 5 desktop can switch exports off.
 
 **PP-1. Endpoint shape for post-processing.**
 (a) Three endpoints under `{job}/post-processing`, one per operation, indexed by the post-processing times (§5.1).

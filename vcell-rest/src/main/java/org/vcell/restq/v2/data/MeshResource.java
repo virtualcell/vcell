@@ -156,8 +156,8 @@ public class MeshResource {
             + "than one VCell account.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "404", description = "Problem not-found: no such simulation, not one the caller can "
-            + "read, no such job index, or no such mesh (non-spatial results have none). Problem no-results: the "
-            + "simulation has no results for this job.",
+            + "read, no such job index, or no such mesh (non-spatial results have none). "
+            + DatasetInfoResource.NO_RESULTS,
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "500", description = "Problem internal-error: unexpected server error.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
@@ -242,8 +242,7 @@ public class MeshResource {
     @APIResponse(responseCode = "403", description = VtuResource.FORBIDDEN,
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "404", description = "Problem not-found: no such simulation, not one the caller can "
-            + "read, no such job index, no such mesh, or no mesh file. Problem no-results: the simulation has no "
-            + "results for this job.",
+            + "read, no such job index, no such mesh, or no mesh file. " + DatasetInfoResource.NO_RESULTS,
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "413", description = "Problem too-large: the file is larger than one response may carry."
             + DataShare.ANONYMOUS_TOO_LARGE_DESCRIPTION,

@@ -563,7 +563,7 @@ public class StoredFieldDataFunctionTest {
     /**
      * {@code function-max-work} on the query path counts the field data reads: the expanded {@code h} has three
      * argument arrays (RanC_cyt and the two distinct {@code vcField} calls), each read counted at the volume's size; the
-     * query fits a limit of exactly its work, is {@code too-many} one below it, and is refused at the work less the
+     * query fits a limit of exactly its work, is {@code 413 too-large} (CD-12) one below it, and is refused at the work less the
      * field data reads (negative control: an estimate that ignored them would let it through).
      */
     @Test
@@ -587,14 +587,181 @@ public class StoredFieldDataFunctionTest {
                     ArrowStream.DEFAULT_BATCH_VALUES, limit).reservations();
             store.clearCachesForTesting();
             Response refused = postQuery(sim, q, "application/json");
-            FieldValuesResourceTest.assertProblem(refused, 400, ProblemType.VALIDATION_FAILED);
-            FieldValuesResourceTest.assertFieldError(refused, "functions", ClientFunctions.TOO_MANY);
+            FieldValuesResourceTest.assertProblem(refused, 413, ProblemType.TOO_LARGE);
         }
         reservations = store.setFieldLimitsForTesting(256L << 20, 64L << 20, 1L << 24, 100_000L,
                 ArrowStream.DEFAULT_BATCH_VALUES, work).reservations();
         store.clearCachesForTesting();
         assertEquals(200, postQuery(sim, q, "application/json").statusCode(), "at exactly its work");
         assertReservationsReleased();
+    }
+
+    // ------------------------------------------------------------------ CD-19: the field data's memory and version
+
+    static final String BIG_FIELD = "bigField";
+    static final String BIG_FUNCTION = "bigFieldFn";
+    static final String SWAP_FIELD = "swapField";
+    static final String SWAP_FUNCTION = "swapFieldFn";
+
+    private Path userDir() {
+        return root.resolve("primary").resolve(OWNER.getName());
+    }
+
+    private void appendFunction(String simKey, String line) throws Exception {
+        Files.writeString(userDir().resolve("SimID_" + simKey + "_0_.functions"), line, StandardCharsets.UTF_8,
+                StandardOpenOption.APPEND);
+    }
+
+    /**
+     * The FV_2D_15 results (a 15 × 15 mesh) beside the others, with {@value #BIG_FUNCTION} reading {@value #BIG_FIELD},
+     * served for every dataset from now on.
+     */
+    private MeshResourceTest.FixtureStorage installSmallResults() throws Exception {
+        String[] fixture = MeshResourceTest.FV_2D_15;
+        try (Stream<Path> files = Files.list(Paths.get(fixture[0]))) {
+            for (Path p : (Iterable<Path>) files::iterator) {
+                String name = p.getFileName().toString();
+                if (Files.isRegularFile(p) && name.startsWith("SimID_" + fixture[1] + "_")) {
+                    Files.copy(p, userDir().resolve(name));
+                }
+            }
+        }
+        appendFunction(fixture[1], "Cyt::" + BIG_FUNCTION + "; (2.0 * vcField('" + BIG_FIELD + "','" + VARIABLE
+                + "',0.0,'Volume')); ; Volume_VariableType; false\n");
+        MeshResourceTest.FixtureStorage small = new MeshResourceTest.FixtureStorage(storage.primary, fixture[1]);
+        store.setStorageForTesting(small);
+        return small;
+    }
+
+    private Response get(KeyValue sim, String variable, int timeIndex, String accept) throws Exception {
+        return bob(!ARROW.equals(accept)).accept(accept)
+                .get(FieldValuesResourceTest.fieldValues(sim, 0, variable, Integer.toString(timeIndex), null));
+    }
+
+    /**
+     * CD-19 (1): a function reading a field data set larger than the mesh, whose resampled file is missing, resamples
+     * it: the set's own block (here about 290 times the mesh's) is held beside the resampled one. GET, the query POST and a
+     * time series each reserve it, by the probe; reading the resampled file afterwards holds no such block. Negative
+     * control: before the fix the probe's peak (the set's block) was over every one of these reservations.
+     */
+    @Test
+    public void resamplingAFieldDataSetLargerThanTheMeshIsReserved() throws Exception {
+        KeyValue sim = bobsSimulation();
+        FieldDataFixtures fixtures = new FieldDataFixtures(agroalConnectionFactory, storage.primary);
+        try {
+            // 256 x 256: a block (512 KB) over the time series' fixed allowance (256 KB), so every path's control is real
+            org.vcell.util.ISize setSize = new org.vcell.util.ISize(256, 256, 1);
+            fixtures.uniform(OWNER, BIG_FIELD, VARIABLE, List.of(0.0), setSize, new org.vcell.util.Extent(22.0, 22.0, 1.0), 3.0);
+            long setElements = setSize.getXYZ();
+            MeshResourceTest.FixtureStorage small = installSmallResults();
+            long meshElements = small.real.mesh(small.fixtureId).getNumVolumeElements();
+            assertTrue(setElements > 100 * meshElements, setElements + " field data values, " + meshElements + " on the mesh");
+            OutputContext context = new OutputContext(new AnnotatedFunction[]{
+                    FieldValuesQueryResourceTest.outputFunction("h", BIG_FUNCTION + " * 2", null, VariableKind.VOLUME)});
+            var series = new org.vcell.api.dto.data.TimeSeriesQuery(org.vcell.api.mapping.data.MeshMapper.MESH_ID,
+                    new org.vcell.api.dto.data.TimeWindow(0, 2, 1), List.of(new org.vcell.api.dto.data.TimeSeriesRequest(
+                    BIG_FUNCTION, new org.vcell.api.dto.data.IndexPoints(org.vcell.api.dto.data.IndexPoints.KIND,
+                    List.of(111, 112, 113), null))), null);
+            // every pass is checked, so the negative control shows each path failing on its own
+            List<String> failures = new java.util.ArrayList<>();
+            for (String pass : new String[]{"GET resampling", "GET reading the resampled file", "POST query resampling",
+                    "time series resampling", "line scan resampling"}) {
+                boolean resampling = pass.endsWith("resampling");
+                if (resampling) {
+                    deleteResampledFiles();
+                }
+                store.clearCachesForTesting();
+                assertReservationsReleased();
+                reservations.resetPeak();
+                FunctionEvaluationProbe.start();
+                long peak;
+                try {
+                    if (pass.startsWith("GET")) {
+                        values(get(sim, BIG_FUNCTION, 1, ARROW), ARROW);
+                    } else if (pass.startsWith("POST")) {
+                        values(postQuery(sim, FieldValuesMapper.queryOf("h", 1, null, context), ARROW), ARROW);
+                    } else if (pass.startsWith("time series")) {
+                        Response r = bob(true).contentType("application/json").body(objectMapper.writeValueAsString(series))
+                                .post("/api/v2/data/simulations/" + sim + "/jobs/0/time-series/query");
+                        assertEquals(200, r.statusCode(), pass + ": " + r.asString());
+                    } else {
+                        var scan = new org.vcell.api.dto.data.LineScanQuery(org.vcell.api.mapping.data.MeshMapper.MESH_ID, 1,
+                                BIG_FUNCTION, org.vcell.api.dto.data.LineScanSelection.VOLUME,
+                                new org.vcell.api.dto.data.IndexPoints(org.vcell.api.dto.data.IndexPoints.KIND,
+                                        List.of(111, 112, 113), null), null);
+                        Response r = bob(true).contentType("application/json").body(objectMapper.writeValueAsString(scan))
+                                .post("/api/v2/data/simulations/" + sim + "/jobs/0/line-scan/query");
+                        assertEquals(200, r.statusCode(), pass + ": " + r.asString());
+                    }
+                } finally {
+                    peak = FunctionEvaluationProbe.stop();
+                }
+                assertReservationsReleased();
+                if (resampling) {
+                    assertTrue(peak >= 8 * setElements, pass + ": the probe saw the field data set's own block ("
+                            + peak + " bytes)");
+                } else {
+                    assertTrue(peak < 8 * setElements, pass + ": no resampling (" + peak + " bytes)");
+                }
+                if (peak > reservations.peakBytes()) {
+                    failures.add(pass + ": evaluation held " + peak + " bytes; the read reserved " + reservations.peakBytes());
+                }
+            }
+            assertEquals(List.of(), failures);
+        } finally {
+            fixtures.deleteRows();
+        }
+    }
+
+    /**
+     * CD-19 (2): a field data set replaced under the same name (deleted, and another saved with its name: a new key) is
+     * read anew, not served from the field cache, once its resampled files are gone; the {@code ETag} changes, so a
+     * conditional GET with the first is answered in full. Negative control: before the fix the second read was the
+     * first's cached values and {@code ETag} (a {@code 304}).
+     */
+    @Test
+    public void aFieldDataSetReplacedUnderTheSameNameIsNotServedFromTheCache() throws Exception {
+        KeyValue sim = bobsSimulation();
+        FieldDataFixtures fixtures = new FieldDataFixtures(agroalConnectionFactory, storage.primary);
+        try {
+            org.vcell.util.document.ExternalDataIdentifier first = fixtures.copied(OWNER, MeshResourceTest.FV_2D_101, SWAP_FIELD);
+            appendFunction(storage.fixtureId.getSimulationKey().toString(), "subdomain1::" + SWAP_FUNCTION + "; (vcField('"
+                    + SWAP_FIELD + "','" + VARIABLE + "',0.0,'Volume') + " + VARIABLE + "); ; Volume_VariableType; false\n");
+            store.clearCachesForTesting();
+            DatasetInfo info = info(sim);
+            DatasetVariable fn = info.variables().stream().filter(v -> v.name().equals(SWAP_FUNCTION)).findFirst()
+                    .orElseThrow(() -> new AssertionError(SWAP_FUNCTION + " is listed by info"));
+            BitSet outside = FieldValuesMapper.outsideDomain(storage.real.mesh(storage.fixtureId), fn.kind(), fn.domain());
+            double fill = FieldValuesMapper.fillFor(info.format());
+            double time = info.times().get(1);
+
+            Response r1 = get(sim, SWAP_FUNCTION, 1, ARROW);
+            double[] v1 = FieldValuesMapper.toSimDataBlock(values(r1, ARROW), OWNER, storage.fixtureId.getID(), 1L, fill).getData();
+            String etag1 = r1.header("ETag");
+            assertTrue(etag1 != null, "an ETag");
+            assertEquals(304, bob(false).accept(ARROW).header("If-None-Match", etag1)
+                    .get(FieldValuesResourceTest.fieldValues(sim, 0, SWAP_FUNCTION, "1", null)).statusCode(), "unchanged");
+
+            // replaced under the same name, and its resampled files gone (as a cleanup leaves them); the caches kept
+            update("DELETE FROM vc_externaldata WHERE id = ?", Long.parseLong(first.getKey().toString()));
+            fixtures.uniform(OWNER, SWAP_FIELD, VARIABLE, List.of(0.0), new org.vcell.util.ISize(7, 5, 1),
+                    new org.vcell.util.Extent(10.0, 10.0, 1.0), 5.0);
+            deleteResampledFiles();
+
+            Response r2 = get(sim, SWAP_FUNCTION, 1, ARROW);
+            double[] v2 = FieldValuesMapper.toSimDataBlock(values(r2, ARROW), OWNER, storage.fixtureId.getID(), 1L, fill).getData();
+            double[] expected = rpc().getSimDataBlock(NONE, OWNER, storage.fixtureId, SWAP_FUNCTION, time).getData();
+            assertTrue(FieldValuesResourceTest.difference(expected, v1, outside) != null,
+                    "not vacuous: the replacement changes the values");
+            assertEquals(null, FieldValuesResourceTest.difference(expected, v2, outside), "the replacement's values");
+            assertFalse(etag1.equals(r2.header("ETag")), "a new ETag");
+            assertEquals(200, bob(false).accept(ARROW).header("If-None-Match", etag1)
+                    .get(FieldValuesResourceTest.fieldValues(sim, 0, SWAP_FUNCTION, "1", null)).statusCode(),
+                    "the first version no longer matches");
+            assertReservationsReleased();
+        } finally {
+            fixtures.deleteRows();
+        }
     }
 
     private void deleteResampledFiles() throws Exception {

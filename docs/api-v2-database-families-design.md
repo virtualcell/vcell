@@ -587,9 +587,10 @@ owner-publish for released clients until RPC retires (Phases 7–8).
     offset from the JVM's zone), never through `java.sql.Timestamp`. Pods run with
     `-Duser.timezone=America/New_York` (#2335); a version saved in the spring-forward gap would otherwise move by an
     hour and repeat or skip rows (`ReferencingDocumentsSqlTest.daylightSavingGap`, under `@ResourceLock
-    ("jvmDefaultTimeZone")`, which `EventLogSqlTest` takes too). The response's `savedAt` is that wall-clock time in the
-    server's zone (`atZone(ZoneId.systemDefault())`), as the API converts database times elsewhere, still without
-    `java.sql.Timestamp`.
+    ("jvmDefaultTimeZone")`, which `EventLogSqlTest` takes too). The response's `savedAt` is that wall-clock time read in the
+    server's zone and sent **in UTC** (`ReferencingDocumentMapper`: `toInstant().atOffset(ZoneOffset.UTC)`), still
+    without `java.sql.Timestamp`. _Corrected 2026-12-10 (lead architect, contract defaults CD-66: the shape defaults
+    are kept; this text said the server's zone)._
 - **No orphan sweep on `GET`** (P4-10). #14 reports such rows through `hasUnlinkedReferences`; the sweep stays in the
   RPC handler for released clients and in the daily cleanup.
 
@@ -1167,6 +1168,10 @@ _Taken while building step 3, where §2.4–§2.6 left a choice open. The lead a
   `Content-Encoding`. So `If-Match` keeps strict comparison. If compression is ever turned on, accepting `W/"x"` as
   matching `"x"` here would be safe (the tag is computed from row state, not from the bytes sent), as a documented
   deviation from RFC 9110.
+- **Prod too (checked 2026-12-10, read-only; lead architect, contract defaults CD-65: strict `If-Match` kept).**
+  Neither the `rke2-ingress-nginx-controller` ConfigMap nor any prod, stage or dev Ingress turns on gzip or brotli,
+  so ingress-nginx's default (gzip off) applies and strong tags reach clients strong. Any future ingress compression
+  must be re-checked against the strong `ETag`s (style §9.2's rule, CD-54) before it is turned on.
 - **`unknown-user` names the entries it refuses** (`sharedWith[i].userName` and the name in the message): the same
   information RPC's `groupAddUser` gives, one name at a time, to the owner who sent the names.
 - **A concurrent reader can put back a cached VCML row with the earlier access.** A reader that loaded the version
