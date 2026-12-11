@@ -17,7 +17,7 @@ There are **three brokers** and **two client stacks**, and they overlap:
 |---|---|---|---|---|
 | `activemqint` | ActiveMQ **Classic** | 61616 | OpenWire | `simReq`, `dataReq`, `dbReq`, `simJob`, topic `clientStatus` |
 | `activemqsim` | ActiveMQ **Classic** | 61616 (NodePort 31617 external) | OpenWire | `workerEvent`, topic `serviceControl` |
-| `artemismq` | **Artemis** `apache/activemq-artemis:2.42.0` | 61616 | **all protocols on one acceptor** | `opt-request`, `opt-status`, `export.request.queue`, `client.status.topic` |
+| `artemismq` | **Artemis** `apache/activemq-artemis:2.42.0` | 61616 | **all protocols on one acceptor** | `opt-request`, `opt-status`, `export.request.queue`, `client.status.topic`; `export.request.v2` (auto-created, not in `broker.xml`) |
 
 | client stack | where | talks to |
 |---|---|---|
@@ -255,8 +255,21 @@ TTL on the messages:
 The v1 N5 path is barely exposed: the export pod both publishes and consumes, so a consumer is
 attached whenever a producer is. v2 requests come from rest-data, which runs while the export pod
 restarts, so they have an address of their own, `export.request.v2`, with no address-setting
-(broker defaults: no expiry), anycast through `capabilities=queue`. Measured on the same broker:
-messages sent there with no consumer were all still queued after 45 s. Fixing the
+(broker defaults: no expiry), anycast through `capabilities=queue` on a **named** sender
+(`use-anonymous-sender=false`). Measured on the same broker with vertx-amqp-client 4.4.6, the AMQP
+client SmallRye uses:
+
+- messages sent there with no consumer were all still queued after 45 s, and a queue the export
+  pod had left stayed (no auto-delete) through a 45 s window, its messages delivered when it
+  came back;
+- **SmallRye's default anonymous sender is unsafe here.** Artemis offers ANONYMOUS-RELAY, so
+  SmallRye sends anonymously and the `capabilities` setting never reaches the broker. An anonymous
+  send to an address the broker has not seen (after any broker restart: it keeps no volume)
+  creates the address **multicast with no queue**: the request is accepted and dropped, and the
+  export pod's queue receiver is refused from then on ("Address export.request.v2 is not
+  configured for queue support"). A named sender with `capabilities=queue` creates the anycast
+  queue when it attaches. `opt-request` uses the anonymous sender safely only because
+  `broker.xml` declares it. Fixing the
 `export.request.queue` settings themselves (dead-letter and expiry queues on addresses of their
 own, no `max-expiry-delay`) is a vcell-fluxcd change that touches the v1 path.
 

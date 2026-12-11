@@ -916,7 +916,7 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
    _Built 2026-12-11 (rest-data side):_ `ExportsResource` (twelve X1 operations, X2, X3), `ExportJobsService`,
    `ExportBodyLimit` (switch, sign-in, `411` and `413` before the body is read), `ExportRequestPublisher` on its own
    channel `publisher-export-request-v2` to `export.request.queue` (the address the export pod's subscriber consumes on
-   deployed sites), `vcell.api.data.exports.enabled` (default off). The message carries only `version`, the job id,
+   deployed sites; _changed 2026-12-11:_ to `export.request.v2`, §4.3), `vcell.api.data.exports.enabled` (default off). The message carries only `version`, the job id,
    the site and the format: the export pod reads the request from the row. The v1 consumer acks and logs a v2 message
    until step 4's consumer handles it (a v1 parse would run it with null fields). Choices made while building: access
    is decided by resolving each simulation with its first job, and every other job index is checked against the job
