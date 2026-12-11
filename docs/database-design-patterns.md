@@ -984,6 +984,53 @@ characters (other than tab and line breaks), at most 3,000 bytes of UTF-8, so it
 A replace is an `UPDATE` of the site's row, or an `INSERT` when there is none; two concurrent first inserts for one site
 are refused by the unique index, which fails the second request.
 
+### Export jobs (vc_exportjob)
+
+_Exports design EX-3, EX-4, EX-5, EX-9 (`docs/api-v2-exports-postprocessing-design.md` §4.4); store built, not yet
+applied to the shared database (DDL log below)._ `vc_exportjob` (`ExportJobTable`, `ExportJobDbDriver`,
+`ExportJobDBTopLevel`) holds one row per `/api/v2` export: rest-data inserts it when it accepts an export, the export pod
+moves it through `started`/`progress` to `completed` or `failed`, and the status read and the download read it.
+
+- **Ids are not from `newSeq`.** They are 63-bit positive `SecureRandom` values (`JobRequest.newExportJobId`, EX-4): the
+  id names the output file, so it must not be guessable, and it must not collide across sites. `create` draws again
+  when an id is taken by any site's row.
+- **The idempotency key is never NULL.** The unique index is `exportjob_owner_key (ownerRef, serverID,
+  idempotencyKey)`. **Oracle treats two rows with the same non-null members of a composite unique key and a NULL in the
+  rest as duplicates** (PostgreSQL does not: its NULLs are distinct), so a nullable key would refuse a user's second
+  export sent without one, on Oracle only. A row without a client key stores `ExportJobTable.noKey(id)` (`"none <id>"`):
+  unique per row, and never equal to a client key, which is 1 to 200 visible ASCII characters with no space.
+  `ExportJobSqlTest` shows the difference between the databases as a negative control.
+- **The key window is 24 h on the database clock.** A key used within it answers the same job (the caller compares
+  `requestHash`); after it, `create` releases the old row's key (rewritten to `noKey`, the job is kept) in the same
+  transaction as the new insert. A concurrent create with the same key that commits first makes the second a replay
+  of it (the unique index decides).
+- **The active limit** (CD-93: 4 per user) counts this user's `assembling`/`started`/`progress` rows of this site
+  changed within a stale time (5 h: the 4 h export timeout plus an hour), so a job whose export pod went away cannot
+  hold a slot for ever. It is read without a lock before the insert: exact for one request at a time, a bound on a
+  user's concurrent requests.
+- **Final is final.** `completed` and `failed` are guarded in the `UPDATE`'s WHERE clause ("Conditional UPDATE"), so a
+  late progress never moves a finished job back. An unknown stored state reads as `UNKNOWN`.
+- **Inserts lose races with prod's cleanup as "not found".** A foreign-key failure on insert (the user or a simulation
+  deleted meanwhile, ORA-02291 / `23503`) is `ReferenceGone`, never an internal error (rule 5).
+- **`request` is a CLOB** (`text` on PostgreSQL), written with `setCharacterStream`: it holds the request body (at most
+  the 256 KB body cap), which the download reads back to re-check access on every simulation the export read (EX-7).
+  `problem` is `VARCHAR2(1024)`, truncated by the driver to 1,024 bytes of UTF-8 without splitting a character.
+- **Dates** are the database's `current_timestamp` (`createDate`, `updateDate`) or bound as `LocalDateTime`
+  (`expireDate` = completion + 30 days; the cleanup's cutoff), read as `LocalDateTime`, the event log's time-zone rule.
+- **Sites stay apart** (`serverID`): reads, the active count, the key and the row cleanup are per site. The row cleanup
+  (`deleteCreatedBefore`, 90 days, EX-9) uses `exportjob_site_created` and `ROWNUM` on Oracle, as the event log's.
+- **Every foreign key cascades and is indexed** (rule 3): `ownerRef` by the unique index's leading column, `simRef`
+  and `dataSimRef` by their own.
+- **Retention support, for a sweep not yet built (and never run without the lead architect's OK).** `getExpired` lists
+  completed rows past `expireDate` that still have a `fileName`; `markFileRemoved` clears the name (keeping
+  `expireDate`, so the download answers `410`), so the next call reaches the following rows. A row deleted before its
+  file (a cascade, or the 90-day cleanup) is not listed, so a sweep must also walk the directory for files without a
+  row.
+- **Windows are wall-clock arithmetic** in America/New_York (the zone-less `DATE` rule above): across a daylight-saving
+  change the 24 h key window lasts 23 or 25 real hours, and the 5 h stale time 4 or 6. Accepted.
+- **Progress is not forced forward.** Only final states are guarded; the export pod sends each job's updates from one
+  writer thread, in order.
+
 ### Access tokens (vc_apiaccesstoken)
 
 `vc_apiaccesstoken` (`ApiAccessTokenTable`, `UserDbDriver`) holds the legacy API's tokens (`/api/v0`). vcell-rest
@@ -1731,6 +1778,183 @@ END;
 SELECT (SELECT COUNT(*) FROM dba_tables  WHERE owner = 'VCELL' AND table_name = 'VC_ANNOUNCEMENT' AND dropped = 'NO')
      + (SELECT COUNT(*) FROM dba_indexes WHERE owner = 'VCELL' AND index_name = 'ANNOUNCEMENT_SITE'
                                            AND table_name = 'VC_ANNOUNCEMENT' AND dropped = 'NO') AS remaining
+  FROM dual;
+EXIT
+```
+
+### `vc_exportjob` (API v2 exports, design EX-3): **NOT APPLIED: waiting for the lead architect's OK**
+
+The export job table ("Export jobs" above; the additive table was approved in principle on 2026-12-09, EX-3; each
+application needs the lead architect's OK at the time). Java definition: `cbit.vcell.modeldb.ExportJobTable`, registered
+in `SQLCreateAllTables` after `SimRunRequestTable`; SQL: `ExportJobDbDriver`; transactions: `ExportJobDBTopLevel`;
+tests: `ExportJobSqlTest` (Oracle_IT, Oracle and PostgreSQL). `init.sql` has the generated table and indexes.
+
+Column names follow this schema's convention (`ownerRef`, `serverID`, `createDate`), not the design's snake case:
+`site` → `serverID`, `owner_ref` → `ownerRef`, `simulation_ref` → `simRef`, `data_simulation_ref` → `dataSimRef`,
+`created_at`/`updated_at`/`expires_at` → `createDate`/`updateDate`/`expireDate`. For an N5 export `fileName` holds the
+container's name.
+
+A new table, so additive (rule 1); prod's release never reads or writes it, and `db-compare-schema` does not report
+extra tables. All three foreign keys cascade and are indexed (rule 3), so prod deleting a user or a simulation removes
+their export rows and is never refused or blocked by them. The indexes are built on an empty table (plain builds; prod
+is 19c SE2: no `ONLINE`). **Apply before any image that reads or writes the table reaches a site.** Until then the
+endpoints stay off on deployed sites (`vcell.api.data.exports.enabled`, default `false`).
+
+Rehearsed 2026-12-10 on `gvenzl/oracle-free:23-slim-faststart` (banner: Oracle AI Database 26ai Free Release
+23.26.4.0.0) as SYSDBA with `FREEPDB1`: stand-ins owned by `VCELL` (`vc_userinfo`; `vc_simulation` with prod's
+non-cascading `ownerRef` key; `newSeq`), `vcell_role`, and a `vcell_service` holding only that role, with the README's
+logon trigger. The script uses only plain `CREATE TABLE` / `CREATE INDEX` / `GRANT` / `DROP TABLE` and PL/SQL valid on
+19c, and no Enterprise feature.
+- **Apply**, exit 0: created `VC_EXPORTJOB` (owned by `VCELL`, tablespace `USERS`, 18 columns, `REQUEST CLOB NOT
+  NULL`), `EXPORTJOB_OWNER_KEY` (unique: `OWNERREF, SERVERID, IDEMPOTENCYKEY`), `EXPORTJOB_SIMREF`,
+  `EXPORTJOB_DATASIMREF`, `EXPORTJOB_SITE_CREATED (SERVERID, CREATEDATE)`, all `VALID`; three foreign keys
+  (`VC_USERINFO`, `VC_SIMULATION` twice), all `DELETE_RULE CASCADE`; `SELECT`, `INSERT`, `UPDATE`, `DELETE` to
+  `VCELL_ROLE`.
+- **Re-apply**, exit 0: skipped the table and all four indexes, grant repeated.
+- **As `vcell_service`** (session user `VCELL_SERVICE`, current schema `VCELL`, unqualified names): inserted three rows
+  (one with an 8,000-character CLOB) and updated one to `completed` with `fileBytes` 5,000,000,000; a second row with
+  the same owner, site and key was refused (ORA-00001 on `EXPORTJOB_OWNER_KEY`); a prod-style delete of simulation 11
+  removed the row naming it, then deleting user 1's simulations and user 1 removed user 1's remaining rows; user 2's
+  row stayed.
+- **Undo**, exit 0: dropped `VC_EXPORTJOB`, remaining 0. Run again: `absent`, exit 0. **Apply after the undo** created
+  all five again.
+- A run with a PDB that doesn't exist stopped at the first statement (ORA-65011), exit 1.
+
+Run as SYSDBA inside the `oracle-database` container (rule 4):
+`sudo docker exec -it oracle-database sqlplus / as sysdba @/tmp/vc_exportjob_apply_sysdba.sql ORCLPDB1`
+
+```sql
+-- vc_exportjob (API v2 exports, design EX-3) on the shared VCELL schema.
+-- Run as SYSDBA inside the oracle-database container:  sqlplus / as sysdba @/tmp/vc_exportjob_apply_sysdba.sql ORCLPDB1
+-- (rehearsal: FREEPDB1). docs/database-design-patterns.md, "Shared database", rule 4; docs/api-v2-exports-postprocessing-design.md §4.4.
+-- Re-runnable: the table and each index are created only if absent (by name, owner VCELL); the grant is idempotent.
+-- Plain CREATE INDEX on a new, empty table (prod is 19c SE2: no ONLINE).
+-- request is a CLOB: it holds the request body (at most the 256 KB body cap), read back to re-check access at download.
+WHENEVER SQLERROR EXIT FAILURE ROLLBACK
+SET LINESIZE 200
+SET PAGESIZE 100
+ALTER SESSION SET CONTAINER = &1;
+SET SERVEROUTPUT ON
+-- Edition and version (read-only)
+COLUMN banner FORMAT A100
+SELECT banner FROM v$version;
+
+-- Pre-check (read-only): the parent tables exist; vc_exportjob and its indexes, if a run already created them
+COLUMN owner FORMAT A6
+COLUMN table_name FORMAT A16
+COLUMN index_name FORMAT A24
+SELECT owner, table_name FROM dba_tables
+ WHERE owner = 'VCELL' AND table_name IN ('VC_USERINFO', 'VC_SIMULATION', 'VC_EXPORTJOB') AND dropped = 'NO' ORDER BY table_name;
+SELECT index_name, table_name FROM dba_indexes
+ WHERE owner = 'VCELL' AND index_name IN ('EXPORTJOB_OWNER_KEY', 'EXPORTJOB_SIMREF', 'EXPORTJOB_DATASIMREF', 'EXPORTJOB_SITE_CREATED')
+   AND dropped = 'NO';
+
+DECLARE
+  PROCEDURE create_if_absent(p_kind VARCHAR2, p_name VARCHAR2, p_ddl VARCHAR2) IS
+    n INTEGER;
+  BEGIN
+    IF p_kind = 'TABLE' THEN
+      SELECT COUNT(*) INTO n FROM dba_tables WHERE owner = 'VCELL' AND table_name = p_name AND dropped = 'NO';
+    ELSE
+      SELECT COUNT(*) INTO n FROM dba_indexes WHERE owner = 'VCELL' AND index_name = p_name AND dropped = 'NO';
+    END IF;
+    IF n > 0 THEN
+      DBMS_OUTPUT.PUT_LINE('skipped ' || p_name || ': it already exists');
+    ELSE
+      EXECUTE IMMEDIATE p_ddl;
+      DBMS_OUTPUT.PUT_LINE('created ' || p_name);
+    END IF;
+  END;
+BEGIN
+  create_if_absent('TABLE', 'VC_EXPORTJOB',
+    'CREATE TABLE VCELL.vc_exportjob('
+    || ' id integer PRIMARY KEY,'
+    || ' serverID varchar2(20) NOT NULL,'
+    || ' ownerRef integer NOT NULL REFERENCES VCELL.vc_userinfo(id) ON DELETE CASCADE,'
+    || ' simRef integer NOT NULL REFERENCES VCELL.vc_simulation(id) ON DELETE CASCADE,'
+    || ' dataSimRef integer NOT NULL REFERENCES VCELL.vc_simulation(id) ON DELETE CASCADE,'
+    || ' jobIndex integer NOT NULL,'
+    || ' format varchar2(20) NOT NULL,'
+    || ' state varchar2(20) NOT NULL,'
+    || ' progress number,'
+    || ' fileName varchar2(255),'
+    || ' fileBytes integer,'
+    || ' problem varchar2(1024),'
+    || ' request clob NOT NULL,'
+    || ' requestHash varchar2(64) NOT NULL,'
+    || ' idempotencyKey varchar2(255) NOT NULL,'
+    || ' createDate date NOT NULL,'
+    || ' updateDate date NOT NULL,'
+    || ' expireDate date)');
+  create_if_absent('INDEX', 'EXPORTJOB_OWNER_KEY',
+    'CREATE UNIQUE INDEX VCELL.exportjob_owner_key ON VCELL.vc_exportjob(ownerRef, serverID, idempotencyKey)');
+  create_if_absent('INDEX', 'EXPORTJOB_SIMREF',
+    'CREATE INDEX VCELL.exportjob_simref ON VCELL.vc_exportjob(simRef)');
+  create_if_absent('INDEX', 'EXPORTJOB_DATASIMREF',
+    'CREATE INDEX VCELL.exportjob_datasimref ON VCELL.vc_exportjob(dataSimRef)');
+  create_if_absent('INDEX', 'EXPORTJOB_SITE_CREATED',
+    'CREATE INDEX VCELL.exportjob_site_created ON VCELL.vc_exportjob(serverID, createDate)');
+END;
+/
+GRANT SELECT, INSERT, UPDATE, DELETE ON VCELL.vc_exportjob TO vcell_role;
+
+-- Post-check (read-only): owner, tablespace, columns, the cascading foreign keys, the indexes, the grant
+COLUMN tablespace_name FORMAT A16
+COLUMN column_name FORMAT A16
+COLUMN data_type FORMAT A10
+COLUMN nullable FORMAT A8
+COLUMN constraint_name FORMAT A20
+COLUMN r_table FORMAT A14
+COLUMN delete_rule FORMAT A11
+COLUMN status FORMAT A8
+COLUMN uniqueness FORMAT A10
+COLUMN grantee FORMAT A10
+COLUMN privilege FORMAT A10
+SELECT owner, table_name, tablespace_name FROM dba_tables
+ WHERE owner = 'VCELL' AND table_name = 'VC_EXPORTJOB' AND dropped = 'NO';
+SELECT column_name, data_type, data_length, nullable FROM dba_tab_columns
+ WHERE owner = 'VCELL' AND table_name = 'VC_EXPORTJOB' ORDER BY column_id;
+SELECT c.constraint_name, c.constraint_type, p.table_name AS r_table, c.delete_rule, c.status
+  FROM dba_constraints c LEFT JOIN dba_constraints p ON p.owner = c.r_owner AND p.constraint_name = c.r_constraint_name
+ WHERE c.owner = 'VCELL' AND c.table_name = 'VC_EXPORTJOB' AND c.constraint_type IN ('P', 'R')
+ ORDER BY c.constraint_type, r_table;
+SELECT i.index_name, i.uniqueness, c.column_name, c.column_position, i.status, i.tablespace_name
+  FROM dba_indexes i JOIN dba_ind_columns c ON c.index_owner = i.owner AND c.index_name = i.index_name
+ WHERE i.owner = 'VCELL' AND i.table_name = 'VC_EXPORTJOB' AND i.index_type <> 'LOB'
+ ORDER BY i.index_name, c.column_position;
+SELECT grantee, privilege FROM dba_tab_privs
+ WHERE owner = 'VCELL' AND table_name = 'VC_EXPORTJOB' ORDER BY grantee, privilege;
+EXIT
+```
+
+Undo (`vc_exportjob_undo_sysdba.sql`, same route), only before any image that reads or writes the table reaches a
+site:
+
+```sql
+-- Undo of vc_exportjob_apply_sysdba.sql, as SYSDBA:  sqlplus / as sysdba @/tmp/vc_exportjob_undo_sysdba.sql ORCLPDB1
+-- (rehearsal: FREEPDB1). Only before any image that writes or reads vc_exportjob reaches a site.
+-- Drops the table (its indexes, LOB segment, foreign keys and grants go with it), only if it exists; run again, it
+-- reports it absent. DROP TABLE without PURGE: the table goes to the recycle bin; re-run the apply rather than
+-- FLASHBACK TABLE, which loses the foreign keys and the index names.
+WHENEVER SQLERROR EXIT FAILURE ROLLBACK
+ALTER SESSION SET CONTAINER = &1;
+SET SERVEROUTPUT ON
+DECLARE
+  n INTEGER;
+BEGIN
+  SELECT COUNT(*) INTO n FROM dba_tables WHERE owner = 'VCELL' AND table_name = 'VC_EXPORTJOB' AND dropped = 'NO';
+  IF n > 0 THEN
+    EXECUTE IMMEDIATE 'DROP TABLE VCELL.vc_exportjob';
+    DBMS_OUTPUT.PUT_LINE('dropped VC_EXPORTJOB');
+  ELSE
+    DBMS_OUTPUT.PUT_LINE('absent VC_EXPORTJOB');
+  END IF;
+END;
+/
+-- Post-check (read-only): nothing of it is left outside the recycle bin
+SELECT (SELECT COUNT(*) FROM dba_tables  WHERE owner = 'VCELL' AND table_name = 'VC_EXPORTJOB' AND dropped = 'NO')
+     + (SELECT COUNT(*) FROM dba_indexes WHERE owner = 'VCELL' AND index_name IN ('EXPORTJOB_OWNER_KEY', 'EXPORTJOB_SIMREF',
+                                           'EXPORTJOB_DATASIMREF', 'EXPORTJOB_SITE_CREATED') AND dropped = 'NO') AS remaining
   FROM dual;
 EXIT
 ```

@@ -4828,11 +4828,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem request-too-large: a body over 64 KB (code too-many\
-            \ on field body). Problem too-large: evaluating the functions would take\
-            \ more work than one request may (simplify the function), the JSON form\
-            \ would have more values than its limit (ask for application/vnd.apache.arrow.stream,\
-            \ or for one subdomain), or the field more values than one response may\
-            \ carry (export the results instead)."
+            \ on field body). Problem too-large: a function that, with the functions\
+            \ it uses substituted, has more than 10,000 operations or is more than\
+            \ 250 levels deep (code too-many on functions[i].expression; simplify\
+            \ the function), evaluating the functions would take more work than one\
+            \ request may (simplify the function), the JSON form would have more values\
+            \ than its limit (ask for application/vnd.apache.arrow.stream, or for\
+            \ one subdomain), or the field more values than one response may carry\
+            \ (export the results instead)."
         "415":
           content:
             application/problem+json:
@@ -5121,9 +5124,9 @@ paths:
             \ Chombo or moving boundary (codes not-spatial, unsupported-format); a\
             \ variable without element values here (post-processing, contour: code\
             \ unsupported-variable); more elements in a region than its variable has\
-            \ values, or the field-values query's function limits (code too-many);\
-            \ and the function codes of queryFieldValues (expression-rejected, duplicate).\
-            \ The field data id is not a number (code invalid-id)."
+            \ values, or more than 50 functions (code too-many); and the function\
+            \ codes of queryFieldValues (expression-rejected, duplicate). The field\
+            \ data id is not a number (code invalid-id)."
         "401":
           content:
             application/problem+json:
@@ -5175,11 +5178,13 @@ paths:
             \ the answer would have more values than one response may carry (a line\
             \ scan: more samples than the server's JSON limit), the request would\
             \ read more values from storage than one request may (ask for fewer saved\
-            \ times per request), RPC's own job-size rule, or the JSON form over its\
-            \ limit (ask for application/vnd.apache.arrow.stream). Also when a caller\
-            \ who is not signed in (no token, or a login with no linked VCell account)\
-            \ asks for more than this server reads for such callers at once: sign\
-            \ in."
+            \ times per request), RPC's own job-size rule, the JSON form over its\
+            \ limit (ask for application/vnd.apache.arrow.stream), or a function that,\
+            \ with the functions it uses substituted, has more than 10,000 operations\
+            \ or is more than 250 levels deep (code too-many on functions[i].expression;\
+            \ simplify the function). Also when a caller who is not signed in (no\
+            \ token, or a login with no linked VCell account) asks for more than this\
+            \ server reads for such callers at once: sign in."
         "415":
           content:
             application/problem+json:
@@ -5869,9 +5874,9 @@ paths:
             \ Chombo or moving boundary (codes not-spatial, unsupported-format); a\
             \ variable without element values here (post-processing, contour: code\
             \ unsupported-variable); more elements in a region than its variable has\
-            \ values, or the field-values query's function limits (code too-many);\
-            \ and the function codes of queryFieldValues (expression-rejected, duplicate).\
-            \ The field data id is not a number (code invalid-id)."
+            \ values, or more than 50 functions (code too-many); and the function\
+            \ codes of queryFieldValues (expression-rejected, duplicate). The field\
+            \ data id is not a number (code invalid-id)."
         "401":
           content:
             application/problem+json:
@@ -5923,11 +5928,13 @@ paths:
             \ the answer would have more values than one response may carry (a line\
             \ scan: more samples than the server's JSON limit), the request would\
             \ read more values from storage than one request may (ask for fewer saved\
-            \ times per request), RPC's own job-size rule, or the JSON form over its\
-            \ limit (ask for application/vnd.apache.arrow.stream). Also when a caller\
-            \ who is not signed in (no token, or a login with no linked VCell account)\
-            \ asks for more than this server reads for such callers at once: sign\
-            \ in."
+            \ times per request), RPC's own job-size rule, the JSON form over its\
+            \ limit (ask for application/vnd.apache.arrow.stream), or a function that,\
+            \ with the functions it uses substituted, has more than 10,000 operations\
+            \ or is more than 250 levels deep (code too-many on functions[i].expression;\
+            \ simplify the function). Also when a caller who is not signed in (no\
+            \ token, or a login with no linked VCell account) asks for more than this\
+            \ server reads for such callers at once: sign in."
         "415":
           content:
             application/problem+json:
@@ -6068,9 +6075,9 @@ paths:
             \ Chombo or moving boundary (codes not-spatial, unsupported-format); a\
             \ variable without element values here (post-processing, contour: code\
             \ unsupported-variable); more elements in a region than its variable has\
-            \ values, or the field-values query's function limits (code too-many);\
-            \ and the function codes of queryFieldValues (expression-rejected, duplicate).\
-            \ The field data id is not a number (code invalid-id)."
+            \ values, or more than 50 functions (code too-many); and the function\
+            \ codes of queryFieldValues (expression-rejected, duplicate). The field\
+            \ data id is not a number (code invalid-id)."
         "401":
           content:
             application/problem+json:
@@ -6122,11 +6129,13 @@ paths:
             \ the answer would have more values than one response may carry (a line\
             \ scan: more samples than the server's JSON limit), the request would\
             \ read more values from storage than one request may (ask for fewer saved\
-            \ times per request), RPC's own job-size rule, or the JSON form over its\
-            \ limit (ask for application/vnd.apache.arrow.stream). Also when a caller\
-            \ who is not signed in (no token, or a login with no linked VCell account)\
-            \ asks for more than this server reads for such callers at once: sign\
-            \ in."
+            \ times per request), RPC's own job-size rule, the JSON form over its\
+            \ limit (ask for application/vnd.apache.arrow.stream), or a function that,\
+            \ with the functions it uses substituted, has more than 10,000 operations\
+            \ or is more than 250 levels deep (code too-many on functions[i].expression;\
+            \ simplify the function). Also when a caller who is not signed in (no\
+            \ token, or a login with no linked VCell account) asks for more than this\
+            \ server reads for such callers at once: sign in."
         "415":
           content:
             application/problem+json:
@@ -6698,9 +6707,11 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem request-too-large: a body over 1 MB (code too-many\
             \ on field body). Problem too-large: the reply needs more server memory\
-            \ than one read may hold. Also when a caller who is not signed in (no\
-            \ token, or a login with no linked VCell account) asks for more than this\
-            \ server reads for such callers at once: sign in."
+            \ than one read may hold, or the first row's located samples are more\
+            \ values than one reply (ask for fewer points or arrays). Also when a\
+            \ caller who is not signed in (no token, or a login with no linked VCell\
+            \ account) asks for more than this server reads for such callers at once:\
+            \ sign in."
         "415":
           content:
             application/problem+json:
@@ -7285,10 +7296,9 @@ paths:
             \ have the same name (code duplicate); a function does not parse, calls\
             \ a function it may not call, uses a name that is neither the results'\
             \ nor the query's, uses functions in a cycle, or cannot be evaluated on\
-            \ these results (code expression-rejected); more than 50 functions, or\
-            \ an expression too large or too deep (code too-many); and, as for getFieldValues,\
-            \ out-of-range, unknown-name (also for a function's domain), wrong-domain,\
-            \ unsupported-variable and not-spatial."
+            \ these results (code expression-rejected); more than 50 functions (code\
+            \ too-many); and, as for getFieldValues, out-of-range, unknown-name (also\
+            \ for a function's domain), wrong-domain, unsupported-variable and not-spatial."
         "401":
           content:
             application/problem+json:
@@ -7341,13 +7351,16 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem request-too-large: a body over 64 KB (code too-many\
-            \ on field body). Problem too-large: evaluating the functions would take\
-            \ more work than one request may (simplify the function), the JSON form\
-            \ would have more values than its limit (ask for application/vnd.apache.arrow.stream,\
-            \ or for one subdomain), or the field more values than one response may\
-            \ carry (export the results instead). Also when a caller who is not signed\
-            \ in (no token, or a login with no linked VCell account) asks for more\
-            \ than this server reads for such callers at once: sign in."
+            \ on field body). Problem too-large: a function that, with the functions\
+            \ it uses substituted, has more than 10,000 operations or is more than\
+            \ 250 levels deep (code too-many on functions[i].expression; simplify\
+            \ the function), evaluating the functions would take more work than one\
+            \ request may (simplify the function), the JSON form would have more values\
+            \ than its limit (ask for application/vnd.apache.arrow.stream, or for\
+            \ one subdomain), or the field more values than one response may carry\
+            \ (export the results instead). Also when a caller who is not signed in\
+            \ (no token, or a login with no linked VCell account) asks for more than\
+            \ this server reads for such callers at once: sign in."
         "415":
           content:
             application/problem+json:
@@ -8028,8 +8041,8 @@ paths:
             \ Chombo or moving boundary (codes not-spatial, unsupported-format); a\
             \ variable without element values here (post-processing, contour: code\
             \ unsupported-variable); more elements in a region than its variable has\
-            \ values, or the field-values query's function limits (code too-many);\
-            \ and the function codes of queryFieldValues (expression-rejected, duplicate)."
+            \ values, or more than 50 functions (code too-many); and the function\
+            \ codes of queryFieldValues (expression-rejected, duplicate)."
         "401":
           content:
             application/problem+json:
@@ -8088,11 +8101,13 @@ paths:
             \ the answer would have more values than one response may carry (a line\
             \ scan: more samples than the server's JSON limit), the request would\
             \ read more values from storage than one request may (ask for fewer saved\
-            \ times per request), RPC's own job-size rule, or the JSON form over its\
-            \ limit (ask for application/vnd.apache.arrow.stream). Also when a caller\
-            \ who is not signed in (no token, or a login with no linked VCell account)\
-            \ asks for more than this server reads for such callers at once: sign\
-            \ in."
+            \ times per request), RPC's own job-size rule, the JSON form over its\
+            \ limit (ask for application/vnd.apache.arrow.stream), or a function that,\
+            \ with the functions it uses substituted, has more than 10,000 operations\
+            \ or is more than 250 levels deep (code too-many on functions[i].expression;\
+            \ simplify the function). Also when a caller who is not signed in (no\
+            \ token, or a login with no linked VCell account) asks for more than this\
+            \ server reads for such callers at once: sign in."
         "415":
           content:
             application/problem+json:
@@ -9434,8 +9449,8 @@ paths:
             \ Chombo or moving boundary (codes not-spatial, unsupported-format); a\
             \ variable without element values here (post-processing, contour: code\
             \ unsupported-variable); more elements in a region than its variable has\
-            \ values, or the field-values query's function limits (code too-many);\
-            \ and the function codes of queryFieldValues (expression-rejected, duplicate)."
+            \ values, or more than 50 functions (code too-many); and the function\
+            \ codes of queryFieldValues (expression-rejected, duplicate)."
         "401":
           content:
             application/problem+json:
@@ -9495,11 +9510,13 @@ paths:
             \ the answer would have more values than one response may carry (a line\
             \ scan: more samples than the server's JSON limit), the request would\
             \ read more values from storage than one request may (ask for fewer saved\
-            \ times per request), RPC's own job-size rule, or the JSON form over its\
-            \ limit (ask for application/vnd.apache.arrow.stream). Also when a caller\
-            \ who is not signed in (no token, or a login with no linked VCell account)\
-            \ asks for more than this server reads for such callers at once: sign\
-            \ in."
+            \ times per request), RPC's own job-size rule, the JSON form over its\
+            \ limit (ask for application/vnd.apache.arrow.stream), or a function that,\
+            \ with the functions it uses substituted, has more than 10,000 operations\
+            \ or is more than 250 levels deep (code too-many on functions[i].expression;\
+            \ simplify the function). Also when a caller who is not signed in (no\
+            \ token, or a login with no linked VCell account) asks for more than this\
+            \ server reads for such callers at once: sign in."
         "415":
           content:
             application/problem+json:
@@ -9862,8 +9879,8 @@ paths:
             \ Chombo or moving boundary (codes not-spatial, unsupported-format); a\
             \ variable without element values here (post-processing, contour: code\
             \ unsupported-variable); more elements in a region than its variable has\
-            \ values, or the field-values query's function limits (code too-many);\
-            \ and the function codes of queryFieldValues (expression-rejected, duplicate)."
+            \ values, or more than 50 functions (code too-many); and the function\
+            \ codes of queryFieldValues (expression-rejected, duplicate)."
         "401":
           content:
             application/problem+json:
@@ -9923,11 +9940,13 @@ paths:
             \ the answer would have more values than one response may carry (a line\
             \ scan: more samples than the server's JSON limit), the request would\
             \ read more values from storage than one request may (ask for fewer saved\
-            \ times per request), RPC's own job-size rule, or the JSON form over its\
-            \ limit (ask for application/vnd.apache.arrow.stream). Also when a caller\
-            \ who is not signed in (no token, or a login with no linked VCell account)\
-            \ asks for more than this server reads for such callers at once: sign\
-            \ in."
+            \ times per request), RPC's own job-size rule, the JSON form over its\
+            \ limit (ask for application/vnd.apache.arrow.stream), or a function that,\
+            \ with the functions it uses substituted, has more than 10,000 operations\
+            \ or is more than 250 levels deep (code too-many on functions[i].expression;\
+            \ simplify the function). Also when a caller who is not signed in (no\
+            \ token, or a login with no linked VCell account) asks for more than this\
+            \ server reads for such callers at once: sign in."
         "415":
           content:
             application/problem+json:
@@ -15220,7 +15239,11 @@ components:
           type: string
         values:
           description: "The values (Float64: a number, null where missing, or \"NaN\"\
-            , \"Infinity\", \"-Infinity\")."
+            , \"Infinity\", \"-Infinity\"). Missing means outside the variable's domain,\
+            \ or a solver's no-value. On Chombo results a function's NaN is always\
+            \ sent as missing: Chombo cannot tell a value outside the domain from\
+            \ a NaN the expression produces inside it (0/0), so both are null here\
+            \ and cleared validity bits in Arrow."
           items:
             $ref: '#/components/schemas/Float64OrNull'
           type: array

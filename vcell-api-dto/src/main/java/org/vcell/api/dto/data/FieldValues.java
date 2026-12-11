@@ -48,7 +48,10 @@ public record FieldValues(
                 + "sent as the response's ETag.", example = "51be0f9a2c7d4e18")
         String valuesVersion,
         @Schema(required = true, description = "The values (Float64: a number, null where missing, or \"NaN\", "
-                + "\"Infinity\", \"-Infinity\").")
+                + "\"Infinity\", \"-Infinity\"). Missing means outside the variable's domain, or a solver's "
+                + "no-value. On Chombo results a function's NaN is always sent as missing: Chombo cannot tell a "
+                + "value outside the domain from a NaN the expression produces inside it (0/0), so both are null "
+                + "here and cleared validity bits in Arrow.")
         @Float64(nullable = true)
         List<Double> values) {
 }

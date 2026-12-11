@@ -324,6 +324,14 @@ public class ViewerDataResourceTest {
         }
 
         @Override
+        public FieldDataInputs fieldDataInputs(SimResampleInfoProvider id,
+                                               java.util.List<cbit.vcell.field.FieldFunctionArguments> calls)
+                throws DataAccessException {
+            touched.incrementAndGet();
+            return real.fieldDataInputs(fixtureId, calls);
+        }
+
+        @Override
         public StoredField readField(SimResampleInfoProvider id, String variable, double time, boolean function)
                 throws DataAccessException {
             touched.incrementAndGet();
@@ -977,6 +985,13 @@ public class ViewerDataResourceTest {
                     "cell/_coords", new String[]{"cell/RanC_cyt", "cell/C_cyt"}, pts, true, new int[]{0, 3, 7}),
                     FenicsBundleMapper.locatedFromDto(objectMapper.readValue(located.asString(),
                             org.vcell.api.dto.data.FenicsLocatedSamples.class)));
+            // CD-106: one located row over json-max-values is a reply-size cap, 413 too-large (it was 400
+            // invalid-value); a JSON cap of 2 values makes the first row too many
+            store.setBundleLimitsForTesting(128L << 20, FenicsBundleMapper.MAX_FILES_BYTES,
+                    (long) FenicsBundle.MAX_SAMPLE_VALUES, 0L, 2L);
+            assertProblem(post(Caller.BOB, job(sim) + "/fenics-bundle/located-samples/query", lq, "application/json"),
+                    413, ProblemType.TOO_LARGE);
+            store.setBundleLimitsForTesting(null, null, null);
         }
         assertReservationsReleased();
     }

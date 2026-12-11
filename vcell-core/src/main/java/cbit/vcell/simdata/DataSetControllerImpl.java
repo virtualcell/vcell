@@ -2198,7 +2198,12 @@ public double[] getDataSetTimes(VCDataIdentifier vcdID) throws DataAccessExcepti
 	}
 }
 
-private FieldDataIdentifierSpec[] getFieldDataIdentifierSpecs(
+/**
+ * The field data sets {@code fieldFuncArgumentsArr} name, looked up among {@code user}'s (the results' owner's)
+ * field data as evaluation looks them up ({@code fieldFunctionSubstitution}). Public for the /api/v2 field reader,
+ * which versions and reserves a function's field data before it reads it (CD-19).
+ */
+public FieldDataIdentifierSpec[] getFieldDataIdentifierSpecs(
 		FieldFunctionArguments[] fieldFuncArgumentsArr,User user) throws DataAccessException{
 
 	FieldDataIdentifierSpec[] fieldDataIdentifierSpecs = null;

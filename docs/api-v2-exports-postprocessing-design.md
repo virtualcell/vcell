@@ -1,7 +1,7 @@
 # API v2: thin v2 for exports (D17) and post-processing data (D18) (design)
 
 Status: **proposed 2026-12-07, decided 2026-12-09** (lead architect; every question in §10, EX-1 to EX-11 and PP-1
-to PP-7, is decided): EX-1 **against the recommendation** (one endpoint per format; request bodies grouped in five
+to PP-7, is decided; EX-11 reversed 2026-12-10, §10): EX-1 **against the recommendation** (one endpoint per format; request bodies grouped in five
 families, amended 2026-12-09; display masks computed by the server, 2026-12-09), EX-8 **against the
 recommendation** (new N5 under random keys at `/n5Data`, no token), the rest as recommended. Nothing here is built.
 
@@ -873,6 +873,12 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
 2. **Job table.** `vc_exportjob` DDL (approved 2026-12-09, EX-3; rehearsed on dev first, prod only with the lead
    architect's permission for the release; `database-design-patterns.md` DDL log),
    `ExportJobDbDriver`, the `site` filter, cleanup of rows after 90 days (core pods, as `EventLogCleanup`).
+   _Store built 2026-12-10, DDL not yet applied:_ `ExportJobTable`, `ExportJobDbDriver`, `ExportJobDBTopLevel`,
+   `ExportJobSqlTest` (both databases); the apply and undo scripts, rehearsed, in `database-design-patterns.md`'s DDL
+   log. Column names follow the schema's convention (`serverID`, `ownerRef`, `simRef`, `dataSimRef`, `createDate`, …).
+   **The idempotency key is never NULL** (`"none <id>"` for a request without one): Oracle treats `(owner, NULL)` twice
+   as a duplicate under a composite unique index. The active limit ignores jobs unchanged for 5 h, so a job lost with
+   its pod frees its slot.
 3. **DTOs and mappers** (vcell-api-dto, vcell-api-mapping): §4.2 and §5.2: the five family requests
    (`TableExportRequest`, `ImageExportRequest`, `AnimationExportRequest`, `VolumeExportRequest`,
    `N5ExportRequest`) ↔ `ExportSpecs` (selections against a mesh, the tables' simulations rebuilt as
@@ -1042,6 +1048,11 @@ signed-in Jan 5 desktops export over RPC and v1 as today, and 8.1 guests could n
 to close by Jan 5.
 
 _Decided 2026-12-09 (lead architect): EX-11: option (a). The exports server goes to dev as it is ready; the desktop switch comes after Jan 5._
+
+_Decided 2026-12-10 (lead architect): EX-11 reversed, now option (b)._ The exports desktop switch is aimed at the Jan 5, 2027
+release, in NS-6's form (aimed, not held), as part of the goal that the Jan 5 desktop makes no `/api/v0` call (plan
+§5.1.1). The switch's off position is RPC D17 with its v0 completion events; prod's setting is decided Dec 22–26.
+EX-10 is unchanged: `makeRemoteFile` stays live and in the wire gate while any Jan 5 desktop can switch exports off.
 
 **PP-1. Endpoint shape for post-processing.**
 (a) Three endpoints under `{job}/post-processing`, one per operation, indexed by the post-processing times (§5.1).

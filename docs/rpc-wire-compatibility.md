@@ -16,11 +16,36 @@ keep working against every later server, unless a release deliberately forces an
 It is interim. It ends when the remaining RPC paths move to thin `/api/v2` endpoints (plan Phase 6,
 [`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md)), which have a reviewed OpenAPI contract instead.
 
+**Which desktops it protects** (corrected 2026-12-10). Only desktops built from the baseline, the 2027-01-05 release,
+or later. It does not protect:
+
+- **8.1 desktops.** They are not supported after Jan 5: the cutover refuses them (`RELEASING.md`, "Moving prod to the
+  master line").
+- **Master-line builds older than the baseline** (dev and stage installs, 8.3.x). The fixtures and the reverse check
+  compare against the baseline only, so a change made before the baseline is cut can still break them; the
+  `RunningStateInfo` row below is an example.
+
+There is no minimum client version at the Jan 5 deployment (`VCELL_CLIENT_MINIMUM_VERSION` unset).
+
+**Since 2026-12-10 the gate matters only for groups still on their fallback.** The lead architect set the goal that
+the Jan 5 desktop makes no RPC call and no other `/api/v0` call (plan §5.1.1). RPC past Jan 5 is only a per-group
+fallback: the off position of that group's desktop switch. A Jan 5 desktop with every switch on sends nothing this
+gate covers.
+
+The gate still matters for each group whose switch is off on some site, or can be turned off in a user's `vmoptions`.
+Its methods stay in `LIVE_METHODS` until `VCELL_CLIENT_MINIMUM_VERSION` passes a release whose desktop no longer has
+that group's RPC code (EX-10, PP-5, VD-6). Two exceptions leave `LIVE_METHODS` when their PRs merge:
+
+- the testing framework's calls, because its desktop UI is removed;
+- the dictionary's calls, because the dictionary is ported to v2 (plan D-21, amended 2026-12-10).
+
 ## What is on the wire
 
 The **live** scope: the RPC methods a current desktop still calls (simulation results, export, the field viewer,
 `getSpecialUsers`, and sched's `getSimpleJobStatus` for the job queries no `/api/v2` endpoint answers), plus the
-shelved reaction-database and testing-framework calls, which stay live until those features are hidden. The list, and
+shelved reaction-database and testing-framework calls, which stay live until those features are hidden (_2026-12-10:_
+the testing framework's desktop UI is removed and the dictionary is ported to v2 before the release candidate, so both
+leave the live scope then). The list, and
 the class closure that follows from it, are in
 `vcell-server/src/test/java/cbit/vcell/message/rpcwire/RpcWireConfig.java`. At the baseline the closure had 248
 classes: 195 VCell classes with a stream descriptor, 23 enums, 5 interfaces, 21 JDK classes and 4 classes that are
@@ -30,7 +55,8 @@ already computed, so the wire did not change. (Two exceptions outside the closur
 2026-12-09 (it had been left out by mistake) and brought the closure to 292 classes (229 with a stream descriptor,
 32 enums, 5 interfaces, 22 JDK, 4 not serializable) and 34 more pins, 220 in all.
 
-Older desktops (8.1 and earlier master-line builds) call more methods (`RpcMethodAllowlist`); they are not covered.
+Older desktops (8.1 and earlier master-line builds) call more methods (`RpcMethodAllowlist`); they are not covered. 8.1
+desktops, and master-line builds before 8.3.5.02, are refused at the Jan 5 cutover (`RELEASING.md`).
 
 ## Safe without a forced update
 
