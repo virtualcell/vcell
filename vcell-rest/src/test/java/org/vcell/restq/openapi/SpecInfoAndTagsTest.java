@@ -41,8 +41,11 @@ public class SpecInfoAndTagsTest {
                 "Exports", "Field data", "Dictionary", "Users & accounts", "Support", "Server", "Admin"), ApiV2.TAG_ORDER,
                 "tag names are frozen (CD-108); Dictionary added with the dictionary's port (database-families §2.9); Support by CD-118;"
                         + " Exports in style §5.1's place, with its v2 operations");
+        // every tag the spec declares is in TAG_ORDER: TagOrderFilter puts an unlisted one after Admin
         List<String> all = spec.getTags().stream().map(io.swagger.v3.oas.models.tags.Tag::getName).collect(Collectors.toList());
-        assertEquals("Admin", all.get(all.size() - 1), "Admin last (style §5.1, CD-108): a tag after it is missing from ApiV2.TAG_ORDER; " + all);
+        assertEquals(List.of(), all.stream().filter(t -> !ApiV2.TAG_ORDER.contains(t)).collect(Collectors.toList()),
+                "tags declared but missing from ApiV2.TAG_ORDER (they would follow Admin)");
+        assertEquals(ApiV2.TAG_ORDER, all, "every declared tag, in TAG_ORDER's order: Admin last (style §5.1, CD-108)");
     }
 
     @Test
