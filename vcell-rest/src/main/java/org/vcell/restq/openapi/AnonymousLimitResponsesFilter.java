@@ -25,8 +25,8 @@ import org.vcell.restq.v2.meta.VersionResource;
  * service-unavailable}, each with its {@code Retry-After} header. An operation that already documents a {@code 503}
  * (an unavailable dependency) keeps its description, extended with the anonymous capacity, and gains the header if it
  * lacks it. The answers come from a filter in front of the endpoints ({@link org.vcell.restq.limits.AnonymousLimitFilter}),
- * so they are added here rather than annotated on each endpoint. The numbers are published in the 429's text (D20-8:
- * no {@code RateLimit} headers). The operation's responses are kept sorted by status.
+ * so they are added here rather than annotated on each endpoint. The 429's text names the kinds of limit but no numbers
+ * (CD-109; D20-8: no {@code RateLimit} headers). The operation's responses are kept sorted by status.
  */
 @OpenApiFilter(OpenApiFilter.RunStage.BUILD)
 public class AnonymousLimitResponsesFilter implements OASFilter {
@@ -35,10 +35,15 @@ public class AnonymousLimitResponsesFilter implements OASFilter {
     static final String UNAVAILABLE = "503";
     static final String RETRY_AFTER = "Retry-After";
 
+    /**
+     * No numbers (contract-defaults CD-109, lead architect 2026-12-10): the limits are settings of each server, and a
+     * number here went stale in 71 copies (CD-112) and churned all three generated clients on every change.
+     */
     static final String TOO_MANY_DESCRIPTION = "Problem too-many-requests: an anonymous caller (no token, or a login with "
-            + "no linked VCell account) is over its share of this server, per client address: about 120 requests in a "
-            + "burst, 3 a second and 3,000 an hour, 64 at once (per server instance; heavier requests cost more). The "
-            + "member 'reason' says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in.";
+            + "no linked VCell account) is over its share of this server, per client address: a burst of requests, a "
+            + "rate a second or an hour, or a number of requests at once. The limits are this server's settings (per "
+            + "server instance; heavier requests cost more). The member 'reason' says which: rate, hourly or "
+            + "concurrency. Wait Retry-After seconds and retry, or sign in, which removes these limits.";
     static final String UNAVAILABLE_DESCRIPTION = "Problem service-unavailable: this server's capacity for anonymous "
             + "callers is full. Retry after Retry-After seconds, or sign in.";
     static final String UNAVAILABLE_ADDITION = " Also when this server's capacity for anonymous callers is full "

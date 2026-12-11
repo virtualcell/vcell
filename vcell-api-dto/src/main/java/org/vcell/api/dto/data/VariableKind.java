@@ -15,7 +15,7 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
         + "point; from post-processing; or 'undetermined' for a function whose type could not be determined. A "
         + "client must accept values it does not know.",
         enumeration = {"volume", "membrane", "contour", "volume-region", "membrane-region", "contour-region",
-                "nonspatial", "point", "postprocessing", "undetermined"})
+                "nonspatial", "point", "post-processing", "undetermined"})
 public enum VariableKind {
 
     VOLUME("volume"),
@@ -26,7 +26,7 @@ public enum VariableKind {
     CONTOUR_REGION("contour-region"),
     NONSPATIAL("nonspatial"),
     POINT("point"),
-    POSTPROCESSING("postprocessing"),
+    POST_PROCESSING("post-processing"),
     /** Sent by the server: a function whose type could not be determined. */
     UNDETERMINED("undetermined"),
     /** Client side only: a value this client does not know. Never sent by the server. */

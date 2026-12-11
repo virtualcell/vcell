@@ -315,8 +315,8 @@ public class PostProcessingResource {
             + "toTimeIndex is missing, or a variable has no index (code required); indices is not one list per "
             + "variable, an index is negative, or step is below 1 (code invalid-value); a time index outside the "
             + "post-processing times, toTimeIndex before fromTimeIndex, or an index outside its image's pixels (code "
-            + "out-of-range); a variable that is not an image of the post-processing results (code unknown-name); more "
-            + "than 16 variables or 65,536 indices, or a body over 64 KB (code too-many)." + NO_OUTPUT,
+            + "out-of-range); a variable that is not an image of the post-processing results (code unknown-name)."
+            + NO_OUTPUT,
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "401", description = VtuResource.UNAUTHENTICATED,
             headers = @Header(name = "WWW-Authenticate", description = "Bearer", schema = @Schema(type = SchemaType.STRING)),
@@ -330,9 +330,10 @@ public class PostProcessingResource {
     @APIResponse(responseCode = "411", description = "Problem about:blank: the request has no Content-Length (a chunked "
             + "body); send the body with its length.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
-    @APIResponse(responseCode = "413", description = "Problem too-large: the answer would have more values than one "
-            + "response may carry, the request would read more values from storage than one request may (ask for fewer "
-            + "times or variables), or the JSON form over its limit (ask for application/vnd.apache.arrow.stream)."
+    @APIResponse(responseCode = "413", description = "Problem request-too-large: more than 16 variables or 65,536 "
+            + "indices, or a body over 64 KB (code too-many). Problem too-large: the answer would have more values than "
+            + "one response may carry, the request would read more values from storage than one request may (ask for "
+            + "fewer times or variables), or the JSON form over its limit (ask for application/vnd.apache.arrow.stream)."
             + DataShare.ANONYMOUS_TOO_LARGE_DESCRIPTION,
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "415", description = "Problem about:blank: the body is not application/json.",
@@ -351,13 +352,20 @@ public class PostProcessingResource {
             @Context HttpHeaders headers) throws DataAccessException, SQLException {
         requireServed();
         BulkRepresentations.Form form = representations.negotiate(headers);
-        List<FieldError> errors = new ArrayList<>();
         long bodyBytes = routingContext.request().bytesRead();
         if (bodyBytes > ClientFunctions.MAX_BODY_BYTES) {
             // a Content-Length understating the body (the filter checked the declared length)
-            errors.add(PostProcessingMapper.bodyTooLarge(bodyBytes));
+            throw TimeSeriesResource.requestTooLarge(List.of(PostProcessingMapper.bodyTooLarge(bodyBytes)));
         }
-        errors.addAll(PostProcessingMapper.validateQuery(query));
+        // every size cap is 413 request-too-large (CD-48 with CD-106): the body, 16 variables, 65,536 indices
+        List<FieldError> errors = new ArrayList<>();
+        List<FieldError> caps = new ArrayList<>();
+        for (FieldError e : PostProcessingMapper.validateQuery(query)) {
+            (ClientFunctions.TOO_MANY.equals(e.code()) ? caps : errors).add(e);
+        }
+        if (!caps.isEmpty()) {
+            throw TimeSeriesResource.requestTooLarge(caps);
+        }
         ResolvedDataset dataset = NonSpatialTablesResource.resolve(callers, securityIdentity, store, anonymousReads,
                 simulationId, jobIndex, errors);
         HeldRead<PostProcessingTimeSeries> read = FenicsBundleResource.held(routingContext,

@@ -617,6 +617,14 @@ public class TimeSeriesResourceTest {
         post(Caller.BOB, sim, "time-series", JSON, q).then().statusCode(200);
         store.setTimeSeriesLimitsForTesting(1L << 24, 4 * read, 100_000L);
         post(Caller.ANONYMOUS, sim, "time-series", JSON, q).then().statusCode(200);
+        // CD-42 with CD-106: a line scan's reply is JSON only, so over json-max-values (reachable only below 65,536,
+        // the points cap) it is 413 too-large, not 400 too-many; at the limit it is served
+        LineScanQuery scan = new LineScanQuery("0", 0, "C_cyt", LineScanSelection.VOLUME,
+                new IndexPoints(IndexPoints.KIND, List.of(5050, 5051, 5052), null), null);
+        store.setTimeSeriesLimitsForTesting(1L << 24, 1L << 27, 2L);
+        FieldValuesResourceTest.assertProblem(post(Caller.BOB, sim, "line-scan", JSON, scan), 413, ProblemType.TOO_LARGE);
+        store.setTimeSeriesLimitsForTesting(1L << 24, 1L << 27, 3L);
+        post(Caller.BOB, sim, "line-scan", JSON, scan).then().statusCode(200);
         assertReservationsReleased();
     }
 

@@ -663,9 +663,6 @@ public class PostProcessingResourceTest {
                 {new PostProcessingTimeSeriesQuery(List.of(v), List.of(List.of(0)), 0, last + 1, null), PostProcessingMapper.TO_TIME_INDEX, FieldError.OUT_OF_RANGE},
                 {new PostProcessingTimeSeriesQuery(List.of(v), List.of(List.of(pixels)), 0, 0, null), PostProcessingMapper.INDICES, FieldError.OUT_OF_RANGE},
                 {new PostProcessingTimeSeriesQuery(List.of("noSuchImage"), List.of(List.of(0)), 0, 0, null), PostProcessingMapper.VARIABLES, FieldValuesMapper.UNKNOWN_NAME},
-                {new PostProcessingTimeSeriesQuery(java.util.Collections.nCopies(PostProcessingMapper.MAX_VARIABLES + 1, v),
-                        java.util.Collections.nCopies(PostProcessingMapper.MAX_VARIABLES + 1, List.of(0)), 0, 0, null),
-                        PostProcessingMapper.VARIABLES, ClientFunctions.TOO_MANY},
         };
         for (Object[] c : cases) {
             Response r = post(Caller.BOB, query(sim), c[0], "application/json");
@@ -675,6 +672,12 @@ public class PostProcessingResourceTest {
             assertTrue(fields.stream().anyMatch(f -> f.startsWith((String) c[1])) && codes.contains((String) c[2]),
                     c[0] + ": " + r.asString());
         }
+        // more than 16 variables: a size cap, 413 request-too-large (CD-48 with CD-106), not 400
+        Response many = post(Caller.BOB, query(sim), new PostProcessingTimeSeriesQuery(
+                java.util.Collections.nCopies(PostProcessingMapper.MAX_VARIABLES + 1, v),
+                java.util.Collections.nCopies(PostProcessingMapper.MAX_VARIABLES + 1, List.of(0)), 0, 0, null), "application/json");
+        assertProblem(many, 413, ProblemType.REQUEST_TOO_LARGE);
+        assertFieldError(many, PostProcessingMapper.VARIABLES, ClientFunctions.TOO_MANY);
         // toTimeIndex before fromTimeIndex, when there are two times
         if (last >= 1) {
             Response r = post(Caller.BOB, query(sim), new PostProcessingTimeSeriesQuery(List.of(v), List.of(List.of(0)), 1, 0, null),
@@ -685,12 +688,12 @@ public class PostProcessingResourceTest {
     }
 
     @Test
-    public void aBodyOver64KBIs400TooMany() throws Exception {
+    public void aBodyOver64KBIs413RequestTooLarge() throws Exception {
         KeyValue sim = bobsSimulation();
         List<Integer> many = IntStream.range(0, 20_000).boxed().toList();
         Response r = post(Caller.BOB, query(sim), new PostProcessingTimeSeriesQuery(List.of("fluor"), List.of(many), 0, 0, null),
                 "application/json");
-        assertProblem(r, 400, ProblemType.VALIDATION_FAILED);
+        assertProblem(r, 413, ProblemType.REQUEST_TOO_LARGE);
         assertFieldError(r, "body", ClientFunctions.TOO_MANY);
         assertEquals(0, storage.touched.get(), "refused before storage");
     }

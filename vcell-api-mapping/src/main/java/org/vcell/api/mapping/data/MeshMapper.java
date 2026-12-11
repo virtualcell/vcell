@@ -520,7 +520,7 @@ public final class MeshMapper {
     // ------------------------------------------------------------------ request validation (design §2.6)
 
     /** {@code validation-failed} code: the mesh is not served by v2 (Chombo, FM-8), or has no element tables. */
-    public static final String UNSUPPORTED_MESH = "unsupported-mesh";
+    public static final String UNSUPPORTED_MESH = org.vcell.api.dto.problem.FieldError.UNSUPPORTED_MESH;
 
     /**
      * The membrane columns a request's {@code columns} parameter names (comma-separated, in any order; each

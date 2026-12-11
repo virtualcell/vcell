@@ -1442,13 +1442,19 @@ public class SimulationDataStore {
     /** {@link #setBundleLimitsForTesting(Long, Long, Long)} with a {@code mesh-cache-bytes} of its own; the new reader. */
     public FenicsBundleReader setBundleLimitsForTesting(Long fileMaxBytes, Long filesMaxBytes, Long sampleMaxValues,
                                                         long meshCache) {
+        return setBundleLimitsForTesting(fileMaxBytes, filesMaxBytes, sampleMaxValues, meshCache, jsonMaxValues);
+    }
+
+    /** {@link #setBundleLimitsForTesting(Long, Long, Long, long)} with a {@code json-max-values} of its own. */
+    public FenicsBundleReader setBundleLimitsForTesting(Long fileMaxBytes, Long filesMaxBytes, Long sampleMaxValues,
+                                                        long meshCache, long jsonMax) {
         synchronized (this) {
             FenicsBundleReader previous = bundleReader;
             if (previous != null) {
                 previous.clearMeshCache();   // gives its retained bytes back before a replacement keeps its own
             }
             bundleReader = fileMaxBytes == null ? null : new FenicsBundleReader(this::storage, this::workers,
-                    () -> fieldReader().reservations(), fileMaxBytes, jsonMaxValues, filesMaxBytes, sampleMaxValues,
+                    () -> fieldReader().reservations(), fileMaxBytes, jsonMax, filesMaxBytes, sampleMaxValues,
                     meshCache);
             return bundleReader;
         }

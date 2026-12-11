@@ -796,6 +796,46 @@ public class FieldValuesResourceTest {
     }
 
     /**
+     * CD-14 (2), lead architect 2026-12-10: outside its domain a Chombo function's value is missing (null in JSON, a
+     * cleared validity bit in Arrow), as on finite volume, never "NaN". Negative control: before the change the same
+     * reads sent "NaN" there (DSI evaluates the function with NaN for its arguments' sentinel), so this test failed;
+     * and the values that are present still equal RPC's (the equivalence test above).
+     */
+    @Test
+    public void aChomboFunctionIsMissingOutsideItsDomainNotNaN() throws Exception {
+        use(fixture("CHOMBO"));
+        KeyValue sim = bobsSimulation();
+        DatasetInfo info = info(sim);
+        int last = info.times().size() - 1;
+        int functions = 0;
+        int missingSeen = 0;
+        for (DatasetVariable v : info.variables()) {
+            if (!v.function() || !FieldValuesMapper.FIELD_KINDS.contains(v.kind())) {
+                continue;
+            }
+            String path = fieldValues(sim, 0, v.name(), Integer.toString(last), null);
+            Response r = as(Caller.BOB).accept("application/json").get(path);
+            if (r.statusCode() != 200) {
+                continue;   // a function RPC cannot evaluate either (the equivalence test checks those)
+            }
+            functions++;
+            FieldValues fromJson = json(r);
+            FieldValues fromArrow = arrow(Caller.BOB, path);
+            assertEquals(withoutVersion(fromJson), withoutVersion(fromArrow), v.name() + ": JSON and Arrow");
+            for (Double value : fromJson.values()) {
+                if (value == null) {
+                    missingSeen++;
+                } else {
+                    assertFalse(value.isNaN(), v.name() + ": a Chombo function sends no NaN; missing is null");
+                }
+            }
+        }
+        assertTrue(functions > 0, "the Chombo fixture has functions with field values");
+        assertTrue(missingSeen > 0, "not vacuous: some Chombo function has values outside its domain");
+        assertReservationsReleased();
+    }
+
+    /**
      * Null when {@code actual} equals {@code expected} at every element not in {@code skip}, bit for bit (any NaN equal
      * to any NaN: RPC and the desktop fill both use {@code Double.NaN}); else the first difference.
      */

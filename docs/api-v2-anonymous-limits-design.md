@@ -831,7 +831,9 @@ silent are listed below, for the lead architect to confirm or overrule._
    is not logged at `ERROR` as other `5xx` are: it is capacity by design, logged per window.
 7. **v1 paths get the same `application/problem+json` bodies for `429` and `503`** (v1 had no `429`). Documenting
    problem responses on v1 operations also makes the generated clients send `Accept: application/json,
-   application/problem+json` on them.
+   application/problem+json` on them. _Kept 2026-12-10 (lead architect, contract defaults CD-113); v1 is retiring.
+   The v1 operations' `429` and `503` in `tools/openapi.yaml` document the problem bodies; every other v1 error keeps
+   `VCellHTTPError`._
 8. **Tests run in `observe`** (`%test.vcell.api.anonymous.limits=observe`): every test request is classified and
    counted, none refused. The limiter's own tests set `enforce` (and `observe`, `off`) with small numbers (burst 10 at
    0.01/s, hourly 15, 2 per address, 4 per pod).

@@ -117,9 +117,9 @@ with vcell_client.ApiClient(configuration) as api_client:
     # Create an instance of the API class
     api_instance = vcell_client.AdminApi(api_client)
     compute_host = 'compute_host_example' # str | Only jobs that ran on this compute host, ignoring case. (optional)
-    cursor = 'cursor_example' # str | Where the page starts: the nextCursor of the previous page, exactly as received, with the same filters. Omit for the first page. (optional)
+    cursor = 'cursor_example' # str | Where the page starts: the nextCursor of the previous page, exactly as received, with the same filters. Omit for the first page. A short or empty page does not mean the list has ended; a null nextCursor does. (optional)
     has_data = True # bool | Only jobs that have (true) or have not (false) written results that can be read. (optional)
-    limit = 100 # int | The most jobs on one page, from 1 to 500. (optional) (default to 100)
+    limit = 100 # int | The most jobs on one page, from 1 to 500. A page can hold fewer, even none, and still have a nextCursor: page until nextCursor is null. (optional) (default to 100)
     simulation_id = 'simulation_id_example' # str | Only jobs of this simulation. (optional)
     site = 'REL' # str | Only jobs of this VCell site, ignoring case. (optional)
     state = [vcell_client.JobState()] # List[JobState] | Only jobs in one of these states; repeat the parameter for several (state=running&state=queued). Default: all states. (optional)
@@ -144,9 +144,9 @@ with vcell_client.ApiClient(configuration) as api_client:
 Name | Type | Description  | Notes
 ------------- | ------------- | ------------- | -------------
  **compute_host** | **str**| Only jobs that ran on this compute host, ignoring case. | [optional] 
- **cursor** | **str**| Where the page starts: the nextCursor of the previous page, exactly as received, with the same filters. Omit for the first page. | [optional] 
+ **cursor** | **str**| Where the page starts: the nextCursor of the previous page, exactly as received, with the same filters. Omit for the first page. A short or empty page does not mean the list has ended; a null nextCursor does. | [optional] 
  **has_data** | **bool**| Only jobs that have (true) or have not (false) written results that can be read. | [optional] 
- **limit** | **int**| The most jobs on one page, from 1 to 500. | [optional] [default to 100]
+ **limit** | **int**| The most jobs on one page, from 1 to 500. A page can hold fewer, even none, and still have a nextCursor: page until nextCursor is null. | [optional] [default to 100]
  **simulation_id** | **str**| Only jobs of this simulation. | [optional] 
  **site** | **str**| Only jobs of this VCell site, ignoring case. | [optional] 
  **state** | [**List[JobState]**](JobState.md)| Only jobs in one of these states; repeat the parameter for several (state&#x3D;running&amp;state&#x3D;queued). Default: all states. | [optional] 

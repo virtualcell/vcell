@@ -14,6 +14,46 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+### Changed
+- `/api/v2` contract rulings of 2026-12-10 (`docs/api-v2-contract-defaults.md`, PR #2537): the contract's open
+  defaults are settled before it freezes for the Jan 5 release. Wire changes are listed under Notes for API consumers.
+- `/api/v2` data: outside its domain, a Chombo function's value is now missing (`null` in JSON, a cleared Arrow
+  validity bit), as on finite-volume results; it was NaN. Chombo results cannot tell that from a NaN the expression
+  produces inside the domain, so every NaN of a Chombo function is sent as missing (stated in the schema). The desktop is unaffected (it fills missing Chombo values
+  with NaN, as RPC returns them).
+
+### Fixed
+- API v2: a function that reads field data (`vcField`), stored with the results or defined in a query, now reserves
+  the memory of resampling a field data set larger than the results' mesh (GET and `POST …/field-values/query`, time
+  series and line scans), and its cached values and `ETag` change when the field data set it reads is replaced under the same
+  name. Before, the resampled set's own block was not counted, and a replaced set could be served from the field cache
+  for up to 20 minutes (CD-19).
+
+### Notes for API consumers
+- `/api/v2` (breaking, dev and stage only): `VariableKind`'s value `postprocessing` is now `post-processing`, spelled
+  as in `FunctionOrigin` and `VtuDomainKind`. A client built before this reads the new value as `unknown`. An older
+  8.3.x dev or stage desktop then lists a simulation's post-processing variables as variables of unknown type in the
+  results viewer's variable list (its Post Processing tab is unaffected); prod 8.1 desktops do not use `/api/v2`.
+- `/api/v2` (breaking): every size or work cap answers `413`. A field-values query body over 64 KB
+  (`…/field-values/query`, on simulations and on field data) and a 3D-viewer bundle query body over 1 MB are now
+  `413 request-too-large` with `errors[{field: "body", code: "too-many"}]` (were `400 too-many`); a client function
+  over the work limit (`vcell.api.data.function-max-work`) and a 3D-viewer samples query whose one JSON row is more
+  values than one JSON reply are now `413 too-large` (were `400 too-many` and `400 invalid-value`). So are a client
+  function over the complexity limit (10,000 operations or 250 levels with its functions substituted; `errors` still
+  names the function with code `too-many`) and a located-samples query whose first row is more values than one reply
+  (were `400`). `400
+  too-many` remains for counts inside a request of valid size (more than 50 functions, too many indices). A line
+  scan over the server's JSON limit (`json-max-values`, unreachable at the default 100,000) is now `413 too-large`.
+- `/api/v2`: the `errors[].code` values are catalogued (`FieldError` constants; the full list is in the spec's
+  `FieldError.code` description and style guide §9.3). No code changed.
+- `/api/v2`: the anonymous `429` text no longer quotes numbers; the member `reason` (`rate`, `hourly`, `concurrency`)
+  says which limit applied.
+- Spec: `info.version` is now `2.0.0` (was `1.0.1`; style guide §6.1's scheme) and the placeholder `termsOfService`
+  is removed. Generated clients show it in their READMEs and file headers only; their package versions are unchanged.
+  The ten v2 tags keep their names (they are class names in the generated clients) and are declared in a fixed order,
+  Simulation data after Simulations and Admin last. Description text added: `no-results` 404s, JSON or Arrow
+  negotiation on bulk reads, `FieldValues.kind`, short pages on job and reference listings, run-request retention.
+
 ## [8.3.11.01] - 2026-12-10
 
 **Highlights.** `/api/v2` now serves time series, region statistics and line scans of finite-volume, Chombo and

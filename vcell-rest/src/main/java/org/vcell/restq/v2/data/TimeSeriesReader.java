@@ -303,16 +303,20 @@ public final class TimeSeriesReader {
                 if (!errors.isEmpty()) {
                     throw invalid(errors);
                 }
+                // at most MAX_POINTS samples (65,536), refused 413 before this (TS-6). The reply is JSON only, so it is
+                // also held to json-max-values: unreachable at the default (100,000), reachable if a site lowers it; a
+                // reply-size cap, so 413 too-large (CD-42, CD-106; it was 400 too-many)
                 int samples = query.samples().indices().size();
                 if (samples > jsonMaxValues) {
-                    throw invalid(List.of(TimeSeriesMapper.fieldError(LineScanMapper.SAMPLES + ".indices", ClientFunctions.TOO_MANY,
-                            "A line scan has at most " + jsonMaxValues + " samples; it has " + samples + ".")));
+                    throw new ProblemException(ProblemType.TOO_LARGE, "A line scan's reply has at most " + jsonMaxValues
+                            + " samples; this one has " + samples + ". Ask for fewer samples.");
                 }
                 DatasetVariable v = FieldValuesMapper.variableOf(p.info, query.variable());
                 // the block is read whole (a function evaluated over the whole field, its arguments' blocks besides)
                 long read = valuesReadPerTime(p, v);
                 requireWorkWithin(read, dataset.share());
-                reservation.resize(8 * read + heldBytes(samples, BulkRepresentations.Form.JSON));
+                reservation.resize(8 * read + heldBytes(samples, BulkRepresentations.Form.JSON)
+                        + resamplingBytes(dataset, p, List.of(query.variable())));
                 double time = p.info.times().get(query.timeIndex());
                 double[] values = storage.get().lineScan(dataset.dataIdentifier(), query.variable(), time,
                         LineScanMapper.volumeSelection(query), LineScanMapper.selectionType(v.kind()),
@@ -419,6 +423,7 @@ public final class TimeSeriesReader {
         }
         // the special path holds a whole field per variable at a time besides the answer; the indexed path RPC's estimate
         p.planMemory = plan.special() ? 8 * perTime : plan.memory();
+        p.planMemory = saturatingAdd(p.planMemory, resamplingBytes(dataset, p, distinct));
         return read;
     }
 
@@ -447,6 +452,26 @@ public final class TimeSeriesReader {
             }
         }
         return nan;
+    }
+
+    /**
+     * CD-19: the bytes of the field data sets the functions among {@code names} read whose resampled file is missing:
+     * evaluation resamples each (on the first time it reads) and holds the set's block beside the resampled array, which
+     * {@link #valuesReadPerTime} counts.
+     */
+    private long resamplingBytes(ResolvedDataset dataset, Prepared p, java.util.Collection<String> names)
+            throws DataAccessException {
+        List<cbit.vcell.field.FieldFunctionArguments> calls = new ArrayList<>();
+        for (String name : names) {
+            for (cbit.vcell.field.FieldFunctionArguments call : FieldReader.fieldDataCalls(p.info,
+                    FieldValuesMapper.variableOf(p.info, name))) {
+                if (!calls.contains(call)) {
+                    calls.add(call);
+                }
+            }
+        }
+        long values = FieldReader.fieldDataInputs(storage.get(), dataset.dataIdentifier(), calls).resamplingValues();
+        return saturatingMultiply(8, values);
     }
 
     private static long valuesReadPerTime(Prepared p, DatasetVariable v) {
@@ -498,7 +523,7 @@ public final class TimeSeriesReader {
     }
 
     static ProblemException invalid(List<FieldError> errors) {
-        return new ProblemException(ProblemType.VALIDATION_FAILED, errors.get(0).message(), errors);
+        return TimeSeriesResource.validationFailed(errors);
     }
 
     private <T> T onStorage(ResolvedDataset dataset, String what, Callable<T> read) throws DataAccessException {

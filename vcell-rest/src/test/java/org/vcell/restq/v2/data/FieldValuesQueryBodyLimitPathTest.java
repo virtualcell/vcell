@@ -8,7 +8,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Which body limit a query path gets: the post-processing time-series query shares the time series' suffix, so the
- * filter checks it first (docs/api-v2-exports-postprocessing-design.md §5.3: 64 KB, {@code 400 too-many}).
+ * filter checks it first (docs/api-v2-exports-postprocessing-design.md §5.3: 64 KB, {@code 413 request-too-large}, CD-106).
  */
 @Tag("Fast")
 public class FieldValuesQueryBodyLimitPathTest {

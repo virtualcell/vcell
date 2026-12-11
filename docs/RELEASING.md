@@ -379,7 +379,8 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
    desktops that are not signed in can view public spatial results from day one (non-spatial ones: parity is not met unless the non-spatial desktop switch (NS-6) meets its dev budget before the RC cut (~Dec 29); otherwise a patch follows; see item 13). It said before: "`false` until
    D-20's rate limits exist" (DM-22). Turning it off again alone is always safe (D-20 design §6.2).
 4. **The event-volume measurement:** the event log's rows per minute
-   ([`api-v2-run-control-design.md`](api-v2-run-control-design.md) §5.4), recorded in run-control §3.
+   ([`api-v2-run-control-design.md`](api-v2-run-control-design.md) §5.4), recorded in run-control §3. It sets the
+   per-job progress interval (30 s today), left open by the lead architect until then (contract defaults CD-78).
 5. **The check of sched's 2 s event-insert timeout on the real Oracle path:** whether the route from sched to
    prod's database carries out-of-band breaks
    ([`sched-event-log-proposal.md`](sched-event-log-proposal.md) §3.7). Dev's reading (2026-12-06) is in §3.7,
@@ -391,7 +392,10 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
    (issue #2369). _Done: #2369 closed 2026-12-04._
 8. **`QUARKUS_OIDC_APPLICATION_TYPE=service` in prod's `rest.env`** (prod runs `hybrid`), so an anonymous request to
    an authenticated `/api/v2` endpoint gets `401`, not a `302` redirect. Dev switched in vcell-fluxcd #74
-   (2026-12-02); see [`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md) AA-9.
+   (2026-12-02); see [`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md) AA-9. _Approved for
+   prod 2026-12-10 (lead architect, contract defaults CD-119): the setting is in vcell-fluxcd #75 (422b870, approval noted in 9f171a0), so it
+   goes live when #75 merges at the cutover. After Flux applies it, check that a signed-out
+   `curl -si https://vcell.cam.uchc.edu/api/v2/users/me` answers `401` with a problem body, not a `302`._
 9. **vcell-rest availability on prod:** at least 2 replicas and the `RollingUpdate` strategy for rest (prod runs one
    replica with `Recreate`), with the cursor-key check of step 4 above. The desktop has no fallback (plan D-25), so a
    vcell-rest outage is a desktop outage (plan §9; decision D, 2026-12-03). The readiness probe uses
