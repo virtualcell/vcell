@@ -72,7 +72,7 @@ VCELL_CLIENT_APPID=$(grep VCELL_CLIENT_APPID "$local_config_file" | cut -d"=" -f
 # Per-site client feature gates; the per-site values are set in serverconfig-uch.sh. A config file
 # written before a gate existed has no such key: fall back to that gate's behaviour in those releases
 # (true for the field viewer and FEniCSx, false for the 3D viewer's data, non-spatial results and time series over
-# /api/v2 and for the events and identity switches), never to an empty
+# /api/v2 and for the events, identity and dictionary switches), never to an empty
 # string, which would ship an empty -Dvcell.*= in the vmoptions.
 read_gate() {
   local value

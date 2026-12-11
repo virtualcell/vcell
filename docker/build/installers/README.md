@@ -10,7 +10,7 @@ the values from the site config file that `docker/swarm/serverconfig-uch.sh` wri
 
 ## Client feature gates
 
-Seven features are switched on or off in each installer's launcher `vmoptions`:
+Eight features are switched on or off in each installer's launcher `vmoptions`:
 
 | Feature | vmoption | install4j compiler variable | site config key |
 |---|---|---|---|
@@ -25,19 +25,19 @@ Seven features are switched on or off in each installer's launcher `vmoptions`:
 
 The values are fixed when the installer is built; they are not server settings.
 
-| Site | Field viewer | FEniCSx | 3D viewer data over v2 | Non-spatial results over v2 | Events from v2 only | Time series over v2 | Identity from v2 |
-|---|---|---|---|---|---|---|---|
-| `rel` (prod) | on | on | **off** (decided at the Dec 29 release candidate) | **off** (decided at the Dec 29 release candidate) | **off** (decided at the Dec 29 release candidate) | off | **off** (decided at the Dec 29 release candidate) |
-| `alpha` (dev), `test` (stage) | on | on | on | on | on | on | on |
+| Site | Field viewer | FEniCSx | 3D viewer data over v2 | Non-spatial results over v2 | Events from v2 only | Time series over v2 | Identity from v2 | Dictionary over v2 |
+|---|---|---|---|---|---|---|---|---|
+| `rel` (prod) | on | on | **off** (decided at the Dec 29 release candidate) | **off** (decided at the Dec 29 release candidate) | **off** (decided at the Dec 29 release candidate) | off | **off** (decided at the Dec 29 release candidate) | off |
+| `alpha` (dev), `test` (stage) | on | on | on | on | on | on | on | on |
 
-The time-series gate defaults to `false` (above the `case` block, in `build_installers.sh`, the Dockerfile and
-`generate_installers.sh`'s fallback for a config without the key) and the `ALPHA` and `TEST` cases turn it on.
+The time-series and dictionary gates default to `false` (above the `case` block, in `build_installers.sh`, the Dockerfile and
+`generate_installers.sh`'s fallback for a config without the key) and the `ALPHA` and `TEST` cases turn them on.
 
-**The per-site rule is in one place: `docker/swarm/serverconfig-uch.sh`.** The six other gates default to `true` (the time-series gate to `false`) above
+**The per-site rule is in one place: `docker/swarm/serverconfig-uch.sh`.** The six other gates default to `true` (the time-series and dictionary gates to `false`) above
 its `case $VCELL_SITE` block, and the `REL` case sets them explicitly (prod ships the field viewer and FEniCSx on from
 the Jan 5, 2027 cutover, team decision 2026-12-07; the 3D viewer's data over v2 stays off for prod until the Dec 29
 release candidate decides, after a soak on dev, lead architect 2026-12-09; non-spatial results over v2 likewise, NS-6;
-the events switch likewise, EV-1; the identity switch likewise, G8/G9; the lines are the prod kill switch):
+the events switch likewise, EV-1; the identity switch likewise, G8/G9; the dictionary until the lead architect turns it on, D-21; the lines are the prod kill switch):
 
 ```bash
 	REL)
@@ -53,12 +53,12 @@ the events switch likewise, EV-1; the identity switch likewise, G8/G9; the lines
 
 The value travels: `serverconfig-uch.sh` (`VCELL_*_ENABLED` in the config file) → `generate_installers.sh`
 (`-e compiler_fieldViewerEnabled=... -e compiler_fenicsEnabled=... -e compiler_dataV2ViewerDataEnabled=...
--e compiler_dataV2NonSpatialEnabled=... -e compiler_eventsV2Enabled=... -e compiler_identityV2Enabled=... -e compiler_timeSeriesV2Enabled=...`) → `build_installers.sh` (`-D fieldViewerEnabled=...,fenicsEnabled=...,
-dataV2ViewerDataEnabled=...,dataV2NonSpatialEnabled=...,eventsV2Enabled=...,identityV2Enabled=...,timeSeriesV2Enabled=...`) → `VCell.install4j`
+-e compiler_dataV2NonSpatialEnabled=... -e compiler_eventsV2Enabled=... -e compiler_identityV2Enabled=... -e compiler_timeSeriesV2Enabled=... -e compiler_dictionaryV2Enabled=...`) → `build_installers.sh` (`-D fieldViewerEnabled=...,fenicsEnabled=...,
+dataV2ViewerDataEnabled=...,dataV2NonSpatialEnabled=...,eventsV2Enabled=...,identityV2Enabled=...,timeSeriesV2Enabled=...,dictionaryV2Enabled=...`) → `VCell.install4j`
 (`${compiler:fieldViewerEnabled}` and the others in the four launcher vmoptions blocks).
 
 Every step falls back to the behaviour before the gate was per-site: `true` for the field viewer and FEniCSx,
-`false` for the 3D viewer's data and the non-spatial results over v2, for the events and identity switches and for time series over v2 (the client's own defaults). The variables are declared in `VCell.install4j`
+`false` for the 3D viewer's data and the non-spatial results over v2, for the events and identity switches and for time series and the dictionary over v2 (the client's own defaults). The variables are declared in `VCell.install4j`
 with those values, the Dockerfile sets `compiler_*Enabled` to them, `build_installers.sh` defaults an unset or empty
 value to them, and `generate_installers.sh` uses them when the config file has no such key (a config written before
 the gate existed). `generate_installers.sh` stops with an error if a key holds anything but `true` or `false`, so a

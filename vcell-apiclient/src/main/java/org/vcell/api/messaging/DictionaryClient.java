@@ -33,7 +33,8 @@ public interface DictionaryClient {
 
     /**
      * Read timeout of every dictionary call: a search reads the dictionary tables or every readable saved reaction.
-     * RPC's, so a search that finished over RPC finishes here ({@code AbstractRpcServerProxy}, 120 s).
+     * RPC's ({@code AbstractRpcServerProxy}, 120 s), so the client never gives up sooner than it did over RPC. Both go
+     * through the same ingress, whose own read timeout may end a request first.
      */
     Duration READ_TIMEOUT = Duration.ofSeconds(120);
 
