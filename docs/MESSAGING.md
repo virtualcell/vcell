@@ -106,7 +106,8 @@ Channels are bound to Artemis addresses in `application.properties`:
 | `publisher-opt-request` | `opt-request` (queue) | **prod** |
 | `subscriber-opt-status` | `opt-status` (queue) | **prod** |
 | `publisher-export-request` / `subscriber-export-request` | `export-request` | `%test` only |
-| `publisher-export-request-v2` (rest-data's v2 exports, `ExportRequestPublisher`) | `export.request.queue` (`%test`: `export-request`) | **every build**; sends only while `vcell.api.data.exports.enabled` is on |
+| `publisher-export-request-v2` (rest-data's v2 exports, `ExportRequestPublisher`) | `export.request.v2` (queue; `%test`: `export-request-v2`) | **every build**; sends only while `vcell.api.data.exports.enabled` is on |
+| `subscriber-export-request-v2` (the export pod, `ExportRequestListenerMQ`) | `export.request.v2` (queue; `%test`: `export-request-v2`) | configured on every build, consumed only by the exporter build |
 | `publisher-client-status` / `subscriber-client-status` | `client-status` | `%test` only |
 
 Connection settings: `%prod.amqp-host=${jmshost_artemis_internal}`,
@@ -235,6 +236,29 @@ the export path:
 
 `ActiveMQ.DLQ` on the Classic side also exists and already receives messages. **Nobody watches
 either.** A dead-letter queue without an alert is a silent leak, not a safety net.
+
+**`export.request.queue` loses requests nobody takes at once (measured 2026-12-11).** On
+`apache/activemq-artemis:2.42.0` with vcell-fluxcd's `config/shared/broker.xml`, AMQP sends, no
+TTL on the messages:
+
+- **Expiry.** The address-setting's `max-expiry-delay=100` gives every message without an
+  expiration a 100 ms life. A message no consumer has taken is gone at the next expiry scan
+  (30 s default), and it is not kept: the expiry address `export.request.expiryQueue` does not
+  exist as an address (it is a *queue* on `export.request.queue`), so expired messages are
+  dropped. The same happens to whatever sits in the dead-letter and expiry queues.
+- **Three queues on one anycast address.** `export.request.deadLetterQueue` and
+  `export.request.expiryQueue` are declared on the address `export.request.queue`, so with no
+  consumer attached Artemis shares sends out across all three (6 sends: 2/2/2). With a consumer
+  attached every send reaches it (9 of 9).
+- `last-value-queue=true` has no effect on these messages, which carry no last-value key.
+
+The v1 N5 path is barely exposed: the export pod both publishes and consumes, so a consumer is
+attached whenever a producer is. v2 requests come from rest-data, which runs while the export pod
+restarts, so they have an address of their own, `export.request.v2`, with no address-setting
+(broker defaults: no expiry), anycast through `capabilities=queue`. Measured on the same broker:
+messages sent there with no consumer were all still queued after 45 s. Fixing the
+`export.request.queue` settings themselves (dead-letter and expiry queues on addresses of their
+own, no `max-expiry-delay`) is a vcell-fluxcd change that touches the v1 path.
 
 ---
 

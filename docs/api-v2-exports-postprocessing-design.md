@@ -544,6 +544,10 @@ desktop ◀─listMyEvents── export-job events      desktop ◀─GET X2─�
   publisher for it (a runtime-enabled channel, as `rest` has for optimization); the export pod's consumer handles both
   v1 messages and v2 messages (a `version` field on the message). The JMS/ActiveMQ Classic path in the data pod gets
   no v2 traffic (MESSAGING.md: no investment in Classic).
+  _Changed 2026-12-11:_ v2 requests travel on an Artemis address of their own, `export.request.v2` (anycast, broker
+  defaults), consumed by the export pod's `subscriber-export-request-v2`. Measured: the v1 address's settings in
+  vcell-fluxcd's broker.xml drop any request no consumer takes within 100 ms, and share out the requests sent while
+  the export pod is down among two queues nobody reads (MESSAGING.md §5). The v1 consumer still runs a v2 message.
 - **The consumer registers the job's owner** with SEEC (today only the producer does, `addExportJobToQueue`, in the
   same pod). Without it `fireExportEvent` throws "Did not find entry", so this is a required change, tested.
 - **Row updates** go with the event writer: the same hand-off thread that writes `vc_eventlog` also updates the job
