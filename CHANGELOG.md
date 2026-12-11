@@ -36,6 +36,8 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   before the run. The moving membrane's shape (one closed curve or surface) is checked by the solver on its mesh.
   The Moving Boundary solver's refusals now send the user to FEniCSx, and the error dialog shows each FEniCSx or
   Moving Boundary refusal's remedy under its message. (#2262)
+- The desktop's default FEniCSx image is `vcell-fenics:0.3.0` (was `0.2.0`). The servers' pin
+  (`htc_vcellfenics_apptainer_image`, vcell-fluxcd) moves to `vcell-fenics_singularity:0.3.0` in the same release.
 - Desktop: with the new events switch on (`vcell.desktop.eventsV2`; installer gate `VCELL_EVENTS_V2_ENABLED`, on for
   dev and stage, off for prod until the release candidate decides), a signed-in session's connection check is its
   `/api/v2` event poll, and it reads `/api/v0/events` only while an export or background time series it sent over
