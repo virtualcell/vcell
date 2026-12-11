@@ -31,6 +31,13 @@ import org.vcell.api.dto.data.NonSpatialTable;
 import org.vcell.api.dto.data.NonSpatialTableId;
 import org.vcell.api.dto.data.Particles;
 import org.vcell.api.dto.data.ResultsFormat;
+import org.vcell.api.dto.data.LineScan;
+import org.vcell.api.dto.data.RegionStatistics;
+import org.vcell.api.dto.data.TimeSeries;
+import org.vcell.api.dto.data.TimeWindow;
+import org.vcell.api.dto.data.VariableKind;
+import org.vcell.api.mapping.data.LineScanMapper;
+import org.vcell.api.mapping.data.TimeSeriesMapper;
 import org.vcell.api.dto.data.VtuVariables;
 import org.vcell.api.dto.problem.FieldError;
 import org.vcell.api.dto.problem.Problem;
@@ -274,6 +281,18 @@ public final class SimulationDataV2Facade {
                 throws DataAccessException;
 
         ParticleDataBlock getParticleDataBlock(VCDataIdentifier id, double time) throws DataAccessException;
+
+        /** D16. A stand-in that does not serve it answers {@code UnsupportedOperationException}. */
+        default org.vcell.util.document.TimeSeriesJobResults getTimeSeriesValues(OutputContext outputContext,
+                VCDataIdentifier id, org.vcell.util.document.TimeSeriesJobSpec spec) throws DataAccessException {
+            throw new UnsupportedOperationException("getTimeSeriesValues");
+        }
+
+        /** D4. A stand-in that does not serve it answers {@code UnsupportedOperationException}. */
+        default cbit.plot.PlotData getLineScan(OutputContext outputContext, VCDataIdentifier id, String variable,
+                double time, cbit.vcell.simdata.SpatialSelection selection) throws DataAccessException {
+            throw new UnsupportedOperationException("getLineScan");
+        }
 
         // the 3D viewer's data: refused unless implemented (a fake of the methods above need not have them)
 
@@ -1672,6 +1691,444 @@ public final class SimulationDataV2Facade {
         trace.request(answer.wireBytes());
         trace.done(answer.body().getFrames().size() + " frames");
         return answer.body();
+    }
+
+    // ------------------------------------------------------------------ time series and line scans (D16, D4)
+
+    /*
+     * docs/api-v2-time-series-design.md §6: D16 and D4 over TS-1's endpoints, behind their own switch (rolled out per
+     * site, §6.4): time statistics refused (TS-2); a job split into time windows, with the progress delivered locally as
+     * DataJobEvents and a cancel between windows (TS-5); a job RPC could not finish in its 120 s refused with RPC's
+     * text. Finite-volume, Chombo and moving-boundary results ({@link #TIME_SERIES_FORMATS}); other formats, contour
+     * selections and what v2 refuses (region-variable statistics, crossings on a region variable, more series or points
+     * than one query carries) stay on RPC.
+     */
+
+    /**
+     * The switch of D16 and D4 over v2: {@code true} sends them to v2 (with {@value #SWITCH_PROPERTY} also true).
+     * Default {@code false}; the installers set it per site (on for dev).
+     */
+    public static final String TIME_SERIES_PROPERTY = "vcell.desktop.dataV2.timeSeries";
+
+    /** TS-2: what a request for time statistics is refused with, before any request. */
+    public static final String TIME_STATISTICS_REFUSED = "time statistics are not served";
+
+    /**
+     * The values read per window the facade aims at: about a second of server time (2^25, a quarter of the server's
+     * {@code timeseries-max-work}), so nearly every C1-C3 request is one window.
+     */
+    static final long WINDOW_WORK = 1L << 25;
+
+    /** The result values per window the facade aims at, well under the server's result cap (2^24). */
+    static final long WINDOW_RESULT_VALUES = 1L << 22;
+
+    /**
+     * A whole job reading more values than this is refused before the first request, with RPC's text: about what RPC
+     * could read in its 120 s timeout (TS-6, §6.2).
+     */
+    public static final long JOB_MAX_WORK = 1L << 30;
+
+    private volatile BooleanSupplier timeSeriesEnabled =
+            () -> Boolean.parseBoolean(System.getProperty(TIME_SERIES_PROPERTY, "false"));
+
+    /** The formats whose time series and line scans v2 serves (time-series design §0.1 (a)); others stay on RPC. */
+    static final java.util.Set<ResultsFormat> TIME_SERIES_FORMATS =
+            java.util.EnumSet.of(ResultsFormat.FINITE_VOLUME, ResultsFormat.CHOMBO, ResultsFormat.MOVING_BOUNDARY);
+
+    /** For tests: the time-series switch as given. */
+    void setTimeSeriesEnabledForTesting(BooleanSupplier enabled) {
+        timeSeriesEnabled = enabled;
+    }
+
+    private volatile long windowWork = WINDOW_WORK;
+    private volatile long jobMaxWork = JOB_MAX_WORK;
+
+    /** For tests: other window and job sizes (values read). */
+    void setTimeSeriesWorkForTesting(long window, long job) {
+        windowWork = window;
+        jobMaxWork = job;
+    }
+
+    private volatile java.util.function.Consumer<cbit.rmi.event.DataJobEvent> dataJobEvents;
+
+    /**
+     * Where the progress of a background time-series job goes (the session's {@code AsynchMessageManager}, so the
+     * viewers' {@code DataJobListener}s move their dialogs as the data service's events did); null for nowhere.
+     */
+    public void setDataJobEvents(java.util.function.Consumer<cbit.rmi.event.DataJobEvent> sink) {
+        dataJobEvents = sink;
+    }
+
+    private DatasetKey timeSeriesDataset(VCDataIdentifier id) {
+        return timeSeriesEnabled.getAsBoolean() ? v2Dataset(id) : null;
+    }
+
+    /**
+     * D16 {@code getTimeSeriesValues}: {@code time-series/query}, or {@code region-statistics/query} for space
+     * statistics, as Arrow, in windows of saved times; the answers joined and mapped back to RPC's results (§4.1).
+     */
+    public org.vcell.util.document.TimeSeriesJobResults getTimeSeriesValues(OutputContext outputContext,
+            VCDataIdentifier id, org.vcell.util.document.TimeSeriesJobSpec spec) throws DataAccessException {
+        DatasetKey key = timeSeriesDataset(id);
+        if (key == null) {
+            return rpc.getTimeSeriesValues(outputContext, id, spec);
+        }
+        Trace trace = new Trace("getTimeSeriesValues", key);
+        DatasetInfo info = info(key, Revalidate.IF_STALE, trace);
+        if (!TIME_SERIES_FORMATS.contains(info.format())) {
+            trace.done("RPC: " + info.format().value() + " results");
+            return rpc.getTimeSeriesValues(outputContext, id, spec);
+        }
+        if (spec.isCalcTimeStats()) {
+            throw new DataAccessException(TIME_STATISTICS_REFUSED);
+        }
+        if (spec.getVariableNames().length > TimeSeriesMapper.MAX_SERIES || !spec.isCalcSpaceStats()
+                && java.util.Arrays.stream(spec.getIndices() == null ? new int[0][] : spec.getIndices())
+                        .anyMatch(ix -> ix != null && ix.length > TimeSeriesMapper.MAX_POINTS)) {
+            // more series or points than one query carries (v2 splits windows by time only): RPC's answer
+            trace.done("RPC: over " + TimeSeriesMapper.MAX_SERIES + " series or " + TimeSeriesMapper.MAX_POINTS + " points");
+            return rpc.getTimeSeriesValues(outputContext, id, spec);
+        }
+        if (spec.getCrossingMembraneIndices() != null) {
+            for (int v = 0; v < spec.getVariableNames().length; v++) {
+                int[] crossings = spec.getCrossingMembraneIndices()[v];
+                if (crossings != null && java.util.Arrays.stream(crossings).anyMatch(c -> c >= 0)
+                        && kindOf(info, outputContext, spec.getVariableNames()[v]) != VariableKind.VOLUME) {
+                    // v2 refuses crossings on a region variable (as getLineScan): RPC's answer (a kymograph across a membrane)
+                    trace.done("RPC: crossings on a " + kindOf(info, outputContext, spec.getVariableNames()[v]).value()
+                            + " variable");
+                    return rpc.getTimeSeriesValues(outputContext, id, spec);
+                }
+            }
+        }
+        if (spec.isCalcSpaceStats()) {
+            for (String name : spec.getVariableNames()) {
+                VariableKind kind = kindOf(info, outputContext, name);
+                if (kind == VariableKind.VOLUME_REGION || kind == VariableKind.MEMBRANE_REGION) {
+                    // v2 does not serve statistics of region variables (RPC weighs them by mesh elements): RPC's answer
+                    trace.done("RPC: statistics of a " + kind.value() + " variable");
+                    return rpc.getTimeSeriesValues(outputContext, id, spec);
+                }
+            }
+        }
+        requireArrow();
+        String[] names = spec.getVariableNames();
+        int[][] indices = TimeSeriesMapper.indicesOf(spec);
+        TimeWindow window = windowOf(spec, info);
+        if (window == null) {
+            info = info(key, Revalidate.ALWAYS, trace);   // a time saved since the description was read
+            window = windowOf(spec, info);
+        }
+        if (window == null) {
+            throw new DataAccessException("Couldn't find startTime " + spec.getStartTime());
+        }
+        List<org.vcell.api.dto.data.FunctionDefinition> functions = functionsFor(info, outputContext, names, key);
+        CartesianMesh mesh = getMesh(id);
+        String meshId = info.meshes().get(0).meshId();
+        boolean statistics = spec.isCalcSpaceStats();
+        long work = 0;
+        long result = 0;
+        boolean hasFunctions = false;
+        long largest = Math.max(1, Math.max(mesh.getNumVolumeElements(), mesh.getNumMembraneElements()));
+        for (int v = 0; v < names.length; v++) {
+            VariableKind kind = kindOf(info, outputContext, names[v]);
+            long size = Math.max(1, TimeSeriesMapper.arraySize(mesh, kind));
+            long n = indices[v].length;
+            int arguments = arguments(info, outputContext, names[v]);
+            hasFunctions |= arguments > 0;
+            // the server's measure (TimeSeriesReader): the whole array of each series and of each function argument
+            // (at most the largest) per time, whichever path it reads by; even an indexed read inflates the file up
+            // to its last index
+            work += size + arguments * largest;
+            result += statistics ? TimeSeriesMapper.STATISTIC_COLUMNS.size() : n;
+        }
+        int every = TimeSeriesMapper.every(window);
+        int total = (window.toTimeIndex() - window.fromTimeIndex()) / every + 1;
+        if (work * total > jobMaxWork) {
+            throw new DataAccessException(jobTooLargeMessage(hasFunctions, work * total, jobMaxWork));
+        }
+        int perWindow = (int) Math.max(1, Math.min(total, Math.min(windowWork / Math.max(1, work),
+                WINDOW_RESULT_VALUES / Math.max(1, result))));
+        List<TimeWindow> slices = TimeSeriesMapper.slices(window, perWindow);
+        List<TimeSeries> series = new ArrayList<>();
+        List<RegionStatistics> regions = new ArrayList<>();
+        for (int i = 0; i < slices.size(); i++) {
+            if (Thread.currentThread().isInterrupted()) {
+                trace.done("cancelled after " + i + " of " + slices.size() + " windows");
+                throw org.vcell.util.UserCancelException.CANCEL_GENERIC;
+            }
+            TimeWindow slice = slices.get(i);
+            try {
+                if (statistics) {
+                    SimulationDataClient.Answer<RegionStatistics> answer = v2.query(key.fieldData(), key.id(),
+                            key.jobIndex(), SimulationDataClient.REGION_STATISTICS, withFunctions(
+                                    TimeSeriesMapper.regionStatisticsQueryOf(spec, indices, slice, meshId, null), functions),
+                            ArrowStream.MEDIA_TYPE, TimeSeriesMapper::regionStatisticsFromArrow);
+                    trace.request(answer.wireBytes());
+                    requireTimes(info, slice, answer.body().timeIndexes(), answer.body().times(), key);
+                    regions.add(answer.body());
+                } else {
+                    SimulationDataClient.Answer<TimeSeries> answer = v2.query(key.fieldData(), key.id(), key.jobIndex(),
+                            SimulationDataClient.TIME_SERIES, withFunctions(
+                                    TimeSeriesMapper.timeSeriesQueryOf(spec, indices, slice, meshId, null), functions),
+                            ArrowStream.MEDIA_TYPE, TimeSeriesMapper::timeSeriesFromArrow);
+                    trace.request(answer.wireBytes());
+                    requireTimes(info, slice, answer.body().timeIndexes(), answer.body().times(), key);
+                    series.add(answer.body());
+                }
+            } catch (ApiException e) {
+                if (Thread.currentThread().isInterrupted()) {
+                    trace.done("cancelled during window " + (i + 1) + " of " + slices.size());
+                    throw org.vcell.util.UserCancelException.CANCEL_GENERIC;
+                }
+                throw failure("Reading the time series of " + String.join(", ", names) + " of " + describe(key)
+                        + " failed", e);
+            }
+            progress(spec, id, 100.0 * (i + 1) / slices.size());
+        }
+        trace.done(slices.size() + " window(s)");
+        return statistics ? TimeSeriesMapper.toResults(TimeSeriesMapper.concatStatistics(regions), names, indices)
+                : TimeSeriesMapper.toResults(TimeSeriesMapper.concat(series), names, indices);
+    }
+
+    private static org.vcell.api.dto.data.TimeSeriesQuery withFunctions(org.vcell.api.dto.data.TimeSeriesQuery q,
+            List<org.vcell.api.dto.data.FunctionDefinition> functions) {
+        return new org.vcell.api.dto.data.TimeSeriesQuery(q.meshId(), q.window(), q.series(), functions);
+    }
+
+    private static org.vcell.api.dto.data.RegionStatisticsQuery withFunctions(org.vcell.api.dto.data.RegionStatisticsQuery q,
+            List<org.vcell.api.dto.data.FunctionDefinition> functions) {
+        return new org.vcell.api.dto.data.RegionStatisticsQuery(q.meshId(), q.window(), q.regions(), functions);
+    }
+
+    /** RPC's refusal of a job too large ({@code DataSetControllerImpl}), counted in values read instead of bytes held. */
+    static String jobTooLargeMessage(boolean functions, long values, long max) {
+        return "Job too large" + (functions ? " (function variables)" : "") + ", reads approx. " + values
+                + " values from storage (at most " + max + ").  Choose fewer datapoints or times.";
+    }
+
+    /** The request's window in {@code info}'s times, or null when its start is not one of them. */
+    private static TimeWindow windowOf(org.vcell.util.document.TimeSeriesJobSpec spec, DatasetInfo info) {
+        double[] times = info.times() == null ? new double[0]
+                : info.times().stream().mapToDouble(Double::doubleValue).toArray();
+        try {
+            return TimeSeriesMapper.windowOf(spec, times);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    /** The answer is of the times asked for, as the description has them; otherwise the results changed (a re-run). */
+    private static void requireTimes(DatasetInfo info, TimeWindow slice, List<Integer> timeIndexes, List<Double> times,
+                                     DatasetKey key) throws DataAccessException {
+        int[] asked = TimeSeriesMapper.timeIndexes(slice);
+        boolean same = timeIndexes != null && times != null && timeIndexes.size() == asked.length
+                && times.size() == asked.length;
+        for (int i = 0; same && i < asked.length; i++) {
+            same = timeIndexes.get(i) == asked[i] && sameTime(times.get(i), info.times().get(asked[i]));
+        }
+        if (!same) {
+            throw new DataAccessException("Reading the time series of " + describe(key) + " failed: the server answered"
+                    + " other times than asked for (the results changed while reading)");
+        }
+    }
+
+    /** A background job's progress, as the data service sent it (DATA_PROGRESS, percent), delivered locally. */
+    private void progress(org.vcell.util.document.TimeSeriesJobSpec spec, VCDataIdentifier id, double percent) {
+        java.util.function.Consumer<cbit.rmi.event.DataJobEvent> sink = dataJobEvents;
+        org.vcell.util.document.VCDataJobID job = spec.getVcDataJobID();
+        if (sink == null || job == null || !job.isBackgroundTask()) {
+            return;
+        }
+        sink.accept(new cbit.rmi.event.DataJobEvent(job, cbit.rmi.event.MessageEvent.DATA_PROGRESS, id.getDataKey(),
+                id.getID(), percent));
+    }
+
+    /**
+     * The {@code OutputContext} functions the named variables need (each and those it uses), as
+     * {@link #getSimDataBlock} sends them; null for none. A name the {@code OutputContext} defines after a refused one
+     * fails as RPC does.
+     */
+    private List<org.vcell.api.dto.data.FunctionDefinition> functionsFor(DatasetInfo info, OutputContext outputContext,
+            String[] names, DatasetKey key) throws DataAccessException {
+        Appended appended = appendOutputFunctions(info, outputContext);
+        LinkedHashSet<AnnotatedFunction> needed = new LinkedHashSet<>();
+        for (String name : names) {
+            if (FieldValuesMapper.variableOf(info, name) != null) {
+                continue;
+            }
+            AnnotatedFunction own = null;
+            for (AnnotatedFunction f : appended.functions()) {
+                if (f.getName().equals(name)) {
+                    own = f;
+                    break;
+                }
+            }
+            if (own == null && outputContext != null && outputContext.getOutputFunction(name) != null
+                    && appended.failure() != null) {
+                throw new DataAccessException("Reading " + name + " of " + describe(key) + " failed: " + appended.failure());
+            }
+            if (own != null) {
+                needed.addAll(dependencies(own, appended.functions()));
+            }
+        }
+        if (appended.failure() != null) {
+            lg.error(appended.failure());
+        }
+        if (needed.isEmpty()) {
+            return null;
+        }
+        // in the OutputContext's order, as #8 sends them
+        List<AnnotatedFunction> ordered = new ArrayList<>();
+        for (AnnotatedFunction f : appended.functions()) {
+            if (needed.contains(f)) {
+                ordered.add(f);
+            }
+        }
+        return TimeSeriesMapper.functionsOf(new OutputContext(ordered.toArray(new AnnotatedFunction[0])));
+    }
+
+    /** The kind of a stored variable or an {@code OutputContext} function; volume when neither (the server says). */
+    private static VariableKind kindOf(DatasetInfo info, OutputContext outputContext, String name) {
+        DatasetVariable v = FieldValuesMapper.variableOf(info, name);
+        if (v != null) {
+            return v.kind();
+        }
+        AnnotatedFunction f = outputContext == null ? null : outputContext.getOutputFunction(name);
+        return f == null || f.getFunctionType() == null ? VariableKind.VOLUME
+                : org.vcell.api.mapping.data.DatasetVariableMapper.kindOf(f.getFunctionType());
+    }
+
+    /** For the work estimate: how many of the dataset's variables a function reads (0 for a stored variable). */
+    private static int arguments(DatasetInfo info, OutputContext outputContext, String name) {
+        DatasetVariable v = FieldValuesMapper.variableOf(info, name);
+        String[] symbols = null;
+        try {
+            if (v != null && v.function() && v.expression() != null) {
+                symbols = new cbit.vcell.parser.Expression(v.expression()).getSymbols();
+            } else if (v == null && outputContext != null && outputContext.getOutputFunction(name) != null) {
+                symbols = outputContext.getOutputFunction(name).getExpression().getSymbols();
+            }
+        } catch (ExpressionException e) {
+            return 1;
+        }
+        int n = 0;
+        for (int i = 0; symbols != null && i < symbols.length; i++) {
+            n += FieldValuesMapper.variableOf(info, symbols[i]) != null ? 1 : 0;
+        }
+        return n;
+    }
+
+    /**
+     * D4 {@code getLineScan}: the selection sampled on the dataset's mesh here (a copy: the caller's keeps its own), the
+     * samples sent to {@code line-scan/query}, and {@code PlotData(distances, values)} back (TS-4). A contour
+     * selection stays on RPC.
+     */
+    public cbit.plot.PlotData getLineScan(OutputContext outputContext, VCDataIdentifier id, String variable, double time,
+                                          cbit.vcell.simdata.SpatialSelection selection) throws DataAccessException {
+        DatasetKey key = timeSeriesDataset(id);
+        if (key == null || selection instanceof cbit.vcell.simdata.SpatialSelectionContour) {
+            return rpc.getLineScan(outputContext, id, variable, time, selection);
+        }
+        if (selection == null) {
+            throw new IllegalArgumentException("null spatialSelection");
+        }
+        if (selection.isPoint()) {
+            throw new RuntimeException("'Point' spatialSelection not expected");
+        }
+        Trace trace = new Trace("getLineScan " + variable + " t=" + time, key);
+        DatasetInfo info = info(key, Revalidate.NEVER, trace);
+        if (!TIME_SERIES_FORMATS.contains(info.format())) {
+            trace.done("RPC: " + info.format().value() + " results");
+            return rpc.getLineScan(outputContext, id, variable, time, selection);
+        }
+        if (info.times() == null || info.times().isEmpty()) {
+            return null;
+        }
+        CartesianMesh mesh = getMesh(id);
+        cbit.vcell.simdata.SpatialSelection copy = copyOf(selection);
+        copy.setMesh(mesh);
+        boolean volume;
+        cbit.vcell.simdata.SpatialSelection.SSHelper helper;
+        if (copy instanceof cbit.vcell.simdata.SpatialSelectionVolume v) {
+            volume = true;
+            helper = v.getIndexSamples(0.0, 1.0);
+        } else if (copy instanceof cbit.vcell.simdata.SpatialSelectionMembrane m) {
+            volume = false;
+            helper = m.getIndexSamples();
+        } else {
+            throw new RuntimeException("unexpected SpatialSelection type " + selection.getClass().toString());
+        }
+        List<org.vcell.api.dto.data.FunctionDefinition> functions = functionsFor(info, outputContext,
+                new String[]{variable}, key);
+        VariableKind kind = kindOf(info, outputContext, variable);
+        cbit.vcell.math.VariableType type = org.vcell.api.mapping.data.DatasetVariableMapper.toVariableType(kind);
+        if (volume && kind != VariableKind.VOLUME && kind != VariableKind.VOLUME_REGION) {
+            throw new RuntimeException(cbit.vcell.simdata.SpatialSelectionVolume.class.getName()
+                    + " does not support variableType=" + type);
+        }
+        LineScanMapper.checkSelection(type, helper.getVariableType());
+        if (volume && kind != VariableKind.VOLUME && helper.getMembraneIndexesInOut() != null
+                && java.util.Arrays.stream(helper.getMembraneIndexesInOut()).anyMatch(c -> c >= 0)) {
+            // v2 refuses crossings on a volume-region variable (the adjustment compares element indexes): RPC's answer
+            trace.done("RPC: crossings on a " + kind.value() + " variable");
+            return rpc.getLineScan(outputContext, id, variable, time, selection);
+        }
+        String meshId = info.meshes().get(0).meshId();
+        for (int attempt = 0; ; attempt++) {
+            int timeIndex = timeIndex(info, time);
+            if (timeIndex < 0 && attempt == 0) {
+                info = info(key, Revalidate.ALWAYS, trace);
+                continue;
+            }
+            if (timeIndex < 0) {
+                throw new DataAccessException("data at time=" + time + " not found");
+            }
+            SimulationDataClient.Answer<LineScan> answer;
+            try {
+                answer = v2.query(key.fieldData(), key.id(), key.jobIndex(), SimulationDataClient.LINE_SCAN,
+                        LineScanMapper.toQuery(meshId, timeIndex, variable, volume, helper, functions),
+                        "application/json", v2.json(LineScan.class));
+            } catch (ApiException e) {
+                if (Thread.currentThread().isInterrupted()) {
+                    throw org.vcell.util.UserCancelException.CANCEL_GENERIC;   // cancelled during the request
+                }
+                throw failure("Reading the line scan of " + variable + " of " + describe(key) + " at t=" + time
+                        + " failed", e);
+            }
+            trace.request(answer.wireBytes());
+            if (sameTime(answer.body().time(), time)) {
+                List<Double> boxed = answer.body().values();
+                double[] values = new double[boxed.size()];
+                for (int i = 0; i < values.length; i++) {
+                    Double d = boxed.get(i);
+                    values[i] = d == null ? Double.NaN : d;
+                }
+                trace.done(values.length + " samples");
+                return new cbit.plot.PlotData(helper.getWorldCoordinateLengths(), values);
+            }
+            if (attempt > 0) {
+                throw new DataAccessException("Reading the line scan of " + variable + " of " + describe(key) + " at t="
+                        + time + " failed: the server answered another time for its index (the results changed while"
+                        + " reading)");
+            }
+            info = info(key, Revalidate.ALWAYS, trace);
+        }
+    }
+
+    /** A copy of a selection, as RPC's serialization made one (its mesh is transient). */
+    private static cbit.vcell.simdata.SpatialSelection copyOf(cbit.vcell.simdata.SpatialSelection selection) {
+        try {
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+            try (java.io.ObjectOutputStream oos = new java.io.ObjectOutputStream(bos)) {
+                oos.writeObject(selection);
+            }
+            try (java.io.ObjectInputStream ois = new java.io.ObjectInputStream(new java.io.ByteArrayInputStream(bos.toByteArray()))) {
+                return (cbit.vcell.simdata.SpatialSelection) ois.readObject();
+            }
+        } catch (java.io.IOException | ClassNotFoundException e) {
+            throw new IllegalStateException("could not copy the selection", e);
+        }
     }
 
     // ------------------------------------------------------------------ helpers

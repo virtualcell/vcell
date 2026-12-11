@@ -873,6 +873,12 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
 2. **Job table.** `vc_exportjob` DDL (approved 2026-12-09, EX-3; rehearsed on dev first, prod only with the lead
    architect's permission for the release; `database-design-patterns.md` DDL log),
    `ExportJobDbDriver`, the `site` filter, cleanup of rows after 90 days (core pods, as `EventLogCleanup`).
+   _Store built 2026-12-10, DDL not yet applied:_ `ExportJobTable`, `ExportJobDbDriver`, `ExportJobDBTopLevel`,
+   `ExportJobSqlTest` (both databases); the apply and undo scripts, rehearsed, in `database-design-patterns.md`'s DDL
+   log. Column names follow the schema's convention (`serverID`, `ownerRef`, `simRef`, `dataSimRef`, `createDate`, …).
+   **The idempotency key is never NULL** (`"none <id>"` for a request without one): Oracle treats `(owner, NULL)` twice
+   as a duplicate under a composite unique index. The active limit ignores jobs unchanged for 5 h, so a job lost with
+   its pod frees its slot.
 3. **DTOs and mappers** (vcell-api-dto, vcell-api-mapping): §4.2 and §5.2: the five family requests
    (`TableExportRequest`, `ImageExportRequest`, `AnimationExportRequest`, `VolumeExportRequest`,
    `N5ExportRequest`) ↔ `ExportSpecs` (selections against a mesh, the tables' simulations rebuilt as
@@ -887,6 +893,16 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
    publisher channel, `AccessPolicy` on every simulation, idempotency, limits, X2, X3 (streaming, `Range`),
    `data.exports`. §7.1 and §7.2 for exports.
 6. **P1-P3.** `info.outputs.postProcessing`, `data.post-processing`, §7.1 and §7.2 for post-processing.
+   _Built 2026-12-10:_ `PostProcessingResource` and `PostProcessingReader` (every read is
+   `DataSetControllerImpl.doDataOperation` on a storage worker), `vcell.api.data.post-processing` (default on; off,
+   the three endpoints answer `404` and the capability is not listed). Equal to RPC bit for bit on fv3d_1003,
+   MembraneFrap3D, scan_1002 jobs 0 and 1, and a Chombo run with statistics only, P3 including a shifted window with
+   step 2; moving-boundary results answer `400 no-output`. Two additions to §5.3, for the lead architect: P3 also has
+   `timeseries-max-work` (values read, counted as whole images per time, a quarter for anonymous callers, `413
+   too-large`), D-20's convention for the time series, because the reader reads each variable's whole image at each
+   time; and a body over 64 KB (field `body`, code `too-many`) is reached long before the 65,536-index limit (each
+   index takes at least two bytes of JSON; about 20,000 small indices fit). _Conformed 2026-12-10 to CD-48 with
+   CD-106:_ the body, 16 variables and 65,536 indices each answer `413 request-too-large` (they were `400 too-many`).
 7. **Clients and contract.** `tools/openapi-clients.sh --update-spec`, the three clients, `mvn compile test-compile
    -pl vcell-rest -am`; manifest: v1 `exportN5` → `replaced` by `createN5Export`, `exportStatus` → `replaced` by
    `getExport` (with `listMyEvents`); the "v2 operations that replace v0 or RPC" rows for D17 and D18.

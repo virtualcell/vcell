@@ -13,7 +13,7 @@ Name | Type | Description | Notes
 **mesh_id** | **str** | The mesh the values are indexed by. | 
 **subdomain** | **str** | The subdomain the values were restricted to; null for the whole mesh. | [optional] 
 **values_version** | **str** | Opaque version of these values; changes whenever they do. Also sent as the response&#39;s ETag. | 
-**values** | **List[float]** | The values (Float64: a number, null where missing, or \&quot;NaN\&quot;, \&quot;Infinity\&quot;, \&quot;-Infinity\&quot;). | 
+**values** | **List[float]** | The values (Float64: a number, null where missing, or \&quot;NaN\&quot;, \&quot;Infinity\&quot;, \&quot;-Infinity\&quot;). Missing means outside the variable&#39;s domain, or a solver&#39;s no-value. On Chombo results a function&#39;s NaN is always sent as missing: Chombo cannot tell a value outside the domain from a NaN the expression produces inside it (0/0), so both are null here and cleared validity bits in Arrow. | 
 
 ## Example
 

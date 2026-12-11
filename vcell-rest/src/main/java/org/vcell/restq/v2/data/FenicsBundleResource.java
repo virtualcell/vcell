@@ -425,7 +425,8 @@ public class FenicsBundleResource {
             + "body); send the body with its length.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "413", description = BODY_TOO_LARGE + "Problem too-large: the reply needs more server memory than one "
-            + "read may hold." + DataShare.ANONYMOUS_TOO_LARGE_DESCRIPTION,
+            + "read may hold, or the first row's located samples are more values than one reply (ask for fewer points "
+            + "or arrays)." + DataShare.ANONYMOUS_TOO_LARGE_DESCRIPTION,
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "415", description = "Problem about:blank: the body is not application/json.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))

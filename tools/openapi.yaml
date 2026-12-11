@@ -4564,11 +4564,14 @@ paths:
                 $ref: '#/components/schemas/Problem'
         "413":
           description: "Problem request-too-large: a body over 64 KB (code too-many\
-            \ on field body). Problem too-large: evaluating the functions would take\
-            \ more work than one request may (simplify the function), the JSON form\
-            \ would have more values than its limit (ask for application/vnd.apache.arrow.stream,\
-            \ or for one subdomain), or the field more values than one response may\
-            \ carry (export the results instead)."
+            \ on field body). Problem too-large: a function that, with the functions\
+            \ it uses substituted, has more than 10,000 operations or is more than\
+            \ 250 levels deep (code too-many on functions[i].expression; simplify\
+            \ the function), evaluating the functions would take more work than one\
+            \ request may (simplify the function), the JSON form would have more values\
+            \ than its limit (ask for application/vnd.apache.arrow.stream, or for\
+            \ one subdomain), or the field more values than one response may carry\
+            \ (export the results instead)."
           content:
             application/problem+json:
               schema:
@@ -4836,9 +4839,9 @@ paths:
             \ Chombo or moving boundary (codes not-spatial, unsupported-format); a\
             \ variable without element values here (post-processing, contour: code\
             \ unsupported-variable); more elements in a region than its variable has\
-            \ values, or the field-values query's function limits (code too-many);\
-            \ and the function codes of queryFieldValues (expression-rejected, duplicate).\
-            \ The field data id is not a number (code invalid-id)."
+            \ values, or more than 50 functions (code too-many); and the function\
+            \ codes of queryFieldValues (expression-rejected, duplicate). The field\
+            \ data id is not a number (code invalid-id)."
           content:
             application/problem+json:
               schema:
@@ -4889,11 +4892,13 @@ paths:
             \ the answer would have more values than one response may carry (a line\
             \ scan: more samples than the server's JSON limit), the request would\
             \ read more values from storage than one request may (ask for fewer saved\
-            \ times per request), RPC's own job-size rule, or the JSON form over its\
-            \ limit (ask for application/vnd.apache.arrow.stream). Also when a caller\
-            \ who is not signed in (no token, or a login with no linked VCell account)\
-            \ asks for more than this server reads for such callers at once: sign\
-            \ in."
+            \ times per request), RPC's own job-size rule, the JSON form over its\
+            \ limit (ask for application/vnd.apache.arrow.stream), or a function that,\
+            \ with the functions it uses substituted, has more than 10,000 operations\
+            \ or is more than 250 levels deep (code too-many on functions[i].expression;\
+            \ simplify the function). Also when a caller who is not signed in (no\
+            \ token, or a login with no linked VCell account) asks for more than this\
+            \ server reads for such callers at once: sign in."
           content:
             application/problem+json:
               schema:
@@ -5529,9 +5534,9 @@ paths:
             \ Chombo or moving boundary (codes not-spatial, unsupported-format); a\
             \ variable without element values here (post-processing, contour: code\
             \ unsupported-variable); more elements in a region than its variable has\
-            \ values, or the field-values query's function limits (code too-many);\
-            \ and the function codes of queryFieldValues (expression-rejected, duplicate).\
-            \ The field data id is not a number (code invalid-id)."
+            \ values, or more than 50 functions (code too-many); and the function\
+            \ codes of queryFieldValues (expression-rejected, duplicate). The field\
+            \ data id is not a number (code invalid-id)."
           content:
             application/problem+json:
               schema:
@@ -5582,11 +5587,13 @@ paths:
             \ the answer would have more values than one response may carry (a line\
             \ scan: more samples than the server's JSON limit), the request would\
             \ read more values from storage than one request may (ask for fewer saved\
-            \ times per request), RPC's own job-size rule, or the JSON form over its\
-            \ limit (ask for application/vnd.apache.arrow.stream). Also when a caller\
-            \ who is not signed in (no token, or a login with no linked VCell account)\
-            \ asks for more than this server reads for such callers at once: sign\
-            \ in."
+            \ times per request), RPC's own job-size rule, the JSON form over its\
+            \ limit (ask for application/vnd.apache.arrow.stream), or a function that,\
+            \ with the functions it uses substituted, has more than 10,000 operations\
+            \ or is more than 250 levels deep (code too-many on functions[i].expression;\
+            \ simplify the function). Also when a caller who is not signed in (no\
+            \ token, or a login with no linked VCell account) asks for more than this\
+            \ server reads for such callers at once: sign in."
           content:
             application/problem+json:
               schema:
@@ -5720,9 +5727,9 @@ paths:
             \ Chombo or moving boundary (codes not-spatial, unsupported-format); a\
             \ variable without element values here (post-processing, contour: code\
             \ unsupported-variable); more elements in a region than its variable has\
-            \ values, or the field-values query's function limits (code too-many);\
-            \ and the function codes of queryFieldValues (expression-rejected, duplicate).\
-            \ The field data id is not a number (code invalid-id)."
+            \ values, or more than 50 functions (code too-many); and the function\
+            \ codes of queryFieldValues (expression-rejected, duplicate). The field\
+            \ data id is not a number (code invalid-id)."
           content:
             application/problem+json:
               schema:
@@ -5773,11 +5780,13 @@ paths:
             \ the answer would have more values than one response may carry (a line\
             \ scan: more samples than the server's JSON limit), the request would\
             \ read more values from storage than one request may (ask for fewer saved\
-            \ times per request), RPC's own job-size rule, or the JSON form over its\
-            \ limit (ask for application/vnd.apache.arrow.stream). Also when a caller\
-            \ who is not signed in (no token, or a login with no linked VCell account)\
-            \ asks for more than this server reads for such callers at once: sign\
-            \ in."
+            \ times per request), RPC's own job-size rule, the JSON form over its\
+            \ limit (ask for application/vnd.apache.arrow.stream), or a function that,\
+            \ with the functions it uses substituted, has more than 10,000 operations\
+            \ or is more than 250 levels deep (code too-many on functions[i].expression;\
+            \ simplify the function). Also when a caller who is not signed in (no\
+            \ token, or a login with no linked VCell account) asks for more than this\
+            \ server reads for such callers at once: sign in."
           content:
             application/problem+json:
               schema:
@@ -6312,9 +6321,11 @@ paths:
         "413":
           description: "Problem request-too-large: a body over 1 MB (code too-many\
             \ on field body). Problem too-large: the reply needs more server memory\
-            \ than one read may hold. Also when a caller who is not signed in (no\
-            \ token, or a login with no linked VCell account) asks for more than this\
-            \ server reads for such callers at once: sign in."
+            \ than one read may hold, or the first row's located samples are more\
+            \ values than one reply (ask for fewer points or arrays). Also when a\
+            \ caller who is not signed in (no token, or a login with no linked VCell\
+            \ account) asks for more than this server reads for such callers at once:\
+            \ sign in."
           content:
             application/problem+json:
               schema:
@@ -6859,10 +6870,9 @@ paths:
             \ have the same name (code duplicate); a function does not parse, calls\
             \ a function it may not call, uses a name that is neither the results'\
             \ nor the query's, uses functions in a cycle, or cannot be evaluated on\
-            \ these results (code expression-rejected); more than 50 functions, or\
-            \ an expression too large or too deep (code too-many); and, as for getFieldValues,\
-            \ out-of-range, unknown-name (also for a function's domain), wrong-domain,\
-            \ unsupported-variable and not-spatial."
+            \ these results (code expression-rejected); more than 50 functions (code\
+            \ too-many); and, as for getFieldValues, out-of-range, unknown-name (also\
+            \ for a function's domain), wrong-domain, unsupported-variable and not-spatial."
           content:
             application/problem+json:
               schema:
@@ -6914,13 +6924,16 @@ paths:
                 $ref: '#/components/schemas/Problem'
         "413":
           description: "Problem request-too-large: a body over 64 KB (code too-many\
-            \ on field body). Problem too-large: evaluating the functions would take\
-            \ more work than one request may (simplify the function), the JSON form\
-            \ would have more values than its limit (ask for application/vnd.apache.arrow.stream,\
-            \ or for one subdomain), or the field more values than one response may\
-            \ carry (export the results instead). Also when a caller who is not signed\
-            \ in (no token, or a login with no linked VCell account) asks for more\
-            \ than this server reads for such callers at once: sign in."
+            \ on field body). Problem too-large: a function that, with the functions\
+            \ it uses substituted, has more than 10,000 operations or is more than\
+            \ 250 levels deep (code too-many on functions[i].expression; simplify\
+            \ the function), evaluating the functions would take more work than one\
+            \ request may (simplify the function), the JSON form would have more values\
+            \ than its limit (ask for application/vnd.apache.arrow.stream, or for\
+            \ one subdomain), or the field more values than one response may carry\
+            \ (export the results instead). Also when a caller who is not signed in\
+            \ (no token, or a login with no linked VCell account) asks for more than\
+            \ this server reads for such callers at once: sign in."
           content:
             application/problem+json:
               schema:
@@ -7546,8 +7559,8 @@ paths:
             \ Chombo or moving boundary (codes not-spatial, unsupported-format); a\
             \ variable without element values here (post-processing, contour: code\
             \ unsupported-variable); more elements in a region than its variable has\
-            \ values, or the field-values query's function limits (code too-many);\
-            \ and the function codes of queryFieldValues (expression-rejected, duplicate)."
+            \ values, or more than 50 functions (code too-many); and the function\
+            \ codes of queryFieldValues (expression-rejected, duplicate)."
           content:
             application/problem+json:
               schema:
@@ -7605,11 +7618,13 @@ paths:
             \ the answer would have more values than one response may carry (a line\
             \ scan: more samples than the server's JSON limit), the request would\
             \ read more values from storage than one request may (ask for fewer saved\
-            \ times per request), RPC's own job-size rule, or the JSON form over its\
-            \ limit (ask for application/vnd.apache.arrow.stream). Also when a caller\
-            \ who is not signed in (no token, or a login with no linked VCell account)\
-            \ asks for more than this server reads for such callers at once: sign\
-            \ in."
+            \ times per request), RPC's own job-size rule, the JSON form over its\
+            \ limit (ask for application/vnd.apache.arrow.stream), or a function that,\
+            \ with the functions it uses substituted, has more than 10,000 operations\
+            \ or is more than 250 levels deep (code too-many on functions[i].expression;\
+            \ simplify the function). Also when a caller who is not signed in (no\
+            \ token, or a login with no linked VCell account) asks for more than this\
+            \ server reads for such callers at once: sign in."
           content:
             application/problem+json:
               schema:
@@ -8759,6 +8774,571 @@ paths:
       security:
       - openId: []
       - {}
+  /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/post-processing:
+    get:
+      tags:
+      - Simulation data
+      summary: "Get a job's post-processing results: times, statistics, images"
+      description: "Returns the post-processing results a run saved (info.outputs.postProcessing\
+        \ is true): the post-processing times, every statistic channel with its value\
+        \ at each of those times, and each image variable's grid (sizes, origin, extent).\
+        \ The post-processing times can differ from info.times; the images and time\
+        \ series of the post-processing results are indexed by these. Readable by\
+        \ whoever can read the dataset's info. The ETag depends on the post-processing\
+        \ file; send it back in If-None-Match to get 304 while it has not changed."
+      operationId: getPostProcessingInfo
+      parameters:
+      - name: simulationId
+        in: path
+        description: The simulation.
+        required: true
+        schema:
+          type: string
+          example: "301234567"
+      - name: jobIndex
+        in: path
+        description: "The job's index, from 0: its parameter scan point."
+        required: true
+        schema:
+          type: string
+          example: "0"
+      - name: If-None-Match
+        in: header
+        description: The ETag of a copy the caller already has; 304 if it has not
+          changed since.
+        schema:
+          type: string
+        example: '"51be0f9a2c7d4e18"'
+      responses:
+        "200":
+          description: The post-processing results' catalogue.
+          headers:
+            ETag:
+              description: "Its version, quoted."
+              style: simple
+              schema:
+                type: string
+            Cache-Control:
+              description: "private, no-cache: revalidate before reuse."
+              style: simple
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PostProcessingInfo'
+        "304":
+          description: "Not modified: If-None-Match names the current version."
+          headers:
+            ETag:
+              description: "Its version, quoted."
+              style: simple
+              schema:
+                type: string
+            Cache-Control:
+              description: "private, no-cache: revalidate before reuse."
+              style: simple
+              schema:
+                type: string
+        "400":
+          description: "Problem validation-failed: an id in the path is not valid\
+            \ (code invalid-id). The dataset has no post-processing results (code\
+            \ no-output; info.outputs.postProcessing says whether it does)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired, or this server does not allow anonymous data reads and the\
+            \ caller is anonymous or its login has no linked VCell account."
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              style: simple
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem forbidden: a token was sent for a login linked to\
+            \ more than one VCell account."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "404":
+          description: "Problem not-found: no such simulation, not one the caller\
+            \ can read, or no such job index. Problem no-results: the simulation has\
+            \ no results for this job yet (it has not run, or has written nothing\
+            \ readable yet). While a run of the simulation is active this can turn\
+            \ into results: ask again later; it does not mean the run failed. Also\
+            \ 404 not-found when this server does not serve post-processing results\
+            \ (the capabilities list data.post-processing when it does)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "406":
+          description: "Problem about:blank: JSON is not acceptable."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "413":
+          description: "Problem too-large: the statistics have more values than the\
+            \ JSON limit (export the results instead). Also when a caller who is not\
+            \ signed in (no token, or a login with no linked VCell account) asks for\
+            \ more than this server reads for such callers at once: sign in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "426":
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "429":
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              style: simple
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error, such as a\
+            \ post-processing file that cannot be read."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "503":
+          description: "Problem service-unavailable: simulation storage did not answer\
+            \ in time or is busy, or the server is reading too much data now. Retry\
+            \ after the Retry-After header's seconds. Also when this server's capacity\
+            \ for anonymous callers is full (sign in, or retry after Retry-After seconds)."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              style: simple
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+      - {}
+  /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/post-processing/images/{variable}:
+    get:
+      tags:
+      - Simulation data
+      summary: Get a post-processing image at one post-processing time
+      description: "Returns every pixel's value of a post-processing image variable\
+        \ at one post-processing time (timeIndex, an index into …/post-processing's\
+        \ times, not info.times), x fastest, then y, then z, as the desktop's post-processing\
+        \ viewer reads it. As an Arrow IPC stream (one non-nullable float64 column\
+        \ 'value'; schema metadata vcell.variable, vcell.timeIndex, vcell.time, vcell.valuesVersion\
+        \ and vcell.rowCount, which a reader must check) or JSON, up to the JSON limit\
+        \ of values. Readable by whoever can read the dataset's info. The ETag depends\
+        \ on the post-processing file, the variable, the time and the representation;\
+        \ send it back in If-None-Match to get 304 while they have not changed. Format:\
+        \ with no Accept header, or JSON and the Arrow stream at equal quality, the\
+        \ answer is JSON. A client that reads Arrow should send Accept: application/vnd.apache.arrow.stream\
+        \ alone (or rank JSON lower, for example application/json;q=0.5)."
+      operationId: getPostProcessingImage
+      parameters:
+      - name: simulationId
+        in: path
+        description: The simulation.
+        required: true
+        schema:
+          type: string
+          example: "301234567"
+      - name: jobIndex
+        in: path
+        description: "The job's index, from 0: its parameter scan point."
+        required: true
+        schema:
+          type: string
+          example: "0"
+      - name: variable
+        in: path
+        description: "The image variable, as …/post-processing lists it (images[].name)."
+        required: true
+        schema:
+          type: string
+          example: fluor
+      - name: timeIndex
+        in: query
+        description: "The post-processing time: an index into …/post-processing's\
+          \ times, from 0."
+        required: true
+        schema:
+          minimum: 0
+          type: integer
+        example: 0
+      - name: If-None-Match
+        in: header
+        description: The ETag of a copy the caller already has; 304 if the values
+          have not changed since.
+        schema:
+          type: string
+        example: '"51be0f9a2c7d4e18"'
+      responses:
+        "200":
+          description: The image's values.
+          headers:
+            ETag:
+              description: "The values' version, quoted."
+              style: simple
+              schema:
+                type: string
+            Cache-Control:
+              description: "private, no-cache: revalidate before reuse."
+              style: simple
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PostProcessingImageValues'
+            application/vnd.apache.arrow.stream:
+              schema:
+                format: binary
+                type: string
+        "304":
+          description: "Not modified: If-None-Match names the values' current version."
+          headers:
+            ETag:
+              description: "The values' version, quoted."
+              style: simple
+              schema:
+                type: string
+            Cache-Control:
+              description: "private, no-cache: revalidate before reuse."
+              style: simple
+              schema:
+                type: string
+        "400":
+          description: "Problem validation-failed: an id in the path is not valid\
+            \ (code invalid-id); timeIndex is missing (code required), not a whole\
+            \ number or sent more than once (code invalid-value), or not an index\
+            \ into the post-processing times (code out-of-range); the variable is\
+            \ not an image of the post-processing results (code unknown-name). The\
+            \ dataset has no post-processing results (code no-output; info.outputs.postProcessing\
+            \ says whether it does)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired, or this server does not allow anonymous data reads and the\
+            \ caller is anonymous or its login has no linked VCell account."
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              style: simple
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem forbidden: a token was sent for a login linked to\
+            \ more than one VCell account."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "404":
+          description: "Problem not-found: no such simulation, not one the caller\
+            \ can read, or no such job index. Problem no-results: the simulation has\
+            \ no results for this job yet (it has not run, or has written nothing\
+            \ readable yet). While a run of the simulation is active this can turn\
+            \ into results: ask again later; it does not mean the run failed. Also\
+            \ 404 not-found when this server does not serve post-processing results\
+            \ (the capabilities list data.post-processing when it does)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "406":
+          description: "Problem about:blank: neither JSON nor the Arrow stream is\
+            \ acceptable."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "413":
+          description: "Problem too-large: the image has more values than one response\
+            \ may carry (export the results instead), or the JSON form would be over\
+            \ its limit (ask for application/vnd.apache.arrow.stream). Also when a\
+            \ caller who is not signed in (no token, or a login with no linked VCell\
+            \ account) asks for more than this server reads for such callers at once:\
+            \ sign in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "426":
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "429":
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              style: simple
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error, such as a\
+            \ post-processing file that cannot be read."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "503":
+          description: "Problem service-unavailable: simulation storage did not answer\
+            \ in time or is busy, or the server is reading too much data now. Retry\
+            \ after the Retry-After header's seconds. Also when this server's capacity\
+            \ for anonymous callers is full (sign in, or retry after Retry-After seconds)."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              style: simple
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+      - {}
+  /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/post-processing/time-series/query:
+    post:
+      tags:
+      - Simulation data
+      summary: Get post-processing image values at pixels over post-processing times
+      description: "Returns, for each image variable of the body (1 to 16) and each\
+        \ of its pixel indices (at most 65,536 in all; x fastest, then y, then z),\
+        \ its values at the post-processing times of the window (fromTimeIndex to\
+        \ toTimeIndex, every step-th; indexes into …/post-processing's times), as\
+        \ the desktop's post-processing time plots read them. As an Arrow IPC stream\
+        \ (one row per time; a float64 column 'time', then one float64 column per\
+        \ variable and index named '<variable>[<index>]'; schema metadata vcell.columns\
+        \ (the JSON list of {variable, index}), vcell.timeIndexes and vcell.rowCount,\
+        \ which a reader must check) or JSON. A safe, side-effect-free query: POST\
+        \ only because its body may be long (at most 64 KB). Readable by whoever can\
+        \ read the dataset's info; not cached. Format: with no Accept header, or JSON\
+        \ and the Arrow stream at equal quality, the answer is JSON. A client that\
+        \ reads Arrow should send Accept: application/vnd.apache.arrow.stream alone\
+        \ (or rank JSON lower, for example application/json;q=0.5)."
+      operationId: queryPostProcessingTimeSeries
+      parameters:
+      - name: simulationId
+        in: path
+        description: The simulation.
+        required: true
+        schema:
+          type: string
+          example: "301234567"
+      - name: jobIndex
+        in: path
+        description: "The job's index, from 0: its parameter scan point."
+        required: true
+        schema:
+          type: string
+          example: "0"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PostProcessingTimeSeriesQuery'
+        required: true
+      responses:
+        "200":
+          description: The values.
+          headers:
+            Cache-Control:
+              description: "private, no-cache."
+              style: simple
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PostProcessingTimeSeries'
+            application/vnd.apache.arrow.stream:
+              schema:
+                format: binary
+                type: string
+        "400":
+          description: "Problem bad-request: the body is not JSON of this shape. Problem\
+            \ validation-failed: an id in the path is not valid (code invalid-id);\
+            \ variables, indices, fromTimeIndex or toTimeIndex is missing, or a variable\
+            \ has no index (code required); indices is not one list per variable,\
+            \ an index is negative, or step is below 1 (code invalid-value); a time\
+            \ index outside the post-processing times, toTimeIndex before fromTimeIndex,\
+            \ or an index outside its image's pixels (code out-of-range); a variable\
+            \ that is not an image of the post-processing results (code unknown-name).\
+            \ The dataset has no post-processing results (code no-output; info.outputs.postProcessing\
+            \ says whether it does)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired, or this server does not allow anonymous data reads and the\
+            \ caller is anonymous or its login has no linked VCell account."
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              style: simple
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem forbidden: a token was sent for a login linked to\
+            \ more than one VCell account."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "404":
+          description: "Problem not-found: no such simulation, not one the caller\
+            \ can read, or no such job index. Problem no-results: the simulation has\
+            \ no results for this job yet (it has not run, or has written nothing\
+            \ readable yet). While a run of the simulation is active this can turn\
+            \ into results: ask again later; it does not mean the run failed. Also\
+            \ 404 not-found when this server does not serve post-processing results\
+            \ (the capabilities list data.post-processing when it does)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "406":
+          description: "Problem about:blank: neither JSON nor the Arrow stream is\
+            \ acceptable."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "411":
+          description: "Problem about:blank: the request has no Content-Length (a\
+            \ chunked body); send the body with its length."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "413":
+          description: "Problem request-too-large: more than 16 variables or 65,536\
+            \ indices, or a body over 64 KB (code too-many). Problem too-large: the\
+            \ answer would have more values than one response may carry, the request\
+            \ would read more values from storage than one request may (ask for fewer\
+            \ times or variables), or the JSON form over its limit (ask for application/vnd.apache.arrow.stream).\
+            \ Also when a caller who is not signed in (no token, or a login with no\
+            \ linked VCell account) asks for more than this server reads for such\
+            \ callers at once: sign in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "415":
+          description: "Problem about:blank: the body is not application/json."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "426":
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "429":
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              style: simple
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error, such as a\
+            \ post-processing file that cannot be read."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "503":
+          description: "Problem service-unavailable: simulation storage did not answer\
+            \ in time or is busy, or the server is reading too much data now. Retry\
+            \ after the Retry-After header's seconds. Also when this server's capacity\
+            \ for anonymous callers is full (sign in, or retry after Retry-After seconds)."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              style: simple
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+      - {}
   /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/region-statistics/query:
     post:
       tags:
@@ -8837,8 +9417,8 @@ paths:
             \ Chombo or moving boundary (codes not-spatial, unsupported-format); a\
             \ variable without element values here (post-processing, contour: code\
             \ unsupported-variable); more elements in a region than its variable has\
-            \ values, or the field-values query's function limits (code too-many);\
-            \ and the function codes of queryFieldValues (expression-rejected, duplicate)."
+            \ values, or more than 50 functions (code too-many); and the function\
+            \ codes of queryFieldValues (expression-rejected, duplicate)."
           content:
             application/problem+json:
               schema:
@@ -8897,11 +9477,13 @@ paths:
             \ the answer would have more values than one response may carry (a line\
             \ scan: more samples than the server's JSON limit), the request would\
             \ read more values from storage than one request may (ask for fewer saved\
-            \ times per request), RPC's own job-size rule, or the JSON form over its\
-            \ limit (ask for application/vnd.apache.arrow.stream). Also when a caller\
-            \ who is not signed in (no token, or a login with no linked VCell account)\
-            \ asks for more than this server reads for such callers at once: sign\
-            \ in."
+            \ times per request), RPC's own job-size rule, the JSON form over its\
+            \ limit (ask for application/vnd.apache.arrow.stream), or a function that,\
+            \ with the functions it uses substituted, has more than 10,000 operations\
+            \ or is more than 250 levels deep (code too-many on functions[i].expression;\
+            \ simplify the function). Also when a caller who is not signed in (no\
+            \ token, or a login with no linked VCell account) asks for more than this\
+            \ server reads for such callers at once: sign in."
           content:
             application/problem+json:
               schema:
@@ -9238,8 +9820,8 @@ paths:
             \ Chombo or moving boundary (codes not-spatial, unsupported-format); a\
             \ variable without element values here (post-processing, contour: code\
             \ unsupported-variable); more elements in a region than its variable has\
-            \ values, or the field-values query's function limits (code too-many);\
-            \ and the function codes of queryFieldValues (expression-rejected, duplicate)."
+            \ values, or more than 50 functions (code too-many); and the function\
+            \ codes of queryFieldValues (expression-rejected, duplicate)."
           content:
             application/problem+json:
               schema:
@@ -9298,11 +9880,13 @@ paths:
             \ the answer would have more values than one response may carry (a line\
             \ scan: more samples than the server's JSON limit), the request would\
             \ read more values from storage than one request may (ask for fewer saved\
-            \ times per request), RPC's own job-size rule, or the JSON form over its\
-            \ limit (ask for application/vnd.apache.arrow.stream). Also when a caller\
-            \ who is not signed in (no token, or a login with no linked VCell account)\
-            \ asks for more than this server reads for such callers at once: sign\
-            \ in."
+            \ times per request), RPC's own job-size rule, the JSON form over its\
+            \ limit (ask for application/vnd.apache.arrow.stream), or a function that,\
+            \ with the functions it uses substituted, has more than 10,000 operations\
+            \ or is more than 250 levels deep (code too-many on functions[i].expression;\
+            \ simplify the function). Also when a caller who is not signed in (no\
+            \ token, or a login with no linked VCell account) asks for more than this\
+            \ server reads for such callers at once: sign in."
           content:
             application/problem+json:
               schema:
@@ -12884,6 +13468,7 @@ components:
       - langevinTrajectory
       - langevinSiteIds
       - vtu
+      - postProcessing
       type: object
       properties:
         particles:
@@ -12914,6 +13499,10 @@ components:
             \ …/vtu/meshes and …/vtu/field-values): Chombo results saved in Chombo's\
             \ format, and moving boundary results. False for every other result, including\
             \ Chombo results saved only in VCell's format."
+          type: boolean
+        postProcessing:
+          description: True when the run saved post-processing results (statistics
+            and images of a data-processing step; read them at …/post-processing).
           type: boolean
     DatasetVariable:
       description: One variable or function of a dataset. The functions are those
@@ -13760,7 +14349,11 @@ components:
           example: 51be0f9a2c7d4e18
         values:
           description: "The values (Float64: a number, null where missing, or \"NaN\"\
-            , \"Infinity\", \"-Infinity\")."
+            , \"Infinity\", \"-Infinity\"). Missing means outside the variable's domain,\
+            \ or a solver's no-value. On Chombo results a function's NaN is always\
+            \ sent as missing: Chombo cannot tell a value outside the domain from\
+            \ a NaN the expression produces inside it (0/0), so both are null here\
+            \ and cleared validity bits in Arrow."
           type: array
           items:
             $ref: '#/components/schemas/Float64OrNull'
@@ -14875,6 +15468,264 @@ components:
         propertyName: kind
         mapping:
           indices: '#/components/schemas/IndexPoints'
+    PostProcessingImage:
+      description: "One image variable of the post-processing results: its grid (sizeX\
+        \ by sizeY by sizeZ pixels; values x fastest, then y, then z) and its origin\
+        \ and extent in micrometres."
+      required:
+      - name
+      - sizeX
+      - sizeY
+      - sizeZ
+      - originX
+      - originY
+      - originZ
+      - extentX
+      - extentY
+      - extentZ
+      type: object
+      properties:
+        name:
+          description: The image variable's name.
+          type: string
+          example: fluor
+        sizeX:
+          format: int32
+          description: Pixels along x.
+          minimum: 1
+          type: integer
+          example: 71
+        sizeY:
+          format: int32
+          description: Pixels along y.
+          minimum: 1
+          type: integer
+          example: 71
+        sizeZ:
+          format: int32
+          description: Pixels along z.
+          minimum: 1
+          type: integer
+          example: 1
+        originX:
+          format: double
+          description: The origin along x.
+          type: number
+        originY:
+          format: double
+          description: The origin along y.
+          type: number
+        originZ:
+          format: double
+          description: The origin along z.
+          type: number
+        extentX:
+          format: double
+          description: The extent along x.
+          type: number
+        extentY:
+          format: double
+          description: The extent along y.
+          type: number
+        extentZ:
+          format: double
+          description: The extent along z.
+          type: number
+    PostProcessingImageValues:
+      description: "The values of a post-processing image at one post-processing time:\
+        \ one per pixel of its grid, x fastest, then y, then z (see the image's sizes\
+        \ in …/post-processing). NaN and infinities are the strings \"NaN\", \"Infinity\"\
+        , \"-Infinity\"."
+      required:
+      - variable
+      - timeIndex
+      - time
+      - valuesVersion
+      - values
+      type: object
+      properties:
+        variable:
+          description: The image variable's name.
+          type: string
+          example: fluor
+        timeIndex:
+          format: int32
+          description: "The post-processing time, an index into …/post-processing's\
+            \ times."
+          type: integer
+          example: 2
+        time:
+          format: double
+          description: "The post-processing time itself, in seconds."
+          type: number
+          example: 0.2
+        valuesVersion:
+          description: Opaque version of these values; changes whenever they do. Also
+            sent as the response's ETag.
+          type: string
+          example: 51be0f9a2c7d4e18
+        values:
+          description: The values (Float64).
+          type: array
+          items:
+            $ref: '#/components/schemas/Float64'
+    PostProcessingInfo:
+      description: "The post-processing results of a job: the post-processing times,\
+        \ each statistic with its value at every one of them, and each image variable's\
+        \ grid. Read an image's values at …/post-processing/images/{variable}?timeIndex=\
+        \ (an index into these times, which can differ from info.times)."
+      required:
+      - postProcessingVersion
+      - times
+      - statistics
+      - images
+      type: object
+      properties:
+        postProcessingVersion:
+          description: Opaque version of the post-processing results; changes whenever
+            they do. Also sent as the response's ETag.
+          type: string
+          example: 51be0f9a2c7d4e18
+        times:
+          description: "The post-processing times, in seconds (Float64), in the order\
+            \ stored."
+          type: array
+          items:
+            $ref: '#/components/schemas/Float64'
+        statistics:
+          description: "The statistic channels, in the order stored."
+          type: array
+          items:
+            $ref: '#/components/schemas/PostProcessingStatistic'
+        images:
+          description: "The image variables, in the order stored."
+          type: array
+          items:
+            $ref: '#/components/schemas/PostProcessingImage'
+    PostProcessingStatistic:
+      description: "One statistic channel of the post-processing results, with its\
+        \ value at each post-processing time."
+      required:
+      - name
+      - values
+      type: object
+      properties:
+        name:
+          description: The statistic's name.
+          type: string
+          example: Ca_cyt_average
+        unit:
+          description: Its unit as stored (may be empty); null when none is stored.
+          type: string
+          example: uM
+        values:
+          description: "Its value at each post-processing time, in the order of times\
+            \ (Float64: a number, or \"NaN\", \"Infinity\", \"-Infinity\")."
+          type: array
+          items:
+            $ref: '#/components/schemas/Float64'
+    PostProcessingTimeSeries:
+      description: "Post-processing image values at pixels over post-processing times:\
+        \ the times read and one column per variable and pixel index of the query,\
+        \ variables in its order and each variable's indices in theirs."
+      required:
+      - timeIndexes
+      - times
+      - columns
+      type: object
+      properties:
+        timeIndexes:
+          description: "The post-processing times read, indexes into …/post-processing's\
+            \ times."
+          type: array
+          items:
+            format: int32
+            type: integer
+        times:
+          description: "Those times themselves, in seconds (Float64)."
+          type: array
+          items:
+            $ref: '#/components/schemas/Float64'
+        columns:
+          description: "One column per variable and pixel index, in the query's order."
+          type: array
+          items:
+            $ref: '#/components/schemas/PostProcessingTimeSeriesColumn'
+    PostProcessingTimeSeriesColumn:
+      description: "A post-processing image variable's values at one pixel, one per\
+        \ time read."
+      required:
+      - variable
+      - index
+      - values
+      type: object
+      properties:
+        variable:
+          description: The image variable.
+          type: string
+          example: fluor
+        index:
+          format: int32
+          description: "The pixel index (x fastest, then y, then z)."
+          type: integer
+          example: 2520
+        values:
+          description: "The values, one per time read (Float64)."
+          type: array
+          items:
+            $ref: '#/components/schemas/Float64'
+    PostProcessingTimeSeriesQuery:
+      description: "Image variables of the post-processing results, the pixel indices\
+        \ to read of each (x fastest, then y, then z), and the post-processing times\
+        \ to read: indexes into …/post-processing's times, from fromTimeIndex to toTimeIndex\
+        \ inclusive, every step-th one."
+      required:
+      - variables
+      - indices
+      - fromTimeIndex
+      - toTimeIndex
+      type: object
+      properties:
+        variables:
+          description: "The image variables, 1 to 16."
+          type: array
+          items:
+            type: string
+          example:
+          - fluor
+        indices:
+          description: "The pixel indices of each variable, one list per variable\
+            \ in its order; at most 65,536 indices in all."
+          type: array
+          items:
+            type: array
+            items:
+              format: int32
+              type: integer
+          example:
+          - - 0
+            - 2520
+        fromTimeIndex:
+          format: int32
+          description: "The first post-processing time, an index into …/post-processing's\
+            \ times."
+          minimum: 0
+          type: integer
+          example: 0
+        toTimeIndex:
+          format: int32
+          description: "The last post-processing time that may be read, inclusive,\
+            \ at or after fromTimeIndex."
+          minimum: 0
+          type: integer
+          example: 2
+        step:
+          format: int32
+          description: Read every step-th post-processing time from fromTimeIndex;
+            1 (the default) for all.
+          minimum: 1
+          type: integer
+          example: 1
     Preference:
       description: "One preference of the signed-in user: an opaque key and its value.\
         \ The desktop client decides what keys mean; the server stores them unchanged."

@@ -181,6 +181,27 @@ public class SimulationDataClientHttpTest {
                 requests.stream().map(r -> r.substring(0, r.indexOf(" |"))).toList());
     }
 
+    /** TS-1, TS-4: the three queries are POSTed as JSON to the design's paths, under a job and under field data. */
+    @Test
+    public void timeSeriesQueriesAreTheDesignsPaths() throws Exception {
+        SimulationDataClient c = client(Map.of(), true);
+        for (String what : List.of(SimulationDataClient.TIME_SERIES, SimulationDataClient.REGION_STATISTICS,
+                SimulationDataClient.LINE_SCAN)) {
+            assertThrows(ApiException.class, () -> c.query(false, "123", 2, what, java.util.Map.of("meshId", "0"),
+                    ArrowStream.MEDIA_TYPE, in -> null));
+            assertThrows(ApiException.class, () -> c.query(true, "77", 0, what, java.util.Map.of("meshId", "0"),
+                    "application/json", in -> null));
+        }
+        assertEquals(List.of("POST " + JOB + "/time-series/query", "POST " + FD + "/time-series/query",
+                        "POST " + JOB + "/region-statistics/query", "POST " + FD + "/region-statistics/query",
+                        "POST " + JOB + "/line-scan/query", "POST " + FD + "/line-scan/query"),
+                requests.stream().map(r -> r.substring(0, r.indexOf(" |"))).toList());
+        String r = requests.get(0);
+        assertTrue(r.startsWith("POST " + JOB + "/time-series/query | " + ArrowStream.MEDIA_TYPE + " | "), r);
+        assertTrue(r.contains("\"meshId\":\"0\"") && r.endsWith("(application/json)"), r);
+        assertTrue(requests.get(1).startsWith("POST " + FD + "/time-series/query | application/json | "), requests.get(1));
+    }
+
     static final String FD = "/api/v2/data/field-data/77";
 
     /**

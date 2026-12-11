@@ -262,6 +262,20 @@ public class DesktopDataFacadeEquivalenceTest {
             calls.add("getParticleDataBlock");
             return rpc.getParticleDataBlock(owner(), fixtureId, time);
         }
+
+        @Override
+        public org.vcell.util.document.TimeSeriesJobResults getTimeSeriesValues(OutputContext oc, VCDataIdentifier id,
+                org.vcell.util.document.TimeSeriesJobSpec spec) throws DataAccessException {
+            calls.add("getTimeSeriesValues");
+            return rpc.getTimeSeriesValues(oc, owner(), fixtureId, spec);
+        }
+
+        @Override
+        public cbit.plot.PlotData getLineScan(OutputContext oc, VCDataIdentifier id, String variable, double time,
+                                              cbit.vcell.simdata.SpatialSelection selection) throws DataAccessException {
+            calls.add("getLineScan");
+            return rpc.getLineScan(oc, owner(), fixtureId, variable, time, selection);
+        }
     }
 
     /** The v2 client, recording each request and whether it was answered 304. */
@@ -343,6 +357,17 @@ public class DesktopDataFacadeEquivalenceTest {
         @Override
         public <T> Answer<T> getFieldDataFieldValues(String fd, String v, int t, String inm, Decoder<T> d) throws ApiException {
             return note("fd-field-values " + v + "@" + t, http.getFieldDataFieldValues(fd, v, t, inm, d));
+        }
+
+        @Override
+        public <T> Answer<T> query(boolean fieldData, String id, int jobIndex, String what, Object query, String accept,
+                                   Decoder<T> decoder) throws ApiException {
+            return note(what, http.query(fieldData, id, jobIndex, what, query, accept, decoder));
+        }
+
+        @Override
+        public <T> Decoder<T> json(Class<T> type) {
+            return http.json(type);
         }
     }
 
@@ -564,5 +589,126 @@ public class DesktopDataFacadeEquivalenceTest {
             map.put(s, block.getCoordinates(s).toString());
         }
         return map;
+    }
+
+    // ------------------------------------------------------------------ time series and line scans (D16, D4)
+
+    /**
+     * The desktop's time plot, region statistics and line scan through the facade over HTTP, against RPC on every
+     * fixture family (time-series design §7.2): a sparse time series of the first volume variable (RPC's indexed path)
+     * in windows, equal to RPC bit for bit on finite volume, with the sentinel NaN on Chombo (§4.2a item 5) and equal to
+     * the field values on moving boundary, where RPC's indexed read fails (item 7, the negative control); statistics of
+     * an in-domain region equal to RPC's; an axis-aligned line scan equal to RPC's. Nothing of these reaches RPC.
+     */
+    @ParameterizedTest
+    @MethodSource("fixtures")
+    public void theDesktopsTimePlotsAndLineScansAreWhatRpcAnswers(String name) throws Exception {
+        assertTrue(ArrowStream.available(), "the test JVM has --add-opens for Arrow");
+        use(FieldValuesResourceTest.fixture(name));
+        Wired w = wire(nagiosSimulation());
+        SimulationDataV2Facade facade = w.facade();
+        DataServerImpl rpc = rpc();
+        User owner = MeshResourceTest.FIXTURE_OWNER;
+        VCSimulationDataIdentifier fixtureId = storage.fixtureId;
+        OutputContext none = new OutputContext(new AnnotatedFunction[0]);
+        String before = System.getProperty(SimulationDataV2Facade.TIME_SERIES_PROPERTY);
+        System.setProperty(SimulationDataV2Facade.TIME_SERIES_PROPERTY, "true");
+        try {
+            CartesianMesh mesh = rpc.getMesh(owner, fixtureId);
+            double[] times = rpc.getDataSetTimes(owner, fixtureId);
+            // the first stored volume variable, else (a membrane-only fixture) the first stored membrane variable
+            List<DataIdentifier> stored = java.util.Arrays.stream(rpc.getDataIdentifiers(none, owner, fixtureId))
+                    .filter(d -> !d.isFunction() && !d.getName().startsWith("vcRegion")).toList();
+            boolean isVolume = stored.stream().anyMatch(d -> d.getVariableType().equals(cbit.vcell.math.VariableType.VOLUME));
+            cbit.vcell.math.VariableType type = isVolume ? cbit.vcell.math.VariableType.VOLUME : cbit.vcell.math.VariableType.MEMBRANE;
+            DataIdentifier v = stored.stream().filter(d -> d.getVariableType().equals(type)).findFirst().orElseThrow();
+            int size = isVolume ? mesh.getNumVolumeElements() : mesh.getNumMembraneElements();
+            int[] points = java.util.stream.IntStream.range(0, size).filter(i -> i % 7 == 0).limit(200).toArray();
+            org.vcell.util.document.TimeSeriesJobSpec spec = new org.vcell.util.document.TimeSeriesJobSpec(
+                    new String[]{v.getName()}, new int[][]{points}, null, times[0], 1, times[times.length - 1],
+                    new org.vcell.util.document.VCDataJobID(1L, owner, false));
+            org.vcell.util.document.TSJobResultsNoStats v2 =
+                    (org.vcell.util.document.TSJobResultsNoStats) facade.getTimeSeriesValues(none, w.id(), spec);
+            boolean movingBoundary = name.equals("MOVING_BOUNDARY");
+            if (movingBoundary) {
+                org.junit.jupiter.api.Assertions.assertThrows(DataAccessException.class,
+                        () -> rpc.getTimeSeriesValues(none, owner, fixtureId, spec), "RPC's indexed read fails for MB");
+            } else {
+                org.vcell.util.document.TSJobResultsNoStats r =
+                        (org.vcell.util.document.TSJobResultsNoStats) rpc.getTimeSeriesValues(none, owner, fixtureId, spec);
+                for (int p = 0; p <= points.length; p++) {
+                    double[] e = r.getTimesAndValues(0)[p].clone();
+                    for (int t = 0; t < e.length; t++) {
+                        if (e[t] == org.vcell.api.mapping.data.FieldValuesMapper.CHOMBO_SENTINEL) {
+                            e[t] = Double.NaN;   // §4.2a item 5
+                        }
+                    }
+                    assertArrayEquals(e, v2.getTimesAndValues(0)[p], name + " row " + p);
+                }
+            }
+            for (int t = 0; t < times.length; t++) {
+                double[] field = rpc.getSimDataBlock(none, owner, fixtureId, v.getName(), times[t]).getData();
+                for (int p = 0; p < points.length; p++) {
+                    assertEquals(Double.doubleToLongBits(field[points[p]]),
+                            Double.doubleToLongBits(v2.getTimesAndValues(0)[p + 1][t]), name + " the field at " + p + ", " + t);
+                }
+            }
+            // statistics of an in-domain region that holds values: RPC's (TS-7 agrees there)
+            BitSet held = new BitSet();
+            double[] first = rpc.getSimDataBlock(none, owner, fixtureId, v.getName(), times[0]).getData();
+            String domain = v.getDomain() == null ? null : v.getDomain().getName();
+            BitSet outside = org.vcell.api.mapping.data.FieldValuesMapper.outsideDomain(mesh,
+                    isVolume ? VariableKind.VOLUME : VariableKind.MEMBRANE, domain);
+            for (int i = 0; i < size && held.cardinality() < Math.max(1, size / 30); i += 3) {
+                if (!outside.get(i) && !Double.isNaN(first[i])) {
+                    held.set(i);
+                }
+            }
+            org.vcell.util.document.TimeSeriesJobSpec stats = new org.vcell.util.document.TimeSeriesJobSpec(
+                    new String[]{v.getName()}, new BitSet[]{held}, times[0], 1, times[times.length - 1], true, false,
+                    new org.vcell.util.document.VCDataJobID(2L, owner, false));
+            org.vcell.util.document.TSJobResultsSpaceStats s2 =
+                    (org.vcell.util.document.TSJobResultsSpaceStats) facade.getTimeSeriesValues(none, w.id(), stats);
+            if (!movingBoundary) {
+                org.vcell.util.document.TSJobResultsSpaceStats sr =
+                        (org.vcell.util.document.TSJobResultsSpaceStats) rpc.getTimeSeriesValues(none, owner, fixtureId, stats);
+                assertArrayEquals(sr.getMinimums()[0], s2.getMinimums()[0], name + " min");
+                assertArrayEquals(sr.getMaximums()[0], s2.getMaximums()[0], name + " max");
+                assertArrayEquals(sr.getUnweightedMean()[0], s2.getUnweightedMean()[0], name + " mean");
+                assertArrayEquals(sr.getUnweightedSum()[0], s2.getUnweightedSum()[0], name + " sum");
+            }
+            boolean lineScanned = false;
+            if (isVolume) {
+                // a line scan along x through the middle of the mesh
+                org.vcell.util.Coordinate a = mesh.getCoordinateFromVolumeIndex(0);
+                org.vcell.util.Coordinate b = mesh.getCoordinateFromVolumeIndex(size - 1);
+                double y = (a.getY() + b.getY()) / 2 + 1e-3;
+                double z = (a.getZ() + b.getZ()) / 2 + 1e-3;
+                org.vcell.util.Coordinate[] line = {new org.vcell.util.Coordinate(a.getX(), y, mesh.getGeometryDimension() < 3 ? a.getZ() : z),
+                        new org.vcell.util.Coordinate(b.getX(), y, mesh.getGeometryDimension() < 3 ? a.getZ() : z)};
+                double time = times[times.length - 1];
+                cbit.plot.PlotData scanRpc = rpc.getLineScan(none, owner, fixtureId, v.getName(), time,
+                        new cbit.vcell.simdata.SpatialSelectionVolume(new cbit.vcell.geometry.CurveSelectionInfo(
+                                new cbit.vcell.geometry.PolyLine(line)), cbit.vcell.math.VariableType.VOLUME, mesh));
+                cbit.plot.PlotData scanV2 = facade.getLineScan(none, w.id(), v.getName(), time,
+                        new cbit.vcell.simdata.SpatialSelectionVolume(new cbit.vcell.geometry.CurveSelectionInfo(
+                                new cbit.vcell.geometry.PolyLine(line)), cbit.vcell.math.VariableType.VOLUME, mesh));
+                assertArrayEquals(scanRpc.getIndependent(), scanV2.getIndependent(), name + " line scan distances");
+                assertArrayEquals(scanRpc.getDependent(), scanV2.getDependent(), name + " line scan values");
+                lineScanned = true;
+            }
+            org.junit.jupiter.api.Assertions.assertFalse(w.rpc().calls.contains("getTimeSeriesValues") || w.rpc().calls.contains("getLineScan"),
+                    name + ": nothing of these over RPC " + w.rpc().calls);
+            assertTrue(w.v2().requests.stream().anyMatch(q -> q.startsWith("time-series"))
+                    && w.v2().requests.stream().anyMatch(q -> q.startsWith("region-statistics"))
+                    && (!lineScanned || w.v2().requests.stream().anyMatch(q -> q.startsWith("line-scan"))),
+                    w.v2().requests.toString());
+        } finally {
+            if (before == null) {
+                System.clearProperty(SimulationDataV2Facade.TIME_SERIES_PROPERTY);
+            } else {
+                System.setProperty(SimulationDataV2Facade.TIME_SERIES_PROPERTY, before);
+            }
+        }
     }
 }
