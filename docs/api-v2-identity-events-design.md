@@ -268,6 +268,18 @@ All in vcell-apiclient; no caller changes.
 - Signed out: `users/me` is `401`; the facade does not call it without a token and answers an empty map, as both callers
   then do today (the RPC is refused locally).
 
+_As built (step 3, 2026-12-10; plan §5.1.1 G8, G9), behind the desktop switch `vcell.desktop.identityV2` (installer gate
+`VCELL_IDENTITY_V2_ENABLED`: on for `alpha` and `test`, off for `rel`; off is the fallback, B1 over RPC and the
+legacy token at connect):_ `IdentityV2` in vcell-apiclient. Connecting reads `users/me` (15 s) for the user name and
+key; a login that is not linked cannot connect (as the legacy-token request failed before). The legacy token is no
+longer requested at connect: `VCellApiClient` requests it at the first RPC or v0 `/events` read of the connection and
+keeps it for that connection (a reconnect or another user's sign-in drops it), so a session whose groups are all on
+`/api/v2` never asks for it. `getSpecialUsers` answers as the table says. The sign-in poll's v1 `mappedUser` (row 1)
+is **not** switched here: it is a v1 call, which the RPC-free goal allows, and it runs inside the pending sign-in's
+own client; it moves with Phase 6b area 2. A separate switch from the events switch (`vcell.desktop.eventsV2`): the
+two fail differently (a `users/me` failure stops every sign-in; an events failure only the event poll), so each needs
+its own prod kill switch.
+
 ### 6.1 Other clients
 
 - **webapp-ng**: `vcell-identity` and `login-success` read `users/me` (`linked`, `userName`); `AuthorizationService`
@@ -343,7 +355,7 @@ Each one PR.
    wire-compatible), so released desktops behave the same. **Built in #2508** in the RPC handler
    (`RestDatabaseService.getSpecialUsers`, which `RpcRestlet` calls), filtering by user key; `DatabaseServerImpl` and
    sched are unchanged.
-3. **Desktop identity facade** (§6): sign-in, connection user (ID-6), `getSpecialUsers`.
+3. **Desktop identity facade** (§6): sign-in, connection user (ID-6), `getSpecialUsers`. _Built behind `vcell.desktop.identityV2` (§6, as built); the sign-in poll stays on v1._
 4. **webapp-ng** (§6.1): `users/me` for the identity pages and the role gates.
 5. **Auth0 roles unread** (ID-3): the augmentor stops copying `vcellapi.cam.uchc.edu/roles` into the identity (it keeps
    `user` until §10.7 item 2 is built); `RequestLogLine` labels `admin` from `AccessPolicy.isAdmin` or drops the label.
