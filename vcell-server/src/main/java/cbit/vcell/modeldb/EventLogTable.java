@@ -34,7 +34,8 @@ public class EventLogTable extends Table {
 	/** for example {@code simulations/<simKey>/jobs/<jobIndex>} */
 	public final Field subject    = new Field("subject",    SQLDataType.varchar2_255, "NOT NULL");
 	/**
-	 * the event body as JSON (proposal §3.4), at most {@link #PAYLOAD_MAX_BYTES} bytes of UTF-8. {@code VARCHAR2(4000)},
+	 * the event body as JSON (proposal §3.4), stored as ASCII ({@link AsciiStoredText#json}), at most
+	 * {@link #PAYLOAD_MAX_BYTES} bytes. {@code VARCHAR2(4000)},
 	 * not a CLOB, by the lead architect's decision (2026-12-01): events are bounded by their writer, which truncates
 	 * the message to fit
 	 */
@@ -47,8 +48,9 @@ public class EventLogTable extends Table {
 	/** Maximum length of {@link #subject}, in bytes of UTF-8. */
 	public static final int SUBJECT_MAX_BYTES = 255;
 	/**
-	 * Maximum length of {@link #payload}, in bytes of UTF-8. Oracle counts {@code VARCHAR2(4000)} in bytes; PostgreSQL's
-	 * {@code varchar(4000)} counts characters, so the writer checks bytes and both databases agree.
+	 * Maximum length of {@link #payload} as stored ({@link AsciiStoredText#json}). The stored form is ASCII, so its
+	 * bytes (which Oracle's {@code VARCHAR2(4000)} counts) are its characters (which PostgreSQL's {@code varchar(4000)}
+	 * counts), and both databases agree.
 	 */
 	public static final int PAYLOAD_MAX_BYTES = 4000;
 

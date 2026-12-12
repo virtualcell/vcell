@@ -87,13 +87,15 @@ public class EventLogPayloadsTest {
         assertEquals("7", e.exportJobId());
 
         // the bound is on the stored (ASCII-escaped) form: 1,000 characters of "é" are 2,000 bytes of UTF-8 but 6,000
-        // as stored, so the location is left out rather than cut. Control: by UTF-8 bytes the cut body would "fit".
+        // as stored, so the location is cut further (halved to 500 characters, 3,000 bytes). Control: by UTF-8 bytes
+        // the 1,000-character cut would "fit".
         String accented = "é".repeat(5000);
         String payload3 = EventLogPayloads.exportJob(new ExportEvent(this, 9L, OWNER, "SimID_301234567_0_", SIM_KEY,
                 ExportProgressType.EXPORT_FAILURE, "CSV", accented, null));
         assertNotNull(payload3);
         assertTrue(EventLogPayloads.storedLength(payload3) <= EventLogPayloads.MAX_BYTES);
-        assertNull(((ExportJobEvent) EventLogPayloads.toEvent(ExportJobEvent.TYPE, "10", INSERTED, payload3)).location());
+        assertEquals(accented.substring(0, EventLogPayloads.LOCATION_FALLBACK_CHARS / 2),
+                ((ExportJobEvent) EventLogPayloads.toEvent(ExportJobEvent.TYPE, "10", INSERTED, payload3)).location());
         String cutBody = WireJson.MAPPER.writeValueAsString(java.util.Map.of("location", accented.substring(0, EventLogPayloads.LOCATION_FALLBACK_CHARS)));
         assertTrue(cutBody.getBytes(StandardCharsets.UTF_8).length <= EventLogPayloads.MAX_BYTES, "control: fits by UTF-8 bytes");
         assertFalse(EventLogPayloads.fits(cutBody), "but not as stored");
@@ -107,9 +109,20 @@ public class EventLogPayloadsTest {
         assertNotNull(payload2);
         assertTrue(EventLogPayloads.fits(payload2));
         ExportJobEvent e2 = (ExportJobEvent) EventLogPayloads.toEvent(ExportJobEvent.TYPE, "10", INSERTED, payload2);
-        assertNull(e2.location(), "left out when cutting is not enough");
+        assertNotNull(e2.location(), "halved until it fits, not left out");
+        assertTrue(huge.startsWith(e2.location()) && e2.location().length() > 16 && e2.location().length() < EventLogPayloads.LOCATION_FALLBACK_CHARS, e2.location().length() + " chars");
         assertEquals(ExportJobState.FAILED, e2.state());
         assertEquals("x".repeat(3000), e2.dataId());
+
+        // left out when no cut longer than 16 characters fits: a data id that leaves room for fewer than 17 emoji
+        int room = EventLogPayloads.MAX_BYTES - EventLogPayloads.storedLength(EventLogPayloads.exportJob(new ExportEvent(this, 8L,
+                OWNER, "", SIM_KEY, ExportProgressType.EXPORT_FAILURE, "CSV", null, null)));
+        ExportEvent failed3 = new ExportEvent(this, 8L, OWNER, "x".repeat(room - 100), SIM_KEY,
+                ExportProgressType.EXPORT_FAILURE, "CSV", huge, null);
+        String payload4 = EventLogPayloads.exportJob(failed3);
+        assertTrue(EventLogPayloads.fits(payload4));
+        assertNull(((ExportJobEvent) EventLogPayloads.toEvent(ExportJobEvent.TYPE, "11", INSERTED, payload4)).location(),
+                "left out when cutting is not enough");
 
         // a cut never splits a surrogate pair
         assertEquals("a", EventLogPayloads.cut("a😀", 2));

@@ -50,10 +50,11 @@ public final class EventLogPayloads {
     // ------------------------------------------------------------------ writers
 
     /**
-     * The stored body of an {@code export-job} event, at most {@link #MAX_BYTES} bytes of UTF-8. {@code location} is
-     * the free text of the event (a download URL when completed; the error message when failed), so it is what gives
-     * way if the body is too long: first cut to {@value #LOCATION_FALLBACK_CHARS} characters, then left out, then the
-     * data id is left out too.
+     * The stored body of an {@code export-job} event, at most {@link #MAX_BYTES} bytes as stored ({@link #fits}).
+     * {@code location} is the free text of the event (a download URL when completed; the error message when failed),
+     * so it is what gives way if the body is too long: first cut to {@value #LOCATION_FALLBACK_CHARS} characters, then
+     * halved while longer than 16 (text outside ASCII is 6 bytes a character as stored), then left out, then the data
+     * id is left out too.
      *
      * @return the JSON body, or null if even the shortest form is over the limit (not possible with the fields of an
      *         {@link ExportEvent} as they are, whose other members are short identifiers)
@@ -66,10 +67,12 @@ public final class EventLogPayloads {
         if (fits(json)) {
             return json;
         }
-        if (body.location() != null && body.location().length() > LOCATION_FALLBACK_CHARS) {
-            json = write(body.withLocation(cut(body.location(), LOCATION_FALLBACK_CHARS)));
-            if (fits(json)) {
-                return json;
+        if (body.location() != null) {
+            for (int chars = Math.min(LOCATION_FALLBACK_CHARS, body.location().length() - 1); chars > 16; chars /= 2) {
+                json = write(body.withLocation(cut(body.location(), chars)));
+                if (fits(json)) {
+                    return json;
+                }
             }
         }
         body = body.withLocation(null);
