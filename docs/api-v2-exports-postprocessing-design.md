@@ -991,6 +991,19 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
 10. **Measure on dev** (§7.4) after a soak.
 11. **Desktop facade** (§6), within budget. Desktop help (`UserDocumentation/`): exports download through VCell;
     post-processing results viewable signed out. Release notes: the Chombo image-mask deviation from RPC (§4.2).
+    _Post-processing built 2026-12-10 (draft, PP-7):_ `PostProcessingV2Facade` (vcell-apiclient) answers RPC D18's three
+    operations from P1-P3 as the classes RPC answers, behind `-Dvcell.desktop.dataV2.postProcessing` (default off;
+    installers: `_client_datav2_postprocessing_enabled`, on for dev and stage, off for prod until Dec 22-26). Only an
+    exact `VCSimulationDataIdentifier` goes to v2. Data values find each time by `==` and read P2 per time (four in
+    parallel); a time series is the reader's selection as one P3 window (an empty one without a request); a
+    background job's `DataJobEvent` goes to the session's `AsynchMessageManager`. Results without the file answer
+    `null` (info) or RPC's "has no post-processing output". Equal to RPC's Java-serialized answers byte for byte on the
+    five server fixtures, signed in and out (`DesktopPostProcessingFacadeEquivalenceTest`). RPC's own failure for
+    LoadFRAPData's all-times request (the reader asks an all-times `TimePointHelper` for its points) is reproduced, not
+    fixed: VirtualFRAP's import of a VCell simulation's post-processing fails the same way over RPC today. The data
+    viewer's D15 of a post-processing image variable is `field-values` (VD-5) whatever this switch says (plan §5.1.1
+    G2 (a)).
+
     _Exports half as built (#2574, 2026-12-11):_ behind `vcell.desktop.dataV2.exports`; tables and volumes only,
     images and animations on RPC until the display masks are built (§6 as built). _Decision (coordinator,
     2026-12-11; the lead architect may overturn it):_ the help page's export text (sign-in needed, downloads written

@@ -15,6 +15,12 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 ## [Unreleased]
 
 ### Added
+- Desktop: post-processing results (the post-processing tab, the "Data Processing Output" statistics plot,
+  VirtualFRAP import) over `/api/v2` behind `-Dvcell.desktop.dataV2.postProcessing` (default off: RPC). The installers
+  set it per site: on for dev and stage, off for prod until the release candidate decides. A time series larger than
+  one v2 call carries (16 variables, 65,536 indices, a 64 KB body, the values one call reads) is split into several
+  calls and put back together, so it answers as RPC does; so are statistics larger than one response
+  (`statisticsFromTimeIndex`, a page at a time), and values and time series read no statistics at all.
 - Desktop: with the new exports switch on (`vcell.desktop.dataV2.exports`; installer gate
   `VCELL_DATAV2_EXPORTS_ENABLED`, on for dev only; stage and prod follow the prod decision), an export
   of a simulation's results as a table (CSV, HDF5) or a volume (NRRD, UCD, VTK, PLY) is sent to
@@ -22,6 +28,13 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   the `/api/v2` event feed (and `GET /api/v2/data/exports/{id}` when the feed is silent), and the file is streamed
   to disk through the signed-in session. Images and animations, N5 exports and exports of merged datasets keep the
   old path for now.
+
+### Changed
+- Desktop: the data viewer reads a simulation's post-processing image variables over `/api/v2` `field-values`
+  instead of RPC, whenever `vcell.desktop.dataV2` is on.
+- Desktop data (with `vcell.desktop.dataV2`): a moving boundary point object's position is read over `/api/v2`
+  field values (FM-20); a nonspatial or undetermined variable of a spatial result is refused with a message instead
+  of being read over RPC (FM-21; its time series once `vcell.desktop.dataV2.timeSeries` is on too).
 
 ## [8.3.12.01] - 2026-12-11
 

@@ -24,6 +24,7 @@
       <variable name="fenicsEnabled" value="true" />
       <variable name="dataV2ViewerDataEnabled" value="false" />
       <variable name="dataV2NonSpatialEnabled" value="false" />
+      <variable name="dataV2PostProcessingEnabled" value="false" />
       <variable name="eventsV2Enabled" value="false" />
       <variable name="identityV2Enabled" value="false" />
       <variable name="dataV2ExportsEnabled" value="false" />
@@ -143,6 +144,7 @@ java.base/java.nio=ALL-UNNAMED
 -Dvcell.fenics.enabled=${compiler:fenicsEnabled}
 -Dvcell.desktop.dataV2.viewerData=${compiler:dataV2ViewerDataEnabled}
 -Dvcell.desktop.dataV2.nonSpatial=${compiler:dataV2NonSpatialEnabled}
+-Dvcell.desktop.dataV2.postProcessing=${compiler:dataV2PostProcessingEnabled}
 -Dvcell.desktop.eventsV2=${compiler:eventsV2Enabled}
 -Dvcell.desktop.identityV2=${compiler:identityV2Enabled}
 -Dvcell.desktop.dataV2.exports=${compiler:dataV2ExportsEnabled}
@@ -199,6 +201,7 @@ java.base/java.nio=ALL-UNNAMED
 -Dvcell.fenics.enabled=${compiler:fenicsEnabled}
 -Dvcell.desktop.dataV2.viewerData=${compiler:dataV2ViewerDataEnabled}
 -Dvcell.desktop.dataV2.nonSpatial=${compiler:dataV2NonSpatialEnabled}
+-Dvcell.desktop.dataV2.postProcessing=${compiler:dataV2PostProcessingEnabled}
 -Dvcell.desktop.eventsV2=${compiler:eventsV2Enabled}
 -Dvcell.desktop.identityV2=${compiler:identityV2Enabled}
 -Dvcell.desktop.dataV2.exports=${compiler:dataV2ExportsEnabled}
@@ -248,6 +251,7 @@ java.base/java.nio=ALL-UNNAMED
 -Dvcell.fenics.enabled=${compiler:fenicsEnabled}
 -Dvcell.desktop.dataV2.viewerData=${compiler:dataV2ViewerDataEnabled}
 -Dvcell.desktop.dataV2.nonSpatial=${compiler:dataV2NonSpatialEnabled}
+-Dvcell.desktop.dataV2.postProcessing=${compiler:dataV2PostProcessingEnabled}
 -Dvcell.desktop.eventsV2=${compiler:eventsV2Enabled}
 -Dvcell.desktop.identityV2=${compiler:identityV2Enabled}
 -Dvcell.desktop.dataV2.exports=${compiler:dataV2ExportsEnabled}
@@ -294,6 +298,7 @@ java.base/java.nio=ALL-UNNAMED
 -Dvcell.fenics.enabled=${compiler:fenicsEnabled}
 -Dvcell.desktop.dataV2.viewerData=${compiler:dataV2ViewerDataEnabled}
 -Dvcell.desktop.dataV2.nonSpatial=${compiler:dataV2NonSpatialEnabled}
+-Dvcell.desktop.dataV2.postProcessing=${compiler:dataV2PostProcessingEnabled}
 -Dvcell.desktop.eventsV2=${compiler:eventsV2Enabled}
 -Dvcell.desktop.identityV2=${compiler:identityV2Enabled}
 -Dvcell.desktop.dataV2.exports=${compiler:dataV2ExportsEnabled}
