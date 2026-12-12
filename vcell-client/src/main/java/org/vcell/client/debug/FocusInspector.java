@@ -111,10 +111,23 @@ final class FocusInspector {
 		}
 	}
 
-	// Reached itself, or (a combo box or spinner, say) through a part of it that takes the focus for it
+	// Reached itself, or (a combo box or spinner, say) through a part of it that takes the focus for it, or (a radio
+	// button) through its button group
 	private static boolean isReached(Component component, Set<Component> reached) {
 		for (Component stop : reached) {
 			if (stop == component || SwingUtilities.isDescendingFrom(stop, component)) return true;
+		}
+		return FocusInspector.isGroupReached(component, reached);
+	}
+
+	// Swing's LayoutFocusTraversalPolicy makes one button of a ButtonGroup its Tab stop, and the arrow keys move between
+	// the group's buttons from there: the platform's pattern for radio buttons, not a control Tab misses
+	private static boolean isGroupReached(Component component, Set<Component> reached) {
+		if (!(component instanceof JToggleButton toggleButton) || null == toggleButton.getModel()) return false;
+		ButtonGroup group = toggleButton.getModel().getGroup();
+		if (null == group) return false;
+		for (Enumeration<AbstractButton> members = group.getElements(); members.hasMoreElements(); ) {
+			if (reached.contains(members.nextElement())) return true;
 		}
 		return false;
 	}
@@ -127,10 +140,14 @@ final class FocusInspector {
 				|| component instanceof JSlider || component instanceof JSpinner;
 	}
 
-	// A step to somewhere wholly above the last stop, or wholly left of it on the same line: not how a page is read
+	// A step to somewhere wholly above the last stop, or wholly left of it on the same line: not how a page is read.
+	// Swing's layout policy orders each container's children as blocks, so the step is judged by the two blocks it moves
+	// between (the children of the stops' nearest common container): leaving the foot of one column for the head of the
+	// next is reading order, while a block that comes before one it sits below or right of is not
 	private static void findOutOfOrder(Window window, List<Component> stops, List<String> issues) {
 		for (int index = 1; index < stops.size(); index++) {
-			Rectangle from = FocusInspector.boundsIn(stops.get(index - 1), window), to = FocusInspector.boundsIn(stops.get(index), window);
+			Component[] blocks = FocusInspector.siblingBlocks(stops.get(index - 1), stops.get(index));
+			Rectangle from = FocusInspector.boundsIn(blocks[0], window), to = FocusInspector.boundsIn(blocks[1], window);
 			if (null == from || null == to) continue;
 			boolean up = to.y + to.height <= from.y;
 			boolean sameLine = to.y < from.y + from.height && from.y < to.y + to.height;
@@ -140,6 +157,19 @@ final class FocusInspector {
 					+ (up ? "back up" : "left") + " from " + FocusInspector.escape(FocusInspector.describe(stops.get(index - 1))) + " to "
 					+ FocusInspector.escape(FocusInspector.describe(stops.get(index))) + "\"}");
 		}
+	}
+
+	// The ancestors of each stop (or the stop itself) that are children of the two stops' nearest common container
+	private static Component[] siblingBlocks(Component fromStop, Component toStop) {
+		Set<Component> toAncestors = Collections.newSetFromMap(new IdentityHashMap<>());
+		for (Component ancestor = toStop; null != ancestor; ancestor = ancestor.getParent()) toAncestors.add(ancestor);
+		Component fromBlock = fromStop;
+		while (null != fromBlock.getParent() && !toAncestors.contains(fromBlock.getParent())) fromBlock = fromBlock.getParent();
+		Container common = fromBlock.getParent();
+		if (null == common || toStop == common || fromBlock == toStop) return new Component[] {fromStop, toStop}; // one holds the other
+		Component toBlock = toStop;
+		while (toBlock.getParent() != common) toBlock = toBlock.getParent();
+		return new Component[] {fromBlock, toBlock};
 	}
 
 	private static String issue(String kind, Component component, Window window, String detail) {

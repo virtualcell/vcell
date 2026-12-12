@@ -449,6 +449,11 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
       about 60 requests in flight). _Accepted 2026-12-09 (lead architect), from the dev trial (D-20 design §4.1.4):_
       40 rps, burst ×5 (200), 96 connections. A class's `429`s from the app's token bucket on dev's single `rest-data`
       pod are acceptable for this release ("leave it, watch"; prod runs 2 replicas).
+    - _Decided 2026-12-11 (lead architect, CD-116):_ the anonymous share of in-flight bytes **stays 96 MiB** of 256 MiB
+      (D20-6), and the gap against 8.1 guests is **accepted**: **functions with field arguments on public 3D results
+      above roughly 3.5–5M elements need sign-in.** Every stored variable, and every function without field arguments,
+      of the 98 public spatial results measured on dev reads signed out (a stored field of 10.06M elements reserves
+      99.8 MB); only such functions on the two largest need sign-in (D-20 design §3.3, measured 2026-12-10).
 14. **Move the RPC wire-compatibility baseline to the release tag**, once the release is tagged
     ([`rpc-wire-compatibility.md`](rpc-wire-compatibility.md), "Moving the baseline at a release"): set
     `vcell-server/src/test/resources/rpc-wire/baseline-ref` to the tag, rewrite the golden samples from a checkout of
@@ -471,6 +476,12 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
     then cleans for all three. Steps, each the lead architect's decision: announce the retention period to users; enable
     the dry run on one site (dev) and read its log line; only then set `DRYRUN=false` on that same site. Never run it
     against the real directory by hand.
+16. **The RPC-free check** (plan [`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5.1.1, fallback
+    rule 6), owned by the coordinator (the main session). On dev, the RC build with every desktop switch on is driven
+    through the gap table's features. The v0 telemetry (#2254, grouped by `VCell-Client-Version`) must then show no
+    `/api/v0` request from that build. The telemetry query is the one used in the RC dry run; it is being written
+    and will be recorded with fallback rule 6 in plan §5.1.1. **Negative control:** turn one group's switch off (in
+    the build's `vmoptions`) and repeat; that group's RPC methods must then show up in the same query.
 
 **Decided for the first master-line release (lead architect, 2026-12-03):**
 
@@ -494,6 +505,9 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
   (about 53 more), and stage adds its own pools. The session check (Jim, DBA) is still open.
 - **vcell-fluxcd #75's content is approved**; it merges only at the cutover, with the image bump. It also carries
   vcell-fluxcd #52 (`/api/v0/` on its own Ingress, with the crawler refusal), folded in on 2026-12-03.
+- **Prod's solvers after the cutover mirror dev's per-family set** (2026-12-09). Prod's FEniCSx pin is
+  `vcell-fenics_singularity:0.3.0` (#75's branch, `2a7fe05`, 2026-12-11), as on dev and stage (vcell-fluxcd #89),
+  with vcell #2578 (vcell-fenics 0.3.0, open, for release D).
 - **Prod installers ship with the browser 3D field viewer and FEniCSx turned on** (team decision 2026-12-07,
   relayed by the lead architect; supersedes the 2026-12-05 decision to ship them off): both go live on prod at the
   Jan 5, 2027 cutover, not behind feature flags. The gates stay as a kill switch. They are baked into each installer's

@@ -96,6 +96,7 @@ ENV compiler_updateSiteBaseUrl="update-site-not-set" \
     compiler_dataV2NonSpatialEnabled=false \
     compiler_eventsV2Enabled=false \
     compiler_identityV2Enabled=false \
-    compiler_dataV2ExportsEnabled=false
+    compiler_dataV2ExportsEnabled=false \
+    compiler_errorReportsV2Enabled=false
 
 ENTRYPOINT [ "/config/build_installers.sh" ]

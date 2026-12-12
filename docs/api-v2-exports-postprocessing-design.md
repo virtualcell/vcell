@@ -544,6 +544,10 @@ desktop ◀─listMyEvents── export-job events      desktop ◀─GET X2─�
   publisher for it (a runtime-enabled channel, as `rest` has for optimization); the export pod's consumer handles both
   v1 messages and v2 messages (a `version` field on the message). The JMS/ActiveMQ Classic path in the data pod gets
   no v2 traffic (MESSAGING.md: no investment in Classic).
+  _Changed 2026-12-11:_ v2 requests travel on an Artemis address of their own, `export.request.v2` (anycast, broker
+  defaults), consumed by the export pod's `subscriber-export-request-v2`. Measured: the v1 address's settings in
+  vcell-fluxcd's broker.xml drop any request no consumer takes within 100 ms, and share out the requests sent while
+  the export pod is down among two queues nobody reads (MESSAGING.md §5). The v1 consumer still runs a v2 message.
 - **The consumer registers the job's owner** with SEEC (today only the producer does, `addExportJobToQueue`, in the
   same pod). Without it `fireExportEvent` throws "Did not find entry", so this is a required change, tested.
 - **Row updates** go with the event writer: the same hand-off thread that writes `vc_eventlog` also updates the job
@@ -579,8 +583,8 @@ desktop ◀─listMyEvents── export-job events      desktop ◀─GET X2─�
 
 - **Decided 2026-12-09 (EX-6):** downloads only through the API (X3), from the v2 directory, creator only, with
   `Range`.
-- **v2 outputs go to their own directory**, `vcell.export.v2-dir` (a new mount of a new share, `/exportdir-v2`,
-  written by the export pod and mounted **read-only** on `rest-data`), laid out `<exportJobId>/<fileName>`, and are
+- **v2 outputs go to their own directory**, `vcell.export.v2-dir` (`export-v2`, a sibling of `export` on the primary volume
+  (vcell-fluxcd #87), mounted at `/exportdir-v2`, read-write on the export pod and **read-only** on `rest-data`), laid out `<exportJobId>/<fileName>`, and are
   **served only through the API** (X3). The legacy export directory and its web-server URL are untouched; the RPC
   path keeps writing there for baseline desktops.
 - **X3** streams the file from disk on a storage worker (DM-9) with `Content-Length`, a single `Range`, `ETag`
@@ -902,8 +906,9 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
    `ExportJobSqlTest` (both databases); the apply and undo scripts, rehearsed, in `database-design-patterns.md`'s DDL
    log. Column names follow the schema's convention (`serverID`, `ownerRef`, `simRef`, `dataSimRef`, `createDate`, …).
    **The idempotency key is never NULL** (`"none <id>"` for a request without one): Oracle treats `(owner, NULL)` twice
-   as a duplicate under a composite unique index. The active limit ignores jobs unchanged for 5 h, so a job lost with
-   its pod frees its slot.
+   as a duplicate under a composite unique index. The active limit ignores jobs unchanged for the export timeout plus an
+   hour (5 h by default; rest-data reads `vcell.export.timeout` as the pod does, 2026-12-12), so a job lost with its
+   pod frees its slot.
 3. **DTOs and mappers** (vcell-api-dto, vcell-api-mapping): §4.2 and §5.2: the five family requests
    (`TableExportRequest`, `ImageExportRequest`, `AnimationExportRequest`, `VolumeExportRequest`,
    `N5ExportRequest`) ↔ `ExportSpecs` (selections against a mesh, the tables' simulations rebuilt as
@@ -929,7 +934,12 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
    (`failIfUnclaimed`; claimed, the answer is `202`); a sweep (`vcell.export.stale-sweep.enabled`, default on, every
    `vcell.export.stale-sweep-every`, 10 min) fails this site's jobs unchanged for the timeout plus an hour. A timed-out
    export's late file stays in its job's directory under a failed row (X3 refuses it); the retention sweeper is the
-   step that removes files. **Not yet:** display masks (§4.2: images and
+   step that removes files. _2026-12-12 (round 11 review):_ a job waiting in the pool's queue is not running, so when
+   a slot takes it the pod records its start with a guarded update (the sweep counts from the start, not the claim)
+   and does not run a job made final meanwhile; while it waits, the sweep re-stamps it, so a busy but healthy pod
+   never fails its own queue. A completion ends the job before its event is fired, so a completion and the timeout
+   never both count; one after the job ended (a timeout) is dropped, with no size left in the row updater and no
+   event. rest-data's active limit reads `vcell.export.timeout` too: set it on rest-data and the export pod alike. **Not yet:** display masks (§4.2: images and
    animations run without one), N5 under random keys (§4.7: a v2 N5 job fails), the retention sweeper (§4.5).
 5. **X1-X3 in rest-data.** The twelve per-format X1 endpoints (EX-1), each taking its family's request, the
    publisher channel, `AccessPolicy` on every simulation, idempotency, limits, X2, X3 (streaming, `Range`),
@@ -937,7 +947,7 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
    _Built 2026-12-11 (rest-data side):_ `ExportsResource` (twelve X1 operations, X2, X3), `ExportJobsService`,
    `ExportBodyLimit` (switch, sign-in, `411` and `413` before the body is read), `ExportRequestPublisher` on its own
    channel `publisher-export-request-v2` to `export.request.queue` (the address the export pod's subscriber consumes on
-   deployed sites), `vcell.api.data.exports.enabled` (default off). The message carries only `version`, the job id,
+   deployed sites; _changed 2026-12-11:_ to `export.request.v2`, §4.3), `vcell.api.data.exports.enabled` (default off). The message carries only `version`, the job id,
    the site and the format: the export pod reads the request from the row. The v1 consumer acks and logs a v2 message
    until step 4's consumer handles it (a v1 parse would run it with null fields). Choices made while building: access
    is decided by resolving each simulation with its first job, and every other job index is checked against the job
@@ -970,7 +980,8 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
 7. **Clients and contract.** `tools/openapi-clients.sh --update-spec`, the three clients, `mvn compile test-compile
    -pl vcell-rest -am`; manifest: v1 `exportN5` → `replaced` by `createN5Export`, `exportStatus` → `replaced` by
    `getExport` (with `listMyEvents`); the "v2 operations that replace v0 or RPC" rows for D17 and D18.
-8. **vcell-fluxcd (dev overlay).** The `exportdir-v2` share: read-write on `export`, read-only on `rest-data`;
+8. **vcell-fluxcd (dev overlay).** `export-v2`, a sibling of `export` on the primary volume (vcell-fluxcd #87),
+   mounted at `/exportdir-v2`, read-write on the export pod and read-only on rest-data;
    rest-data's AMQP publisher settings; the export pod's resources sized from step 1 (today 1 GiB against the data
    pod's 8 GiB, which runs these exports now); release to dev. Prod only with the lead architect's permission.
 9. **N5 under random keys** (EX-8): the export pod writes each v2 N5 export into its own container under a 128-bit
@@ -1001,6 +1012,12 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
 
 ## 9. Risks
 
+- **A hung export holds its slot.** The timeout fails the job and interrupts its thread, but an exporter blocked in
+  storage I/O (an NFS mount that stops answering, as on 2026-11-25) does not see the interrupt, so its pool thread
+  stays busy. With the default of two slots, two such exports stop every v2 export on that pod until it restarts;
+  queued jobs are then failed by the stale sweep. Not fixed (no cheap fix: a thread blocked in the kernel cannot be
+  reclaimed, and more threads only pile up behind the same mount). Detect it from `running` stuck at the slot count
+  with no progress events, and restart the pod.
 - **Load moves pods.** Non-N5 exports run in the data pod today (8 GiB, three export threads); they move to the
   export pod (1 GiB, one replica, `Recreate`). Step 8 sizes it from step 1's measurements, and `export-active-max`
   bounds a user; until then a large HDF5 export can take the pod down for everyone's exports. Mitigation: the export
@@ -1009,7 +1026,7 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
   desktops export over RPC; v2's has a retention rule. Cleaning the legacy one is an operations decision outside this
   design. _Update 2026-12-09:_ the data service now has a retention sweep for the legacy directory, off by default and
   enabled per site (`RELEASING.md`, export retention); the legacy ids also come from `SecureRandom` now (EX-4's rule).
-- **A new share and a new table** both need prod changes (vcell-fluxcd, DDL); each needs the lead architect's
+- **A new directory (`export-v2`, a sibling of `export` on the primary volume, vcell-fluxcd #87) and a new table** both need prod changes (vcell-fluxcd, DDL); each needs the lead architect's
   permission, and both precede the desktop switch.
 - **Event ordering.** The row is inserted before the message is published, and the export pod updates it after
   each event. A message consumed before rest-data's insert commits cannot happen (publish after commit); an event
@@ -1111,6 +1128,9 @@ _Recommendation: (b)._ The desktop downloads at completion; 30 days covers a use
 directory shows what no rule costs (851 GB).
 
 _Decided 2026-12-09 (lead architect): EX-9: option (b). v2 export files are kept 30 days and job rows 90 days; after that downloads answer `410`._
+
+_2026-12-11 (lead architect):_ the retention sweeper (v2 and legacy) never runs on any site without the lead
+architect's explicit OK; the v2 export endpoints are enabled on dev only (vcell-fluxcd #88) until ruled otherwise.
 
 **EX-10. RPC wire scope for `makeRemoteFile` after the switch.**
 (a) Keep it in `LIVE_METHODS` until `VCELL_CLIENT_MINIMUM_VERSION` passes the baseline. (b) Drop it at the switch.

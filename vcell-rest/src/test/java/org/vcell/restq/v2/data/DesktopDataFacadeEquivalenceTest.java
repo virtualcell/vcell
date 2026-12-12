@@ -711,4 +711,96 @@ public class DesktopDataFacadeEquivalenceTest {
             }
         }
     }
+
+    /**
+     * G5: statistics of a region variable (volume region or membrane region), which v2's region statistics refuse, are
+     * computed by the facade from the variable's v2 time series, equal to RPC's bit for bit: min, max, mean, sum and the
+     * weighted ones with RPC's weights (the mesh element of the same index). Negative control: weighing the same values
+     * by the regions' own sizes, the obvious alternative, is not RPC's answer, so the equality tests the weighting.
+     * Nothing reaches RPC. Fixtures without a region variable are skipped.
+     */
+    @ParameterizedTest
+    @MethodSource("fixtures")
+    public void regionVariableStatisticsAreWhatRpcAnswers(String name) throws Exception {
+        assertTrue(ArrowStream.available(), "the test JVM has --add-opens for Arrow");
+        use(FieldValuesResourceTest.fixture(name));
+        Wired w = wire(nagiosSimulation());
+        SimulationDataV2Facade facade = w.facade();
+        DataServerImpl rpc = rpc();
+        User owner = MeshResourceTest.FIXTURE_OWNER;
+        VCSimulationDataIdentifier fixtureId = storage.fixtureId;
+        OutputContext none = new OutputContext(new AnnotatedFunction[0]);
+        String before = System.getProperty(SimulationDataV2Facade.TIME_SERIES_PROPERTY);
+        System.setProperty(SimulationDataV2Facade.TIME_SERIES_PROPERTY, "true");
+        try {
+            CartesianMesh mesh = rpc.getMesh(owner, fixtureId);
+            double[] times = rpc.getDataSetTimes(owner, fixtureId);
+            List<DataIdentifier> regionVariables = java.util.Arrays.stream(rpc.getDataIdentifiers(none, owner, fixtureId))
+                    .filter(d -> d.getVariableType().equals(cbit.vcell.math.VariableType.VOLUME_REGION)
+                            || d.getVariableType().equals(cbit.vcell.math.VariableType.MEMBRANE_REGION)).toList();
+            org.junit.jupiter.api.Assumptions.assumeFalse(regionVariables.isEmpty(), name + " has no region variable");
+            boolean controlled = false;
+            for (DataIdentifier v : regionVariables) {
+                boolean volume = v.getVariableType().equals(cbit.vcell.math.VariableType.VOLUME_REGION);
+                int regions = volume ? mesh.getNumVolumeRegions() : mesh.getNumMembraneRegions();
+                int[] all = java.util.stream.IntStream.range(0, regions).toArray();
+                org.vcell.util.document.TimeSeriesJobSpec spec = new org.vcell.util.document.TimeSeriesJobSpec(
+                        new String[]{v.getName()}, new int[][]{all}, times[0], 1, times[times.length - 1], true, false,
+                        new org.vcell.util.document.VCDataJobID(3L, owner, false));
+                org.vcell.util.document.TSJobResultsSpaceStats sr;
+                try {
+                    sr = (org.vcell.util.document.TSJobResultsSpaceStats) rpc.getTimeSeriesValues(none, owner, fixtureId, spec);
+                } catch (DataAccessException e) {
+                    // RPC fails for this variable: no RPC answer to equal; v2's answer is recorded
+                    String outcome;
+                    try {
+                        org.vcell.util.document.TSJobResultsSpaceStats s = (org.vcell.util.document.TSJobResultsSpaceStats)
+                                facade.getTimeSeriesValues(none, w.id(), spec);
+                        outcome = "v2 answers, mean " + java.util.Arrays.toString(s.getUnweightedMean()[0]);
+                    } catch (Exception f) {
+                        outcome = "v2 fails too: " + f.getMessage();
+                    }
+                    System.out.println(name + " " + v.getName() + ": RPC fails (" + e.getMessage() + "); " + outcome);
+                    continue;
+                }
+                org.vcell.util.document.TSJobResultsSpaceStats s2 =
+                        (org.vcell.util.document.TSJobResultsSpaceStats) facade.getTimeSeriesValues(none, w.id(), spec);
+                String what = name + " " + v.getName();
+                assertArrayEquals(sr.getTimes(), s2.getTimes(), what + " times");
+                assertArrayEquals(sr.getMinimums()[0], s2.getMinimums()[0], what + " min");
+                assertArrayEquals(sr.getMaximums()[0], s2.getMaximums()[0], what + " max");
+                assertArrayEquals(sr.getUnweightedMean()[0], s2.getUnweightedMean()[0], what + " mean");
+                assertArrayEquals(sr.getUnweightedSum()[0], s2.getUnweightedSum()[0], what + " sum");
+                assertEquals(sr.getWeightedMean() == null, s2.getWeightedMean() == null, what + " weighted or not");
+                if (sr.getWeightedMean() != null) {
+                    assertArrayEquals(sr.getWeightedMean()[0], s2.getWeightedMean()[0], what + " weighted mean");
+                    assertArrayEquals(sr.getWeightedSum()[0], s2.getWeightedSum()[0], what + " weighted sum");
+                    assertArrayEquals(sr.getTotalSpace(), s2.getTotalSpace(), what + " total");
+                    if (volume && regions > 1) {
+                        // the control: the regions' own volumes as weights give another total
+                        double regionTotal = 0;
+                        for (int r = 0; r < regions; r++) {
+                            BitSet in = mesh.getVolumeROIFromVolumeRegionID(r);
+                            for (int e = in.nextSetBit(0); e >= 0; e = in.nextSetBit(e + 1)) {
+                                regionTotal += mesh.calculateMeshElementVolumeFromVolumeIndex(e);
+                            }
+                        }
+                        org.junit.jupiter.api.Assertions.assertNotEquals(regionTotal, sr.getTotalSpace()[0], what
+                                + ": region-size weights are not RPC's");
+                        controlled = true;
+                    }
+                }
+            }
+            org.junit.jupiter.api.Assertions.assertFalse(w.rpc().calls.contains("getTimeSeriesValues"),
+                    name + ": nothing over RPC " + w.rpc().calls);
+            System.out.println(name + ": region variables " + regionVariables.stream().map(DataIdentifier::getName).toList()
+                    + ", region-size control run: " + controlled + ", v2 requests " + w.v2().requests);
+        } finally {
+            if (before == null) {
+                System.clearProperty(SimulationDataV2Facade.TIME_SERIES_PROPERTY);
+            } else {
+                System.setProperty(SimulationDataV2Facade.TIME_SERIES_PROPERTY, before);
+            }
+        }
+    }
 }

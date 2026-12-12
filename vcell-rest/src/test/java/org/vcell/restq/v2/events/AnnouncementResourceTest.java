@@ -246,19 +246,27 @@ public class AnnouncementResourceTest {
     public void anInvalidMessageIs400AndNothingIsStored() throws Exception {
         for (Object[] c : new Object[][]{
                 {null, FieldError.REQUIRED}, {"", FieldError.REQUIRED}, {"   ", FieldError.REQUIRED},
-                {"x".repeat(1001), FieldError.TOO_LONG}, {"bell\u0007", FieldError.INVALID_VALUE}}) {
+                {"x".repeat(1001), FieldError.TOO_LONG}, {"bell\u0007", FieldError.INVALID_VALUE},
+                // within 1,000 characters but over 4,000 bytes as stored (ASCII-escaped for the Windows-1252
+                // database): 700 arrows are 4,200; refused as too-long, not a server error
+                {"→".repeat(700), FieldError.TOO_LONG}}) {
             Response r = put(Caller.ADMIN, (String) c[0]);
             assertProblem(r, 400, ProblemType.VALIDATION_FAILED);
             r.then().body("errors[0].field", equalTo("message")).body("errors[0].code", equalTo(c[1]));
         }
         as(Caller.ANONYMOUS).get(PUBLIC).then().statusCode(404);
-        put(Caller.ADMIN, "€".repeat(1000)).then().statusCode(200);   // the longest, 3,000 bytes, fits
+        put(Caller.ADMIN, "x".repeat(1000)).then().statusCode(200);   // the longest ASCII message fits
+        // characters outside Windows-1252 are stored escaped and come back as written
+        String unicode = "maintenance → 5 ≥ 4 😀 C:\\path";
+        put(Caller.ADMIN, unicode).then().statusCode(200).body("message", equalTo(unicode));
+        as(Caller.ANONYMOUS).get(PUBLIC).then().statusCode(200).body("message", equalTo(unicode));
         // a non-administrator's invalid body is 403, not 400: the caller is checked first
         assertProblem(put(Caller.NON_ADMIN, ""), 403, ProblemType.FORBIDDEN);
-        // the event the longest message wrote is a readable announcement event
+        // the events they wrote are readable announcement events, with the message as written
         String cursor = eventsService.sealCursor(TestEndpointUtils.vcellNagiosUser.getID(), 0, Instant.now());
         sql("UPDATE vc_eventlog SET insertDate = insertDate - interval '1 minute'");
         as(Caller.NON_ADMIN).queryParam("after", cursor).get(EVENTS).then().statusCode(200)
-                .body("items[0].message", equalTo("€".repeat(1000)));
+                .body("items[0].message", equalTo("x".repeat(1000)))
+                .body("items[1].message", equalTo(unicode));
     }
 }

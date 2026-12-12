@@ -1699,9 +1699,9 @@ public final class SimulationDataV2Facade {
      * docs/api-v2-time-series-design.md §6: D16 and D4 over TS-1's endpoints, behind their own switch (rolled out per
      * site, §6.4): time statistics refused (TS-2); a job split into time windows, with the progress delivered locally as
      * DataJobEvents and a cancel between windows (TS-5); a job RPC could not finish in its 120 s refused with RPC's
-     * text. Finite-volume, Chombo and moving-boundary results ({@link #TIME_SERIES_FORMATS}); other formats, contour
-     * selections and what v2 refuses (region-variable statistics, crossings on a region variable, more series or points
-     * than one query carries) stay on RPC.
+     * text. Finite-volume, Chombo and moving-boundary results ({@link #TIME_SERIES_FORMATS}). A request over one query's
+     * caps is split into several queries, and region-variable statistics are computed here from v2 values (G5,
+     * {@link #queriesOf}). Other formats, contour selections and crossings on a region variable stay on RPC.
      */
 
     /**
@@ -1782,13 +1782,6 @@ public final class SimulationDataV2Facade {
         if (spec.isCalcTimeStats()) {
             throw new DataAccessException(TIME_STATISTICS_REFUSED);
         }
-        if (spec.getVariableNames().length > TimeSeriesMapper.MAX_SERIES || !spec.isCalcSpaceStats()
-                && java.util.Arrays.stream(spec.getIndices() == null ? new int[0][] : spec.getIndices())
-                        .anyMatch(ix -> ix != null && ix.length > TimeSeriesMapper.MAX_POINTS)) {
-            // more series or points than one query carries (v2 splits windows by time only): RPC's answer
-            trace.done("RPC: over " + TimeSeriesMapper.MAX_SERIES + " series or " + TimeSeriesMapper.MAX_POINTS + " points");
-            return rpc.getTimeSeriesValues(outputContext, id, spec);
-        }
         if (spec.getCrossingMembraneIndices() != null) {
             for (int v = 0; v < spec.getVariableNames().length; v++) {
                 int[] crossings = spec.getCrossingMembraneIndices()[v];
@@ -1797,16 +1790,6 @@ public final class SimulationDataV2Facade {
                     // v2 refuses crossings on a region variable (as getLineScan): RPC's answer (a kymograph across a membrane)
                     trace.done("RPC: crossings on a " + kindOf(info, outputContext, spec.getVariableNames()[v]).value()
                             + " variable");
-                    return rpc.getTimeSeriesValues(outputContext, id, spec);
-                }
-            }
-        }
-        if (spec.isCalcSpaceStats()) {
-            for (String name : spec.getVariableNames()) {
-                VariableKind kind = kindOf(info, outputContext, name);
-                if (kind == VariableKind.VOLUME_REGION || kind == VariableKind.MEMBRANE_REGION) {
-                    // v2 does not serve statistics of region variables (RPC weighs them by mesh elements): RPC's answer
-                    trace.done("RPC: statistics of a " + kind.value() + " variable");
                     return rpc.getTimeSeriesValues(outputContext, id, spec);
                 }
             }
@@ -1826,79 +1809,402 @@ public final class SimulationDataV2Facade {
         CartesianMesh mesh = getMesh(id);
         String meshId = info.meshes().get(0).meshId();
         boolean statistics = spec.isCalcSpaceStats();
+        VariableKind[] kinds = new VariableKind[names.length];
+        for (int v = 0; v < names.length; v++) {
+            kinds[v] = kindOf(info, outputContext, names[v]);
+        }
+        List<Query> queries = queriesOf(spec, indices, kinds, functions);
         long work = 0;
         long result = 0;
         boolean hasFunctions = false;
+        long jobWork = 0;
         long largest = Math.max(1, Math.max(mesh.getNumVolumeElements(), mesh.getNumMembraneElements()));
-        for (int v = 0; v < names.length; v++) {
-            VariableKind kind = kindOf(info, outputContext, names[v]);
-            long size = Math.max(1, TimeSeriesMapper.arraySize(mesh, kind));
-            long n = indices[v].length;
-            int arguments = arguments(info, outputContext, names[v]);
-            hasFunctions |= arguments > 0;
-            // the server's measure (TimeSeriesReader): the whole array of each series and of each function argument
-            // (at most the largest) per time, whichever path it reads by; even an indexed read inflates the file up
-            // to its last index
-            work += size + arguments * largest;
-            result += statistics ? TimeSeriesMapper.STATISTIC_COLUMNS.size() : n;
+        for (Query q : queries) {
+            long queryWork = 0;
+            long queryResult = 0;
+            for (Piece piece : q.pieces()) {
+                int v = piece.variable();
+                long size = Math.max(1, TimeSeriesMapper.arraySize(mesh, kinds[v]));
+                int arguments = arguments(info, outputContext, names[v]);
+                hasFunctions |= arguments > 0;
+                // the server's measure (TimeSeriesReader): the whole array of each series and of each function
+                // argument (at most the largest) per time, whichever path it reads by; even an indexed read inflates
+                // the file up to its last index. A series split over several queries is read by each of them.
+                queryWork += size + arguments * largest;
+                queryResult += piece.regionStatistics() ? TimeSeriesMapper.STATISTIC_COLUMNS.size() : piece.to() - piece.from();
+            }
+            jobWork += queryWork;
+            work = Math.max(work, queryWork);
+            result = Math.max(result, queryResult);
         }
         int every = TimeSeriesMapper.every(window);
         int total = (window.toTimeIndex() - window.fromTimeIndex()) / every + 1;
-        if (work * total > jobMaxWork) {
-            throw new DataAccessException(jobTooLargeMessage(hasFunctions, work * total, jobMaxWork));
+        if (jobWork * total > jobMaxWork) {
+            throw new DataAccessException(jobTooLargeMessage(hasFunctions, jobWork * total, jobMaxWork));
         }
         int perWindow = (int) Math.max(1, Math.min(total, Math.min(windowWork / Math.max(1, work),
                 WINDOW_RESULT_VALUES / Math.max(1, result))));
         List<TimeWindow> slices = TimeSeriesMapper.slices(window, perWindow);
-        List<TimeSeries> series = new ArrayList<>();
-        List<RegionStatistics> regions = new ArrayList<>();
+        // per query, its answer in each window
+        List<List<TimeSeries>> series = new ArrayList<>();
+        List<List<RegionStatistics>> regions = new ArrayList<>();
+        for (int q = 0; q < queries.size(); q++) {
+            series.add(new ArrayList<>());
+            regions.add(new ArrayList<>());
+        }
+        int sent = 0;
+        int requests = slices.size() * queries.size();
         for (int i = 0; i < slices.size(); i++) {
-            if (Thread.currentThread().isInterrupted()) {
-                trace.done("cancelled after " + i + " of " + slices.size() + " windows");
-                throw org.vcell.util.UserCancelException.CANCEL_GENERIC;
-            }
             TimeWindow slice = slices.get(i);
-            try {
-                if (statistics) {
-                    SimulationDataClient.Answer<RegionStatistics> answer = v2.query(key.fieldData(), key.id(),
-                            key.jobIndex(), SimulationDataClient.REGION_STATISTICS, withFunctions(
-                                    TimeSeriesMapper.regionStatisticsQueryOf(spec, indices, slice, meshId, null), functions),
-                            ArrowStream.MEDIA_TYPE, TimeSeriesMapper::regionStatisticsFromArrow);
-                    trace.request(answer.wireBytes());
-                    requireTimes(info, slice, answer.body().timeIndexes(), answer.body().times(), key);
-                    regions.add(answer.body());
-                } else {
-                    SimulationDataClient.Answer<TimeSeries> answer = v2.query(key.fieldData(), key.id(), key.jobIndex(),
-                            SimulationDataClient.TIME_SERIES, withFunctions(
-                                    TimeSeriesMapper.timeSeriesQueryOf(spec, indices, slice, meshId, null), functions),
-                            ArrowStream.MEDIA_TYPE, TimeSeriesMapper::timeSeriesFromArrow);
-                    trace.request(answer.wireBytes());
-                    requireTimes(info, slice, answer.body().timeIndexes(), answer.body().times(), key);
-                    series.add(answer.body());
-                }
-            } catch (ApiException e) {
+            for (int q = 0; q < queries.size(); q++) {
                 if (Thread.currentThread().isInterrupted()) {
-                    trace.done("cancelled during window " + (i + 1) + " of " + slices.size());
+                    trace.done("cancelled after " + sent + " of " + requests + " requests");
                     throw org.vcell.util.UserCancelException.CANCEL_GENERIC;
                 }
-                throw failure("Reading the time series of " + String.join(", ", names) + " of " + describe(key)
-                        + " failed", e);
+                Query query = queries.get(q);
+                try {
+                    if (query.regionStatistics()) {
+                        SimulationDataClient.Answer<RegionStatistics> answer = v2.query(key.fieldData(), key.id(),
+                                key.jobIndex(), SimulationDataClient.REGION_STATISTICS,
+                                query.regionStatisticsQuery(names, indices, slice, meshId, functions),
+                                ArrowStream.MEDIA_TYPE, TimeSeriesMapper::regionStatisticsFromArrow);
+                        trace.request(answer.wireBytes());
+                        requireTimes(info, slice, answer.body().timeIndexes(), answer.body().times(), key);
+                        regions.get(q).add(answer.body());
+                    } else {
+                        SimulationDataClient.Answer<TimeSeries> answer = v2.query(key.fieldData(), key.id(),
+                                key.jobIndex(), SimulationDataClient.TIME_SERIES,
+                                query.timeSeriesQuery(names, indices, spec.getCrossingMembraneIndices(), slice, meshId,
+                                        functions),
+                                ArrowStream.MEDIA_TYPE, TimeSeriesMapper::timeSeriesFromArrow);
+                        trace.request(answer.wireBytes());
+                        requireTimes(info, slice, answer.body().timeIndexes(), answer.body().times(), key);
+                        series.get(q).add(answer.body());
+                    }
+                } catch (ApiException e) {
+                    if (Thread.currentThread().isInterrupted()) {
+                        trace.done("cancelled during request " + (sent + 1) + " of " + requests);
+                        throw org.vcell.util.UserCancelException.CANCEL_GENERIC;
+                    }
+                    throw failure("Reading the time series of " + String.join(", ", names) + " of " + describe(key)
+                            + " failed", e);
+                }
+                sent++;
             }
             progress(spec, id, 100.0 * (i + 1) / slices.size());
         }
-        trace.done(slices.size() + " window(s)");
-        return statistics ? TimeSeriesMapper.toResults(TimeSeriesMapper.concatStatistics(regions), names, indices)
-                : TimeSeriesMapper.toResults(TimeSeriesMapper.concat(series), names, indices);
+        trace.done(slices.size() + " window(s) x " + queries.size() + " quer" + (queries.size() == 1 ? "y" : "ies"));
+        // each query's windows joined, then each variable's pieces joined in the request's order
+        List<TimeSeriesPart> seriesParts = new ArrayList<>();
+        List<org.vcell.api.dto.data.RegionStatisticsValues> statisticsOf =
+                new ArrayList<>(java.util.Collections.nCopies(names.length, null));
+        List<Integer> timeIndexes = java.util.Arrays.stream(TimeSeriesMapper.timeIndexes(window)).boxed().toList();
+        List<Double> times = timeIndexes.stream().map(info.times()::get).toList();   // each answer's, by requireTimes
+        for (int q = 0; q < queries.size(); q++) {
+            Query query = queries.get(q);
+            if (query.regionStatistics()) {
+                RegionStatistics joined = TimeSeriesMapper.concatStatistics(regions.get(q));
+                for (int r = 0; r < query.pieces().size(); r++) {
+                    statisticsOf.set(query.pieces().get(r).variable(), joined.regions().get(r));
+                }
+            } else {
+                TimeSeries joined = TimeSeriesMapper.concat(series.get(q));
+                for (int r = 0; r < query.pieces().size(); r++) {
+                    seriesParts.add(new TimeSeriesPart(query.pieces().get(r), joined, r));
+                }
+            }
+        }
+        org.vcell.api.dto.data.TimeSeriesValues[] valuesOf = new org.vcell.api.dto.data.TimeSeriesValues[names.length];
+        for (int v = 0; v < names.length; v++) {
+            List<TimeSeriesPart> parts = new ArrayList<>();
+            for (TimeSeriesPart part : seriesParts) {
+                if (part.piece().variable() == v) {
+                    parts.add(part);
+                }
+            }
+            if (!parts.isEmpty()) {
+                parts.sort(java.util.Comparator.comparingInt(part -> part.piece().from()));
+                valuesOf[v] = joinPoints(parts);
+            } else if (statisticsOf.get(v) == null) {
+                valuesOf[v] = new org.vcell.api.dto.data.TimeSeriesValues(names[v], kinds[v], 0, List.of());
+            }
+        }
+        if (!statistics) {
+            TimeSeries joined = new TimeSeries(meshId, timeIndexes, times,
+                    java.util.Collections.unmodifiableList(java.util.Arrays.asList(valuesOf)));
+            return TimeSeriesMapper.toResults(joined, names, indices);
+        }
+        return spaceStatistics(names, indices, kinds, mesh, times, statisticsOf, valuesOf);
     }
 
-    private static org.vcell.api.dto.data.TimeSeriesQuery withFunctions(org.vcell.api.dto.data.TimeSeriesQuery q,
-            List<org.vcell.api.dto.data.FunctionDefinition> functions) {
-        return new org.vcell.api.dto.data.TimeSeriesQuery(q.meshId(), q.window(), q.series(), functions);
+    // ------------------------------------------------------------------ D16 requests over the caps (G5)
+
+    /**
+     * The request bytes one query is kept under: half the server's body cap ({@code timeseries-body-max-bytes}, 1 MB),
+     * as the indexes and crossings are written in JSON, so the functions and the rest of the body fit beside them.
+     */
+    static final long QUERY_BODY_BUDGET = 512 * 1024;
+
+    /**
+     * One part of a D16 request: variable {@code variable}'s points {@code [from, to)} as a time series, or (with
+     * {@code regionStatistics}) its whole region as region statistics.
+     */
+    record Piece(int variable, int from, int to, boolean regionStatistics) {
     }
 
-    private static org.vcell.api.dto.data.RegionStatisticsQuery withFunctions(org.vcell.api.dto.data.RegionStatisticsQuery q,
-            List<org.vcell.api.dto.data.FunctionDefinition> functions) {
-        return new org.vcell.api.dto.data.RegionStatisticsQuery(q.meshId(), q.window(), q.regions(), functions);
+    /** The pieces one v2 query carries, all time series or all region statistics. */
+    record Query(boolean regionStatistics, List<Piece> pieces) {
+
+        org.vcell.api.dto.data.TimeSeriesQuery timeSeriesQuery(String[] names, int[][] indices, int[][] crossings,
+                TimeWindow window, String meshId, List<org.vcell.api.dto.data.FunctionDefinition> functions) {
+            List<org.vcell.api.dto.data.TimeSeriesRequest> requests = new ArrayList<>(pieces.size());
+            for (Piece p : pieces) {
+                int[] c = crossings == null ? null : crossings[p.variable()];
+                requests.add(new org.vcell.api.dto.data.TimeSeriesRequest(names[p.variable()],
+                        new org.vcell.api.dto.data.IndexPoints(org.vcell.api.dto.data.IndexPoints.KIND,
+                                boxed(indices[p.variable()], p.from(), p.to()),
+                                c == null ? null : boxed(c, p.from(), p.to()))));
+            }
+            return new org.vcell.api.dto.data.TimeSeriesQuery(meshId, window,
+                    java.util.Collections.unmodifiableList(requests), functions);
+        }
+
+        org.vcell.api.dto.data.RegionStatisticsQuery regionStatisticsQuery(String[] names, int[][] indices,
+                TimeWindow window, String meshId, List<org.vcell.api.dto.data.FunctionDefinition> functions) {
+            List<org.vcell.api.dto.data.RegionStatisticsRequest> requests = new ArrayList<>(pieces.size());
+            for (Piece p : pieces) {
+                requests.add(new org.vcell.api.dto.data.RegionStatisticsRequest(names[p.variable()],
+                        new org.vcell.api.dto.data.ElementRanges(org.vcell.api.dto.data.ElementRanges.KIND,
+                                TimeSeriesMapper.ranges(indices[p.variable()]))));
+            }
+            return new org.vcell.api.dto.data.RegionStatisticsQuery(meshId, window,
+                    java.util.Collections.unmodifiableList(requests), functions);
+        }
+    }
+
+    /** A time-series piece's answer: series {@code index} of a query's joined answer. */
+    private record TimeSeriesPart(Piece piece, TimeSeries answer, int index) {
+    }
+
+    private static List<Integer> boxed(int[] a, int from, int to) {
+        List<Integer> list = new ArrayList<>(to - from);
+        for (int i = from; i < to; i++) {
+            list.add(a[i]);
+        }
+        return java.util.Collections.unmodifiableList(list);
+    }
+
+    /** The JSON bytes of an index list, about: its digits and a comma each. */
+    private static long jsonBytes(int[] a, int from, int to) {
+        long n = 0;
+        for (int i = from; i < to; i++) {
+            n += Integer.toString(a[i]).length() + 1;
+        }
+        return n;
+    }
+
+    /**
+     * The v2 queries of a D16 request (G5: RPC answered every size, so none is refused for its size here). Values: each
+     * variable's points in pieces of at most {@link TimeSeriesMapper#MAX_POINTS} and {@link #QUERY_BODY_BUDGET} bytes,
+     * packed into queries of at most {@link TimeSeriesMapper#MAX_SERIES} series and that many bytes; a piece with
+     * crossings goes alone (v2 takes crossings in a query of one series). Space statistics: a region per variable, up
+     * to {@link TimeSeriesMapper#MAX_SERIES} per query, except for a volume-region or membrane-region variable, whose
+     * statistics v2 does not compute: its values are read as a time series and its statistics computed here, as RPC
+     * computes them ({@link #spaceStatistics}).
+     */
+    static List<Query> queriesOf(org.vcell.util.document.TimeSeriesJobSpec spec, int[][] indices, VariableKind[] kinds,
+                                 List<org.vcell.api.dto.data.FunctionDefinition> functions) {
+        int[][] crossings = spec.getCrossingMembraneIndices();
+        long budget = QUERY_BODY_BUDGET;
+        List<Piece> seriesPieces = new ArrayList<>();
+        List<Long> seriesBytes = new ArrayList<>();
+        List<Piece> statisticsPieces = new ArrayList<>();
+        List<Long> statisticsBytes = new ArrayList<>();
+        for (int v = 0; v < indices.length; v++) {
+            boolean region = kinds[v] == VariableKind.VOLUME_REGION || kinds[v] == VariableKind.MEMBRANE_REGION;
+            if (spec.isCalcSpaceStats() && !region) {
+                long bytes = 0;
+                for (List<Integer> range : TimeSeriesMapper.ranges(indices[v])) {
+                    bytes += Integer.toString(range.get(0)).length() + Integer.toString(range.get(1)).length() + 4;
+                }
+                statisticsPieces.add(new Piece(v, 0, indices[v].length, true));
+                statisticsBytes.add(bytes);
+                continue;
+            }
+            int[] c = crossings == null ? null : crossings[v];
+            int from = 0;
+            while (from < indices[v].length) {   // no piece for no points: v2 takes at least one, RPC's answer is empty
+                int to = from;
+                long bytes = 0;
+                while (to < indices[v].length && to - from < TimeSeriesMapper.MAX_POINTS) {
+                    long b = Integer.toString(indices[v][to]).length() + 1
+                            + (c == null ? 0 : Integer.toString(c[to]).length() + 1);
+                    if (to > from && bytes + b > budget) {
+                        break;
+                    }
+                    bytes += b;
+                    to++;
+                }
+                seriesPieces.add(new Piece(v, from, to, false));
+                seriesBytes.add(bytes);
+                from = to;
+            }
+        }
+        List<Query> queries = new ArrayList<>();
+        pack(seriesPieces, seriesBytes, false, crossings, budget, queries);
+        pack(statisticsPieces, statisticsBytes, true, crossings, budget, queries);
+        return queries;
+    }
+
+    private static void pack(List<Piece> pieces, List<Long> bytes, boolean regionStatistics, int[][] crossings,
+                             long budget, List<Query> into) {
+        List<Piece> current = new ArrayList<>();
+        long currentBytes = 0;
+        for (int i = 0; i < pieces.size(); i++) {
+            Piece p = pieces.get(i);
+            boolean crossed = !regionStatistics && hasCrossings(crossings, p);
+            if (!current.isEmpty() && (crossed || current.size() == TimeSeriesMapper.MAX_SERIES
+                    || currentBytes + bytes.get(i) > budget)) {
+                into.add(new Query(regionStatistics, List.copyOf(current)));
+                current.clear();
+                currentBytes = 0;
+            }
+            current.add(p);
+            currentBytes += bytes.get(i);
+            if (crossed) {
+                into.add(new Query(regionStatistics, List.copyOf(current)));
+                current.clear();
+                currentBytes = 0;
+            }
+        }
+        if (!current.isEmpty()) {
+            into.add(new Query(regionStatistics, List.copyOf(current)));
+        }
+    }
+
+    private static boolean hasCrossings(int[][] crossings, Piece p) {
+        int[] c = crossings == null ? null : crossings[p.variable()];
+        for (int i = p.from(); c != null && i < p.to(); i++) {
+            if (c[i] >= 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** One variable's time-series pieces, in point order, as one series (values are point-major). */
+    private static org.vcell.api.dto.data.TimeSeriesValues joinPoints(List<TimeSeriesPart> parts) {
+        org.vcell.api.dto.data.TimeSeriesValues first = parts.get(0).answer().series().get(parts.get(0).index());
+        if (parts.size() == 1) {
+            return first;
+        }
+        int points = 0;
+        List<Double> values = new ArrayList<>();
+        for (TimeSeriesPart part : parts) {
+            org.vcell.api.dto.data.TimeSeriesValues s = part.answer().series().get(part.index());
+            points += s.pointCount();
+            values.addAll(s.values());
+        }
+        return new org.vcell.api.dto.data.TimeSeriesValues(first.variable(), first.kind(), points,
+                java.util.Collections.unmodifiableList(values));
+    }
+
+    /**
+     * RPC's space statistics ({@code TSJobResultsSpaceStats}) of each variable: v2's region statistics, or, for a
+     * volume-region or membrane-region variable, computed here from its values as RPC computes them
+     * ({@code VCData.calcSpaceStats}, {@code DataSetControllerImpl.calcSpatialStatsInfo}): every value at the requested
+     * indexes counts, with no domain rule; {@code min} and {@code max} by {@code <} and {@code >}, so a NaN is skipped
+     * by them while it makes the sum and the means NaN; {@code mean = sum / n}; each value weighed by the volume of the
+     * mesh's volume element of the same index (a volume-region variable) or the area of the membrane element of the
+     * same index (a membrane-region variable), {@code weightedMean = weightedSum / totalWeight}. As in RPC, one
+     * undefined area leaves the whole answer without weighted statistics; so does a v2 region without them.
+     */
+    static org.vcell.util.document.TSJobResultsSpaceStats spaceStatistics(String[] names, int[][] indices,
+            VariableKind[] kinds, CartesianMesh mesh, List<Double> times,
+            List<org.vcell.api.dto.data.RegionStatisticsValues> statisticsOf,
+            org.vcell.api.dto.data.TimeSeriesValues[] valuesOf) {
+        int n = names.length;
+        int t = times.size();
+        double[][] min = new double[n][], max = new double[n][], mean = new double[n][], sum = new double[n][];
+        double[][] wmean = new double[n][], wsum = new double[n][];
+        double[] totalSpace = new double[n];
+        boolean weighted = true;
+        for (int v = 0; v < n; v++) {
+            org.vcell.api.dto.data.RegionStatisticsValues r = statisticsOf.get(v);
+            if (r != null) {
+                min[v] = unboxedValues(r.min());
+                max[v] = unboxedValues(r.max());
+                mean[v] = unboxedValues(r.mean());
+                sum[v] = unboxedValues(r.sum());
+                if (r.weightedMean() == null || r.integral() == null || r.regionSize() == null) {
+                    weighted = false;
+                } else {
+                    wmean[v] = unboxedValues(r.weightedMean());
+                    wsum[v] = unboxedValues(r.integral());
+                    totalSpace[v] = r.regionSize();
+                }
+                continue;
+            }
+            int[] ix = indices[v];
+            double[] weight = new double[ix.length];
+            boolean volume = kinds[v] == VariableKind.VOLUME_REGION;
+            for (int j = 0; j < ix.length && weighted; j++) {
+                if (volume) {
+                    weight[j] = mesh.calculateMeshElementVolumeFromVolumeIndex(ix[j]);
+                } else {
+                    double area = mesh.getMembraneElements()[ix[j]].getArea();
+                    if (area == cbit.vcell.solvers.MembraneElement.AREA_UNDEFINED) {
+                        weighted = false;
+                        break;
+                    }
+                    weight[j] = area;
+                }
+                totalSpace[v] += weight[j];
+            }
+            List<Double> values = valuesOf[v].values();
+            min[v] = new double[t];
+            max[v] = new double[t];
+            mean[v] = new double[t];
+            sum[v] = new double[t];
+            wmean[v] = new double[t];
+            wsum[v] = new double[t];
+            for (int k = 0; k < t; k++) {
+                double mn = Double.POSITIVE_INFINITY;
+                double mx = Double.NEGATIVE_INFINITY;
+                double s = 0;
+                double ws = 0;
+                for (int j = 0; j < ix.length; j++) {
+                    Double boxed = values.get(j * t + k);
+                    double val = boxed == null ? Double.NaN : boxed;
+                    if (val < mn) {
+                        mn = val;
+                    }
+                    if (val > mx) {
+                        mx = val;
+                    }
+                    s += val;
+                    ws += val * weight[j];
+                }
+                min[v][k] = mn;
+                max[v][k] = mx;
+                mean[v][k] = s / ix.length;
+                sum[v][k] = s;
+                wsum[v][k] = ws;
+                wmean[v][k] = ws / totalSpace[v];
+            }
+        }
+        double[] timesArray = unboxedValues(times);
+        return new org.vcell.util.document.TSJobResultsSpaceStats(names, indices, timesArray, min, max, mean,
+                weighted ? wmean : null, sum, weighted ? wsum : null, weighted ? totalSpace : null);
+    }
+
+    private static double[] unboxedValues(List<Double> list) {
+        double[] a = new double[list.size()];
+        for (int i = 0; i < a.length; i++) {
+            Double d = list.get(i);
+            a[i] = d == null ? Double.NaN : d;
+        }
+        return a;
     }
 
     /** RPC's refusal of a job too large ({@code DataSetControllerImpl}), counted in values read instead of bytes held. */

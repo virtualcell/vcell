@@ -15,6 +15,9 @@ import org.apache.logging.log4j.Logger;
 import org.vcell.util.StackTraceUtils;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 public class ErrorUtils {
 
@@ -141,11 +144,52 @@ public class ErrorUtils {
         private void appendLegacyBody(StringBuilder sb){
             String log = normalizeNewlines(nullToEmpty(exceptionMessage)).trim();
             String trace = normalizeNewlines(nullToEmpty(stackTrace)).trim();
-            if (log.length() > MIN_DEDUPE_LENGTH && trace.contains(log)){
-                trace = trace.replace(log, LOG_MOVED_MARKER);
+            if (log.length() > MIN_DEDUPE_LENGTH){
+                trace = replaceAll(trace, log, LOG_MOVED_MARKER);
             }
             appendSection(sb, "Exception chain and stack trace", trace);
             appendSection(sb, "Client log", log);
+        }
+
+        /**
+         * {@code text} with every occurrence of {@code target} replaced, as {@code String.replace} does, in time linear in
+         * their lengths (Knuth-Morris-Pratt), whatever the report holds.
+         */
+        static String replaceAll(String text, String target, String replacement){
+            int m = target.length();
+            if (m == 0 || text.length() < m){
+                return text;
+            }
+            int[] fail = new int[m];
+            for (int i = 1, k = 0; i < m; i++){
+                while (k > 0 && target.charAt(i) != target.charAt(k)){
+                    k = fail[k - 1];
+                }
+                if (target.charAt(i) == target.charAt(k)){
+                    k++;
+                }
+                fail[i] = k;
+            }
+            StringBuilder out = null;
+            int copiedTo = 0;
+            for (int i = 0, k = 0; i < text.length(); i++){
+                while (k > 0 && text.charAt(i) != target.charAt(k)){
+                    k = fail[k - 1];
+                }
+                if (text.charAt(i) == target.charAt(k)){
+                    k++;
+                }
+                if (k == m){
+                    int start = i - m + 1;
+                    if (out == null){
+                        out = new StringBuilder(text.length());
+                    }
+                    out.append(text, copiedTo, start).append(replacement);
+                    copiedTo = i + 1;
+                    k = 0;   // non-overlapping, left to right, as String.replace
+                }
+            }
+            return out == null ? text : out.append(text, copiedTo, text.length()).toString();
         }
 
         /** Short enough that a coincidental match would not matter; long enough to be the log. */
@@ -239,6 +283,46 @@ public class ErrorUtils {
         return null;
     }
 
+    /**
+     * The desktop sends error reports to {@code POST /api/v2/support/error-reports} when this is {@code true}, and to
+     * v0's {@code /contactus} otherwise (the default). Set per site by the installers' launcher vmoptions (the
+     * {@code _client_errorreports_v2_enabled} gate in docker/swarm/serverconfig-uch.sh; contract-defaults sheet CD-118).
+     * Reports from a desktop signed in or not go the same way.
+     */
+    public static final String V2_PROPERTY = "vcell.desktop.errorReportsV2";
+
+    /** The v2 destination of error reports. */
+    public static final String V2_PATH = "/api/v2/support/error-reports";
+
+    /** Whether reports go to {@link #V2_PATH} ({@value #V2_PROPERTY}). */
+    static boolean useV2(){
+        return Boolean.parseBoolean(System.getProperty(V2_PROPERTY, "false"));
+    }
+
+    /** Where a report goes: the v2 endpoint, or v0's {@code /contactus} under the v0 prefix. */
+    static String reportUrl(String serverHost, String serverPrefixV0, boolean v2){
+        return "https://" + serverHost + (v2 ? V2_PATH : serverPrefixV0 + "/contactus");
+    }
+
+    /**
+     * The report as the v2 endpoint takes it (its {@code ErrorReport} record): v0's fields under their v2 names
+     * ({@code username} is {@code userName}, {@code message} is {@code userMessage}); absent fields are left out.
+     */
+    public static String v2Json(ErrorReport r){
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("userName", r.username);
+        body.put("userMessage", r.message);
+        body.put("exceptionMessage", r.exceptionMessage);
+        body.put("stackTrace", r.stackTrace);
+        body.put("softwareVersion", r.softwareVersion);
+        body.put("platform", r.platform);
+        body.put("reportVersion", r.reportVersion);
+        body.put("modelInfo", r.modelInfo);
+        body.put("clientLog", r.clientLog);
+        body.put("userEvents", r.userEvents);
+        return new Gson().toJson(body);
+    }
+
     private static void postErrorReport(ErrorReport errorReport) throws RuntimeException{
         String serverHost = PropertyLoader.getProperty(PropertyLoader.vcellServerHost, null);
         String serverPrefixV0 = PropertyLoader.getProperty(PropertyLoader.vcellServerPrefixV0, null);
@@ -257,17 +341,23 @@ public class ErrorUtils {
             lg.error(e.getMessage(), e);
             throw new RuntimeException(e.getMessage(), e);
         }
+        boolean v2 = useV2();
+        String url = reportUrl(serverHost, serverPrefixV0, v2);
         try (CloseableHttpClient httpClient = HttpClients.custom().setSSLSocketFactory(sslsf)
                 .setDefaultHeaders(ClientIdentification.apacheHeaders()).build()) {
-            HttpPost httpPost = new HttpPost("https://" + serverHost + serverPrefixV0 + "/contactus");
-            String json = new Gson().toJson(errorReport);
-            httpPost.setEntity(new StringEntity(json));
+            HttpPost httpPost = new HttpPost(url);
+            String json = v2 ? v2Json(errorReport) : new Gson().toJson(errorReport);
+            // JSON is UTF-8 on v2; v0's request stays exactly as it was (the client's default entity charset)
+            httpPost.setEntity(v2 ? new StringEntity(json, StandardCharsets.UTF_8) : new StringEntity(json));
             httpPost.setHeader("Content-type", "application/json");
-            CloseableHttpResponse response = httpClient.execute(httpPost);
-            if(response.getStatusLine().getStatusCode() == 200){
-                lg.info("sent error message to /contactus");
-            } else {
-                lg.error("failed to send error message to /contactus");
+            try (CloseableHttpResponse response = httpClient.execute(httpPost)) {
+                int status = response.getStatusLine().getStatusCode();
+                // v0 answers 202 too (SUCCESS_ACCEPTED), which the earlier check of == 200 logged as a failure
+                if(status >= 200 && status < 300){
+                    lg.info("sent error message to " + (v2 ? V2_PATH : "/contactus"));
+                } else {
+                    lg.error("failed to send error message to " + (v2 ? V2_PATH : "/contactus") + ": HTTP " + status);
+                }
             }
         } catch(IOException e){
             throw new RuntimeException(e);
@@ -278,48 +368,8 @@ public class ErrorUtils {
         String softwareVersion = PropertyLoader.getRequiredProperty(PropertyLoader.vcellSoftwareVersion);
         String exceptionMessage = exception != null ? exception.getMessage() : "null";
         String stackTrace = exception != null ? StackTraceUtils.getStackTrace(exception) : "null";
-        String platform = "Running under Java " + (System.getProperty("java.version")) +
-                ", published by " + (System.getProperty("java.vendor")) + ", on the " + (System.getProperty("os.arch")) + " architecture running version " + (System.getProperty("os.version")) +
-                " of the " + (System.getProperty("os.name")) + " operating system";
-        String username = null;
-        String serverHost = PropertyLoader.getProperty(PropertyLoader.vcellServerHost, null);
-        String serverPrefixV0 = PropertyLoader.getProperty(PropertyLoader.vcellServerPrefixV0, null);
-        if(clientServerInfo != null && clientServerInfo.getApihost() != null){
-            serverHost = clientServerInfo.getApihost();
-            if(clientServerInfo.getUsername() != null){
-                username = clientServerInfo.getUsername();
-            }
-        }
-        if(serverHost == null){
-            throw new RuntimeException("cannot send error report to server, unknown host");
-        }
-        SSLConnectionSocketFactory sslsf = null;
-        try {
-            SSLContextBuilder builder = new SSLContextBuilder();
-            builder.loadTrustMaterial(null, new TrustSelfSignedStrategy());
-            sslsf = new SSLConnectionSocketFactory(builder.build());
-        } catch(Exception e){
-            lg.error(e.getMessage(), e);
-            throw new RuntimeException(e.getMessage(), e);
-        }
-        try (CloseableHttpClient httpClient = HttpClients.custom().setSSLSocketFactory(sslsf)
-                .setDefaultHeaders(ClientIdentification.apacheHeaders()).build()) {
-            HttpPost httpPost = new HttpPost("https://" + serverHost + serverPrefixV0 + "/contactus");
-            Gson gson = new Gson();
-            ErrorReport errorReport = new ErrorReport(username, message, exceptionMessage, stackTrace, softwareVersion, platform);
-            String json = gson.toJson(errorReport);
-            StringEntity entity = new StringEntity(json);
-            httpPost.setEntity(entity);
-            httpPost.setHeader("Content-type", "application/json");
-            CloseableHttpResponse response = httpClient.execute(httpPost);
-            if(response.getStatusLine().getStatusCode() == 200){
-                lg.info("sent error message to /contactus");
-            } else {
-                lg.error("failed to send error message to /contactus");
-            }
-        } catch(IOException e){
-            throw new RuntimeException(e);
-        }
+        postErrorReport(new ErrorReport(currentUsername(), message, exceptionMessage, stackTrace, softwareVersion,
+                currentPlatform()));
     }
 
 //	public static void main(String[] args){

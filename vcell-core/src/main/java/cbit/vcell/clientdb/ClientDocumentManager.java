@@ -480,16 +480,6 @@ public void fieldDataFromSimulation(KeyValue sourceSim, int jobIndex, String new
 }
 
 
-public ReferenceQueryResult findReferences(ReferenceQuerySpec rqs) throws DataAccessException {
-
-	try{
-		return getSessionManager().getUserMetaDbServer().findReferences(rqs);
-	}catch(Exception e){
-		throw new DataAccessException(e.getClass().getName()+" "+e.getMessage(), e);
-	}
-}
-
-
 public ReferencingDocuments findReferencingDocuments(ReferenceQuerySpec rqs) throws DataAccessException {
 	try{
 		// /api/v2 for the desktop's remote connection, with no RPC fallback (design §4.1)
@@ -1048,32 +1038,10 @@ public static class FailToLoadDocumentExc extends DataAccessException {
  * Insert the method's description here.
  * Creation date: (4/8/2003 4:55:39 PM)
  */
-public DBSpecies getBoundSpecies(DBFormalSpecies dbfs) throws DataAccessException {
-	try {
-		return sessionManager.getUserMetaDbServer().getBoundSpecies(dbfs);
-	}catch (RemoteProxyException e){
-		throw new DataAccessException(e.getMessage(), e);
-	}
-}
-
-
-/**
- * Insert the method's description here.
- * Creation date: (4/8/2003 4:55:39 PM)
- */
 public DBFormalSpecies[] getDatabaseSpecies(String likeString, boolean isBound, FormalSpeciesType speciesType, int restrictSearch, int rowLimit, boolean bOnlyUser)	throws DataAccessException {
 
 	try {
 		return sessionManager.getUserMetaDbServer().getDatabaseSpecies(likeString,isBound,speciesType,restrictSearch,rowLimit,bOnlyUser);
-	}catch (RemoteProxyException e){
-		throw new DataAccessException(e.getMessage(), e);
-	}
-}
-
-
-public ReactionDescription[] getDictionaryReactions(ReactionQuerySpec reactionQuerySpec) throws DataAccessException {
-	try {
-		return sessionManager.getUserMetaDbServer().getDictionaryReactions(reactionQuerySpec);
 	}catch (RemoteProxyException e){
 		throw new DataAccessException(e.getMessage(), e);
 	}

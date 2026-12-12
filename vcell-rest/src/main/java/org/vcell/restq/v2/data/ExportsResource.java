@@ -70,7 +70,7 @@ public class ExportsResource {
 
     private static final Logger lg = LogManager.getLogger(ExportsResource.class);
 
-    public static final String TAG = "Exports";
+    public static final String TAG = ApiV2.TAG_EXPORTS;
 
     static final String PROBLEM = Problem.MEDIA_TYPE;
 

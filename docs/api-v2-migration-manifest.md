@@ -28,7 +28,7 @@ Status:
 
 | Path | Role | Status | What it is for |
 |---|---|---|---|
-| `docs/api-v0-to-v1-migration-plan.md` | plan | authoritative | phases 0–8, decision table §3.0, release plan §5.1 (the master-line release), independent reviews §5.2; round 9 decisions A–J (2026-12-03); **the RPC-free Jan 5 goal (2026-12-10, §5.1.1): the Jan 5, 2027 desktop makes no `/api/v0` call, RPC only as a per-group fallback (D-25 point 8), with the audit of every remaining call site and its owner** |
+| `docs/api-v0-to-v1-migration-plan.md` | plan | authoritative | phases 0–8, decision table §3.0, release plan §5.1 (the master-line release), independent reviews §5.2; round 9 decisions A–J (2026-12-03); **the RPC-free Jan 5 goal (2026-12-10, §5.1.1): the Jan 5, 2027 desktop makes no `/api/v0` call, RPC only as a per-group fallback (D-25 point 8), with the audit of every remaining call site and its owner**; the gap table refreshed 2026-12-11 (releases 8.3.11.01 and 8.3.12.01, the open desktop drafts for release D, the G2 rulings) |
 | `docs/api-style-guide.md` | rules | authoritative | how every `/api/v2` endpoint is built: resources, DTOs, errors, auth, testing, tooling |
 | `docs/api-v0-rpc-inventory.md` | rules | authoritative | every v0 RPC method and where it goes; the work list |
 | `docs/api-v1-plan-timeseries.md` | design | authoritative | time series and region statistics (P-1..P-5 decided); the style guide's worked example; amended 2026-12-09 by the time-series design's TS-3 (request structure), TS-5 (no job, `413` over the caps) and TS-7 (statistics) |
@@ -39,7 +39,7 @@ Status:
 | `docs/RELEASING.md` | rules | authoritative | release mechanics behind plan §5.1; decisions for the first master-line release (2026-12-03: window, item 13, #75 approved with #52 folded in; 2026-12-06: the cutover decisions (the 2027-01-05 date, a PATCH version named VCell 8.3, the notice plan, prod's vcell-rest at 84–85 Oracle sessions); 2026-12-07: prod installers with the browser 3D field viewer and FEniCSx on; 2026-12-09: the D-20 ingress guard's numbers, 40 rps, burst ×5, 96 connections) |
 | `docs/api-v2-dataset-metadata-design.md` | design | authoritative | Phase 3 dataset metadata and area switch; decided 2026-12-01 (DM-1 to DM-23, Q-1 to Q-3; Q-2 by the hosted viewer design's HV-6); step 7 (desktop) built in #2428 (§5.1, §8 row 7), merged and accepted 2026-12-04 |
 | `docs/api-v2-field-values-mesh-design.md` | design | authoritative | Phase 3 field values and mesh (D5, D13, D15; D21-D23 deferred): Arrow IPC for bulk arrays (D-6), mesh DTO (D-7); decided 2026-12-01 (FM-1 to FM-17); step 9 (the desktop facade, its defaults in §6.1 and §9 row 9) built in #2428, merged and accepted 2026-12-04 after §7.4's third run; step 10's desktop part #2439; §7.4's budget carries NS-8's ~50 ms allowance (2026-12-09) |
-| `docs/api-v2-database-families-design.md` | design | authoritative | Phase 4 database families: sharing, curation, references, document geometries; decided 2026-12-01 (P4 defaults, Q-1 to Q-5; dictionary and testing framework deferred, data retained; v1 publish tightened) |
+| `docs/api-v2-database-families-design.md` | design | authoritative | Phase 4 database families: sharing, curation, references, document geometries; decided 2026-12-01 (P4 defaults, Q-1 to Q-5; dictionary and testing framework deferred, data retained; v1 publish tightened); amended 2026-12-10 (D-21): the dictionary ported thin v2 (§2.9, server #2555, desktop draft #2556), the testing framework's desktop UI dropped (#2551), tables and server handlers kept |
 | `docs/api-v2-hosted-viewer-design.md` | design | authoritative | plan §7 hosted 3D field viewer: option C, one protocol on vcell-rest and the desktop's loopback server; decided 2026-12-01 (HV-1 to HV-17) |
 | `docs/api-v2-anonymous-access-design.md` | design | authoritative | retire the desktop's guest account and guest token; a desktop not signed in sends no token and uses only anonymous endpoints (D-18, #2220); decided 2026-12-02, all defaults (PR #2387): AA-1 to AA-12, AA-2 revised (not sticky), AA-9 prod pending, AA-13 superseded by D-25; the hold until review round 9 ended 2026-12-03; steps 3–6 are prerequisites of the master-line release (decision E, §5.3); AA-3 superseded for the master-line release 2026-12-03 (`RELEASING.md` item 13: anonymous result viewing at parity with 8.1 guests) |
 | `docs/api-v2-anonymous-limits-design.md` | design | authoritative | D-20: limits for anonymous callers; decided 2026-12-03 (lead architect, PR #2419), D20-1 to D20-16: dedicated `rest-data` pods for `/api/v2/data/` (stage B), an ingress guard on that route, a per-pod limiter for anonymous callers (no token, or no linked VCell account), anonymous shares of the data budgets, `429 too-many-requests`; the dev trial gated the master-line release, and that gate closed 2026-12-05 (lead architect, §4.1.3); prod's `VCELL_API_DATA_ANONYMOUS=true` in the cutover change |
@@ -57,6 +57,8 @@ Status:
 | `tools/spectral/vcell-api.spectral.yaml` | contract | authoritative | Spectral rules for the style guide; `baseline.txt` records legacy violations |
 | `tools/openapi-clients.sh` | contract | authoritative | regenerates the spec and the Java, Python and TypeScript clients |
 | `tools/validate-openapi-spec.sh` | contract | authoritative | validates the generated spec |
+| `tools/java-config.yaml` | contract | authoritative | OpenAPI Generator configuration of the Java client (`vcell-restclient`); sets its own package version, not the spec's `info.version` (style guide §6.1) |
+| `tools/python-config.yaml` | contract | authoritative | OpenAPI Generator configuration of the Python client (`python-restclient`); sets its own package version, not the spec's `info.version` (style guide §6.1) |
 | `tools/python-fix.sh` | contract | authoritative | post-generation fixes to the Python client (style guide §2.5) |
 | `tools/float64-nullable-fix.py` | contract | authoritative | post-generation fix to the Python client: each `Float64OrNull` field becomes `Optional[float]` (style guide §2.5; field values step 6) |
 | `tools/release/` | rules | authoritative | the release scripts behind `RELEASING.md`: cut and deploy, verify the rollout, publish the installers, check the site's version |
@@ -91,11 +93,11 @@ deleted. Reviewers treat these rows as binding.
 
 | Date | Decision | Will be recorded in |
 |---|---|---|
-| 2026-12-09 | Q-12 extends to reach: a `vcellSupport` caller reads (never changes) what an ordinary reader of a support-shared BioModel/MathModel version reaches (results, run status, simulation, geometry, image) | documents design §12.4 (PR in progress) |
-| 2026-12-09 | 3D viewer data desktop switch (`vcell.desktop.dataV2.viewerData`): fix the B4 located-samples p95 miss, then a per-site installer gate, ON for alpha and test, OFF for REL until a clean dev soak; prod decided by the lead architect before the Dec 29 release candidate | 3D viewer data design §9 and `docs/RELEASING.md` (PR in progress) |
 | 2026-12-09 | The time-series desktop switch's default for the Jan 5 release is decided by the lead architect before the release candidate; the 8.3 notes' statistics item depends on it | time-series design (when the desktop switch merges) |
-| 2026-12-09 | Prod solvers after the cutover mirror dev's per-family set, FEniCSx at vcell-fenics 0.2.0 (dev moved first, vcell-fluxcd #85); prod config in draft vcell-fluxcd #75 | `docs/RELEASING.md` cutover section (PR in progress) |
-| 2026-12-10 | RPC-free Jan 5 (plan §5.1.1): each group's desktop switch name, its per-site gate and prod's setting (decided Dec 22–26) are recorded by the group's desktop PR; the dictionary's thin v2 port has no design document yet | the group designs, `docker/build/installers/README.md`, and plan §5.1.1's gap table |
+| 2026-12-09 | Prod solvers after the cutover mirror dev's per-family set, FEniCSx at vcell-fenics 0.3.0 (vcell-fluxcd #89 for dev and stage, 2026-12-11, after 0.2.0 in #85; prod `vcell-fenics_singularity:0.3.0` on #75's branch, `2a7fe05`; vcell #2578, open) | `docs/RELEASING.md` cutover section (recorded in the round 11 corrections PR) |
+| 2026-12-10 | RPC-free Jan 5 (plan §5.1.1): each group's desktop switch name, its per-site gate and prod's setting (decided Dec 22–26) are recorded by the group's desktop PR | the group designs, `docker/build/installers/README.md`, and plan §5.1.1's gap table |
+| 2026-12-10 | Coordinator defaults, overturnable: Dictionary tag after Field data; `info.version` held at 2.0.0 until the cutover | style guide §5.1, §6.1 |
+| 2026-12-11 | Region-variable statistics keep RPC's arithmetic (its NaN and domain rules differ from TS-7 (b)); awaiting the lead architect | time-series design §6.3a, plan §5.1.1 G5 |
 | 2026-12-01 | Known, accepted gaps are tracked by reference to issue #2321 | issue #2321, then the design each one belongs to |
 
 ## v1 → v2 coverage
@@ -107,7 +109,8 @@ same PR that builds, or decides to drop, its replacement.
 
 _Taken 2026-12-04 from `master` at `68fa504b04`, against `tools/openapi.yaml` (60 `/api/v1` operations, 45
 `/api/v2` operations)._ _Re-counted 2026-12-09 on `master` at `5f61248ca3`: 60 `/api/v1` operations (the rows below are
-unchanged) and 58 `/api/v2` operations._
+unchanged) and 58 `/api/v2` operations._ _Re-counted 2026-12-11 on `master` at `ab0f78f30d`: 59 `/api/v1` operations in
+the spec (`getMe`, removed in #2508, keeps its row below) and 90 `/api/v2` operations._
 
 **Summary: 60 v1 operations. 2 `replaced`, 3 `partial`, 51 `not yet`, 4 `drop`, all 4 decided.**
 
@@ -293,6 +296,9 @@ ids from `api-v0-rpc-inventory.md`), or that had no v1 equivalent at all:
 | `getNonSpatialTable`, `getLangevinTrajectory`, `getLangevinSiteIds`, `getNfsimSpecies` | RPC D6, D7, D8, D25 (non-spatial results; #2483) |
 | `getPostProcessingInfo`, `getPostProcessingImage`, `queryPostProcessingTimeSeries` | RPC D18 `doDataOperation` (post-processing info, data values, time series; #2536, statistics paged since #2557) |
 | `createCsvExport` … `createN5Export` (twelve, one per format), `getExport`, `getExportFile` | RPC D17 `makeRemoteFile` (every format), v1 `exportN5` and `exportStatus` (exports design X1-X3; built behind `vcell.api.data.exports.enabled`, default off; the export pod runs them from build step 4) |
+| `listDictionaryCompounds`, `listDictionaryEnzymes`, `listDictionaryProteins`, `listSpeciesNameMatches` (`/api/v2/dictionary/…`) | RPC B9 `getDatabaseSpecies` (#2555) |
+| `listModelReactions`, `listReactionSources`, `getModelReactionModelVcml` (`/api/v2/dictionary/reactions…`, `…/reaction-sources`) | RPC B18, B13, B12 (#2555) |
+| `createErrorReport` (`POST /api/v2/support/error-reports`) | v0 `/contactus` (#2545; CD-118) |
 | `getVersion` | v0 `/swversion` (which stays on the server for older clients) |
 
 Without a predecessor in either API: `getCapabilities`, `getSimulationRun`, `getSimulationRunRequest`, and the read

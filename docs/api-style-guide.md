@@ -499,12 +499,13 @@ The published spec is read by people (Swagger UI) as much as by generators. It m
   description. Never the default derived from the Java class name ("Bio Model Resource").
 - **Tags are declared once at the top level of the spec, in a deliberate order:** core documents
   first, admin last. The order: *BioModels, MathModels, Geometries, Images, Simulations,
-  Simulation data, Exports, Field data, Publications, Optimization, Users & accounts, Server, Admin.*
+  Simulation data, Exports, Field data, Publications, Optimization, Users & accounts, Support, Server, Admin.*
   _Decided 2026-12-10 (lead architect, CD-108):_ the ten tags served keep their names, and are declared
   in this order (`ApiV2.TAG_ORDER`, applied by the build filter `TagOrderFilter`). Exports, Publications
   and Optimization take their places when they gain v2 operations. _2026-12-10:_ *Dictionary* (the species and
   reaction dictionary, database-families design §2.9) follows Field data; the tag order proposed with it (P4-20) is
-  for the lead architect to confirm, as CD-108 fixed the order of the ten existing tags.
+  for the lead architect to confirm, as CD-108 fixed the order of the ten existing tags. *Support* (CD-118, the same day) holds what is sent
+  to the VCell team, such as the desktop's error reports, and follows Users & accounts.
   *Server* (added by #2297) holds server-wide information that belongs to no resource family, such as
   `GET /api/v2/capabilities` (D-16).
 - **Exactly one tag per operation.**
@@ -576,6 +577,8 @@ Spectral enforces: an `@Tag` on every operation that is declared at the top leve
   covers both while v1 exists. It feeds no package version: the generated clients' versions are set in
   their own configuration (`tools/java-config.yaml`, `tools/python-config.yaml`, pyvcell's
   `pyproject.toml`); `info.version` reaches only their README, file headers and Python's debug report.
+  _Coordinator default 2026-12-10, overturnable by the lead architect:_ `info.version` stays `2.0.0` until the
+  2027-01-05 cutover; the minor-bump rule applies from the first addition after it.
 
 ### 6.2 Major versions: `/api/v2` is the clean break
 
@@ -625,7 +628,8 @@ Spectral enforces: an `@Tag` on every operation that is declared at the top leve
   (lead architect, 2026-12-01). _Listed by `/api/v2/capabilities` on master (2026-12-10; the list is
   `CapabilitiesService.FEATURE_GROUPS`, a group listed only where its area is served):_ in the `core` area
   `users.preferences`, `users.me`, `documents.access`, `documents.curation`, `documents.references`,
-  `documents.geometries` and `simulations.runs`; in the `data` area `data.dataset-info`, `data.mesh`,
+  `documents.geometries`, `simulations.runs` and `support.error-reports` (`POST /api/v2/support/error-reports`, CD-118); in
+  the `data` area `data.dataset-info`, `data.mesh`,
   `data.field-values`, `data.particles`, `data.field-data`, `data.nonspatial`, `data.vtu`, `data.fenics-bundle` and
   `data.time-series`; _2026-12-10:_ in the `core` area also `dictionary.species` and `dictionary.reactions` (the
   dictionary, database-families design §2.9; domain = the `dictionary` family). Dataset-metadata step 8 planned `data.field-data-info`; it was built as `data.field-data`, one

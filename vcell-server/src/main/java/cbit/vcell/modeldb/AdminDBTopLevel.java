@@ -2102,7 +2102,7 @@ public class AdminDBTopLevel extends AbstractDBTopLevel {
      * event: either both commit or neither does, and the caller gets the failure (an administrator retries). Not retried
      * on a bad connection: a commit whose outcome is unknown may have been written.
      *
-     * @param eventPayload the event body as JSON, at most 4,000 bytes of UTF-8
+     * @param eventPayload the event body as JSON, at most 4,000 bytes as stored (ASCII; {@code EventLogDbDriver})
      */
     public AnnouncementDbDriver.AnnouncementEntry replaceAnnouncement(VCellServerID serverID, String message, String eventPayload) throws SQLException, DataAccessException{
         Object lock = new Object();
