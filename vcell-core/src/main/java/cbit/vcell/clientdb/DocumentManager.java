@@ -153,16 +153,6 @@ void fieldDataFromSimulation(KeyValue sourceSim, int jobIndex, String newFieldDa
 
 
 /**
- * Insert the method's description here.
- * Creation date: (11/14/00 2:50:07 PM)
- * @return cbit.sql.Versionable
- * @param vType cbit.sql.VersionableType
- * @param key cbit.sql.KeyValue
- */
-ReferenceQueryResult findReferences(ReferenceQuerySpec sqs) throws DataAccessException;
-
-
-/**
  * The saved document versions that use a geometry or a field data, as one flat list (what the "Models Using
  * Geometry" and field-data references dialogs show; docs/api-v2-database-families-design.md §4.1): over /api/v2 for
  * the desktop's remote connection, with no RPC fallback.
@@ -260,21 +250,8 @@ public BioModelInfo[] getBioModelInfos();
  * Insert the method's description here.
  * Creation date: (1/29/01 10:10:54 AM)
  */
-public DBSpecies getBoundSpecies(DBFormalSpecies dbfs) throws DataAccessException;
-
-
-/**
- * Insert the method's description here.
- * Creation date: (1/29/01 10:10:54 AM)
- */
 public DBFormalSpecies[] getDatabaseSpecies(String likeString, boolean isBound, FormalSpeciesType speciesType, int restrictSearch, int rowLimit, boolean bOnlyUser) throws DataAccessException;
 
-
-/**
- * Insert the method's description here.
- * Creation date: (4/30/2003 10:25:07 PM)
- */
-public ReactionDescription[] getDictionaryReactions(ReactionQuerySpec reactionQuerySpec) throws DataAccessException;
 
 /**
  * Insert the method's description here.
