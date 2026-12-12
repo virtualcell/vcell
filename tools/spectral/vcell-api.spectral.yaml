@@ -253,7 +253,7 @@ rules:
       field: operationId
       function: enumeration
       functionOptions:
-        values:   # ALLOWLIST (22 operations; guide §0, manifest "v2 operations that replace v0 or RPC calls")
+        values:   # ALLOWLIST (28 operations; guide §0, manifest "v2 operations that replace v0 or RPC calls")
           - getChomboMeshFile
           - getFenicsBundleFile
           - getLangevinSiteIds
@@ -275,13 +275,19 @@ rules:
           - queryFenicsBundleFiles
           - queryFenicsBundleLocatedSamples
           - queryFenicsBundleSamples
+          - queryFieldDataLineScan
+          - queryFieldDataRegionStatistics
+          - queryFieldDataTimeSeries
+          - queryLineScan
           - queryPostProcessingTimeSeries
+          - queryRegionStatistics
+          - queryTimeSeries
 
   vcell-transitional-marked:
     description: "Every operation on the transitional allowlist carries x-vcell-transitional: true (guide §0)."
     message: "This operation is on the transitional allowlist but lacks x-vcell-transitional: true. Unmarking one is a reclassification that needs the lead architect (guide §0)."
     severity: error
-    given: "$.paths[*][?(@ && @.operationId && @.operationId.match(/^(getChomboMeshFile|getFenicsBundleFile|getLangevinSiteIds|getLangevinTrajectory|getModelReactionModelVcml|getNfsimSpecies|getNonSpatialTable|getPostProcessingImage|getPostProcessingInfo|getVtuFieldValues|getVtuMeshes|getVtuVariables|listDictionaryCompounds|listDictionaryEnzymes|listDictionaryProteins|listModelReactions|listReactionSources|listSpeciesNameMatches|queryFenicsBundleFiles|queryFenicsBundleLocatedSamples|queryFenicsBundleSamples|queryPostProcessingTimeSeries)$/))]"
+    given: "$.paths[*][?(@ && @.operationId && @.operationId.match(/^(getChomboMeshFile|getFenicsBundleFile|getLangevinSiteIds|getLangevinTrajectory|getModelReactionModelVcml|getNfsimSpecies|getNonSpatialTable|getPostProcessingImage|getPostProcessingInfo|getVtuFieldValues|getVtuMeshes|getVtuVariables|listDictionaryCompounds|listDictionaryEnzymes|listDictionaryProteins|listModelReactions|listReactionSources|listSpeciesNameMatches|queryFenicsBundleFiles|queryFenicsBundleLocatedSamples|queryFenicsBundleSamples|queryFieldDataLineScan|queryFieldDataRegionStatistics|queryFieldDataTimeSeries|queryLineScan|queryPostProcessingTimeSeries|queryRegionStatistics|queryTimeSeries)$/))]"
     then:
       field: x-vcell-transitional
       function: truthy
