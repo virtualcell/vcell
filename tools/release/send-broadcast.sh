@@ -12,7 +12,8 @@
 #                        the v2 announcement.
 #   --token-file FILE    v2 only: file holding a VCell administrator's access token (else $VCELL_API_TOKEN).
 #                        tools/release/README.md, "Getting an admin token", says how to get one.
-#   --base-url URL       v2 only: send to URL instead of the site's own (a local server, a test stub)
+#   --base-url URL       v2 only: send to URL instead of the site's own (a local server, a test stub). A URL on a
+#                        site's host must be the named site's, and one on prod's host is prod (--confirm-prod)
 #   --dry-run            print what would be sent (token redacted); send nothing, contact nothing
 #   --confirm-prod       required to send to prod, which needs the lead architect's permission (docs/RELEASING.md)
 #
@@ -33,7 +34,7 @@
 # 'announcement' event, signed in or not. Not on prod until the master-line release.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
-usage() { sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 TO=legacy; TOKEN_FILE=""; BASE_URL=""; DRY_RUN=0; CONFIRM_PROD=0
 while [ $# -gt 0 ]; do
@@ -63,6 +64,28 @@ case "$SITE" in
   *) echo "site must be dev, stage or prod, not '$SITE'" >&2; exit 2 ;;
 esac
 [ -n "$BASE_URL" ] || BASE_URL=$SITE_URL
+
+# The site a URL's host belongs to (prod also by its legacy API name), or nothing for any other host (a local server,
+# a test stub). The host: after the scheme and any user info, before the port, path, query or fragment; lowercase,
+# without a trailing dot.
+site_of_url() {
+  local host=${1#*://}
+  host=${host%%[/?#]*}
+  host=${host##*@}
+  host=${host%%:*}
+  host=$(printf '%s' "$host" | tr '[:upper:]' '[:lower:]')
+  host=${host%.}
+  case "$host" in
+    vcell.cam.uchc.edu|vcellapi.cam.uchc.edu) echo prod ;;
+    vcell-stage.cam.uchc.edu) echo stage ;;
+    vcell-dev.cam.uchc.edu) echo dev ;;
+  esac
+}
+URL_SITE=$(site_of_url "$BASE_URL")
+if [ -n "$URL_SITE" ] && [ "$URL_SITE" != "$SITE" ]; then
+  echo "refusing: --base-url $BASE_URL is $URL_SITE's, not $SITE's (name the site the URL belongs to)" >&2
+  exit 2
+fi
 case "$TEXT" in clear) ACTION=clear ;; show) ACTION=show ;; *) ACTION=set ;; esac
 
 if [ "$ACTION" = show ]; then
@@ -72,7 +95,8 @@ if [ "$ACTION" = show ]; then
   exec python3 "$HERE/announcement_v2.py" "${SHOW_ARGS[@]}" show
 fi
 
-if [ "$SITE" = prod ] && [ $CONFIRM_PROD = 0 ] && [ $DRY_RUN = 0 ]; then
+# prod by name, or by URL (the check above makes these the same; kept separate so neither alone can let prod through)
+if { [ "$SITE" = prod ] || [ "$URL_SITE" = prod ]; } && [ $CONFIRM_PROD = 0 ] && [ $DRY_RUN = 0 ]; then
   echo "refusing to send to prod without --confirm-prod: prod needs the lead architect's permission (docs/RELEASING.md)" >&2
   exit 2
 fi
