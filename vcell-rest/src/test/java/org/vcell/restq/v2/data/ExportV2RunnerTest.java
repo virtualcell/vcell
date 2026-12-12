@@ -106,6 +106,9 @@ public class ExportV2RunnerTest {
     ObjectMapper objectMapper;
 
     @Inject
+    org.vcell.restq.services.Exports.ServerExportEventController exportEvents;
+
+    @Inject
     org.vcell.access.AccessPolicy accessPolicy;
 
     final KeycloakTestClient keycloakClient = new KeycloakTestClient();
@@ -452,6 +455,104 @@ public class ExportV2RunnerTest {
         Thread.sleep(500);   // the writer thread has had the export's last event
         assertEquals(ExportJobRecord.State.FAILED, row(id).state());
         assertEquals("The export did not finish within 1 ms.", row(id).problem());
+    }
+
+    /**
+     * A job claimed, then queued behind busy export slots, can be failed by the stale sweep while it waits: it must not
+     * run then (its file would be orphaned under a failed row).
+     */
+    @Test
+    public void aJobFailedWhileQueuedIsNotRun() throws Exception {
+        Doc doc = simulation(BOB);
+        long queued = accepted("csv", csv(doc.simKey()));
+        java.util.concurrent.CountDownLatch reached = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        runner.setStartHooksForTesting(jobId -> {
+            if (jobId == queued) {
+                reached.countDown();
+                try {
+                    release.await(30, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        }, null);
+        try {
+            CompletableFuture<Void> work = runner.run(ExportRequestV2Message.of(queued, SITE, "csv"));
+            assertNotNull(work);
+            assertTrue(reached.await(60, TimeUnit.SECONDS), "the job reached its pool slot");
+            assertTrue(db().fail(queued, ExportV2Runner.STALE_PROBLEM), "the sweep fails it while it waits");
+            release.countDown();
+            work.get(60, TimeUnit.SECONDS);
+        } finally {
+            release.countDown();
+            runner.setStartHooksForTesting(null, null);
+        }
+        Thread.sleep(500);   // the writer thread has had any event
+        assertEquals(ExportJobRecord.State.FAILED, row(queued).state());
+        assertEquals(ExportV2Runner.STALE_PROBLEM, row(queued).problem());
+        assertFalse(Files.exists(exportDir.resolve(Long.toString(queued)).resolve(queued + ".zip")), "not run");
+    }
+
+    /**
+     * The stale sweep counts from the export's start, not its claim: a job claimed 6 h ago (it waited in the queue)
+     * that has just started is not failed by a sweep run then, and completes.
+     */
+    @Test
+    public void theSweepCountsFromTheStartNotTheClaim() throws Exception {
+        Doc doc = simulation(BOB);
+        long id = accepted("csv", csv(doc.simKey()));
+        java.util.concurrent.atomic.AtomicBoolean swept = new java.util.concurrent.atomic.AtomicBoolean();
+        runner.setStartHooksForTesting(jobId -> {
+            try (var con = agroalConnectionFactory.getConnection(new Object());
+                 var ps = con.prepareStatement("UPDATE vc_exportjob SET updateDate = updateDate - INTERVAL '6 hours' WHERE id = ?")) {
+                ps.setLong(1, jobId);
+                ps.executeUpdate();
+                con.commit();
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        }, jobId -> {
+            runner.failStaleJobs();
+            swept.set(true);
+        });
+        try {
+            runAndWait(id);
+        } finally {
+            runner.setStartHooksForTesting(null, null);
+        }
+        assertTrue(swept.get(), "the sweep ran once the job had started");
+        ExportJobRecord done = awaitFinal(id, Duration.ofSeconds(60));
+        assertEquals(ExportJobRecord.State.COMPLETED, done.state(), "problem: " + done.problem());
+    }
+
+    /**
+     * A completion that arrives after its job ended (a timeout) is dropped: no size held for it in the row updater, no
+     * exception from the event controller (it has no owner for the job any more).
+     */
+    @Test
+    public void aLateCompletionIsQuietAndHoldsNothing() throws Exception {
+        long jobId = 987_654_321L;
+        Path dir = Files.createTempDirectory("late-completion");
+        Files.writeString(dir.resolve("f.zip"), "x");
+        cbit.vcell.solver.VCSimulationDataIdentifier dataId = new cbit.vcell.solver.VCSimulationDataIdentifier(
+                new cbit.vcell.solver.VCSimulationIdentifier(new KeyValue("1"), BOB), 0);
+        // the job ended: the completion is dropped before it is measured
+        ExportV2Runner.Measuring ended = new ExportV2Runner.Measuring(exportEvents, dir, rowUpdater, () -> true);
+        assertNull(ended.fireExportCompleted(jobId, dataId, "CSV", "https://h/f.zip", null));
+        assertFalse(rowUpdater.holdsSizeForTesting(jobId));
+        // the job ended between the check and the event (its owner is gone): measured, then forgotten; no exception
+        ExportV2Runner.Measuring racing = new ExportV2Runner.Measuring(exportEvents, dir, rowUpdater, () -> false);
+        assertNull(racing.fireExportCompleted(jobId, dataId, "CSV", "https://h/f.zip", null));
+        assertFalse(rowUpdater.holdsSizeForTesting(jobId), "no size left behind");
+    }
+
+    /** rest-data's active-job limit stops counting a job after the export pod's timeout plus an hour, as its sweep does. */
+    @Test
+    public void theActiveLimitFollowsTheExportTimeout() {
+        ExportJobsService configured = new ExportJobsService();   // not the CDI proxy: its field is the one read
+        configured.exportTimeout = Duration.ofHours(2);
+        assertEquals(Duration.ofHours(3), configured.activeStaleAfter());
     }
 
     /** N5 under random keys is a later step: a v2 N5 job fails rather than writing where X3 cannot serve it. */
