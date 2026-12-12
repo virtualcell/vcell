@@ -527,6 +527,57 @@ public class ExportV2RunnerTest {
     }
 
     /**
+     * A healthy pod with both slots busy keeps its queued jobs: the sweep re-stamps a job waiting in this pod's queue,
+     * however old its claim, and it runs once a slot frees.
+     */
+    @Test
+    public void aJobWaitingForASlotIsNotStale() throws Exception {
+        Doc doc = simulation(BOB);
+        long a = accepted("csv", csv(doc.simKey()));
+        long b = accepted("csv", csv(doc.simKey()));
+        long waiting = accepted("csv", csv(doc.simKey()));
+        java.util.concurrent.CountDownLatch busy = new java.util.concurrent.CountDownLatch(2);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        runner.setStartHooksForTesting(jobId -> {
+            if (jobId == a || jobId == b) {
+                busy.countDown();
+                try {
+                    release.await(60, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        }, null);
+        CompletableFuture<Void> third;
+        try {
+            CompletableFuture<Void> first = runner.run(ExportRequestV2Message.of(a, SITE, "csv"));
+            CompletableFuture<Void> second = runner.run(ExportRequestV2Message.of(b, SITE, "csv"));
+            assertTrue(busy.await(60, TimeUnit.SECONDS), "both slots busy");
+            third = runner.run(ExportRequestV2Message.of(waiting, SITE, "csv"));
+            long until = System.currentTimeMillis() + 30_000;
+            while (row(waiting).state() != ExportJobRecord.State.STARTED && System.currentTimeMillis() < until) {
+                Thread.sleep(50);   // claimed, and in the pool's queue
+            }
+            try (var con = agroalConnectionFactory.getConnection(new Object());
+                 var ps = con.prepareStatement("UPDATE vc_exportjob SET updateDate = updateDate - INTERVAL '6 hours' WHERE id = ?")) {
+                ps.setLong(1, waiting);
+                ps.executeUpdate();
+                con.commit();
+            }
+            runner.failStaleJobs();
+            assertEquals(ExportJobRecord.State.STARTED, row(waiting).state(), "waiting for a slot is not stale");
+            release.countDown();
+            first.get(60, TimeUnit.SECONDS);
+            second.get(60, TimeUnit.SECONDS);
+            third.get(60, TimeUnit.SECONDS);
+        } finally {
+            release.countDown();
+            runner.setStartHooksForTesting(null, null);
+        }
+        assertEquals(ExportJobRecord.State.COMPLETED, awaitFinal(waiting, Duration.ofSeconds(60)).state());
+    }
+
+    /**
      * A completion that arrives after its job ended (a timeout) is dropped: no size held for it in the row updater, no
      * exception from the event controller (it has no owner for the job any more).
      */
@@ -538,11 +589,11 @@ public class ExportV2RunnerTest {
         cbit.vcell.solver.VCSimulationDataIdentifier dataId = new cbit.vcell.solver.VCSimulationDataIdentifier(
                 new cbit.vcell.solver.VCSimulationIdentifier(new KeyValue("1"), BOB), 0);
         // the job ended: the completion is dropped before it is measured
-        ExportV2Runner.Measuring ended = new ExportV2Runner.Measuring(exportEvents, dir, rowUpdater, () -> true);
+        ExportV2Runner.Measuring ended = new ExportV2Runner.Measuring(exportEvents, dir, rowUpdater, () -> false);
         assertNull(ended.fireExportCompleted(jobId, dataId, "CSV", "https://h/f.zip", null));
         assertFalse(rowUpdater.holdsSizeForTesting(jobId));
         // the job ended between the check and the event (its owner is gone): measured, then forgotten; no exception
-        ExportV2Runner.Measuring racing = new ExportV2Runner.Measuring(exportEvents, dir, rowUpdater, () -> false);
+        ExportV2Runner.Measuring racing = new ExportV2Runner.Measuring(exportEvents, dir, rowUpdater, () -> true);
         assertNull(racing.fireExportCompleted(jobId, dataId, "CSV", "https://h/f.zip", null));
         assertFalse(rowUpdater.holdsSizeForTesting(jobId), "no size left behind");
     }
