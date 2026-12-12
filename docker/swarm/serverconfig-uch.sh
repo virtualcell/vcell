@@ -43,7 +43,7 @@ vcell_slurm_qos_pu=vcellpu
 #   VCELL_DATAV2_NONSPATIAL_ENABLED -> -Dvcell.desktop.dataV2.nonSpatial  (non-spatial results over /api/v2)
 #   VCELL_EVENTS_V2_ENABLED   -> -Dvcell.desktop.eventsV2     (signed-in events from /api/v2 only; v0 /events on demand)
 #   VCELL_IDENTITY_V2_ENABLED -> -Dvcell.desktop.identityV2   (the connection's user from /api/v2/users/me; legacy token on demand)
-#   VCELL_DATAV2_EXPORTS_ENABLED -> -Dvcell.desktop.dataV2.exports  (exports over /api/v2/data/exports, not RPC; N5 stays on v1)
+#   VCELL_DATAV2_EXPORTS_ENABLED -> -Dvcell.desktop.dataV2.exports  (tables and volumes exported over /api/v2/data/exports, not RPC)
 #   VCELL_TIMESERIES_V2_ENABLED -> -Dvcell.desktop.dataV2.timeSeries (time plots, region statistics and line
 #                                  scans over API v2; docs/api-v2-time-series-design.md §6)
 # The field viewer and FEniCSx are on for every site, prod included (team decision 2026-12-07: both go live
@@ -107,6 +107,9 @@ case $VCELL_SITE in
 		_site_port_offset=3
 		# time series over /api/v2: on for stage (lead architect, 2026-12-10)
 		_client_timeseries_v2_enabled=true
+		# exports over /api/v2: off for stage until its endpoints and export mount are on, with the prod default
+		# (Jim, 2026-12-11; decided Dec 22-26)
+		_client_datav2_exports_enabled=false
 		# VCELL_API_PORT_EXTERNAL=8081
 		VCELL_API_HOST_EXTERNAL=vcell-stage.cam.uchc.edu
 		VCELL_S3_EXPORT_BASEURL=https://vcell-stage.cam.uchc.edu

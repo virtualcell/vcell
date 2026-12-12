@@ -30,7 +30,7 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   from `GET /api/v2/users/me` and the power-user checks read it there instead of RPC `getSpecialUsers`; the legacy
   `/api/v0` token is requested only when an RPC or a v0 `/events` read first needs it (G8, G9).
 - Desktop: with the new exports switch on (`vcell.desktop.dataV2.exports`; installer gate
-  `VCELL_DATAV2_EXPORTS_ENABLED`, on for dev and stage, off for prod until the release candidate decides), an export
+  `VCELL_DATAV2_EXPORTS_ENABLED`, on for dev only; stage and prod follow the prod decision), an export
   of a simulation's results as a table (CSV, HDF5) or a volume (NRRD, UCD, VTK, PLY) is sent to
   `POST /api/v2/data/exports/{format}` instead of RPC, its progress comes from
   the `/api/v2` event feed (and `GET /api/v2/data/exports/{id}` when the feed is silent), and the file is streamed

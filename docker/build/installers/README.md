@@ -48,6 +48,9 @@ the events switch likewise, EV-1; the identity switch likewise, G8/G9; the lines
 		_client_events_v2_enabled=false
 		_client_identity_v2_enabled=false
 		_client_datav2_exports_enabled=false
+	TEST)
+		...
+		_client_datav2_exports_enabled=false   # until stage's export endpoints and mount are on (Jim, 2026-12-11)
 		_client_timeseries_v2_enabled=false
 ```
 

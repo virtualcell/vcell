@@ -775,7 +775,7 @@ record PostProcessingTimeSeriesQuery(List<String> variables, List<List<Integer>>
 - `401` → "Sign in to export"; `404`, `400` → `DataAccessException` with the problem's text; no RPC fallback (D-25).
 
 *As built (step 11, exports half, 2026-12-11; draft PR).* Behind `vcell.desktop.dataV2.exports` (and the master
-`vcell.desktop.dataV2`); installer gate `VCELL_DATAV2_EXPORTS_ENABLED`, on for dev and stage, off for REL. The facade
+`vcell.desktop.dataV2`); installer gate `VCELL_DATAV2_EXPORTS_ENABLED`, on for dev (ALPHA) only; stage (TEST) and REL off until the prod default is decided (Jim, 2026-12-11). The facade
 is `ExportsV2Facade` (vcell-apiclient). Differences from the text above:
 - **Only the formats v2 exports as RPC does go to X1:** CSV, HDF5, NRRD, UCD, VTK (both) and PLY
   (`ExportsV2Facade.FORMATS`). **Images and animations (GIF, JPEG, animated GIF, QuickTime) stay on RPC** until the
