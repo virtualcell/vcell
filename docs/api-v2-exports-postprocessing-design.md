@@ -911,8 +911,10 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
    export's late file stays in its job's directory under a failed row (X3 refuses it); the retention sweeper is the
    step that removes files. _2026-12-12 (round 11 review):_ a job waiting in the pool's queue is not running, so when
    a slot takes it the pod records its start with a guarded update (the sweep counts from the start, not the claim)
-   and does not run a job made final meanwhile; a completion after the job ended (a timeout) is dropped, with no
-   size left in the row updater and no event. **Not yet:** display masks (§4.2: images and
+   and does not run a job made final meanwhile; while it waits, the sweep re-stamps it, so a busy but healthy pod
+   never fails its own queue. A completion ends the job before its event is fired, so a completion and the timeout
+   never both count; one after the job ended (a timeout) is dropped, with no size left in the row updater and no
+   event. rest-data's active limit reads `vcell.export.timeout` too: set it on rest-data and the export pod alike. **Not yet:** display masks (§4.2: images and
    animations run without one), N5 under random keys (§4.7: a v2 N5 job fails), the retention sweeper (§4.5).
 5. **X1-X3 in rest-data.** The twelve per-format X1 endpoints (EX-1), each taking its family's request, the
    publisher channel, `AccessPolicy` on every simulation, idempotency, limits, X2, X3 (streaming, `Range`),
