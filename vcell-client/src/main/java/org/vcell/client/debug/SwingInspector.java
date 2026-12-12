@@ -1018,9 +1018,9 @@ public final class SwingInspector {
 			String matches;
 			boolean present;
 			if (session != null) {
-				String now = SessionProbe.json();
-				present = SessionProbe.matches(session);
-				matches = now;
+				String[] now = SessionProbe.jsonAndMatch(session);
+				present = Boolean.parseBoolean(now[1]);
+				matches = now[0];
 			} else {
 				final List<BridgeScope.Hit> hits = onEdt(() -> {
 					List<Component> roots = new ArrayList<>();
@@ -2089,13 +2089,14 @@ public final class SwingInspector {
 		if (!(c instanceof JList)) {
 			return false;
 		}
-		if (items.matches("\\d+-\\d*")) {
-			return selectListRange((JList<?>) c, items);
-		}
 		// A list of check boxes is ticked, not selected: what it reports is which boxes are ticked, and selecting a
 		// row ticks nothing. The export dialog's variable list is one - selecting there left Start Export disabled.
-		if (checkedIndices((JList<?>) c) != null) {
+		final JList<?> jl = (JList<?>) c;
+		if (Boolean.TRUE.equals(onEdt(() -> checkedIndices(jl) != null))) {
 			return checkListJson(path, items, true).startsWith("{\"ok\":true");
+		}
+		if (items.matches("\\d+-\\d*")) {
+			return selectListRange((JList<?>) c, items);
 		}
 		return Boolean.TRUE.equals(onEdt(() -> {
 			JList<?> list = (JList<?>) c;
@@ -2219,8 +2220,29 @@ public final class SwingInspector {
 			List<String> unchanged = new ArrayList<>();
 			List<String> missing = new ArrayList<>();
 			boolean ok = true;
-			for (String wanted : items.split("\\s*,\\s*")) {
-				int i = indexOfItem(list, wanted);
+			List<String> names = new ArrayList<>();
+			List<Integer> positions = new ArrayList<>();
+			if (items.matches("\\d+-\\d*")) { // a position range, as selectList takes
+				String[] ends = items.split("-", -1);
+				int size = list.getModel().getSize();
+				int low = Integer.parseInt(ends[0]);
+				int high = ends[1].isEmpty() ? size - 1 : Integer.parseInt(ends[1]);
+				if (low < 0 || high >= size || low > high) {
+					return "{\"ok\":false,\"error\":\"range " + escape(items) + " is outside 0-" + (size - 1) + "\"}";
+				}
+				for (int i = low; i <= high; i++) {
+					names.add(String.valueOf(listItemText(list, i)));
+					positions.add(i);
+				}
+			} else {
+				for (String wanted : items.split("\\s*,\\s*")) {
+					names.add(wanted);
+					positions.add(indexOfItem(list, wanted));
+				}
+			}
+			for (int n = 0; n < names.size(); n++) {
+				String wanted = names.get(n);
+				int i = positions.get(n);
 				if (i < 0) {
 					missing.add(wanted);
 					ok = false;

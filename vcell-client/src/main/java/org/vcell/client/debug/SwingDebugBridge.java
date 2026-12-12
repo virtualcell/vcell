@@ -210,7 +210,7 @@ public final class SwingDebugBridge {
 	// Handlers
 	// ---------------------------------------------------------------------
 
-	private interface ThrowingHandler {
+	interface ThrowingHandler {
 		String handle(HttpExchange ex) throws Exception;
 	}
 
@@ -224,7 +224,7 @@ public final class SwingDebugBridge {
 	/** Reads the UI, or waits on it: changes nothing. */
 	private static final boolean READ = false;
 	/** Acts on the UI: the reply also reports the windows it opened or closed and the exceptions it caused. */
-	private static final boolean ACT = true;
+	static final boolean ACT = true;
 
 	/** An acting endpoint's reply saying it did nothing: an error, or its result flag false. */
 	private static final java.util.regex.Pattern DID_NOT_ACT = java.util.regex.Pattern.compile(
@@ -237,7 +237,7 @@ public final class SwingDebugBridge {
 	private static final String[] WAIT_PARAMS = { "type", "name", "text", "textContains", "textMatches", "window",
 			"within", "state", "timeoutMs", "intervalMs", "newWindow", "since", "session" };
 
-	private static void route(HttpServer s, String context, boolean acts, ThrowingHandler h, String... params) {
+	static void route(HttpServer s, String context, boolean acts, ThrowingHandler h, String... params) {
 		java.util.Set<String> allowed = new java.util.LinkedHashSet<>(java.util.Arrays.asList(params));
 		if (acts) {
 			allowed.addAll(java.util.Arrays.asList(ACTION_PARAMS));
@@ -257,19 +257,21 @@ public final class SwingDebugBridge {
 				}
 				Map<String, String> q = query(ex);
 				checkParams(context, q, allowed);
+				// an acting endpoint's own options are checked BEFORE it acts: a 400 must mean nothing happened
+				String wait = acts ? emptyToNull(q.get("wait")) : null;
+				long settleMs = acts ? longArg(q, "settleMs", 250) : 0;
+				long timeoutMs = acts ? longArg(q, "timeoutMs", 30_000) : 0;
+				if (wait != null && !wait.equals("newWindow") && !wait.equals("windowClosed")) {
+					throw new BadRequest("'wait' must be newWindow or windowClosed");
+				}
 				BridgeEvents.Snapshot before = acts ? BridgeEvents.snapshot() : null;
 				String body = h.handle(ex);
 				if (acts) {
-					String wait = emptyToNull(q.get("wait"));
-					if (wait != null && !wait.equals("newWindow") && !wait.equals("windowClosed")) {
-						throw new BadRequest("'wait' must be newWindow or windowClosed");
-					}
 					// an action that did not happen opens nothing: don't hold the caller for the whole timeout
 					if (wait != null && DID_NOT_ACT.matcher(body).find()) {
 						wait = null;
 					}
-					body = BridgeEvents.splice(body, BridgeEvents.effects(before, longArg(q, "settleMs", 250),
-							wait, longArg(q, "timeoutMs", 30_000)));
+					body = BridgeEvents.splice(body, BridgeEvents.effects(before, settleMs, wait, timeoutMs));
 				}
 				boolean text = "/log".equals(context) || isTrue(q.get("compact"));
 				respond(ex, 200, text ? "text/plain; charset=utf-8" : "application/json",
@@ -1067,10 +1069,14 @@ public final class SwingDebugBridge {
 	}
 
 	private static String urlDecode(String s) {
-		return java.net.URLDecoder.decode(s, StandardCharsets.UTF_8);
+		try {
+			return java.net.URLDecoder.decode(s, StandardCharsets.UTF_8);
+		} catch (IllegalArgumentException e) {
+			throw new BadRequest("malformed %-escape in '" + s + "'");
+		}
 	}
 
 	private static String jsonEscape(String s) {
-		return s.replace("\\", "\\\\").replace("\"", "\\\"");
+		return SwingInspector.escape(s); // control characters too: messages echo caller values and window titles
 	}
 }

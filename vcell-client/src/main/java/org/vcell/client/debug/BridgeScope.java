@@ -205,6 +205,9 @@ final class BridgeScope {
 		Window best = null;
 		long bestSeq = -1;
 		for (Window w : windows) {
+			if (BridgeEvents.isPopup(w)) {
+				continue;
+			}
 			long seq = BridgeEvents.shownSeq(w);
 			if (seq >= bestSeq) {
 				best = w;

@@ -69,6 +69,29 @@ public class SwingDebugBridgeTest {
 	}
 
 	@Test
+	public void badActionOptionIsRejectedBeforeTheActionRuns() throws Exception {
+		java.util.concurrent.atomic.AtomicInteger acted = new java.util.concurrent.atomic.AtomicInteger();
+		com.sun.net.httpserver.HttpServer server = com.sun.net.httpserver.HttpServer
+				.create(new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), 0), 0);
+		SwingDebugBridge.route(server, "/act", SwingDebugBridge.ACT, ex -> {
+			acted.incrementAndGet();
+			return "{\"ok\":true}";
+		});
+		server.start();
+		try {
+			String base = "http://127.0.0.1:" + server.getAddress().getPort() + "/act?";
+			for (String bad : List.of("wait=bogus", "settleMs=soon", "timeoutMs=x", "wait=%zz")) {
+				java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(base + bad).openConnection();
+				assertEquals(400, c.getResponseCode(), bad);
+				c.disconnect();
+			}
+			assertEquals(0, acted.get(), "a 400 must mean the action did not run");
+		} finally {
+			server.stop(0);
+		}
+	}
+
+	@Test
 	public void regexTellsSignedInFromNotSignedIn() {
 		BridgeScope.Criteria signedIn = new BridgeScope.Criteria(null, null, null, null, Pattern.compile("^Signed in as "));
 		assertTrue(signedIn.matches(new JLabel("Signed in as schaff")));
@@ -148,6 +171,12 @@ public class SwingDebugBridgeTest {
 		// selectList on a check-box list ticks too
 		assertTrue(SwingInspector.selectList(id, "Arp23_cyt"));
 		assertEquals(List.of("Arp23_cyt", "Profilin"), onEdt(checks::getCheckedItems));
+		// a position range ticks every box in it, through checkList and selectList alike
+		assertTrue(SwingInspector.checkListJson(id, "0-", false).startsWith("{\"ok\":true"));
+		assertEquals(List.of(), onEdt(checks::getCheckedItems));
+		assertTrue(SwingInspector.selectList(id, "1-2"));
+		assertEquals(List.of("Actin", "Profilin"), onEdt(checks::getCheckedItems));
+		assertTrue(SwingInspector.checkListJson(id, "2-5", true).contains("outside 0-2"));
 		// and a plain list says it is not one
 		JList<String> plain = onEdt(() -> new JList<>(new String[] { "a", "b" }));
 		assertTrue(SwingInspector.checkListJson(SwingInspector.idFor(plain), "a", true).contains("not check boxes"));

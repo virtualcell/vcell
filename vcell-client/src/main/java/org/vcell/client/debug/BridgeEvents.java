@@ -108,7 +108,7 @@ final class BridgeEvents {
 		// A window's showing: WINDOW_OPENED the first time, COMPONENT_SHOWN on every setVisible(true) after that (a
 		// dialog VCell keeps and shows again). Toolkit-wide listening also makes AWT post COMPONENT_SHOWN at all.
 		Toolkit.getDefaultToolkit().addAWTEventListener(e -> {
-			if (e.getSource() instanceof Window
+			if (e.getSource() instanceof Window && !isPopup((Window) e.getSource())
 					&& (e.getID() == WindowEvent.WINDOW_OPENED || e.getID() == ComponentEvent.COMPONENT_SHOWN)) {
 				shownAt.put((Window) e.getSource(), windowSeq.incrementAndGet());
 			}
@@ -293,6 +293,14 @@ final class BridgeEvents {
 		}
 	}
 
+	/**
+	 * A window Swing makes to show a pop-up menu, drop-down or tooltip that doesn't fit inside its owner: not a window
+	 * anyone opens or waits for, so it never counts as a new or closed window, or as the newest.
+	 */
+	static boolean isPopup(Window w) {
+		return w.getClass().getName().startsWith("javax.swing.Popup$");
+	}
+
 	/** The showing number of a window: higher is more recent; 0 if it was shown before the bridge started. */
 	static long shownSeq(Window w) {
 		Long seq = shownAt.get(w);
@@ -324,7 +332,7 @@ final class BridgeEvents {
 	private static Set<Window> showingNow() {
 		Set<Window> out = Collections.newSetFromMap(new IdentityHashMap<>());
 		for (Window w : Window.getWindows()) {
-			if (w.isShowing()) {
+			if (w.isShowing() && !isPopup(w)) {
 				out.add(w);
 			}
 		}
@@ -335,7 +343,7 @@ final class BridgeEvents {
 	static List<Window> openedSince(Snapshot before) {
 		List<Window> out = new ArrayList<>();
 		for (Window w : Window.getWindows()) {
-			if (w.isShowing() && (!before.showing.contains(w) || shownSeq(w) > before.windowSeq)) {
+			if (w.isShowing() && !isPopup(w) && (!before.showing.contains(w) || shownSeq(w) > before.windowSeq)) {
 				out.add(w);
 			}
 		}

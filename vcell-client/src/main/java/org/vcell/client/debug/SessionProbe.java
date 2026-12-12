@@ -12,7 +12,6 @@ package org.vcell.client.debug;
 
 import java.util.Map;
 import java.util.TreeMap;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 import org.vcell.api.server.ClientServerManager;
@@ -34,6 +33,15 @@ final class SessionProbe {
 
 	/** Longest a probe waits for the connection's lock (held while connecting); after that it reports busy. */
 	private static final long LOCK_WAIT_MS = 2_000;
+
+	/** One daemon thread for probes: a probe stuck on the manager's lock must not tie up a shared pool. */
+	private static final java.util.concurrent.ExecutorService PROBE = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+		Thread t = new Thread(r, "swing-debug-bridge-session");
+		t.setDaemon(true);
+		return t;
+	});
+	/** The probe still waiting for the lock, if any: later reads report busy rather than queue behind it. */
+	private static volatile java.util.concurrent.Future<User> pending;
 
 	private SessionProbe() {
 	}
@@ -71,7 +79,12 @@ final class SessionProbe {
 		if (code == ConnectionStatus.CONNECTED) {
 			// getUser is synchronized on the manager, which connecting holds: don't let a probe hang on it
 			try {
-				User user = CompletableFuture.supplyAsync(csm::getUser).get(LOCK_WAIT_MS, TimeUnit.MILLISECONDS);
+				java.util.concurrent.Future<User> probe = pending;
+				if (probe == null || probe.isDone()) {
+					probe = PROBE.submit(csm::getUser);
+					pending = probe;
+				}
+				User user = probe.get(LOCK_WAIT_MS, TimeUnit.MILLISECONDS);
 				s.signedIn = user != null;
 				s.user = user == null ? null : user.getName();
 			} catch (Exception e) {
@@ -83,7 +96,16 @@ final class SessionProbe {
 
 	/** JSON for {@code /session}. */
 	static String json() {
+		return json(read());
+	}
+
+	/** The state and whether it is {@code want}, from ONE read, so the two always agree. */
+	static String[] jsonAndMatch(String want) {
 		State s = read();
+		return new String[] { json(s), String.valueOf(matches(s, want)) };
+	}
+
+	private static String json(State s) {
 		StringBuilder sb = new StringBuilder(512);
 		sb.append("{\"started\":").append(s.started);
 		sb.append(",\"status\":\"").append(s.status).append('"');
@@ -119,7 +141,10 @@ final class SessionProbe {
 	 * {@code connected} or {@code offline} (not connected).
 	 */
 	static boolean matches(String want) {
-		State s = read();
+		return matches(read(), want);
+	}
+
+	private static boolean matches(State s, String want) {
 		boolean connected = "CONNECTED".equals(s.status);
 		switch (want) {
 			case "signedIn": return connected && s.signedIn;

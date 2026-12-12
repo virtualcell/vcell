@@ -91,6 +91,8 @@ if [ "${1:-}" = "-p" ]; then
   shift 2
 fi
 BASE="http://127.0.0.1:$PORT"
+FAIL_FLAG=--fail-with-body
+curl --help all 2>/dev/null | grep -q -- --fail-with-body || FAIL_FLAG=-f
 
 pretty() {
   if command -v jq >/dev/null 2>&1; then jq .; else cat; echo; fi
@@ -99,8 +101,8 @@ pretty() {
 get() { # get <endpoint> [--data-urlencode k=v ...]
   local ep="$1"
   shift
-  # --fail-with-body: a 400 says WHICH parameter was wrong; plain -f would swallow that
-  curl --fail-with-body -sS -G "$BASE/$ep" "$@" ${ACT_ARGS[@]+"${ACT_ARGS[@]}"}
+  # --fail-with-body: a 400 says WHICH parameter was wrong; plain -f would swallow that (curl < 7.76 lacks it)
+  curl $FAIL_FLAG -sS -G "$BASE/$ep" "$@" ${ACT_ARGS[@]+"${ACT_ARGS[@]}"}
 }
 
 # Build curl query args from shared find/wait selector options; leftover
