@@ -758,6 +758,12 @@ record PostProcessingTimeSeriesQuery(List<String> variables, List<List<Integer>>
   file's length and modification time (`postProcessingFingerprint`, already used by VD-5), plus the variable and time
   index for P2. P3 (a `POST`) has none.
 - **The shared `Cachetable` is not used** (as NS §5.2): each read opens the HDF5 file; repeats are `304`s.
+- **Only P1 reads the statistics' values** (PP-8). The statistics are one HDF5 dataset per post-processing time, so
+  reading them costs as many dataset reads as there are times: minutes and most of a 2 GiB pod's heap on a run of
+  ~16k saved times (dev, 2026-12-11). P2 and P3 check the query against the catalogue read without them
+  (`DataProcessingOutputInfoOP(id, false, null)`, which the v2 storage answers without the values), and the image
+  and time-series reads skip them. The dataset's own `info` (and RPC D1 `getDataIdentifiers`), which lists the
+  post-processing images, reads the catalogue only too.
 
 ## 6. The desktop facade switch
 
@@ -1162,6 +1168,18 @@ _Recommendation: (a)._ It is small (three read endpoints, no DDL, no new mount),
 desktop cannot open post-processing data that an 8.1 guest could.
 
 _Decided 2026-12-09 (lead architect): PP-7: option (a). Aim at the Jan 5, 2027 release without holding it._
+
+**PP-8. What reads the post-processing statistics' values.**
+Found on dev, 2026-12-11: a signed-out `info` of a run with ~16k saved times took minutes and most of the heap,
+because `SimulationData`'s variable list read the whole post-processing info (`Hdf5PostProcessor.PostProcessing.read`
+reads every `VariableStatistics/timeNNNNNN` dataset; `Hdf5DataProcessingReaderPure` has always ignored
+`DataProcessingOutputInfoOP`'s `bIncludeStatValuesInInfo`). Now `PostProcessing.read(boolean statistics)` reads them
+only when asked: `SimulationData` (D1's identifiers, its times and image sizes), the image and time-series reads
+(RPC and v2), and v2's P2 and P3 catalogue read none; P1 reads them, as RPC's info answers them. **RPC's answers do
+not change**: `doDataOperation(DataProcessingOutputInfoOP)` still carries the values whatever the flag (some callers
+asking without them read them: `HybridSolverTester`); only the v2 storage answers the flag-false operation without
+them (`DataSetControllerImpl.getDataProcessingOutputInfo(op, false)`).
+_Built 2026-12-12 (coordinator's request before #2554 merges)._
 
 **Defaults proposed without a question** (overturnable): the paths and operationIds; X3's file name in the path; no
 list endpoint; `assembling` as the initial state; the limits of §4.8 and §5.3; 4 h timeout; contour selections
