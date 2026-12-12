@@ -2199,3 +2199,163 @@ SELECT t.table_name, t.num_rows, t.last_analyzed,
  ORDER BY t.table_name;
 EXIT
 ```
+
+### `vc_softwareversion` version kind, name and client version (#2541): **NOT APPLIED — awaiting the lead architect's OK**
+
+Three nullable columns on the row every save already writes for its new version, for the desktop's named and record
+versions ([#2541](https://github.com/virtualcell/vcell/issues/2541)): a version saved on purpose with a name (Save New
+Version) is `named`; one kept automatically (a plain Save, which will stop deleting the previous version and keep the
+newest few) is `record`. Java definition: `cbit.vcell.modeldb.SoftwareVersionTable` (`versionKind`, `versionName`,
+`clientSoftwareVersion`, and `SoftwareVersionTable.VersionKind`); written by `DbDriver.insertSoftwareVersion`; read
+with every version's info through the existing `LEFT OUTER JOIN` on `vc_softwareversion`. `init.sql` updated.
+
+- `versionKind varchar2(10)`: `named` or `record`. Null for every version saved before this, which readers treat as
+  named (it survived only because it was kept on purpose, or is its model's only version), and for versionables
+  other than BioModels and MathModels. A code this software doesn't know reads as null.
+- `versionName varchar2(255)`: the user's name for a named version, as long as a model name; null otherwise.
+- `clientSoftwareVersion varchar2(64)`: the desktop's VCell version that made the save. The existing
+  `softwareVersion` is the **server's** version (`vcell.softwareVersion` on the pod), not the client's.
+
+Why columns here and not a new table: the row is one per version (`versionableRef` is `UNIQUE`), written in the save's
+transaction, already joined by every info read, and deleted with its version by every release's delete
+(`DbDriver.deleteVersionableInit`), prod's included. A new table would need its own join, and prod's release would
+leave its rows behind on every delete.
+
+Additive (rule 1): new nullable columns, no default, no constraint. Prod's release names its columns in its `INSERT`
+and `SELECT`s, so it never reads or writes them (rule 2); its rows get nulls, which read as "saved before kinds".
+`db-compare-schema` run with prod's release lists them as "found database column not in VCell Software",
+informational only. No foreign key, no index: nothing filters on them in SQL yet (a model's versions are found by
+branch, and the kind is read with them). On 19c, adding a nullable column with no default is a metadata-only change:
+no rewrite and no rows touched, so it takes no long lock. **Apply before any image that writes them reaches a
+site:** from this change on, `INSERT INTO vc_softwareversion` names the three columns, so a server image with it
+fails every save on a database without them.
+
+Test: `SoftwareVersionKindSqlTest` (Oracle_IT, Oracle and PostgreSQL): the table as `SoftwareVersionTable` creates it,
+a release-without-the-columns insert beside it, named and record rows written through the new `getSQLValueList`, the
+three nulls of the old form, a 255-letter name, the delete, and unknown kind codes read as null.
+
+**Two things the desktop's side must handle,** found by the rehearsal and the test:
+- **Oracle counts bytes.** `varchar2(255)` holds 255 bytes, so a name of 128 two-byte letters is refused with
+  ORA-12899 (PostgreSQL's `varchar(255)` counts characters and takes it). The desktop caps a version's name by its
+  UTF-8 length, as model names already need.
+- **Names are stored escaped,** as every VCell name is (`TokenMangler.getSQLEscapedString`: an apostrophe becomes
+  `&apos;`), and read back with `getSQLRestoredString`. The cap applies to the escaped length.
+
+Rehearsed 2026-12-10 on `gvenzl/oracle-free:23-slim-faststart` (banner: Oracle AI Database 26ai Free Release
+23.26.4.0.0) as SYSDBA with `FREEPDB1`, running the two scripts below copied verbatim from this entry: a stand-in
+`VCELL.vc_softwareversion` in prod's shape (`id`, `versionableRef UNIQUE NOT NULL`, `softwareVersion varchar2(64) NOT
+NULL`) holding two rows, `SELECT, INSERT, UPDATE, DELETE` to `vcell_role`, and a `vcell_service` holding only that role,
+with the README's logon trigger. Free 23 has Enterprise features, so it cannot show an SE2-only failure; the script uses
+only `ALTER TABLE ... ADD` / `SET UNUSED` and PL/SQL valid on 19c.
+- **Apply**, exit 0: added `VERSIONKIND VARCHAR2(10)`, `VERSIONNAME VARCHAR2(255)`, `CLIENTSOFTWAREVERSION
+  VARCHAR2(64)`, all nullable, after the three existing columns; the table `VALID`; its four grants to `VCELL_ROLE`
+  unchanged.
+- **Re-apply**, exit 0: skipped all three.
+- **As `vcell_service`** (session user `VCELL_SERVICE`, current schema `VCELL`), unqualified names: prod's three-column
+  insert (new columns null); this change's six-column inserts for a named version (name with an apostrophe) and a
+  record version; a 256-byte name refused (ORA-12899); the rows read back; deletes by `versionableRef`, as
+  `DbDriver.deleteVersionableInit` makes them, removed the rows with their new values.
+- **Undo**, exit 0: set all three unused, 0 remaining; the table back to its three columns with every row kept, and
+  prod's three-column insert still worked. **Undo again**, exit 0: all three `absent`.
+- **Apply after the undo**, exit 0: added all three again (the unused columns don't block their names); `vcell_service`
+  passed the same checks; the final undo set them unused.
+- A run with a PDB that doesn't exist stopped at the first statement (ORA-65011), exit 1.
+
+Run as SYSDBA inside the `oracle-database` container (rule 4):
+`sudo docker exec -it oracle-database sqlplus / as sysdba @/tmp/vc_softwareversion_versionkind_apply_sysdba.sql ORCLPDB1`
+
+```sql
+-- vc_softwareversion: named and record versions (#2541) on the shared VCELL schema.
+-- Run as SYSDBA inside the oracle-database container:  sqlplus / as sysdba @/tmp/vc_softwareversion_versionkind_apply_sysdba.sql ORCLPDB1
+-- (rehearsal: FREEPDB1). docs/database-design-patterns.md, "Shared database", rule 4.
+-- Adds three nullable columns, no default: on 19c a metadata-only change, no table rewrite, no rows touched.
+-- Re-runnable: each column is added only if absent (by owner VCELL, table and column name). The table's existing
+-- grants to vcell_role cover new columns, so there is no GRANT.
+WHENEVER SQLERROR EXIT FAILURE ROLLBACK
+SET LINESIZE 200
+ALTER SESSION SET CONTAINER = &1;
+SET SERVEROUTPUT ON
+-- Edition and version (read-only)
+COLUMN banner FORMAT A100
+SELECT banner FROM v$version;
+
+-- Pre-check (read-only): the table's columns before
+COLUMN column_name FORMAT A24
+COLUMN data_type FORMAT A10
+COLUMN nullable FORMAT A8
+SELECT column_name, data_type, data_length, nullable FROM dba_tab_columns
+ WHERE owner = 'VCELL' AND table_name = 'VC_SOFTWAREVERSION' ORDER BY column_id;
+
+DECLARE
+  PROCEDURE add_if_absent(p_column VARCHAR2, p_type VARCHAR2) IS
+    n INTEGER;
+  BEGIN
+    SELECT COUNT(*) INTO n FROM dba_tab_columns
+     WHERE owner = 'VCELL' AND table_name = 'VC_SOFTWAREVERSION' AND column_name = p_column;
+    IF n > 0 THEN
+      DBMS_OUTPUT.PUT_LINE('skipped ' || p_column || ': it already exists');
+    ELSE
+      EXECUTE IMMEDIATE 'ALTER TABLE VCELL.vc_softwareversion ADD (' || p_column || ' ' || p_type || ')';
+      DBMS_OUTPUT.PUT_LINE('added ' || p_column);
+    END IF;
+  END;
+BEGIN
+  add_if_absent('VERSIONKIND', 'varchar2(10)');
+  add_if_absent('VERSIONNAME', 'varchar2(255)');
+  add_if_absent('CLIENTSOFTWAREVERSION', 'varchar2(64)');
+END;
+/
+
+-- Post-check (read-only): the columns after, and the table still VALID with its grants
+SELECT column_name, data_type, data_length, nullable FROM dba_tab_columns
+ WHERE owner = 'VCELL' AND table_name = 'VC_SOFTWAREVERSION' ORDER BY column_id;
+COLUMN object_name FORMAT A20
+COLUMN status FORMAT A8
+SELECT object_name, status FROM dba_objects
+ WHERE owner = 'VCELL' AND object_name = 'VC_SOFTWAREVERSION' AND object_type = 'TABLE';
+COLUMN grantee FORMAT A12
+COLUMN privilege FORMAT A10
+SELECT grantee, privilege FROM dba_tab_privs
+ WHERE owner = 'VCELL' AND table_name = 'VC_SOFTWAREVERSION' ORDER BY grantee, privilege;
+EXIT
+```
+
+Undo (`vc_softwareversion_versionkind_undo_sysdba.sql`, same route), only before any image that writes the columns
+reaches a site:
+
+```sql
+-- Undo of vc_softwareversion_versionkind_apply_sysdba.sql, as SYSDBA:
+--   sqlplus / as sysdba @/tmp/vc_softwareversion_versionkind_undo_sysdba.sql ORCLPDB1   (rehearsal: FREEPDB1)
+-- Only before any image that writes the columns reaches a site.
+-- SET UNUSED, not DROP COLUMN: a metadata-only change, where DROP COLUMN would rewrite every row of a table with one
+-- row per saved version. The columns become invisible and their names free; their space is reclaimed only by a later
+-- ALTER TABLE ... DROP UNUSED COLUMNS at a quiet time, which nothing here needs.
+-- Each column only if present; run again, it reports them absent.
+WHENEVER SQLERROR EXIT FAILURE ROLLBACK
+ALTER SESSION SET CONTAINER = &1;
+SET SERVEROUTPUT ON
+DECLARE
+  PROCEDURE unused_if_present(p_column VARCHAR2) IS
+    n INTEGER;
+  BEGIN
+    SELECT COUNT(*) INTO n FROM dba_tab_columns
+     WHERE owner = 'VCELL' AND table_name = 'VC_SOFTWAREVERSION' AND column_name = p_column;
+    IF n > 0 THEN
+      EXECUTE IMMEDIATE 'ALTER TABLE VCELL.vc_softwareversion SET UNUSED (' || p_column || ')';
+      DBMS_OUTPUT.PUT_LINE('set unused ' || p_column);
+    ELSE
+      DBMS_OUTPUT.PUT_LINE('absent ' || p_column);
+    END IF;
+  END;
+BEGIN
+  unused_if_present('VERSIONKIND');
+  unused_if_present('VERSIONNAME');
+  unused_if_present('CLIENTSOFTWAREVERSION');
+END;
+/
+-- Post-check (read-only): none of the three is left
+SELECT COUNT(*) AS remaining FROM dba_tab_columns
+ WHERE owner = 'VCELL' AND table_name = 'VC_SOFTWAREVERSION'
+   AND column_name IN ('VERSIONKIND', 'VERSIONNAME', 'CLIENTSOFTWAREVERSION');
+EXIT
+```
