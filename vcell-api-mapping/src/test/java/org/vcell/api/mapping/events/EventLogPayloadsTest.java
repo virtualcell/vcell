@@ -74,17 +74,29 @@ public class EventLogPayloadsTest {
 
     @Test
     public void anExportJobBodyIsBoundedToFourThousandBytes() throws Exception {
-        // a failure's message travels as location; a long multi-byte one must not make the event unwritable
-        String longMessage = "é".repeat(5000);
+        // a failure's message travels as location; a long one must not make the event unwritable
+        String longMessage = "x".repeat(5000);
         ExportEvent failed = new ExportEvent(this, 7L, OWNER, "SimID_301234567_0_", SIM_KEY, ExportProgressType.EXPORT_FAILURE,
                 "CSV", longMessage, null);
         String payload = EventLogPayloads.exportJob(failed);
         assertNotNull(payload);
-        assertTrue(payload.getBytes(StandardCharsets.UTF_8).length <= EventLogPayloads.MAX_BYTES, payload.length() + " chars");
+        assertTrue(EventLogPayloads.storedLength(payload) <= EventLogPayloads.MAX_BYTES, payload.length() + " chars");
         ExportJobEvent e = (ExportJobEvent) EventLogPayloads.toEvent(ExportJobEvent.TYPE, "9", INSERTED, payload);
         assertEquals(ExportJobState.FAILED, e.state());
         assertEquals(longMessage.substring(0, EventLogPayloads.LOCATION_FALLBACK_CHARS), e.location(), "cut, not dropped");
         assertEquals("7", e.exportJobId());
+
+        // the bound is on the stored (ASCII-escaped) form: 1,000 characters of "é" are 2,000 bytes of UTF-8 but 6,000
+        // as stored, so the location is left out rather than cut. Control: by UTF-8 bytes the cut body would "fit".
+        String accented = "é".repeat(5000);
+        String payload3 = EventLogPayloads.exportJob(new ExportEvent(this, 9L, OWNER, "SimID_301234567_0_", SIM_KEY,
+                ExportProgressType.EXPORT_FAILURE, "CSV", accented, null));
+        assertNotNull(payload3);
+        assertTrue(EventLogPayloads.storedLength(payload3) <= EventLogPayloads.MAX_BYTES);
+        assertNull(((ExportJobEvent) EventLogPayloads.toEvent(ExportJobEvent.TYPE, "10", INSERTED, payload3)).location());
+        String cutBody = WireJson.MAPPER.writeValueAsString(java.util.Map.of("location", accented.substring(0, EventLogPayloads.LOCATION_FALLBACK_CHARS)));
+        assertTrue(cutBody.getBytes(StandardCharsets.UTF_8).length <= EventLogPayloads.MAX_BYTES, "control: fits by UTF-8 bytes");
+        assertFalse(EventLogPayloads.fits(cutBody), "but not as stored");
 
         // too long even when cut (a 3,000-byte data id beside 1,000 characters of 4-byte emoji): the location is left
         // out, the rest kept
@@ -114,16 +126,42 @@ public class EventLogPayloadsTest {
     }
 
     @Test
-    public void theLongestAllowedAnnouncementFitsItsEvent() {
-        // the worst case per character under AnnouncementMapper's rules: 3 bytes (a BMP character above U+07FF), and a
-        // quote or a line break escaped to 2
-        for (String c : new String[]{"€", "\"", "\n", "\\", "😀"}) {
-            String message = "a" + c.repeat((AnnouncementMapper.MAX_MESSAGE_CHARS - 1) / c.length());   // not blank
-            assertTrue(AnnouncementMapper.validate(new org.vcell.api.dto.events.Announcement(message, null)).isEmpty(), c);
-            String payload = EventLogPayloads.announcement(message);
-            assertTrue(EventLogPayloads.fits(payload), c + ": " + payload.getBytes(StandardCharsets.UTF_8).length + " bytes");
-            assertTrue(message.getBytes(StandardCharsets.UTF_8).length <= 4000, c + ": fits vc_announcement.message");
+    public void everyAcceptedAnnouncementFitsBothColumnsAsStored() {
+        // vc_announcement.message and the event payload are stored ASCII-escaped (database-design-patterns.md,
+        // "Character set"): every message the validator accepts fits both; an ASCII one of the full length always does
+        for (String c : new String[]{"x", "\"", "\n", "\\", "é", "€", "→", "😀"}) {
+            for (int n = 1; n <= AnnouncementMapper.MAX_MESSAGE_CHARS; n += 37) {
+                String message = "a" + c.repeat((n - 1) / c.length());   // not blank
+                boolean accepted = AnnouncementMapper.validate(new org.vcell.api.dto.events.Announcement(message, null)).isEmpty();
+                if (accepted) {
+                    assertTrue(AnnouncementMapper.storedLength(message) <= 4000, c + " x" + n);
+                    assertTrue(EventLogPayloads.fits(EventLogPayloads.announcement(message)), c + " x" + n);
+                } else {
+                    assertTrue(c.charAt(0) > 0x7F, c + " x" + n + ": an ASCII message within the length limit is accepted");
+                }
+            }
+            String longest = "a" + c.repeat((AnnouncementMapper.MAX_MESSAGE_CHARS - 1) / c.length());
+            if (c.charAt(0) <= 0x7F) {
+                assertTrue(AnnouncementMapper.validate(new org.vcell.api.dto.events.Announcement(longest, null)).isEmpty(), c);
+            }
         }
+    }
+
+    @Test
+    public void anAnnouncementTooLongAsStoredIsTooLong() {
+        // 700 arrows: within 1,000 characters and 2,100 bytes of UTF-8 (the old measure, the control), but 4,200 bytes
+        // stored as escapes
+        String message = "→".repeat(700);
+        assertTrue(message.getBytes(StandardCharsets.UTF_8).length <= 4000, "control: fits by UTF-8 bytes");
+        assertEquals(4200, AnnouncementMapper.storedLength(message));
+        var errors = AnnouncementMapper.validate(new org.vcell.api.dto.events.Announcement(message, null));
+        assertEquals(1, errors.size());
+        assertEquals(org.vcell.api.dto.problem.FieldError.TOO_LONG, errors.get(0).code());
+        // stored lengths: a backslash doubled, a control character escaped, a surrogate pair two escapes
+        assertEquals(2, AnnouncementMapper.storedLength("\\"));
+        assertEquals(12, AnnouncementMapper.storedLength("😀"));
+        assertEquals(1, AnnouncementMapper.storedLength("\t"));
+        assertEquals(12 + 2, EventLogPayloads.storedLength("\"😀\""));
     }
 
     @Test

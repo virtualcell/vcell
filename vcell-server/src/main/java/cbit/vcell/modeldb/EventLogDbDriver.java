@@ -32,8 +32,11 @@ import java.util.Objects;
  * {@link #deleteEventsBefore}), and the database clock is read {@code FROM dual} on Oracle ({@link #databaseNow}).
  * Covered by {@code EventLogSqlTest} on both databases.
  *
- * <p>The payload is {@code VARCHAR2(4000)}: every insert first refuses a payload over
- * {@link EventLogTable#PAYLOAD_MAX_BYTES} bytes of UTF-8 ({@link EventPayloadTooLargeException}), before any SQL runs.
+ * <p>The payload is {@code VARCHAR2(4000)}, and the shared Oracle database is Windows-1252
+ * (docs/database-design-patterns.md, "Character set"): every insert stores the payload as pure ASCII JSON
+ * ({@link AsciiStoredText#json}: each character above U+007F as {@code \}{@code uXXXX}, which a JSON parser reads back
+ * as the same character), on both databases, and first refuses one whose stored form is over
+ * {@link EventLogTable#PAYLOAD_MAX_BYTES} bytes ({@link EventPayloadTooLargeException}), before any SQL runs.
  */
 public class EventLogDbDriver {
 
@@ -102,11 +105,12 @@ public class EventLogDbDriver {
 	 * @return the number of rows inserted: 1, or 0 if the simulation does not exist
 	 * @throws SQLException if the insert fails or times out (for example a null payload, the table missing, or a lock
 	 *                      wait longer than the timeout); the caller decides what that means for its transaction
-	 * @throws EventPayloadTooLargeException if the payload is over 4,000 bytes of UTF-8; nothing is sent to the database
+	 * @throws EventPayloadTooLargeException if the payload is over 4,000 bytes as stored; nothing is sent to the database
 	 */
 	public int insertJobEvent(Connection con, KeyFactory keyFactory, KeyValue simKey, VCellServerID serverID, JobEvent event,
 							  int timeoutSeconds) throws SQLException {
-		checkPayload(event.payload());
+		String payload = stored(event.payload());
+		checkPayload(payload);
 		checkLength(event.subject(), EventLogTable.SUBJECT_MAX_BYTES, "subject");
 		String sql = "INSERT INTO " + eventTable.getTableName() + " " + eventTable.getSQLColumnList()
 				+ " SELECT " + keyFactory.nextSEQ() + ", s." + simTable.ownerRef.getUnqualifiedColName() + ", ?, ?, ?, ?, current_timestamp"
@@ -117,7 +121,7 @@ public class EventLogDbDriver {
 			ps.setString(1, serverID.toString());
 			ps.setString(2, JobEvent.EVENT_TYPE);
 			ps.setString(3, event.subject());
-			setPayload(ps, 4, event.payload());
+			setPayload(ps, 4, payload);
 			ps.setBigDecimal(5, toBigDecimal(simKey));
 			return ps.executeUpdate();
 		}
@@ -129,10 +133,11 @@ public class EventLogDbDriver {
 	 *
 	 * @param key      the new row's id ({@code keyFactory.getNewKey(con)})
 	 * @param ownerKey the receiver, or null for every user
-	 * @throws EventPayloadTooLargeException if the payload is over 4,000 bytes of UTF-8; nothing is sent to the database
+	 * @throws EventPayloadTooLargeException if the payload is over 4,000 bytes as stored; nothing is sent to the database
 	 */
 	public void insertEvent(Connection con, KeyValue key, KeyValue ownerKey, VCellServerID serverID, String eventType,
-							String subject, String payload) throws SQLException {
+							String subject, String jsonPayload) throws SQLException {
+		String payload = stored(jsonPayload);
 		checkPayload(payload);
 		checkLength(eventType, EventLogTable.EVENT_TYPE_MAX_BYTES, "eventType");
 		checkLength(subject, EventLogTable.SUBJECT_MAX_BYTES, "subject");
@@ -349,7 +354,15 @@ public class EventLogDbDriver {
 		}
 	}
 
-	/** Refuses a payload over {@link EventLogTable#PAYLOAD_MAX_BYTES} bytes of UTF-8 (bytes, not characters). */
+	/** The payload as stored: ASCII JSON ({@link AsciiStoredText#json}); null stays null (NOT NULL refuses it). */
+	static String stored(String payload) {
+		return payload == null ? null : AsciiStoredText.json(payload);
+	}
+
+	/**
+	 * Refuses a stored payload over {@link EventLogTable#PAYLOAD_MAX_BYTES} bytes (of UTF-8, which for the ASCII stored
+	 * form is its length).
+	 */
 	static void checkPayload(String payload) {
 		if (payload != null) {
 			int bytes = payload.getBytes(StandardCharsets.UTF_8).length;

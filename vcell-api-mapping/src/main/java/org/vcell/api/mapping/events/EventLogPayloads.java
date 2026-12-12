@@ -1,6 +1,5 @@
 package org.vcell.api.mapping.events;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -30,13 +29,16 @@ import cbit.rmi.event.ExportEvent;
  * </ul>
  * A field added later is simply absent from older rows; unknown fields are ignored ({@link WireJson}).
  *
- * <p><b>4,000 bytes.</b> {@code payload} is {@code VARCHAR2(4000)}: the store refuses a payload over
- * {@link #MAX_BYTES} bytes of UTF-8. The writers here bound theirs: {@link #announcement} by the announcement's length
- * limit, {@link #exportJob} by shortening its free text.
+ * <p><b>4,000 bytes, as stored.</b> {@code payload} is {@code VARCHAR2(4000)}, and the shared Oracle database is
+ * Windows-1252 (docs/database-design-patterns.md, "Character set"), so the store writes every payload as pure ASCII,
+ * each character above U+007F escaped as {@code \}{@code uXXXX} (vcell-server's {@code AsciiStoredText.json}; a JSON
+ * parser reads the same strings back). It refuses a payload whose stored form is over {@link #MAX_BYTES} bytes, which
+ * {@link #storedLength} measures here. The writers here bound theirs: {@link #exportJob} by shortening its free text;
+ * an {@link #announcement} is refused before it is stored when it does not fit ({@code AnnouncementMapper}).
  */
 public final class EventLogPayloads {
 
-    /** The longest payload the store accepts, in bytes of UTF-8 ({@code vc_eventlog.payload VARCHAR2(4000)}). */
+    /** The longest payload the store accepts, in bytes of its stored (ASCII) form ({@code vc_eventlog.payload VARCHAR2(4000)}). */
     public static final int MAX_BYTES = 4000;
 
     /** An export-job event's {@code location} is cut to this many characters when the body would not fit otherwise. */
@@ -81,16 +83,29 @@ public final class EventLogPayloads {
     }
 
     /**
-     * The stored body of an {@code announcement} event: the new message, or {@code {}} when it was cleared (null). A
-     * message within the announcement's length limit always fits ({@code AnnouncementMapper}).
+     * The stored body of an {@code announcement} event: the new message, or {@code {}} when it was cleared (null).
+     * {@code AnnouncementMapper.validate} refuses a message whose body would not {@link #fits fit}.
      */
     public static String announcement(String message) {
         return write(new AnnouncementBody(message));
     }
 
-    /** True if {@code payload} is at most {@link #MAX_BYTES} bytes of UTF-8. */
+    /** True if {@code payload}'s stored form ({@link #storedLength}) is at most {@link #MAX_BYTES} bytes. */
     public static boolean fits(String payload) {
-        return payload != null && payload.getBytes(StandardCharsets.UTF_8).length <= MAX_BYTES;
+        return payload != null && storedLength(payload) <= MAX_BYTES;
+    }
+
+    /**
+     * The length, in characters and so in bytes, of a JSON text as the store writes it: ASCII, each character above
+     * U+007F as a six-character {@code \}{@code uXXXX} escape (one per UTF-16 unit). Equal to the length of
+     * vcell-server's {@code AsciiStoredText.json(json)}, which {@code EventLogDbDriver} applies.
+     */
+    public static int storedLength(String json) {
+        int n = 0;
+        for (int i = 0; i < json.length(); i++) {
+            n += json.charAt(i) > 0x7F ? 6 : 1;
+        }
+        return n;
     }
 
     // ------------------------------------------------------------------ reader

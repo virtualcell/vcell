@@ -8,6 +8,7 @@ import cbit.vcell.server.SimulationJobStatusPersistent.SchedulerStatus;
 import cbit.vcell.server.SimulationQueueEntryStatusPersistent;
 import cbit.vcell.solver.VCSimulationIdentifier;
 import cbit.vcell.solver.server.SimulationMessagePersistent;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.logging.log4j.core.LoggerContext;
 import org.apache.logging.log4j.core.appender.WriterAppender;
 import org.apache.logging.log4j.core.layout.PatternLayout;
@@ -52,6 +53,7 @@ import java.util.List;
 import java.util.TimeZone;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -209,14 +211,21 @@ public class EventLogSqlTest {
 		assertEquals(fullPayload, events.get(1).payload(), syntax + ": 4,000-byte payload round-trips");
 		assertEquals(key(1), events.get(1).ownerKey(), syntax.toString());
 		assertTrue(Long.parseLong(events.get(0).id().toString()) < Long.parseLong(events.get(1).id().toString()), syntax + ": ids grow");
-		// multi-byte UTF-8 at the limit: 1,996 two-byte characters, 4,000 bytes in all, 2,004 characters
-		String multiBytePayload = payloadOfBytes(4000, "é");
-		assertEquals(4000, multiBytePayload.getBytes(StandardCharsets.UTF_8).length);
+		// characters outside ASCII are stored escaped (WE8MSWIN1252 on prod: database-design-patterns.md, "Character
+		// set"): at the limit as stored, 4,000 ASCII characters; the stored text is pure ASCII and parses back to the
+		// same JSON. Control: the payload itself is not ASCII, so storing it as it is would lose characters on prod.
+		String multiBytePayload = storedPayloadOf(4000, "→😀é");
+		assertFalse(AsciiStoredText.isAscii(multiBytePayload), "control: not ASCII as written");
+		assertEquals(4000, AsciiStoredText.json(multiBytePayload).length());
 		adminDb.updateSimulationJobStatus(status(key(10), notTheOwner, 0, 16, SchedulerStatus.RUNNING, SITE_A),
 				new JobEvent(waiting.subject(), multiBytePayload), true);
 		events = eventsOfSubject(con, waiting.subject());
 		assertEquals(3, events.size(), syntax.toString());
-		assertEquals(multiBytePayload, events.get(2).payload(), syntax + ": 4,000-byte multi-byte payload round-trips");
+		String storedPayload = events.get(2).payload();
+		assertTrue(AsciiStoredText.isAscii(storedPayload), syntax + ": stored as ASCII");
+		assertEquals(AsciiStoredText.json(multiBytePayload), storedPayload, syntax + ": the escaped form");
+		ObjectMapper json = new ObjectMapper();
+		assertEquals(json.readTree(multiBytePayload), json.readTree(storedPayload), syntax + ": parses back to the same JSON");
 		update(con, "DELETE FROM vc_eventlog WHERE id = " + id(events.get(2).id()));
 
 		// a refused update (the row is done) throws and writes no event
@@ -327,13 +336,19 @@ public class EventLogSqlTest {
 			assertEquals(SchedulerStatus.DISPATCHED, storedStatus(con, 51, 0), syntax + ": the update is committed");
 			assertEquals(0, count(con, "SELECT COUNT(*) FROM vc_eventlog"), syntax + ": no event");
 
-			// a payload over 4,000 bytes is refused before the database (a lost event), and the status commits:
-			// 4,001 ASCII bytes on the insert path; 4,001 bytes of multi-byte UTF-8 (2,001 characters) on the update path
+			// a payload over 4,000 bytes as stored is refused before the database (a lost event), and the status commits:
+			// 4,001 ASCII bytes on the insert path; on the update path 4,001 bytes of multi-byte UTF-8, which is far more
+			// as stored
 			adminDb.insertSimulationJobStatus(status(key(51), owner, 2, 0, SchedulerStatus.WAITING, SITE_A),
 					new JobEvent(JobEvent.subjectOf(key(51), 2), payloadOfBytes(4001, "x")), true);
 			assertEquals(SchedulerStatus.WAITING, storedStatus(con, 51, 2), syntax + ": committed despite a 4,001-byte payload");
 			String multiByteOver = payloadOfBytes(4001, "é");
 			assertTrue(multiByteOver.length() < 4000, "under 4,000 characters, over 4,000 bytes");
+			// and one under 4,000 bytes of UTF-8 but over 4,000 as stored (the old measure would have let it through)
+			String overAsStored = storedPayloadOf(4001, "é");
+			assertTrue(overAsStored.getBytes(StandardCharsets.UTF_8).length < 4000, "control: under 4,000 bytes of UTF-8");
+			adminDb.updateSimulationJobStatus(status(key(51), owner, 2, 0, SchedulerStatus.WAITING, SITE_A),
+					new JobEvent(JobEvent.subjectOf(key(51), 2), overAsStored), true);
 			adminDb.updateSimulationJobStatus(status(key(51), owner, 2, 0, SchedulerStatus.DISPATCHED, SITE_A),
 					new JobEvent(JobEvent.subjectOf(key(51), 2), multiByteOver), true);
 			assertEquals(SchedulerStatus.DISPATCHED, storedStatus(con, 51, 2), syntax + ": committed despite 4,001 multi-byte bytes");
@@ -585,9 +600,24 @@ public class EventLogSqlTest {
 		assertEquals(second.message(), adminDb.getAnnouncement(SITE_A, true).message(), syntax.toString());
 		assertEquals(1, count(con, "SELECT COUNT(*) FROM vc_announcement WHERE serverID = 'SITEA'"), syntax + ": one row per site");
 		assertEquals("site B", adminDb.getAnnouncement(SITE_B, true).message(), syntax + ": the other site's is untouched");
+		// characters outside Windows-1252 (and a backslash) are stored escaped as ASCII and read back as written.
+		// Control: the message is not ASCII, so storing it as it is would turn the arrow, the sign and the emoji into
+		// '¿' on prod's WE8MSWIN1252.
+		String unicode = "maintenance → 5 ≥ 4 😀 C:\\path – ünïcode";
+		assertFalse(AsciiStoredText.isAscii(unicode), "control: not ASCII");
+		AnnouncementDbDriver.AnnouncementEntry third = adminDb.replaceAnnouncement(SITE_A, unicode, "{\"message\":\"7\"}");
+		assertEquals(unicode, third.message(), syntax + ": read back as written");
+		assertEquals(unicode, adminDb.getAnnouncement(SITE_A, true).message(), syntax.toString());
+		String storedMessage = string(con, "SELECT message FROM vc_announcement WHERE serverID = 'SITEA'");
+		assertTrue(AsciiStoredText.isAscii(storedMessage), syntax + ": stored as ASCII: " + storedMessage);
+		assertEquals(AsciiStoredText.encodeText(unicode), storedMessage, syntax.toString());
+		// a message over 4,000 bytes as stored (700 arrows: 2,100 bytes of UTF-8, 4,200 escaped) is refused, nothing changes
+		assertThrows(DataAccessException.class, () -> adminDb.replaceAnnouncement(SITE_A, "→".repeat(700), "{}"), syntax.toString());
+		assertEquals(unicode, adminDb.getAnnouncement(SITE_A, true).message(), syntax + ": unchanged");
+		second = adminDb.replaceAnnouncement(SITE_A, "maintenance at 6 – ünïcode", "{\"message\":\"6\"}");
 
 		List<EventLogEntry> events = adminDb.getEventsAfter(key(95), SITE_A, 0, 100, true);
-		assertEquals(2, events.size(), syntax + ": one event per change, for every user");
+		assertEquals(4, events.size(), syntax + ": one event per change, for every user");
 		for (EventLogEntry e : events) {
 			assertNull(e.ownerKey(), syntax + ": every user's");
 			assertEquals(AnnouncementDbDriver.EVENT_TYPE, e.eventType(), syntax.toString());
@@ -596,13 +626,13 @@ public class EventLogSqlTest {
 		// an event that cannot be written: the change is refused and nothing changes
 		assertThrows(DataAccessException.class, () -> adminDb.replaceAnnouncement(SITE_A, "not stored", payloadOfBytes(4001, "x")), syntax.toString());
 		assertEquals(second.message(), adminDb.getAnnouncement(SITE_A, true).message(), syntax + ": not changed without its event");
-		assertEquals(2, adminDb.getEventsAfter(key(95), SITE_A, 0, 100, true).size(), syntax.toString());
+		assertEquals(4, adminDb.getEventsAfter(key(95), SITE_A, 0, 100, true).size(), syntax.toString());
 
 		assertTrue(adminDb.deleteAnnouncement(SITE_A, "{}"), syntax + ": deleted");
 		assertNull(adminDb.getAnnouncement(SITE_A, true), syntax.toString());
-		assertEquals(3, adminDb.getEventsAfter(key(95), SITE_A, 0, 100, true).size(), syntax + ": with its clearing event");
+		assertEquals(5, adminDb.getEventsAfter(key(95), SITE_A, 0, 100, true).size(), syntax + ": with its clearing event");
 		assertTrue(!adminDb.deleteAnnouncement(SITE_A, "{}"), syntax + ": nothing to delete");
-		assertEquals(3, adminDb.getEventsAfter(key(95), SITE_A, 0, 100, true).size(), syntax + ": and no event for it");
+		assertEquals(5, adminDb.getEventsAfter(key(95), SITE_A, 0, 100, true).size(), syntax + ": and no event for it");
 		assertEquals("site B", adminDb.getAnnouncement(SITE_B, true).message(), syntax.toString());
 		update(con, "DELETE FROM vc_announcement");
 		update(con, "DELETE FROM vc_eventlog");
@@ -821,6 +851,18 @@ public class EventLogSqlTest {
 
 	// ---- helpers ----
 
+	/**
+	 * A JSON payload whose stored form ({@link AsciiStoredText#json}) is exactly {@code storedBytes} long, filled with
+	 * {@code fill} (characters outside ASCII) plus ASCII padding.
+	 */
+	private static String storedPayloadOf(int storedBytes, String fill) {
+		String head = "{\"m\":\"";
+		String tail = "\"}";
+		int room = storedBytes - head.length() - tail.length();
+		int fillStored = AsciiStoredText.json(fill).length();
+		return head + fill.repeat(room / fillStored) + "x".repeat(room % fillStored) + tail;
+	}
+
 	/** A JSON payload of exactly {@code bytes} bytes of UTF-8, filled with {@code fill} (1 or 2 bytes) plus ASCII padding. */
 	private static String payloadOfBytes(int bytes, String fill) {
 		String head = "{\"m\":\"";
@@ -867,6 +909,14 @@ public class EventLogSqlTest {
 			ps.setTimestamp(1, Timestamp.from(insertDate));
 			ps.setLong(2, id(eventKey));
 			assertEquals(1, ps.executeUpdate());
+		}
+	}
+
+	/** The one string the query returns. */
+	private static String string(Connection con, String sql) throws Exception {
+		try (Statement stmt = con.createStatement(); ResultSet rs = stmt.executeQuery(sql)) {
+			assertTrue(rs.next(), sql);
+			return rs.getString(1);
 		}
 	}
 

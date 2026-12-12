@@ -13,16 +13,20 @@ import org.vcell.api.dto.problem.FieldError;
  * /api/v2/admin/announcement} (docs/api-v2-run-control-design.md §2.1 #10, #11).
  *
  * <p><b>Length.</b> A message is at most {@value #MAX_MESSAGE_CHARS} characters ({@code String.length()}), with no
- * control characters except tab, line feed and carriage return, and no unpaired surrogate. Each character is then at
- * most 3 bytes of UTF-8, also once JSON-escaped (a quote or backslash is 2; a supplementary character is 4 bytes for 2
- * characters), so a message is at most 3,000 bytes: it always fits {@code vc_announcement.message}
- * ({@code VARCHAR2(4000)}, bytes on Oracle) and its event's payload ({@link EventLogPayloads#MAX_BYTES}), which
- * {@code AnnouncementMapperTest} checks at the worst case.
+ * control characters except tab, line feed and carriage return, and no unpaired surrogate. It must also fit where it
+ * is stored: the shared Oracle database is Windows-1252 (docs/database-design-patterns.md, "Character set"), so
+ * {@code vc_announcement.message} ({@code VARCHAR2(4000)}) holds the message as ASCII text, each character above
+ * U+007F as a six-character escape and a backslash doubled ({@link #storedLength}), and its event's payload is ASCII
+ * JSON ({@link EventLogPayloads#fits}). Both must be at most 4,000 bytes; an ASCII message of 1,000 characters always
+ * is, while one of mostly non-ASCII characters may be refused below 1,000 characters ({@code too-long}).
  */
 public final class AnnouncementMapper {
 
     /** The longest announcement, in characters. */
     public static final int MAX_MESSAGE_CHARS = 1000;
+
+    /** The longest stored form of a message ({@code vc_announcement.message VARCHAR2(4000)}), in bytes. */
+    public static final int MAX_STORED_BYTES = 4000;
 
     private AnnouncementMapper() {
     }
@@ -48,8 +52,34 @@ public final class AnnouncementMapper {
         } else if (!isAllowedText(message)) {
             errors.add(new FieldError("message", FieldError.INVALID_VALUE,
                     "A message may not contain control characters other than tab and line breaks."));
+        } else if (storedLength(message) > MAX_STORED_BYTES
+                || !EventLogPayloads.fits(EventLogPayloads.announcement(message))) {
+            errors.add(new FieldError("message", FieldError.TOO_LONG,
+                    "A message is at most " + MAX_STORED_BYTES + " bytes as stored, where each character outside "
+                            + "ASCII takes 6 bytes (an emoji 12). Shorten it, or use fewer such characters."));
         }
         return errors;
+    }
+
+    /**
+     * The length, in characters and so in bytes, of a message as {@code vc_announcement.message} stores it: a
+     * backslash doubled, each character above U+007F (and each control character but tab and line breaks) as a
+     * six-character {@code \}{@code uXXXX} escape. Equal to the length of vcell-server's
+     * {@code AsciiStoredText.encodeText(message)}, which {@code AnnouncementDbDriver} applies.
+     */
+    public static int storedLength(String message) {
+        int n = 0;
+        for (int i = 0; i < message.length(); i++) {
+            char c = message.charAt(i);
+            if (c == '\\') {
+                n += 2;
+            } else if (c > 0x7F || (c < 0x20 && c != '\t' && c != '\n' && c != '\r')) {
+                n += 6;
+            } else {
+                n += 1;
+            }
+        }
+        return n;
     }
 
     /** No control character but tab, line feed and carriage return; no unpaired surrogate. */
