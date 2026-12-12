@@ -116,6 +116,11 @@ Config: `vcell-rest/src/main/resources/application.properties`
 - **OpenAPI:** SmallRye OpenAPI at `/openapi`, Swagger UI at `/q/swagger-ui/`
 - **Tests:** `@QuarkusTest` with Keycloak + PostgreSQL testcontainers
 
+**Transitional `/api/v2` operations are not a model.** Operations marked `x-vcell-transitional` (description starting
+"**Transitional (RPC-shaped).**"; `org.vcell.restq.v2.Transitional`) are temporary RPC ports for the Jan 5 cutover.
+Never model a new endpoint on one, and never extend one (no new parameters, fields or capabilities). Design every
+endpoint to [docs/api-style-guide.md](docs/api-style-guide.md); §0 there covers these operations.
+
 ## Help documentation review branch
 
 The help writers review the help that AI agents write on the branch **`DOCUMENTATION-TO-REVIEW`**.
