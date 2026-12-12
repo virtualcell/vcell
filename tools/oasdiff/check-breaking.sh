@@ -13,6 +13,14 @@
 #       removed field would pass.
 #   response-property-enum-value-added WARN  - §6.1: new enum values are allowed (clients must
 #       tolerate unknown ones). oasdiff calls it error.
+#
+# Transitional operations (style guide §0 and §6.1; lead architect, 2026-12-12) may be REMOVED without the
+# additive-only rule; nothing else about them is exempt. drop-removed-transitional.mjs drops from the base each
+# operation that the BASE marks x-vcell-transitional and the revision no longer has, before oasdiff runs. So:
+#   - removing a transitional operation passes;
+#   - removing any other operation fails, also one marked in the revision only (marked and removed in one change);
+#   - any other break to a transitional operation (a new required parameter, a removed field) still fails.
+# The conversion from YAML needs node (npx, js-yaml pinned below), as Spectral does.
 set -euo pipefail
 
 OASDIFF_VERSION="1.35.0"
@@ -53,6 +61,13 @@ if [ ! -x "${oasdiff}" ]; then
   rm -f "${archive}"
 fi
 
-"${oasdiff}" breaking "${base_spec}" "${revision_spec}" \
+JS_YAML_VERSION="4.1.0"
+work="$(mktemp -d "${TMPDIR:-/tmp}/oasdiff-check.XXXXXX")"
+trap 'rm -rf "${work}"' EXIT
+npx --yes "js-yaml@${JS_YAML_VERSION}" "${base_spec}" > "${work}/base.json"
+npx --yes "js-yaml@${JS_YAML_VERSION}" "${revision_spec}" > "${work}/revision.json"
+node "${here}/drop-removed-transitional.mjs" "${work}/base.json" "${work}/revision.json" "${work}/base-checked.json"
+
+"${oasdiff}" breaking "${work}/base-checked.json" "${revision_spec}" \
   --fail-on ERR \
   --severity-levels "${here}/severity-levels.txt"
