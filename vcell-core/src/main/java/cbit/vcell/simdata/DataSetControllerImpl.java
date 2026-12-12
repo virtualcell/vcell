@@ -653,6 +653,33 @@ static TimeSeriesJobResults calculateStatisticsFromWhole(
     throw new IllegalArgumentException("Couldn't determine format of data to return");
 }
 
+/**
+ * {@code doDataOperation(infoOP)} without the statistics' values when {@code statistics} is false: the post-processing
+ * catalogue (variables, units, types, image sizes, origins, extents, times; {@code getVariableStatValues()} null), or
+ * null as {@code doDataOperation} answers null (not a simulation's own data, or no post-processing file). RPC always
+ * answers with the values; this is for readers that need only the catalogue (the API v2 post-processing images and
+ * time series), which reading every statistic made cost minutes and much memory on a run of many thousands of times.
+ */
+public DataOperationResults.DataProcessingOutputInfo getDataProcessingOutputInfo(DataOperation.DataProcessingOutputInfoOP infoOP, boolean statistics) throws DataAccessException{
+	if(statistics){
+		return (DataOperationResults.DataProcessingOutputInfo)doDataOperation(infoOP);
+	}
+	try{
+		if(!(getVCData(infoOP.getVCDataIdentifier()) instanceof SimulationData simulationData)){
+			return null;
+		}
+		File dataProcessingOutputFileHDF5 = simulationData.getDataProcessingOutputSourceFileHDF5();
+		if(!dataProcessingOutputFileHDF5.exists()){
+			return null;
+		}
+		return new Hdf5DataProcessingReaderPure().getDataProcessingOutput(infoOP, dataProcessingOutputFileHDF5, false);
+	}catch(DataAccessException e){
+		throw e;
+	}catch(Exception e){
+		throw new DataAccessException("Datasetcontrollerimpl.getDataProcessingOutputInfo error: "+e.getMessage(),e);
+	}
+}
+
 public DataOperationResults doDataOperation(DataOperation dataOperation) throws DataAccessException{
 	VCDataJobID vcDataJobID = null;
 	try{
