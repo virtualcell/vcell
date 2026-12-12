@@ -54,7 +54,7 @@ must click name=PathwayCommonsPreviewButton >/dev/null
 # a second thing to wait for rather than sleep on.
 for i in $(seq 1 40); do
   sleep 2
-  ROWS=$(curl -s "http://127.0.0.1:9123/tree" | python3 -c '
+  ROWS=$(curl -s "$BRIDGE_URL/tree" | python3 -c '
 import json, sys
 def walk(n):
     if n.get("name") == "PathwayPreviewTable" and n.get("table"):
@@ -95,7 +95,7 @@ step "Pathway Objects: the list form, not the diagram"
 # two pages later: "click Pathway Objects to organize the entities into list form", and
 # from there the same Physiology Links menu. Same statement, addressable.
 navselect 'Pathway Objects'; sleep 4
-OBJECTS=$(curl -s "http://127.0.0.1:9123/tree" | python3 -c '
+OBJECTS=$(curl -s "$BRIDGE_URL/tree" | python3 -c '
 import json, sys
 def walk(n):
     if n.get("name") == "PathwayObjectsTable" and n.get("table"):
@@ -119,7 +119,7 @@ answer OK; sleep 8
 
 # The model tree carries the counts in its own labels, which is the shortest honest way
 # to say "the physiology has something in it now".
-SPECIES=$(curl -s "http://127.0.0.1:9123/tree" | python3 -c '
+SPECIES=$(curl -s "$BRIDGE_URL/tree" | python3 -c '
 import json, sys
 def walk(n):
     if n.get("name") == "bioModelEditorTree" and n.get("tree"):

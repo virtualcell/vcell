@@ -19,6 +19,7 @@ import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.apache.logging.log4j.LogManager;
@@ -42,8 +43,9 @@ import com.sun.net.httpserver.HttpServer;
  *
  * <pre>
  *   GET /health                 -&gt; "ok"
- *   GET /windows                -&gt; JSON, showing top-level windows (depth 0)
- *   GET /tree[?maxDepth=N]      -&gt; JSON, full component tree of every window
+ *   GET /windows[?compact=1]    -&gt; JSON, showing top-level windows (depth 0)
+ *   GET /tree[?window=&amp;depth=N&amp;compact=1&amp;showing=]  -&gt; JSON (or one line per node), component tree
+ *   GET /session                -&gt; JSON, the client's own sign-in state, server, version and switches
  *   GET /screenshot[?window=N&amp;scale=&amp;name=&amp;dir=]  -&gt; JSON {"path": "...png", "bytes": N}
  *   GET /click?path=0/3/2       -&gt; JSON {"clicked": true|false}
  *   GET /setText?path=..&amp;text=..[&amp;enter=true]  -&gt; JSON {"set": true|false}
@@ -51,8 +53,9 @@ import com.sun.net.httpserver.HttpServer;
  *   GET /selectTab?path=..&amp;index=N            -&gt; JSON {"selected": true|false}
  *   GET /listeners?path=0/3/2   -&gt; JSON, registered listeners of the component
  *   GET /log[?lines=N]          -&gt; text/plain tail of the client's real log
- *   GET /find?type=&amp;name=&amp;text=&amp;textContains=&amp;limit=  -&gt; JSON, semantic component search
- *   GET /waitFor?{find params}&amp;state=showing|enabled|gone&amp;timeoutMs=&amp;intervalMs=  -&gt; JSON, poll until state holds
+ *   GET /find?type=&amp;name=&amp;text=&amp;textContains=&amp;textMatches=&amp;window=&amp;limit=&amp;compact=  -&gt; semantic search
+ *   GET /waitFor?{find params}&amp;state=showing|enabled|gone&amp;newWindow=&amp;since=&amp;session=&amp;timeoutMs=  -&gt; JSON, poll until state holds
+ *   GET /checkList?path=&amp;items=&amp;checked=true|false  -&gt; tick or untick items of a check-box list
  *   GET /idle                   -&gt; JSON, waits for the EDT to drain
  *   GET /menus                  -&gt; JSON, full menu-bar structure of every window (no popups needed)
  *   GET /menu?path=Account&gt;Login[&amp;window=N]  -&gt; activate a menu item by its visible text
@@ -64,6 +67,11 @@ import com.sun.net.httpserver.HttpServer;
  * </pre>
  *
  * Example: {@code curl -s localhost:9123/tree?maxDepth=6 | jq}
+ *
+ * <p>Every endpoint rejects a parameter it does not know with a 400 that names it, so a misspelt or unsupported
+ * parameter is never silently ignored. Every ACTING endpoint (click, menu, setText, ...) also accepts
+ * {@code settleMs} (default 250), {@code wait=newWindow|windowClosed} and {@code timeoutMs}, and its reply reports
+ * {@code since}, {@code newWindows}, {@code closedWindows} and {@code exceptions}: see {@link BridgeEvents}.
  */
 public final class SwingDebugBridge {
 
@@ -128,64 +136,62 @@ public final class SwingDebugBridge {
 		try {
 			HttpServer s = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), 0);
 			s.createContext("/health", ex -> respond(ex, 200, "text/plain", "ok".getBytes(StandardCharsets.UTF_8)));
-			s.createContext("/windows", wrap(SwingDebugBridge::handleWindows));
-			s.createContext("/tree", wrap(SwingDebugBridge::handleTree));
-			s.createContext("/screenshot", wrap(SwingDebugBridge::handleScreenshot));
-			s.createContext("/click", wrap(SwingDebugBridge::handleClick));
-			s.createContext("/setText", wrap(SwingDebugBridge::handleSetText));
-			s.createContext("/selectTab", wrap(SwingDebugBridge::handleSelectTab));
-			s.createContext("/selectTreeRow", wrap(SwingDebugBridge::handleSelectTreeRow));
-			s.createContext("/rightClickTreeRow", wrap(SwingDebugBridge::handleRightClickTreeRow));
-			s.createContext("/selectTableRow", wrap(SwingDebugBridge::handleSelectTableRow));
-			s.createContext("/doubleClickTableRow", wrap(SwingDebugBridge::handleDoubleClickTableRow));
-			s.createContext("/rightClickTableRow", wrap(SwingDebugBridge::handleRightClickTableRow));
-			s.createContext("/expandTreeRow", wrap(SwingDebugBridge::handleExpandTreeRow));
-			s.createContext("/doubleClickTreeRow", wrap(SwingDebugBridge::handleDoubleClickTreeRow));
-			s.createContext("/rightClick", wrap(SwingDebugBridge::handleRightClick));
-			s.createContext("/clickAt", SwingDebugBridge.wrap(SwingDebugBridge::handleClickAt));
-			s.createContext("/moveTo", SwingDebugBridge.wrap(SwingDebugBridge::handleMoveTo));
-			s.createContext("/listeners", wrap(SwingDebugBridge::handleListeners));
-			s.createContext("/find", wrap(SwingDebugBridge::handleFind));
-			s.createContext("/waitFor", wrap(SwingDebugBridge::handleWaitFor));
-			s.createContext("/idle", wrap(SwingDebugBridge::handleIdle));
-			s.createContext("/menus", wrap(SwingDebugBridge::handleMenus));
-			s.createContext("/menu", wrap(SwingDebugBridge::handleMenu));
-			s.createContext("/props", wrap(SwingDebugBridge::handleProps));
-			s.createContext("/highlight", wrap(SwingDebugBridge::handleHighlight));
-			s.createContext("/glide", wrap(SwingDebugBridge::handleGlide));
-			s.createContext("/robotClick", wrap(SwingDebugBridge::handleRobotClick));
-			s.createContext("/record", wrap(SwingDebugBridge::handleRecord));
-			s.createContext("/findRow", wrap(SwingDebugBridge::handleFindRow));
-			s.createContext("/findColumn", wrap(SwingDebugBridge::handleFindColumn));
-			s.createContext("/readCell", wrap(SwingDebugBridge::handleReadCell));
-			s.createContext("/setCell", wrap(SwingDebugBridge::handleSetCell));
-			s.createContext("/selectCombo", wrap(SwingDebugBridge::handleSelectCombo));
-			s.createContext("/setSlider", wrap(SwingDebugBridge::handleSetSlider));
-			s.createContext("/selectList", wrap(SwingDebugBridge::handleSelectList));
-			s.createContext("/chooseFile", wrap(SwingDebugBridge::handleChooseFile));
-			s.createContext("/selectPixelRange", wrap(SwingDebugBridge::handleSelectPixelRange));
-			s.createContext("/popupItem", wrap(SwingDebugBridge::handlePopupItem));
-			s.createContext("/selectTableRange", wrap(SwingDebugBridge::handleSelectTableRange));
-			s.createContext("/iconify", wrap(SwingDebugBridge::handleIconify));
-			s.createContext("/windowBounds", wrap(SwingDebugBridge::handleWindowBounds));
-			s.createContext("/focusOrder", wrap(SwingDebugBridge::handleFocusOrder));
-			s.createContext("/key", wrap(SwingDebugBridge::handleKey));
-			s.createContext("/log", ex -> {
-				try {
-					respond(ex, 200, "text/plain; charset=utf-8", handleLog(ex).getBytes(StandardCharsets.UTF_8));
-				} catch (Exception e) {
-					LG.error("debug bridge /log error", e);
-					respond(ex, 500, "text/plain", String.valueOf(e.getMessage()).getBytes(StandardCharsets.UTF_8));
-				}
-			});
+			route(s, "/windows", READ, SwingDebugBridge::handleWindows, "compact");
+			route(s, "/tree", READ, SwingDebugBridge::handleTree,
+					"maxDepth", "depth", "window", "within", "compact", "showing");
+			route(s, "/screenshot", READ, SwingDebugBridge::handleScreenshot, "window", "within", "scale", "name", "dir");
+			route(s, "/click", ACT, SwingDebugBridge::handleClick, "path");
+			route(s, "/setText", ACT, SwingDebugBridge::handleSetText, "path", "text", "enter");
+			route(s, "/selectTab", ACT, SwingDebugBridge::handleSelectTab, "path", "index", "title");
+			route(s, "/selectTreeRow", ACT, SwingDebugBridge::handleSelectTreeRow, "path", "row");
+			route(s, "/rightClickTreeRow", ACT, SwingDebugBridge::handleRightClickTreeRow, "path", "row");
+			route(s, "/selectTableRow", ACT, SwingDebugBridge::handleSelectTableRow, "path", "row", "column");
+			route(s, "/doubleClickTableRow", ACT, SwingDebugBridge::handleDoubleClickTableRow, "path", "row", "column");
+			route(s, "/rightClickTableRow", ACT, SwingDebugBridge::handleRightClickTableRow, "path", "row", "column");
+			route(s, "/expandTreeRow", ACT, SwingDebugBridge::handleExpandTreeRow, "path", "row", "expand");
+			route(s, "/doubleClickTreeRow", ACT, SwingDebugBridge::handleDoubleClickTreeRow, "path", "row");
+			route(s, "/rightClick", ACT, SwingDebugBridge::handleRightClick, "path", "x", "y");
+			route(s, "/clickAt", ACT, SwingDebugBridge::handleClickAt, "path", "x", "y");
+			route(s, "/moveTo", ACT, SwingDebugBridge::handleMoveTo, "path", "x", "y");
+			route(s, "/listeners", READ, SwingDebugBridge::handleListeners, "path");
+			route(s, "/find", READ, SwingDebugBridge::handleFind, FIND_PARAMS);
+			route(s, "/waitFor", READ, SwingDebugBridge::handleWaitFor, WAIT_PARAMS);
+			route(s, "/idle", READ, SwingDebugBridge::handleIdle);
+			route(s, "/session", READ, ex -> SessionProbe.json());
+			route(s, "/menus", READ, SwingDebugBridge::handleMenus, "window", "within");
+			route(s, "/menu", ACT, SwingDebugBridge::handleMenu, "path", "window", "within");
+			route(s, "/props", READ, SwingDebugBridge::handleProps, "path");
+			route(s, "/highlight", READ, SwingDebugBridge::handleHighlight, "path", "ms");
+			route(s, "/glide", READ, SwingDebugBridge::handleGlide, "path", "ms");
+			route(s, "/robotClick", ACT, SwingDebugBridge::handleRobotClick, "path", "glideMs", "row");
+			route(s, "/record", READ, SwingDebugBridge::handleRecord, "action", "file", "captureBridgeActions");
+			route(s, "/findRow", READ, SwingDebugBridge::handleFindRow, "path", "text", "contains", "appType", "inColumn");
+			route(s, "/findColumn", READ, SwingDebugBridge::handleFindColumn, "path", "header");
+			route(s, "/readCell", READ, SwingDebugBridge::handleReadCell, "path", "row", "column", "columnName");
+			route(s, "/setCell", ACT, SwingDebugBridge::handleSetCell, "path", "row", "column", "value");
+			route(s, "/selectCombo", ACT, SwingDebugBridge::handleSelectCombo, "path", "item");
+			route(s, "/setSlider", ACT, SwingDebugBridge::handleSetSlider, "path", "value");
+			route(s, "/selectList", ACT, SwingDebugBridge::handleSelectList, "path", "items");
+			route(s, "/checkList", ACT, SwingDebugBridge::handleCheckList, "path", "items", "checked");
+			route(s, "/chooseFile", ACT, SwingDebugBridge::handleChooseFile, "path", "file");
+			route(s, "/selectPixelRange", ACT, SwingDebugBridge::handleSelectPixelRange, "path", "low", "high");
+			route(s, "/popupItem", ACT, SwingDebugBridge::handlePopupItem, "item");
+			route(s, "/selectTableRange", ACT, SwingDebugBridge::handleSelectTableRange, "path", "range");
+			route(s, "/iconify", ACT, SwingDebugBridge::handleIconify, "path", "iconified");
+			route(s, "/windowBounds", ACT, SwingDebugBridge::handleWindowBounds, "path", "x", "y", "w", "h");
+			route(s, "/focusOrder", READ, SwingDebugBridge::handleFocusOrder, "window");
+			route(s, "/key", ACT, SwingDebugBridge::handleKey, "path", "key");
+			route(s, "/log", READ, SwingDebugBridge::handleLog, "lines");
 			// small pool: a request that blocks on a modal dialog must not wedge /health and /screenshot
-			s.setExecutor(java.util.concurrent.Executors.newFixedThreadPool(4, r -> {
+			// (8, not 4: a waitFor or an action's wait=newWindow now holds a thread for as long as it waits)
+			s.setExecutor(java.util.concurrent.Executors.newFixedThreadPool(8, r -> {
 				Thread t = new Thread(r, "swing-debug-bridge");
 				t.setDaemon(true);
 				return t;
 			}));
 			s.start();
 			server = s;
+			BridgeEvents.install();
 			LG.warn("Swing debug bridge listening on http://127.0.0.1:{} (screenshots -> {})", port, outputDir());
 		} catch (Exception e) {
 			LG.error("failed to start Swing debug bridge on port " + port, e);
@@ -204,21 +210,234 @@ public final class SwingDebugBridge {
 	// Handlers
 	// ---------------------------------------------------------------------
 
-	private interface ThrowingHandler {
+	interface ThrowingHandler {
 		String handle(HttpExchange ex) throws Exception;
 	}
 
-	private static com.sun.net.httpserver.HttpHandler wrap(ThrowingHandler h) {
+	/** A request the bridge will not act on: a parameter it does not know, or a value it cannot use. HTTP 400. */
+	static final class BadRequest extends RuntimeException {
+		BadRequest(String message) {
+			super(message);
+		}
+	}
+
+	/** Reads the UI, or waits on it: changes nothing. */
+	private static final boolean READ = false;
+	/** Acts on the UI: the reply also reports the windows it opened or closed and the exceptions it caused. */
+	static final boolean ACT = true;
+
+	/** An acting endpoint's reply saying it did nothing: an error, or its result flag false. */
+	private static final java.util.regex.Pattern DID_NOT_ACT = java.util.regex.Pattern.compile(
+			"^\\{\"(error\"|(clicked|selected|set|doubleClicked|rightClicked|expanded|chosen|moved|ok|sent)\":false)");
+
+	/** Parameters every acting endpoint takes, besides its own. */
+	private static final String[] ACTION_PARAMS = { "settleMs", "wait", "timeoutMs" };
+	private static final String[] FIND_PARAMS = { "type", "name", "text", "textContains", "textMatches", "window",
+			"within", "limit", "compact", "showing" };
+	private static final String[] WAIT_PARAMS = { "type", "name", "text", "textContains", "textMatches", "window",
+			"within", "state", "timeoutMs", "intervalMs", "newWindow", "since", "session" };
+
+	static void route(HttpServer s, String context, boolean acts, ThrowingHandler h, String... params) {
+		java.util.Set<String> allowed = new java.util.LinkedHashSet<>(java.util.Arrays.asList(params));
+		if (acts) {
+			allowed.addAll(java.util.Arrays.asList(ACTION_PARAMS));
+		}
+		s.createContext(context, wrap(context, allowed, acts, h));
+	}
+
+	private static com.sun.net.httpserver.HttpHandler wrap(String context, java.util.Set<String> allowed, boolean acts,
+			ThrowingHandler h) {
 		return ex -> {
 			try {
-				String json = h.handle(ex);
-				respond(ex, 200, "application/json", json.getBytes(StandardCharsets.UTF_8));
+				// HttpServer matches contexts by prefix: /menusX would otherwise reach /menus
+				if (!ex.getRequestURI().getPath().equals(context)) {
+					respond(ex, 404, "application/json", ("{\"error\":\"no endpoint " + jsonEscape(ex.getRequestURI().getPath())
+							+ "\"}").getBytes(StandardCharsets.UTF_8));
+					return;
+				}
+				Map<String, String> q = query(ex);
+				checkParams(context, q, allowed);
+				// an acting endpoint's own options are checked BEFORE it acts: a 400 must mean nothing happened
+				String wait = acts ? emptyToNull(q.get("wait")) : null;
+				long settleMs = acts ? longArg(q, "settleMs", 250) : 0;
+				long timeoutMs = acts ? longArg(q, "timeoutMs", 30_000) : 0;
+				if (wait != null && !wait.equals("newWindow") && !wait.equals("windowClosed")) {
+					throw new BadRequest("'wait' must be newWindow or windowClosed");
+				}
+				BridgeEvents.Snapshot before = acts ? BridgeEvents.snapshot() : null;
+				String body = h.handle(ex);
+				if (acts) {
+					// an action that did not happen opens nothing: don't hold the caller for the whole timeout
+					if (wait != null && DID_NOT_ACT.matcher(body).find()) {
+						wait = null;
+					}
+					body = BridgeEvents.splice(body, BridgeEvents.effects(before, settleMs, wait, timeoutMs));
+				}
+				boolean text = "/log".equals(context) || isTrue(q.get("compact"));
+				respond(ex, 200, text ? "text/plain; charset=utf-8" : "application/json",
+						body.getBytes(StandardCharsets.UTF_8));
+			} catch (BadRequest e) {
+				respond(ex, 400, "application/json", ("{\"error\":\"" + jsonEscape(e.getMessage()) + "\"}")
+						.getBytes(StandardCharsets.UTF_8));
 			} catch (Exception e) {
+				BadRequest bad = badRequestCause(e);
+				if (bad != null) {
+					respond(ex, 400, "application/json", ("{\"error\":\"" + jsonEscape(bad.getMessage()) + "\"}")
+							.getBytes(StandardCharsets.UTF_8));
+					return;
+				}
 				LG.error("debug bridge handler error for " + ex.getRequestURI(), e);
 				String msg = e.getClass().getSimpleName() + ": " + String.valueOf(e.getMessage());
 				respond(ex, 500, "application/json", ("{\"error\":\"" + jsonEscape(msg) + "\"}").getBytes(StandardCharsets.UTF_8));
 			}
 		};
+	}
+
+	// onEdt wraps whatever the event thread threw
+	private static BadRequest badRequestCause(Throwable t) {
+		for (Throwable c = t; c != null; c = c.getCause()) {
+			if (c instanceof BadRequest) {
+				return (BadRequest) c;
+			}
+		}
+		return null;
+	}
+
+	/** Reject any parameter the endpoint does not take, naming it and the nearest one it does. */
+	static void checkParams(String context, Map<String, String> q, java.util.Set<String> allowed) {
+		for (String key : q.keySet()) {
+			if (allowed.contains(key)) {
+				continue;
+			}
+			String nearest = null;
+			int best = Integer.MAX_VALUE;
+			for (String a : allowed) {
+				int d = editDistance(key.toLowerCase(), a.toLowerCase());
+				if (d < best) {
+					best = d;
+					nearest = a;
+				}
+			}
+			StringBuilder msg = new StringBuilder("unknown parameter '").append(key).append("' for ").append(context);
+			if (nearest != null && best <= Math.max(2, key.length() / 3)) {
+				msg.append("; did you mean '").append(nearest).append("'?");
+			}
+			msg.append(allowed.isEmpty() ? " (it takes no parameters)" : " (takes: " + String.join(", ", allowed) + ")");
+			throw new BadRequest(msg.toString());
+		}
+	}
+
+	static int editDistance(String a, String b) {
+		int[] prev = new int[b.length() + 1];
+		int[] cur = new int[b.length() + 1];
+		for (int j = 0; j <= b.length(); j++) {
+			prev[j] = j;
+		}
+		for (int i = 1; i <= a.length(); i++) {
+			cur[0] = i;
+			for (int j = 1; j <= b.length(); j++) {
+				int cost = a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1;
+				cur[j] = Math.min(Math.min(cur[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost);
+			}
+			int[] t = prev;
+			prev = cur;
+			cur = t;
+		}
+		return prev[b.length()];
+	}
+
+	static int intArg(Map<String, String> q, String key, int dflt) {
+		String v = q.get(key);
+		if (v == null || v.isEmpty()) {
+			return dflt;
+		}
+		try {
+			return Integer.parseInt(v.trim());
+		} catch (NumberFormatException e) {
+			throw new BadRequest("'" + key + "' must be an integer, not '" + v + "'");
+		}
+	}
+
+	static long longArg(Map<String, String> q, String key, long dflt) {
+		String v = q.get(key);
+		if (v == null || v.isEmpty()) {
+			return dflt;
+		}
+		try {
+			return Long.parseLong(v.trim());
+		} catch (NumberFormatException e) {
+			throw new BadRequest("'" + key + "' must be an integer, not '" + v + "'");
+		}
+	}
+
+	/** An integer parameter the endpoint cannot do without. */
+	static int requiredInt(Map<String, String> q, String key) {
+		if (!q.containsKey(key) || q.get(key).isEmpty()) {
+			throw new BadRequest("missing '" + key + "' query parameter");
+		}
+		return intArg(q, key, 0);
+	}
+
+	/** {@code 1}, {@code true} or {@code yes}; a bare {@code ?compact} counts as true. */
+	static boolean isTrue(String v) {
+		return v != null && (v.isEmpty() || v.equals("1") || v.equalsIgnoreCase("true") || v.equalsIgnoreCase("yes"));
+	}
+
+	static boolean boolArg(Map<String, String> q, String key, boolean dflt) {
+		String v = q.get(key);
+		if (v == null) {
+			return dflt;
+		}
+		if (isTrue(v)) {
+			return true;
+		}
+		if (v.equals("0") || v.equalsIgnoreCase("false") || v.equalsIgnoreCase("no")) {
+			return false;
+		}
+		throw new BadRequest("'" + key + "' must be true or false (1 or 0), not '" + v + "'");
+	}
+
+	/** The scope parameter: {@code window} or its synonym {@code within}, not both. */
+	static String scopeArg(Map<String, String> q) {
+		String window = emptyToNull(q.get("window"));
+		String within = emptyToNull(q.get("within"));
+		if (window != null && within != null) {
+			throw new BadRequest("give 'window' or 'within', not both");
+		}
+		return window != null ? window : within;
+	}
+
+	/** The roots a scope names, or a 400 naming the windows there are. */
+	private static List<java.awt.Component> scopeRoots(String scope) {
+		return SwingInspector.onEdt(() -> {
+			if (scope == null) {
+				return new java.util.ArrayList<java.awt.Component>(BridgeScope.showingWindows());
+			}
+			List<java.awt.Component> roots = BridgeScope.resolve(scope);
+			if (roots.isEmpty()) {
+				StringBuilder open = new StringBuilder();
+				for (java.awt.Window w : BridgeScope.showingWindows()) {
+					open.append(open.length() == 0 ? "" : ", ").append(SwingInspector.idFor(w)).append(" \"")
+							.append(BridgeScope.titleOf(w)).append('"');
+				}
+				throw new BadRequest("no showing window or component matches '" + scope + "'; showing: " + open);
+			}
+			return roots;
+		});
+	}
+
+	static BridgeScope.Criteria criteriaArg(Map<String, String> q) {
+		java.util.regex.Pattern regex = null;
+		String re = emptyToNull(q.get("textMatches"));
+		if (re != null) {
+			try {
+				regex = java.util.regex.Pattern.compile(re);
+			} catch (java.util.regex.PatternSyntaxException e) {
+				throw new BadRequest("'textMatches' is not a regular expression: " + e.getDescription());
+			}
+		}
+		return new BridgeScope.Criteria(emptyToNull(q.get("type")), emptyToNull(q.get("name")),
+				emptyToNull(q.get("text")), emptyToNull(q.get("textContains")), regex);
 	}
 
 	/** A window's tab order, audited: see {@link FocusInspector#focusOrderJson(String)}. */
@@ -236,22 +455,60 @@ public final class SwingDebugBridge {
 	}
 
 	private static String handleWindows(HttpExchange ex) {
+		if (boolArg(query(ex), "compact", false)) {
+			return SwingInspector.onEdt(() -> BridgeScope.compactTree(BridgeScope.showingWindows(), 0, true));
+		}
 		return SwingInspector.dumpWindowsJson(0);
 	}
 
+	/**
+	 * The component tree: of every showing window, or of what {@code window} names. {@code depth} (or
+	 * {@code maxDepth}) counts from there. {@code compact=1} gives one line per node instead of JSON, and then leaves out
+	 * what is not showing unless {@code showing=0}; JSON keeps it unless {@code showing=1}.
+	 */
 	private static String handleTree(HttpExchange ex) {
 		Map<String, String> q = query(ex);
-		int maxDepth = q.containsKey("maxDepth") ? Integer.parseInt(q.get("maxDepth")) : Integer.MAX_VALUE;
-		return SwingInspector.dumpWindowsJson(maxDepth);
+		if (q.containsKey("depth") && q.containsKey("maxDepth")) {
+			throw new BadRequest("give 'depth' or 'maxDepth' (the same thing), not both");
+		}
+		int maxDepth = intArg(q, q.containsKey("depth") ? "depth" : "maxDepth", Integer.MAX_VALUE);
+		boolean compact = boolArg(q, "compact", false);
+		boolean showingOnly = boolArg(q, "showing", compact);
+		String scope = scopeArg(q);
+		if (scope == null && !compact && !showingOnly) {
+			return SwingInspector.dumpWindowsJson(maxDepth);
+		}
+		List<java.awt.Component> roots = scopeRoots(scope);
+		return SwingInspector.onEdt(() -> compact ? BridgeScope.compactTree(roots, maxDepth, showingOnly)
+				: SwingInspector.treeJson(roots, maxDepth, showingOnly));
 	}
 
 	private static String handleScreenshot(HttpExchange ex) throws Exception {
 		Map<String, String> q = query(ex);
-		int windowIndex = q.containsKey("window") ? Integer.parseInt(q.get("window")) : -1;
-		double scale = Double.parseDouble(q.getOrDefault("scale", "1.0"));
+		String scope = scopeArg(q);
+		double scale;
+		try {
+			scale = Double.parseDouble(q.getOrDefault("scale", "1.0"));
+		} catch (NumberFormatException e) {
+			throw new BadRequest("'scale' must be a number, not '" + q.get("scale") + "'");
+		}
 		String name = emptyToNull(q.get("name"));
 		String dir = emptyToNull(q.get("dir"));
-		File png = SwingInspector.screenshot(windowIndex, dir == null ? outputDir() : new File(dir), scale, name);
+		java.awt.Window only = null;
+		int windowIndex = -1;
+		if (scope != null && scope.matches("\\d+")) {
+			windowIndex = Integer.parseInt(scope);
+		} else if (scope != null) {
+			scopeRoots(scope); // a 400 naming the open windows if it matches none
+			only = SwingInspector.onEdt(() -> BridgeScope.resolveWindow(scope));
+			if (only == null) {
+				throw new BadRequest("'" + scope + "' is not inside a showing window");
+			}
+			if (name == null) {
+				name = "vcell-window-" + SwingInspector.idFor(only);
+			}
+		}
+		File png = SwingInspector.screenshot(windowIndex, only, dir == null ? outputDir() : new File(dir), scale, name);
 		return "{\"path\":\"" + jsonEscape(png.getAbsolutePath()) + "\",\"bytes\":" + png.length() + '}';
 	}
 
@@ -271,7 +528,7 @@ public final class SwingDebugBridge {
 		if (path == null || path.isEmpty()) {
 			return "{\"error\":\"missing 'path' query parameter\"}";
 		}
-		boolean want = Boolean.parseBoolean(q.getOrDefault("iconified", "true"));
+		boolean want = boolArg(q, "iconified", true);
 		Boolean actual = SwingInspector.iconify(path, want);
 		if (actual == null) {
 			return "{\"error\":\"no window at path\",\"path\":\"" + jsonEscape(path) + "\"}";
@@ -286,19 +543,14 @@ public final class SwingDebugBridge {
 		if (path == null || path.isEmpty()) {
 			return "{\"error\":\"missing 'path' query parameter\"}";
 		}
-		try {
-			java.awt.Rectangle r = new java.awt.Rectangle(
-					Integer.parseInt(q.get("x")), Integer.parseInt(q.get("y")),
-					Integer.parseInt(q.get("w")), Integer.parseInt(q.get("h")));
-			java.awt.Rectangle after = SwingInspector.setWindowBounds(path, r);
-			if (after == null) {
-				return "{\"error\":\"no window at path\",\"path\":\"" + jsonEscape(path) + "\"}";
-			}
-			return "{\"bounds\":{\"x\":" + after.x + ",\"y\":" + after.y
-					+ ",\"w\":" + after.width + ",\"h\":" + after.height + "}}";
-		} catch (NumberFormatException | NullPointerException e) {
-			return "{\"error\":\"need integer x, y, w, h query parameters\"}";
+		java.awt.Rectangle r = new java.awt.Rectangle(requiredInt(q, "x"), requiredInt(q, "y"),
+				requiredInt(q, "w"), requiredInt(q, "h"));
+		java.awt.Rectangle after = SwingInspector.setWindowBounds(path, r);
+		if (after == null) {
+			return "{\"error\":\"no window at path\",\"path\":\"" + jsonEscape(path) + "\"}";
 		}
+		return "{\"bounds\":{\"x\":" + after.x + ",\"y\":" + after.y
+				+ ",\"w\":" + after.width + ",\"h\":" + after.height + "}}";
 	}
 
 	private static String handleSetText(HttpExchange ex) {
@@ -308,7 +560,7 @@ public final class SwingDebugBridge {
 			return "{\"error\":\"missing 'path' query parameter\"}";
 		}
 		String text = q.getOrDefault("text", "");
-		boolean commit = Boolean.parseBoolean(q.getOrDefault("enter", "false"));
+		boolean commit = boolArg(q, "enter", false);
 		boolean ok = SwingInspector.setText(path, text, commit);
 		return "{\"set\":" + ok + ",\"path\":\"" + jsonEscape(path) + "\"}";
 	}
@@ -322,7 +574,7 @@ public final class SwingDebugBridge {
 	 */
 	private static String handleLog(HttpExchange ex) {
 		Map<String, String> q = query(ex);
-		int lines = q.containsKey("lines") ? Integer.parseInt(q.get("lines")) : 200;
+		int lines = intArg(q, "lines", 200);
 		ConsoleCapture cc = ConsoleCapture.getInstance();
 		if (!cc.isRedirectedStandardOutErr()) {
 			return "(stdout/stderr not redirected; nothing captured)";
@@ -332,40 +584,77 @@ public final class SwingDebugBridge {
 	}
 
 	/**
-	 * Shared selector parameters for /find and /waitFor: {@code type} (simple
-	 * class name, superclasses included), {@code name}, {@code text} (exact),
-	 * {@code textContains} (case-insensitive substring). At least one required.
+	 * Shared selector parameters for /find and /waitFor: {@code type} (simple class name, superclasses included),
+	 * {@code name}, {@code text} (exact), {@code textContains} (case-insensitive substring), {@code textMatches} (a
+	 * regular expression, found anywhere in the text: anchor it with ^ and $). A window's text is its title.
+	 * {@code window} (or {@code within}) limits the search to what it names: see {@link BridgeScope}.
 	 */
 	private static String handleFind(HttpExchange ex) {
 		Map<String, String> q = query(ex);
-		String type = emptyToNull(q.get("type"));
-		String name = emptyToNull(q.get("name"));
-		String text = emptyToNull(q.get("text"));
-		String contains = emptyToNull(q.get("textContains"));
-		if (type == null && name == null && text == null && contains == null) {
-			return "{\"error\":\"require at least one of 'type', 'name', 'text', 'textContains'\"}";
+		BridgeScope.Criteria criteria = criteriaArg(q);
+		if (criteria.isEmpty()) {
+			throw new BadRequest("require at least one of 'type', 'name', 'text', 'textContains', 'textMatches'");
 		}
-		int limit = Integer.parseInt(q.getOrDefault("limit", "25"));
-		return SwingInspector.findMatchesJson(type, name, text, contains, limit);
+		int limit = intArg(q, "limit", 25);
+		boolean compact = boolArg(q, "compact", false);
+		boolean showingOnly = boolArg(q, "showing", false);
+		String scope = scopeArg(q);
+		if (scope == null && !compact && !showingOnly && criteria.textMatches == null) {
+			return SwingInspector.findMatchesJson(criteria.type, criteria.name, criteria.text, criteria.textContains, limit);
+		}
+		List<java.awt.Component> roots = scopeRoots(scope);
+		int max = limit <= 0 ? Integer.MAX_VALUE : limit;
+		return SwingInspector.onEdt(() -> {
+			List<BridgeScope.Hit> hits = BridgeScope.collect(roots, criteria, showingOnly);
+			if (!compact) {
+				return SwingInspector.hitsJson(hits, max);
+			}
+			StringBuilder sb = new StringBuilder();
+			for (int i = 0; i < Math.min(hits.size(), max); i++) {
+				sb.append(BridgeScope.compactLine(hits.get(i).component)).append('\n');
+			}
+			return sb.toString();
+		});
 	}
 
+	/**
+	 * Poll until something holds: a component (the /find parameters, optionally within {@code window}), a window
+	 * (just {@code window=}), a window shown since {@code since} ({@code newWindow=1}), or the session
+	 * ({@code session=signedIn|signedOut|connected|offline}).
+	 */
 	private static String handleWaitFor(HttpExchange ex) {
 		Map<String, String> q = query(ex);
-		String type = emptyToNull(q.get("type"));
-		String name = emptyToNull(q.get("name"));
-		String text = emptyToNull(q.get("text"));
-		String contains = emptyToNull(q.get("textContains"));
-		if (type == null && name == null && text == null && contains == null) {
-			return "{\"error\":\"require at least one of 'type', 'name', 'text', 'textContains'\"}";
+		BridgeScope.Criteria criteria = criteriaArg(q);
+		String scope = scopeArg(q);
+		boolean newWindow = boolArg(q, "newWindow", false);
+		String session = emptyToNull(q.get("session"));
+		if (session != null && !SessionProbe.isState(session)) {
+			throw new BadRequest("'session' must be one of signedIn, signedOut, connected, offline");
+		}
+		if (session != null && (!criteria.isEmpty() || scope != null || newWindow)) {
+			throw new BadRequest("'session' waits on the session alone; drop the component parameters");
+		}
+		if (criteria.isEmpty() && scope == null && !newWindow && session == null) {
+			throw new BadRequest("require at least one of 'type', 'name', 'text', 'textContains', 'textMatches', "
+					+ "'window', 'newWindow', 'session'");
+		}
+		if (q.containsKey("since") && !newWindow) {
+			throw new BadRequest("'since' goes with newWindow=1");
 		}
 		String state = q.getOrDefault("state", "showing");
 		if (!state.equals("showing") && !state.equals("enabled") && !state.equals("gone")) {
-			return "{\"error\":\"'state' must be one of showing, enabled, gone\"}";
+			throw new BadRequest("'state' must be one of showing, enabled, gone");
 		}
-		// cap the wait so a stuck poller can't pin one of the bridge's few worker threads forever
-		long timeoutMs = Math.min(Long.parseLong(q.getOrDefault("timeoutMs", "10000")), 120_000L);
-		long intervalMs = Math.max(Long.parseLong(q.getOrDefault("intervalMs", "250")), 50L);
-		return SwingInspector.waitFor(type, name, text, contains, state, timeoutMs, intervalMs);
+		// capped so a stuck poller can't pin one of the bridge's few worker threads forever; long enough for a person
+		// to sign in
+		long timeoutMs = Math.min(longArg(q, "timeoutMs", 10000), BridgeEvents.MAX_WAIT_MS);
+		long intervalMs = Math.max(longArg(q, "intervalMs", 250), 50L);
+		if (scope == null && !newWindow && session == null && criteria.textMatches == null) {
+			return SwingInspector.waitFor(criteria.type, criteria.name, criteria.text, criteria.textContains, state,
+					timeoutMs, intervalMs);
+		}
+		long since = longArg(q, "since", BridgeEvents.windowSeq());
+		return SwingInspector.waitForScoped(scope, criteria, state, newWindow, since, session, timeoutMs, intervalMs);
 	}
 
 	private static String handleIdle(HttpExchange ex) {
@@ -392,7 +681,7 @@ public final class SwingDebugBridge {
 		if (path == null || path.isEmpty()) {
 			return "{\"error\":\"missing 'path' query parameter\"}";
 		}
-		int ms = Integer.parseInt(q.getOrDefault("ms", "2000"));
+		int ms = intArg(q, "ms", 2000);
 		boolean ok = SwingInspector.highlight(path, ms);
 		return "{\"highlighted\":" + ok + ",\"ms\":" + ms + '}';
 	}
@@ -431,6 +720,17 @@ public final class SwingDebugBridge {
 		}
 		boolean ok = SwingInspector.selectList(path, items);
 		return "{\"selected\":" + ok + ",\"path\":\"" + jsonEscape(path) + "\"}";
+	}
+
+	/** Tick ({@code checked=true}, the default) or untick items of a list drawn as check boxes. */
+	private static String handleCheckList(HttpExchange ex) {
+		Map<String, String> q = query(ex);
+		String path = q.get("path");
+		String items = emptyToNull(q.get("items"));
+		if (path == null || path.isEmpty() || items == null) {
+			return "{\"error\":\"require 'path' and 'items'\"}";
+		}
+		return SwingInspector.checkListJson(path, items, boolArg(q, "checked", true));
 	}
 
 	private static String handleSelectCombo(HttpExchange ex) {
@@ -481,8 +781,7 @@ public final class SwingDebugBridge {
 		if (path == null || path.isEmpty() || !q.containsKey("low") || !q.containsKey("high")) {
 			return "{\"error\":\"require 'path', 'low' and 'high'\"}";
 		}
-		boolean ok = SwingInspector.selectPixelRange(path,
-				Integer.parseInt(q.get("low")), Integer.parseInt(q.get("high")));
+		boolean ok = SwingInspector.selectPixelRange(path, requiredInt(q, "low"), requiredInt(q, "high"));
 		return "{\"selected\":" + ok + ",\"path\":\"" + jsonEscape(path) + "\"}";
 	}
 
@@ -505,8 +804,7 @@ public final class SwingDebugBridge {
 				|| !q.containsKey("row") || !q.containsKey("column")) {
 			return "{\"error\":\"require 'path', 'row', 'column' and 'value'\"}";
 		}
-		boolean ok = SwingInspector.setCell(path, Integer.parseInt(q.get("row")),
-				Integer.parseInt(q.get("column")), value);
+		boolean ok = SwingInspector.setCell(path, requiredInt(q, "row"), requiredInt(q, "column"), value);
 		return "{\"set\":" + ok + ",\"path\":\"" + jsonEscape(path) + "\"}";
 	}
 
@@ -517,7 +815,7 @@ public final class SwingDebugBridge {
 			return "{\"error\":\"require 'path' and 'row' (and 'column' or 'columnName')\"}";
 		}
 		// Column by header where given, for the usual reason - an index names nothing.
-		int column = Integer.parseInt(q.getOrDefault("column", "0"));
+		int column = intArg(q, "column", 0);
 		String header = emptyToNull(q.get("columnName"));
 		if (header != null) {
 			java.util.regex.Matcher m = java.util.regex.Pattern.compile("\"column\":(-?\\d+)")
@@ -526,7 +824,7 @@ public final class SwingDebugBridge {
 				column = Integer.parseInt(m.group(1));
 			}
 		}
-		return SwingInspector.readCellJson(path, Integer.parseInt(q.get("row")), column);
+		return SwingInspector.readCellJson(path, requiredInt(q, "row"), column);
 	}
 
 	private static String handleFindColumn(HttpExchange ex) {
@@ -545,7 +843,7 @@ public final class SwingDebugBridge {
 		if (path == null || path.isEmpty()) {
 			return "{\"error\":\"missing 'path' query parameter\"}";
 		}
-		int ms = Integer.parseInt(q.getOrDefault("ms", "600"));
+		int ms = intArg(q, "ms", 600);
 		boolean ok = SwingInspector.glide(path, ms);
 		return "{\"glided\":" + ok + ",\"ms\":" + ms + '}';
 	}
@@ -556,8 +854,8 @@ public final class SwingDebugBridge {
 		if (path == null || path.isEmpty()) {
 			return "{\"error\":\"missing 'path' query parameter\"}";
 		}
-		int glideMs = Integer.parseInt(q.getOrDefault("glideMs", "0"));
-		int row = Integer.parseInt(q.getOrDefault("row", "-1"));
+		int glideMs = intArg(q, "glideMs", 0);
+		int row = intArg(q, "row", -1);
 		boolean ok = SwingInspector.robotClick(path, glideMs, row);
 		return "{\"clicked\":" + ok + ",\"path\":\"" + jsonEscape(path) + "\"}";
 	}
@@ -573,19 +871,30 @@ public final class SwingDebugBridge {
 		String file = emptyToNull(q.get("file"));
 		switch (action) {
 			case "start":
-				boolean captureBridge = Boolean.parseBoolean(q.getOrDefault("captureBridgeActions", "true"));
+				boolean captureBridge = boolArg(q, "captureBridgeActions", true);
 				return UiRecorder.start(file == null ? null : new File(file), captureBridge);
 			case "stop":
 				return UiRecorder.stop(file == null ? null : new File(file));
 			case "status":
 				return UiRecorder.status();
 			default:
-				return "{\"error\":\"'action' must be one of start, stop, status\"}";
+				throw new BadRequest("'action' must be one of start, stop, status");
 		}
 	}
 
 	private static String handleMenus(HttpExchange ex) {
-		return SwingInspector.menusJson();
+		String scope = scopeArg(query(ex));
+		return scope == null ? SwingInspector.menusJson() : SwingInspector.menusJson(scopeWindow(scope));
+	}
+
+	/** The one window a scope names (the newest, if it names several), or a 400. */
+	private static java.awt.Window scopeWindow(String scope) {
+		scopeRoots(scope);
+		java.awt.Window w = SwingInspector.onEdt(() -> BridgeScope.resolveWindow(scope));
+		if (w == null) {
+			throw new BadRequest("'" + scope + "' is not inside a showing window");
+		}
+		return w;
 	}
 
 	private static String handleMenu(HttpExchange ex) {
@@ -594,8 +903,10 @@ public final class SwingDebugBridge {
 		if (path == null || path.isEmpty()) {
 			return "{\"error\":\"missing 'path' query parameter (e.g. path=Account>Login)\"}";
 		}
-		int window = Integer.parseInt(q.getOrDefault("window", "-1"));
-		return SwingInspector.clickMenu(path, window);
+		// window: an index (as it always took), or any scope - c20, a title, front, newest
+		String scope = scopeArg(q);
+		return scope == null ? SwingInspector.clickMenu(path, -1)
+				: SwingInspector.clickMenu(path, -1, scopeWindow(scope));
 	}
 
 	private static String handleListeners(HttpExchange ex) {
@@ -614,7 +925,7 @@ public final class SwingDebugBridge {
 		if (path == null || path.isEmpty() || (!q.containsKey("index") && title == null)) {
 			return "{\"error\":\"require 'path' and one of 'index' or 'title'\"}";
 		}
-		int index = q.containsKey("index") ? Integer.parseInt(q.get("index")) : -1;
+		int index = intArg(q, "index", -1);
 		boolean ok = SwingInspector.selectTab(path, index, title);
 		return "{\"selected\":" + ok + ",\"path\":\"" + jsonEscape(path) + "\"}";
 	}
@@ -625,7 +936,7 @@ public final class SwingDebugBridge {
 		if (path == null || path.isEmpty() || !q.containsKey("row")) {
 			return "{\"error\":\"require 'path' and 'row' query parameters\"}";
 		}
-		boolean ok = SwingInspector.selectTreeRow(path, Integer.parseInt(q.get("row")));
+		boolean ok = SwingInspector.selectTreeRow(path, intArg(q, "row", 0));
 		return "{\"selected\":" + ok + ",\"path\":\"" + jsonEscape(path) + "\"}";
 	}
 
@@ -640,8 +951,8 @@ public final class SwingDebugBridge {
 		if (path == null || path.isEmpty() || !q.containsKey("row")) {
 			return "{\"error\":\"require 'path' and 'row' query parameters\"}";
 		}
-		int column = Integer.parseInt(q.getOrDefault("column", "-1"));
-		boolean ok = action.apply(path, Integer.parseInt(q.get("row")), column);
+		int column = intArg(q, "column", -1);
+		boolean ok = action.apply(path, intArg(q, "row", 0), column);
 		return "{\"" + resultKey + "\":" + ok + ",\"path\":\"" + jsonEscape(path) + "\"}";
 	}
 
@@ -663,8 +974,8 @@ public final class SwingDebugBridge {
 		if (path == null || path.isEmpty() || !q.containsKey("row")) {
 			return "{\"error\":\"require 'path' and 'row' query parameters\"}";
 		}
-		boolean expand = Boolean.parseBoolean(q.getOrDefault("expand", "true"));
-		boolean ok = SwingInspector.expandTreeRow(path, Integer.parseInt(q.get("row")), expand);
+		boolean expand = boolArg(q, "expand", true);
+		boolean ok = SwingInspector.expandTreeRow(path, intArg(q, "row", 0), expand);
 		return "{\"expanded\":" + ok + ",\"path\":\"" + jsonEscape(path) + "\"}";
 	}
 
@@ -674,7 +985,7 @@ public final class SwingDebugBridge {
 		if (path == null || path.isEmpty() || !q.containsKey("row")) {
 			return "{\"error\":\"require 'path' and 'row' query parameters\"}";
 		}
-		boolean ok = SwingInspector.doubleClickTreeRow(path, Integer.parseInt(q.get("row")));
+		boolean ok = SwingInspector.doubleClickTreeRow(path, intArg(q, "row", 0));
 		return "{\"doubleClicked\":" + ok + ",\"path\":\"" + jsonEscape(path) + "\"}";
 	}
 
@@ -684,7 +995,7 @@ public final class SwingDebugBridge {
 		if (path == null || path.isEmpty() || !q.containsKey("row")) {
 			return "{\"error\":\"require 'path' and 'row' query parameters\"}";
 		}
-		boolean ok = SwingInspector.rightClickTreeRow(path, Integer.parseInt(q.get("row")));
+		boolean ok = SwingInspector.rightClickTreeRow(path, intArg(q, "row", 0));
 		return "{\"rightClicked\":" + ok + ",\"path\":\"" + jsonEscape(path) + "\"}";
 	}
 
@@ -722,7 +1033,7 @@ public final class SwingDebugBridge {
 	// x and y from a query, in the component's own coordinates; null if either is missing
 	private static Point pointOf(Map<String, String> parameters) {
 		if (!parameters.containsKey("x") || !parameters.containsKey("y")) return null;
-		return new Point(Integer.parseInt(parameters.get("x")), Integer.parseInt(parameters.get("y")));
+		return new Point(intArg(parameters, "x", 0), intArg(parameters, "y", 0));
 	}
 
 	// ---------------------------------------------------------------------
@@ -746,20 +1057,26 @@ public final class SwingDebugBridge {
 		}
 		for (String pair : raw.split("&")) {
 			int eq = pair.indexOf('=');
-			if (eq < 0) {
-				map.put(urlDecode(pair), "");
-			} else {
-				map.put(urlDecode(pair.substring(0, eq)), urlDecode(pair.substring(eq + 1)));
+			String key = urlDecode(eq < 0 ? pair : pair.substring(0, eq));
+			if (key.isEmpty()) {
+				continue;
+			}
+			if (map.put(key, eq < 0 ? "" : urlDecode(pair.substring(eq + 1))) != null) {
+				throw new BadRequest("parameter '" + key + "' given more than once");
 			}
 		}
 		return map;
 	}
 
 	private static String urlDecode(String s) {
-		return java.net.URLDecoder.decode(s, StandardCharsets.UTF_8);
+		try {
+			return java.net.URLDecoder.decode(s, StandardCharsets.UTF_8);
+		} catch (IllegalArgumentException e) {
+			throw new BadRequest("malformed %-escape in '" + s + "'");
+		}
 	}
 
 	private static String jsonEscape(String s) {
-		return s.replace("\\", "\\\\").replace("\"", "\\\"");
+		return SwingInspector.escape(s); // control characters too: messages echo caller values and window titles
 	}
 }

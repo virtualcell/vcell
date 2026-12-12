@@ -57,14 +57,74 @@ Every endpoint's `path=` parameter accepts **three interchangeable selector form
 
 A selector that doesn't resolve reports `did not resolve` (or `false`) rather than erroring — a malformed selector never throws.
 
+**Parameters are checked.** A parameter an endpoint does not take, a repeated one, or a value it
+cannot use (`row=c20`, `compact=maybe`) is answered with HTTP **400** naming it and, for a near miss,
+the one meant: `unknown parameter 'windw' for /tree; did you mean 'window'?`. Nothing is silently
+ignored any more.
+
+**Scope: `window=` (or `within=`).** `/tree`, `/find`, `/waitFor`, `/menu`, `/menus` and
+`/screenshot` take a scope that limits them to one window, or one component:
+
+| Scope | Means |
+|---|---|
+| `c42` | that component (a window or anything inside one) |
+| `0` | that index in `/windows` (what `/menu` and `/screenshot` always took) |
+| `front` | the active window (the newest, for a background client that has none) |
+| `newest` | the window shown most recently |
+| anything else | a title: windows titled exactly that (ignoring case), else every window whose title contains it. Several matches are all searched; `/menu` and `/screenshot` take the newest |
+
+A scope that matches nothing is a 400 that lists the showing windows. Several VCell windows share
+component names (`NativeResultsButton`, `JTabbedPane1`) and even titles, so scope instead of picking
+"the last showing match".
+
+**Compact output: `compact=1`.** `/tree`, `/find` and `/windows` answer in `text/plain`, one line per
+node, indented under its listed ancestors:
+
+```
+c44 ModelessChild name=dialog0 "Results for Simulation FRAP"
+      c110 JButton name=JButtonExport "Start Export ..." disabled
+      c126 JList list n=2 sel=[] checked=[] items=[Dex|Dex_init_uM]
+      c121 JRadioButton "Volume Data" [x]
+```
+
+It lists windows, controls (buttons, text fields, lists, tables, trees, tabs, drop-downs, sliders),
+and anything with a name or text; anonymous layout panels are left out, their contents kept. Hidden
+components are left out unless `showing=0`. Measured on a results window: the full `/tree` was
+173,746 bytes, `/tree?window=c44&compact=1` 2,604.
+
+**Every acting endpoint reports what it caused.** `click`, `menu`, `setText`, `selectTab`, the row
+verbs, `selectList`, `checkList`, `selectCombo`, `setCell`, `key`, `chooseFile` and the rest add to
+their reply:
+
+```json
+{"clicked":true, "since":8,
+ "newWindows":[{"id":"c43","class":"LWTitledOptionPaneDialog","title":"Error","modal":true}],
+ "closedWindows":[],
+ "exceptions":[{"thread":"AWT-EventQueue-0","edt":true,"source":"printed",
+                "exception":"java.beans.PropertyVetoException: ...","at":"cbit.vcell.model.SpeciesContext.vetoableChange(SpeciesContext.java:402)"}]}
+```
+
+- They let the action settle first: the event queue drained, then `settleMs` in all (default 250, `0`
+  for none).
+- `wait=newWindow` (or `windowClosed`) with `timeoutMs` (default 30000) blocks until one has opened
+  (or closed), and reports `waitSatisfied`. An action that did not happen (`"clicked":false`, an
+  `error`) does not wait.
+- `exceptions` are those seen since the action began, from three sources: `uncaught` (escaped any
+  thread, the event thread included), `log` (logged at ERROR with the throwable) and `printed` (a
+  stack trace printed to standard out or error, which is where most of VCell's caught exceptions
+  go). `at` is the first frame in VCell's own code.
+- `since` is the window counter before the action: `/waitFor?newWindow=1&since=N` then waits for a
+  window the action opens later, with no race.
+
 > Naming widgets is what makes the `name=` form work: see the tip below on `setName`.
 
 | Endpoint | Returns |
 |---|---|
 | `GET /health` | `ok` |
-| `GET /windows` | JSON: showing top-level windows only (depth 0) |
-| `GET /tree[?maxDepth=N]` | JSON: full component tree of every showing window |
-| `GET /screenshot[?window=N]` | JSON `{"path": "...png"}`; omit `window` for the active window. Rendered off-screen via `printAll`, so overlapping applications never bleed into the capture |
+| `GET /windows[?compact=1]` | JSON: showing top-level windows only (depth 0) |
+| `GET /tree[?window=&depth=N&compact=1&showing=]` | JSON: the component tree of every showing window, or of what `window` names. `depth` (or `maxDepth`) counts from there. `compact=1`: one line per node, showing ones only unless `showing=0`; JSON keeps hidden nodes unless `showing=1` |
+| `GET /session` | JSON, from the client's own state (not its UI text): `started`, `status` (`CONNECTED`, `INITIALIZING`, `DISCONNECTED`, `NOT_CONNECTED`), `connected`, `signedIn`, `user`, `apiHost`, `apiPort`, `site`, `softwareVersion`, `clientName`, and `switches` (every `vcell.desktop.*` property, `vcell.fieldViewer.enabled`, `vcell.fenics.enabled`) |
+| `GET /screenshot[?window=]` | JSON `{"path": "...png"}`; `window` is any scope; omit it for the active window. Rendered off-screen via `printAll`, so overlapping applications never bleed into the capture |
 | `GET /click?path=0/3/2` | JSON `{"clicked": true\|false}` |
 | `GET /setText?path=&text=&enter=` | JSON `{"set": true\|false}` |
 | `GET /selectTab?path=&index=` | JSON `{"selected": true\|false}` |
@@ -79,11 +139,11 @@ A selector that doesn't resolve reports `did not resolve` (or `false`) rather th
 | `GET /rightClick?path=[&x=&y=]` | right-click a component's center, or a point of it (its own pixels); JSON `{"rightClicked": bool}` |
 | `GET /clickAt?path=&x=&y=` | left-click a point of a component, in its own pixels (a graph pane's shape, say); JSON `{"clicked": bool}` |
 | `GET /moveTo?path=&x=&y=` | a MOUSE_MOVED event at a point of a component, for hover effects; the real cursor stays put; JSON `{"moved": bool}` |
-| `GET /find?type=&name=&text=&textContains=&limit=` | JSON: components matching ALL given criteria (each param optional, at least one required). `type` is a simple class name matched against the class **or any superclass** (`JButton`, `AbstractButton`); `text` is exact, `textContains` case-insensitive. Returns full nodes (path + id + state), no children |
-| `GET /waitFor?{find params}&state=&timeoutMs=&intervalMs=` | Poll the same selector until `state` holds: `showing` (default), `enabled`, or `gone`. JSON `{"satisfied": bool, "elapsedMs": N, "matches": [...]}` — the deterministic-wait primitive for automation (no more sleep-and-hope) |
+| `GET /find?type=&name=&text=&textContains=&textMatches=&window=&limit=&compact=&showing=` | JSON: components matching ALL given criteria (at least one required). `type` is a simple class name matched against the class **or any superclass** (`JButton`, `AbstractButton`); `text` is exact, `textContains` case-insensitive, `textMatches` a Java regular expression found anywhere in the text (anchor it with `^`/`$`). A window's text is its title. Returns full nodes (path + id + state), no children; `showing=1` drops hidden ones |
+| `GET /waitFor?{find params}&state=&timeoutMs=&intervalMs=` | Poll until `state` holds: `showing` (default), `enabled`, or `gone`. JSON `{"satisfied": bool, "elapsedMs": N, "matches": [...]}`. What it waits for: a component (the find parameters, within `window` if given); a window (`window=` alone: `window="Export Settings"`, or `window=c43&state=gone`); a window shown since `since` (`newWindow=1`, optionally with find parameters applied to it and its contents); or the session (`session=signedIn\|signedOut\|connected\|offline`, alone). `textMatches=^Signed in as ` tells signed in from "Not signed in", which `textContains=Signed in` cannot. `timeoutMs` is capped at 600000 (a person signing in takes minutes) |
 | `GET /idle` | Wait for the EDT to drain (two no-op round-trips); JSON `{"idle": true, "waitedMs": N}`. Call between act and observe |
-| `GET /menus` | JSON: complete menu-bar structure of every window (nested items, separators, accelerators), read from the menu models — **no popups are opened**, so this works even for menus you'd otherwise have to click through |
-| `GET /menu?path=Account>Login[&window=N]` | Activate a menu item by visible text (case-insensitive, `>`-separated). Fires the leaf item's `doClick()` directly — replaces the old open-popup-then-click-by-index dance. Each menu on the path has its `MenuListener`s fired first, as opening it would, so menus built on opening show what a user would see |
+| `GET /menus[?window=]` | JSON: complete menu-bar structure of every window (or the one `window` names: nested items, separators, accelerators), read from the menu models — **no popups are opened**, so this works even for menus you'd otherwise have to click through |
+| `GET /menu?path=Account>Login[&window=]` | Activate a menu item by visible text (case-insensitive, `>`-separated). Fires the leaf item's `doClick()` directly — replaces the old open-popup-then-click-by-index dance. Each menu on the path has its `MenuListener`s fired first, as opening it would, so menus built on opening show what a user would see. `window` is any scope (`c20`, a title, `newest`, an index); without it the first window with that menu wins, which can be a hidden welcome window's File menu rather than the document window's |
 | `GET /listeners?path=0/3/2` | JSON: registered `ActionListener` classes, action command, mouse-listener count — "is this control actually wired up?" |
 | `GET /props?path=` | JSON: extended properties of one component — full class chain, focus state, colors/font, accessible role/name/description, button/text-component detail, listener counts. The "inspect element" panel to `/tree`'s DOM |
 | `GET /highlight?path=[&ms=2000]` | Flash a translucent red overlay over the component so a human watching the screen sees what a selector resolves to. Glass-pane based; restores the original glass pane (and visibility) afterwards |
@@ -95,6 +155,8 @@ A selector that doesn't resolve reports `did not resolve` (or `false`) rather th
 | `GET /record?action=start\|stop\|status[&file=]` | The UI recorder. `start` begins capturing real input and **fixes the output file**, which exists from that moment and is rewritten after every step; `stop` finalizes it; `status` reports `{"recording", "steps", "rawEvents", "path"}` — `rawEvents` separates "captured nothing" from "saw nothing", the first thing worth knowing when a recording comes out empty. All three replies carry `path` |
 | `GET /focusOrder[?window=]` | JSON: the window's **tab order** (named by `getName()`, else a title it contains, else the focused window), worked out from its `FocusTraversalPolicy` — exactly where Tab goes, without needing the OS to have given the window focus — plus an **audit** in the same answer: `unreachable` (an enabled, showing control Tab never reaches; a radio button whose `ButtonGroup` Tab reaches counts as reached, since the arrow keys move within a group), `out-of-order` (a step wholly above the last stop, or left of it on the same line, comparing the two blocks it moves between, the children of the stops' nearest common container, as Swing sorts them), `hidden` (a stop that isn't showing), `unnamed` (nothing for a screen reader to read: no text, accessible name, `setLabelFor` label or tooltip). `{stops:[{index,id,class,name,label,x,y,w,h}], issues:[...], summary}` |
 | `GET /key?path=&key=` | Send a key, named as `KeyStroke.getKeyStroke` names it (`ENTER`, `ESCAPE`, `SPACE`, `DOWN`, `shift TAB`, `ctrl F`), to a component (`path=focus` or none: the focus owner) as pressed / typed / released **events dispatched inside the client** — never a real keystroke, which would go to whatever application is in front. Key bindings all run (a default button's Enter, Escape, list arrows, Space on a button). Tab moves real focus only while the window has it; use `/focusOrder` for where it goes. JSON `{sent, to, focusOwner, windowFocused}` |
+| `GET /selectList?path=&items=` | select list items by displayed label (comma-separated); `lo-hi` selects a position range. On a list drawn as **check boxes** it ticks the items instead, since selecting a row ticks nothing there. `path` may name the list or a component it is inside |
+| `GET /checkList?path=&items=&checked=true\|false` | tick (default) or untick items of a list drawn as check boxes (VCell's `CheckBoxScrollList`: the export dialog's variable list), by a press and release in each row whose box is not already as asked — those lists toggle on the mouse press. JSON `{"ok", "changed", "unchanged", "missing", "checked": [indices]}`. The `list` block in `/tree` reports `checked` for such lists |
 | `GET /log[?lines=N]` | text/plain tail (default 200 lines) of the client's real log — VCell redirects System.out/err to `<vcellHome>/logs/vcellrun_<site>.log`, so exceptions never appear on the launcher's stdout |
 
 Buttons/checkboxes are clicked via `doClick()` posted with `invokeLater` (no

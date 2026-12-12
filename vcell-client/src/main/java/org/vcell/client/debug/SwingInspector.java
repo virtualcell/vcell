@@ -171,9 +171,16 @@ public final class SwingInspector {
 	}
 
 	private static void appendNode(StringBuilder sb, Component c, String path, int depth, int maxDepth) {
+		appendNode(sb, c, path, depth, maxDepth, false);
+	}
+
+	/** @param showingOnly leave out children that are not showing (and so everything under them) */
+	static void appendNode(StringBuilder sb, Component c, String path, int depth, int maxDepth, boolean showingOnly) {
 		sb.append('{');
-		kv(sb, "path", path);
-		comma(sb);
+		if (path != null) {
+			kv(sb, "path", path);
+			comma(sb);
+		}
 		kv(sb, "id", idFor(c));
 		comma(sb);
 		kv(sb, "class", c.getClass().getName());
@@ -216,21 +223,23 @@ public final class SwingInspector {
 
 		if (c instanceof Container && depth < maxDepth) {
 			Component[] kids = ((Container) c).getComponents();
-			if (kids.length > 0) {
-				sb.append(",\"children\":[");
-				for (int i = 0; i < kids.length; i++) {
-					if (i > 0) {
-						sb.append(',');
-					}
-					appendNode(sb, kids[i], path + '/' + i, depth + 1, maxDepth);
+			boolean any = false;
+			for (int i = 0; i < kids.length; i++) {
+				if (showingOnly && !kids[i].isShowing()) {
+					continue;
 				}
+				sb.append(any ? "," : ",\"children\":[");
+				any = true;
+				appendNode(sb, kids[i], path == null ? null : path + '/' + i, depth + 1, maxDepth, showingOnly);
+			}
+			if (any) {
 				sb.append(']');
 			}
 		}
 		sb.append('}');
 	}
 
-	private static String textOf(Component c) {
+	static String textOf(Component c) {
 		if (c instanceof AbstractButton) {
 			return ((AbstractButton) c).getText();
 		}
@@ -332,7 +341,12 @@ public final class SwingInspector {
 				// they render a site's name where toString() gives "name~state".
 				sb.append('"').append(escape(truncate(nz(listItemText(jl, i))))).append('"');
 			}
-			sb.append("],\"truncated\":").append(size > shown).append('}');
+			sb.append("],\"truncated\":").append(size > shown);
+			List<Integer> checked = checkedIndices(jl);
+			if (checked != null) {
+				sb.append(",\"checked\":").append(checked.toString().replace(" ", ""));
+			}
+			sb.append('}');
 		} else if (c instanceof JTable) {
 			appendTable(sb, (JTable) c);
 		} else if (c instanceof JTree) {
@@ -961,6 +975,96 @@ public final class SwingInspector {
 		return System.currentTimeMillis() - start;
 	}
 
+	/** JSON array of childless nodes for these hits, at most {@code limit} of them. On the EDT. */
+	static String hitsJson(List<BridgeScope.Hit> hits, int limit) {
+		StringBuilder sb = new StringBuilder(1024).append('[');
+		for (int i = 0; i < Math.min(hits.size(), limit); i++) {
+			if (i > 0) {
+				sb.append(',');
+			}
+			appendNode(sb, hits.get(i).component, hits.get(i).path, 0, 0, false);
+		}
+		return sb.append(']').toString();
+	}
+
+	/** JSON array: each root's component tree, to {@code maxDepth} below it. On the EDT. */
+	static String treeJson(List<? extends Component> roots, int maxDepth, boolean showingOnly) {
+		StringBuilder sb = new StringBuilder(4096).append('[');
+		for (int i = 0; i < roots.size(); i++) {
+			if (i > 0) {
+				sb.append(',');
+			}
+			appendNode(sb, roots.get(i), pathOf(roots.get(i)), 0, maxDepth, showingOnly);
+		}
+		return sb.append(']').toString();
+	}
+
+	/**
+	 * {@link #waitFor} with a scope, a regular expression, new windows and the session.
+	 *
+	 * @param scope     only under what this names (see {@link BridgeScope}); re-resolved on every poll, so it may name
+	 *                  a window that is not open yet. With no criteria, the scope's own components are the matches:
+	 *                  {@code window="Export Settings"} waits for that window
+	 * @param newWindow only windows shown after {@code since} (and what is inside them)
+	 * @param session   {@code signedIn}, {@code signedOut}, {@code connected} or {@code offline}: wait for the
+	 *                  client's own session state instead of a component
+	 */
+	static String waitForScoped(final String scope, final BridgeScope.Criteria criteria, String state,
+			final boolean newWindow, final long since, final String session, long timeoutMs, long intervalMs) {
+		boolean wantGone = "gone".equals(state);
+		final boolean needEnabled = "enabled".equals(state);
+		long start = System.currentTimeMillis();
+		while (true) {
+			String matches;
+			boolean present;
+			if (session != null) {
+				String[] now = SessionProbe.jsonAndMatch(session);
+				present = Boolean.parseBoolean(now[1]);
+				matches = now[0];
+			} else {
+				final List<BridgeScope.Hit> hits = onEdt(() -> {
+					List<Component> roots = new ArrayList<>();
+					if (scope != null) {
+						roots.addAll(BridgeScope.resolve(scope));
+					} else if (newWindow) {
+						roots.addAll(BridgeScope.showingWindows());
+					}
+					if (newWindow) {
+						roots.removeIf(r -> !(r instanceof Window) || BridgeEvents.shownSeq((Window) r) <= since);
+					}
+					List<BridgeScope.Hit> found;
+					if (criteria.isEmpty()) {
+						found = new ArrayList<>();
+						for (Component r : roots) {
+							found.add(new BridgeScope.Hit(r, pathOf(r)));
+						}
+					} else if (scope == null && !newWindow) {
+						found = BridgeScope.collect(BridgeScope.showingWindows(), criteria, true);
+					} else {
+						found = BridgeScope.collect(roots, criteria, true);
+					}
+					found.removeIf(h -> !h.component.isShowing() || needEnabled && !h.component.isEnabled());
+					return found;
+				});
+				present = !hits.isEmpty();
+				matches = onEdt(() -> hitsJson(hits, 10));
+			}
+			boolean satisfied = wantGone != present;
+			long elapsed = System.currentTimeMillis() - start;
+			if (satisfied || elapsed >= timeoutMs) {
+				return "{\"satisfied\":" + satisfied + ",\"state\":\"" + escape(session != null ? session : state)
+						+ "\",\"elapsedMs\":" + elapsed + (session != null ? ",\"session\":" : ",\"matches\":") + matches + '}';
+			}
+			try {
+				Thread.sleep(intervalMs);
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+				return "{\"satisfied\":false,\"interrupted\":true,\"elapsedMs\":"
+						+ (System.currentTimeMillis() - start) + '}';
+			}
+		}
+	}
+
 	/** Matches that are showing (and optionally enabled), as a JSON array. EDT-hopping. */
 	private static String matchesInStateJson(String type, String name, String text, String textContains,
 			boolean needEnabled, int limit) {
@@ -1055,12 +1159,20 @@ public final class SwingInspector {
 	 *         read from the models without opening any popup.
 	 */
 	public static String menusJson() {
+		return menusJson(null);
+	}
+
+	/** @param only the one window to report, or null for all of them */
+	static String menusJson(final Window only) {
 		return onEdt(() -> {
 			StringBuilder sb = new StringBuilder(2048);
 			sb.append('[');
 			List<Window> windows = showingWindows();
 			boolean first = true;
 			for (int i = 0; i < windows.size(); i++) {
+				if (only != null && windows.get(i) != only) {
+					continue;
+				}
 				JMenuBar bar = menuBarOf(windows.get(i));
 				if (bar == null) {
 					continue;
@@ -1112,6 +1224,11 @@ public final class SwingInspector {
 	 * @return JSON describing what was clicked, or an error
 	 */
 	public static String clickMenu(final String menuPath, final int windowIndex) {
+		return clickMenu(menuPath, windowIndex, null);
+	}
+
+	/** @param only restrict the search to this window, or null (then {@code windowIndex} decides) */
+	static String clickMenu(final String menuPath, final int windowIndex, final Window only) {
 		return onEdt(() -> {
 			String[] segs = menuPath.split(">");
 			for (int i = 0; i < segs.length; i++) {
@@ -1122,7 +1239,7 @@ public final class SwingInspector {
 			}
 			List<Window> windows = showingWindows();
 			for (int i = 0; i < windows.size(); i++) {
-				if (windowIndex >= 0 && windowIndex != i) {
+				if (windowIndex >= 0 && windowIndex != i || only != null && windows.get(i) != only) {
 					continue;
 				}
 				JMenuBar bar = menuBarOf(windows.get(i));
@@ -1968,9 +2085,15 @@ public final class SwingInspector {
 	 *         partial selection would silently produce a table missing columns
 	 */
 	public static boolean selectList(String path, final String items) {
-		Component c = findByPath(path);
+		Component c = listAt(path);
 		if (!(c instanceof JList)) {
 			return false;
+		}
+		// A list of check boxes is ticked, not selected: what it reports is which boxes are ticked, and selecting a
+		// row ticks nothing. The export dialog's variable list is one - selecting there left Start Export disabled.
+		final JList<?> jl = (JList<?>) c;
+		if (Boolean.TRUE.equals(onEdt(() -> checkedIndices(jl) != null))) {
+			return checkListJson(path, items, true).startsWith("{\"ok\":true");
 		}
 		if (items.matches("\\d+-\\d*")) {
 			return selectListRange((JList<?>) c, items);
@@ -1980,21 +2103,7 @@ public final class SwingInspector {
 			String[] wanted = items.split("\\s*,\\s*");
 			int[] indices = new int[wanted.length];
 			for (int w = 0; w < wanted.length; w++) {
-				indices[w] = -1;
-				for (int i = 0; i < list.getModel().getSize(); i++) {
-					String label = listItemText(list, i);
-					if (label != null && label.equalsIgnoreCase(wanted[w])) {
-						indices[w] = i;
-						break;
-					}
-				}
-				// an item drawn in parts (a name over details, say) also matches on any one part: the name alone
-				for (int i = 0; indices[w] < 0 && i < list.getModel().getSize(); i++) {
-					String wantedItem = wanted[w];
-					if (listItemParts(list, i).stream().anyMatch(part -> part.equalsIgnoreCase(wantedItem))) {
-						indices[w] = i;
-					}
-				}
+				indices[w] = indexOfItem(list, wanted[w]);
 				if (indices[w] < 0) {
 					return false;
 				}
@@ -2003,6 +2112,184 @@ public final class SwingInspector {
 			list.ensureIndexIsVisible(indices[indices.length - 1]);
 			return true;
 		}));
+	}
+
+	/** The item showing this label (ignoring case), or showing it as one of its parts; -1 if none. On the EDT. */
+	private static int indexOfItem(JList<?> list, String wanted) {
+		for (int i = 0; i < list.getModel().getSize(); i++) {
+			String label = listItemText(list, i);
+			if (label != null && label.equalsIgnoreCase(wanted)) {
+				return i;
+			}
+		}
+		// an item drawn in parts (a name over details, say) also matches on any one part: the name alone
+		for (int i = 0; i < list.getModel().getSize(); i++) {
+			if (listItemParts(list, i).stream().anyMatch(part -> part.equalsIgnoreCase(wanted))) {
+				return i;
+			}
+		}
+		return -1;
+	}
+
+	/**
+	 * The list a selector names: the component itself, or the first list inside it - so the panel a check-box list
+	 * is wrapped in (named, where its inner list is not) works as well as the list.
+	 */
+	private static Component listAt(String path) {
+		Component c = findByPath(path);
+		if (c == null || c instanceof JList) {
+			return c;
+		}
+		return onEdt(() -> firstList(c));
+	}
+
+	private static JList<?> firstList(Component c) {
+		if (c instanceof JList) {
+			return (JList<?>) c;
+		}
+		if (c instanceof Container) {
+			for (Component kid : ((Container) c).getComponents()) {
+				JList<?> hit = firstList(kid);
+				if (hit != null) {
+					return hit;
+				}
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Which items of a list of check boxes are ticked, read from what its renderer draws; null if its items are not
+	 * drawn as check boxes. On the EDT.
+	 */
+	static List<Integer> checkedIndices(JList<?> list) {
+		int size = list.getModel().getSize();
+		if (size == 0) {
+			return null;
+		}
+		List<Integer> checked = new ArrayList<>();
+		for (int i = 0; i < size; i++) {
+			Component drawn = renderedItem(list, i);
+			if (!(drawn instanceof javax.swing.JToggleButton)) {
+				return null;
+			}
+			if (((AbstractButton) drawn).isSelected()) {
+				checked.add(i);
+			}
+		}
+		return checked;
+	}
+
+	private static Component renderedItem(JList<?> list, int index) {
+		ListCellRenderer<? super Object> renderer = castListRenderer(list);
+		if (renderer == null) {
+			return null;
+		}
+		try {
+			return renderer.getListCellRendererComponent(castList(list), list.getModel().getElementAt(index), index,
+					false, false);
+		} catch (RuntimeException e) {
+			return null;
+		}
+	}
+
+	/**
+	 * Tick or untick items of a list drawn as check boxes, by their labels.
+	 *
+	 * <p>Such a list (VCell's {@code CheckBoxScrollList}) toggles a box on the MOUSE PRESS in its row, not on a
+	 * selection change, so this presses and releases the mouse in each row whose box is not already as asked - with
+	 * the box drawn at the row's left, the press lands on it - and then reads the boxes back.
+	 *
+	 * @param path    the list, or a component it is inside
+	 * @param items   labels, comma-separated
+	 * @param checked tick ({@code true}) or untick
+	 * @return JSON {@code {"ok":bool,"changed":[..],"unchanged":[..],"missing":[..],"checked":[indices]}}; ok is true
+	 *         when every item exists and ends up as asked
+	 */
+	static String checkListJson(String path, final String items, final boolean checked) {
+		Component c = listAt(path);
+		if (!(c instanceof JList)) {
+			return "{\"ok\":false,\"error\":\"no list at '" + escape(path) + "'\"}";
+		}
+		final JList<?> list = (JList<?>) c;
+		return onEdt(() -> {
+			if (checkedIndices(list) == null) {
+				return "{\"ok\":false,\"error\":\"the list's items are not check boxes; use selectList\"}";
+			}
+			List<String> changed = new ArrayList<>();
+			List<String> unchanged = new ArrayList<>();
+			List<String> missing = new ArrayList<>();
+			boolean ok = true;
+			List<String> names = new ArrayList<>();
+			List<Integer> positions = new ArrayList<>();
+			if (items.matches("\\d+-\\d*")) { // a position range, as selectList takes
+				String[] ends = items.split("-", -1);
+				int size = list.getModel().getSize();
+				int low = Integer.parseInt(ends[0]);
+				int high = ends[1].isEmpty() ? size - 1 : Integer.parseInt(ends[1]);
+				if (low < 0 || high >= size || low > high) {
+					return "{\"ok\":false,\"error\":\"range " + escape(items) + " is outside 0-" + (size - 1) + "\"}";
+				}
+				for (int i = low; i <= high; i++) {
+					names.add(String.valueOf(listItemText(list, i)));
+					positions.add(i);
+				}
+			} else {
+				for (String wanted : items.split("\\s*,\\s*")) {
+					names.add(wanted);
+					positions.add(indexOfItem(list, wanted));
+				}
+			}
+			for (int n = 0; n < names.size(); n++) {
+				String wanted = names.get(n);
+				int i = positions.get(n);
+				if (i < 0) {
+					missing.add(wanted);
+					ok = false;
+					continue;
+				}
+				if (isChecked(list, i) == checked) {
+					unchanged.add(wanted);
+					continue;
+				}
+				list.ensureIndexIsVisible(i);
+				Rectangle cell = list.getCellBounds(i, i);
+				if (cell == null) {
+					ok = false;
+					continue;
+				}
+				Point at = new Point(cell.x + Math.min(8, cell.width / 2), cell.y + cell.height / 2);
+				long when = System.currentTimeMillis();
+				for (int id : new int[] { MouseEvent.MOUSE_PRESSED, MouseEvent.MOUSE_RELEASED, MouseEvent.MOUSE_CLICKED }) {
+					list.dispatchEvent(new MouseEvent(list, id, when, id == MouseEvent.MOUSE_PRESSED
+							? InputEvent.BUTTON1_DOWN_MASK : 0, at.x, at.y, 1, false, MouseEvent.BUTTON1));
+				}
+				if (isChecked(list, i) == checked) {
+					changed.add(wanted);
+				} else {
+					ok = false;
+				}
+			}
+			StringBuilder sb = new StringBuilder("{\"ok\":").append(ok);
+			sb.append(",\"changed\":").append(jsonStrings(changed));
+			sb.append(",\"unchanged\":").append(jsonStrings(unchanged));
+			sb.append(",\"missing\":").append(jsonStrings(missing));
+			sb.append(",\"checked\":").append(String.valueOf(checkedIndices(list)).replace(" ", ""));
+			return sb.append('}').toString();
+		});
+	}
+
+	private static boolean isChecked(JList<?> list, int index) {
+		Component drawn = renderedItem(list, index);
+		return drawn instanceof AbstractButton && ((AbstractButton) drawn).isSelected();
+	}
+
+	private static String jsonStrings(List<String> values) {
+		StringBuilder sb = new StringBuilder("[");
+		for (int i = 0; i < values.size(); i++) {
+			sb.append(i > 0 ? "," : "").append('"').append(escape(values.get(i))).append('"');
+		}
+		return sb.append(']').toString();
 	}
 
 	/** Select a 0-based position range, {@code lo-hi} or open-ended {@code lo-}. */
@@ -2593,6 +2880,11 @@ public final class SwingInspector {
 	 * @param name  base file name without extension, or null for the default
 	 */
 	public static File screenshot(int windowIndex, File outDir, double scale, String name) throws Exception {
+		return screenshot(windowIndex, null, outDir, scale, name);
+	}
+
+	/** @param only the window to capture (then {@code windowIndex} only names the file), or null */
+	static File screenshot(int windowIndex, final Window only, File outDir, double scale, String name) throws Exception {
 		if (GraphicsEnvironment.isHeadless()) {
 			throw new IllegalStateException("cannot screenshot in a headless environment");
 		}
@@ -2604,7 +2896,9 @@ public final class SwingInspector {
 				}
 			}
 			Window target = null;
-			if (windowIndex >= 0 && windowIndex < windows.size()) {
+			if (only != null) {
+				target = only.isShowing() ? only : null;
+			} else if (windowIndex >= 0 && windowIndex < windows.size()) {
 				target = windows.get(windowIndex);
 			} else {
 				for (Window w : windows) {
@@ -3117,7 +3411,7 @@ public final class SwingInspector {
 		}
 	}
 
-	private static <T> T onEdt(Supplier<T> supplier) {
+	static <T> T onEdt(Supplier<T> supplier) {
 		if (SwingUtilities.isEventDispatchThread()) {
 			return supplier.get();
 		}

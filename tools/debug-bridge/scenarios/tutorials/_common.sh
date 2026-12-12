@@ -4,6 +4,9 @@
 # did not happen pass for one that did.
 
 B="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/bridge.sh"
+# The bridge port: BRIDGE_PORT from the environment (as bridge.sh reads it), else the default.
+export BRIDGE_PORT="${BRIDGE_PORT:-9123}"
+BRIDGE_URL="http://127.0.0.1:$BRIDGE_PORT"
 
 step() { printf '\n=== %s\n' "$*" >&2; }
 
@@ -93,7 +96,7 @@ navselect() { must row name=bioModelEditorTree "$(navrow "$@")" >/dev/null; }
 # confirming the dialog has actually closed, is what makes the edit stick.
 dialog_button() {   # $1 = title fragment, $2 = button label
   local path
-  path=$(curl -s "http://127.0.0.1:9123/tree" | python3 -c '
+  path=$(curl -s "$BRIDGE_URL/tree" | python3 -c '
 import json, sys
 frag, label = sys.argv[1], sys.argv[2]
 for root in json.load(sys.stdin):
@@ -114,7 +117,7 @@ for root in json.load(sys.stdin):
   local i
   for i in $(seq 1 20); do
     sleep 0.5
-    if ! curl -s "http://127.0.0.1:9123/windows" | grep -q "$1"; then
+    if ! curl -s "$BRIDGE_URL/windows" | grep -q "$1"; then
       return 0
     fi
   done
@@ -216,7 +219,7 @@ quick_run() {   # $1 = simulation row (default 0)
 # hidden card that still holds the data. So the usual "prefer what is showing" tie-break
 # has nothing to work with, and a bare name lands on whichever came first.
 result_table_path() {
-  curl -s "http://127.0.0.1:9123/tree" | python3 -c '
+  curl -s "$BRIDGE_URL/tree" | python3 -c '
 import json, sys
 # The LAST results window, not the first: a tutorial that runs more than one simulation
 # leaves the earlier windows open, and what a script wants to read is the run it just
@@ -259,7 +262,7 @@ result_cell() {   # $1 = row, $2 = column header
 result_row_at_time() {   # $1 = time
   local path rows
   path=$(result_table_path)
-  rows=$(curl -s "http://127.0.0.1:9123/tree" | python3 -c '
+  rows=$(curl -s "$BRIDGE_URL/tree" | python3 -c '
 import json, sys
 want = sys.argv[1]
 def walk(n):
@@ -285,7 +288,7 @@ for root in json.load(sys.stdin):
 # ordinary `row` and `col` helpers usable on it.
 dialog_table() {   # $1 = dialog title fragment
   local path
-  path=$(curl -s "http://127.0.0.1:9123/tree" | python3 -c '
+  path=$(curl -s "$BRIDGE_URL/tree" | python3 -c '
 import json, sys
 frag = sys.argv[1]
 for root in json.load(sys.stdin):
@@ -313,7 +316,7 @@ for root in json.load(sys.stdin):
 # worth resolving rather than writing down.
 math_text_path() {
   local path
-  path=$(curl -s "http://127.0.0.1:9123/tree" | python3 -c '
+  path=$(curl -s "$BRIDGE_URL/tree" | python3 -c '
 import json, sys
 best = [None, 0]
 def walk(n):
@@ -349,7 +352,7 @@ print(best[0] or "")
 answer() {   # $1 = button label
   local i path
   for i in $(seq 1 60); do
-    path=$(curl -s "http://127.0.0.1:9123/tree" | python3 -c '
+    path=$(curl -s "$BRIDGE_URL/tree" | python3 -c '
 import json, sys
 label = sys.argv[1]
 for root in json.load(sys.stdin):
@@ -377,7 +380,7 @@ for root in json.load(sys.stdin):
 # unqualified name picks whichever is found first, so scope it to the dialog.
 dialog_tab() {   # $1 = dialog title fragment, $2 = tab title
   local path
-  path=$(curl -s "http://127.0.0.1:9123/tree" | python3 -c '
+  path=$(curl -s "$BRIDGE_URL/tree" | python3 -c '
 import json, sys
 frag = sys.argv[1]
 for root in json.load(sys.stdin):
