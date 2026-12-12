@@ -23,6 +23,18 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   to disk through the signed-in session. Images and animations, N5 exports and exports of merged datasets keep the
   old path for now.
 
+### Changed
+
+- Desktop: the species and reaction dictionary (the reaction wizard's species and reaction searches, the BioModel
+  list's species filter, and copying a reaction from a saved model) goes over API v2 when
+  `-Dvcell.desktop.dictionaryV2=true`: on in dev and stage installers, off on prod until the switch is turned on
+  there (RPC is its off position). A new per-site gate, `_client_dictionary_v2_enabled` in
+  `docker/swarm/serverconfig-uch.sh` (site config key `VCELL_DICTIONARY_V2_ENABLED`, install4j compiler variable
+  `dictionaryV2Enabled`), carries it into the four launcher vmoptions blocks. The dialogs are unchanged. Over v2 the
+  BioModel species filter ignores case, and the searches return at most 1,000 dictionary names, 10,000 BioModels and
+  5,000 reactions (plan D-21, §5.1.1 G10). A slash typed in a species search or the species filter now matches
+  itself, over RPC too (it failed with a database error before). (#2556)
+
 ## [8.3.12.01] - 2026-12-11
 
 **Highlights.** The server side of several more `/api/v2` areas: a species and reaction dictionary, post-processing
@@ -182,9 +194,9 @@ VirtualFRAP imports VCell post-processing data again.
   (the last listed only on a site with exports turned on).
 - `/api/v2` (additive): the species and reaction dictionary: `GET /api/v2/dictionary/compounds`, `…/enzymes`,
   `…/proteins`, `…/species-name-matches`, `…/reactions`, `…/reaction-sources` and `…/reactions/{reactionId}/model`.
-  Signed-in callers with a linked account only, as over RPC. Compared with RPC, the BioModel species-name search lists
-  only versions the caller can read and ignores case, and a reaction's model is readable when the caller can read a
-  BioModel that contains it.
+  Signed-in callers with a linked account only, as over RPC. Compared with RPC, the BioModel species-name search ignores
+  case; a reaction's model is readable when the caller can read a BioModel that contains it (RPC now checks read
+  access on both too, #2567).
 - `/api/v2` (additive): `POST /api/v2/support/error-reports` (public; see Added).
 - `/api/v2` (additive): post-processing results under `…/jobs/{jobIndex}/post-processing` (see Added), and
   `statisticsFromTimeIndex` on `getPostProcessingInfo` (the Java client's method gains an `Integer` parameter).

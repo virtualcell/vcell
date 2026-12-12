@@ -172,6 +172,8 @@ public final class BeanUtils {
                 convertedLikeString.append(SQL_ESCAPE_CHARACTER + "%");// "%" special in sql 'like'
             } else if(sb.charAt(i) == '_'){
                 convertedLikeString.append(SQL_ESCAPE_CHARACTER + "_");// "_" special in sql 'like'
+            } else if(sb.charAt(i) == '/'){
+                convertedLikeString.append(SQL_ESCAPE_CHARACTER + "/");// the escape character itself: a typed slash is literal
             } else {
                 convertedLikeString.append(sb.charAt(i));
             }
