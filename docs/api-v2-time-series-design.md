@@ -601,6 +601,8 @@ frame.
     a control: the regions' own sizes as weights give another answer). On the Chombo and moving-boundary fixtures,
     which have no regions, RPC fails ("Index 0 out of bounds", or `vcRegionVolume` not found) and v2 answers the
     statistics of no element (mean NaN) without a request.
+    _Awaiting the lead architect:_ RPC's arithmetic kept for region-variable statistics (its NaN and domain rules
+    differ from TS-7 (b)).
   - _No points:_ a series or a region-variable statistic of no index is answered here (RPC's empty answer); v2
     requires at least one index.
 - **Windows (TS-5):** about 2²⁵ values read per window and at most 2²² result values; a whole job above 2³⁰ values

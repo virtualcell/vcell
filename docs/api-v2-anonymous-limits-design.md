@@ -196,7 +196,8 @@ a field's size before resolution, so cost is charged in two parts:
 
 - **Up front, by route:** 1 token for every request, including `304`, `404` and every `4xx`, because each one costs
   database queries. 10 tokens for the few anonymous v1 routes that parse a whole document or compute:
-  `GET /api/v1/bioModel/{id}`, `…/vcml_download`, `GET /api/v1/vcInfoContainer`, `POST /api/v1/solver/*`.
+  `GET /api/v1/bioModel/{id}`, `…/vcml_download`, `GET /api/v1/vcInfoContainer`, `POST /api/v1/solver/*`; and
+  `POST /api/v2/support/error-reports` (CD-118, #2545), because each report is an email to VCell support.
   `GET /api/v2/version` is exempt, like the `426` gate exempts it, so a refused client can always read why.
   **`GET /api/v2/announcement` costs 0 tokens** (_amended 2026-12-04_, §4.1.1): it is the heartbeat of every desktop
   that is not signed in, so a classroom behind one address must not spend its budget on it. Unlike `/version` it is not
@@ -683,7 +684,7 @@ code until this amendment; they are settings now, with the same defaults.
 | `vcell.api.anonymous.tracked-clients` | `VCELL_API_ANONYMOUS_TRACKED_CLIENTS` | 50,000 | addresses remembered (about 7 MB) | both |
 | `vcell.api.anonymous.bytes-per-token` | `VCELL_API_ANONYMOUS_BYTES_PER_TOKEN` | 8,388,608 (8 MB) | the size debit: 1 token per this many bytes reserved | `rest-data` |
 | `vcell.api.anonymous.heavy-weight` | `VCELL_API_ANONYMOUS_HEAVY_WEIGHT` | 10 | tokens for each heavy route | `rest` |
-| `vcell.api.anonymous.heavy-routes` | `VCELL_API_ANONYMOUS_HEAVY_ROUTES` | `GET /api/v1/bioModel/{bioModelID}`, `GET /api/v1/bioModel/{bioModelID}/vcml_download`, `GET /api/v1/vcInfoContainer`, `POST /api/v1/solver/*` | comma-separated `METHOD route-template`; a trailing `*` matches by prefix | `rest` |
+| `vcell.api.anonymous.heavy-routes` | `VCELL_API_ANONYMOUS_HEAVY_ROUTES` | `GET /api/v1/bioModel/{bioModelID}`, `GET /api/v1/bioModel/{bioModelID}/vcml_download`, `GET /api/v1/vcInfoContainer`, `POST /api/v1/solver/*`, `POST /api/v2/support/error-reports` | comma-separated `METHOD route-template`; a trailing `*` matches by prefix | `rest` |
 | `vcell.api.anonymous.free-routes` | `VCELL_API_ANONYMOUS_FREE_ROUTES` | `GET /api/v2/announcement` | routes charged 0 tokens (still admitted and counted); `none` for none | `rest` |
 | `vcell.api.client-address-header` | `VCELL_API_CLIENT_ADDRESS_HEADER` | `X-Real-IP` | the header with the client's address; blank: the peer | both |
 | `vcell.api.data.anonymous-workers` | `VCELL_API_DATA_ANONYMOUS_WORKERS` | 4 (of `workers` 16) | the anonymous share of storage workers | `rest-data` |

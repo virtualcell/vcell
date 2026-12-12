@@ -286,6 +286,37 @@ public final class ExportRequestMapper {
         return new ExportCall(path, body);
     }
 
+    /**
+     * {@code body}, a request of {@link #toRequest}, with {@code functions} (the user's functions the export needs; null
+     * for none) in place of its own. Every request family has the component {@code functions}.
+     */
+    public static Object withFunctions(Object body, List<org.vcell.api.dto.data.FunctionDefinition> functions) {
+        java.lang.reflect.RecordComponent[] components = body.getClass().getRecordComponents();
+        if (components == null) {
+            throw new IllegalArgumentException(body.getClass().getSimpleName() + " is not an export request");
+        }
+        Object[] values = new Object[components.length];
+        Class<?>[] types = new Class<?>[components.length];
+        boolean found = false;
+        try {
+            for (int i = 0; i < components.length; i++) {
+                types[i] = components[i].getType();
+                if (components[i].getName().equals("functions")) {
+                    values[i] = functions;
+                    found = true;
+                } else {
+                    values[i] = components[i].getAccessor().invoke(body);
+                }
+            }
+            if (!found) {
+                throw new IllegalArgumentException(body.getClass().getSimpleName() + " has no functions");
+            }
+            return body.getClass().getDeclaredConstructor(types).newInstance(values);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("could not copy " + body.getClass().getSimpleName(), e);
+        }
+    }
+
     private static TableExportRequest tableRequest(ExportSpecs specs, ASCIISpecs s, List<String> variables, int begin, int end, ExportLabels labels) {
         SimNameSimDataID[] ids = s.getSimNameSimDataIDs();
         if (ids == null || ids.length == 0) {

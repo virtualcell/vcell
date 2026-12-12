@@ -250,6 +250,50 @@ public interface SimulationDataClient {
         throw new UnsupportedOperationException("queryPostProcessingTimeSeries");
     }
 
+    // exports (docs/api-v2-exports-postprocessing-design.md §4.1, §6)
+
+    /** The path of every export operation, under which X3's downloads are. */
+    String EXPORTS = "/api/v2/data/exports";
+
+    /**
+     * X1 {@code POST /api/v2/data/exports/{format}} with {@code request} as its JSON body and {@code idempotencyKey}
+     * as its {@code Idempotency-Key}: the job ({@code 202}, or {@code 200} for a replay of the same key and body).
+     */
+    default org.vcell.api.dto.exports.ExportJob createExport(String format, Object request, String idempotencyKey)
+            throws ApiException {
+        throw new UnsupportedOperationException("createExport");
+    }
+
+    /** X2 {@code GET /api/v2/data/exports/{exportJobId}}. */
+    default org.vcell.api.dto.exports.ExportJob getExport(String exportJobId) throws ApiException {
+        throw new UnsupportedOperationException("getExport");
+    }
+
+    /**
+     * Whether {@code location} is an X3 download of this API ({@code …/api/v2/data/exports/{id}/file/{name}} on the
+     * API's own origin), the only locations {@link #downloadExport} fetches with the session's credentials.
+     */
+    default boolean isExportDownload(String location) {
+        return false;
+    }
+
+    /**
+     * An X2 file {@code location} as the desktop fetches it: X2 gives a path on this API ({@code /api/v2/…}), made
+     * absolute on the API's origin; anything else as it is.
+     */
+    default String exportLocation(String location) {
+        return location;
+    }
+
+    /**
+     * X3: the file at {@code location} (an {@link #isExportDownload} location) streamed into {@code target}, its bytes
+     * returned. {@code cancelled} is checked as the body arrives; once true the download stops with code 0.
+     */
+    default long downloadExport(String location, java.nio.file.Path target, java.util.function.BooleanSupplier cancelled)
+            throws ApiException {
+        throw new UnsupportedOperationException("downloadExport");
+    }
+
     /** The session's generated client, with gzip. */
     static SimulationDataClient of(VCellApiClient apiClient) {
         return over(apiClient::getApiClient, true);
@@ -300,6 +344,100 @@ public interface SimulationDataClient {
 
         private static String encode(String s) {
             return URLEncoder.encode(s, StandardCharsets.UTF_8).replace("+", "%20");
+        }
+
+        /** Any media type: an X3 download is whatever its format is. */
+        static final String ANY = "*/*";
+
+        @Override
+        public org.vcell.api.dto.exports.ExportJob createExport(String format, Object request, String idempotencyKey)
+                throws ApiException {
+            ApiClient c = clients.apply(METADATA_TIMEOUT);
+            byte[] body;
+            try {
+                body = c.getObjectMapper().writeValueAsBytes(request);
+            } catch (IOException e) {
+                throw new ApiException(e);
+            }
+            return send(c, "POST", EXPORTS + "/" + encode(format), List.of(JSON), null,
+                    java.util.Map.of("Idempotency-Key", idempotencyKey), body,
+                    in -> c.getObjectMapper().readValue(in, org.vcell.api.dto.exports.ExportJob.class)).body();
+        }
+
+        @Override
+        public org.vcell.api.dto.exports.ExportJob getExport(String exportJobId) throws ApiException {
+            ApiClient c = clients.apply(METADATA_TIMEOUT);
+            return send(c, "GET", EXPORTS + "/" + encode(exportJobId), JSON, null, null,
+                    in -> c.getObjectMapper().readValue(in, org.vcell.api.dto.exports.ExportJob.class)).body();
+        }
+
+        @Override
+        public String exportLocation(String location) {
+            if (location == null || !location.startsWith("/") || location.startsWith("//")) {
+                return location;
+            }
+            URI api = URI.create(clients.apply(DATA_TIMEOUT).getBaseUri());
+            return api.getScheme() + "://" + api.getRawAuthority() + location;
+        }
+
+        @Override
+        public boolean isExportDownload(String location) {
+            return downloadPath(clients.apply(DATA_TIMEOUT), location) != null;
+        }
+
+        /** The path of an X3 download on the client's origin, or null for any other location. */
+        static String downloadPath(ApiClient c, String location) {
+            if (location == null) {
+                return null;
+            }
+            try {
+                URI at = URI.create(location);
+                URI api = URI.create(c.getBaseUri());
+                String path = at.getRawPath();
+                if (at.getScheme() == null || !at.getScheme().equalsIgnoreCase(api.getScheme())
+                        || at.getHost() == null || !at.getHost().equalsIgnoreCase(api.getHost())
+                        || effectivePort(at) != effectivePort(api)
+                        || path == null || !path.startsWith(EXPORTS + "/") || !path.contains("/file/")
+                        || at.getRawQuery() != null || at.getRawFragment() != null) {
+                    return null;
+                }
+                return path;
+            } catch (IllegalArgumentException e) {
+                return null;
+            }
+        }
+
+        private static int effectivePort(URI uri) {
+            if (uri.getPort() >= 0) {
+                return uri.getPort();
+            }
+            return "https".equalsIgnoreCase(uri.getScheme()) ? 443 : "http".equalsIgnoreCase(uri.getScheme()) ? 80 : -1;
+        }
+
+        @Override
+        public long downloadExport(String location, java.nio.file.Path target, java.util.function.BooleanSupplier cancelled)
+                throws ApiException {
+            ApiClient c = clients.apply(DATA_TIMEOUT);
+            String path = downloadPath(c, location);
+            if (path == null) {
+                // the session's credentials go to this API's downloads only
+                throw new ApiException(0, location + " is not a download of this API");
+            }
+            return send(c, "GET", path, List.of(ANY), null, null, null, in -> {
+                long bytes = 0;
+                byte[] buffer = new byte[64 * 1024];
+                try (java.io.OutputStream out = java.nio.file.Files.newOutputStream(target)) {
+                    int n;
+                    while ((n = in.read(buffer)) >= 0) {
+                        if (cancelled.getAsBoolean()) {
+                            throw new IOException("cancelled");
+                        }
+                        out.write(buffer, 0, n);
+                        bytes += n;
+                    }
+                }
+                return bytes;
+            }).body();
         }
 
         @Override
@@ -550,8 +688,18 @@ public interface SimulationDataClient {
          */
         private <T> Answer<T> send(ApiClient c, String method, String pathAndQuery, List<String> accepts, String ifNoneMatch,
                                    byte[] jsonBody, Decoder<T> decoder) throws ApiException {
+            return send(c, method, pathAndQuery, accepts, ifNoneMatch, null, jsonBody, decoder);
+        }
+
+        /** {@link #send(ApiClient, String, String, List, String, byte[], Decoder)} with more request headers. */
+        private <T> Answer<T> send(ApiClient c, String method, String pathAndQuery, List<String> accepts, String ifNoneMatch,
+                                   java.util.Map<String, String> headers, byte[] jsonBody, Decoder<T> decoder)
+                throws ApiException {
             HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(c.getBaseUri() + pathAndQuery));
             b.header("Accept", String.join(", ", accepts));
+            if (headers != null) {
+                headers.forEach(b::header);
+            }
             if (gzip) {
                 b.header("Accept-Encoding", "gzip");
             }
@@ -602,7 +750,7 @@ public interface SimulationDataClient {
                             r.headers(), text);
                 }
                 String type = r.headers().firstValue("Content-Type").orElse("").toLowerCase();
-                if (accepts.stream().noneMatch(type::startsWith)) {
+                if (!accepts.contains(ANY) && accepts.stream().noneMatch(type::startsWith)) {
                     throw new ApiException(0, method + " " + pathAndQuery + " answered " + type + ", not "
                             + String.join(" or ", accepts));
                 }

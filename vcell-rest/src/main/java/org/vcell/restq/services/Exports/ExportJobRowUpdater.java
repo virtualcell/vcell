@@ -114,6 +114,11 @@ public class ExportJobRowUpdater {
         sizes.put(exportJobId, bytes);
     }
 
+    /** For tests: whether a size is held for the job. */
+    public boolean holdsSizeForTesting(long exportJobId) {
+        return sizes.containsKey(exportJobId);
+    }
+
     /** Forgets a job's recorded size (it failed, or timed out, after its file was measured). */
     public void forget(long exportJobId) {
         sizes.remove(exportJobId);

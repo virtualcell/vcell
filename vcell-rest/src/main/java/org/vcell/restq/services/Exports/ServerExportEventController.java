@@ -160,6 +160,11 @@ public class ServerExportEventController implements cbit.rmi.event.ExportEventCo
         }
 
         User user = jobRequestToUser.get(jobID);
+        if (user == null) {
+            // the job already ended (a v2 export that timed out and then finished): no listener, no event
+            logger.warn("export job {} completed with no owner registered (it had already ended); no event", jobID);
+            return null;
+        }
         ExportEvent event = new ExportEvent(
                 this, jobID, user, vcdID.getID(), dataKey, ExportEnums.ExportProgressType.EXPORT_COMPLETE,
                 format, location, null);

@@ -180,6 +180,26 @@ public class V2EventSessionTest {
                 ExportProgressType.EXPORT_COMPLETE, "CSV", "loc", 1.0);
     }
 
+    /**
+     * An export's final event is delivered once, a failure as a completion: the feed's, or the one an X2 read stands
+     * for (ExportsV2Facade), whichever comes first. Progress is not de-duplicated.
+     */
+    @Test
+    public void anExportsFinalEventIsDeliveredOnceFailureToo() {
+        MessageEvent failed = new ExportEvent(V2EventSessionTest.class, 8L, OWNER, "SimID_1001_0_", new KeyValue("1001"),
+                ExportProgressType.EXPORT_FAILURE, "CSV", "The export failed.", null);
+        MessageEvent failedAgain = new ExportEvent(V2EventSessionTest.class, 8L, OWNER, "SimID_1001_0_", new KeyValue("1001"),
+                ExportProgressType.EXPORT_FAILURE, "CSV", "The export failed.", null);
+        assertEquals(1, session.merge(null, List.of(failed)).length);
+        assertEquals(0, session.merge(null, List.of(failedAgain)).length, "the second failure of job 8 is not shown again");
+        MessageEvent progress = new ExportEvent(V2EventSessionTest.class, 9L, OWNER, "SimID_1001_0_", new KeyValue("1001"),
+                ExportProgressType.EXPORT_PROGRESS, "CSV", null, 0.5);
+        assertEquals(2, session.merge(null, List.of(progress, progress)).length);
+        MessageEvent lateProgress = new ExportEvent(V2EventSessionTest.class, 8L, OWNER, "SimID_1001_0_", new KeyValue("1001"),
+                ExportProgressType.EXPORT_PROGRESS, "CSV", null, 0.5);
+        assertEquals(0, session.merge(null, List.of(lateProgress)).length, "nothing after job 8's final event");
+    }
+
     static SimulationJobEvent v2JobEvent(String eventId) {
         OffsetDateTime t = OffsetDateTime.parse("2026-12-01T10:00:00-05:00");
         return new SimulationJobEvent(eventId, t, new SimulationJob("1001", "2", 0, "32", JobState.RUNNING, "running", null,

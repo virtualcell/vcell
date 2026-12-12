@@ -13,6 +13,16 @@ import cbit.vcell.solver.SimulationOwner;
 
 public class DocumentValidUtil {
 
+	/**
+	 * Issues whose tip, the remedy for that case, is shown in the dialog under the message: a solver refusal says
+	 * what to do instead (vcell#2262). The Problems panel shows each tip as its tooltip.
+	 */
+	static final java.util.Set<IssueCategory> SHOWS_TIP = java.util.EnumSet.of(
+			IssueCategory.FEniCSx_Geometry_NotSupported,
+			IssueCategory.MovingBoundary_Dimension_NotSupported,
+			IssueCategory.MovingBoundary_MembraneSpecies_NotSupported,
+			IssueCategory.MovingBoundary_Geometry_NotSupported);
+
 	public static void checkIssuesForErrors(SimulationContext simulationContext, boolean bIgnoreMathDescription) {
 		Vector<Issue> issueList = new Vector<Issue>();
 		IssueContext issueContext = new IssueContext();
@@ -44,6 +54,9 @@ public class DocumentValidUtil {
 						break;
 					}
 					errMsg += issue.getMessage() + "\n";
+					if (SHOWS_TIP.contains(issue.getCategory()) && issue.getTooltip() != null && !issue.getTooltip().isBlank()) {
+						errMsg += "  " + issue.getTooltip() + "\n";
+					}
 					counter++;
 				}
 			}
