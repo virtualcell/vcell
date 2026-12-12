@@ -63,6 +63,12 @@ VirtualFRAP imports VCell post-processing data again.
   N5 job fails with a clear problem), and the retention sweeper. (#2550, #2561, #2562, #2569, #2570, #2573)
 
 ### Changed
+- Desktop: error reports (signed in or not) go to `POST /api/v2/support/error-reports` instead of v0 `/contactus` when
+  `-Dvcell.desktop.errorReportsV2=true` (CD-118). The dev (`alpha`) and stage (`test`) installers are built with it
+  **on**; prod (`rel`) installers keep it **off** until the Dec 29 release candidate decides. New per-site gate
+  `_client_errorreports_v2_enabled` in `docker/swarm/serverconfig-uch.sh` (site config key
+  `VCELL_ERRORREPORTS_V2_ENABLED`, install4j compiler variable `errorReportsV2Enabled`); every step falls back to
+  `false`. A report the server accepts with `202` is no longer logged as a failure.
 - API v2 data: a moving boundary point object's position variables (kind `point`) are served by field values (one
   value, `kind: point`; a `subdomain` is `400 invalid-value`) and by the time-series query (`indices: [0]`), equal to
   RPC's blocks. Generated clients: only the `FieldValues` and `IndexPoints.indices` descriptions change (FM-20).

@@ -27,6 +27,7 @@
       <variable name="eventsV2Enabled" value="false" />
       <variable name="identityV2Enabled" value="false" />
       <variable name="timeSeriesV2Enabled" value="false" />
+      <variable name="errorReportsV2Enabled" value="false" />
     </variables>
     <codeSigning macEnabled="true" macPkcs12File="${compiler:macKeystore}" windowsEnabled="true" windowsPkcs12File="${compiler:winKeystore}">
       <macAdditionalBinaries>
@@ -144,6 +145,7 @@ java.base/java.nio=ALL-UNNAMED
 -Dvcell.desktop.eventsV2=${compiler:eventsV2Enabled}
 -Dvcell.desktop.identityV2=${compiler:identityV2Enabled}
 -Dvcell.desktop.dataV2.timeSeries=${compiler:timeSeriesV2Enabled}
+-Dvcell.desktop.errorReportsV2=${compiler:errorReportsV2Enabled}
 -Dfile.encoding=UTF-8
 -Dvcell.dummyvm=${compiler:sys.date}</content>
       </vmOptionsFile>
@@ -198,6 +200,7 @@ java.base/java.nio=ALL-UNNAMED
 -Dvcell.desktop.eventsV2=${compiler:eventsV2Enabled}
 -Dvcell.desktop.identityV2=${compiler:identityV2Enabled}
 -Dvcell.desktop.dataV2.timeSeries=${compiler:timeSeriesV2Enabled}
+-Dvcell.desktop.errorReportsV2=${compiler:errorReportsV2Enabled}
 -Dfile.encoding=UTF-8
 -Dvcell.dummyvm=${compiler:sys.date}</content>
       </vmOptionsFile>
@@ -245,6 +248,7 @@ java.base/java.nio=ALL-UNNAMED
 -Dvcell.desktop.eventsV2=${compiler:eventsV2Enabled}
 -Dvcell.desktop.identityV2=${compiler:identityV2Enabled}
 -Dvcell.desktop.dataV2.timeSeries=${compiler:timeSeriesV2Enabled}
+-Dvcell.desktop.errorReportsV2=${compiler:errorReportsV2Enabled}
 -Dfile.encoding=UTF-8
 -Dvcell.dummyvm=${compiler:sys.date}</content>
       </vmOptionsFile>
@@ -289,6 +293,7 @@ java.base/java.nio=ALL-UNNAMED
 -Dvcell.desktop.eventsV2=${compiler:eventsV2Enabled}
 -Dvcell.desktop.identityV2=${compiler:identityV2Enabled}
 -Dvcell.desktop.dataV2.timeSeries=${compiler:timeSeriesV2Enabled}
+-Dvcell.desktop.errorReportsV2=${compiler:errorReportsV2Enabled}
 -Dfile.encoding=UTF-8
 -Dvcell.dummyvm=${compiler:sys.date}</content>
       </vmOptionsFile>

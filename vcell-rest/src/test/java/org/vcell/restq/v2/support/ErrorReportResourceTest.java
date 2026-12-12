@@ -178,6 +178,30 @@ public class ErrorReportResourceTest {
                 "the layout-1 log is carried");
     }
 
+    /**
+     * The desktop's request (CD-118, {@code ErrorUtils.v2Json}, what it posts with {@code vcell.desktop.errorReportsV2}
+     * on), against this endpoint and the mock mailbox (no mail is sent): accepted, and mailed as {@code /contactus} mails
+     * the v0 JSON of the same report. Both layouts, signed out (no user name) and with one.
+     */
+    @Test
+    public void theDesktopsV2RequestIsMailedAsContactUsMailsIt() {
+        List<ErrorUtils.ErrorReport> reports = List.of(
+                ErrorUtils.ErrorReport.version2("jdoe", "It crashed.", "java.lang.NullPointerException: x",
+                        "java.lang.NullPointerException: x\n\tat a.b(C.java:1)\n", "Rel_Version_8.3.12_build_01",
+                        "Running under Java 17", "BioModel 'cell'", "12:00:01 INFO opened\n", "click File > Open"),
+                new ErrorUtils.ErrorReport(null, "loading a library", "y".repeat(300),
+                        "java.lang.RuntimeException: " + "y".repeat(300) + "\n\tat a.b(C.java:1)\n",
+                        "Rel_Version_8.3.12_build_01", "Linux"));
+        for (ErrorUtils.ErrorReport report : reports) {
+            mailbox.clear();
+            given().contentType("application/json").body(ErrorUtils.v2Json(report)).post(PATH).then().statusCode(202);
+            String expected = new Gson().fromJson(new Gson().toJson(report), ErrorUtils.ErrorReport.class).toEmailText();
+            List<Mail> sent = mailbox.getMailsSentTo("VCell_Support@uchc.edu");
+            assertEquals(1, sent.size());
+            assertEquals(expected, sent.get(0).getText());
+        }
+    }
+
     // ------------------------------------------------------------------ refusals
 
     @Test
