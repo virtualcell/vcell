@@ -223,7 +223,7 @@ step "No errors, no warnings"
 # ordinary one - three named structures, an anchored molecule, a site on each side of the
 # membrane - and every one of them is reported here rather than at solve time.
 must tab name=RightBottomTabbedPane 2 >/dev/null; sleep 3
-PROBLEMS=$(curl -s "http://127.0.0.1:9123/tree" | python3 -c '
+PROBLEMS=$(curl -s "$BRIDGE_URL/tree" | python3 -c '
 import json, sys
 def walk(n):
     t = n.get("table")
