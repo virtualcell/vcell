@@ -67,12 +67,19 @@ esac
 
 # The site a URL's host belongs to (prod also by its legacy API name), or nothing for any other host (a local server,
 # a test stub). The host: after the scheme and any user info, before the port, path, query or fragment; lowercase,
-# without a trailing dot.
+# without a trailing dot. A host that is not plain (letters, digits, dots, hyphens, or a bracketed IP literal) is
+# refused: Python's urllib, which sends the request, percent-decodes and IDNA-normalises it (vcell%2Ecam.uchc.edu is
+# prod), so it could name a site this check does not recognise.
 site_of_url() {
   local host=${1#*://}
   host=${host%%[/?#]*}
   host=${host##*@}
+  case "$host" in
+    \[*) host=${host%%]*}]; case "$host" in \[*[!0123456789ABCDEFabcdef:.]*\]) echo invalid; return ;; esac; return ;;
+  esac
   host=${host%%:*}
+  # listed, not ranges: a range such as A-Z depends on the locale and can match other letters
+  case "$host" in ''|*[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-]*) echo invalid; return ;; esac
   host=$(printf '%s' "$host" | tr '[:upper:]' '[:lower:]')
   host=${host%.}
   case "$host" in
@@ -82,6 +89,10 @@ site_of_url() {
   esac
 }
 URL_SITE=$(site_of_url "$BASE_URL")
+if [ "$URL_SITE" = invalid ]; then
+  echo "refusing: --base-url $BASE_URL: its host must be plain (letters, digits, dots, hyphens) or a bracketed IP" >&2
+  exit 2
+fi
 if [ -n "$URL_SITE" ] && [ "$URL_SITE" != "$SITE" ]; then
   echo "refusing: --base-url $BASE_URL is $URL_SITE's, not $SITE's (name the site the URL belongs to)" >&2
   exit 2

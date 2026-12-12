@@ -305,6 +305,15 @@ class SendBroadcastTest(unittest.TestCase):
                     r = self.run_script("--to", to, "--base-url", url, "prod", "hello", token=TOKEN)
                     self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
                     self.assertIn("--confirm-prod", r.stderr)
+        # a host that is not plain is refused for every site: urllib would decode %2E (and IDNA-normalise a
+        # full-width letter) into prod's host
+        for url in ["https://vcell%2Ecam.uchc.edu", "https://\uff56cell.cam.uchc.edu", "https://vcell\u3002cam.uchc.edu",
+                    "https://vcell.cam.uchc.edu%2e", "https://", "https://[::1%25x]"]:
+            for site in ["dev", "prod"]:
+                with self.subTest(url=url, site=site):
+                    r = self.run_script("--to", "v2", "--confirm-prod", "--base-url", url, site, "hello", token=TOKEN)
+                    self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                    self.assertIn("must be plain", r.stderr)
         # also for clear, and for the read-only show
         for text in ["clear", "show"]:
             r = self.run_script("--to", "v2", "--base-url", "https://vcell.cam.uchc.edu", "dev", text, token=TOKEN)
@@ -315,6 +324,8 @@ class SendBroadcastTest(unittest.TestCase):
         r = self.run_script("--to", "v2", "--dry-run", "--base-url", "https://vcell-dev.cam.uchc.edu/", "dev", "hi", token=TOKEN)
         self.assertEqual(r.returncode, 0, r.stderr)
         r = self.run_script("--to", "v2", "--base-url", self.url, "stage", "hi", token=TOKEN)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        r = self.run_script("--to", "v2", "--dry-run", "--base-url", "http://[::1]:9000", "dev", "hi", token=TOKEN)
         self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_bad_arguments(self):
