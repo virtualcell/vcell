@@ -581,6 +581,52 @@ public class PostProcessingResourceTest {
     }
 
     /**
+     * Info, an image and a time series read no statistic's values: over a post-processing file whose statistics'
+     * datasets are removed (names, units, times and images kept), each answers what it answers over the whole file.
+     * Before, info's variable list read every statistic (one dataset per post-processing time: minutes and most of the
+     * heap on a run of ~16k times, signed out too), and so did the image's and the time series' catalogue.
+     * Negative control: P1, which carries the statistics' values, cannot be answered from that file.
+     */
+    @Test
+    public void infoImagesAndTimeSeriesReadNoStatisticValues() throws Exception {
+        use(install(FV3D, false));
+        KeyValue sim = bobsSimulation();
+        PostProcessingTimeSeriesQuery q = new PostProcessingTimeSeriesQuery(List.of("fluor"), List.of(List.of(0, 17, 1234)),
+                0, 2, null);
+        DatasetInfo expectedInfo = objectMapper.readValue(as(Caller.BOB).get(DatasetInfoResourceTest.info(sim, 0))
+                .then().statusCode(200).extract().asString(), DatasetInfo.class);
+        PostProcessingImageValues expectedImage = objectMapper.readValue(as(Caller.BOB).accept("application/json")
+                .get(image(sim, "fluor", 2)).then().statusCode(200).extract().asString(), PostProcessingImageValues.class);
+        PostProcessingTimeSeries expectedSeries = objectMapper.readValue(post(Caller.BOB, query(sim), q, "application/json")
+                .then().statusCode(200).extract().asString(), PostProcessingTimeSeries.class);
+
+        Path user = storage.primary.toPath().resolve(ViewerDataStorageTest.OWNER.getName());
+        ViewerDataStorageTest.readOnly(storage.primary.toPath(), false);
+        Files.copy(CORE.resolve("cbit/vcell/simdata/fv3d_1003_postprocessing_without_statistic_values.hdf5"),
+                user.resolve("SimID_1003_0_.hdf5"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        ViewerDataStorageTest.readOnly(storage.primary.toPath(), true);
+        store.clearCachesForTesting();
+
+        DatasetInfo actualInfo = objectMapper.readValue(as(Caller.BOB).get(DatasetInfoResourceTest.info(sim, 0))
+                .then().statusCode(200).extract().asString(), DatasetInfo.class);
+        assertEquals(expectedInfo.variables(), actualInfo.variables());
+        assertEquals(expectedInfo.outputs(), actualInfo.outputs());
+        assertTrue(actualInfo.variables().stream().anyMatch(v -> v.name().equals("fluor")), "the image is listed");
+        PostProcessingImageValues actualImage = objectMapper.readValue(as(Caller.BOB).accept("application/json")
+                .get(image(sim, "fluor", 2)).then().statusCode(200).extract().asString(), PostProcessingImageValues.class);
+        assertEquals(expectedImage.time(), actualImage.time());
+        assertEquals(expectedImage.values(), actualImage.values());
+        PostProcessingTimeSeries actualSeries = objectMapper.readValue(post(Caller.BOB, query(sim), q, "application/json")
+                .then().statusCode(200).extract().asString(), PostProcessingTimeSeries.class);
+        assertEquals(expectedSeries, actualSeries);
+
+        // negative control: the statistics' values are not there to read
+        Response p1 = as(Caller.BOB, false).get(info(sim));
+        assertTrue(p1.statusCode() >= 500, "P1 over a file without statistics' values: " + p1.statusCode() + " " + p1.asString());
+        assertReservationsReleased();
+    }
+
+    /**
      * Results that never write a post-processing file (moving boundary; also FEniCSx and spatial Smoldyn): info
      * says so, and every endpoint answers the typed {@code 400 no-output}, never a 500. RPC answers no info for them (null,
      * or once the missing-file fix lands, a "no post-processing output" DataAccessException for values).

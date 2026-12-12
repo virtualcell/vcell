@@ -112,7 +112,7 @@ public final class PostProcessingReader {
                 requireOutput(dataset);
                 String fingerprint = storage.get().postProcessingFingerprint(dataset.dataIdentifier());
                 reservation.resize(unknownSize(reservation));
-                DataOperationResults.DataProcessingOutputInfo info = readInfo(dataset);
+                DataOperationResults.DataProcessingOutputInfo info = readInfo(dataset, true);
                 abandoned(reservation);
                 long values = PostProcessingMapper.statisticValueCount(info);
                 PostProcessingInfo dto;
@@ -186,7 +186,7 @@ public final class PostProcessingReader {
                 requireOutput(dataset);
                 String fingerprint = storage.get().postProcessingFingerprint(dataset.dataIdentifier());
                 reservation.resize(unknownSize(reservation));
-                PostProcessingInfo catalogue = PostProcessingMapper.toDto(readInfo(dataset), "");
+                PostProcessingInfo catalogue = PostProcessingMapper.catalogueOf(readInfo(dataset, false));
                 List<FieldError> errors = PostProcessingMapper.validateImage(catalogue, variable, timeIndex);
                 if (!errors.isEmpty()) {
                     throw invalid(errors);
@@ -248,7 +248,7 @@ public final class PostProcessingReader {
                 long started = System.nanoTime();
                 requireOutput(dataset);
                 reservation.resize(unknownSize(reservation));
-                PostProcessingInfo catalogue = PostProcessingMapper.toDto(readInfo(dataset), "");
+                PostProcessingInfo catalogue = PostProcessingMapper.catalogueOf(readInfo(dataset, false));
                 List<FieldError> errors = PostProcessingMapper.validate(catalogue, query);
                 if (!errors.isEmpty()) {
                     throw invalid(errors);
@@ -314,10 +314,16 @@ public final class PostProcessingReader {
         }
     }
 
-    /** RPC's {@code DataProcessingOutputInfoOP} with statistics, without an {@code OutputContext} (PP-2). */
-    private DataOperationResults.DataProcessingOutputInfo readInfo(ResolvedDataset dataset) throws DataAccessException {
+    /**
+     * RPC's {@code DataProcessingOutputInfoOP} without an {@code OutputContext} (PP-2): with the statistics' values for
+     * P1; without for P2 and P3, which need only the times and the images' catalogue (reading every statistic opens
+     * one dataset per post-processing time: minutes and much memory for a run of many thousands of times).
+     */
+    private DataOperationResults.DataProcessingOutputInfo readInfo(ResolvedDataset dataset, boolean statistics)
+            throws DataAccessException {
         SimResampleInfoProvider id = dataset.dataIdentifier();
-        DataOperationResults r = storage.get().postProcessing(id, new DataOperation.DataProcessingOutputInfoOP(id, true, null));
+        DataOperationResults r = storage.get().postProcessing(id,
+                new DataOperation.DataProcessingOutputInfoOP(id, statistics, null));
         if (r == null) {
             // RPC answers null for results that are not a simulation's own data; info said there is a file
             throw invalid(List.of(NfsimSpeciesMapper.noOutput(dataset.describe() + " has no post-processing results.")));
