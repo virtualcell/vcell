@@ -182,6 +182,9 @@ public final class SwingDebugBridge {
 			route(s, "/focusOrder", READ, SwingDebugBridge::handleFocusOrder, "window");
 			route(s, "/key", ACT, SwingDebugBridge::handleKey, "path", "key");
 			route(s, "/log", READ, SwingDebugBridge::handleLog, "lines");
+			route(s, "/dialogs", READ, SwingDebugBridge::handleDialogs, "compact");
+			route(s, "/answer", ACT, SwingDebugBridge::handleAnswer, "dialog", "button");
+			route(s, "/sysprop", READ, SwingDebugBridge::handleSysprop, "key", "value", "clear");
 			// small pool: a request that blocks on a modal dialog must not wedge /health and /screenshot
 			// (8, not 4: a waitFor or an action's wait=newWindow now holds a thread for as long as it waits)
 			s.setExecutor(java.util.concurrent.Executors.newFixedThreadPool(8, r -> {
@@ -265,7 +268,17 @@ public final class SwingDebugBridge {
 					throw new BadRequest("'wait' must be newWindow or windowClosed");
 				}
 				BridgeEvents.Snapshot before = acts ? BridgeEvents.snapshot() : null;
-				String body = h.handle(ex);
+				String body;
+				try {
+					body = h.handle(ex);
+				} catch (Exception e) {
+					SwingInspector.BlockedByModal blocked = causeOf(e, SwingInspector.BlockedByModal.class);
+					if (blocked == null || !acts) {
+						throw e;
+					}
+					// the action is running, inside a modal dialog it opened: say so, with the dialog, and return
+					body = pendingJson(blocked.dialog);
+				}
 				if (acts) {
 					// an action that did not happen opens nothing: don't hold the caller for the whole timeout
 					if (wait != null && DID_NOT_ACT.matcher(body).find()) {
@@ -280,6 +293,17 @@ public final class SwingDebugBridge {
 				respond(ex, 400, "application/json", ("{\"error\":\"" + jsonEscape(e.getMessage()) + "\"}")
 						.getBytes(StandardCharsets.UTF_8));
 			} catch (Exception e) {
+				SwingInspector.EdtBusy busy = causeOf(e, SwingInspector.EdtBusy.class);
+				if (busy != null) {
+					respond(ex, 503, "application/json", ("{\"error\":\"" + jsonEscape(busy.getMessage()) + "\"}")
+							.getBytes(StandardCharsets.UTF_8));
+					return;
+				}
+				SwingInspector.BlockedByModal blocked = causeOf(e, SwingInspector.BlockedByModal.class);
+				if (blocked != null) { // a read cannot open a dialog, but whatever it called did
+					respond(ex, 409, "application/json", pendingJson(blocked.dialog).getBytes(StandardCharsets.UTF_8));
+					return;
+				}
 				BadRequest bad = badRequestCause(e);
 				if (bad != null) {
 					respond(ex, 400, "application/json", ("{\"error\":\"" + jsonEscape(bad.getMessage()) + "\"}")
@@ -291,6 +315,31 @@ public final class SwingDebugBridge {
 				respond(ex, 500, "application/json", ("{\"error\":\"" + jsonEscape(msg) + "\"}").getBytes(StandardCharsets.UTF_8));
 			}
 		};
+	}
+
+	private static <T extends Throwable> T causeOf(Throwable t, Class<T> type) {
+		for (Throwable c = t; c != null; c = c.getCause()) {
+			if (type.isInstance(c)) {
+				return type.cast(c);
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * The reply for an action still running inside a modal dialog it opened (a vetoed edit's error, a confirmation):
+	 * the dialog, read as /dialogs reads it, so the caller can answer it. The action finishes once it is answered.
+	 */
+	private static String pendingJson(java.awt.Window dialog) {
+		String d;
+		try {
+			d = dialog instanceof java.awt.Dialog ? SwingInspector.onEdt(() -> BridgeDialogs.json((java.awt.Dialog) dialog))
+					: "{\"title\":\"" + jsonEscape(BridgeScope.titleOf(dialog)) + "\"}";
+		} catch (RuntimeException e) {
+			d = "{\"title\":\"" + jsonEscape(BridgeScope.titleOf(dialog)) + "\"}";
+		}
+		return "{\"pending\":true,\"blockedBy\":" + d + ",\"note\":\"the action opened this modal dialog and waits"
+				+ " in it; it finishes when the dialog is answered (/dialogs, /answer)\"}";
 	}
 
 	// onEdt wraps whatever the event thread threw
@@ -572,6 +621,102 @@ public final class SwingDebugBridge {
 	 * lines — exceptions, login-flow progress, and UNCAUGHT EXCEPTION dumps all
 	 * land in the redirected file this endpoint serves.
 	 */
+	private static String handleDialogs(HttpExchange ex) {
+		boolean compact = boolArg(query(ex), "compact", false);
+		return SwingInspector.onEdt(() -> compact ? BridgeDialogs.listCompact() : BridgeDialogs.listJson());
+	}
+
+	private static String handleAnswer(HttpExchange ex) {
+		Map<String, String> q = query(ex);
+		String dialog = emptyToNull(q.get("dialog"));
+		String button = q.get("button");
+		if (dialog == null || button == null || button.trim().isEmpty()) {
+			throw new BadRequest("/answer needs dialog=<id or title> and button=<label>");
+		}
+		String[] target = SwingInspector.onEdt(() -> {
+			javax.swing.AbstractButton b = BridgeDialogs.target(dialog, button);
+			java.awt.Window w = javax.swing.SwingUtilities.getWindowAncestor(b);
+			return new String[] { SwingInspector.idFor(b), SwingInspector.idFor(w), BridgeScope.titleOf(w),
+					BridgeDialogs.label(b) };
+		});
+		boolean ok = SwingInspector.click(target[0]); // fire-and-forget, as /click: the answer may open the next dialog
+		return "{\"answered\":" + ok + ",\"dialog\":\"" + target[1] + "\",\"title\":\"" + jsonEscape(target[2])
+				+ "\",\"button\":\"" + jsonEscape(target[3]) + "\",\"path\":\"" + target[0] + "\"}";
+	}
+
+	/**
+	 * The JVM system properties a caller may read and set: the client's feature switches, so a negative control can
+	 * flip one in the running client (a relaunch would lose its sign-in). {@code vcell.desktop.} covers the v2 group
+	 * switches and their timing switch; the other two are the remaining installer feature gates. Nothing else - not
+	 * the API host, not paths, not the bridge's own settings.
+	 */
+	static final String[] SYSPROP_PREFIXES = { "vcell.desktop." };
+	static final String[] SYSPROP_KEYS = { "vcell.fieldViewer.enabled", "vcell.fenics.enabled" };
+
+	static boolean syspropAllowed(String key) {
+		for (String p : SYSPROP_PREFIXES) {
+			if (key.startsWith(p) && key.length() > p.length()) {
+				return true;
+			}
+		}
+		return java.util.Arrays.asList(SYSPROP_KEYS).contains(key);
+	}
+
+	static String handleSysprop(HttpExchange ex) {
+		return sysprop(query(ex));
+	}
+
+	static String sysprop(Map<String, String> q) {
+		String key = emptyToNull(q.get("key"));
+		String allow = "{\"prefixes\":" + SwingInspector.jsonStrings(java.util.Arrays.asList(SYSPROP_PREFIXES))
+				+ ",\"keys\":" + SwingInspector.jsonStrings(java.util.Arrays.asList(SYSPROP_KEYS)) + "}";
+		if (key == null) {
+			if (q.containsKey("value") || q.containsKey("clear")) {
+				throw new BadRequest("'value' and 'clear' need a 'key'");
+			}
+			StringBuilder sb = new StringBuilder("{\"properties\":{");
+			boolean first = true;
+			for (String k : new java.util.TreeSet<>(System.getProperties().stringPropertyNames())) {
+				if (syspropAllowed(k)) {
+					sb.append(first ? "" : ",").append('"').append(jsonEscape(k)).append("\":\"")
+							.append(jsonEscape(System.getProperty(k))).append('"');
+					first = false;
+				}
+			}
+			return sb.append("},\"allowed\":").append(allow).append('}').toString();
+		}
+		if (!syspropAllowed(key)) {
+			throw new BadRequest("'" + key + "' is not a property the bridge reads or sets; allowed: prefixes "
+					+ java.util.Arrays.toString(SYSPROP_PREFIXES) + ", keys " + java.util.Arrays.toString(SYSPROP_KEYS));
+		}
+		boolean clear = boolArg(q, "clear", false);
+		String value = q.get("value");
+		if (clear && value != null) {
+			throw new BadRequest("give 'value' or 'clear', not both");
+		}
+		String old;
+		if (clear) {
+			old = System.clearProperty(key);
+		} else if (value != null) {
+			old = System.setProperty(key, value);
+			LG.warn("debug bridge set system property {}={} (was {})", key, value, old);
+		} else {
+			return "{\"key\":\"" + jsonEscape(key) + "\",\"value\":" + jstr(System.getProperty(key)) + "}";
+		}
+		if (clear) {
+			LG.warn("debug bridge cleared system property {} (was {})", key, old);
+		}
+		String now = System.getProperty(key);
+		return "{\"key\":\"" + jsonEscape(key) + "\",\"old\":" + jstr(old) + ",\"value\":" + jstr(now)
+				+ ",\"changed\":" + !java.util.Objects.equals(old, now)
+				+ ",\"note\":\"takes effect where the client reads it per use; a switch read once (at connect) needs a"
+				+ " reconnect\"}";
+	}
+
+	private static String jstr(String s) {
+		return s == null ? "null" : "\"" + jsonEscape(s) + "\"";
+	}
+
 	private static String handleLog(HttpExchange ex) {
 		Map<String, String> q = query(ex);
 		int lines = intArg(q, "lines", 200);

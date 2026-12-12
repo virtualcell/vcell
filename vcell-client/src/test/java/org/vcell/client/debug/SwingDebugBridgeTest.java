@@ -92,6 +92,129 @@ public class SwingDebugBridgeTest {
 	}
 
 	@Test
+	public void syspropReadsAndSetsOnlyFeatureSwitchesAndReportsTheOldValue() {
+		String key = "vcell.desktop.bridgeTest.switch";
+		try {
+			for (String refused : List.of("user.home", "vcell.debugBridge", "vcell.apihost", "vcell.desktop.")) {
+				SwingDebugBridge.BadRequest e = assertThrows(SwingDebugBridge.BadRequest.class,
+						() -> SwingDebugBridge.sysprop(Map.of("key", refused, "value", "x")), refused);
+				assertTrue(e.getMessage().contains("not a property"), e.getMessage());
+			}
+			assertThrows(SwingDebugBridge.BadRequest.class, () -> SwingDebugBridge.sysprop(Map.of("key", "user.home")));
+			String set = SwingDebugBridge.sysprop(Map.of("key", key, "value", "true"));
+			assertTrue(set.contains("\"old\":null") && set.contains("\"value\":\"true\"") && set.contains("\"changed\":true"), set);
+			assertEquals("true", System.getProperty(key));
+			String flip = SwingDebugBridge.sysprop(Map.of("key", key, "value", "false"));
+			assertTrue(flip.contains("\"old\":\"true\"") && flip.contains("\"value\":\"false\""), flip);
+			assertTrue(SwingDebugBridge.sysprop(Map.of()).contains("\"" + key + "\":\"false\""));
+			String cleared = SwingDebugBridge.sysprop(Map.of("key", key, "clear", "true"));
+			assertTrue(cleared.contains("\"old\":\"false\"") && cleared.contains("\"value\":null"), cleared);
+			assertEquals(null, System.getProperty(key));
+			assertTrue(SwingDebugBridge.syspropAllowed("vcell.fieldViewer.enabled"));
+			assertFalse(SwingDebugBridge.syspropAllowed("vcell.fieldViewer.port"));
+		} finally {
+			System.clearProperty(key);
+		}
+	}
+
+	@Test
+	public void anEditThatOpensAModalDialogReturnsPendingInsteadOfHanging() throws Exception {
+		assumeFalse(GraphicsEnvironment.isHeadless(), "needs a (non-headless) toolkit to show a dialog");
+		java.util.concurrent.CountDownLatch modelReturned = new java.util.concurrent.CountDownLatch(1);
+		// as BioModelEditorSpeciesTableModel does for a vetoed name: an error dialog from inside setValueAt
+		javax.swing.table.DefaultTableModel model = new javax.swing.table.DefaultTableModel(new Object[][] { { "s0" } },
+				new Object[] { "Name" }) {
+			@Override
+			public void setValueAt(Object value, int row, int column) {
+				javax.swing.JOptionPane.showMessageDialog(null, "'" + value + "' is not a valid name", "Bridge Test Error",
+						javax.swing.JOptionPane.ERROR_MESSAGE);
+				modelReturned.countDown();
+			}
+		};
+		javax.swing.JTable table = onEdt(() -> new javax.swing.JTable(model));
+		String id = SwingInspector.idFor(table);
+		com.sun.net.httpserver.HttpServer server = com.sun.net.httpserver.HttpServer
+				.create(new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), 0), 0);
+		SwingDebugBridge.route(server, "/setCell", SwingDebugBridge.ACT,
+				ex -> "{\"set\":" + SwingInspector.setCell(id, 0, 0, "1 bad name") + "}");
+		server.setExecutor(java.util.concurrent.Executors.newCachedThreadPool());
+		server.start();
+		try {
+			long t0 = System.nanoTime();
+			java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(
+					"http://127.0.0.1:" + server.getAddress().getPort() + "/setCell").openConnection();
+			c.setReadTimeout(15_000);
+			assertEquals(200, c.getResponseCode());
+			String body = new String(c.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+			long ms = (System.nanoTime() - t0) / 1_000_000;
+			assertTrue(ms < 5_000, "returned in " + ms + " ms");
+			assertTrue(body.startsWith("{\"pending\":true"), body);
+			assertTrue(body.contains("\"title\":\"Bridge Test Error\"") && body.contains("is not a valid name")
+					&& body.contains("\"text\":\"OK\""), body);
+			assertEquals(1, modelReturned.getCount(), "the edit is still inside its dialog");
+			// answered, the edit finishes
+			javax.swing.AbstractButton ok = onEdt(() -> BridgeDialogs.target("Bridge Test Error", "OK"));
+			assertTrue(SwingInspector.click(SwingInspector.idFor(ok)));
+			assertTrue(modelReturned.await(5, java.util.concurrent.TimeUnit.SECONDS), "the edit finished once answered");
+		} finally {
+			server.stop(0);
+			onEdt(() -> {
+				for (java.awt.Window w : java.awt.Window.getWindows()) {
+					if (w instanceof java.awt.Dialog && "Bridge Test Error".equals(((java.awt.Dialog) w).getTitle())) {
+						w.dispose();
+					}
+				}
+				return null;
+			});
+		}
+	}
+
+	@Test
+	public void answerPressesTheButtonOfTheNamedDialogWhenTwoHaveTheSameLabel() throws Exception {
+		assumeFalse(GraphicsEnvironment.isHeadless(), "needs a (non-headless) toolkit to show a dialog");
+		java.util.concurrent.atomic.AtomicInteger first = new java.util.concurrent.atomic.AtomicInteger();
+		java.util.concurrent.atomic.AtomicInteger second = new java.util.concurrent.atomic.AtomicInteger();
+		javax.swing.JDialog[] d = onEdt(() -> new javax.swing.JDialog[] { dialog("Confirm", "Delete A?", first),
+				dialog("Confirm", "Delete B?", second) });
+		try {
+			String listed = onEdt(BridgeDialogs::listJson);
+			assertTrue(listed.contains("Delete A?") && listed.contains("Delete B?"), listed);
+			SwingDebugBridge.BadRequest both = assertThrows(SwingDebugBridge.BadRequest.class,
+					() -> onEdt(() -> BridgeDialogs.target("Confirm", "OK")));
+			assertTrue(both.getMessage().contains("2 open dialogs match 'Confirm'"), both.getMessage());
+			SwingDebugBridge.BadRequest none = assertThrows(SwingDebugBridge.BadRequest.class,
+					() -> onEdt(() -> BridgeDialogs.target(SwingInspector.idFor(d[1]), "Yes")));
+			assertTrue(none.getMessage().contains("its buttons: [OK, Cancel]"), none.getMessage());
+			javax.swing.AbstractButton ok = onEdt(() -> BridgeDialogs.target(SwingInspector.idFor(d[1]), "ok"));
+			assertTrue(SwingInspector.click(SwingInspector.idFor(ok)));
+			onEdt(() -> null);
+			onEdt(() -> null);
+			assertEquals(0, first.get());
+			assertEquals(1, second.get());
+		} finally {
+			onEdt(() -> {
+				d[0].dispose();
+				d[1].dispose();
+				return null;
+			});
+		}
+	}
+
+	private static javax.swing.JDialog dialog(String title, String message, java.util.concurrent.atomic.AtomicInteger okCount) {
+		javax.swing.JDialog d = new javax.swing.JDialog((java.awt.Frame) null, title, false);
+		JPanel buttons = new JPanel();
+		JButton ok = new JButton("OK");
+		ok.addActionListener(e -> okCount.incrementAndGet());
+		buttons.add(ok);
+		buttons.add(new JButton("Cancel"));
+		d.getContentPane().add(new JLabel(message), java.awt.BorderLayout.CENTER);
+		d.getContentPane().add(buttons, java.awt.BorderLayout.SOUTH);
+		d.pack();
+		d.setVisible(true);
+		return d;
+	}
+
+	@Test
 	public void regexTellsSignedInFromNotSignedIn() {
 		BridgeScope.Criteria signedIn = new BridgeScope.Criteria(null, null, null, null, Pattern.compile("^Signed in as "));
 		assertTrue(signedIn.matches(new JLabel("Signed in as schaff")));

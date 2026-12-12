@@ -27,11 +27,9 @@ import java.awt.event.FocusListener;
 import java.awt.event.InputEvent;
 import java.awt.image.BufferedImage;
 import java.io.File;
-import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
 import java.util.LinkedList;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 import javax.imageio.ImageIO;
@@ -2284,7 +2282,7 @@ public final class SwingInspector {
 		return drawn instanceof AbstractButton && ((AbstractButton) drawn).isSelected();
 	}
 
-	private static String jsonStrings(List<String> values) {
+	static String jsonStrings(List<String> values) {
 		StringBuilder sb = new StringBuilder("[");
 		for (int i = 0; i < values.size(); i++) {
 			sb.append(i > 0 ? "," : "").append('"').append(escape(values.get(i))).append('"');
@@ -3415,26 +3413,101 @@ public final class SwingInspector {
 		if (SwingUtilities.isEventDispatchThread()) {
 			return supplier.get();
 		}
-		final AtomicReference<T> result = new AtomicReference<>();
-		final AtomicReference<Throwable> error = new AtomicReference<>();
-		try {
-			SwingUtilities.invokeAndWait(() -> {
-				try {
-					result.set(supplier.get());
-				} catch (Throwable t) {
-					error.set(t);
+		// Not invokeAndWait: when the task reaches app code that opens a modal dialog (a vetoed table edit shows
+		// one from inside setValueAt), the task runs that dialog's event loop and returns only when someone answers
+		// it - and invokeAndWait would hold this bridge thread, and so the caller, until then. Instead, notice the
+		// new modal dialog and let the caller have it (BlockedByModal); the task finishes when the dialog closes.
+		java.util.Set<Window> modalsBefore = showingModals();
+		java.util.concurrent.FutureTask<T> task = new java.util.concurrent.FutureTask<>(supplier::get);
+		SwingUtilities.invokeLater(task);
+		long start = System.nanoTime();
+		long blockedSince = 0;
+		while (true) {
+			try {
+				return task.get(POLL_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+			} catch (java.util.concurrent.TimeoutException e) {
+				long now = System.nanoTime();
+				Window modal = newModal(modalsBefore);
+				if (modal == null) {
+					blockedSince = 0;
+				} else if (blockedSince == 0) {
+					blockedSince = now;
+				} else if (now - blockedSince >= MODAL_GRACE_MS * 1_000_000L) {
+					throw new BlockedByModal(modal);
 				}
-			});
-		} catch (InterruptedException e) {
-			Thread.currentThread().interrupt();
-			throw new RuntimeException("interrupted waiting on EDT", e);
-		} catch (InvocationTargetException e) {
-			throw new RuntimeException(e.getCause());
+				if (now - start >= EDT_LIMIT_MS * 1_000_000L) {
+					throw new EdtBusy(EDT_LIMIT_MS);
+				}
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+				throw new RuntimeException("interrupted waiting on EDT", e);
+			} catch (java.util.concurrent.ExecutionException e) {
+				throw new RuntimeException(e.getCause());
+			}
 		}
-		if (error.get() != null) {
-			throw new RuntimeException(error.get());
+	}
+
+	/** How often a caller waiting on the event thread looks for a modal dialog the task opened. */
+	private static final long POLL_MS = 50;
+	/** How long a new modal dialog must be showing, with the task still not done, before the caller gives up waiting. */
+	private static final long MODAL_GRACE_MS = 300;
+	/** The longest any request waits for the event thread: past it, the event thread is stuck, and the reply says so. */
+	static final long EDT_LIMIT_MS = 30_000;
+
+	/**
+	 * The event-thread task opened a modal dialog and is inside it, waiting for an answer. Not a failure: an action
+	 * reports it as pending, with the dialog, so the caller can read it and answer it ({@code /dialogs}, {@code /answer}).
+	 */
+	static final class BlockedByModal extends RuntimeException {
+		final transient Window dialog;
+
+		BlockedByModal(Window dialog) {
+			super("waiting for a modal dialog to be answered", null, false, false);
+			this.dialog = dialog;
 		}
-		return result.get();
+	}
+
+	/** The event thread did not run a request in {@link #EDT_LIMIT_MS}: it is busy (or stuck) with something else. */
+	static final class EdtBusy extends RuntimeException {
+		EdtBusy(long ms) {
+			super("the event thread did not run this request within " + ms + " ms; it is busy in: " + edtTop(), null,
+					false, false);
+		}
+	}
+
+	/** The top of the event thread's stack, to say what it is doing instead. */
+	static String edtTop() {
+		for (java.util.Map.Entry<Thread, StackTraceElement[]> e : Thread.getAllStackTraces().entrySet()) {
+			if (e.getKey().getName().startsWith("AWT-EventQueue")) {
+				StringBuilder sb = new StringBuilder();
+				StackTraceElement[] st = e.getValue();
+				for (int i = 0; i < Math.min(6, st.length); i++) {
+					sb.append(i == 0 ? "" : " < ").append(st[i]);
+				}
+				return sb.toString();
+			}
+		}
+		return "(no event thread found)";
+	}
+
+	/** The modal dialogs showing now. Safe off the event thread: it only reads. */
+	static java.util.Set<Window> showingModals() {
+		java.util.Set<Window> out = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+		for (Window w : Window.getWindows()) {
+			if (w instanceof java.awt.Dialog && ((java.awt.Dialog) w).isModal() && w.isShowing()) {
+				out.add(w);
+			}
+		}
+		return out;
+	}
+
+	private static Window newModal(java.util.Set<Window> before) {
+		for (Window w : showingModals()) {
+			if (!before.contains(w)) {
+				return w;
+			}
+		}
+		return null;
 	}
 
 	private static void comma(StringBuilder sb) {
