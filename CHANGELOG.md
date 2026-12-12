@@ -14,6 +14,15 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+### Added
+- Desktop: with the new exports switch on (`vcell.desktop.dataV2.exports`; installer gate
+  `VCELL_DATAV2_EXPORTS_ENABLED`, on for dev only; stage and prod follow the prod decision), an export
+  of a simulation's results as a table (CSV, HDF5) or a volume (NRRD, UCD, VTK, PLY) is sent to
+  `POST /api/v2/data/exports/{format}` instead of RPC, its progress comes from
+  the `/api/v2` event feed (and `GET /api/v2/data/exports/{id}` when the feed is silent), and the file is streamed
+  to disk through the signed-in session. Images and animations, N5 exports and exports of merged datasets keep the
+  old path for now.
+
 ## [8.3.12.01] - 2026-12-11
 
 **Highlights.** The server side of several more `/api/v2` areas: a species and reaction dictionary, post-processing

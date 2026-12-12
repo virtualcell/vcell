@@ -224,8 +224,12 @@ final class V2EventSession {
                     continue;
                 }
                 remember(text);
-            } else if (event instanceof ExportEvent export && export.getEventType() == ExportProgressType.EXPORT_COMPLETE) {
-                if (!completedExports.add(export.getJobID())) {
+            } else if (event instanceof ExportEvent export) {
+                // a final event once per export job: the feed's, or the one an X2 read stands for (ExportsV2Facade);
+                // nothing after it (a feed backlog read after an X2 read would put the row back to "in progress")
+                boolean isFinal = export.getEventType() == ExportProgressType.EXPORT_COMPLETE
+                        || export.getEventType() == ExportProgressType.EXPORT_FAILURE;
+                if (isFinal ? !completedExports.add(export.getJobID()) : completedExports.contains(export.getJobID())) {
                     continue;
                 }
             }

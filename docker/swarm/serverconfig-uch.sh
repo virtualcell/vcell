@@ -43,6 +43,7 @@ vcell_slurm_qos_pu=vcellpu
 #   VCELL_DATAV2_NONSPATIAL_ENABLED -> -Dvcell.desktop.dataV2.nonSpatial  (non-spatial results over /api/v2)
 #   VCELL_EVENTS_V2_ENABLED   -> -Dvcell.desktop.eventsV2     (signed-in events from /api/v2 only; v0 /events on demand)
 #   VCELL_IDENTITY_V2_ENABLED -> -Dvcell.desktop.identityV2   (the connection's user from /api/v2/users/me; legacy token on demand)
+#   VCELL_DATAV2_EXPORTS_ENABLED -> -Dvcell.desktop.dataV2.exports  (tables and volumes exported over /api/v2/data/exports, not RPC)
 #   VCELL_TIMESERIES_V2_ENABLED -> -Dvcell.desktop.dataV2.timeSeries (time plots, region statistics and line
 #                                  scans over API v2; docs/api-v2-time-series-design.md §6)
 #   VCELL_ERRORREPORTS_V2_ENABLED   -> -Dvcell.desktop.errorReportsV2  (error reports to /api/v2/support/error-reports)
@@ -59,7 +60,9 @@ vcell_slurm_qos_pu=vcellpu
 # and OFF for prod until the lead architect turns it on (design §0.1 (a)).
 # Error reports to /api/v2 (CD-118, lead architect 2026-12-10) likewise: on for dev and stage, OFF for prod
 # (which keeps v0's /contactus) until the release candidate decides.
-# The REL case sets all eight explicitly so prod's values stay visible and act as a kill switch: to turn one
+# Exports over /api/v2 (exports design §6): on for dev only; OFF for stage and prod until the endpoints and the
+# export mount are on there, decided with the prod default Dec 22-26 (Jim, 2026-12-11).
+# The REL case sets all nine explicitly so prod's values stay visible and act as a kill switch: to turn one
 # off (or on) for prod, change it there, then build and publish rel installers.
 #
 _client_fieldviewer_enabled=true
@@ -68,6 +71,7 @@ _client_datav2_viewerdata_enabled=true
 _client_datav2_nonspatial_enabled=true
 _client_events_v2_enabled=true
 _client_identity_v2_enabled=true
+_client_datav2_exports_enabled=true
 _client_timeseries_v2_enabled=false
 _client_errorreports_v2_enabled=true
 
@@ -84,6 +88,8 @@ case $VCELL_SITE in
 		_client_events_v2_enabled=false
 		# the user from /api/v2/users/me, the legacy token on demand (G8/G9): off for prod until the Dec 29 release candidate decides (2026-12-10)
 		_client_identity_v2_enabled=false
+		# exports over /api/v2 (exports design §6): off for prod until the prod decision, Dec 22-26 (Jim, 2026-12-11)
+		_client_datav2_exports_enabled=false
 		# time series over /api/v2: off for prod until the lead architect turns it on (design §0.1 (a))
 		_client_timeseries_v2_enabled=false
 		# error reports to /api/v2: off for prod until the Dec 29 release candidate decides (CD-118, 2026-12-10)
@@ -109,6 +115,9 @@ case $VCELL_SITE in
 		_site_port_offset=3
 		# time series over /api/v2: on for stage (lead architect, 2026-12-10)
 		_client_timeseries_v2_enabled=true
+		# exports over /api/v2: off for stage until its endpoints and export mount are on, with the prod default
+		# (Jim, 2026-12-11; decided Dec 22-26)
+		_client_datav2_exports_enabled=false
 		# VCELL_API_PORT_EXTERNAL=8081
 		VCELL_API_HOST_EXTERNAL=vcell-stage.cam.uchc.edu
 		VCELL_S3_EXPORT_BASEURL=https://vcell-stage.cam.uchc.edu
@@ -202,6 +211,7 @@ VCELL_DATAV2_VIEWERDATA_ENABLED=${_client_datav2_viewerdata_enabled}
 VCELL_DATAV2_NONSPATIAL_ENABLED=${_client_datav2_nonspatial_enabled}
 VCELL_EVENTS_V2_ENABLED=${_client_events_v2_enabled}
 VCELL_IDENTITY_V2_ENABLED=${_client_identity_v2_enabled}
+VCELL_DATAV2_EXPORTS_ENABLED=${_client_datav2_exports_enabled}
 VCELL_ERRORREPORTS_V2_ENABLED=${_client_errorreports_v2_enabled}
 VCELL_FENICS_ENABLED=${_client_fenics_enabled}
 VCELL_FIELDVIEWER_ENABLED=${_client_fieldviewer_enabled}
