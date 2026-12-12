@@ -23,9 +23,9 @@ public class AnnouncementTable extends Table {
 	/** the site the announcement is shown on; one row per site */
 	public final Field serverID   = new Field("serverID",   SQLDataType.varchar2_20,   "NOT NULL");
 	/**
-	 * the text. The writer limits it to 1,000 characters with no control characters but tab, line feed and carriage
-	 * return ({@code org.vcell.api.mapping.events.AnnouncementMapper}): at most 3 bytes of UTF-8 each, also once
-	 * JSON-escaped, so it always fits this column and its event's 4,000-byte payload
+	 * the text, stored as ASCII ({@link AsciiStoredText#encodeText}; {@link AnnouncementDbDriver}). The writer limits it
+	 * to 1,000 characters with no control characters but tab, line feed and carriage return, and refuses one whose
+	 * stored form, or its event's payload, is over 4,000 bytes ({@code org.vcell.api.mapping.events.AnnouncementMapper})
 	 */
 	public final Field message    = new Field("message",    SQLDataType.varchar2_4000, "NOT NULL");
 	/** the database clock ({@code current_timestamp}) at the last change */

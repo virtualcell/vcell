@@ -40,7 +40,7 @@ public class AnnouncementService {
     public AnnouncementEntry replace(String message) throws DataAccessException {
         String payload = EventLogPayloads.announcement(message);
         if (!EventLogPayloads.fits(payload)) {
-            // AnnouncementMapper's limit makes this impossible; refuse rather than store a change without its event
+            // AnnouncementMapper.validate refuses such a message first; refuse rather than store a change without its event
             throw new IllegalStateException("announcement event over " + EventLogPayloads.MAX_BYTES + " bytes");
         }
         try {
