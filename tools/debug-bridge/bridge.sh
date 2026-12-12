@@ -29,6 +29,10 @@
 #                                         carry one model value per column, so a script that
 #                                         names a column by index breaks on a reorder
 #   shot [window]               log [lines]      (shot takes ?scale/name/dir via replay)
+#   dialogs [--compact]         open dialogs: id, title, message text and buttons
+#   sysprop [key [value]] [--clear]   read or set a feature switch in the RUNNING client (old
+#                                 value reported); only vcell.desktop.*, vcell.fieldViewer.enabled,
+#                                 vcell.fenics.enabled. No key: the allowed ones that are set
 #   focusorder [window]         the window's TAB ORDER, audited in one call: controls Tab
 #                                 never reaches, steps out of reading order, stops on hidden
 #                                 or nameless components. Run it on every screen you test.
@@ -57,6 +61,10 @@
 #                                 (its visible text field is the hidden 'go to folder' one)
 #   setcell <selector> <row> <col> <value>   commit a value through the table's own model
 #                                         (what the cell editor calls on Enter)
+#   answer <dialog> <button>    press a button in ONE dialog: dialog = id (c23) or its title;
+#                                 two open dialogs with an OK each are told apart
+# An act that opens a modal dialog and waits in it (a vetoed edit's error) returns at once
+# with "pending":true and the dialog in "blockedBy"; answer it, and the act finishes.
 #   tab <selector> <index>      row <selector> <row>     rrow <selector> <row>
 #   expand <selector> <row> [true|false]                 drow <selector> <row>
 #   trow <selector> <row> [col]   dtrow <selector> <row> [col]   rtrow <selector> <row> [col]
@@ -151,6 +159,14 @@ esac
 case "$cmd" in
   health)    get health; echo ;;
   session)   get session | pretty ;;
+  dialogs)
+    if [ "${1:-}" = "--compact" ]; then get dialogs --data-urlencode "compact=1"; else get dialogs | pretty; fi ;;
+  answer)    get answer --data-urlencode "dialog=$1" --data-urlencode "button=$2" | pretty ;;
+  sysprop)
+    if [ $# -eq 0 ]; then get sysprop | pretty
+    elif [ "${2:-}" = "--clear" ]; then get sysprop --data-urlencode "key=$1" --data-urlencode "clear=true" | pretty
+    elif [ $# -ge 2 ]; then get sysprop --data-urlencode "key=$1" --data-urlencode "value=$2" | pretty
+    else get sysprop --data-urlencode "key=$1" | pretty; fi ;;
   windows)
     if [ "${1:-}" = "--compact" ]; then get windows --data-urlencode "compact=1"; else get windows | pretty; fi ;;
   tree)
