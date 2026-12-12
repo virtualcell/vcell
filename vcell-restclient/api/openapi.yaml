@@ -4,7 +4,10 @@ info:
     email: vcell_support@uchc.com
     name: VCell API Support
     url: https://vcell.org
-  description: VCell API
+  description: |-
+    VCell API. /api/v2 is designed to the VCell REST API style guide (docs/api-style-guide.md in https://github.com/virtualcell/vcell); /api/v1 is legacy.
+
+    **Transitional (RPC-shaped) operations.** Some /api/v2 operations are temporary ports of the desktop's legacy RPC calls, made so that the 2027-01-05 desktop makes no RPC call. Each is marked x-vcell-transitional: true and its description starts with "**Transitional (RPC-shaped).**". They are not the final shape of this API and not a precedent: do not model new endpoints on them, and do not add parameters, fields or capabilities to them. Each will be replaced by properly designed resources after the cutover (style guide §0).
   license:
     name: MIT
     url: http://opensource.org/licenses/MIT
@@ -24,7 +27,10 @@ tags:
   name: Images
 - description: "Simulations: start and stop runs, follow them, and list their jobs."
   name: Simulations
-- description: "Simulation data: the results of simulation runs."
+- description: "Simulation data: the results of simulation runs. Operations marked\
+    \ x-vcell-transitional (their description starts \"Transitional (RPC-shaped)\"\
+    ) are temporary ports of the desktop's RPC calls, not the final shape of this\
+    \ API. Do not model new endpoints on them or extend them (style guide §0)."
   name: Simulation data
 - description: "Exports of simulation results to files: create one, follow it, download\
     \ its file."
@@ -32,7 +38,10 @@ tags:
 - description: "Field data: a user's stored data sets and the documents that use them."
   name: Field data
 - description: "Dictionary: reference compounds, enzymes and proteins, and the reactions\
-    \ saved in BioModels you can read."
+    \ saved in BioModels you can read. Every operation here is transitional (RPC-shaped,\
+    \ x-vcell-transitional): a temporary port of the desktop's RPC calls, not the\
+    \ final shape of this API. Do not model new endpoints on them or extend them (style\
+    \ guide §0)."
   name: Dictionary
 - description: The signed-in user's account and own settings.
   name: Users & accounts
@@ -8582,17 +8591,10 @@ paths:
       x-accepts: application/json
   /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/fenics-bundle/file:
     get:
-      description: "Returns one file of a job's FEniCSx results bundle, by its path\
-        \ relative to the bundle, its bytes unchanged: a .vtu mesh as application/xml,\
-        \ the bundle's .zattrs, .zarray and .zgroup metadata as application/json,\
-        \ anything else (zlib-compressed array chunks) as application/octet-stream.\
-        \ A file the bundle does not have (yet) is 404 not-found: normal for a chunk\
-        \ a running solver has not written. Files over the server's size limit are\
-        \ 413. Readable by whoever can read the dataset's info. The ETag depends on\
-        \ the file's size and modification time: a written chunk never changes, while\
-        \ the bundle's manifest changes as a run writes. Desktop transport: the bundle's\
-        \ layout is the FEniCSx solver's, not a stable public contract; it may change\
-        \ with the solver."
+      description: |-
+        **Transitional (RPC-shaped).** Temporary port of RPC D9 `getFenicsBundleFile` for the 2027-01-05 RPC-free desktop cutover; not the final shape of this API. Do not copy this shape or add capabilities to it; see the style guide §0, "Transitional RPC-shaped operations".
+
+        Returns one file of a job's FEniCSx results bundle, by its path relative to the bundle, its bytes unchanged: a .vtu mesh as application/xml, the bundle's .zattrs, .zarray and .zgroup metadata as application/json, anything else (zlib-compressed array chunks) as application/octet-stream. A file the bundle does not have (yet) is 404 not-found: normal for a chunk a running solver has not written. Files over the server's size limit are 413. Readable by whoever can read the dataset's info. The ETag depends on the file's size and modification time: a written chunk never changes, while the bundle's manifest changes as a run writes. Desktop transport: the bundle's layout is the FEniCSx solver's, not a stable public contract; it may change with the solver.
       operationId: getFenicsBundleFile
       parameters:
       - description: The simulation.
@@ -8784,24 +8786,14 @@ paths:
       summary: Get one file of a job's FEniCSx results bundle
       tags:
       - Simulation data
+      x-vcell-transitional: true
       x-accepts: application/json
   /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/fenics-bundle/files/query:
     post:
-      description: "Returns files of a job's FEniCSx results bundle, by their paths\
-        \ relative to the bundle (1 to 256): for the longest prefix of the paths that\
-        \ fits in one reply (8 MB of files, the first file always), one entry per\
-        \ path in request order, without content where the bundle has no such file\
-        \ (yet); the client asks again for the rest. As an Arrow IPC stream (Accept:\
-        \ application/vnd.apache.arrow.stream; columns 'path' (string) and 'content'\
-        \ (binary, null when absent); the schema metadata carries vcell.rowCount,\
-        \ which a reader must check) or as JSON (the files in base64, within the JSON\
-        \ limit of bytes). A safe, side-effect-free query: POST only because its body\
-        \ may be long. Readable by whoever can read the dataset's info; not cached.\
-        \ Desktop transport: the bundle's layout is the FEniCSx solver's, not a stable\
-        \ public contract; it may change with the solver. Format: with no Accept header,\
-        \ or JSON and the Arrow stream at equal quality, the answer is JSON. A client\
-        \ that reads Arrow should send Accept: application/vnd.apache.arrow.stream\
-        \ alone (or rank JSON lower, for example application/json;q=0.5)."
+      description: |-
+        **Transitional (RPC-shaped).** Temporary port of RPC D12 `getFenicsBundleFiles` for the 2027-01-05 RPC-free desktop cutover; not the final shape of this API. Do not copy this shape or add capabilities to it; see the style guide §0, "Transitional RPC-shaped operations".
+
+        Returns files of a job's FEniCSx results bundle, by their paths relative to the bundle (1 to 256): for the longest prefix of the paths that fits in one reply (8 MB of files, the first file always), one entry per path in request order, without content where the bundle has no such file (yet); the client asks again for the rest. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; columns 'path' (string) and 'content' (binary, null when absent); the schema metadata carries vcell.rowCount, which a reader must check) or as JSON (the files in base64, within the JSON limit of bytes). A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset's info; not cached. Desktop transport: the bundle's layout is the FEniCSx solver's, not a stable public contract; it may change with the solver. Format: with no Accept header, or JSON and the Arrow stream at equal quality, the answer is JSON. A client that reads Arrow should send Accept: application/vnd.apache.arrow.stream alone (or rank JSON lower, for example application/json;q=0.5).
       operationId: queryFenicsBundleFiles
       parameters:
       - description: The simulation.
@@ -8975,20 +8967,15 @@ paths:
       summary: Get several files of a job's FEniCSx results bundle
       tags:
       - Simulation data
+      x-vcell-transitional: true
       x-content-type: application/json
       x-accepts: application/json
   /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/fenics-bundle/located-samples/query:
     post:
-      description: "Locates lab-frame points (1 to 4,096, x, y, z) in a moving FEniCSx\
-        \ mesh at each row (1 to 1,000), as the desktop locates them, and returns\
-        \ per answered row the cell each point fell in (its index, VTK type and vertices),\
-        \ the located cells' vertices with their positions in that row, and the arrays'\
-        \ values (0 to 16 arrays) at those vertices, for the longest prefix of the\
-        \ rows that fits in one reply's values and work; the client asks again for\
-        \ the rest. A safe, side-effect-free query: POST only because its body may\
-        \ be long. Readable by whoever can read the dataset's info; not cached. Desktop\
-        \ transport: the bundle's layout is the FEniCSx solver's, not a stable public\
-        \ contract; it may change with the solver."
+      description: |-
+        **Transitional (RPC-shaped).** Temporary port of RPC D10 `getFenicsBundleLocatedSamples` for the 2027-01-05 RPC-free desktop cutover; not the final shape of this API. Do not copy this shape or add capabilities to it; see the style guide §0, "Transitional RPC-shaped operations".
+
+        Locates lab-frame points (1 to 4,096, x, y, z) in a moving FEniCSx mesh at each row (1 to 1,000), as the desktop locates them, and returns per answered row the cell each point fell in (its index, VTK type and vertices), the located cells' vertices with their positions in that row, and the arrays' values (0 to 16 arrays) at those vertices, for the longest prefix of the rows that fits in one reply's values and work; the client asks again for the rest. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset's info; not cached. Desktop transport: the bundle's layout is the FEniCSx solver's, not a stable public contract; it may change with the solver.
       operationId: queryFenicsBundleLocatedSamples
       parameters:
       - description: The simulation.
@@ -9154,27 +9141,15 @@ paths:
       summary: Locate points in a job's moving FEniCSx mesh row by row
       tags:
       - Simulation data
+      x-vcell-transitional: true
       x-content-type: application/json
       x-accepts: application/json
   /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/fenics-bundle/samples/query:
     post:
-      description: "Returns, for each array (1 to 16, relative to the bundle, all\
-        \ of one row length), at each row (1 to 1,000), its values at the indices\
-        \ (1 to 65,536, strictly increasing), decoded on the server, for the longest\
-        \ prefix of the rows that fits in one reply (2^20 values for Arrow, the JSON\
-        \ limit for JSON); the client asks again for the rest. An unwritten row holds\
-        \ the array's fill value and is marked unwritten. As an Arrow IPC stream (Accept:\
-        \ application/vnd.apache.arrow.stream; one row per (array, answered row),\
-        \ array-major, with columns 'array' (int32, an index into arrays), 'row' (int32),\
-        \ 'written' (bool) and 'values' (fixed-size list of float64, one per index);\
-        \ the schema metadata carries vcell.arrays, vcell.indices and vcell.rowCount,\
-        \ which a reader must check) or as JSON. A safe, side-effect-free query: POST\
-        \ only because its body may be long. Readable by whoever can read the dataset's\
-        \ info; not cached. Desktop transport: the bundle's layout is the FEniCSx\
-        \ solver's, not a stable public contract; it may change with the solver. Format:\
-        \ with no Accept header, or JSON and the Arrow stream at equal quality, the\
-        \ answer is JSON. A client that reads Arrow should send Accept: application/vnd.apache.arrow.stream\
-        \ alone (or rank JSON lower, for example application/json;q=0.5)."
+      description: |-
+        **Transitional (RPC-shaped).** Temporary port of RPC D11 `getFenicsBundleSamples` for the 2027-01-05 RPC-free desktop cutover; not the final shape of this API. Do not copy this shape or add capabilities to it; see the style guide §0, "Transitional RPC-shaped operations".
+
+        Returns, for each array (1 to 16, relative to the bundle, all of one row length), at each row (1 to 1,000), its values at the indices (1 to 65,536, strictly increasing), decoded on the server, for the longest prefix of the rows that fits in one reply (2^20 values for Arrow, the JSON limit for JSON); the client asks again for the rest. An unwritten row holds the array's fill value and is marked unwritten. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one row per (array, answered row), array-major, with columns 'array' (int32, an index into arrays), 'row' (int32), 'written' (bool) and 'values' (fixed-size list of float64, one per index); the schema metadata carries vcell.arrays, vcell.indices and vcell.rowCount, which a reader must check) or as JSON. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset's info; not cached. Desktop transport: the bundle's layout is the FEniCSx solver's, not a stable public contract; it may change with the solver. Format: with no Accept header, or JSON and the Arrow stream at equal quality, the answer is JSON. A client that reads Arrow should send Accept: application/vnd.apache.arrow.stream alone (or rank JSON lower, for example application/json;q=0.5).
       operationId: queryFenicsBundleSamples
       parameters:
       - description: The simulation.
@@ -9351,6 +9326,7 @@ paths:
       summary: Get some values of some arrays of a job's FEniCSx results bundle
       tags:
       - Simulation data
+      x-vcell-transitional: true
       x-content-type: application/json
       x-accepts: application/json
   /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/field-values:
@@ -9985,14 +9961,10 @@ paths:
       x-accepts: application/json
   /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/langevin-trajectory:
     get:
-      description: "Returns the trajectory of the first run of a job's SpringSaLaD\
-        \ (Langevin) results as the solver wrote it (the viewer file: per saved frame,\
-        \ every site's id, radius, color and position, and the links between sites;\
-        \ docs/salad-3d-renderer-design.md §5 describes the format). The dataset's\
-        \ info.outputs.langevinTrajectory says whether it has one. Readable by whoever\
-        \ can read the dataset's info. A file longer than one response may carry is\
-        \ 413. The ETag depends on the file; send it back in If-None-Match to get\
-        \ 304 while it has not changed."
+      description: |-
+        **Transitional (RPC-shaped).** Temporary port of RPC D8 `getLangevinTrajectory` for the 2027-01-05 RPC-free desktop cutover; not the final shape of this API. Do not copy this shape or add capabilities to it; see the style guide §0, "Transitional RPC-shaped operations".
+
+        Returns the trajectory of the first run of a job's SpringSaLaD (Langevin) results as the solver wrote it (the viewer file: per saved frame, every site's id, radius, color and position, and the links between sites; docs/salad-3d-renderer-design.md §5 describes the format). The dataset's info.outputs.langevinTrajectory says whether it has one. Readable by whoever can read the dataset's info. A file longer than one response may carry is 413. The ETag depends on the file; send it back in If-None-Match to get 304 while it has not changed.
       operationId: getLangevinTrajectory
       parameters:
       - description: The simulation.
@@ -10166,16 +10138,14 @@ paths:
       summary: Get a SpringSaLaD run's trajectory file
       tags:
       - Simulation data
+      x-vcell-transitional: true
       x-accepts: "application/problem+json,text/plain; charset=utf-8"
   /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/langevin-trajectory/site-ids:
     get:
-      description: "Returns the SiteIDs.csv the solver wrote beside the trajectory\
-        \ of the first run: one line per site, '<siteId>,<Molecule> Site <n> SiteType\
-        \ <Type>'. The dataset's info.outputs.langevinSiteIds says whether it has\
-        \ one; runs from before the solver saved it have none (404), and a client\
-        \ then shows the sites unnamed. Readable by whoever can read the dataset's\
-        \ info. The ETag depends on the file; send it back in If-None-Match to get\
-        \ 304 while it has not changed."
+      description: |-
+        **Transitional (RPC-shaped).** Temporary port of RPC D8 `getLangevinTrajectory` (its site ids) for the 2027-01-05 RPC-free desktop cutover; not the final shape of this API. Do not copy this shape or add capabilities to it; see the style guide §0, "Transitional RPC-shaped operations".
+
+        Returns the SiteIDs.csv the solver wrote beside the trajectory of the first run: one line per site, '<siteId>,<Molecule> Site <n> SiteType <Type>'. The dataset's info.outputs.langevinSiteIds says whether it has one; runs from before the solver saved it have none (404), and a client then shows the sites unnamed. Readable by whoever can read the dataset's info. The ETag depends on the file; send it back in If-None-Match to get 304 while it has not changed.
       operationId: getLangevinSiteIds
       parameters:
       - description: The simulation.
@@ -10350,6 +10320,7 @@ paths:
       summary: Get the names of a SpringSaLaD trajectory's sites
       tags:
       - Simulation data
+      x-vcell-transitional: true
       x-accepts: "application/problem+json,text/csv; charset=utf-8"
   /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/line-scan/query:
     post:
@@ -10736,13 +10707,10 @@ paths:
       x-accepts: application/json
   /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId}/chombo-file:
     get:
-      description: "Returns the Chombo results' mesh file (.mesh.hdf5) unchanged,\
-        \ as application/x-hdf5, for the desktop to read with VCell's own Chombo mesh\
-        \ reader (docs/api-v2-3d-viewer-data-design.md VD-4): the Chombo mesh getMesh\
-        \ does not serve. The format is the retired Chombo solver's. Files over the\
-        \ server's size limit are 413. Readable by whoever can read the dataset's\
-        \ info. The ETag depends on the file's size and modification time; send it\
-        \ back in If-None-Match to get 304 while it has not changed."
+      description: |-
+        **Transitional (RPC-shaped).** Temporary port of RPC D5 `getMesh` (Chombo meshes) for the 2027-01-05 RPC-free desktop cutover; not the final shape of this API. Do not copy this shape or add capabilities to it; see the style guide §0, "Transitional RPC-shaped operations".
+
+        Returns the Chombo results' mesh file (.mesh.hdf5) unchanged, as application/x-hdf5, for the desktop to read with VCell's own Chombo mesh reader (docs/api-v2-3d-viewer-data-design.md VD-4): the Chombo mesh getMesh does not serve. The format is the retired Chombo solver's. Files over the server's size limit are 413. Readable by whoever can read the dataset's info. The ETag depends on the file's size and modification time; send it back in If-None-Match to get 304 while it has not changed.
       operationId: getChomboMeshFile
       parameters:
       - description: The simulation.
@@ -10923,6 +10891,7 @@ paths:
       summary: Get the mesh file of a job's Chombo results
       tags:
       - Simulation data
+      x-vcell-transitional: true
       x-accepts: "application/problem+json,application/x-hdf5"
   /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId}/membrane-elements:
     get:
@@ -11338,12 +11307,10 @@ paths:
       x-accepts: application/json
   /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/nfsim-species:
     get:
-      description: "Returns the species an NFSim (rule-based) run listed at its end,\
-        \ each with its count, in the order the run listed them. The dataset's info.outputs.nfsimMolecularConfigurations\
-        \ says whether it has them. Readable by whoever can read the dataset's info.\
-        \ A list whose file is longer than one response may carry is 413. The ETag\
-        \ depends on the file; send it back in If-None-Match to get 304 while it has\
-        \ not changed."
+      description: |-
+        **Transitional (RPC-shaped).** Temporary port of RPC D25 `getNFSimMolecularConfigurations` for the 2027-01-05 RPC-free desktop cutover; not the final shape of this API. Do not copy this shape or add capabilities to it; see the style guide §0, "Transitional RPC-shaped operations".
+
+        Returns the species an NFSim (rule-based) run listed at its end, each with its count, in the order the run listed them. The dataset's info.outputs.nfsimMolecularConfigurations says whether it has them. Readable by whoever can read the dataset's info. A list whose file is longer than one response may carry is 413. The ETag depends on the file; send it back in If-None-Match to get 304 while it has not changed.
       operationId: getNfsimSpecies
       parameters:
       - description: The simulation.
@@ -11518,6 +11485,7 @@ paths:
       summary: Get an NFSim run's species at its end
       tags:
       - Simulation data
+      x-vcell-transitional: true
       x-accepts: application/json
   /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/particles:
     get:
@@ -11748,14 +11716,10 @@ paths:
       x-accepts: application/json
   /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/post-processing:
     get:
-      description: "Returns the post-processing results a run saved (info.outputs.postProcessing\
-        \ is true): the post-processing times, every statistic channel with its value\
-        \ at each of those times, and each image variable's grid (sizes, origin, extent).\
-        \ The post-processing times can differ from info.times; the images and time\
-        \ series of the post-processing results are indexed by these. Readable by\
-        \ whoever can read the dataset's info. The ETag depends on the post-processing\
-        \ file; send it back in If-None-Match to get 304 while it has not changed.\
-        \ Statistics too many for one response are read a page at a time with statisticsFromTimeIndex."
+      description: |-
+        **Transitional (RPC-shaped).** Temporary port of RPC D18 `doDataOperation` (`DataProcessingOutputInfoOP`) for the 2027-01-05 RPC-free desktop cutover; not the final shape of this API. Do not copy this shape or add capabilities to it; see the style guide §0, "Transitional RPC-shaped operations".
+
+        Returns the post-processing results a run saved (info.outputs.postProcessing is true): the post-processing times, every statistic channel with its value at each of those times, and each image variable's grid (sizes, origin, extent). The post-processing times can differ from info.times; the images and time series of the post-processing results are indexed by these. Readable by whoever can read the dataset's info. The ETag depends on the post-processing file; send it back in If-None-Match to get 304 while it has not changed. Statistics too many for one response are read a page at a time with statisticsFromTimeIndex.
       operationId: getPostProcessingInfo
       parameters:
       - description: The simulation.
@@ -11954,21 +11918,14 @@ paths:
       summary: "Get a job's post-processing results: times, statistics, images"
       tags:
       - Simulation data
+      x-vcell-transitional: true
       x-accepts: application/json
   /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/post-processing/images/{variable}:
     get:
-      description: "Returns every pixel's value of a post-processing image variable\
-        \ at one post-processing time (timeIndex, an index into …/post-processing's\
-        \ times, not info.times), x fastest, then y, then z, as the desktop's post-processing\
-        \ viewer reads it. As an Arrow IPC stream (one non-nullable float64 column\
-        \ 'value'; schema metadata vcell.variable, vcell.timeIndex, vcell.time, vcell.valuesVersion\
-        \ and vcell.rowCount, which a reader must check) or JSON, up to the JSON limit\
-        \ of values. Readable by whoever can read the dataset's info. The ETag depends\
-        \ on the post-processing file, the variable, the time and the representation;\
-        \ send it back in If-None-Match to get 304 while they have not changed. Format:\
-        \ with no Accept header, or JSON and the Arrow stream at equal quality, the\
-        \ answer is JSON. A client that reads Arrow should send Accept: application/vnd.apache.arrow.stream\
-        \ alone (or rank JSON lower, for example application/json;q=0.5)."
+      description: |-
+        **Transitional (RPC-shaped).** Temporary port of RPC D18 `doDataOperation` (`DataProcessingOutputDataValuesOP`) for the 2027-01-05 RPC-free desktop cutover; not the final shape of this API. Do not copy this shape or add capabilities to it; see the style guide §0, "Transitional RPC-shaped operations".
+
+        Returns every pixel's value of a post-processing image variable at one post-processing time (timeIndex, an index into …/post-processing's times, not info.times), x fastest, then y, then z, as the desktop's post-processing viewer reads it. As an Arrow IPC stream (one non-nullable float64 column 'value'; schema metadata vcell.variable, vcell.timeIndex, vcell.time, vcell.valuesVersion and vcell.rowCount, which a reader must check) or JSON, up to the JSON limit of values. Readable by whoever can read the dataset's info. The ETag depends on the post-processing file, the variable, the time and the representation; send it back in If-None-Match to get 304 while they have not changed. Format: with no Accept header, or JSON and the Arrow stream at equal quality, the answer is JSON. A client that reads Arrow should send Accept: application/vnd.apache.arrow.stream alone (or rank JSON lower, for example application/json;q=0.5).
       operationId: getPostProcessingImage
       parameters:
       - description: The simulation.
@@ -12177,23 +12134,14 @@ paths:
       summary: Get a post-processing image at one post-processing time
       tags:
       - Simulation data
+      x-vcell-transitional: true
       x-accepts: application/json
   /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/post-processing/time-series/query:
     post:
-      description: "Returns, for each image variable of the body (1 to 16) and each\
-        \ of its pixel indices (at most 65,536 in all; x fastest, then y, then z),\
-        \ its values at the post-processing times of the window (fromTimeIndex to\
-        \ toTimeIndex, every step-th; indexes into …/post-processing's times), as\
-        \ the desktop's post-processing time plots read them. As an Arrow IPC stream\
-        \ (one row per time; a float64 column 'time', then one float64 column per\
-        \ variable and index named '<variable>[<index>]'; schema metadata vcell.columns\
-        \ (the JSON list of {variable, index}), vcell.timeIndexes and vcell.rowCount,\
-        \ which a reader must check) or JSON. A safe, side-effect-free query: POST\
-        \ only because its body may be long (at most 64 KB). Readable by whoever can\
-        \ read the dataset's info; not cached. Format: with no Accept header, or JSON\
-        \ and the Arrow stream at equal quality, the answer is JSON. A client that\
-        \ reads Arrow should send Accept: application/vnd.apache.arrow.stream alone\
-        \ (or rank JSON lower, for example application/json;q=0.5)."
+      description: |-
+        **Transitional (RPC-shaped).** Temporary port of RPC D18 `doDataOperation` (`DataProcessingOutputTimeSeriesOP`) for the 2027-01-05 RPC-free desktop cutover; not the final shape of this API. Do not copy this shape or add capabilities to it; see the style guide §0, "Transitional RPC-shaped operations".
+
+        Returns, for each image variable of the body (1 to 16) and each of its pixel indices (at most 65,536 in all; x fastest, then y, then z), its values at the post-processing times of the window (fromTimeIndex to toTimeIndex, every step-th; indexes into …/post-processing's times), as the desktop's post-processing time plots read them. As an Arrow IPC stream (one row per time; a float64 column 'time', then one float64 column per variable and index named '<variable>[<index>]'; schema metadata vcell.columns (the JSON list of {variable, index}), vcell.timeIndexes and vcell.rowCount, which a reader must check) or JSON. A safe, side-effect-free query: POST only because its body may be long (at most 64 KB). Readable by whoever can read the dataset's info; not cached. Format: with no Accept header, or JSON and the Arrow stream at equal quality, the answer is JSON. A client that reads Arrow should send Accept: application/vnd.apache.arrow.stream alone (or rank JSON lower, for example application/json;q=0.5).
       operationId: queryPostProcessingTimeSeries
       parameters:
       - description: The simulation.
@@ -12375,6 +12323,7 @@ paths:
       summary: Get post-processing image values at pixels over post-processing times
       tags:
       - Simulation data
+      x-vcell-transitional: true
       x-content-type: application/json
       x-accepts: application/json
   /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/region-statistics/query:
@@ -12594,26 +12543,10 @@ paths:
       x-accepts: application/json
   /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/tables/{table}:
     get:
-      description: "Returns one table of a job's non-spatial results (ODE, stochastic,\
-        \ rule-based and Langevin results: the dataset's info.format is 'nonspatial'):\
-        \ 'values', the results table, or a table of a Langevin batch run ('mean',\
-        \ 'min', 'max', 'std-dev', 'cluster-counts', 'cluster-mean', 'cluster-overall').\
-        \ The dataset's info.outputs.tables lists the tables it has. Data columns\
-        \ carry their stored values; function columns carry only their expression\
-        \ (of the data columns), which the client evaluates row by row. As an Arrow\
-        \ IPC stream (Accept: application/vnd.apache.arrow.stream; one non-nullable\
-        \ float64 column per data column, in order, with the field metadata vcell.displayName\
-        \ and, for sensitivity columns, vcell.parameterName; the schema metadata carries\
-        \ vcell.table, vcell.tableVersion, vcell.modified, vcell.columns (the JSON\
-        \ list of every column without values) and vcell.rowCount, which a reader\
-        \ must check) or as JSON, up to the JSON limit of values (413 above it). A\
-        \ table with more values than one response may carry is 413: export it instead.\
-        \ Readable by whoever can read the dataset's info. The ETag depends on the\
-        \ table's files and the representation; send it back in If-None-Match to get\
-        \ 304 while they have not changed. Format: with no Accept header, or JSON\
-        \ and the Arrow stream at equal quality, the answer is JSON. A client that\
-        \ reads Arrow should send Accept: application/vnd.apache.arrow.stream alone\
-        \ (or rank JSON lower, for example application/json;q=0.5)."
+      description: |-
+        **Transitional (RPC-shaped).** Temporary port of RPC D6 `getODEData` and D7 `getLangevinBatchResultSet` for the 2027-01-05 RPC-free desktop cutover; not the final shape of this API. Do not copy this shape or add capabilities to it; see the style guide §0, "Transitional RPC-shaped operations".
+
+        Returns one table of a job's non-spatial results (ODE, stochastic, rule-based and Langevin results: the dataset's info.format is 'nonspatial'): 'values', the results table, or a table of a Langevin batch run ('mean', 'min', 'max', 'std-dev', 'cluster-counts', 'cluster-mean', 'cluster-overall'). The dataset's info.outputs.tables lists the tables it has. Data columns carry their stored values; function columns carry only their expression (of the data columns), which the client evaluates row by row. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one non-nullable float64 column per data column, in order, with the field metadata vcell.displayName and, for sensitivity columns, vcell.parameterName; the schema metadata carries vcell.table, vcell.tableVersion, vcell.modified, vcell.columns (the JSON list of every column without values) and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). A table with more values than one response may carry is 413: export it instead. Readable by whoever can read the dataset's info. The ETag depends on the table's files and the representation; send it back in If-None-Match to get 304 while they have not changed. Format: with no Accept header, or JSON and the Arrow stream at equal quality, the answer is JSON. A client that reads Arrow should send Accept: application/vnd.apache.arrow.stream alone (or rank JSON lower, for example application/json;q=0.5).
       operationId: getNonSpatialTable
       parameters:
       - description: The simulation.
@@ -12807,6 +12740,7 @@ paths:
       summary: Get a table of a job's non-spatial results
       tags:
       - Simulation data
+      x-vcell-transitional: true
       x-accepts: application/json
   /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/time-series/query:
     post:
@@ -13024,25 +12958,10 @@ paths:
       x-accepts: application/json
   /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/vtu/field-values:
     get:
-      description: "Returns the values of one variable of a job's VTU meshes at one\
-        \ saved time, one per cell (or point) of the variable's VTU mesh, in the mesh's\
-        \ order, as the desktop's 3D viewer reads them. The variable is named by its\
-        \ name and domain, as getVtuVariables lists it; functions stored with the\
-        \ results are evaluated on the server. A value is missing (null in JSON, a\
-        \ cleared validity bit in Arrow) where the results stored none. As an Arrow\
-        \ IPC stream (one float64 column 'value'; the schema metadata carries vcell.variable,\
-        \ vcell.domain, vcell.timeIndex, vcell.time, vcell.valuesVersion and vcell.rowCount,\
-        \ which a reader must check) or as JSON, up to the JSON limit of values (413\
-        \ above it). Only results with VTU meshes, as the dataset's info.outputs.vtu\
-        \ says: Chombo results saved in Chombo's format, and moving boundary results\
-        \ (finite volume results have the mesh endpoints instead, and Chombo results\
-        \ saved only in VCell's format the field values and the Chombo mesh file);\
-        \ others are 400 unsupported-format. Readable by whoever can read the dataset's\
-        \ info. The ETag is the valuesVersion, which also depends on the representation;\
-        \ send it back in If-None-Match to get 304 while the values have not changed.\
-        \ Format: with no Accept header, or JSON and the Arrow stream at equal quality,\
-        \ the answer is JSON. A client that reads Arrow should send Accept: application/vnd.apache.arrow.stream\
-        \ alone (or rank JSON lower, for example application/json;q=0.5)."
+      description: |-
+        **Transitional (RPC-shaped).** Temporary port of RPC D22 `getVtuMeshData` for the 2027-01-05 RPC-free desktop cutover; not the final shape of this API. Do not copy this shape or add capabilities to it; see the style guide §0, "Transitional RPC-shaped operations".
+
+        Returns the values of one variable of a job's VTU meshes at one saved time, one per cell (or point) of the variable's VTU mesh, in the mesh's order, as the desktop's 3D viewer reads them. The variable is named by its name and domain, as getVtuVariables lists it; functions stored with the results are evaluated on the server. A value is missing (null in JSON, a cleared validity bit in Arrow) where the results stored none. As an Arrow IPC stream (one float64 column 'value'; the schema metadata carries vcell.variable, vcell.domain, vcell.timeIndex, vcell.time, vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). Only results with VTU meshes, as the dataset's info.outputs.vtu says: Chombo results saved in Chombo's format, and moving boundary results (finite volume results have the mesh endpoints instead, and Chombo results saved only in VCell's format the field values and the Chombo mesh file); others are 400 unsupported-format. Readable by whoever can read the dataset's info. The ETag is the valuesVersion, which also depends on the representation; send it back in If-None-Match to get 304 while the values have not changed. Format: with no Accept header, or JSON and the Arrow stream at equal quality, the answer is JSON. A client that reads Arrow should send Accept: application/vnd.apache.arrow.stream alone (or rank JSON lower, for example application/json;q=0.5).
       operationId: getVtuFieldValues
       parameters:
       - description: The simulation.
@@ -13258,28 +13177,14 @@ paths:
       summary: Get the values of one VTU variable at one saved time
       tags:
       - Simulation data
+      x-vcell-transitional: true
       x-accepts: application/json
   /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/vtu/meshes:
     get:
-      description: "Returns the VTU meshes of one saved time of a job's results, one\
-        \ per VTU domain, as the desktop's 3D viewer reads them: as an Arrow IPC stream\
-        \ (Accept: application/vnd.apache.arrow.stream; one row per domain, with columns\
-        \ 'domain' (string), 'time' (float64) and 'content' (binary, the VTU file's\
-        \ bytes unchanged); the schema metadata carries vcell.timeIndex, vcell.meshVersion\
-        \ and vcell.rowCount, which a reader must check) or as JSON (the files in\
-        \ base64), up to the JSON limit of bytes (413 above it). Chombo results have\
-        \ one mesh, at time index 0; moving boundary results one per saved time. The\
-        \ server writes the VTU files on first use, into its own scratch space, never\
-        \ into the results. Only results with VTU meshes, as the dataset's info.outputs.vtu\
-        \ says: Chombo results saved in Chombo's format, and moving boundary results\
-        \ (finite volume results have the mesh endpoints instead, and Chombo results\
-        \ saved only in VCell's format the field values and the Chombo mesh file);\
-        \ others are 400 unsupported-format. Readable by whoever can read the dataset's\
-        \ info. The ETag depends on the meshVersion and the representation; send it\
-        \ back in If-None-Match to get 304 while the mesh has not changed. Format:\
-        \ with no Accept header, or JSON and the Arrow stream at equal quality, the\
-        \ answer is JSON. A client that reads Arrow should send Accept: application/vnd.apache.arrow.stream\
-        \ alone (or rank JSON lower, for example application/json;q=0.5)."
+      description: |-
+        **Transitional (RPC-shaped).** Temporary port of RPC D21 `getEmptyVtuMeshFiles` for the 2027-01-05 RPC-free desktop cutover; not the final shape of this API. Do not copy this shape or add capabilities to it; see the style guide §0, "Transitional RPC-shaped operations".
+
+        Returns the VTU meshes of one saved time of a job's results, one per VTU domain, as the desktop's 3D viewer reads them: as an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one row per domain, with columns 'domain' (string), 'time' (float64) and 'content' (binary, the VTU file's bytes unchanged); the schema metadata carries vcell.timeIndex, vcell.meshVersion and vcell.rowCount, which a reader must check) or as JSON (the files in base64), up to the JSON limit of bytes (413 above it). Chombo results have one mesh, at time index 0; moving boundary results one per saved time. The server writes the VTU files on first use, into its own scratch space, never into the results. Only results with VTU meshes, as the dataset's info.outputs.vtu says: Chombo results saved in Chombo's format, and moving boundary results (finite volume results have the mesh endpoints instead, and Chombo results saved only in VCell's format the field values and the Chombo mesh file); others are 400 unsupported-format. Readable by whoever can read the dataset's info. The ETag depends on the meshVersion and the representation; send it back in If-None-Match to get 304 while the mesh has not changed. Format: with no Accept header, or JSON and the Arrow stream at equal quality, the answer is JSON. A client that reads Arrow should send Accept: application/vnd.apache.arrow.stream alone (or rank JSON lower, for example application/json;q=0.5).
       operationId: getVtuMeshes
       parameters:
       - description: The simulation.
@@ -13475,19 +13380,14 @@ paths:
       summary: Get a job's VTU meshes at one saved time
       tags:
       - Simulation data
+      x-vcell-transitional: true
       x-accepts: application/json
   /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/vtu/variables:
     get:
-      description: "Returns the variables of the VTU meshes of a job's results, as\
-        \ the desktop's 3D viewer lists them: each named by its name and VTU domain,\
-        \ with the kind of domain, whether its values are on cells or points, and\
-        \ whether it is a quantity of the mesh itself. Only results with VTU meshes,\
-        \ as the dataset's info.outputs.vtu says: Chombo results saved in Chombo's\
-        \ format, and moving boundary results (finite volume results have the mesh\
-        \ endpoints instead, and Chombo results saved only in VCell's format the field\
-        \ values and the Chombo mesh file); others are 400 unsupported-format. Readable\
-        \ by whoever can read the dataset's info. The ETag depends on the results'\
-        \ version; send it back in If-None-Match to get 304 while they have not changed."
+      description: |-
+        **Transitional (RPC-shaped).** Temporary port of RPC D23 `getVtuVarInfos` for the 2027-01-05 RPC-free desktop cutover; not the final shape of this API. Do not copy this shape or add capabilities to it; see the style guide §0, "Transitional RPC-shaped operations".
+
+        Returns the variables of the VTU meshes of a job's results, as the desktop's 3D viewer lists them: each named by its name and VTU domain, with the kind of domain, whether its values are on cells or points, and whether it is a quantity of the mesh itself. Only results with VTU meshes, as the dataset's info.outputs.vtu says: Chombo results saved in Chombo's format, and moving boundary results (finite volume results have the mesh endpoints instead, and Chombo results saved only in VCell's format the field values and the Chombo mesh file); others are 400 unsupported-format. Readable by whoever can read the dataset's info. The ETag depends on the results' version; send it back in If-None-Match to get 304 while they have not changed.
       operationId: getVtuVariables
       parameters:
       - description: The simulation.
@@ -13648,18 +13548,14 @@ paths:
       summary: Get the variables of a job's VTU meshes
       tags:
       - Simulation data
+      x-vcell-transitional: true
       x-accepts: application/json
   /api/v2/dictionary/compounds:
     get:
-      description: "Searches the reference dictionary's compounds whose chosen fields\
-        \ match a name pattern. 'scope' chooses the entries: 'all' (default), 'bound'\
-        \ (only entries linked to a species in some saved model; each item then carries\
-        \ its 'bindingId'), or 'mine' (only entries linked in the caller's own models).\
-        \ Results come in the order of their entry ids. The search reads at most 'limit'\
-        \ names, and an entry has one or more, so when 'truncated' is true the last\
-        \ entry may lack some of its names and more may match. Requires a signed-in\
-        \ user with a linked VCell account: anonymous callers get 401 (not-authenticated),\
-        \ a login with no linked account 403 (account-not-linked)."
+      description: |-
+        **Transitional (RPC-shaped).** Temporary port of RPC B9 `getDatabaseSpecies` (compounds) for the 2027-01-05 RPC-free desktop cutover; not the final shape of this API. Do not copy this shape or add capabilities to it; see the style guide §0, "Transitional RPC-shaped operations".
+
+        Searches the reference dictionary's compounds whose chosen fields match a name pattern. 'scope' chooses the entries: 'all' (default), 'bound' (only entries linked to a species in some saved model; each item then carries its 'bindingId'), or 'mine' (only entries linked in the caller's own models). Results come in the order of their entry ids. The search reads at most 'limit' names, and an entry has one or more, so when 'truncated' is true the last entry may lack some of its names and more may match. Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
       operationId: listDictionaryCompounds
       parameters:
       - description: "The fields to match, repeated (field=name&field=formula); default\
@@ -13759,18 +13655,14 @@ paths:
       summary: Search the dictionary's compounds
       tags:
       - Dictionary
+      x-vcell-transitional: true
       x-accepts: application/json
   /api/v2/dictionary/enzymes:
     get:
-      description: "Searches the reference dictionary's enzymes whose chosen fields\
-        \ match a name pattern. 'scope' chooses the entries: 'all' (default), 'bound'\
-        \ (only entries linked to a species in some saved model; each item then carries\
-        \ its 'bindingId'), or 'mine' (only entries linked in the caller's own models).\
-        \ Results come in the order of their entry ids. The search reads at most 'limit'\
-        \ names, and an entry has one or more, so when 'truncated' is true the last\
-        \ entry may lack some of its names and more may match. Requires a signed-in\
-        \ user with a linked VCell account: anonymous callers get 401 (not-authenticated),\
-        \ a login with no linked account 403 (account-not-linked)."
+      description: |-
+        **Transitional (RPC-shaped).** Temporary port of RPC B9 `getDatabaseSpecies` (enzymes) for the 2027-01-05 RPC-free desktop cutover; not the final shape of this API. Do not copy this shape or add capabilities to it; see the style guide §0, "Transitional RPC-shaped operations".
+
+        Searches the reference dictionary's enzymes whose chosen fields match a name pattern. 'scope' chooses the entries: 'all' (default), 'bound' (only entries linked to a species in some saved model; each item then carries its 'bindingId'), or 'mine' (only entries linked in the caller's own models). Results come in the order of their entry ids. The search reads at most 'limit' names, and an entry has one or more, so when 'truncated' is true the last entry may lack some of its names and more may match. Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
       operationId: listDictionaryEnzymes
       parameters:
       - description: "The fields to match, repeated (field=name&field=formula); default\
@@ -13870,18 +13762,14 @@ paths:
       summary: Search the dictionary's enzymes
       tags:
       - Dictionary
+      x-vcell-transitional: true
       x-accepts: application/json
   /api/v2/dictionary/proteins:
     get:
-      description: "Searches the reference dictionary's proteins whose chosen fields\
-        \ match a name pattern. 'scope' chooses the entries: 'all' (default), 'bound'\
-        \ (only entries linked to a species in some saved model; each item then carries\
-        \ its 'bindingId'), or 'mine' (only entries linked in the caller's own models).\
-        \ Results come in the order of their entry ids. The search reads at most 'limit'\
-        \ names, and an entry has one or more, so when 'truncated' is true the last\
-        \ entry may lack some of its names and more may match. Requires a signed-in\
-        \ user with a linked VCell account: anonymous callers get 401 (not-authenticated),\
-        \ a login with no linked account 403 (account-not-linked)."
+      description: |-
+        **Transitional (RPC-shaped).** Temporary port of RPC B9 `getDatabaseSpecies` (proteins) for the 2027-01-05 RPC-free desktop cutover; not the final shape of this API. Do not copy this shape or add capabilities to it; see the style guide §0, "Transitional RPC-shaped operations".
+
+        Searches the reference dictionary's proteins whose chosen fields match a name pattern. 'scope' chooses the entries: 'all' (default), 'bound' (only entries linked to a species in some saved model; each item then carries its 'bindingId'), or 'mine' (only entries linked in the caller's own models). Results come in the order of their entry ids. The search reads at most 'limit' names, and an entry has one or more, so when 'truncated' is true the last entry may lack some of its names and more may match. Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
       operationId: listDictionaryProteins
       parameters:
       - description: "The fields to match, repeated (field=name&field=formula); default\
@@ -13982,15 +13870,14 @@ paths:
       summary: Search the dictionary's proteins
       tags:
       - Dictionary
+      x-vcell-transitional: true
       x-accepts: application/json
   /api/v2/dictionary/reaction-sources:
     get:
-      description: "For each given reaction, the BioModel versions the caller can\
-        \ read that contain it: the reaction's name and structure type, and the version's\
-        \ name, owner and save day. A reaction no readable version contains, or that\
-        \ does not exist, is left out. Requires a signed-in user with a linked VCell\
-        \ account: anonymous callers get 401 (not-authenticated), a login with no\
-        \ linked account 403 (account-not-linked)."
+      description: |-
+        **Transitional (RPC-shaped).** Temporary port of RPC B13 `getReactionStepInfos` for the 2027-01-05 RPC-free desktop cutover; not the final shape of this API. Do not copy this shape or add capabilities to it; see the style guide §0, "Transitional RPC-shaped operations".
+
+        For each given reaction, the BioModel versions the caller can read that contain it: the reaction's name and structure type, and the version's name, owner and save day. A reaction no readable version contains, or that does not exist, is left out. Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
       operationId: listReactionSources
       parameters:
       - description: "A reaction id, repeated, 1 to 200."
@@ -14048,18 +13935,14 @@ paths:
       summary: List BioModels containing reactions
       tags:
       - Dictionary
+      x-vcell-transitional: true
       x-accepts: application/json
   /api/v2/dictionary/reactions:
     get:
-      description: "Searches the reactions saved in BioModel versions the caller can\
-        \ read (their own, shared with them, or public): one item per reaction and\
-        \ version, by reaction id. A search names species either for any participant\
-        \ ('participantName', 'participantDictionaryId') or by role (reactant or flux,\
-        \ catalyst, product), not both; within a role a name and an entry match either,\
-        \ and roles must all match. A search that names nothing returns every readable\
-        \ reaction, up to 'limit'. Administrators search as users do. Requires a signed-in\
-        \ user with a linked VCell account: anonymous callers get 401 (not-authenticated),\
-        \ a login with no linked account 403 (account-not-linked)."
+      description: |-
+        **Transitional (RPC-shaped).** Temporary port of RPC B18 `getUserReactionDescriptions` for the 2027-01-05 RPC-free desktop cutover; not the final shape of this API. Do not copy this shape or add capabilities to it; see the style guide §0, "Transitional RPC-shaped operations".
+
+        Searches the reactions saved in BioModel versions the caller can read (their own, shared with them, or public): one item per reaction and version, by reaction id. A search names species either for any participant ('participantName', 'participantDictionaryId') or by role (reactant or flux, catalyst, product), not both; within a role a name and an entry match either, and roles must all match. A search that names nothing returns every readable reaction, up to 'limit'. Administrators search as users do. Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
       operationId: listModelReactions
       parameters:
       - description: "A catalyst's dictionary entry: a compound, enzyme or protein\
@@ -14209,17 +14092,14 @@ paths:
       summary: Search reactions in saved models
       tags:
       - Dictionary
+      x-vcell-transitional: true
       x-accepts: application/json
   /api/v2/dictionary/reactions/{reactionId}/model:
     get:
-      description: "Returns, as a VCML <Model> element, the whole physiology (species,\
-        \ structures and reactions) of the BioModel that contains the reaction, so\
-        \ a client can copy the reaction with its kinetics. Readable when the caller\
-        \ can read a BioModel version that contains it (its owner, members of the\
-        \ group it is shared with, anyone when it is public, administrators); anyone\
-        \ else gets 404 (not-found), as for a reaction that does not exist. Requires\
-        \ a signed-in user with a linked VCell account: anonymous callers get 401\
-        \ (not-authenticated), a login with no linked account 403 (account-not-linked)."
+      description: |-
+        **Transitional (RPC-shaped).** Temporary port of RPC B12 `getReactionStepAsModel` for the 2027-01-05 RPC-free desktop cutover; not the final shape of this API. Do not copy this shape or add capabilities to it; see the style guide §0, "Transitional RPC-shaped operations".
+
+        Returns, as a VCML <Model> element, the whole physiology (species, structures and reactions) of the BioModel that contains the reaction, so a client can copy the reaction with its kinetics. Readable when the caller can read a BioModel version that contains it (its owner, members of the group it is shared with, anyone when it is public, administrators); anyone else gets 404 (not-found), as for a reaction that does not exist. Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
       operationId: getModelReactionModelVcml
       parameters:
       - description: The reaction.
@@ -14283,14 +14163,14 @@ paths:
       summary: Get a reaction's model as VCML
       tags:
       - Dictionary
+      x-vcell-transitional: true
       x-accepts: "application/problem+json,application/xml"
   /api/v2/dictionary/species-name-matches:
     get:
-      description: "Returns the BioModel versions the caller can read (their own,\
-        \ shared with them, or public) that have, for every 'speciesName' pattern,\
-        \ a species whose name matches it, newest first, at most 'limit'. Requires\
-        \ a signed-in user with a linked VCell account: anonymous callers get 401\
-        \ (not-authenticated), a login with no linked account 403 (account-not-linked)."
+      description: |-
+        **Transitional (RPC-shaped).** Temporary port of RPC B9 `speciesMatchSearch` for the 2027-01-05 RPC-free desktop cutover; not the final shape of this API. Do not copy this shape or add capabilities to it; see the style guide §0, "Transitional RPC-shaped operations".
+
+        Returns the BioModel versions the caller can read (their own, shared with them, or public) that have, for every 'speciesName' pattern, a species whose name matches it, newest first, at most 'limit'. Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
       operationId: listSpeciesNameMatches
       parameters:
       - description: "At most this many versions, from 1 to 10000; default 1000."
@@ -14367,6 +14247,7 @@ paths:
       summary: Find BioModels by species names
       tags:
       - Dictionary
+      x-vcell-transitional: true
       x-accepts: application/json
   /api/v2/field-data/{fieldDataId}/referencing-documents:
     get:
