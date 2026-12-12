@@ -68,7 +68,7 @@ import org.vcell.util.document.User;
  * read returns released at once, and the write deadline closing the connection.
  */
 @Path(ApiV2.PATH + "/data/simulations/{simulationId}/jobs/{jobIndex}/particles")
-@Tag(name = ApiV2.TAG_SIMULATION_DATA, description = "Simulation data: the results of simulation runs.")
+@Tag(name = ApiV2.TAG_SIMULATION_DATA, description = ApiV2.TAG_SIMULATION_DATA_DESCRIPTION)
 @PermitAll
 public class ParticlesResource {
 

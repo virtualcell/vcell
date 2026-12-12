@@ -52,6 +52,8 @@ import org.vcell.restq.v2.problems.SignInRequiredException;
 import org.vcell.util.DataAccessException;
 import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.User;
+import org.eclipse.microprofile.openapi.annotations.extensions.Extension;
+import org.vcell.restq.v2.Transitional;
 
 /**
  * A dataset's mesh (docs/api-v2-field-values-mesh-design.md §2.1 #4-#6, FM-3; build step 5), under
@@ -78,7 +80,7 @@ import org.vcell.util.document.User;
  * deadline ({@code vcell.api.data.write-timeout}) passes first.
  */
 @Path(ApiV2.PATH + "/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId}")
-@Tag(name = ApiV2.TAG_SIMULATION_DATA, description = "Simulation data: the results of simulation runs.")
+@Tag(name = ApiV2.TAG_SIMULATION_DATA, description = ApiV2.TAG_SIMULATION_DATA_DESCRIPTION)
 @PermitAll
 public class MeshResource {
 
@@ -205,8 +207,11 @@ public class MeshResource {
     @Produces(SimulationDataStore.CHOMBO_MESH_MEDIA_TYPE)
     @SecurityRequirementsSet(@SecurityRequirement(name = "openId"))
     @SecurityRequirementsSet
-    @Operation(operationId = "getChomboMeshFile", summary = "Get the mesh file of a job's Chombo results",
-            description = "Returns the Chombo results' mesh file (.mesh.hdf5) unchanged, as application/x-hdf5, for the "
+    @Operation(operationId = "getChomboMeshFile",
+            extensions = @Extension(name = Transitional.EXTENSION, value = "true", parseValue = true),
+            summary = "Get the mesh file of a job's Chombo results",
+            description = Transitional.PORT_OF + "RPC D5 `getMesh` (Chombo meshes)" + Transitional.NOT_FINAL
+                    + "Returns the Chombo results' mesh file (.mesh.hdf5) unchanged, as application/x-hdf5, for the "
                     + "desktop to read with VCell's own Chombo mesh reader (docs/api-v2-3d-viewer-data-design.md VD-4): "
                     + "the Chombo mesh getMesh does not serve. The format is the retired Chombo solver's. Files over the "
                     + "server's size limit are 413. Readable by whoever can read the dataset's info. The ETag depends on "

@@ -85,7 +85,7 @@ import org.vcell.util.document.User;
  * HTTP (§5.2): no {@code ETag}; the field cache keys a client function by the hash of the query's functions.
  */
 @Path(ApiV2.PATH + "/data/simulations/{simulationId}/jobs/{jobIndex}/field-values")
-@Tag(name = ApiV2.TAG_SIMULATION_DATA, description = "Simulation data: the results of simulation runs.")
+@Tag(name = ApiV2.TAG_SIMULATION_DATA, description = ApiV2.TAG_SIMULATION_DATA_DESCRIPTION)
 @PermitAll
 public class FieldValuesResource {
 

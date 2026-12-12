@@ -38,6 +38,8 @@ import org.vcell.api.mapping.simulations.SimulationIds;
 import org.vcell.restq.v2.ApiV2;
 import org.vcell.restq.v2.auth.Callers;
 import org.vcell.util.DataAccessException;
+import org.eclipse.microprofile.openapi.annotations.extensions.Extension;
+import org.vcell.restq.v2.Transitional;
 
 /**
  * A SpringSaLaD run's trajectory files, served as stored (docs/api-v2-nonspatial-results-design.md §2, §3.2, NS-3;
@@ -51,7 +53,7 @@ import org.vcell.util.DataAccessException;
  * length. Access, the anonymous switch, {@code ETag}s and {@code 304} are as on every data endpoint.
  */
 @Path(ApiV2.PATH + "/data/simulations/{simulationId}/jobs/{jobIndex}/langevin-trajectory")
-@Tag(name = ApiV2.TAG_SIMULATION_DATA, description = "Simulation data: the results of simulation runs.")
+@Tag(name = ApiV2.TAG_SIMULATION_DATA, description = ApiV2.TAG_SIMULATION_DATA_DESCRIPTION)
 @PermitAll
 public class LangevinTrajectoryResource {
 
@@ -87,8 +89,11 @@ public class LangevinTrajectoryResource {
     @Produces(TRAJECTORY_TYPE)
     @SecurityRequirementsSet(@SecurityRequirement(name = "openId"))
     @SecurityRequirementsSet
-    @Operation(operationId = "getLangevinTrajectory", summary = "Get a SpringSaLaD run's trajectory file",
-            description = "Returns the trajectory of the first run of a job's SpringSaLaD (Langevin) results as the "
+    @Operation(operationId = "getLangevinTrajectory",
+            extensions = @Extension(name = Transitional.EXTENSION, value = "true", parseValue = true),
+            summary = "Get a SpringSaLaD run's trajectory file",
+            description = Transitional.PORT_OF + "RPC D8 `getLangevinTrajectory`" + Transitional.NOT_FINAL
+                    + "Returns the trajectory of the first run of a job's SpringSaLaD (Langevin) results as the "
                     + "solver wrote it (the viewer file: per saved frame, every site's id, radius, color and position, "
                     + "and the links between sites; docs/salad-3d-renderer-design.md §5 describes the format). The "
                     + "dataset's info.outputs.langevinTrajectory says whether it has one. Readable by whoever can read "
@@ -153,8 +158,11 @@ public class LangevinTrajectoryResource {
     @Produces(SITE_IDS_TYPE)
     @SecurityRequirementsSet(@SecurityRequirement(name = "openId"))
     @SecurityRequirementsSet
-    @Operation(operationId = "getLangevinSiteIds", summary = "Get the names of a SpringSaLaD trajectory's sites",
-            description = "Returns the SiteIDs.csv the solver wrote beside the trajectory of the first run: one line "
+    @Operation(operationId = "getLangevinSiteIds",
+            extensions = @Extension(name = Transitional.EXTENSION, value = "true", parseValue = true),
+            summary = "Get the names of a SpringSaLaD trajectory's sites",
+            description = Transitional.PORT_OF + "RPC D8 `getLangevinTrajectory` (its site ids)" + Transitional.NOT_FINAL
+                    + "Returns the SiteIDs.csv the solver wrote beside the trajectory of the first run: one line "
                     + "per site, '<siteId>,<Molecule> Site <n> SiteType <Type>'. The dataset's "
                     + "info.outputs.langevinSiteIds says whether it has one; runs from before the solver saved it have "
                     + "none (404), and a client then shows the sites unnamed. Readable by whoever can read the "

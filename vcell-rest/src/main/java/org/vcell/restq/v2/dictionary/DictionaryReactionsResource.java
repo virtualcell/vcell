@@ -27,6 +27,8 @@ import org.vcell.restq.v2.ApiV2;
 import org.vcell.restq.v2.auth.Callers;
 import org.vcell.util.DataAccessException;
 import org.vcell.api.mapping.dictionary.ReactionSearchMapper.ReactionSearch;
+import org.eclipse.microprofile.openapi.annotations.extensions.Extension;
+import org.vcell.restq.v2.Transitional;
 
 /**
  * The reaction half of the dictionary, thin v2 of the RPC methods {@code getUserReactionDescriptions} (B18),
@@ -55,8 +57,11 @@ public class DictionaryReactionsResource {
     @Authenticated
     @Produces(MediaType.APPLICATION_JSON)
     @NoCache
-    @Operation(operationId = "listModelReactions", summary = "Search reactions in saved models",
-            description = "Searches the reactions saved in BioModel versions the caller can read (their own, shared "
+    @Operation(operationId = "listModelReactions",
+            extensions = @Extension(name = Transitional.EXTENSION, value = "true", parseValue = true),
+            summary = "Search reactions in saved models",
+            description = Transitional.PORT_OF + "RPC B18 `getUserReactionDescriptions`" + Transitional.NOT_FINAL
+                    + "Searches the reactions saved in BioModel versions the caller can read (their own, shared "
                     + "with them, or public): one item per reaction and version, by reaction id. A search names "
                     + "species either for any participant ('participantName', 'participantDictionaryId') or by role "
                     + "(reactant or flux, catalyst, product), not both; within a role a name and an entry match "
@@ -114,8 +119,11 @@ public class DictionaryReactionsResource {
     @Authenticated
     @Produces(MediaType.APPLICATION_JSON)
     @NoCache
-    @Operation(operationId = "listReactionSources", summary = "List BioModels containing reactions",
-            description = "For each given reaction, the BioModel versions the caller can read that contain it: the "
+    @Operation(operationId = "listReactionSources",
+            extensions = @Extension(name = Transitional.EXTENSION, value = "true", parseValue = true),
+            summary = "List BioModels containing reactions",
+            description = Transitional.PORT_OF + "RPC B13 `getReactionStepInfos`" + Transitional.NOT_FINAL
+                    + "For each given reaction, the BioModel versions the caller can read that contain it: the "
                     + "reaction's name and structure type, and the version's name, owner and save day. A reaction no "
                     + "readable version contains, or that does not exist, is left out. " + "Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).")
     @APIResponse(responseCode = "200", description = "The versions that contain the reactions.",
@@ -142,8 +150,11 @@ public class DictionaryReactionsResource {
     @Authenticated
     @Produces(MediaType.APPLICATION_XML)
     @NoCache
-    @Operation(operationId = "getModelReactionModelVcml", summary = "Get a reaction's model as VCML",
-            description = "Returns, as a VCML <Model> element, the whole physiology (species, structures and "
+    @Operation(operationId = "getModelReactionModelVcml",
+            extensions = @Extension(name = Transitional.EXTENSION, value = "true", parseValue = true),
+            summary = "Get a reaction's model as VCML",
+            description = Transitional.PORT_OF + "RPC B12 `getReactionStepAsModel`" + Transitional.NOT_FINAL
+                    + "Returns, as a VCML <Model> element, the whole physiology (species, structures and "
                     + "reactions) of the BioModel that contains the reaction, so a client can copy the reaction with "
                     + "its kinetics. Readable when the caller can read a BioModel version that contains it (its owner, "
                     + "members of the group it is shared with, anyone when it is public, administrators); anyone else "

@@ -18,7 +18,7 @@ Method | HTTP request | Description
 
 Get a reaction's model as VCML
 
-Returns, as a VCML <Model> element, the whole physiology (species, structures and reactions) of the BioModel that contains the reaction, so a client can copy the reaction with its kinetics. Readable when the caller can read a BioModel version that contains it (its owner, members of the group it is shared with, anyone when it is public, administrators); anyone else gets 404 (not-found), as for a reaction that does not exist. Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
+**Transitional (RPC-shaped).** Temporary port of RPC B12 `getReactionStepAsModel` for the 2027-01-05 RPC-free desktop cutover; not the final shape of this API. Do not copy this shape or add capabilities to it; see the style guide §0, \"Transitional RPC-shaped operations\".  Returns, as a VCML <Model> element, the whole physiology (species, structures and reactions) of the BioModel that contains the reaction, so a client can copy the reaction with its kinetics. Readable when the caller can read a BioModel version that contains it (its owner, members of the group it is shared with, anyone when it is public, administrators); anyone else gets 404 (not-found), as for a reaction that does not exist. Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
 
 ### Example
 
@@ -97,7 +97,7 @@ Name | Type | Description  | Notes
 
 Search the dictionary's compounds
 
-Searches the reference dictionary's compounds whose chosen fields match a name pattern. 'scope' chooses the entries: 'all' (default), 'bound' (only entries linked to a species in some saved model; each item then carries its 'bindingId'), or 'mine' (only entries linked in the caller's own models). Results come in the order of their entry ids. The search reads at most 'limit' names, and an entry has one or more, so when 'truncated' is true the last entry may lack some of its names and more may match. Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
+**Transitional (RPC-shaped).** Temporary port of RPC B9 `getDatabaseSpecies` (compounds) for the 2027-01-05 RPC-free desktop cutover; not the final shape of this API. Do not copy this shape or add capabilities to it; see the style guide §0, \"Transitional RPC-shaped operations\".  Searches the reference dictionary's compounds whose chosen fields match a name pattern. 'scope' chooses the entries: 'all' (default), 'bound' (only entries linked to a species in some saved model; each item then carries its 'bindingId'), or 'mine' (only entries linked in the caller's own models). Results come in the order of their entry ids. The search reads at most 'limit' names, and an entry has one or more, so when 'truncated' is true the last entry may lack some of its names and more may match. Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
 
 ### Example
 
@@ -182,7 +182,7 @@ Name | Type | Description  | Notes
 
 Search the dictionary's enzymes
 
-Searches the reference dictionary's enzymes whose chosen fields match a name pattern. 'scope' chooses the entries: 'all' (default), 'bound' (only entries linked to a species in some saved model; each item then carries its 'bindingId'), or 'mine' (only entries linked in the caller's own models). Results come in the order of their entry ids. The search reads at most 'limit' names, and an entry has one or more, so when 'truncated' is true the last entry may lack some of its names and more may match. Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
+**Transitional (RPC-shaped).** Temporary port of RPC B9 `getDatabaseSpecies` (enzymes) for the 2027-01-05 RPC-free desktop cutover; not the final shape of this API. Do not copy this shape or add capabilities to it; see the style guide §0, \"Transitional RPC-shaped operations\".  Searches the reference dictionary's enzymes whose chosen fields match a name pattern. 'scope' chooses the entries: 'all' (default), 'bound' (only entries linked to a species in some saved model; each item then carries its 'bindingId'), or 'mine' (only entries linked in the caller's own models). Results come in the order of their entry ids. The search reads at most 'limit' names, and an entry has one or more, so when 'truncated' is true the last entry may lack some of its names and more may match. Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
 
 ### Example
 
@@ -267,7 +267,7 @@ Name | Type | Description  | Notes
 
 Search the dictionary's proteins
 
-Searches the reference dictionary's proteins whose chosen fields match a name pattern. 'scope' chooses the entries: 'all' (default), 'bound' (only entries linked to a species in some saved model; each item then carries its 'bindingId'), or 'mine' (only entries linked in the caller's own models). Results come in the order of their entry ids. The search reads at most 'limit' names, and an entry has one or more, so when 'truncated' is true the last entry may lack some of its names and more may match. Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
+**Transitional (RPC-shaped).** Temporary port of RPC B9 `getDatabaseSpecies` (proteins) for the 2027-01-05 RPC-free desktop cutover; not the final shape of this API. Do not copy this shape or add capabilities to it; see the style guide §0, \"Transitional RPC-shaped operations\".  Searches the reference dictionary's proteins whose chosen fields match a name pattern. 'scope' chooses the entries: 'all' (default), 'bound' (only entries linked to a species in some saved model; each item then carries its 'bindingId'), or 'mine' (only entries linked in the caller's own models). Results come in the order of their entry ids. The search reads at most 'limit' names, and an entry has one or more, so when 'truncated' is true the last entry may lack some of its names and more may match. Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
 
 ### Example
 
@@ -352,7 +352,7 @@ Name | Type | Description  | Notes
 
 Search reactions in saved models
 
-Searches the reactions saved in BioModel versions the caller can read (their own, shared with them, or public): one item per reaction and version, by reaction id. A search names species either for any participant ('participantName', 'participantDictionaryId') or by role (reactant or flux, catalyst, product), not both; within a role a name and an entry match either, and roles must all match. A search that names nothing returns every readable reaction, up to 'limit'. Administrators search as users do. Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
+**Transitional (RPC-shaped).** Temporary port of RPC B18 `getUserReactionDescriptions` for the 2027-01-05 RPC-free desktop cutover; not the final shape of this API. Do not copy this shape or add capabilities to it; see the style guide §0, \"Transitional RPC-shaped operations\".  Searches the reactions saved in BioModel versions the caller can read (their own, shared with them, or public): one item per reaction and version, by reaction id. A search names species either for any participant ('participantName', 'participantDictionaryId') or by role (reactant or flux, catalyst, product), not both; within a role a name and an entry match either, and roles must all match. A search that names nothing returns every readable reaction, up to 'limit'. Administrators search as users do. Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
 
 ### Example
 
@@ -447,7 +447,7 @@ Name | Type | Description  | Notes
 
 List BioModels containing reactions
 
-For each given reaction, the BioModel versions the caller can read that contain it: the reaction's name and structure type, and the version's name, owner and save day. A reaction no readable version contains, or that does not exist, is left out. Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
+**Transitional (RPC-shaped).** Temporary port of RPC B13 `getReactionStepInfos` for the 2027-01-05 RPC-free desktop cutover; not the final shape of this API. Do not copy this shape or add capabilities to it; see the style guide §0, \"Transitional RPC-shaped operations\".  For each given reaction, the BioModel versions the caller can read that contain it: the reaction's name and structure type, and the version's name, owner and save day. A reaction no readable version contains, or that does not exist, is left out. Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
 
 ### Example
 
@@ -526,7 +526,7 @@ Name | Type | Description  | Notes
 
 Find BioModels by species names
 
-Returns the BioModel versions the caller can read (their own, shared with them, or public) that have, for every 'speciesName' pattern, a species whose name matches it, newest first, at most 'limit'. Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
+**Transitional (RPC-shaped).** Temporary port of RPC B9 `speciesMatchSearch` for the 2027-01-05 RPC-free desktop cutover; not the final shape of this API. Do not copy this shape or add capabilities to it; see the style guide §0, \"Transitional RPC-shaped operations\".  Returns the BioModel versions the caller can read (their own, shared with them, or public) that have, for every 'speciesName' pattern, a species whose name matches it, newest first, at most 'limit'. Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
 
 ### Example
 

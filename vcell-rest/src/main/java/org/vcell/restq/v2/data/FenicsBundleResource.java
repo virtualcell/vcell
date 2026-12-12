@@ -55,6 +55,8 @@ import org.vcell.restq.v2.problems.SignInRequiredException;
 import org.vcell.util.DataAccessException;
 import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.User;
+import org.eclipse.microprofile.openapi.annotations.extensions.Extension;
+import org.vcell.restq.v2.Transitional;
 
 /**
  * The files of a FEniCSx results bundle, as thin v2 desktop transport for the 3D viewer
@@ -71,7 +73,7 @@ import org.vcell.util.document.User;
  * <p><b>Access</b> is {@link FieldValuesResource}'s: the same resolution before any storage read, the anonymous switch.
  */
 @Path(ApiV2.PATH + "/data/simulations/{simulationId}/jobs/{jobIndex}/fenics-bundle")
-@Tag(name = ApiV2.TAG_SIMULATION_DATA, description = "Simulation data: the results of simulation runs.")
+@Tag(name = ApiV2.TAG_SIMULATION_DATA, description = ApiV2.TAG_SIMULATION_DATA_DESCRIPTION)
 @PermitAll
 public class FenicsBundleResource {
 
@@ -114,8 +116,11 @@ public class FenicsBundleResource {
     @Produces({MediaType.APPLICATION_OCTET_STREAM, MediaType.APPLICATION_XML, MediaType.APPLICATION_JSON})
     @SecurityRequirementsSet(@SecurityRequirement(name = "openId"))
     @SecurityRequirementsSet
-    @Operation(operationId = "getFenicsBundleFile", summary = "Get one file of a job's FEniCSx results bundle",
-            description = "Returns one file of a job's FEniCSx results bundle, by its path relative to the bundle, its "
+    @Operation(operationId = "getFenicsBundleFile",
+            extensions = @Extension(name = Transitional.EXTENSION, value = "true", parseValue = true),
+            summary = "Get one file of a job's FEniCSx results bundle",
+            description = Transitional.PORT_OF + "RPC D9 `getFenicsBundleFile`" + Transitional.NOT_FINAL
+                    + "Returns one file of a job's FEniCSx results bundle, by its path relative to the bundle, its "
                     + "bytes unchanged: a .vtu mesh as application/xml, the bundle's .zattrs, .zarray and .zgroup "
                     + "metadata as application/json, anything else (zlib-compressed array chunks) as "
                     + "application/octet-stream. A file the bundle does not have (yet) is 404 not-found: normal for a "
@@ -236,8 +241,11 @@ public class FenicsBundleResource {
     @Produces({MediaType.APPLICATION_JSON, ArrowStream.MEDIA_TYPE})
     @SecurityRequirementsSet(@SecurityRequirement(name = "openId"))
     @SecurityRequirementsSet
-    @Operation(operationId = "queryFenicsBundleFiles", summary = "Get several files of a job's FEniCSx results bundle",
-            description = "Returns files of a job's FEniCSx results bundle, by their paths relative to the bundle (1 to "
+    @Operation(operationId = "queryFenicsBundleFiles",
+            extensions = @Extension(name = Transitional.EXTENSION, value = "true", parseValue = true),
+            summary = "Get several files of a job's FEniCSx results bundle",
+            description = Transitional.PORT_OF + "RPC D12 `getFenicsBundleFiles`" + Transitional.NOT_FINAL
+                    + "Returns files of a job's FEniCSx results bundle, by their paths relative to the bundle (1 to "
                     + "256): for the longest prefix of the paths that fits in one reply (8 MB of files, the first file "
                     + "always), one entry per path in request order, without content where the bundle has no such file "
                     + "(yet); the client asks again for the rest. As an Arrow IPC stream (Accept: "
@@ -308,9 +316,12 @@ public class FenicsBundleResource {
     @Produces({MediaType.APPLICATION_JSON, ArrowStream.MEDIA_TYPE})
     @SecurityRequirementsSet(@SecurityRequirement(name = "openId"))
     @SecurityRequirementsSet
-    @Operation(operationId = "queryFenicsBundleSamples", summary = "Get some values of some arrays of a job's FEniCSx "
+    @Operation(operationId = "queryFenicsBundleSamples",
+            extensions = @Extension(name = Transitional.EXTENSION, value = "true", parseValue = true),
+            summary = "Get some values of some arrays of a job's FEniCSx "
             + "results bundle",
-            description = "Returns, for each array (1 to 16, relative to the bundle, all of one row length), at each "
+            description = Transitional.PORT_OF + "RPC D11 `getFenicsBundleSamples`" + Transitional.NOT_FINAL
+                    + "Returns, for each array (1 to 16, relative to the bundle, all of one row length), at each "
                     + "row (1 to 1,000), its values at the indices (1 to 65,536, strictly increasing), decoded on the "
                     + "server, for the longest prefix of the rows that fits in one reply (2^20 values for Arrow, the JSON "
                     + "limit for JSON); the client asks again for the rest. An unwritten row holds the array's fill "
@@ -388,9 +399,12 @@ public class FenicsBundleResource {
     @Produces(MediaType.APPLICATION_JSON)
     @SecurityRequirementsSet(@SecurityRequirement(name = "openId"))
     @SecurityRequirementsSet
-    @Operation(operationId = "queryFenicsBundleLocatedSamples", summary = "Locate points in a job's moving FEniCSx mesh "
+    @Operation(operationId = "queryFenicsBundleLocatedSamples",
+            extensions = @Extension(name = Transitional.EXTENSION, value = "true", parseValue = true),
+            summary = "Locate points in a job's moving FEniCSx mesh "
             + "row by row",
-            description = "Locates lab-frame points (1 to 4,096, x, y, z) in a moving FEniCSx mesh at each row (1 to "
+            description = Transitional.PORT_OF + "RPC D10 `getFenicsBundleLocatedSamples`" + Transitional.NOT_FINAL
+                    + "Locates lab-frame points (1 to 4,096, x, y, z) in a moving FEniCSx mesh at each row (1 to "
                     + "1,000), as the desktop locates them, and returns per answered row the cell each point fell in (its "
                     + "index, VTK type and vertices), the located cells' vertices with their positions in that row, and "
                     + "the arrays' values (0 to 16 arrays) at those vertices, for the longest prefix of the rows that fits "

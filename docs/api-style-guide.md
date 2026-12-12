@@ -9,7 +9,8 @@ Implemented so far: client identification (§6.3) and the request log line (§7.
 first `/api/v2` endpoints are the Phase 2 pilot, `GET`/`PUT /api/v2/users/me/preferences` (merged in #2275),
 with RFC 9457 problems (§9) and the vcell-rest ArchUnit rules (§4.1).
 
-Every `/api/v2` endpoint is reviewed against this guide (§6).
+Every `/api/v2` endpoint is reviewed against this guide (§6). **Operations marked `x-vcell-transitional` are
+temporary RPC ports, not examples of this guide: never copy or extend them (§0).**
 
 ## Scope
 
@@ -18,6 +19,53 @@ Every `/api/v2` endpoint is reviewed against this guide (§6).
 `/api/v2` equivalents, and `/api/v1` is retired by telemetry (§6.2). During the dev-only transition, v1
 may change where that makes the move simpler (§6.2). The `/api/v0` RPC functionality moves
 straight to `/api/v2`, so nothing is ported twice.
+
+## 0. Transitional RPC-shaped operations
+
+_Decided 2026-12-12 (lead architect). Recorded here, not in the manifest's pending table._
+
+> **Some `/api/v2` operations are temporary RPC ports, not examples of this guide.** Do not copy their shape, and do
+> not add parameters, fields or capabilities to them. Design every new endpoint to the rules below.
+
+**What they are.** For the RPC-free desktop of 2027-01-05 (plan §5.1.1), the remaining RPC groups moved to
+`/api/v2` as **thin v2** ports (plan §3.0, decided 2026-12-06). A port is one endpoint per RPC method (or
+`DataOperation`), with the same semantics and the same server code, and **no redesign of the resource model**. Some of
+these break rules of this guide: an operation shaped by the RPC call it replaces (§1.3), raw file transport, a
+`POST …/query` per RPC method. They were accepted so the desktop could leave RPC by the cutover. They are
+**transitional**: temporary, and not the final shape of this API.
+
+**They are not precedent.** New work must not:
+
+- **imitate them**: a transitional operation is never cited as a reason for a new endpoint's shape, in a design or a
+  review;
+- **extend them**: no new parameters, request or response fields, variants, media types or capabilities;
+- **add to them**: no new transitional operation.
+
+**Any change to a transitional operation needs the lead architect**, and so does adding one or removing its marker.
+
+**They will be replaced.** Each will be replaced by properly decomposed resources designed to this guide. That is
+post-cutover work (plan §5.1.1). The list is the allowlist of `vcell-transitional-allowlist` in
+`tools/spectral/vcell-api.spectral.yaml`, and the manifest's "Transitional" column ("v2 operations that replace v0
+or RPC calls", [`api-v2-migration-manifest.md`](api-v2-migration-manifest.md)). Operations whose classification is
+not yet decided are listed in the manifest's pending decisions.
+
+**How they are marked**, so that people, generated clients and AI agents all see it:
+
+| Where | Mark |
+|---|---|
+| The operation's `description` | starts with the fixed banner `**Transitional (RPC-shaped).** Temporary port of RPC <id> <method> for the 2027-01-05 RPC-free desktop cutover; not the final shape of this API. …` (Swagger UI, and the doc comments of the Java, Python and TypeScript clients) |
+| The operation | the vendor extension `x-vcell-transitional: true` (machine-readable; VCell's extensions are named `x-vcell-…`) |
+| Its tag's description | says which operations are transitional (*Simulation data*, *Dictionary*) |
+| The spec's `info.description` | one paragraph on transitional operations |
+| The code | `org.vcell.restq.v2.Transitional` (the banner and extension constants, and these rules in its Javadoc) |
+
+**Spectral enforces it** (§4.3): `vcell-transitional-banner` (a marked operation starts with the banner),
+`vcell-transitional-allowlist` (only listed operations may be marked, so adding one is a visible edit to the
+ruleset) and `vcell-transitional-marked` (a listed operation stays marked).
+
+They are **not** marked `deprecated: true`. Under §6.1 deprecation means a replacement already exists, and these have
+none yet. It would also put deprecation warnings into the desktop's own build, which calls these operations through
+the generated Java client.
 
 ## 1. Resources and URLs
 
@@ -430,7 +478,7 @@ because the desktop now compiles against those records.
 
 | Rule | Tool | Where it runs |
 |---|---|---|
-| §1.1 nouns not verbs; §1.2 no `GET` body; §1.3 discriminated `oneOf`, mode-flag review; §2.1 named DTO schemas; §2.4 an Arrow response also offers JSON and is declared `type: string, format: binary`; §3.1 documented 401/404; operationId casing | **Spectral** with `tools/spectral/vcell-api.spectral.yaml` | Fast lane, on `tools/openapi.yaml` |
+| §0 transitional operations: the banner, a closed allowlist, the marker kept; §1.1 nouns not verbs; §1.2 no `GET` body; §1.3 discriminated `oneOf`, mode-flag review; §2.1 named DTO schemas; §2.4 an Arrow response also offers JSON and is declared `type: string, format: binary`; §3.1 documented 401/404; operationId casing | **Spectral** with `tools/spectral/vcell-api.spectral.yaml` | Fast lane, on `tools/openapi.yaml` |
 | D-15 compatibility (no silent breaking change, including when restyling existing endpoints) | **oasdiff**: PR spec vs master spec; a breaking change needs an explicit label | Fast lane |
 | §3.1.4 responses match the spec | **swagger-request-validator** (RestAssured filter) in the HTTP tests; **Schemathesis** (spec-driven generated requests) against a test deployment | Quarkus tests; nightly |
 | §2.1 `vcell-api-dto` has no domain dependency; resources return only DTOs; no records in vcell-rest; mappers and wire encoders only in `vcell-api-mapping`, which has no JAX-RS (`ArrowStreamTest` checks JAX-RS is not on its classpath; `ApiV2ArchitectureTest` that vcell-rest does not write Arrow streams itself) | **ArchUnit** tests, and **Maven Enforcer** `bannedDependencies` | Fast lane |
@@ -461,7 +509,8 @@ because the desktop now compiles against those records.
 
 `tools/spectral/vcell-api.spectral.yaml` extends Spectral's recommended OpenAPI rules with the
 guide's rules. Rules for questions still open in this guide are kept in the file, commented out, until decided;
-listed named actions (§1.1) are exempted from the verb rule by `overrides` entries. An `overrides` entry for a
+listed named actions (§1.1) are exempted from the verb rule by `overrides` entries. The transitional operations (§0) are
+listed in the `vcell-transitional-allowlist` rule; adding one there needs the lead architect. An `overrides` entry for a
 path with parameters writes its braces URL-encoded (`%7B`, `%7D`).
 
 ```bash
