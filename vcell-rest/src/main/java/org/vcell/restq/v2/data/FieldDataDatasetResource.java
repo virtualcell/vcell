@@ -81,7 +81,7 @@ import org.vcell.util.document.User;
  * </ul>
  */
 @Path(ApiV2.PATH + "/data/field-data/{fieldDataId}")
-@Tag(name = ApiV2.TAG_SIMULATION_DATA, description = "Simulation data: the results of simulation runs.")
+@Tag(name = ApiV2.TAG_SIMULATION_DATA, description = ApiV2.TAG_SIMULATION_DATA_DESCRIPTION)
 @PermitAll
 public class FieldDataDatasetResource {
 
