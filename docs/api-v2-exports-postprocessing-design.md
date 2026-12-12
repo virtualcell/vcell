@@ -881,8 +881,9 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
    `ExportJobSqlTest` (both databases); the apply and undo scripts, rehearsed, in `database-design-patterns.md`'s DDL
    log. Column names follow the schema's convention (`serverID`, `ownerRef`, `simRef`, `dataSimRef`, `createDate`, …).
    **The idempotency key is never NULL** (`"none <id>"` for a request without one): Oracle treats `(owner, NULL)` twice
-   as a duplicate under a composite unique index. The active limit ignores jobs unchanged for 5 h, so a job lost with
-   its pod frees its slot.
+   as a duplicate under a composite unique index. The active limit ignores jobs unchanged for the export timeout plus an
+   hour (5 h by default; rest-data reads `vcell.export.timeout` as the pod does, 2026-12-12), so a job lost with its
+   pod frees its slot.
 3. **DTOs and mappers** (vcell-api-dto, vcell-api-mapping): §4.2 and §5.2: the five family requests
    (`TableExportRequest`, `ImageExportRequest`, `AnimationExportRequest`, `VolumeExportRequest`,
    `N5ExportRequest`) ↔ `ExportSpecs` (selections against a mesh, the tables' simulations rebuilt as
@@ -908,7 +909,10 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
    (`failIfUnclaimed`; claimed, the answer is `202`); a sweep (`vcell.export.stale-sweep.enabled`, default on, every
    `vcell.export.stale-sweep-every`, 10 min) fails this site's jobs unchanged for the timeout plus an hour. A timed-out
    export's late file stays in its job's directory under a failed row (X3 refuses it); the retention sweeper is the
-   step that removes files. **Not yet:** display masks (§4.2: images and
+   step that removes files. _2026-12-12 (round 11 review):_ a job waiting in the pool's queue is not running, so when
+   a slot takes it the pod records its start with a guarded update (the sweep counts from the start, not the claim)
+   and does not run a job made final meanwhile; a completion after the job ended (a timeout) is dropped, with no
+   size left in the row updater and no event. **Not yet:** display masks (§4.2: images and
    animations run without one), N5 under random keys (§4.7: a v2 N5 job fails), the retention sweeper (§4.5).
 5. **X1-X3 in rest-data.** The twelve per-format X1 endpoints (EX-1), each taking its family's request, the
    publisher channel, `AccessPolicy` on every simulation, idempotency, limits, X2, X3 (streaming, `Range`),
@@ -977,6 +981,12 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
 
 ## 9. Risks
 
+- **A hung export holds its slot.** The timeout fails the job and interrupts its thread, but an exporter blocked in
+  storage I/O (an NFS mount that stops answering, as on 2026-11-25) does not see the interrupt, so its pool thread
+  stays busy. With the default of two slots, two such exports stop every v2 export on that pod until it restarts;
+  queued jobs are then failed by the stale sweep. Not fixed (no cheap fix: a thread blocked in the kernel cannot be
+  reclaimed, and more threads only pile up behind the same mount). Detect it from `running` stuck at the slot count
+  with no progress events, and restart the pod.
 - **Load moves pods.** Non-N5 exports run in the data pod today (8 GiB, three export threads); they move to the
   export pod (1 GiB, one replica, `Recreate`). Step 8 sizes it from step 1's measurements, and `export-active-max`
   bounds a user; until then a large HDF5 export can take the pod down for everyone's exports. Mitigation: the export
