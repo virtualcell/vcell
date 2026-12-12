@@ -51,6 +51,8 @@ import org.vcell.restq.v2.problems.SignInRequiredException;
 import org.vcell.util.DataAccessException;
 import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.User;
+import org.eclipse.microprofile.openapi.annotations.extensions.Extension;
+import org.vcell.restq.v2.Transitional;
 
 /**
  * Time series, region statistics and line scans of a job's results (docs/api-v2-time-series-design.md §3, build step
@@ -162,8 +164,11 @@ public class TimeSeriesResource {
     @Produces({MediaType.APPLICATION_JSON, ArrowStream.MEDIA_TYPE})
     @SecurityRequirementsSet(@SecurityRequirement(name = "openId"))
     @SecurityRequirementsSet
-    @Operation(operationId = "queryTimeSeries", summary = "Get the values at element indexes over saved times",
-            description = TIME_SERIES_DESCRIPTION)
+    @Operation(operationId = "queryTimeSeries",
+            extensions = @Extension(name = Transitional.EXTENSION, value = "true", parseValue = true),
+            summary = "Get the values at element indexes over saved times",
+            description = Transitional.PORT_OF + "RPC D16 `getTimeSeriesValues`" + Transitional.NOT_FINAL
+                    + TIME_SERIES_DESCRIPTION)
     @Parameter(name = "simulationId", description = "The simulation.",
             schema = @Schema(type = SchemaType.STRING, example = "301234567"))
     @Parameter(name = SimulationIds.JOB_INDEX, description = "The job's index, from 0: its parameter scan point.",
@@ -220,8 +225,11 @@ public class TimeSeriesResource {
     @Produces({MediaType.APPLICATION_JSON, ArrowStream.MEDIA_TYPE})
     @SecurityRequirementsSet(@SecurityRequirement(name = "openId"))
     @SecurityRequirementsSet
-    @Operation(operationId = "queryRegionStatistics", summary = "Get statistics of element regions over saved times",
-            description = REGION_STATISTICS_DESCRIPTION)
+    @Operation(operationId = "queryRegionStatistics",
+            extensions = @Extension(name = Transitional.EXTENSION, value = "true", parseValue = true),
+            summary = "Get statistics of element regions over saved times",
+            description = Transitional.PORT_OF + "RPC D16 `getTimeSeriesValues` (region statistics)" + Transitional.NOT_FINAL
+                    + REGION_STATISTICS_DESCRIPTION)
     @Parameter(name = "simulationId", description = "The simulation.",
             schema = @Schema(type = SchemaType.STRING, example = "301234567"))
     @Parameter(name = SimulationIds.JOB_INDEX, description = "The job's index, from 0: its parameter scan point.",
@@ -279,8 +287,11 @@ public class TimeSeriesResource {
     @Produces(MediaType.APPLICATION_JSON)
     @SecurityRequirementsSet(@SecurityRequirement(name = "openId"))
     @SecurityRequirementsSet
-    @Operation(operationId = "queryLineScan", summary = "Get the values along a sampled curve at one saved time",
-            description = LINE_SCAN_DESCRIPTION)
+    @Operation(operationId = "queryLineScan",
+            extensions = @Extension(name = Transitional.EXTENSION, value = "true", parseValue = true),
+            summary = "Get the values along a sampled curve at one saved time",
+            description = Transitional.PORT_OF + "RPC D4 `getLineScan`" + Transitional.NOT_FINAL
+                    + LINE_SCAN_DESCRIPTION)
     @Parameter(name = "simulationId", description = "The simulation.",
             schema = @Schema(type = SchemaType.STRING, example = "301234567"))
     @Parameter(name = SimulationIds.JOB_INDEX, description = "The job's index, from 0: its parameter scan point.",

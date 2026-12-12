@@ -12,8 +12,9 @@ package org.vcell.restq.v2;
  *   <li>never add a parameter, a field or a capability to one;</li>
  *   <li>a change to one needs the lead architect.</li>
  * </ul>
- * Each will be replaced by properly decomposed resources after the cutover
- * (docs/api-v2-migration-manifest.md, "v2 operations that replace v0 or RPC calls").
+ * Each will be replaced by properly decomposed resources after the cutover, then marked {@code deprecated} when its
+ * replacement ships and removed once telemetry shows no callers (style guide §0 and §6.1; the oasdiff gate,
+ * tools/oasdiff/check-breaking.sh, allows that removal and no other).
  *
  * <p>How one is marked, on its resource method:
  * <pre>

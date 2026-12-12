@@ -7033,17 +7033,10 @@ paths:
       tags:
       - Simulation data
       summary: Get the values of field data along a sampled curve at one saved time
-      description: "Returns the values of a variable, a stored function or one of\
-        \ the body's functions at one saved time at the elements the client sampled\
-        \ along a drawn curve, in order: volume elements or regions of a volume selection\
-        \ (with, per sample, the membrane element crossed there or -1), membrane elements\
-        \ or regions of a membrane selection. Functions are evaluated over the whole\
-        \ field, as the desktop's line scans show them. JSON only. A safe, side-effect-free\
-        \ query: POST only because its body may be long. Readable by whoever can read\
-        \ the dataset's info; not cached. Finite-volume, Chombo and moving-boundary\
-        \ results only. As for a job's results; Readable by the field data's owner\
-        \ and administrators only; anyone else, anonymous callers included, gets 404\
-        \ (not-found), as for field data that does not exist."
+      description: |-
+        **Transitional (RPC-shaped).** Temporary port of RPC D4 `getLineScan` (field data) for the 2027-01-05 RPC-free desktop cutover; not the final shape of this API. Do not copy this shape or add capabilities to it; see the style guide §0, "Transitional RPC-shaped operations".
+
+        Returns the values of a variable, a stored function or one of the body's functions at one saved time at the elements the client sampled along a drawn curve, in order: volume elements or regions of a volume selection (with, per sample, the membrane element crossed there or -1), membrane elements or regions of a membrane selection. Functions are evaluated over the whole field, as the desktop's line scans show them. JSON only. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset's info; not cached. Finite-volume, Chombo and moving-boundary results only. As for a job's results; Readable by the field data's owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist.
       operationId: queryFieldDataLineScan
       parameters:
       - name: fieldDataId
@@ -7208,6 +7201,7 @@ paths:
       security:
       - openId: []
       - {}
+      x-vcell-transitional: true
   /api/v2/data/field-data/{fieldDataId}/meshes/{meshId}:
     get:
       tags:
@@ -7715,26 +7709,10 @@ paths:
       tags:
       - Simulation data
       summary: Get statistics of field data element regions over saved times
-      description: "Returns, for each region of the body (1 to 64, answered in order:\
-        \ a variable and element ranges [start, end] into its values, order and repeats\
-        \ kept), per saved time of the window: min, max, mean and sum, and, when the\
-        \ mesh's element sizes are known, weightedMean and integral (weighted by element\
-        \ volume or membrane area) with the region's size. Only the region's elements\
-        \ in its variable's own domain are used (count; the others are missingCount),\
-        \ and a non-finite value makes every statistic of that time non-finite (the\
-        \ statistics contract; these differ from the desktop's RPC answers where a\
-        \ region crosses compartments or holds NaN). As an Arrow IPC stream (one row\
-        \ per region and time, region-major: 'region' int32, 'min', 'max', 'mean',\
-        \ 'sum', nullable 'weightedMean' and 'integral'; metadata vcell.meshId, vcell.timeIndexes,\
-        \ vcell.times, vcell.regions and vcell.rowCount) or JSON. A safe, side-effect-free\
-        \ query: POST only because its body may be long. Readable by whoever can read\
-        \ the dataset's info; not cached. Finite-volume, Chombo and moving-boundary\
-        \ results only. As for a job's results; Readable by the field data's owner\
-        \ and administrators only; anyone else, anonymous callers included, gets 404\
-        \ (not-found), as for field data that does not exist. Format: with no Accept\
-        \ header, or JSON and the Arrow stream at equal quality, the answer is JSON.\
-        \ A client that reads Arrow should send Accept: application/vnd.apache.arrow.stream\
-        \ alone (or rank JSON lower, for example application/json;q=0.5)."
+      description: |-
+        **Transitional (RPC-shaped).** Temporary port of RPC D16 `getTimeSeriesValues` (field data region statistics) for the 2027-01-05 RPC-free desktop cutover; not the final shape of this API. Do not copy this shape or add capabilities to it; see the style guide §0, "Transitional RPC-shaped operations".
+
+        Returns, for each region of the body (1 to 64, answered in order: a variable and element ranges [start, end] into its values, order and repeats kept), per saved time of the window: min, max, mean and sum, and, when the mesh's element sizes are known, weightedMean and integral (weighted by element volume or membrane area) with the region's size. Only the region's elements in its variable's own domain are used (count; the others are missingCount), and a non-finite value makes every statistic of that time non-finite (the statistics contract; these differ from the desktop's RPC answers where a region crosses compartments or holds NaN). As an Arrow IPC stream (one row per region and time, region-major: 'region' int32, 'min', 'max', 'mean', 'sum', nullable 'weightedMean' and 'integral'; metadata vcell.meshId, vcell.timeIndexes, vcell.times, vcell.regions and vcell.rowCount) or JSON. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset's info; not cached. Finite-volume, Chombo and moving-boundary results only. As for a job's results; Readable by the field data's owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. Format: with no Accept header, or JSON and the Arrow stream at equal quality, the answer is JSON. A client that reads Arrow should send Accept: application/vnd.apache.arrow.stream alone (or rank JSON lower, for example application/json;q=0.5).
       operationId: queryFieldDataRegionStatistics
       parameters:
       - name: fieldDataId
@@ -7903,31 +7881,16 @@ paths:
       security:
       - openId: []
       - {}
+      x-vcell-transitional: true
   /api/v2/data/field-data/{fieldDataId}/time-series/query:
     post:
       tags:
       - Simulation data
       summary: Get the values of field data at element indexes over saved times
-      description: "Returns, for each series of the body (1 to 64, answered in order:\
-        \ a variable, a stored function or one of the body's functions, and up to\
-        \ 65,536 element indexes into its values: volume elements, membrane elements,\
-        \ volume regions or membrane regions by its kind), its values at those elements\
-        \ at each saved time of the window (fromTimeIndex to toTimeIndex, every every-th),\
-        \ as the desktop's time plots and kymographs read them. A single series may\
-        \ give, per index, the membrane element crossed there (crossingMembraneIndices,\
-        \ -1 for none), whose adjacent value replaces the volume value as the desktop's\
-        \ line plots show it. Values are in [series][point][time] order. As an Arrow\
-        \ IPC stream (one float64 column 'value'; schema metadata vcell.meshId, vcell.timeIndexes,\
-        \ vcell.times, vcell.series and vcell.rowCount, which a reader must check)\
-        \ or JSON. A safe, side-effect-free query: POST only because its body may\
-        \ be long. Readable by whoever can read the dataset's info; not cached. Finite-volume,\
-        \ Chombo and moving-boundary results only. As for a job's results; Readable\
-        \ by the field data's owner and administrators only; anyone else, anonymous\
-        \ callers included, gets 404 (not-found), as for field data that does not\
-        \ exist. Format: with no Accept header, or JSON and the Arrow stream at equal\
-        \ quality, the answer is JSON. A client that reads Arrow should send Accept:\
-        \ application/vnd.apache.arrow.stream alone (or rank JSON lower, for example\
-        \ application/json;q=0.5)."
+      description: |-
+        **Transitional (RPC-shaped).** Temporary port of RPC D16 `getTimeSeriesValues` (field data) for the 2027-01-05 RPC-free desktop cutover; not the final shape of this API. Do not copy this shape or add capabilities to it; see the style guide §0, "Transitional RPC-shaped operations".
+
+        Returns, for each series of the body (1 to 64, answered in order: a variable, a stored function or one of the body's functions, and up to 65,536 element indexes into its values: volume elements, membrane elements, volume regions or membrane regions by its kind), its values at those elements at each saved time of the window (fromTimeIndex to toTimeIndex, every every-th), as the desktop's time plots and kymographs read them. A single series may give, per index, the membrane element crossed there (crossingMembraneIndices, -1 for none), whose adjacent value replaces the volume value as the desktop's line plots show it. Values are in [series][point][time] order. As an Arrow IPC stream (one float64 column 'value'; schema metadata vcell.meshId, vcell.timeIndexes, vcell.times, vcell.series and vcell.rowCount, which a reader must check) or JSON. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset's info; not cached. Finite-volume, Chombo and moving-boundary results only. As for a job's results; Readable by the field data's owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. Format: with no Accept header, or JSON and the Arrow stream at equal quality, the answer is JSON. A client that reads Arrow should send Accept: application/vnd.apache.arrow.stream alone (or rank JSON lower, for example application/json;q=0.5).
       operationId: queryFieldDataTimeSeries
       parameters:
       - name: fieldDataId
@@ -8096,6 +8059,7 @@ paths:
       security:
       - openId: []
       - {}
+      x-vcell-transitional: true
   /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/fenics-bundle/file:
     get:
       tags:
@@ -9710,15 +9674,10 @@ paths:
       tags:
       - Simulation data
       summary: Get the values along a sampled curve at one saved time
-      description: "Returns the values of a variable, a stored function or one of\
-        \ the body's functions at one saved time at the elements the client sampled\
-        \ along a drawn curve, in order: volume elements or regions of a volume selection\
-        \ (with, per sample, the membrane element crossed there or -1), membrane elements\
-        \ or regions of a membrane selection. Functions are evaluated over the whole\
-        \ field, as the desktop's line scans show them. JSON only. A safe, side-effect-free\
-        \ query: POST only because its body may be long. Readable by whoever can read\
-        \ the dataset's info; not cached. Finite-volume, Chombo and moving-boundary\
-        \ results only."
+      description: |-
+        **Transitional (RPC-shaped).** Temporary port of RPC D4 `getLineScan` for the 2027-01-05 RPC-free desktop cutover; not the final shape of this API. Do not copy this shape or add capabilities to it; see the style guide §0, "Transitional RPC-shaped operations".
+
+        Returns the values of a variable, a stored function or one of the body's functions at one saved time at the elements the client sampled along a drawn curve, in order: volume elements or regions of a volume selection (with, per sample, the membrane element crossed there or -1), membrane elements or regions of a membrane selection. Functions are evaluated over the whole field, as the desktop's line scans show them. JSON only. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset's info; not cached. Finite-volume, Chombo and moving-boundary results only.
       operationId: queryLineScan
       parameters:
       - name: simulationId
@@ -9896,6 +9855,7 @@ paths:
       security:
       - openId: []
       - {}
+      x-vcell-transitional: true
   /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId}:
     get:
       tags:
@@ -11552,24 +11512,10 @@ paths:
       tags:
       - Simulation data
       summary: Get statistics of element regions over saved times
-      description: "Returns, for each region of the body (1 to 64, answered in order:\
-        \ a variable and element ranges [start, end] into its values, order and repeats\
-        \ kept), per saved time of the window: min, max, mean and sum, and, when the\
-        \ mesh's element sizes are known, weightedMean and integral (weighted by element\
-        \ volume or membrane area) with the region's size. Only the region's elements\
-        \ in its variable's own domain are used (count; the others are missingCount),\
-        \ and a non-finite value makes every statistic of that time non-finite (the\
-        \ statistics contract; these differ from the desktop's RPC answers where a\
-        \ region crosses compartments or holds NaN). As an Arrow IPC stream (one row\
-        \ per region and time, region-major: 'region' int32, 'min', 'max', 'mean',\
-        \ 'sum', nullable 'weightedMean' and 'integral'; metadata vcell.meshId, vcell.timeIndexes,\
-        \ vcell.times, vcell.regions and vcell.rowCount) or JSON. A safe, side-effect-free\
-        \ query: POST only because its body may be long. Readable by whoever can read\
-        \ the dataset's info; not cached. Finite-volume, Chombo and moving-boundary\
-        \ results only. Format: with no Accept header, or JSON and the Arrow stream\
-        \ at equal quality, the answer is JSON. A client that reads Arrow should send\
-        \ Accept: application/vnd.apache.arrow.stream alone (or rank JSON lower, for\
-        \ example application/json;q=0.5)."
+      description: |-
+        **Transitional (RPC-shaped).** Temporary port of RPC D16 `getTimeSeriesValues` (region statistics) for the 2027-01-05 RPC-free desktop cutover; not the final shape of this API. Do not copy this shape or add capabilities to it; see the style guide §0, "Transitional RPC-shaped operations".
+
+        Returns, for each region of the body (1 to 64, answered in order: a variable and element ranges [start, end] into its values, order and repeats kept), per saved time of the window: min, max, mean and sum, and, when the mesh's element sizes are known, weightedMean and integral (weighted by element volume or membrane area) with the region's size. Only the region's elements in its variable's own domain are used (count; the others are missingCount), and a non-finite value makes every statistic of that time non-finite (the statistics contract; these differ from the desktop's RPC answers where a region crosses compartments or holds NaN). As an Arrow IPC stream (one row per region and time, region-major: 'region' int32, 'min', 'max', 'mean', 'sum', nullable 'weightedMean' and 'integral'; metadata vcell.meshId, vcell.timeIndexes, vcell.times, vcell.regions and vcell.rowCount) or JSON. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset's info; not cached. Finite-volume, Chombo and moving-boundary results only. Format: with no Accept header, or JSON and the Arrow stream at equal quality, the answer is JSON. A client that reads Arrow should send Accept: application/vnd.apache.arrow.stream alone (or rank JSON lower, for example application/json;q=0.5).
       operationId: queryRegionStatistics
       parameters:
       - name: simulationId
@@ -11752,6 +11698,7 @@ paths:
       security:
       - openId: []
       - {}
+      x-vcell-transitional: true
   /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/tables/{table}:
     get:
       tags:
@@ -11941,23 +11888,10 @@ paths:
       tags:
       - Simulation data
       summary: Get the values at element indexes over saved times
-      description: "Returns, for each series of the body (1 to 64, answered in order:\
-        \ a variable, a stored function or one of the body's functions, and up to\
-        \ 65,536 element indexes into its values: volume elements, membrane elements,\
-        \ volume regions or membrane regions by its kind), its values at those elements\
-        \ at each saved time of the window (fromTimeIndex to toTimeIndex, every every-th),\
-        \ as the desktop's time plots and kymographs read them. A single series may\
-        \ give, per index, the membrane element crossed there (crossingMembraneIndices,\
-        \ -1 for none), whose adjacent value replaces the volume value as the desktop's\
-        \ line plots show it. Values are in [series][point][time] order. As an Arrow\
-        \ IPC stream (one float64 column 'value'; schema metadata vcell.meshId, vcell.timeIndexes,\
-        \ vcell.times, vcell.series and vcell.rowCount, which a reader must check)\
-        \ or JSON. A safe, side-effect-free query: POST only because its body may\
-        \ be long. Readable by whoever can read the dataset's info; not cached. Finite-volume,\
-        \ Chombo and moving-boundary results only. Format: with no Accept header,\
-        \ or JSON and the Arrow stream at equal quality, the answer is JSON. A client\
-        \ that reads Arrow should send Accept: application/vnd.apache.arrow.stream\
-        \ alone (or rank JSON lower, for example application/json;q=0.5)."
+      description: |-
+        **Transitional (RPC-shaped).** Temporary port of RPC D16 `getTimeSeriesValues` for the 2027-01-05 RPC-free desktop cutover; not the final shape of this API. Do not copy this shape or add capabilities to it; see the style guide §0, "Transitional RPC-shaped operations".
+
+        Returns, for each series of the body (1 to 64, answered in order: a variable, a stored function or one of the body's functions, and up to 65,536 element indexes into its values: volume elements, membrane elements, volume regions or membrane regions by its kind), its values at those elements at each saved time of the window (fromTimeIndex to toTimeIndex, every every-th), as the desktop's time plots and kymographs read them. A single series may give, per index, the membrane element crossed there (crossingMembraneIndices, -1 for none), whose adjacent value replaces the volume value as the desktop's line plots show it. Values are in [series][point][time] order. As an Arrow IPC stream (one float64 column 'value'; schema metadata vcell.meshId, vcell.timeIndexes, vcell.times, vcell.series and vcell.rowCount, which a reader must check) or JSON. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset's info; not cached. Finite-volume, Chombo and moving-boundary results only. Format: with no Accept header, or JSON and the Arrow stream at equal quality, the answer is JSON. A client that reads Arrow should send Accept: application/vnd.apache.arrow.stream alone (or rank JSON lower, for example application/json;q=0.5).
       operationId: queryTimeSeries
       parameters:
       - name: simulationId
@@ -12140,6 +12074,7 @@ paths:
       security:
       - openId: []
       - {}
+      x-vcell-transitional: true
   /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/vtu/field-values:
     get:
       tags:

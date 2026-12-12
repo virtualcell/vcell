@@ -51,6 +51,8 @@ import org.vcell.restq.v2.problems.SignInRequiredException;
 import org.vcell.util.DataAccessException;
 import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.User;
+import org.eclipse.microprofile.openapi.annotations.extensions.Extension;
+import org.vcell.restq.v2.Transitional;
 
 /**
  * A field data set read as a dataset, under {@code /api/v2/data/field-data/{fieldDataId}} ({@code {fd}};
@@ -547,8 +549,11 @@ public class FieldDataDatasetResource {
     @Produces({MediaType.APPLICATION_JSON, ArrowStream.MEDIA_TYPE})
     @SecurityRequirementsSet(@SecurityRequirement(name = "openId"))
     @SecurityRequirementsSet
-    @Operation(operationId = "queryFieldDataTimeSeries", summary = "Get the values of field data at element indexes over saved times",
-            description = TimeSeriesResource.TIME_SERIES_DESCRIPTION + " As for a job's results; " + ACCESS)
+    @Operation(operationId = "queryFieldDataTimeSeries",
+            extensions = @Extension(name = Transitional.EXTENSION, value = "true", parseValue = true),
+            summary = "Get the values of field data at element indexes over saved times",
+            description = Transitional.PORT_OF + "RPC D16 `getTimeSeriesValues` (field data)" + Transitional.NOT_FINAL
+                    + TimeSeriesResource.TIME_SERIES_DESCRIPTION + " As for a job's results; " + ACCESS)
     @Parameter(name = FIELD_DATA_ID, description = "The field data set.",
             schema = @Schema(type = SchemaType.STRING, example = "301234568"))
     @org.eclipse.microprofile.openapi.annotations.parameters.RequestBody(required = true,
@@ -606,8 +611,11 @@ public class FieldDataDatasetResource {
     @Produces({MediaType.APPLICATION_JSON, ArrowStream.MEDIA_TYPE})
     @SecurityRequirementsSet(@SecurityRequirement(name = "openId"))
     @SecurityRequirementsSet
-    @Operation(operationId = "queryFieldDataRegionStatistics", summary = "Get statistics of field data element regions over saved times",
-            description = TimeSeriesResource.REGION_STATISTICS_DESCRIPTION + " As for a job's results; " + ACCESS)
+    @Operation(operationId = "queryFieldDataRegionStatistics",
+            extensions = @Extension(name = Transitional.EXTENSION, value = "true", parseValue = true),
+            summary = "Get statistics of field data element regions over saved times",
+            description = Transitional.PORT_OF + "RPC D16 `getTimeSeriesValues` (field data region statistics)" + Transitional.NOT_FINAL
+                    + TimeSeriesResource.REGION_STATISTICS_DESCRIPTION + " As for a job's results; " + ACCESS)
     @Parameter(name = FIELD_DATA_ID, description = "The field data set.",
             schema = @Schema(type = SchemaType.STRING, example = "301234568"))
     @org.eclipse.microprofile.openapi.annotations.parameters.RequestBody(required = true,
@@ -665,8 +673,11 @@ public class FieldDataDatasetResource {
     @Produces(MediaType.APPLICATION_JSON)
     @SecurityRequirementsSet(@SecurityRequirement(name = "openId"))
     @SecurityRequirementsSet
-    @Operation(operationId = "queryFieldDataLineScan", summary = "Get the values of field data along a sampled curve at one saved time",
-            description = TimeSeriesResource.LINE_SCAN_DESCRIPTION + " As for a job's results; " + ACCESS)
+    @Operation(operationId = "queryFieldDataLineScan",
+            extensions = @Extension(name = Transitional.EXTENSION, value = "true", parseValue = true),
+            summary = "Get the values of field data along a sampled curve at one saved time",
+            description = Transitional.PORT_OF + "RPC D4 `getLineScan` (field data)" + Transitional.NOT_FINAL
+                    + TimeSeriesResource.LINE_SCAN_DESCRIPTION + " As for a job's results; " + ACCESS)
     @Parameter(name = FIELD_DATA_ID, description = "The field data set.",
             schema = @Schema(type = SchemaType.STRING, example = "301234568"))
     @org.eclipse.microprofile.openapi.annotations.parameters.RequestBody(required = true,
