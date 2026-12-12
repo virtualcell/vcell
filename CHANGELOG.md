@@ -23,6 +23,12 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   to disk through the signed-in session. Images and animations, N5 exports and exports of merged datasets keep the
   old path for now.
 
+### Fixed
+- A dataset's variable list (RPC `getDataIdentifiers`, API v2 `info`) and post-processing images and time series no
+  longer read every post-processing statistic's values: one HDF5 dataset per saved time, which took minutes and most
+  of the heap on a run of ~16k times (seen on dev, 2026-12-11). Only the statistics read itself (RPC's post-processing
+  info, API v2 P1) reads them; RPC's answers are unchanged.
+
 ## [8.3.12.01] - 2026-12-11
 
 **Highlights.** The server side of several more `/api/v2` areas: a species and reaction dictionary, post-processing
