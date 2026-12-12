@@ -1178,7 +1178,9 @@ only when asked: `SimulationData` (D1's identifiers, its times and image sizes),
 (RPC and v2), and v2's P2 and P3 catalogue read none; P1 reads them, as RPC's info answers them. **RPC's answers do
 not change**: `doDataOperation(DataProcessingOutputInfoOP)` still carries the values whatever the flag (some callers
 asking without them read them: `HybridSolverTester`); only the v2 storage answers the flag-false operation without
-them (`DataSetControllerImpl.getDataProcessingOutputInfo(op, false)`).
+them (`DataSetControllerImpl.getDataProcessingOutputInfo(op, false)`). One edge moves from an error to an answer: a
+file whose statistics' datasets are missing or damaged (truncated, still being written) used to fail D1, the image
+and the time series with the info; now only the info (and P1) fails, the rest read what they need.
 _Built 2026-12-12 (coordinator's request before #2554 merges)._
 
 **Defaults proposed without a question** (overturnable): the paths and operationIds; X3's file name in the path; no

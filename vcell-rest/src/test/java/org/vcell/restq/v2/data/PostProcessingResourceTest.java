@@ -600,12 +600,15 @@ public class PostProcessingResourceTest {
         PostProcessingTimeSeries expectedSeries = objectMapper.readValue(post(Caller.BOB, query(sim), q, "application/json")
                 .then().statusCode(200).extract().asString(), PostProcessingTimeSeries.class);
 
+        // a fresh storage (its own Cachetable: a cached SimulationData keeps its variable list), the stripped file in
+        // place before its first read
+        use(install(FV3D, false));
         Path user = storage.primary.toPath().resolve(ViewerDataStorageTest.OWNER.getName());
         ViewerDataStorageTest.readOnly(storage.primary.toPath(), false);
         Files.copy(CORE.resolve("cbit/vcell/simdata/fv3d_1003_postprocessing_without_statistic_values.hdf5"),
                 user.resolve("SimID_1003_0_.hdf5"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         ViewerDataStorageTest.readOnly(storage.primary.toPath(), true);
-        store.clearCachesForTesting();
+        assertEquals(0, storage.touched.get(), "nothing read from the new storage yet");
 
         DatasetInfo actualInfo = objectMapper.readValue(as(Caller.BOB).get(DatasetInfoResourceTest.info(sim, 0))
                 .then().statusCode(200).extract().asString(), DatasetInfo.class);
