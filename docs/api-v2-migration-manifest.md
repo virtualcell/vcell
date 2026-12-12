@@ -55,6 +55,7 @@ Status:
 | `docs/api-v2-migration-manifest.md` | plan | authoritative | this file (added by #2289) |
 | `tools/openapi.yaml` | contract | authoritative | the generated OpenAPI spec; its diff is reviewed as the contract |
 | `tools/spectral/vcell-api.spectral.yaml` | contract | authoritative | Spectral rules for the style guide; `baseline.txt` records legacy violations |
+| `tools/oasdiff/check-breaking.sh` | contract | authoritative | the breaking-change gate (style guide §6.1); since 2026-12-12 `drop-removed-transitional.mjs` lets a change remove an operation the base marks transitional (§0), and no other |
 | `tools/openapi-clients.sh` | contract | authoritative | regenerates the spec and the Java, Python and TypeScript clients |
 | `tools/validate-openapi-spec.sh` | contract | authoritative | validates the generated spec |
 | `tools/java-config.yaml` | contract | authoritative | OpenAPI Generator configuration of the Java client (`vcell-restclient`); sets its own package version, not the spec's `info.version` (style guide §6.1) |
@@ -99,7 +100,6 @@ deleted. Reviewers treat these rows as binding.
 | 2026-12-10 | Coordinator defaults, overturnable: Dictionary tag after Field data; `info.version` held at 2.0.0 until the cutover | style guide §5.1, §6.1 |
 | 2026-12-11 | Region-variable statistics keep RPC's arithmetic (its NaN and domain rules differ from TS-7 (b)); awaiting the lead architect | time-series design §6.3a, plan §5.1.1 G5 |
 | 2026-12-01 | Known, accepted gaps are tracked by reference to issue #2321 | issue #2321, then the design each one belongs to |
-| 2026-12-12 | Transitional RPC-shaped `/api/v2` operations: the decision is recorded in style guide §0. **Pending, awaiting the lead architect:** whether these are transitional: `queryTimeSeries`, `queryRegionStatistics`, `queryLineScan` and their three `queryFieldData…` twins (the design calls them thin v2 and TS-3 keeps RPC's request structure, but it is also a strict subset of P-1..P-5 whose other variants "stay additive"); the twelve `create…Export` (thin v2, and EX-1's per-format shape is against style §1.3's own example, but EX-1 was chosen against the recommendation and the 2026-12-09 amendment broke the RPC request apart); `getExportFile` (thin v2; CD-105 makes only the `ExportJob` shape final); `getMyAccount` (the identity design calls itself thin v2, but it replaces v1 `getMappedUser`, not an RPC method, and B1 was not ported) | style guide §0, the Spectral allowlist, and this file's "Transitional" column |
 
 ## v1 → v2 coverage
 
@@ -275,8 +275,8 @@ telemetry (§6.3 of the style guide) says that.
 v2 is not only a rewrite of v1. These v2 operations replace calls that the desktop made over `/api/v0` (RPC method
 ids from `api-v0-rpc-inventory.md`), or that had no v1 equivalent at all. **Transitional** (style guide §0, lead
 architect 2026-12-12): **yes** marks temporary RPC ports (`x-vcell-transitional`), which will be replaced by properly
-decomposed resources after the cutover and must not be copied or extended; "pending" rows await the lead architect's
-classification (pending decisions above). The Spectral allowlist (`vcell-transitional-allowlist`) is the
+decomposed resources after the cutover and must not be copied or extended; every other operation is final (the
+classification is recorded in style guide §0). The Spectral allowlist (`vcell-transitional-allowlist`) is the
 authoritative list:
 
 | v2 operation(s) | Replaces (v0 / RPC) | Transitional (style §0) |
@@ -297,11 +297,11 @@ authoritative list:
 | `getVtuVariables`, `getVtuMeshes`, `getVtuFieldValues` | RPC D23, D21, D22 (Chombo and moving boundary VTU; 3D viewer data design) | **yes** |
 | `getFenicsBundleFile`, `queryFenicsBundleFiles`, `queryFenicsBundleSamples`, `queryFenicsBundleLocatedSamples` | RPC D9, D12, D11, D10 (desktop transport, VD-2) | **yes** |
 | `getFieldValues`, `queryFieldValues`, `getFieldDataFieldValues`, `queryFieldDataFieldValues` | RPC D15 (`query…` with the client's own functions; post-processing variables since VD-5; stored point variables since FM-20, which `queryTimeSeries` serves too, index 0) | no |
-| `queryTimeSeries`, `queryRegionStatistics`, `queryLineScan`, and the `queryFieldData…` three (`/time-series/query`, `/region-statistics/query`, `/line-scan/query`) | RPC D16 `getTimeSeriesValues`, D4 `getLineScan` (time-series design; #2511, #2525) | pending: not yet classified |
+| `queryTimeSeries`, `queryRegionStatistics`, `queryLineScan`, and the `queryFieldData…` three (`/time-series/query`, `/region-statistics/query`, `/line-scan/query`) | RPC D16 `getTimeSeriesValues`, D4 `getLineScan` (time-series design; #2511, #2525) | **yes** |
 | `getParticles` | RPC D13 (Smoldyn results) | no |
 | `getNonSpatialTable`, `getLangevinTrajectory`, `getLangevinSiteIds`, `getNfsimSpecies` | RPC D6, D7, D8, D25 (non-spatial results; #2483) | **yes** |
 | `getPostProcessingInfo`, `getPostProcessingImage`, `queryPostProcessingTimeSeries` | RPC D18 `doDataOperation` (post-processing info, data values, time series; #2536, statistics paged since #2557) | **yes** |
-| `createCsvExport` … `createN5Export` (twelve, one per format), `getExport`, `getExportFile` | RPC D17 `makeRemoteFile` (every format), v1 `exportN5` and `exportStatus` (exports design X1-X3; built behind `vcell.api.data.exports.enabled`, default off; the export pod runs them from build step 4) | pending: `create…Export` (twelve) and `getExportFile` not yet classified; `getExport` no (CD-105: the job shape is final) |
+| `createCsvExport` … `createN5Export` (twelve, one per format), `getExport`, `getExportFile` | RPC D17 `makeRemoteFile` (every format), v1 `exportN5` and `exportStatus` (exports design X1-X3; built behind `vcell.api.data.exports.enabled`, default off; the export pod runs them from build step 4) | no (all final: EX-1, CD-105; style guide §0) |
 | `listDictionaryCompounds`, `listDictionaryEnzymes`, `listDictionaryProteins`, `listSpeciesNameMatches` (`/api/v2/dictionary/…`) | RPC B9 `getDatabaseSpecies` (#2555) | **yes** |
 | `listModelReactions`, `listReactionSources`, `getModelReactionModelVcml` (`/api/v2/dictionary/reactions…`, `…/reaction-sources`) | RPC B18, B13, B12 (#2555) | **yes** |
 | `createErrorReport` (`POST /api/v2/support/error-reports`) | v0 `/contactus` (#2545; CD-118) | no |

@@ -3,6 +3,9 @@
 Status: **decided 2026-12-09** (lead architect's rulings on TS-1 to TS-9, recorded in §0 below; §10 keeps the
 questions as asked). Proposed 2026-12-07. Where §0 and the body disagree, §0 rules (TS-5's progress and TS-7's
 statistics change the body's text).
+**Amended 2026-12-12** (lead architect, §0.2): the six operations built here are **transitional** (style guide §0).
+They are replaced by the time-series plan's P-1 to P-5 design, not extended; every "additive" below now means "in that
+replacement".
 
 It designs the plan's **Time series and derived data** group ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md)
 §4, Phase 3) for two RPC methods ([`api-v0-rpc-inventory.md`](api-v0-rpc-inventory.md) §3): **D16
@@ -22,7 +25,8 @@ movie maker off time series, no background flag) decided 2026-11-27, and P-1 to 
 regions by name, kymographs as lines, a statistics contract, functions) decided 2026-11-28. Its DTO sketches (§5) stay
 PROPOSED. This design is a **strict subset** of P-1 to P-5 wherever it can be: it builds the variants of their unions
 that the desktop's `TimeSeriesJobSpec` callers need (mesh-qualified indices, element ranges) and defers the others
-(coordinates, server-generated lines, named regions), which stay additive. §8 lists, per decision, what is honoured,
+(coordinates, server-generated lines, named regions), which belong to the P-1 to P-5 replacement (§0.2), not to these
+operations. §8 lists, per decision, what is honoured,
 what is deferred, and the two places where RPC's arithmetic and P-4's text disagree (TS-7).
 
 It reuses, and does not restate, the decided designs: dataset metadata
@@ -85,6 +89,15 @@ TSJS = `vcell-core/.../org/vcell/util/document/TimeSeriesJobSpec.java`, `{job}` 
   case where time-series values differ from RPC; when the desktop switch ships, CHANGELOG [Unreleased] gets "time plots
   of functions of time are now evaluated at the plotted time".
 - **(d) KEPT: `count` and `missingCount`** in region statistics (§3.3, §8 updated).
+
+### 0.2 Ruling of 2026-12-12 (lead architect): transitional
+
+`queryTimeSeries`, `queryRegionStatistics`, `queryLineScan` and their three `queryFieldData…` versions are
+**transitional** (style guide §0): marked `x-vcell-transitional`, on the Spectral allowlist. They keep RPC's request
+structure (TS-3) for the RPC-free cutover. The variants this design deferred (coordinates, server-generated lines,
+named regions, `GET` forms, `unit`, per-time region sizes) are **not** added to them. They belong to the replacement,
+the time-series plan's P-1 to P-5 design ([`api-v1-plan-timeseries.md`](api-v1-plan-timeseries.md)), built after the
+cutover; these six operations are then deprecated and removed (style guide §0, §6.1).
 
 ---
 
@@ -229,7 +242,7 @@ All in the data area (`rest-data`), tag **Simulation data**, DTOs in `org.vcell.
 - **Time statistics are not served** (TS-2): no caller asks for them; TSP §3 dropped them.
 - **Only the `POST` query forms** (style §1.2 condition 1: index lists and element ranges run to thousands; the body
   also carries the desktop's functions, P-5.2). The `GET` forms TSP §3 sketched for cacheable reads by coordinate are
-  deferred with the coordinate variant (§8); they are additive. Each operation's description says it is safe.
+  deferred with the coordinate variant (§8), to the replacement (§0.2). Each operation's description says it is safe.
 - **No background flag, no job resource, no events** (TS-5): every request answers synchronously within the per-request
   caps; the facade splits a long desktop job into time windows and reports progress itself (§6.2).
 - **Field data** gets the same three under `{fd}` (owner and admin only, DM-17): the field data viewer is a
@@ -251,7 +264,7 @@ record TimeWindow(Integer fromTimeIndex,   // required
                   Integer toTimeIndex,     // required, ≥ fromTimeIndex; inclusive bound (RPC's endTime)
                   Integer every)           // ≥ 1, default 1; the times from, from+every, … ≤ to (RPC's step)
 
-// P-1 PointSpec, the "indices" variant only (thin v2). Discriminator "kind"; "coordinate" and "line" are additive later.
+// P-1 PointSpec, the "indices" variant only (thin v2). Discriminator "kind"; "coordinate" and "line": in the replacement (§0.2).
 sealed interface PointSpec permits IndexPoints { String kind(); }
 record IndexPoints(String kind,            // "indices"
                    List<Integer> indices,  // positions in the variable's field-values array (#7): volume or membrane
@@ -259,7 +272,7 @@ record IndexPoints(String kind,            // "indices"
                    List<Integer> crossingMembraneIndices) // null, or one per index: the membrane element crossed, -1 none
         implements PointSpec {}
 
-// P-2 RegionSpec, the "elements" variant only. "subdomain" and "meshRegion" are additive later.
+// P-2 RegionSpec, the "elements" variant only. "subdomain" and "meshRegion": in the replacement (§0.2).
 sealed interface RegionSpec permits ElementRanges { String kind(); }
 record ElementRanges(String kind,          // "elements"
                      List<List<Integer>> ranges)  // [[start, end], …] inclusive, IN THE CALLER'S ORDER (a run-length
@@ -327,8 +340,8 @@ record RegionStatisticsValues(String variable, VariableKind kind,
 ```
 
 - Names are P-4's (`weightedMean`, `integral`, `regionSize`); the values are exactly RPC's (§4.2, TS-7). P-4's `count` and
-  `missingCount` are here as built (§4.2a, kept by §0.1 (d)); `unit` is not (additive later). `regionSize` is per region, not per
-  time as P-4 has it: RPC computes one per variable on the fixed mesh (a per-time `regionSizes` is additive).
+  `missingCount` are here as built (§4.2a, kept by §0.1 (d)); `unit` is not (in the replacement, §0.2). `regionSize` is per region, not per
+  time as P-4 has it: RPC computes one per variable on the fixed mesh (a per-time `regionSizes` belongs to the replacement, §0.2).
 - **Arrow**: one row per (region, time): `region` int32 (index into the request), `min`, `max`, `mean`, `sum`
   (float64), `weightedMean`, `integral` (nullable float64); metadata as §3.2 plus `vcell.regions` (`{variable, kind,
   regionSize}`). **JSON** under the same 100,000-value cap (6 × regions × times; C5's worst, 1.06·10⁶, is Arrow).
