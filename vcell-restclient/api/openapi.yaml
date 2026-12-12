@@ -26,6 +26,9 @@ tags:
   name: Simulations
 - description: "Simulation data: the results of simulation runs."
   name: Simulation data
+- description: "Exports of simulation results to files: create one, follow it, download\
+    \ its file."
+  name: Exports
 - description: "Field data: a user's stored data sets and the documents that use them."
   name: Field data
 - description: "Dictionary: reference compounds, enzymes and proteins, and the reactions\
@@ -39,9 +42,6 @@ tags:
   name: Server
 - description: Operations for VCell administrators only.
   name: Admin
-- description: "Exports of simulation results to files: create one, follow it, download\
-    \ its file."
-  name: Exports
 paths:
   /api/v1/Simulation/{simID}/simulationStatus:
     get:

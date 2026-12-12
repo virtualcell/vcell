@@ -212,7 +212,8 @@ class SendBroadcastTest(unittest.TestCase):
         self.assertEqual(self.kubectl_calls(), [], "a refused v2 request must not leave the legacy broadcast sent")
 
     def test_invalid_messages_refused_locally(self):
-        for text in ["   ", "x" * 1001, "bell\x07", "\U0001F600" * 501]:
+        # "→" * 700 is within 1,000 characters but 4,200 bytes as stored (ASCII-escaped on the Windows-1252 database)
+        for text in ["   ", "x" * 1001, "bell\x07", "\U0001F600" * 501, "\u2192" * 700]:
             with self.subTest(text=text[:10]):
                 r = self.run_script("--to", "both", "--base-url", self.url, "dev", text, token=TOKEN)
                 self.assertEqual(r.returncode, 2, r.stderr)
@@ -221,8 +222,14 @@ class SendBroadcastTest(unittest.TestCase):
         self.assertEqual(self.kubectl_calls(), [])
 
     def test_longest_message_accepted(self):
-        r = self.run_script("--to", "v2", "--base-url", self.url, "dev", "\U0001F600" * 500, token=TOKEN)
-        self.assertEqual(r.returncode, 0, r.stderr)
+        # 1,000 ASCII characters; 332 emoji are 3,984 bytes as stored, 3,998 in the event's payload
+        for text in ["x" * 1000, "\U0001F600" * 332]:
+            with self.subTest(text=text[:10]):
+                r = self.run_script("--to", "v2", "--base-url", self.url, "dev", text, token=TOKEN)
+                self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(len(self.server.requests), 2)
+        r = self.run_script("--to", "v2", "--base-url", self.url, "dev", "\U0001F600" * 333, token=TOKEN)
+        self.assertEqual(r.returncode, 2, "4,010 bytes in the payload: " + r.stderr)
 
     def test_site_url_used_without_base_url(self):
         for site, url in [("dev", "https://vcell-dev.cam.uchc.edu"), ("stage", "https://vcell-stage.cam.uchc.edu"),
@@ -277,6 +284,49 @@ class SendBroadcastTest(unittest.TestCase):
         r = self.run_script("--to", "both", "--confirm-prod", "--base-url", self.url, "prod", "hello", token=TOKEN)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertTrue(self.kubectl_calls()[0].startswith("ARGS -n prod "))
+
+    def test_a_site_url_must_be_the_named_sites_and_prod_url_needs_confirm(self):
+        # Every case here must be refused before any request. HTTPS goes to a closed local port, so even a broken guard
+        # never reaches a real site; with it, nothing is attempted at all.
+        self.env.update(https_proxy="http://127.0.0.1:9", HTTPS_PROXY="http://127.0.0.1:9", no_proxy="", NO_PROXY="")
+        prod_urls = ["https://vcell.cam.uchc.edu", "https://VCELL.cam.uchc.edu.", "https://vcell.cam.uchc.edu:443/x",
+                     "https://user@vcell.cam.uchc.edu", "https://vcellapi.cam.uchc.edu"]
+        for to in ["v2", "both"]:
+            for site in ["dev", "stage"]:
+                for url in prod_urls + ["https://vcell-%s.cam.uchc.edu" % ("stage" if site == "dev" else "dev")]:
+                    with self.subTest(to=to, site=site, url=url):
+                        r = self.run_script("--to", to, "--base-url", url, site, "hello", token=TOKEN)
+                        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                        self.assertIn("refusing", r.stderr)
+                        r = self.run_script("--to", to, "--confirm-prod", "--base-url", url, site, "hello", token=TOKEN)
+                        self.assertEqual(r.returncode, 2, "--confirm-prod does not make a mismatch right: " + r.stderr)
+            for url in prod_urls:
+                with self.subTest(to=to, site="prod", url=url):
+                    r = self.run_script("--to", to, "--base-url", url, "prod", "hello", token=TOKEN)
+                    self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                    self.assertIn("--confirm-prod", r.stderr)
+        # a host that is not plain is refused for every site: urllib would decode %2E (and IDNA-normalise a
+        # full-width letter) into prod's host
+        for url in ["https://vcell%2Ecam.uchc.edu", "https://\uff56cell.cam.uchc.edu", "https://vcell\u3002cam.uchc.edu",
+                    "https://vcell.cam.uchc.edu%2e", "https://", "https://[::1%25x]"]:
+            for site in ["dev", "prod"]:
+                with self.subTest(url=url, site=site):
+                    r = self.run_script("--to", "v2", "--confirm-prod", "--base-url", url, site, "hello", token=TOKEN)
+                    self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                    self.assertIn("must be plain", r.stderr)
+        # also for clear, and for the read-only show
+        for text in ["clear", "show"]:
+            r = self.run_script("--to", "v2", "--base-url", "https://vcell.cam.uchc.edu", "dev", text, token=TOKEN)
+            self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertEqual(self.server.requests, [])
+        self.assertEqual(self.kubectl_calls(), [])
+        # a site's own URL, and any other host (a local server, a stub), are unaffected
+        r = self.run_script("--to", "v2", "--dry-run", "--base-url", "https://vcell-dev.cam.uchc.edu/", "dev", "hi", token=TOKEN)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        r = self.run_script("--to", "v2", "--base-url", self.url, "stage", "hi", token=TOKEN)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        r = self.run_script("--to", "v2", "--dry-run", "--base-url", "http://[::1]:9000", "dev", "hi", token=TOKEN)
+        self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_bad_arguments(self):
         for args in [("--to", "jms", "dev", "x"), ("qa", "x"), ("dev",), ("--bogus", "dev", "x"), ()]:

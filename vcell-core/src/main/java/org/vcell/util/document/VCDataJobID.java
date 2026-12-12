@@ -45,7 +45,7 @@ public class VCDataJobID implements Serializable{
 
 	@Override
 	public String toString() {
-		return "own="+jobOwner.toString()+":id="+jobID+":bg="+isBackgroundTask;
+		return "own="+jobOwner+":id="+jobID+":bg="+isBackgroundTask;
 	}
 
 	@Override

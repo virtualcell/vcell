@@ -1,6 +1,7 @@
 package cbit.vcell.message.server.dispatcher;
 
 import cbit.vcell.message.server.dispatcher.SimulationDatabaseDirect.SimJobStatusKey;
+import cbit.vcell.modeldb.AsciiStoredText;
 import cbit.vcell.modeldb.EventLogTable;
 import cbit.vcell.modeldb.JobEvent;
 import cbit.vcell.resource.PropertyLoader;
@@ -21,7 +22,6 @@ import org.vcell.api.mapping.events.WireJson;
 import org.vcell.api.mapping.simulations.SimulationJobMapper;
 import org.vcell.util.document.KeyValue;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -57,7 +57,7 @@ import java.util.function.LongSupplier;
  * details (events go only to the owner), progress and estimated duration from the {@link RunningStateInfo} of the
  * worker events when there is one, and the run of job 0's start (P5-1a): a job's own run for job 0, otherwise the rule of
  * {@link SimulationJobMapper#runOfTask} over job 0's stored tasks, read once per task and cached. Serialized with
- * {@link WireJson#MAPPER}. The payload column holds at most 4,000 bytes of UTF-8, so the message (and the solver's
+ * {@link WireJson#MAPPER}. The payload column holds at most 4,000 bytes as stored (ASCII JSON), so the message (and the solver's
  * phase, which is the same text) is cut to {@value #MESSAGE_MAX_CHARS} characters, and then shorter, or dropped, until
  * the serialized event fits; a payload that still does not fit is refused by the store as a lost event. The job row
  * keeps its full message.
@@ -321,7 +321,8 @@ final class JobEventWriter {
 	}
 
 	/**
-	 * The event body as JSON, within {@link EventLogTable#PAYLOAD_MAX_BYTES} bytes of UTF-8 when it can be: the message
+	 * The event body as JSON, within {@link EventLogTable#PAYLOAD_MAX_BYTES} bytes as stored (ASCII, each character above
+	 * U+007F a six-byte escape: {@link AsciiStoredText#json}) when it can be: the message
 	 * and phase cut to {@value #MESSAGE_MAX_CHARS} characters, then halved until the payload fits, then dropped. If even
 	 * that does not fit, the payload is returned as it is and the store refuses it (a lost event).
 	 */
@@ -329,7 +330,7 @@ final class JobEventWriter {
 		int maxChars = MESSAGE_MAX_CHARS;
 		while (true) {
 			String json = WireJson.MAPPER.writeValueAsString(withText(job, cut(job.message(), maxChars), cut(job.phase(), maxChars)));
-			if (json.getBytes(StandardCharsets.UTF_8).length <= EventLogTable.PAYLOAD_MAX_BYTES || maxChars == 0) {
+			if (AsciiStoredText.json(json).length() <= EventLogTable.PAYLOAD_MAX_BYTES || maxChars == 0) {
 				return json;
 			}
 			maxChars = maxChars > 16 ? maxChars / 2 : 0;

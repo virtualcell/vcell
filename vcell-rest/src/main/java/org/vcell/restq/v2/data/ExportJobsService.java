@@ -112,8 +112,17 @@ public class ExportJobsService {
     /** The {@code 503}'s {@code Retry-After} when the broker refuses, in seconds. */
     public static final int QUEUE_RETRY_AFTER_SECONDS = 30;
 
-    /** A job unchanged for this long no longer counts as active (the 4 h export timeout plus an hour). */
-    static final Duration ACTIVE_STALE_AFTER = Duration.ofHours(5);
+    /** The export pod's timeout ({@value ExportV2Runner#TIMEOUT_SETTING}), read here for {@link #activeStaleAfter}. */
+    @ConfigProperty(name = ExportV2Runner.TIMEOUT_SETTING, defaultValue = "PT4H")
+    Duration exportTimeout;
+
+    /**
+     * A job unchanged for this long no longer counts as active: the export pod's timeout plus an hour, the same span
+     * after which its stale sweep fails the job.
+     */
+    Duration activeStaleAfter() {
+        return exportTimeout.plusHours(1);
+    }
     /** The idempotency key window (EX-5). */
     static final Duration KEY_WINDOW = Duration.ofHours(24);
     /** The most (simulation, job) pairs one table export names: each is checked against its simulation. */
@@ -373,7 +382,7 @@ public class ExportJobsService {
         }
         ExportJobDBTopLevel.NewJob newJob = new ExportJobDBTopLevel.NewJob(site(), key(caller.getID()),
                 key(first.simulationKey()), key(first.dataSimulationKey()), first.jobIndex(), path, request, idempotencyKey);
-        ExportJobDBTopLevel.CreateResult result = db().create(newJob, activeMax, ACTIVE_STALE_AFTER, KEY_WINDOW, ids);
+        ExportJobDBTopLevel.CreateResult result = db().create(newJob, activeMax, activeStaleAfter(), KEY_WINDOW, ids);
         if (result instanceof ExportJobDBTopLevel.CreateResult.Replayed replayed) {
             ExportJobRecord job = replayed.job();
             if (!job.requestHash().equals(newJob.requestHash()) || !job.format().equals(path)) {

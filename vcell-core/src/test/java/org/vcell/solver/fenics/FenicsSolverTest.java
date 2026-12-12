@@ -260,27 +260,37 @@ public class FenicsSolverTest {
 		assertEquals(FenicsSolver.REMEDY_DIFFUSE, issues.get(0).getTooltip(), "the tip is about diffusion, not the geometry");
 	}
 
-	@Test
-	public void testMovingMembraneSpeciesNeedTheirMathToStateDilution() throws Exception {
-		// BioModel 294599465 ("moving_bleb"): species on the moving membrane, which dilute with it (vcell-fenics ADR 014)
+	/** BioModel 294599465 ("moving_bleb"): a 2D image geometry, species in the cell and on its moving membrane */
+	private static cbit.vcell.solver.Simulation movingBleb() throws Exception {
 		String vcml = resourceText("/cbit/vcell/math/moving_bleb_biomodel_294599465.vcml");
 		cbit.vcell.biomodel.BioModel bioModel = XmlHelper.XMLToBioModel(new cbit.vcell.xml.XMLSource(vcml));
 		cbit.vcell.mapping.SimulationContext application = bioModel.getSimulationContext("moving_bleb");
 		cbit.vcell.math.MathDescription math = application.createNewMathMapping().getMathDescription();
 		cbit.vcell.solver.Simulation simulation = new cbit.vcell.solver.Simulation(math, application);
 		simulation.getSolverTaskDescription().setSolverDescription(SolverDescription.FEniCSx);
-		// its geometry is image-based, which the moving path refuses on its own; the species raise nothing more
-		java.util.function.Predicate<String> image = r -> r.contains("moving-boundary simulations on image-based geometries");
-		List<String> imageOnly = FenicsSolver.unsupportedReasons(simulation);
-		assertTrue(!imageOnly.isEmpty() && imageOnly.stream().allMatch(image), imageOnly.toString());
-		assertTrue(FenicsSolver.refusals(simulation).stream().allMatch(r -> r.remedy().equals(FenicsSolver.REMEDY_IMAGE_MOVING)),
-				"an image in a moving-boundary application: use an analytic geometry");
+		return simulation;
+	}
 
-		// math that predates the construct (the stored math, or a math model without it) is refused, not run undiluted
-		java.util.Collections.list(math.getSubDomains()).stream()
+	@Test
+	public void testA2DImageMovingBoundaryIsOffered() throws Exception {
+		// vcell-fenics ADR 025: a 2D image runs wherever an analytic geometry of the same shape does, here with
+		// species on the moving membrane; the membrane's shape is checked by the solver on its mesh
+		cbit.vcell.solver.Simulation simulation = movingBleb();
+		assertTrue(simulation.getMathDescription().isMovingMembrane());
+		assertTrue(simulation.getMathDescription().getGeometry().getGeometrySpec().hasImage());
+		assertEquals(2, simulation.getMathDescription().getGeometry().getDimension());
+		assertEquals(List.of(), FenicsSolver.unsupportedReasons(simulation));
+	}
+
+	@Test
+	public void testMovingMembraneSpeciesNeedTheirMathToStateDilution() throws Exception {
+		// moving_bleb's species on the moving membrane dilute with it (vcell-fenics ADR 014); math that predates the
+		// construct (the stored math, or a math model without it) is refused, not run undiluted
+		cbit.vcell.solver.Simulation simulation = movingBleb();
+		java.util.Collections.list(simulation.getMathDescription().getSubDomains()).stream()
 				.filter(sd -> sd instanceof cbit.vcell.math.MembraneSubDomain m && m.isDilution())
 				.forEach(sd -> ((cbit.vcell.math.MembraneSubDomain) sd).setDilution(false));
-		List<String> reasons = FenicsSolver.unsupportedReasons(simulation).stream().filter(image.negate()).toList();
+		List<String> reasons = FenicsSolver.unsupportedReasons(simulation);
 		assertEquals(1, reasons.size(), reasons.toString());
 		assertTrue(reasons.get(0).contains("does not state Dilution"), reasons.get(0));
 		assertTrue(FenicsSolver.refusals(simulation).stream().anyMatch(r -> r.reason().contains("does not state Dilution")
@@ -315,6 +325,99 @@ public class FenicsSolverTest {
 		moving.getSimulation().gatherIssues(new org.vcell.util.IssueContext(), issues);
 		assertTrue(issues.stream().anyMatch(i -> i.getCategory() == org.vcell.util.Issue.IssueCategory.MovingBoundary_Dimension_NotSupported
 				&& i.getSeverity() == org.vcell.util.Issue.Severity.ERROR), issues.toString());
+	}
+
+	/**
+	 * Makes {@code geometry} image-based: an image (half one subvolume's pixels, half the other's) with one pixel
+	 * class per subvolume, named for it, in place of its analytic subvolumes. Only the subvolumes' kind matters to
+	 * the refusals.
+	 */
+	public static void makeImageBased(cbit.vcell.geometry.Geometry geometry) throws Exception {
+		cbit.vcell.geometry.GeometrySpec spec = geometry.getGeometrySpec();
+		cbit.vcell.geometry.SubVolume[] analytic = spec.getSubVolumes();
+		assertEquals(2, analytic.length);
+		int nz = geometry.getDimension() == 3 ? 4 : 1;
+		byte[] pixels = new byte[4 * 4 * nz];
+		for (int i = pixels.length / 2; i < pixels.length; i++) pixels[i] = 1;
+		cbit.image.VCImageUncompressed image = new cbit.image.VCImageUncompressed(null, pixels, geometry.getExtent(), 4, 4, nz);
+		image.setPixelClasses(new cbit.image.VCPixelClass[] {
+				new cbit.image.VCPixelClass(null, analytic[0].getName(), 0),
+				new cbit.image.VCPixelClass(null, analytic[1].getName(), 1) });
+		spec.setSubVolumes(new cbit.vcell.geometry.SubVolume[0]);
+		spec.setImage(image);
+		assertTrue(java.util.Arrays.stream(spec.getSubVolumes()).allMatch(sv -> sv instanceof cbit.vcell.geometry.ImageSubVolume));
+		assertEquals(java.util.Arrays.stream(analytic).map(cbit.vcell.geometry.SubVolume::getName).sorted().toList(),
+				java.util.Arrays.stream(spec.getSubVolumes()).map(cbit.vcell.geometry.SubVolume::getName).sorted().toList());
+	}
+
+	/** the 3D furrow (species Dex inside the moving compartment 'Cyt'), its XML edited by {@code edit}, on an image */
+	private static SimulationTask furrowOnA3DImage(java.util.function.UnaryOperator<String> edit) throws Exception {
+		SimulationTask simTask = fenicsSimTaskFromXml(edit.apply(resourceText(MOVING_3D)));
+		cbit.vcell.geometry.Geometry geometry = simTask.getSimulation().getMathDescription().getGeometry();
+		makeImageBased(geometry);
+		assertEquals(3, geometry.getDimension());
+		assertTrue(simTask.getSimulation().getMathDescription().isMovingMembrane());
+		return simTask;
+	}
+
+	@Test
+	public void testA3DImageMovingBoundaryWithSpeciesInsideIsOffered() throws Exception {
+		// vcell-fenics ADR 025 decision 3 (b): a 3D image runs on the single-domain path, species inside the front only
+		SimulationTask simTask = furrowOnA3DImage(xml -> xml);
+		assertEquals(List.of(), FenicsSolver.unsupportedReasons(simTask.getSimulation()));
+		assertTrue(fenicsIssues(simTask).isEmpty());
+	}
+
+	/** the 3D furrow with a diffusing species in the exterior 'EC', which the front sweeps */
+	private static final java.util.function.UnaryOperator<String> EXTERIOR_SPECIES_3D = xml -> xml
+			.replace("<VolumeVariable Name=\"Dex\" Domain=\"Cyt\" />",
+					"<VolumeVariable Name=\"Dex\" Domain=\"Cyt\" /><VolumeVariable Name=\"E_ec\" Domain=\"EC\" />")
+			.replace("      <BoundaryType Boundary=\"Zp\" Type=\"Flux\" />\n    </CompartmentSubDomain>\n    <MembraneSubDomain",
+					"      <BoundaryType Boundary=\"Zp\" Type=\"Flux\" />\n"
+							+ "      <PdeEquation Name=\"E_ec\" SolutionType=\"Unknown\"><Rate>0.0</Rate><Diffusion>1.0</Diffusion><Initial>1.0</Initial></PdeEquation>\n"
+							+ "    </CompartmentSubDomain>\n    <MembraneSubDomain")
+			.replace("<JumpCondition Name=\"Dex\">",
+					"<JumpCondition Name=\"E_ec\"><InFlux>0.0</InFlux><OutFlux>0.0</OutFlux></JumpCondition><JumpCondition Name=\"Dex\">");
+
+	@Test
+	public void testA3DImageMovingBoundaryWithSpeciesOutsideIsRefused() throws Exception {
+		// the control: on the analytic furrow the exterior species runs (the moving partition, vcell-fenics ADR 014)
+		SimulationTask analytic = fenicsSimTaskFromXml(EXTERIOR_SPECIES_3D.apply(resourceText(MOVING_3D)));
+		assertNotNull(analytic.getSimulation().getMathDescription().getSubDomain("EC").getEquation(
+				analytic.getSimulation().getMathDescription().getVariable("E_ec")), "the edit adds E_ec's equation");
+		assertEquals(List.of(), FenicsSolver.unsupportedReasons(analytic.getSimulation()));
+
+		// on a 3D image vcell-fenics refuses the moving partition (ADR 025 decision 3 (b))
+		SimulationTask simTask = furrowOnA3DImage(EXTERIOR_SPECIES_3D);
+		List<FenicsSolver.Refusal> refusals = FenicsSolver.refusals(simTask.getSimulation());
+		assertEquals(1, refusals.size(), refusals.toString());
+		String reason = refusals.get(0).reason();
+		assertTrue(reason.startsWith("On a 3D image geometry the FEniCSx solver runs a moving boundary only with every species "
+				+ "inside the moving compartment 'Cyt'"), reason);
+		assertTrue(reason.endsWith("this application has species in 'EC' (E_ec)."), reason);
+		assertEquals(FenicsSolver.REMEDY_3D_IMAGE_MOVING, refusals.get(0).remedy());
+		List<org.vcell.util.Issue> issues = fenicsIssues(simTask);
+		assertEquals(1, issues.size(), issues.toString());
+		assertEquals(org.vcell.util.Issue.Severity.ERROR, issues.get(0).getSeverity());
+		assertEquals(FenicsSolver.REMEDY_3D_IMAGE_MOVING, issues.get(0).getTooltip());
+
+		// the error dialog shows the remedy under the reason (vcell#2262)
+		RuntimeException dialog = assertThrows(RuntimeException.class,
+				() -> org.vcell.util.document.DocumentValidUtil.checkIssuesForErrors(new java.util.Vector<>(issues)));
+		assertTrue(dialog.getMessage().contains(reason + "\n  " + FenicsSolver.REMEDY_3D_IMAGE_MOVING), dialog.getMessage());
+	}
+
+	@Test
+	public void testA3DImageMovingBoundaryWithSpeciesOnTheMembraneIsRefused() throws Exception {
+		SimulationTask simTask = furrowOnA3DImage(xml -> xml
+				.replace("<VolumeVariable Name=\"Dex\" Domain=\"Cyt\" />",
+						"<VolumeVariable Name=\"Dex\" Domain=\"Cyt\" /><MembraneVariable Name=\"S_pm\" Domain=\"Cyt_EC_membrane\" />")
+				.replace("OutsideCompartment=\"EC\">",
+						"OutsideCompartment=\"EC\" Dilution=\"true\">\n"
+								+ "      <PdeEquation Name=\"S_pm\" SolutionType=\"Unknown\"><Rate>0.0</Rate><Diffusion>1.0</Diffusion><Initial>1.0</Initial></PdeEquation>"));
+		List<String> reasons = FenicsSolver.unsupportedReasons(simTask.getSimulation());
+		assertEquals(1, reasons.size(), reasons.toString());
+		assertTrue(reasons.get(0).endsWith("this application has species on the moving membrane 'Cyt_EC_membrane' (S_pm)."), reasons.get(0));
 	}
 
 	private static String resourceText(String resource) throws Exception {

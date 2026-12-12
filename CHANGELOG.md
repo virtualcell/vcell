@@ -14,6 +14,15 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+### Added
+- Desktop: with the new exports switch on (`vcell.desktop.dataV2.exports`; installer gate
+  `VCELL_DATAV2_EXPORTS_ENABLED`, on for dev only; stage and prod follow the prod decision), an export
+  of a simulation's results as a table (CSV, HDF5) or a volume (NRRD, UCD, VTK, PLY) is sent to
+  `POST /api/v2/data/exports/{format}` instead of RPC, its progress comes from
+  the `/api/v2` event feed (and `GET /api/v2/data/exports/{id}` when the feed is silent), and the file is streamed
+  to disk through the signed-in session. Images and animations, N5 exports and exports of merged datasets keep the
+  old path for now.
+
 ### Changed
 
 - Desktop: the species and reaction dictionary (the reaction wizard's species and reaction searches, the BioModel
@@ -75,12 +84,26 @@ VirtualFRAP imports VCell post-processing data again.
   N5 job fails with a clear problem), and the retention sweeper. (#2550, #2561, #2562, #2569, #2570, #2573)
 
 ### Changed
+- Desktop: error reports (signed in or not) go to `POST /api/v2/support/error-reports` instead of v0 `/contactus` when
+  `-Dvcell.desktop.errorReportsV2=true` (CD-118). The dev (`alpha`) and stage (`test`) installers are built with it
+  **on**; prod (`rel`) installers keep it **off** until the Dec 29 release candidate decides. New per-site gate
+  `_client_errorreports_v2_enabled` in `docker/swarm/serverconfig-uch.sh` (site config key
+  `VCELL_ERRORREPORTS_V2_ENABLED`, install4j compiler variable `errorReportsV2Enabled`); every step falls back to
+  `false`. A report the server accepts with `202` is no longer logged as a failure.
 - API v2 data: a moving boundary point object's position variables (kind `point`) are served by field values (one
   value, `kind: point`; a `subdomain` is `400 invalid-value`) and by the time-series query (`indices: [0]`), equal to
   RPC's blocks. Generated clients: only the `FieldValues` and `IndexPoints.indices` descriptions change (FM-20).
   (#2572)
 - Generated clients (Java, Python, Angular): `getPostProcessingInfo` takes the optional `statisticsFromTimeIndex`;
   the Java client's method gains an `Integer` parameter before `ifNoneMatch`. (#2565)
+- FEniCSx: moving-boundary applications on image-based geometries are offered (vcell-fenics ADR 025;
+  vcell-fenics 0.3.0, to which the FEniCSx image pins move).
+  In 2D as on an analytic geometry; in 3D only with every species inside the moving compartment, which VCell checks
+  before the run. The moving membrane's shape (one closed curve or surface) is checked by the solver on its mesh.
+  The Moving Boundary solver's refusals now send the user to FEniCSx, and the error dialog shows each FEniCSx or
+  Moving Boundary refusal's remedy under its message. (#2262)
+- The desktop's default FEniCSx image is `vcell-fenics:0.3.0` (was `0.2.0`). The servers' pin
+  (`htc_vcellfenics_apptainer_image`) is `vcell-fenics_singularity:0.3.0` on dev and stage (vcell-fluxcd #89). (#2578)
 - Desktop: time plots, region-statistics plots, kymographs and line scans read results over API v2 when
   `-Dvcell.desktop.dataV2.timeSeries=true` (installer gate `VCELL_TIMESERIES_V2_ENABLED`: on in dev and stage
   installers, off for prod until the lead architect turns it on). Long jobs are read in time windows with progress and

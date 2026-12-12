@@ -56,6 +56,8 @@ public class LocalDataSetControllerMessaging implements DataSetController {
 	 * only with their own switch on (SimulationDataV2Facade.NON_SPATIAL_PROPERTY, default off: RPC).
 	 */
 	private final SimulationDataV2Facade dataV2;
+	/** D17 over /api/v2/data/exports with its switch on (ExportsV2Facade.PROPERTY, default off: RPC, and v1 for N5). */
+	private final ExportsV2Facade exportsV2;
 
 /**
  * This method was created by a SmartGuide.
@@ -64,6 +66,12 @@ public LocalDataSetControllerMessaging (UserLoginInfo userLoginInfo, RpcSender r
 	this.dataServerProxy = new RpcDataServerProxy(userLoginInfo, rpcSender);
 	this.vCellApiClient = vCellApiClient;
 	this.dataV2 = new SimulationDataV2Facade(new RpcData(dataServerProxy), SimulationDataClient.of(vCellApiClient));
+	this.exportsV2 = new ExportsV2Facade(SimulationDataClient.of(vCellApiClient), dataV2::exportFunctions);
+}
+
+/** The session's exports over v2: its AsynchMessageManager follows them, and the download goes through it. */
+public ExportsV2Facade exportsV2() {
+	return exportsV2;
 }
 
 /** Where the time-series facade delivers a background job's progress (the session's AsynchMessageManager). */
@@ -544,6 +552,10 @@ public org.vcell.util.document.TimeSeriesJobResults getTimeSeriesValues(OutputCo
  */
 public ExportEvent makeRemoteFile(OutputContext outputContext,ExportSpecs exportSpecs) throws DataAccessException, RemoteProxyException {
 	if (lg.isTraceEnabled()) lg.trace("LocalDataSetControllerMessaging.makeRemoteFile(vcdID=" + exportSpecs.getVCDataIdentifier() + ")");
+	if (exportsV2.handles(exportSpecs)) {
+		// v2, no RPC fallback (D-25): an RPC here would also make the events switch read v0 for it
+		return exportsV2.makeRemoteFile(outputContext, exportSpecs);
+	}
 	if (exportSpecs.getFormatSpecificSpecs() instanceof N5Specs){
 		// N5 export is handled by the N5ExportService
 		try {

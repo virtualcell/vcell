@@ -7,7 +7,23 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import cbit.vcell.biomodel.BioModel;
+import cbit.vcell.mapping.MathMappingCallbackTaskAdapter;
+import cbit.vcell.mapping.SimulationContext;
+import cbit.vcell.messaging.server.SimulationTask;
+import cbit.vcell.solver.Simulation;
+import cbit.vcell.solver.SimulationJob;
+import cbit.vcell.solver.SimulationOwner;
+import cbit.vcell.solver.SolverDescription;
+import cbit.vcell.solver.TempSimulation;
+import cbit.vcell.solver.server.SolverFactory;
+import cbit.vcell.xml.XMLSource;
+import cbit.vcell.xml.XmlHelper;
+import org.vcell.util.ISize;
+
 import java.io.File;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -29,24 +45,28 @@ public class FenicsDockerRunTest {
 	@TempDir
 	File userDir;
 
-	@Test
-	public void testQuickRunInDocker() throws Exception {
+	/** the local Docker and the pulled solver image's platform, or the test is skipped */
+	private record LocalImage(FenicsDocker docker, String image, String platform) {
+	}
+
+	private static LocalImage localImage() {
 		FenicsDocker docker;
 		try {
 			docker = FenicsDocker.find();
 		} catch (Exception e) {
 			assumeTrue(false, "docker not installed: " + e.getMessage());
-			return;
+			return null;
 		}
 		assumeTrue(docker.isDaemonRunning(), "docker daemon not running");
 		String image = FenicsDocker.image();
 		Optional<String> platform = docker.localImagePlatform(image);
 		assumeTrue(platform.isPresent(), image + " not pulled");
+		return new LocalImage(docker, image, platform.get());
+	}
 
-		// a small 3D reaction-diffusion model the solver handles (a vcell-fenics fixture)
-		FenicsSolver fenics = FenicsSolverTest.createSolver(userDir, "SimID_1585623750_0__0.simtask.xml", false);
-		fenics.configureDocker(docker, image, platform.get());
-
+	/** runs {@code fenics} in the local image to its end and checks it finished with progress and data markers */
+	private static void runToTheEnd(FenicsSolver fenics, LocalImage local) throws Exception {
+		fenics.configureDocker(local.docker(), local.image(), local.platform());
 		List<Double> progress = new ArrayList<>();
 		List<Double> dataTimes = new ArrayList<>();
 		CountDownLatch done = new CountDownLatch(1);
@@ -67,9 +87,79 @@ public class FenicsDockerRunTest {
 		assertFalse(progress.isEmpty(), "no progress markers");
 		assertEquals(1.0, progress.get(progress.size() - 1), 1e-9);
 		assertFalse(dataTimes.isEmpty(), "no data markers");
+	}
+
+	@Test
+	public void testQuickRunInDocker() throws Exception {
+		LocalImage local = localImage();
+		// a small 3D reaction-diffusion model the solver handles (a vcell-fenics fixture)
+		FenicsSolver fenics = FenicsSolverTest.createSolver(userDir, "SimID_1585623750_0__0.simtask.xml", false);
+		runToTheEnd(fenics, local);
 
 		File bundle = fenics.getBundleDirectory();
 		assertTrue(new File(bundle, ".zattrs").isFile(), "no results bundle at " + bundle);
 		assertTrue(new File(bundle, "mesh").isDirectory());
+	}
+
+	/**
+	 * A moving boundary on a 2D image geometry (vcell-fenics 0.3.0, ADR 025), as a quick run of a new simulation:
+	 * BioModel 294599465 ("moving_bleb"), a segmented cell whose membrane bulges and retracts, with a species
+	 * outside the cell ('A' in 'EC') and two on its moving membrane ('X', 'B' on 'PM'), so the whole partition
+	 * moves. Its results bundle must open and read: a moving mesh, every output time, finite values.
+	 */
+	@Test
+	public void testImageMovingBoundaryQuickRunInDocker() throws Exception {
+		LocalImage local = localImage();
+		String resource = "/cbit/vcell/math/moving_bleb_biomodel_294599465.vcml";
+		String vcml;
+		try (InputStream in = FenicsDockerRunTest.class.getResourceAsStream(resource)) {
+			assertNotNull(in, resource);
+			vcml = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+		}
+		BioModel bioModel = XmlHelper.XMLToBioModel(new XMLSource(vcml));
+		SimulationContext application = bioModel.getSimulationContext("moving_bleb");
+		// its stored math predates Dilution; regenerated, it states it, and a new simulation defaults to FEniCSx
+		application.setMathDescription(application.createNewMathMapping().getMathDescription());
+		Simulation added = application.addNewSimulation(SimulationOwner.DEFAULT_SIM_NAME_PREFIX,
+				new MathMappingCallbackTaskAdapter(null), SimulationContext.NetworkGenerationRequirements.ComputeFullNoTimeout);
+		assertSame(SolverDescription.FEniCSx, added.getSolverTaskDescription().getSolverDescription());
+		assertEquals(2, added.getMathDescription().getGeometry().getDimension());
+		assertTrue(added.getMathDescription().getGeometry().getGeometrySpec().hasImage());
+		// short and coarse, to keep the run to a minute or so
+		added.getSolverTaskDescription().setTimeBounds(new cbit.vcell.solver.TimeBounds(0.0, 1.0));
+		added.getSolverTaskDescription().setOutputTimeSpec(new cbit.vcell.solver.UniformOutputTimeSpec(0.25));
+		added.getMeshSpecification().setSamplingSize(new ISize(50, 50, 1));
+
+		Simulation simulation = new TempSimulation(added, false);
+		SimulationTask simTask = new SimulationTask(new SimulationJob(simulation, 0, null), 0);
+		FenicsSolver fenics = (FenicsSolver) SolverFactory.createSolver(userDir, simTask, false);
+		runToTheEnd(fenics, local);
+
+		FenicsBundle bundle = FenicsBundle.open(fenics.getBundleDirectory());
+		assertTrue(bundle.isMoving(), "the mesh moves with the membrane");
+		List<Double> times = bundle.getTimes();
+		assertEquals(0.0, times.get(0), 1e-12);
+		assertEquals(1.0, times.get(times.size() - 1), 1e-9);
+		int last = times.size() - 1;
+		java.util.Set<String> species = new java.util.TreeSet<>();
+		for (FenicsBundle.Variable v : bundle.getVariables()) {
+			species.add(v.name());
+			double[] first = bundle.field(v.domain(), v.name(), 0);
+			double[] end = bundle.field(v.domain(), v.name(), last);
+			assertTrue(first.length > 0 && end.length > 0, v.toString());
+			assertTrue(java.util.Arrays.stream(end).allMatch(Double::isFinite), v + " has values that are not finite");
+			System.out.printf("e2e %s on %s: %d -> %d values, min/max %.4g/%.4g -> %.4g/%.4g; stats %s %s -> %s%n",
+					v.name(), v.domain(), first.length, end.length,
+					java.util.Arrays.stream(first).min().orElseThrow(), java.util.Arrays.stream(first).max().orElseThrow(),
+					java.util.Arrays.stream(end).min().orElseThrow(), java.util.Arrays.stream(end).max().orElseThrow(),
+					bundle.getStatsColumns(), java.util.Arrays.toString(bundle.stats(v.domain(), v.name(), 0)),
+					java.util.Arrays.toString(bundle.stats(v.domain(), v.name(), last)));
+		}
+		System.out.printf("e2e times %s, segments %s, domains %s%n", times, bundle.getSegments(), bundle.getDomains().values());
+		assertTrue(species.containsAll(List.of("A", "X", "B")), species.toString());
+		FenicsBundle.Domain membrane = bundle.getDomains().values().stream().filter(FenicsBundle.Domain::isMembrane)
+				.findFirst().orElseThrow(() -> new AssertionError("no membrane in " + bundle.getDomains().keySet()));
+		assertFalse(java.util.Arrays.equals(bundle.coords(membrane.name(), 0), bundle.coords(membrane.name(), last)),
+				"the membrane moved");
 	}
 }

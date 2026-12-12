@@ -74,8 +74,9 @@ public class JobEventWriterTest {
 		return WireJson.MAPPER.readValue(event.payload(), SimulationJob.class);
 	}
 
+	/** The payload's length as stored (ASCII JSON, cbit.vcell.modeldb.AsciiStoredText#json), which the limit is on. */
 	private static int bytes(String s) {
-		return s.getBytes(StandardCharsets.UTF_8).length;
+		return cbit.vcell.modeldb.AsciiStoredText.json(s).length();
 	}
 
 	// ------------------------------------------------------------------ coalescing (§3.5)
@@ -340,14 +341,17 @@ public class JobEventWriterTest {
 
 	@Test
 	public void aLongMultiByteMessageIsCutFurtherUntilThePayloadFits() throws Exception {
-		// 2,000 characters of 'é' are 4,000 bytes on their own: the byte check must cut further
+		// 2,000 characters of 'é' are 12,000 bytes as stored (6 each, ASCII-escaped), and the message and the phase
+		// carry the same text: halved to 250 characters, 3,000 bytes for the two (the job row keeps the full message)
 		String message = "é".repeat(3000);
 		SimulationJobStatus failed = status(0, 16, SchedulerStatus.FAILED, SimulationMessage.jobFailed(message), false, null, new Date(T0));
 		JobEvent e = writer(true).eventForUpdate(failed, null);
 		assertTrue(bytes(e.payload()) <= EventLogTable.PAYLOAD_MAX_BYTES, bytes(e.payload()) + " bytes");
 		String cut = parse(e).message();
-		assertTrue(cut.length() > 500 && cut.endsWith(JobEventWriter.CUT_MARK), "cut, but still useful: " + cut.length());
+		assertTrue(cut.length() > 200 && cut.endsWith(JobEventWriter.CUT_MARK), "cut, but still useful: " + cut.length());
 		assertTrue(message.startsWith(cut.substring(0, cut.length() - 1)), "a prefix of the message");
+		// control: by bytes of UTF-8 the payload is well under the limit, so only the stored measure cut it this far
+		assertTrue(e.payload().getBytes(StandardCharsets.UTF_8).length < 2000, "control");
 	}
 
 	@Test

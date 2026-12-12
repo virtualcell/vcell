@@ -27,8 +27,9 @@ FEniCSx runs in two kinds of application:
 
 A **new** simulation in a moving-boundary application uses FEniCSx when FEniCSx can solve it
 (see [What FEniCSx supports](#what-fenicsx-supports)), and the Moving Boundary solver otherwise:
-for example on an image geometry, with more than one moving membrane, with a species that does
-not diffuse, in 1D, or when the math predates the membrane's `Dilution` setting. The same holds
+for example with more than one moving membrane, with a species that does not diffuse, in 1D,
+when the math predates the membrane's `Dilution` setting, or on a 3D image geometry with species
+outside the moving compartment or on its membrane. The same holds
 for a new simulation in a MathModel whose math has a moving membrane. The new simulation starts
 with the same settings it would have if you had chosen FEniCSx in the **Solver** tab yourself.
 
@@ -79,8 +80,8 @@ FEniCSx uses the settings of the [simulation editor](simulationEditor.md):
   [Geometry from images](../Geometry/geom_from_images.md)). VCell smooths the boundaries
   between the image's regions and builds a mesh that follows the smoothed boundaries, rather than
   the pixel steps. This includes regions nested inside one another, regions cut by the edge of
-  the image, and places where three regions meet. Image geometries are supported in applications
-  without moving boundaries only.
+  the image, and places where three regions meet. Image geometries are supported in
+  moving-boundary applications too (see below).
 - Any number of compartments and membranes, such as a nucleus inside a cytoplasm inside
   extracellular space, or two cells side by side. Compartments may touch the edge of the domain.
 
@@ -91,7 +92,14 @@ In a moving-boundary application FEniCSx supports:
 - **one moving membrane**, whose velocity you prescribe in the geometry's
   [Kinematics](../Geometry/Kinematics.md) (in 3D, with a Z component). The velocity may depend on
   the species; FEniCSx then evaluates it with the species values of the previous time step;
-- **analytic geometries** only;
+- **analytic and image geometries**. On an image geometry the moving membrane must be one closed
+  curve (in 3D, one closed surface): the moving compartment in one piece, with no pockets of the
+  outside compartment inside it, not reaching the edge of the image, and not meeting a third
+  compartment where it meets the outside. FEniCSx checks this on the mesh it builds and stops the
+  run at its start if it does not hold, saying where; edit the image (the **Edit Image** button in
+  the application's Geometry view) to fix it. Specks of segmentation noise much smaller than the
+  mesh are smoothed away. In 3D the species of an image geometry must all live inside the moving
+  compartment, and a region thinner than the mesh can follow is refused (a finer mesh carries it);
 - species in any compartment, and species on the moving membrane. **Every species must
   diffuse**: give each one a diffusion coefficient greater than zero;
 - **dilution**: species on the moving membrane are carried by it and dilute as it stretches.
@@ -106,7 +114,11 @@ species is kept across each rebuild.
 - **CSG geometries.** A geometry with a CSG subdomain is refused. Convert it to an image geometry
   (the **Edit Image** button in the application's Geometry view), describe it with analytic
   expressions, or choose another spatial solver.
-- **Image geometries in moving-boundary applications.** Use an analytic geometry there.
+- **Image geometries in moving-boundary applications whose moving membrane is not one closed
+  curve or surface** (see [above](#what-fenicsx-supports)), and **3D image geometries in
+  moving-boundary applications with species outside the moving compartment or on its membrane**:
+  keep only species inside the moving compartment (remove the others or clamp them), or use a 2D
+  image geometry.
 - **More than one moving membrane.**
 - **Non-diffusing species in a moving-boundary application** (species with no diffusion, such as
   buffers or gating variables), in a compartment or on the moving membrane.

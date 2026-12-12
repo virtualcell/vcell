@@ -565,10 +565,7 @@ public class InteractiveLogin {
         AuthorizationCodeGrant codeGrant = new AuthorizationCodeGrant(authorizationCode, redirectURI, codeVerifier);
 
         TokenRequest tokenRequest = new TokenRequest(tokenEndpoint, clientID, codeGrant, scope);
-        System.out.println("tokenRequest URL = " + tokenRequest.toHTTPRequest().getURL());
-        System.out.println("tokenRequest Query = " + tokenRequest.toHTTPRequest().getQuery());
-        System.out.println("tokenRequest Headers = " + tokenRequest.toHTTPRequest().getHeaderMap());
-        System.out.println("tokenRequest Method = " + tokenRequest.toHTTPRequest().getMethod());
+        System.out.println("sending token request");
         HTTPResponse tokenHTTPResp = tokenRequest.toHTTPRequest().send();
         TokenResponse response = OIDCTokenResponseParser.parse(tokenHTTPResp);
 
