@@ -223,6 +223,69 @@ rules:
         function: enumeration
         functionOptions: { values: ["form"] }
 
+  # ---------------------------------------------------------------- §0 transitional (RPC-shaped) operations
+  # Transitional operations are temporary RPC ports for the 2027-01-05 cutover, not the API's final shape (guide §0;
+  # lead architect, 2026-12-12). These three rules keep the set closed and visible:
+  #   - a marked operation's description starts with the fixed banner (org.vcell.restq.v2.Transitional);
+  #   - only the operations on the ALLOWLIST below may be marked. Adding one is an edit to this file that reviewers
+  #     see, and needs the lead architect;
+  #   - every operation on the ALLOWLIST is marked (removing the marker without removing the operation is a
+  #     reclassification, which also needs the lead architect).
+  # The ALLOWLIST is written twice, as the enumeration and as the filter's regex; keep the two the same. When an
+  # operation is replaced and removed, delete it from both.
+  vcell-transitional-banner:
+    description: "A transitional (RPC-shaped) operation's description starts with the fixed banner (guide §0)."
+    message: "An operation marked x-vcell-transitional must start its description with '**Transitional (RPC-shaped).** Temporary port of ' (org.vcell.restq.v2.Transitional)."
+    severity: error
+    given: "$.paths[*][?(@ && @['x-vcell-transitional'])]"
+    then:
+      field: description
+      function: pattern
+      functionOptions:
+        match: "^\\*\\*Transitional \\(RPC-shaped\\)\\.\\*\\* Temporary port of "
+
+  vcell-transitional-allowlist:
+    description: "Only the listed operations may be transitional (guide §0); a new endpoint is designed to the style guide."
+    message: "'{{value}}' is marked x-vcell-transitional but is not on the allowlist. Do not add RPC-shaped operations: design new endpoints to the style guide. Adding a transitional operation needs the lead architect (guide §0)."
+    severity: error
+    given: "$.paths[*][?(@ && @['x-vcell-transitional'])]"
+    then:
+      field: operationId
+      function: enumeration
+      functionOptions:
+        values:   # ALLOWLIST (22 operations; guide §0, manifest "v2 operations that replace v0 or RPC calls")
+          - getChomboMeshFile
+          - getFenicsBundleFile
+          - getLangevinSiteIds
+          - getLangevinTrajectory
+          - getModelReactionModelVcml
+          - getNfsimSpecies
+          - getNonSpatialTable
+          - getPostProcessingImage
+          - getPostProcessingInfo
+          - getVtuFieldValues
+          - getVtuMeshes
+          - getVtuVariables
+          - listDictionaryCompounds
+          - listDictionaryEnzymes
+          - listDictionaryProteins
+          - listModelReactions
+          - listReactionSources
+          - listSpeciesNameMatches
+          - queryFenicsBundleFiles
+          - queryFenicsBundleLocatedSamples
+          - queryFenicsBundleSamples
+          - queryPostProcessingTimeSeries
+
+  vcell-transitional-marked:
+    description: "Every operation on the transitional allowlist carries x-vcell-transitional: true (guide §0)."
+    message: "This operation is on the transitional allowlist but lacks x-vcell-transitional: true. Unmarking one is a reclassification that needs the lead architect (guide §0)."
+    severity: error
+    given: "$.paths[*][?(@ && @.operationId && @.operationId.match(/^(getChomboMeshFile|getFenicsBundleFile|getLangevinSiteIds|getLangevinTrajectory|getModelReactionModelVcml|getNfsimSpecies|getNonSpatialTable|getPostProcessingImage|getPostProcessingInfo|getVtuFieldValues|getVtuMeshes|getVtuVariables|listDictionaryCompounds|listDictionaryEnzymes|listDictionaryProteins|listModelReactions|listReactionSources|listSpeciesNameMatches|queryFenicsBundleFiles|queryFenicsBundleLocatedSamples|queryFenicsBundleSamples|queryPostProcessingTimeSeries)$/))]"
+    then:
+      field: x-vcell-transitional
+      function: truthy
+
 # ---------------------------------------------------------------- listed named actions (guide §1.1)
 # A named action listed in the guide is exempted from vcell-path-no-verbs with an override. Add one entry per
 # row of the guide's §1.1 table, and no others. `files` is relative to this ruleset; the pointer escapes '/' as ~1 and must percent-encode braces (%7B, %7D), or the override matches nothing.
