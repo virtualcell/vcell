@@ -208,9 +208,11 @@ public class ExportV2Runner {
             return null;
         }
         CompletableFuture<Void> result = new CompletableFuture<>();
+        queued.add(id);   // until a slot takes it: the stale sweep re-stamps it (it is waiting, not stuck)
         try {
             exports().execute(() -> export(id, prepared, result));   // may wait in the pool's queue
         } catch (java.util.concurrent.RejectedExecutionException e) {
+            queued.remove(id);
             result.completeExceptionally(e);   // shutting down
         }
         return result.exceptionally(e -> {
@@ -247,6 +249,7 @@ public class ExportV2Runner {
      * completion cannot move the row, which is final).
      */
     private void export(long id, Prepared prepared, CompletableFuture<Void> result) {
+        queued.remove(id);
         java.util.function.LongConsumer before = beforeStartForTesting;
         if (before != null) {
             before.accept(id);
@@ -274,7 +277,7 @@ public class ExportV2Runner {
         }, timeout.toMillis(), TimeUnit.MILLISECONDS);
         try {
             ExportServiceImpl.makeRemoteFile(prepared.outputContext(), prepared.requester(), dataServer(),
-                    prepared.specs(), new Measuring(events, prepared.dir(), rowUpdater, result::isDone), id,
+                    prepared.specs(), new Measuring(events, prepared.dir(), rowUpdater, () -> result.complete(null)), id,
                     prepared.dir().toString() + File.separator, prepared.urlBase());
             result.complete(null);
         } catch (Throwable e) {
@@ -294,21 +297,24 @@ public class ExportV2Runner {
         private final ServerExportEventController delegate;
         private final Path dir;
         private final org.vcell.restq.services.Exports.ExportJobRowUpdater rows;
-        private final java.util.function.BooleanSupplier finished;
+        private final java.util.function.BooleanSupplier claim;
 
-        /** {@code finished}: the job has already ended (timed out); a completion after it is dropped. */
+        /**
+         * {@code claim} ends the job as completed and says whether it did: false when it had already ended (timed
+         * out). Claimed before the event is fired, so a completion and the timeout never both count.
+         */
         Measuring(ServerExportEventController delegate, Path dir, org.vcell.restq.services.Exports.ExportJobRowUpdater rows,
-                  java.util.function.BooleanSupplier finished) {
+                  java.util.function.BooleanSupplier claim) {
             this.delegate = delegate;
             this.dir = dir;
             this.rows = rows;
-            this.finished = finished;
+            this.claim = claim;
         }
 
         @Override
         public cbit.rmi.event.ExportEvent fireExportCompleted(long jobID, org.vcell.util.document.VCDataIdentifier vcdID, String format,
                                                              String location, ExportSpecs exportSpecs) {
-            if (finished.getAsBoolean()) {
+            if (!claim.getAsBoolean()) {
                 // the job timed out and its row is final: a late completion moves nothing (its file stays, unserved)
                 lg.info("export job {}: completed after it ended, ignored", jobID);
                 return null;
@@ -370,6 +376,14 @@ public class ExportV2Runner {
         if (!staleSweepEnabled) {
             return;
         }
+        // a job waiting in this pod's queue is not stale: its time counts from its start, so re-stamp it first
+        for (Long id : queued) {
+            try {
+                db().updateProgress(id, ExportJobRecord.State.STARTED, null);
+            } catch (Exception e) {
+                lg.warn("export job {}: its place in the queue could not be recorded", id, e);
+            }
+        }
         try {
             int n = db().failStale(ExportJobsService.site(), timeout.plusHours(1), STALE_PROBLEM);
             if (n > 0) {
@@ -382,6 +396,9 @@ public class ExportV2Runner {
     }
 
     static final String STALE_PROBLEM = "The export did not finish.";
+
+    /** Jobs accepted by this pod and waiting for a pool slot. */
+    private final java.util.Set<Long> queued = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     /** A queued job whose row was made final before it could start. */
     static final class AlreadyFinal extends RuntimeException {
