@@ -95,9 +95,9 @@ must setcell name=StructureMappingTable "$(row name=StructureMappingTable 'PM')"
 
 # Nothing downstream is meaningful until this is resolved.
 python3 - "$SUB" <<'PY' || { echo "FATAL: structure mapping did not resolve" >&2; exit 1; }
-import json, sys, urllib.request
+import json, os, sys, urllib.request
 sub = int(sys.argv[1])
-tree = json.load(urllib.request.urlopen("http://127.0.0.1:9123/tree", timeout=30))
+tree = json.load(urllib.request.urlopen("http://127.0.0.1:%s/tree" % os.environ.get("BRIDGE_PORT", "9123"), timeout=30))
 def walk(n):
     yield n
     for c in n.get("children") or []:

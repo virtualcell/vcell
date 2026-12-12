@@ -18,18 +18,67 @@ so getting a live, drivable client takes one command instead of a rediscovered r
 ```bash
 mvn compile -pl vcell-client -am -DskipTests   # after code changes
 tools/debug-bridge/launch-client.sh            # client up, bridge on :9123
-tools/debug-bridge/bridge.sh menus             # read the menu structure
-tools/debug-bridge/bridge.sh menu "Account>Login"
-tools/debug-bridge/bridge.sh wait --type JDialog --contains Login --timeout 5000
+tools/debug-bridge/bridge.sh windows --compact
+tools/debug-bridge/bridge.sh tree --window newest --compact
+tools/debug-bridge/bridge.sh menu "File>New BioModel" --wait newWindow --timeout 60000
 tools/debug-bridge/scenarios/smoke.sh          # end-to-end sanity
 ```
 
 `launch-client.sh` defaults to the dev server (`vcell-dev.cam.uchc.edu:443`) and a
 local install at `~/Applications/VCell_Alpha` for the JRE/native libs; override with
 `VCELL_API_HOST` / `VCELL_INSTALL_DIR`. The client's real log is
-`~/.vcell/logs/vcellrun_<site>.log` — or just `bridge.sh log 100`.
+`<home>/.vcell/logs/vcellrun_<site>.log` — or just `bridge.sh log 100`.
+
+### Launcher options
+
+```bash
+tools/debug-bridge/launch-client.sh --port=9131 --home=temp --client-name=vcell-desktop-mytask \
+    --switches=dev -Dvcell.debugBridge.stubBrowser=true
+```
+
+| Option | What it does |
+|---|---|
+| `--port=N` | the bridge port (default 9123). Refused if a bridge already answers there, so a second client can't take over a running one's port |
+| `--home=DIR` / `--home=temp` | the client's `user.home`: its `.vcell`, saved sign-in and log. `temp` makes a fresh one. Keeps an agent's client off your own saved sign-in |
+| `--client-name=NAME` | `-Dvcell.client.name`, what the server logs the client as |
+| `--switches=all\|none\|<site>` | the client feature switches (`vcell.desktop.*`, `vcell.fieldViewer.enabled`, `vcell.fenics.enabled`) as an installer sets them. `<site>` is `rel`/`prod`, `alpha`/`dev` or `test`/`stage`. Read from the installer build (`VCell.install4j` → `generate_installers.sh` → `serverconfig-uch.sh <site>`), so a new gate needs no change here |
+| `-Dkey=value` | any other client JVM property; repeatable; applied last, so it overrides a preset |
+
+Each client's pre-redirect output goes to `/tmp/vcell-debug-launch-<port>.out`. Don't configure the
+client through `JAVA_TOOL_OPTIONS`: it reaches every JVM in the shell. The launcher keeps it from its
+own `mvn` step (a `-Duser.home` there used to move `~/.m2` and fail the launch), but use the options
+above instead.
+
+The classpath puts every module of this repo that `vcell-client` depends on first, as its
+`target/classes`, by swapping each `~/.m2` jar of one of them in the dependency classpath. A module
+that isn't compiled in this checkout is named in a warning, since its jar may be stale.
+
+## Act, then wait
+
+A fixed `sleep` after an action is too long on a fast path and too short on a slow one. Every
+acting command reports the windows it opened or closed and the exceptions it caused, and can wait:
+
+```bash
+bridge.sh click name=NativeResultsButton --wait newWindow --timeout 120000  # -> "WORKING..." opened
+bridge.sh wait --window WORKING --state gone --timeout 120000              # the progress dialog went
+bridge.sh wait --window "Results for" --timeout 60000                      # the window it opened
+bridge.sh wait --session signedIn --timeout 600000                         # a person signs in
+bridge.sh idle                                                              # after tab, row, combo
+```
+
+`wait --matches REGEX` matches text exactly where `--contains` can't: `--matches '^Signed in as '`
+is false on "Not signed in".
 
 ## Addressing things
+
+**Scope first.** `--window W` on `tree`, `find` and `wait` (and a window argument on `menu`,
+`menus`) limits them to one window: an id (`c20`), an index, `front`, `newest`, or a title (exact,
+else a fragment). With `--compact`, a dialog reads in a few hundred bytes:
+
+```bash
+bridge.sh tree --window "Export Settings" --compact
+bridge.sh find --type JButton --text OK --window c2245 --compact
+```
 
 A selector is one of `name=Foo`, `text=Foo`, `type=JSortTable`, a `c<id>`, or a node path
 like `0/0/1/0`. Each accepts an optional `[n]` suffix to pick among duplicates, and an

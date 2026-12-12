@@ -47,6 +47,8 @@ vcell_slurm_qos_pu=vcellpu
 #   VCELL_TIMESERIES_V2_ENABLED -> -Dvcell.desktop.dataV2.timeSeries (time plots, region statistics and line
 #                                  scans over API v2; docs/api-v2-time-series-design.md §6)
 #   VCELL_ERRORREPORTS_V2_ENABLED   -> -Dvcell.desktop.errorReportsV2  (error reports to /api/v2/support/error-reports)
+#   VCELL_DICTIONARY_V2_ENABLED -> -Dvcell.desktop.dictionaryV2 (the species and reaction dictionary over API v2;
+#                                  docs/api-v2-database-families-design.md §2.9)
 # The field viewer and FEniCSx are on for every site, prod included (team decision 2026-12-07: both go live
 # on prod at the Jan 5, 2027 cutover). The 3D viewer's data over /api/v2 is on for dev and stage and OFF for
 # prod: prod is decided at the Dec 29 release candidate, after a soak on dev (lead architect, 2026-12-09).
@@ -62,7 +64,9 @@ vcell_slurm_qos_pu=vcellpu
 # (which keeps v0's /contactus) until the release candidate decides.
 # Exports over /api/v2 (exports design §6): on for dev only; OFF for stage and prod until the endpoints and the
 # export mount are on there, decided with the prod default Dec 22-26 (Jim, 2026-12-11).
-# The REL case sets all nine explicitly so prod's values stay visible and act as a kill switch: to turn one
+# The dictionary over /api/v2 is on for dev and stage (ALPHA, TEST) and OFF for prod until the lead architect
+# turns it on (plan D-21, amended 2026-12-10; RPC is its off position).
+# The REL case sets all ten explicitly so prod's values stay visible and act as a kill switch: to turn one
 # off (or on) for prod, change it there, then build and publish rel installers.
 #
 _client_fieldviewer_enabled=true
@@ -74,6 +78,7 @@ _client_identity_v2_enabled=true
 _client_datav2_exports_enabled=true
 _client_timeseries_v2_enabled=false
 _client_errorreports_v2_enabled=true
+_client_dictionary_v2_enabled=false
 
 case $VCELL_SITE in
 	REL)
@@ -94,6 +99,8 @@ case $VCELL_SITE in
 		_client_timeseries_v2_enabled=false
 		# error reports to /api/v2: off for prod until the Dec 29 release candidate decides (CD-118, 2026-12-10)
 		_client_errorreports_v2_enabled=false
+		# the dictionary over /api/v2: off for prod until the lead architect turns it on (D-21, 2026-12-10)
+		_client_dictionary_v2_enabled=false
 		VCELL_API_HOST_EXTERNAL=vcell.cam.uchc.edu
 		VCELL_S3_EXPORT_BASEURL=https://vcell.cam.uchc.edu
 		VCELL_API_PORT_EXTERNAL=443
@@ -104,6 +111,7 @@ case $VCELL_SITE in
 	ALPHA)
 		_site_port_offset=2
 		_client_timeseries_v2_enabled=true
+		_client_dictionary_v2_enabled=true
 		VCELL_API_HOST_EXTERNAL=vcell-dev.cam.uchc.edu
 		VCELL_S3_EXPORT_BASEURL=https://vcell-dev.cam.uchc.edu
 		VCELL_API_PORT_EXTERNAL=443
@@ -118,6 +126,8 @@ case $VCELL_SITE in
 		# exports over /api/v2: off for stage until its endpoints and export mount are on, with the prod default
 		# (Jim, 2026-12-11; decided Dec 22-26)
 		_client_datav2_exports_enabled=false
+		# the dictionary over /api/v2: on for stage
+		_client_dictionary_v2_enabled=true
 		# VCELL_API_PORT_EXTERNAL=8081
 		VCELL_API_HOST_EXTERNAL=vcell-stage.cam.uchc.edu
 		VCELL_S3_EXPORT_BASEURL=https://vcell-stage.cam.uchc.edu
@@ -216,6 +226,7 @@ VCELL_ERRORREPORTS_V2_ENABLED=${_client_errorreports_v2_enabled}
 VCELL_FENICS_ENABLED=${_client_fenics_enabled}
 VCELL_FIELDVIEWER_ENABLED=${_client_fieldviewer_enabled}
 VCELL_TIMESERIES_V2_ENABLED=${_client_timeseries_v2_enabled}
+VCELL_DICTIONARY_V2_ENABLED=${_client_dictionary_v2_enabled}
 VCELL_HTC_NODELIST=$VCELL_HTC_NODELIST
 VCELL_HTCLOGS_EXTERNAL=/share/apps/vcell3/htclogs
 VCELL_HTCLOGS_HOST=/opt/vcelldata/htclogs
