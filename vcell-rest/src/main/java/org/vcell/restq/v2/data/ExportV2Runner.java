@@ -209,7 +209,7 @@ public class ExportV2Runner {
         }
         CompletableFuture<Void> result = new CompletableFuture<>();
         try {
-            exports().execute(() -> export(id, prepared, result));
+            exports().execute(() -> export(id, prepared, result));   // may wait in the pool's queue
         } catch (java.util.concurrent.RejectedExecutionException e) {
             result.completeExceptionally(e);   // shutting down
         }
@@ -219,6 +219,10 @@ public class ExportV2Runner {
             if (cause instanceof TimeoutException) {
                 lg.error("export job {} did not finish within {}", id, timeout);
                 problem = "The export did not finish within " + describe(timeout) + ".";
+            } else if (cause instanceof AlreadyFinal) {
+                // failed while it waited in the pool's queue (the stale sweep): not run; its row keeps its problem
+                lg.warn("export job {} was final before it could start, not run", id);
+                problem = STALE_PROBLEM;
             } else {
                 lg.error("export job {} failed", id, cause);
                 problem = "The export failed.";
@@ -243,6 +247,24 @@ public class ExportV2Runner {
      * completion cannot move the row, which is final).
      */
     private void export(long id, Prepared prepared, CompletableFuture<Void> result) {
+        java.util.function.LongConsumer before = beforeStartForTesting;
+        if (before != null) {
+            before.accept(id);
+        }
+        // the job may have waited in the pool's queue: a guarded update starts its time (the stale sweep counts from
+        // here) and refuses a row made final meanwhile (failed by the sweep), which must not run
+        try {
+            if (!db().updateProgress(id, ExportJobRecord.State.STARTED, null)) {
+                result.completeExceptionally(new AlreadyFinal());
+                return;
+            }
+        } catch (Exception e) {
+            lg.warn("export job {}: its start could not be recorded; run anyway", id, e);
+        }
+        java.util.function.LongConsumer after = afterStartForTesting;
+        if (after != null) {
+            after.accept(id);
+        }
         running.incrementAndGet();
         Thread thread = Thread.currentThread();
         java.util.concurrent.ScheduledFuture<?> deadline = timer.schedule(() -> {
@@ -252,7 +274,7 @@ public class ExportV2Runner {
         }, timeout.toMillis(), TimeUnit.MILLISECONDS);
         try {
             ExportServiceImpl.makeRemoteFile(prepared.outputContext(), prepared.requester(), dataServer(),
-                    prepared.specs(), new Measuring(events, prepared.dir(), rowUpdater), id,
+                    prepared.specs(), new Measuring(events, prepared.dir(), rowUpdater, result::isDone), id,
                     prepared.dir().toString() + File.separator, prepared.urlBase());
             result.complete(null);
         } catch (Throwable e) {
@@ -272,16 +294,25 @@ public class ExportV2Runner {
         private final ServerExportEventController delegate;
         private final Path dir;
         private final org.vcell.restq.services.Exports.ExportJobRowUpdater rows;
+        private final java.util.function.BooleanSupplier finished;
 
-        Measuring(ServerExportEventController delegate, Path dir, org.vcell.restq.services.Exports.ExportJobRowUpdater rows) {
+        /** {@code finished}: the job has already ended (timed out); a completion after it is dropped. */
+        Measuring(ServerExportEventController delegate, Path dir, org.vcell.restq.services.Exports.ExportJobRowUpdater rows,
+                  java.util.function.BooleanSupplier finished) {
             this.delegate = delegate;
             this.dir = dir;
             this.rows = rows;
+            this.finished = finished;
         }
 
         @Override
         public cbit.rmi.event.ExportEvent fireExportCompleted(long jobID, org.vcell.util.document.VCDataIdentifier vcdID, String format,
                                                              String location, ExportSpecs exportSpecs) {
+            if (finished.getAsBoolean()) {
+                // the job timed out and its row is final: a late completion moves nothing (its file stays, unserved)
+                lg.info("export job {}: completed after it ended, ignored", jobID);
+                return null;
+            }
             String name = org.vcell.restq.services.Exports.ExportJobRowUpdater.fileName(location);
             if (name != null) {
                 try {
@@ -290,7 +321,11 @@ public class ExportV2Runner {
                     lg.warn("export job {}: its file {} could not be measured", jobID, name, e);
                 }
             }
-            return delegate.fireExportCompleted(jobID, vcdID, format, location, exportSpecs);
+            cbit.rmi.event.ExportEvent event = delegate.fireExportCompleted(jobID, vcdID, format, location, exportSpecs);
+            if (event == null) {
+                rows.forget(jobID);   // no event, so the row updater never takes the size (the job ended meanwhile)
+            }
+            return event;
         }
 
         @Override
@@ -347,6 +382,25 @@ public class ExportV2Runner {
     }
 
     static final String STALE_PROBLEM = "The export did not finish.";
+
+    /** A queued job whose row was made final before it could start. */
+    static final class AlreadyFinal extends RuntimeException {
+        AlreadyFinal() {
+            super("final before it started", null, false, false);
+        }
+    }
+
+    /** For tests: run at the start of each export, on its pool thread, before the start is recorded. */
+    private volatile java.util.function.LongConsumer beforeStartForTesting;
+
+    /** For tests: run once the start is recorded, before the export runs. */
+    private volatile java.util.function.LongConsumer afterStartForTesting;
+
+    /** For tests (a method, so it reaches the bean through its CDI proxy): the hooks around an export's start. */
+    void setStartHooksForTesting(java.util.function.LongConsumer before, java.util.function.LongConsumer after) {
+        this.beforeStartForTesting = before;
+        this.afterStartForTesting = after;
+    }
 
     @ConfigProperty(name = "vcell.export.stale-sweep.enabled", defaultValue = "true")
     boolean staleSweepEnabled;
