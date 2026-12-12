@@ -51,11 +51,13 @@ compiler_dataV2NonSpatialEnabled="${compiler_dataV2NonSpatialEnabled:-false}"
 compiler_eventsV2Enabled="${compiler_eventsV2Enabled:-false}"
 # the connection's user from /api/v2/users/me, the legacy token on demand (-Dvcell.desktop.identityV2): off unless the site turns it on
 compiler_identityV2Enabled="${compiler_identityV2Enabled:-false}"
+# exports over API v2 (-Dvcell.desktop.dataV2.exports): off unless the site turns it on
+compiler_dataV2ExportsEnabled="${compiler_dataV2ExportsEnabled:-false}"
 # time series over API v2 (-Dvcell.desktop.dataV2.timeSeries): off unless the site turns it on
 compiler_timeSeriesV2Enabled="${compiler_timeSeriesV2Enabled:-false}"
 # error reports to /api/v2 (-Dvcell.desktop.errorReportsV2): off unless the site turns it on
 compiler_errorReportsV2Enabled="${compiler_errorReportsV2Enabled:-false}"
-echo "client feature gates: fieldViewerEnabled=$compiler_fieldViewerEnabled fenicsEnabled=$compiler_fenicsEnabled dataV2ViewerDataEnabled=$compiler_dataV2ViewerDataEnabled dataV2NonSpatialEnabled=$compiler_dataV2NonSpatialEnabled timeSeriesV2Enabled=$compiler_timeSeriesV2Enabled eventsV2Enabled=$compiler_eventsV2Enabled identityV2Enabled=$compiler_identityV2Enabled errorReportsV2Enabled=$compiler_errorReportsV2Enabled"
+echo "client feature gates: fieldViewerEnabled=$compiler_fieldViewerEnabled fenicsEnabled=$compiler_fenicsEnabled dataV2ViewerDataEnabled=$compiler_dataV2ViewerDataEnabled dataV2NonSpatialEnabled=$compiler_dataV2NonSpatialEnabled timeSeriesV2Enabled=$compiler_timeSeriesV2Enabled eventsV2Enabled=$compiler_eventsV2Enabled identityV2Enabled=$compiler_identityV2Enabled errorReportsV2Enabled=$compiler_errorReportsV2Enabled dataV2ExportsEnabled=$compiler_dataV2ExportsEnabled"
 
 # map install4j build id -> platform suffix used in the updates_<suffix>.xml fragment name
 media_suffix() {
@@ -102,6 +104,7 @@ dataV2ViewerDataEnabled=$compiler_dataV2ViewerDataEnabled,\
 dataV2NonSpatialEnabled=$compiler_dataV2NonSpatialEnabled,\
 eventsV2Enabled=$compiler_eventsV2Enabled,\
 identityV2Enabled=$compiler_identityV2Enabled,\
+dataV2ExportsEnabled=$compiler_dataV2ExportsEnabled,\
 timeSeriesV2Enabled=$compiler_timeSeriesV2Enabled,\
 errorReportsV2Enabled=$compiler_errorReportsV2Enabled,\
 vcellClasspathColonSep=$compiler_vcellClasspathColonSep\

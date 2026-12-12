@@ -889,12 +889,15 @@ reader decodes:
 - **JSON** (`cbit.vcell.modeldb.AsciiStoredText.json`, the lead architect's ruling, 2026-12-11): every character
   above U+007F escaped as `\uXXXX`, one escape per UTF-16 unit, so a surrogate pair is two. The stored text is pure
   ASCII, and a JSON parser reads back the original strings exactly. A hash of such a value is taken over the stored
-  form. Written this way: `vc_exportjob.request`.
+  form. Written this way: `vc_exportjob.request`; `vc_eventlog.payload` (`EventLogDbDriver`, on both databases; the
+  readers parse it with Jackson, so nothing changes on the read side; round 11, 2026-12-11).
 - **Plain text in a new column** (`AsciiStoredText.encodeText`/`decodeText`): the same `\uXXXX` escape, also for
   control characters other than tab and line breaks (PostgreSQL refuses U+0000), with a backslash doubled. A cap
   applies to the stored form (`truncateEncoded`), never inside an escape or between the halves of a surrogate pair;
   since the form is ASCII, its length in characters is its length in bytes. Written this way:
-  `vc_exportjob.problem`. Test: `ExportJobSqlTest` asserts, on both databases, that the stored text is pure ASCII.
+  `vc_exportjob.problem`; `vc_announcement.message` (`AnnouncementDbDriver`, on both databases, decoded on read;
+  round 11, 2026-12-11). Tests: `ExportJobSqlTest` and `EventLogSqlTest` assert, on both databases, that the stored
+  text is pure ASCII; `AsciiStoredColumnsTest` (Fast) checks what the event-log and announcement drivers bind.
 - **Plain text in existing columns** (names, version annotations, publication fields, …): no escaping yet. These columns lose characters
   outside Windows-1252 today, and a save re-reads several of them (the version annotation, i.e. the description,
   among others) into the cached VCML it writes. Escaping them needs a decode on every read path and room for the
@@ -906,10 +909,13 @@ Byte-length checks against Oracle are in Windows-1252 bytes (one per character).
 (`gvenzl/oracle-free`) is AL32UTF8 and cannot be created with another character set, so a round trip on it proves
 nothing about this: a test must assert that what was sent to the column is all Windows-1252.
 
-Columns written before this rule count bytes of UTF-8 (`vc_eventlog.payload`, `vc_simrunrequest.detail`,
-`vc_announcement.message`). Their byte bounds hold on prod, since Windows-1252 uses at most as many bytes as UTF-8,
-but characters outside Windows-1252 in them are lost there. Whether a writer can put such characters into them has
-not been checked; a writer that may carry user text follows the rules above.
+Columns written before this rule count bytes of UTF-8 (`vc_simrunrequest.detail`). Their byte bounds hold on prod,
+since Windows-1252 uses at most as many bytes as UTF-8, but characters outside Windows-1252 in them are lost there.
+Whether a writer can put such characters into them has not been checked; a writer that may carry user text follows
+the rules above. `vc_eventlog.payload` and `vc_announcement.message` were in this list until round 11 (2026-12-11),
+when they moved to the escaped forms above: escaping makes a character outside ASCII 6 bytes (an emoji 12), so their
+4,000-byte bounds are now measured on the stored form. Rows written raw before that read back as they were, except
+that a `\\` or `\uXXXX` sequence in an old announcement is decoded.
 
 ### Cached VCML (vc_biomodelxml, vc_mathmodelxml)
 
@@ -993,11 +999,12 @@ step 3a (#2334); the cleanup job in step 3c; nothing writes it until 3b (sched).
   nothing (no foreign key to `vc_simulation`, so never ORA-02291). Other writers pass an explicit owner, or `NULL`
   for every user.
 - **The payload is `VARCHAR2(4000)`, bounded by the writer** (the lead architect's decision, 2026-12-01: CLOBs are
-  expensive when not needed). `EventLogDbDriver` refuses a payload over 4,000 **bytes** of UTF-8 before any SQL runs
-  (`EventPayloadTooLargeException`); in a status write that is a lost event like any other. Bytes, not characters:
-  Oracle's `VARCHAR2(4000)` counts bytes, PostgreSQL's `varchar(4000)` counts characters, so without the check a
-  multi-byte payload would be accepted by PostgreSQL and refused by Oracle (ORA-12899). The writer (3b) truncates the
-  event's message so the serialized event fits.
+  expensive when not needed). `EventLogDbDriver` stores the payload as ASCII JSON ("Character set"), and refuses one
+  whose stored form is over 4,000 bytes before any SQL runs (`EventPayloadTooLargeException`); in a status write that
+  is a lost event like any other. The stored form is ASCII, so its bytes are its characters on both databases (before
+  round 11 the check counted bytes of UTF-8, since Oracle's `VARCHAR2(4000)` counts bytes and PostgreSQL's
+  `varchar(4000)` characters). The writers measure the same stored length: sched's `JobEventWriter` truncates the
+  event's message, and `EventLogPayloads.exportJob` shortens or drops the location, so the serialized event fits.
 - **Sites stay apart.** The poll filters on `serverID`, and the cleanup deletes only its own site's rows
   (`eventlog_site_insertdate`), so dev's retention never deletes prod's events.
 - **The cleanup (3c)** is vcell-rest's `EventLogCleanup`: every 15 minutes (`vcell.eventlog.cleanup.every`, `off`
@@ -1037,7 +1044,10 @@ _Step 7 of the run-control design (§3.2, §3.8)._ `vc_announcement` (`Announcem
 `AdminDBTopLevel.replaceAnnouncement` / `deleteAnnouncement`) keeps each site's current announcement to all users, at
 most one row per site (`announcement_site`, unique on `serverID`), so a client that starts later than the event log
 reaches back still reads it. No foreign key. The message is limited by the writer to 1,000 characters without control
-characters (other than tab and line breaks), at most 3,000 bytes of UTF-8, so it fits `VARCHAR2(4000)` and its event.
+characters (other than tab and line breaks). It is stored escaped as ASCII (`AsciiStoredText.encodeText`, decoded on
+read: "Character set"), so `AnnouncementMapper` also refuses (`too-long`) a message whose stored form, or its event's
+payload, is over 4,000 bytes; a message of 1,000 ASCII characters always fits, one of mostly non-ASCII characters
+may not (700 arrows are 4,200 bytes as stored). `AnnouncementDbDriver` checks the stored length again before any SQL.
 A replace is an `UPDATE` of the site's row, or an `INSERT` when there is none; two concurrent first inserts for one site
 are refused by the unique index, which fails the second request.
 

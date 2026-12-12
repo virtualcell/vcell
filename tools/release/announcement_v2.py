@@ -27,6 +27,10 @@ ADMIN_PATH = "/api/v2/admin/announcement"
 TOKEN_ENV = "VCELL_API_TOKEN"
 # AnnouncementMapper.MAX_MESSAGE_CHARS (vcell-api-mapping); the server checks it too.
 MAX_MESSAGE_CHARS = 1000
+# AnnouncementMapper.MAX_STORED_BYTES / EventLogPayloads.MAX_BYTES: the message and its event's payload are stored as
+# ASCII on the Windows-1252 database (docs/database-design-patterns.md, "Character set"), each character outside ASCII
+# as a six-byte escape, and each must be at most this long.
+MAX_STORED_BYTES = 4000
 CLIENT_HEADERS = {"VCell-Client": "vcell-send-broadcast", "VCell-Client-Version": "1"}
 TIMEOUT_SECONDS = 30
 
@@ -46,7 +50,16 @@ def message_errors(message):
     units = len(message.encode("utf-16-le")) // 2
     if units > MAX_MESSAGE_CHARS:
         return ["the message is %d characters; at most %d are allowed" % (units, MAX_MESSAGE_CHARS)]
+    stored = max(stored_length(message), len(json.dumps({"message": message}, ensure_ascii=True, separators=(",", ":"))))
+    if stored > MAX_STORED_BYTES:
+        return ["the message is %d bytes as stored; at most %d are allowed (each character outside ASCII takes 6, "
+                "an emoji 12)" % (stored, MAX_STORED_BYTES)]
     return []
+
+
+def stored_length(message):
+    """The length of AsciiStoredText.encodeText(message): a backslash doubled, each UTF-16 unit above U+007F six."""
+    return sum(2 if ch == "\\" else 6 * (len(ch.encode("utf-16-le")) // 2) if ord(ch) > 0x7f else 1 for ch in message)
 
 
 def read_token(token_file):
