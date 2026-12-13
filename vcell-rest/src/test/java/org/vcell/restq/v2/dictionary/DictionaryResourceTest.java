@@ -518,6 +518,43 @@ public class DictionaryResourceTest {
         assertTrue(v2.items().stream().anyMatch(r -> r.bioModelId().equals(bobModel.toString()) && r.name().equals("r0")));
     }
 
+    private boolean bobsReactionMatches(String participantName) throws Exception {
+        ModelReactions v2 = read(as(Caller.BOB).queryParam("participantName", participantName)
+                .get("/api/v2/dictionary/reactions"), ModelReactions.class);
+        return v2.items().stream().anyMatch(r -> r.bioModelId().equals(bobModel.toString()));
+    }
+
+    private int compoundsNamed(String pattern) throws Exception {
+        return read(as(Caller.BOB).queryParam("pattern", pattern).queryParam("field", "name")
+                .get("/api/v2/dictionary/compounds"), DictionaryCompounds.class).items().size();
+    }
+
+    /**
+     * A name with a quote, '%', '_' and a backslash matches as it always has. The reaction search has no escape
+     * character, so on PostgreSQL its default, the backslash, escapes; the dictionary search escapes with '/' only.
+     */
+    @Test
+    public void namesWithQuotesWildcardsAndBackslashesMatchAsBefore() throws Exception {
+        String tricky = tag + "q'u%o_t\\e";
+        update("UPDATE vc_modelsc SET name = ? WHERE name = 'RanC_cyt'"
+                + " AND modelRef = (SELECT modelRef FROM vc_biomodel WHERE id = ?)", tricky, Long.parseLong(bobModel.toString()));
+        assertTrue(bobsReactionMatches(tricky.substring(0, tag.length() + 3) + "%"), "the quote");
+        assertTrue(bobsReactionMatches(tag + "q'u\\%o%"), "an escaped '%' matches a '%'");
+        assertFalse(bobsReactionMatches(tag + "q'u\\_o%"), "an escaped '_' matches only a '_'");
+        assertTrue(bobsReactionMatches(tag + "q'u_o%"), "'_' matches any character");
+        assertTrue(bobsReactionMatches(tag + "q'u%o_t\\\\e"), "an escaped backslash matches a backslash");
+        assertFalse(bobsReactionMatches(tag + "q'u%o_t\\e"), "a backslash escapes the 'e'");
+        assertFalse(bobsReactionMatches(tag + "x' OR 'a'='a"), "a quote is part of the name");
+
+        insert("vc_compoundalias", "id, compoundRef, name, preferred", key(), compound, tricky, "F");
+        String upper = tag.toUpperCase();
+        assertEquals(1, compoundsNamed(upper + "Q'U/%O/_T\\E"), "'/' escapes '%' and '_'; a backslash is itself");
+        assertEquals(1, compoundsNamed(upper + "Q'U_O%"));
+        assertEquals(0, compoundsNamed(upper + "Q'U/_O%"));
+        assertEquals(0, compoundsNamed(upper + "Q'U%O_T\\\\E"), "two backslashes are two characters");
+        assertEquals(0, compoundsNamed(upper + "X' OR 'A'='A"));
+    }
+
     @Test
     public void reactionsAreBounded() throws Exception {
         ModelReactions one = read(as(Caller.BOB).queryParam("participantName", "%ranc_cyt%").queryParam("limit", "1")
