@@ -261,6 +261,10 @@ public class SwingDebugBridgeTest {
 			assertEquals(403, status(port, host, "Origin: https://evil.example"));
 			assertEquals(403, status(port, host, "Sec-Fetch-Site: cross-site"));
 			assertEquals(403, status(port, host, "Sec-Fetch-Site: same-site"));
+			// a link opened from chat or mail, or a bookmark: none, and still a browser
+			assertEquals(403, status(port, host, "Sec-Fetch-Site: none"));
+			assertEquals(403, status(port, host, "sec-fetch-site: same-origin")); // header names are case-blind
+			assertEquals(403, status(port, host, "origin: null"));
 			assertEquals(403, status(port, "evil.example:" + port)); // a DNS-rebound name
 			assertEquals(403, status(port, "127.0.0.1:" + (port + 1)));
 			assertEquals(403, status(port, null));
@@ -268,7 +272,7 @@ public class SwingDebugBridgeTest {
 			// what curl, replay.py and bridge.sh send: passes
 			assertEquals(200, status(port, host));
 			assertEquals(200, status(port, "localhost:" + port));
-			assertEquals(200, status(port, host, "Sec-Fetch-Site: none")); // typed into the address bar
+			assertEquals(200, status(port, "LOCALHOST:" + port));
 			assertEquals(3, acted.get());
 		} finally {
 			server.stop(0);
