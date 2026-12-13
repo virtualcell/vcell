@@ -758,7 +758,7 @@ record PostProcessingTimeSeriesQuery(List<String> variables, List<List<Integer>>
   file's length and modification time (`postProcessingFingerprint`, already used by VD-5), plus the variable and time
   index for P2. P3 (a `POST`) has none.
 - **The shared `Cachetable` is not used** (as NS §5.2): each read opens the HDF5 file; repeats are `304`s.
-- **Only P1 reads the statistics' values** (PP-8). The statistics are one HDF5 dataset per post-processing time, so
+- **Only P1 reads the statistics' values** (PP-8), and only under its caps, checked from the catalogue first (PP-9). The statistics are one HDF5 dataset per post-processing time, so
   reading them costs as many dataset reads as there are times: minutes and most of a 2 GiB pod's heap on a run of
   ~16k saved times (dev, 2026-12-11). P2 and P3 check the query against the catalogue read without them
   (`DataProcessingOutputInfoOP(id, false, null)`, which the v2 storage answers without the values), and the image
@@ -1236,6 +1236,14 @@ them (`DataSetControllerImpl.getDataProcessingOutputInfo(op, false)`). One edge 
 file whose statistics' datasets are missing or damaged (truncated, still being written) used to fail D1, the image
 and the time series with the info; now only the info (and P1) fails, the rest read what they need.
 _Built 2026-12-12 (coordinator's request before #2554 merges)._
+
+**PP-9. P1's caps before its read.**
+P1 checks its `413`s (the whole catalogue over `json-max-values`; a page that cannot carry one time, or statistics
+over one unknown-size read) from the catalogue, statistics × times, before it reads a statistic's values, and again
+from what it read (the file may have changed). The answers are the same; an over-limit request no longer costs the
+read (one dataset per post-processing time). The catalogue is read once more for a request under the caps: the
+times, the attributes and the images' metadata, no values.
+_Coordinator's default, 2026-12-12; the lead architect may overturn it._
 
 **Defaults proposed without a question** (overturnable): the paths and operationIds; X3's file name in the path; no
 list endpoint; `assembling` as the initial state; the limits of §4.8 and §5.3; 4 h timeout; contour selections
