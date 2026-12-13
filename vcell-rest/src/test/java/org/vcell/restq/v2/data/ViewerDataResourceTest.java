@@ -263,6 +263,9 @@ public class ViewerDataResourceTest {
         final VCSimulationDataIdentifier fixtureId;
         final SimulationStorage real;
         final java.util.concurrent.atomic.AtomicInteger touched = new java.util.concurrent.atomic.AtomicInteger();
+        /** Every post-processing operation asked of this storage, in order. */
+        final List<cbit.vcell.simdata.DataOperation> postProcessingOperations =
+                java.util.Collections.synchronizedList(new java.util.ArrayList<>());
 
         ViewerStorage(File primary, String simKey) throws Exception {
             this(primary, simKey, 0);
@@ -425,6 +428,7 @@ public class ViewerDataResourceTest {
                                                                       cbit.vcell.simdata.DataOperation operation)
                 throws DataAccessException {
             touched.incrementAndGet();
+            postProcessingOperations.add(operation);
             return real.postProcessing(fixtureId, retarget(operation, fixtureId));
         }
     }

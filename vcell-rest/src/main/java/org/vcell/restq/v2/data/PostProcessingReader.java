@@ -112,31 +112,25 @@ public final class PostProcessingReader {
                 requireOutput(dataset);
                 String fingerprint = storage.get().postProcessingFingerprint(dataset.dataIdentifier());
                 reservation.resize(unknownSize(reservation));
+                // the caps first, from the catalogue (no statistic's values: one dataset per time, the costly part):
+                // a request over them answers the same 413 without reading the values (PP-9)
+                DataOperationResults.DataProcessingOutputInfo catalogue = readInfo(dataset, false);
+                int catalogueChannels = PostProcessingMapper.statisticCount(catalogue);
+                int catalogueTimes = catalogue.getVariableTimePoints() == null ? 0 : catalogue.getVariableTimePoints().length;
+                refuseOverCaps(from, catalogueChannels, catalogueTimes, (long) catalogueChannels * catalogueTimes,
+                        reservation);
                 DataOperationResults.DataProcessingOutputInfo info = readInfo(dataset, true);
                 abandoned(reservation);
                 long values = PostProcessingMapper.statisticValueCount(info);
                 PostProcessingInfo dto;
                 int channels = PostProcessingMapper.statisticCount(info);
                 int times = info.getVariableTimePoints() == null ? 0 : info.getVariableTimePoints().length;
+                // again from what was read: the file may have changed since (statistics longer than the times are refused
+                // here; shorter ones fail the length check below, or toDto)
+                refuseOverCaps(from, channels, times, values, reservation);
                 if (from == null) {
-                    if (values > jsonMaxValues) {
-                        throw new ProblemException(ProblemType.TOO_LARGE, "The post-processing results have " + values
-                                + " statistic values, more than the " + jsonMaxValues + " one response may carry. "
-                                + (fitsAPage(channels, times) ? "Ask for them a page at a time with "
-                                + PostProcessingMapper.STATISTICS_FROM_PARAM + "." : "Export the results instead."));
-                    }
                     dto = PostProcessingMapper.toDto(info, infoVersion(dataset, fingerprint));
                 } else {
-                    // a page: whole times, the times themselves counted (every page carries them); the statistics read
-                    // for each page are bounded by what one unknown-size read may hold (each page reads them all). A
-                    // page with no values (past the last time, or no statistics) is the times and images alone, which
-                    // the request without the parameter answers whatever their number: so does this one
-                    boolean noValues = channels == 0 || from >= times;
-                    if (!noValues && (!fitsAPage(channels, times) || 8 * values > unknownSize(reservation))) {
-                        throw new ProblemException(ProblemType.TOO_LARGE, "The post-processing results have " + times
-                                + " times and " + channels + " statistics (" + values + " values): more than one "
-                                + "response may page through. Export the results instead.");
-                    }
                     for (String name : info.getVariableNames()) {
                         double[] v = info.getVariableStatValues() == null ? null : info.getVariableStatValues().get(name);
                         if (v != null && v.length != times) {
@@ -333,6 +327,32 @@ public final class PostProcessingReader {
                     + r.getClass().getSimpleName());
         }
         return info;
+    }
+
+    /**
+     * P1's {@code 413}s for {@code channels} statistics over {@code times} times holding {@code values} values in all:
+     * without {@code from}, over {@code json-max-values}; a page (with values to carry), when one page of one time does
+     * not fit or all the values are more than one unknown-size read may hold (each page reads them all). A page with no
+     * values (past the last time, or no statistics) is the times and images alone, which the request without the
+     * parameter answers whatever their number: so does this one.
+     */
+    private void refuseOverCaps(Integer from, int channels, int times, long values,
+                                ByteReservations.Reservation reservation) {
+        if (from == null) {
+            if (values > jsonMaxValues) {
+                throw new ProblemException(ProblemType.TOO_LARGE, "The post-processing results have " + values
+                        + " statistic values, more than the " + jsonMaxValues + " one response may carry. "
+                        + (fitsAPage(channels, times) ? "Ask for them a page at a time with "
+                        + PostProcessingMapper.STATISTICS_FROM_PARAM + "." : "Export the results instead."));
+            }
+            return;
+        }
+        boolean noValues = channels == 0 || from >= times;
+        if (!noValues && (!fitsAPage(channels, times) || 8 * values > unknownSize(reservation))) {
+            throw new ProblemException(ProblemType.TOO_LARGE, "The post-processing results have " + times
+                    + " times and " + channels + " statistics (" + values + " values): more than one "
+                    + "response may page through. Export the results instead.");
+        }
     }
 
     /** Whether a page of one time fits: the times, then one value of each statistic, within {@code json-max-values}. */

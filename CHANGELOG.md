@@ -46,6 +46,8 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   itself, over RPC too (it failed with a database error before). (#2556)
 
 ### Fixed
+- API v2 post-processing info (P1) answers its `413 too-large` from the catalogue, before reading every statistic's
+  values: an over-limit request on a run of many saved times no longer costs that read. Answers are unchanged.
 - A dataset's variable list (RPC `getDataIdentifiers`, API v2 `info`) and post-processing images and time series no
   longer read every post-processing statistic's values: one HDF5 dataset per saved time, which took minutes and most
   of the heap on a run of ~16k times (seen on dev, 2026-12-11). Only the statistics read itself (RPC's post-processing
