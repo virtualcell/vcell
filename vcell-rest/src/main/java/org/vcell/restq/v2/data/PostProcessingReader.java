@@ -125,7 +125,8 @@ public final class PostProcessingReader {
                 PostProcessingInfo dto;
                 int channels = PostProcessingMapper.statisticCount(info);
                 int times = info.getVariableTimePoints() == null ? 0 : info.getVariableTimePoints().length;
-                // again from what was read: the file may have changed since, or hold statistics of another length
+                // again from what was read: the file may have changed since (statistics longer than the times are refused
+                // here; shorter ones fail the length check below, or toDto)
                 refuseOverCaps(from, channels, times, values, reservation);
                 if (from == null) {
                     dto = PostProcessingMapper.toDto(info, infoVersion(dataset, fingerprint));
