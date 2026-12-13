@@ -22,14 +22,60 @@ obvious from the endpoint list and that have burned real time.
 
 ```bash
 mvn compile -pl vcell-client -am -DskipTests     # after any code change
-tools/debug-bridge/launch-client.sh              # client up, bridge on :9123
-tools/debug-bridge/bridge.sh tree 8              # read the UI as JSON
-tools/debug-bridge/bridge.sh menu "File>Open>Local..."
-tools/debug-bridge/bridge.sh wait --type JDialog --contains Error --timeout 5000
+tools/debug-bridge/launch-client.sh --port=9131 --home=temp --client-name=vcell-desktop-<task> --switches=dev
+export BRIDGE_PORT=9131                          # bridge.sh and the tutorial helpers read it
+B=tools/debug-bridge/bridge.sh
+$B windows --compact                             # what is open, one line each
+$B tree --window newest --compact                # one window, one line per control
+$B menu "File>Open>Local..." newest --wait newWindow --timeout 30000
 ```
 
-`launch-client.sh` runs from `target/classes`, so a compile is enough — no
-packaging step. It defaults to vcell-dev; override with `VCELL_API_HOST`.
+`launch-client.sh` runs from `target/classes`, so a compile is enough — no packaging step. It
+defaults to vcell-dev; override with `VCELL_API_HOST`. Launch with your **own port** (other agents'
+clients may hold 9123, 9131, ...: the launcher refuses a port in use), `--home=temp` (stays off
+Jim's saved sign-in), and `--switches=all|none|<site>` plus `-Dkey=value` for feature switches.
+**Never `JAVA_TOOL_OPTIONS`**: it reaches every JVM in the shell. `-Dvcell.debugBridge.stubBrowser=true`
+makes a sign-in open no browser.
+
+## Act, then wait — never `sleep`
+
+Every acting command (`click`, `menu`, `settext`, `tab`, `row`, `trow`, `list`, `check`, `combo`,
+`key`, `setcell`, `choosefile`, ...) replies with `newWindows`, `closedWindows` and `exceptions`
+(uncaught, logged or printed — including the ones VCell only prints to its log), so you learn what
+it did without `windows` or a log grep. Then wait for the state you need:
+
+| After | Wait with |
+|---|---|
+| an act that opens a window | `--wait newWindow --timeout MS` on the act itself |
+| a progress dialog | `wait --window WORKING --state gone --timeout 120000` |
+| a window by title | `wait --window "Results for" --timeout 60000` |
+| a button becoming usable | `wait --name X --window W --state enabled` |
+| text, exactly | `wait --matches '^Signed in as '` (`--contains "Signed in"` also matches "Not signed in") |
+| a person signing in | `wait --session signedIn --timeout 600000`; `session` reads it from the client, not the UI |
+| `tab`, `row`, `combo`, `settext` | `idle` |
+
+**Dialogs.** `dialogs --compact` reads every open dialog as a person does: id, title, message and
+buttons. `answer <dialog> <button>` presses a button in ONE dialog, by its id or unique title,
+so two dialogs that each have an OK are never confused. Don't use `click text=OK` for this.
+An act that opens a modal dialog and waits inside it (a vetoed `setcell` shows its error from
+inside the table model) returns at once with `"pending":true`, plus the dialog in
+`blockedBy` with its message. Read it, `answer` it, and the act finishes. The bridge never
+hangs on a dialog any more; if the event thread is truly stuck, a request returns 503 within
+30 s naming where it is stuck.
+
+**Switch negative controls without a relaunch.** `sysprop vcell.desktop.dataV2.nonSpatial false`
+flips a feature switch in the running client and reports the old value. A relaunch would lose
+Jim's sign-in. Only `vcell.desktop.*`, `vcell.fieldViewer.enabled` and `vcell.fenics.enabled`
+are allowed. It only bites where the client reads the switch per use (the v2 data groups do);
+a switch read once at connect needs a reconnect. Put it back afterwards. Example: on a
+signed-out dev client, a published ODE result opens with the switch on and fails with "Sign
+in to view these results" with it off.
+
+Already there, and underused: `choosefile <chooser> <path>` answers Open **and** Save dialogs (an
+export ends in one); `tab <pane> "Title"` rather than an index; `click text=OK` resolves in the
+active window first; `find` returns `id`, `enabled` and `selected`, so don't re-dump the tree to
+read one button. A list drawn as check boxes (the export variable list) is ticked by `list` or
+`check <sel> a,b [--uncheck]`, never by `clickat` pixels.
 
 ## Keyboard: audit the tab order on every screen you touch
 
@@ -54,13 +100,23 @@ Judgment calls that have already cost time:
 - **Tab only moves real focus while the window has it**, which a background client doesn't;
   `focusorder` gives the order regardless, so prefer it to stepping with `key TAB`.
 
-## Selectors: prefer `name=`
+## Selectors: prefer `name=`, and scope
 
 `name=SearchButton` survives layout changes; `c42` (registry id) is stable within
 a session; `0/3/2` is positional and brittle. Where several components share a
 name — VCell reuses panels, e.g. one search panel per database tab — a **showing**
 match wins over a hidden one, so `name=JTree1` follows the selected tab. Add an
 index (`name=Foo[2]`) to pick a specific one.
+
+Two windows can both be showing with the same names, and even the same title. Don't write a
+tree-walker or take "the last showing match": `find ... --window <id|title|newest> --compact`, then
+act on the returned `c<id>`. The bridge rejects unknown parameters with a 400 naming them.
+It refuses browser-originated requests with a 403 (`Origin`, any `Sec-Fetch-Site`, a foreign `Host`);
+call it with curl or the scripts here, and always via `127.0.0.1` or `localhost`.
+
+For scripted runs, `source tools/debug-bridge/scenarios/tutorials/_common.sh`: `must` (fail when a
+verb reports `false`), `row`/`col` (by displayed text), `navselect`, `dialog_button`, `answer`,
+`quick_run`. They honour `BRIDGE_PORT`.
 
 If a widget has no name, adding `setName(...)` at its construction site is a
 legitimate, inert change that makes it addressable here and in future tests.
@@ -165,6 +221,7 @@ synthetic double-click.
 
 ## Housekeeping
 
-Stop the client when finished (`pkill -f vcell.debugBridge.port=9123`), and remove
+Stop your own client when finished (`kill <pid>` from the launcher's output — never a `pkill`
+pattern that could match someone else's client), and remove
 any file you planted in a tracked directory. `tools/debug-bridge/scenarios/smoke.sh`
 is a quick end-to-end sanity check after changing the bridge itself.

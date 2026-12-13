@@ -23,6 +23,8 @@ import org.vcell.api.dto.problem.Problem;
 import org.vcell.restq.v2.ApiV2;
 import org.vcell.restq.v2.auth.Callers;
 import org.vcell.util.DataAccessException;
+import org.eclipse.microprofile.openapi.annotations.extensions.Extension;
+import org.vcell.restq.v2.Transitional;
 
 /**
  * The species half of the dictionary, thin v2 of the RPC method {@code getDatabaseSpecies} (B9;
@@ -51,8 +53,11 @@ public class DictionarySpeciesResource {
     @Authenticated
     @Produces(MediaType.APPLICATION_JSON)
     @NoCache
-    @Operation(operationId = "listDictionaryCompounds", summary = "Search the dictionary's compounds",
-            description = "Searches the reference dictionary's compounds whose chosen fields match a name pattern. "
+    @Operation(operationId = "listDictionaryCompounds",
+            extensions = @Extension(name = Transitional.EXTENSION, value = "true", parseValue = true),
+            summary = "Search the dictionary's compounds",
+            description = Transitional.PORT_OF + "RPC B9 `getDatabaseSpecies` (compounds)" + Transitional.NOT_FINAL
+                    + "Searches the reference dictionary's compounds whose chosen fields match a name pattern. "
                     + "'scope' chooses the entries: 'all' (default), 'bound' (only entries linked to a species in "
                     + "some saved model; each item then carries its 'bindingId'), or 'mine' (only entries linked in "
                     + "the caller's own models). Results come in the order of their entry ids. The search reads at "
@@ -93,8 +98,11 @@ public class DictionarySpeciesResource {
     @Authenticated
     @Produces(MediaType.APPLICATION_JSON)
     @NoCache
-    @Operation(operationId = "listDictionaryEnzymes", summary = "Search the dictionary's enzymes",
-            description = "Searches the reference dictionary's enzymes whose chosen fields match a name pattern. "
+    @Operation(operationId = "listDictionaryEnzymes",
+            extensions = @Extension(name = Transitional.EXTENSION, value = "true", parseValue = true),
+            summary = "Search the dictionary's enzymes",
+            description = Transitional.PORT_OF + "RPC B9 `getDatabaseSpecies` (enzymes)" + Transitional.NOT_FINAL
+                    + "Searches the reference dictionary's enzymes whose chosen fields match a name pattern. "
                     + "'scope' chooses the entries: 'all' (default), 'bound' (only entries linked to a species in "
                     + "some saved model; each item then carries its 'bindingId'), or 'mine' (only entries linked in "
                     + "the caller's own models). Results come in the order of their entry ids. The search reads at "
@@ -135,8 +143,11 @@ public class DictionarySpeciesResource {
     @Authenticated
     @Produces(MediaType.APPLICATION_JSON)
     @NoCache
-    @Operation(operationId = "listDictionaryProteins", summary = "Search the dictionary's proteins",
-            description = "Searches the reference dictionary's proteins whose chosen fields match a name pattern. "
+    @Operation(operationId = "listDictionaryProteins",
+            extensions = @Extension(name = Transitional.EXTENSION, value = "true", parseValue = true),
+            summary = "Search the dictionary's proteins",
+            description = Transitional.PORT_OF + "RPC B9 `getDatabaseSpecies` (proteins)" + Transitional.NOT_FINAL
+                    + "Searches the reference dictionary's proteins whose chosen fields match a name pattern. "
                     + "'scope' chooses the entries: 'all' (default), 'bound' (only entries linked to a species in "
                     + "some saved model; each item then carries its 'bindingId'), or 'mine' (only entries linked in "
                     + "the caller's own models). Results come in the order of their entry ids. The search reads at "
@@ -177,8 +188,11 @@ public class DictionarySpeciesResource {
     @Authenticated
     @Produces(MediaType.APPLICATION_JSON)
     @NoCache
-    @Operation(operationId = "listSpeciesNameMatches", summary = "Find BioModels by species names",
-            description = "Returns the BioModel versions the caller can read (their own, shared with them, or public) "
+    @Operation(operationId = "listSpeciesNameMatches",
+            extensions = @Extension(name = Transitional.EXTENSION, value = "true", parseValue = true),
+            summary = "Find BioModels by species names",
+            description = Transitional.PORT_OF + "RPC B9 `speciesMatchSearch`" + Transitional.NOT_FINAL
+                    + "Returns the BioModel versions the caller can read (their own, shared with them, or public) "
                     + "that have, for every 'speciesName' pattern, a species whose name matches it, newest first, at "
                     + "most 'limit'. " + "Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).")
     @APIResponse(responseCode = "200", description = "The matching BioModel versions.",

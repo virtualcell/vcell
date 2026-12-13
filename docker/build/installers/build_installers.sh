@@ -57,7 +57,9 @@ compiler_dataV2ExportsEnabled="${compiler_dataV2ExportsEnabled:-false}"
 compiler_timeSeriesV2Enabled="${compiler_timeSeriesV2Enabled:-false}"
 # error reports to /api/v2 (-Dvcell.desktop.errorReportsV2): off unless the site turns it on
 compiler_errorReportsV2Enabled="${compiler_errorReportsV2Enabled:-false}"
-echo "client feature gates: fieldViewerEnabled=$compiler_fieldViewerEnabled fenicsEnabled=$compiler_fenicsEnabled dataV2ViewerDataEnabled=$compiler_dataV2ViewerDataEnabled dataV2NonSpatialEnabled=$compiler_dataV2NonSpatialEnabled timeSeriesV2Enabled=$compiler_timeSeriesV2Enabled eventsV2Enabled=$compiler_eventsV2Enabled identityV2Enabled=$compiler_identityV2Enabled errorReportsV2Enabled=$compiler_errorReportsV2Enabled dataV2ExportsEnabled=$compiler_dataV2ExportsEnabled"
+# the dictionary over API v2 (-Dvcell.desktop.dictionaryV2): off unless the site turns it on
+compiler_dictionaryV2Enabled="${compiler_dictionaryV2Enabled:-false}"
+echo "client feature gates: fieldViewerEnabled=$compiler_fieldViewerEnabled fenicsEnabled=$compiler_fenicsEnabled dataV2ViewerDataEnabled=$compiler_dataV2ViewerDataEnabled dataV2NonSpatialEnabled=$compiler_dataV2NonSpatialEnabled timeSeriesV2Enabled=$compiler_timeSeriesV2Enabled eventsV2Enabled=$compiler_eventsV2Enabled identityV2Enabled=$compiler_identityV2Enabled errorReportsV2Enabled=$compiler_errorReportsV2Enabled dataV2ExportsEnabled=$compiler_dataV2ExportsEnabled dictionaryV2Enabled=$compiler_dictionaryV2Enabled"
 
 # map install4j build id -> platform suffix used in the updates_<suffix>.xml fragment name
 media_suffix() {
@@ -107,6 +109,7 @@ identityV2Enabled=$compiler_identityV2Enabled,\
 dataV2ExportsEnabled=$compiler_dataV2ExportsEnabled,\
 timeSeriesV2Enabled=$compiler_timeSeriesV2Enabled,\
 errorReportsV2Enabled=$compiler_errorReportsV2Enabled,\
+dictionaryV2Enabled=$compiler_dictionaryV2Enabled,\
 vcellClasspathColonSep=$compiler_vcellClasspathColonSep\
 		VCell.install4j
 

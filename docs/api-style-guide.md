@@ -9,7 +9,8 @@ Implemented so far: client identification (§6.3) and the request log line (§7.
 first `/api/v2` endpoints are the Phase 2 pilot, `GET`/`PUT /api/v2/users/me/preferences` (merged in #2275),
 with RFC 9457 problems (§9) and the vcell-rest ArchUnit rules (§4.1).
 
-Every `/api/v2` endpoint is reviewed against this guide (§6).
+Every `/api/v2` endpoint is reviewed against this guide (§6). **Operations marked `x-vcell-transitional` are
+temporary RPC ports, not examples of this guide: never copy or extend them (§0).**
 
 ## Scope
 
@@ -18,6 +19,86 @@ Every `/api/v2` endpoint is reviewed against this guide (§6).
 `/api/v2` equivalents, and `/api/v1` is retired by telemetry (§6.2). During the dev-only transition, v1
 may change where that makes the move simpler (§6.2). The `/api/v0` RPC functionality moves
 straight to `/api/v2`, so nothing is ported twice.
+
+## 0. Transitional RPC-shaped operations
+
+_Decided 2026-12-12 (lead architect), with the classification of every operation and the retirement rule. Recorded
+here, not in the manifest's pending table._
+
+> **Some `/api/v2` operations are temporary RPC ports, not examples of this guide.** Do not copy their shape, and do
+> not add parameters, fields or capabilities to them. Design every new endpoint to the rules below.
+
+**What they are.** For the RPC-free desktop of 2027-01-05 (plan §5.1.1), the remaining RPC groups moved to
+`/api/v2` as **thin v2** ports (plan §3.0, decided 2026-12-06). A port is one endpoint per RPC method (or
+`DataOperation`), with the same semantics and the same server code, and **no redesign of the resource model**. Some of
+these break rules of this guide: an operation shaped by the RPC call it replaces (§1.3), raw file transport, a
+`POST …/query` per RPC method. They were accepted so the desktop could leave RPC by the cutover. They are
+**transitional**: temporary, and not the final shape of this API.
+
+**They are not precedent.** New work must not:
+
+- **imitate them**: a transitional operation is never cited as a reason for a new endpoint's shape, in a design or a
+  review;
+- **extend them**: no new parameters, request or response fields, variants, media types or capabilities;
+- **add to them**: no new transitional operation.
+
+**Any change to a transitional operation needs the lead architect**, and so does adding one or removing its marker.
+
+**Which ones** (28 operations; the lead architect's classification, 2026-12-12):
+
+| Family | Operations | RPC |
+|---|---|---|
+| VTU meshes | `getVtuVariables`, `getVtuMeshes`, `getVtuFieldValues` | D23, D21, D22 |
+| FEniCSx bundles | `getFenicsBundleFile`, `queryFenicsBundleFiles`, `queryFenicsBundleSamples`, `queryFenicsBundleLocatedSamples` | D9, D12, D11, D10 |
+| Chombo mesh file | `getChomboMeshFile` | D5 (Chombo) |
+| Non-spatial results | `getNonSpatialTable`, `getLangevinTrajectory`, `getLangevinSiteIds`, `getNfsimSpecies` | D6, D7, D8, D25 |
+| Time series | `queryTimeSeries`, `queryRegionStatistics`, `queryLineScan`, `queryFieldDataTimeSeries`, `queryFieldDataRegionStatistics`, `queryFieldDataLineScan` | D16, D4 |
+| Post-processing | `getPostProcessingInfo`, `getPostProcessingImage`, `queryPostProcessingTimeSeries` | D18 |
+| Dictionary | `listDictionaryCompounds`, `listDictionaryEnzymes`, `listDictionaryProteins`, `listSpeciesNameMatches`, `listModelReactions`, `listReactionSources`, `getModelReactionModelVcml` | B9, B18, B13, B12 |
+
+Every other `/api/v2` operation is **final**, including these thin v2 ports: the twelve per-format
+`create…Export` operations (EX-1 stands; §1.3), `getExport` (CD-105), `getExportFile` and `getMyAccount`. The
+authoritative list is the allowlist of `vcell-transitional-allowlist` in `tools/spectral/vcell-api.spectral.yaml`;
+the manifest's "Transitional" column ([`api-v2-migration-manifest.md`](api-v2-migration-manifest.md), "v2 operations
+that replace v0 or RPC calls") follows it.
+
+**They will be replaced, then retired.** Each will be replaced by properly decomposed resources designed to this
+guide. That is post-cutover work (plan §5.1.1); for time series the replacement is the time-series plan's P-1 to P-5
+design ([`api-v1-plan-timeseries.md`](api-v1-plan-timeseries.md)), not an extension of the transitional operations.
+Transitional operations are **exempt from §6.1's additive-only rule** for their retirement:
+
+1. when an operation's replacement ships, the operation is marked `deprecated: true`, with an `x-sunset` date and the
+   `Deprecation` and `Sunset` headers naming the replacement (§6.1). Not before: until then nothing replaces it, and
+   the generated Java client would put deprecation warnings into the desktop's own build;
+2. it is removed once telemetry (§6.3) shows no callers. Its removal needs no `api-breaking-change` label.
+
+Only removal is exempt. Any other breaking change to a transitional operation is still a breaking change under §6.1,
+and any change at all needs the lead architect. The contract gate enforces this (§4.1): `tools/oasdiff/check-breaking.sh`
+lets a change remove an operation that carries `x-vcell-transitional` in the base spec, and still fails on the removal
+of any other operation.
+
+**Feature groups.** The names of transitional feature groups (§6.3) go when the group is retired: `data.vtu`,
+`data.fenics-bundle`, `data.nonspatial`, `data.time-series`, `data.post-processing`, `dictionary.species` and
+`dictionary.reactions`, each when the last of its operations is removed. CD-101/102 fixed these names, not their
+lifetime: a client reads a group's absence from `/api/v2/capabilities` as "not offered". `getChomboMeshFile` has no
+group of its own, so it takes no name with it.
+
+**How they are marked**, so that people, generated clients and AI agents all see it:
+
+| Where | Mark |
+|---|---|
+| The operation's `description` | starts with the fixed banner `**Transitional (RPC-shaped).** Temporary port of RPC <id> <method> for the 2027-01-05 RPC-free desktop cutover; not the final shape of this API. …` (Swagger UI, and the doc comments of the Java, Python and TypeScript clients) |
+| The operation | the vendor extension `x-vcell-transitional: true` (machine-readable; VCell's extensions are named `x-vcell-…`) |
+| Its tag's description | says which operations are transitional (*Simulation data*, *Dictionary*) |
+| The spec's `info.description` | one paragraph on transitional operations |
+| The code | `org.vcell.restq.v2.Transitional` (the banner and extension constants, and these rules in its Javadoc) |
+
+**Spectral enforces it** (§4.3): `vcell-transitional-banner` (a marked operation starts with the banner),
+`vcell-transitional-allowlist` (only listed operations may be marked, so adding one is a visible edit to the
+ruleset) and `vcell-transitional-marked` (a listed operation stays marked).
+
+**The contract gate** (oasdiff, §4.1) allows removing a transitional operation and nothing else that would break a
+client, as described above.
 
 ## 1. Resources and URLs
 
@@ -107,9 +188,12 @@ A request never selects the operation: no operation-type field, and no mode flag
 is computed or the shape of the response.
 
 - Operations that differ in response, authorization, cost or caller are **separate endpoints**.
-- One concept with variants that share a lifecycle and a response (for example export formats) is
-  **one resource**, whose variant-specific options are a discriminated union (OpenAPI `oneOf` with a
-  `discriminator`).
+- One concept with variants that share a lifecycle and a response (for example the kinds of point in a
+  time-series query: element indices, coordinates, a line) is **one resource**, whose variant-specific options are a
+  discriminated union (OpenAPI `oneOf` with a `discriminator`). _Exception, decided 2026-12-09 (exports design EX-1,
+  lead architect; confirmed final 2026-12-12):_ exports are **one endpoint per format**
+  (`POST /api/v2/data/exports/{format}`, request bodies in five families), not one `oneOf` resource. Each format's
+  request carries only what its exporter reads, and all twelve share one job resource (`getExport`, CD-105).
 - Running work in the background is a **job resource** (D-12), never a flag on a read.
 - An **aggregate view** (one response combining several resources, such as the desktop's
   `vcInfoContainer`) is allowed only as a named, documented view built for a measured need, and only
@@ -430,8 +514,8 @@ because the desktop now compiles against those records.
 
 | Rule | Tool | Where it runs |
 |---|---|---|
-| §1.1 nouns not verbs; §1.2 no `GET` body; §1.3 discriminated `oneOf`, mode-flag review; §2.1 named DTO schemas; §2.4 an Arrow response also offers JSON and is declared `type: string, format: binary`; §3.1 documented 401/404; operationId casing | **Spectral** with `tools/spectral/vcell-api.spectral.yaml` | Fast lane, on `tools/openapi.yaml` |
-| D-15 compatibility (no silent breaking change, including when restyling existing endpoints) | **oasdiff**: PR spec vs master spec; a breaking change needs an explicit label | Fast lane |
+| §0 transitional operations: the banner, a closed allowlist, the marker kept; §1.1 nouns not verbs; §1.2 no `GET` body; §1.3 discriminated `oneOf`, mode-flag review; §2.1 named DTO schemas; §2.4 an Arrow response also offers JSON and is declared `type: string, format: binary`; §3.1 documented 401/404; operationId casing | **Spectral** with `tools/spectral/vcell-api.spectral.yaml` | Fast lane, on `tools/openapi.yaml` |
+| D-15 compatibility (no silent breaking change, including when restyling existing endpoints); §0 the removal of a transitional operation is allowed, of any other is not | **oasdiff**: PR spec vs master spec; a breaking change needs an explicit label. `tools/oasdiff/check-breaking.sh` first drops from the base spec each operation the base marks `x-vcell-transitional` and the PR removes (`drop-removed-transitional.mjs`), so only those removals pass | Fast lane |
 | §3.1.4 responses match the spec | **swagger-request-validator** (RestAssured filter) in the HTTP tests; **Schemathesis** (spec-driven generated requests) against a test deployment | Quarkus tests; nightly |
 | §2.1 `vcell-api-dto` has no domain dependency; resources return only DTOs; no records in vcell-rest; mappers and wire encoders only in `vcell-api-mapping`, which has no JAX-RS (`ArrowStreamTest` checks JAX-RS is not on its classpath; `ApiV2ArchitectureTest` that vcell-rest does not write Arrow streams itself) | **ArchUnit** tests, and **Maven Enforcer** `bannedDependencies` | Fast lane |
 | Java compatibility of `vcell-api-dto` for the desktop | **japicmp** (or Revapi) against the previous release | Fast lane |
@@ -461,7 +545,8 @@ because the desktop now compiles against those records.
 
 `tools/spectral/vcell-api.spectral.yaml` extends Spectral's recommended OpenAPI rules with the
 guide's rules. Rules for questions still open in this guide are kept in the file, commented out, until decided;
-listed named actions (§1.1) are exempted from the verb rule by `overrides` entries. An `overrides` entry for a
+listed named actions (§1.1) are exempted from the verb rule by `overrides` entries. The transitional operations (§0) are
+listed in the `vcell-transitional-allowlist` rule; adding one there needs the lead architect. An `overrides` entry for a
 path with parameters writes its braces URL-encoded (`%7B`, `%7D`).
 
 ```bash
@@ -559,6 +644,9 @@ Spectral enforces: an `@Tag` on every operation that is declared at the top leve
   response fields; new enum values, provided clients tolerate unknown ones.
 - **Not allowed:** removing or renaming paths, fields or enum values; making something required;
   changing a type or a meaning. **oasdiff** fails the build on these (§4.1).
+- **Exception: transitional operations (§0)** may be removed without a new version: marked `deprecated: true`
+  (with `x-sunset`, `Deprecation` and `Sunset`) when their replacement ships, removed when telemetry shows no
+  callers. The oasdiff gate allows only that removal; every other break to them still follows the rules here.
 - **A necessary break is done per endpoint by expand, migrate, contract:** add the new form beside
   the old; mark the old `deprecated: true` in the spec and send `Deprecation` (RFC 9745) and
   `Sunset` (RFC 8594) response headers naming the replacement; move the clients; remove the old form

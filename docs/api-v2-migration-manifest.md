@@ -29,7 +29,7 @@ Status:
 | Path | Role | Status | What it is for |
 |---|---|---|---|
 | `docs/api-v0-to-v1-migration-plan.md` | plan | authoritative | phases 0–8, decision table §3.0, release plan §5.1 (the master-line release), independent reviews §5.2; round 9 decisions A–J (2026-12-03); **the RPC-free Jan 5 goal (2026-12-10, §5.1.1): the Jan 5, 2027 desktop makes no `/api/v0` call, RPC only as a per-group fallback (D-25 point 8), with the audit of every remaining call site and its owner**; the gap table refreshed 2026-12-11 (releases 8.3.11.01 and 8.3.12.01, the open desktop drafts for release D, the G2 rulings) |
-| `docs/api-style-guide.md` | rules | authoritative | how every `/api/v2` endpoint is built: resources, DTOs, errors, auth, testing, tooling |
+| `docs/api-style-guide.md` | rules | authoritative | how every `/api/v2` endpoint is built: resources, DTOs, errors, auth, testing, tooling; §0 (2026-12-12): the transitional RPC-shaped operations, not to be copied or extended |
 | `docs/api-v0-rpc-inventory.md` | rules | authoritative | every v0 RPC method and where it goes; the work list |
 | `docs/api-v1-plan-timeseries.md` | design | authoritative | time series and region statistics (P-1..P-5 decided); the style guide's worked example; amended 2026-12-09 by the time-series design's TS-3 (request structure), TS-5 (no job, `413` over the caps) and TS-7 (statistics) |
 | `docs/api-v2-run-control-design.md` | design | authoritative | Phase 5: run control, status and jobs, events; §4.3 sched review gate |
@@ -55,6 +55,7 @@ Status:
 | `docs/api-v2-migration-manifest.md` | plan | authoritative | this file (added by #2289) |
 | `tools/openapi.yaml` | contract | authoritative | the generated OpenAPI spec; its diff is reviewed as the contract |
 | `tools/spectral/vcell-api.spectral.yaml` | contract | authoritative | Spectral rules for the style guide; `baseline.txt` records legacy violations |
+| `tools/oasdiff/check-breaking.sh` | contract | authoritative | the breaking-change gate (style guide §6.1); since 2026-12-12 `drop-removed-transitional.mjs` lets a change remove an operation the base marks transitional (§0), and no other |
 | `tools/openapi-clients.sh` | contract | authoritative | regenerates the spec and the Java, Python and TypeScript clients |
 | `tools/validate-openapi-spec.sh` | contract | authoritative | validates the generated spec |
 | `tools/java-config.yaml` | contract | authoritative | OpenAPI Generator configuration of the Java client (`vcell-restclient`); sets its own package version, not the spec's `info.version` (style guide §6.1) |
@@ -272,34 +273,39 @@ telemetry (§6.3 of the style guide) says that.
 ### v2 operations that replace v0 or RPC calls, not v1
 
 v2 is not only a rewrite of v1. These v2 operations replace calls that the desktop made over `/api/v0` (RPC method
-ids from `api-v0-rpc-inventory.md`), or that had no v1 equivalent at all:
+ids from `api-v0-rpc-inventory.md`), or that had no v1 equivalent at all. **Transitional** (style guide §0, lead
+architect 2026-12-12): **yes** marks temporary RPC ports (`x-vcell-transitional`), which will be replaced by properly
+decomposed resources after the cutover and must not be copied or extended; every other operation is final (the
+classification is recorded in style guide §0). The Spectral allowlist (`vcell-transitional-allowlist`) is the
+authoritative list:
 
-| v2 operation(s) | Replaces (v0 / RPC) |
-|---|---|
-| `startSimulationRun`, `stopSimulationRun` | RPC S1, S2 (and v0 REST start and stop) |
-| `getSimulationRunStatus`, `listBioModelSimulationRunStatuses`, `listMathModelSimulationRunStatuses` | RPC S3, single and batch |
-| `listMySimulationJobs`, `listSimulationJobs` | RPC S4; v0 `/simtask`, `/simstatus`, `/admin/jobs` |
-| `listMyEvents` | v0 `/events` (job, export and data-job events) |
-| `getAnnouncement`, `replaceAnnouncement`, `deleteAnnouncement` | the broadcast part of v0 `/events` |
-| `getMyPreferences`, `replaceMyPreferences` | RPC B11, B23 |
-| `replaceBioModelCurationStatus`, `replaceMathModelCurationStatus` | RPC B2 (archive only; publishing stays with v1 publications) |
-| `get…Access`, `replace…Access` (BioModel, MathModel, Geometry, Image) | RPC B19-B22 (sharing) |
-| `listGeometryReferencingDocuments`, `listFieldDataReferencingDocuments` | RPC B6 |
-| `listBioModelGeometries`, `listMathModelGeometries` | RPC `ModelGeometryOP` (the geometry lookup inside B5) |
-| `getDatasetInfo`, `getFieldDataInfo` | RPC D1, D2, D3, D14, D19, D23, D24, and the metadata part of D25 |
-| `getMesh`, `getMeshVolumeElements`, `getMeshMembraneElements`, and the `getFieldDataMesh…` three | RPC D5 (finite volume and moving boundary meshes) |
-| `getChomboMeshFile` | RPC D5 for Chombo meshes (3D viewer data design VD-4) |
-| `getVtuVariables`, `getVtuMeshes`, `getVtuFieldValues` | RPC D23, D21, D22 (Chombo and moving boundary VTU; 3D viewer data design) |
-| `getFenicsBundleFile`, `queryFenicsBundleFiles`, `queryFenicsBundleSamples`, `queryFenicsBundleLocatedSamples` | RPC D9, D12, D11, D10 (desktop transport, VD-2) |
-| `getFieldValues`, `queryFieldValues`, `getFieldDataFieldValues`, `queryFieldDataFieldValues` | RPC D15 (`query…` with the client's own functions; post-processing variables since VD-5; stored point variables since FM-20, which `queryTimeSeries` serves too, index 0) |
-| `getParticles` | RPC D13 (Smoldyn results) |
-| `getNonSpatialTable`, `getLangevinTrajectory`, `getLangevinSiteIds`, `getNfsimSpecies` | RPC D6, D7, D8, D25 (non-spatial results; #2483) |
-| `getPostProcessingInfo`, `getPostProcessingImage`, `queryPostProcessingTimeSeries` | RPC D18 `doDataOperation` (post-processing info, data values, time series; #2536, statistics paged since #2557) |
-| `createCsvExport` … `createN5Export` (twelve, one per format), `getExport`, `getExportFile` | RPC D17 `makeRemoteFile` (every format), v1 `exportN5` and `exportStatus` (exports design X1-X3; built behind `vcell.api.data.exports.enabled`, default off; the export pod runs them from build step 4) |
-| `listDictionaryCompounds`, `listDictionaryEnzymes`, `listDictionaryProteins`, `listSpeciesNameMatches` (`/api/v2/dictionary/…`) | RPC B9 `getDatabaseSpecies` (#2555) |
-| `listModelReactions`, `listReactionSources`, `getModelReactionModelVcml` (`/api/v2/dictionary/reactions…`, `…/reaction-sources`) | RPC B18, B13, B12 (#2555) |
-| `createErrorReport` (`POST /api/v2/support/error-reports`) | v0 `/contactus` (#2545; CD-118) |
-| `getVersion` | v0 `/swversion` (which stays on the server for older clients) |
+| v2 operation(s) | Replaces (v0 / RPC) | Transitional (style §0) |
+|---|---|---|
+| `startSimulationRun`, `stopSimulationRun` | RPC S1, S2 (and v0 REST start and stop) | no |
+| `getSimulationRunStatus`, `listBioModelSimulationRunStatuses`, `listMathModelSimulationRunStatuses` | RPC S3, single and batch | no |
+| `listMySimulationJobs`, `listSimulationJobs` | RPC S4; v0 `/simtask`, `/simstatus`, `/admin/jobs` | no |
+| `listMyEvents` | v0 `/events` (job, export and data-job events) | no |
+| `getAnnouncement`, `replaceAnnouncement`, `deleteAnnouncement` | the broadcast part of v0 `/events` | no |
+| `getMyPreferences`, `replaceMyPreferences` | RPC B11, B23 | no |
+| `replaceBioModelCurationStatus`, `replaceMathModelCurationStatus` | RPC B2 (archive only; publishing stays with v1 publications) | no |
+| `get…Access`, `replace…Access` (BioModel, MathModel, Geometry, Image) | RPC B19-B22 (sharing) | no |
+| `listGeometryReferencingDocuments`, `listFieldDataReferencingDocuments` | RPC B6 | no |
+| `listBioModelGeometries`, `listMathModelGeometries` | RPC `ModelGeometryOP` (the geometry lookup inside B5) | no |
+| `getDatasetInfo`, `getFieldDataInfo` | RPC D1, D2, D3, D14, D19, D23, D24, and the metadata part of D25 | no |
+| `getMesh`, `getMeshVolumeElements`, `getMeshMembraneElements`, and the `getFieldDataMesh…` three | RPC D5 (finite volume and moving boundary meshes) | no |
+| `getChomboMeshFile` | RPC D5 for Chombo meshes (3D viewer data design VD-4) | **yes** |
+| `getVtuVariables`, `getVtuMeshes`, `getVtuFieldValues` | RPC D23, D21, D22 (Chombo and moving boundary VTU; 3D viewer data design) | **yes** |
+| `getFenicsBundleFile`, `queryFenicsBundleFiles`, `queryFenicsBundleSamples`, `queryFenicsBundleLocatedSamples` | RPC D9, D12, D11, D10 (desktop transport, VD-2) | **yes** |
+| `getFieldValues`, `queryFieldValues`, `getFieldDataFieldValues`, `queryFieldDataFieldValues` | RPC D15 (`query…` with the client's own functions; post-processing variables since VD-5; stored point variables since FM-20, which `queryTimeSeries` serves too, index 0) | no |
+| `queryTimeSeries`, `queryRegionStatistics`, `queryLineScan`, and the `queryFieldData…` three (`/time-series/query`, `/region-statistics/query`, `/line-scan/query`) | RPC D16 `getTimeSeriesValues`, D4 `getLineScan` (time-series design; #2511, #2525) | **yes** |
+| `getParticles` | RPC D13 (Smoldyn results) | no |
+| `getNonSpatialTable`, `getLangevinTrajectory`, `getLangevinSiteIds`, `getNfsimSpecies` | RPC D6, D7, D8, D25 (non-spatial results; #2483) | **yes** |
+| `getPostProcessingInfo`, `getPostProcessingImage`, `queryPostProcessingTimeSeries` | RPC D18 `doDataOperation` (post-processing info, data values, time series; #2536, statistics paged since #2557) | **yes** |
+| `createCsvExport` … `createN5Export` (twelve, one per format), `getExport`, `getExportFile` | RPC D17 `makeRemoteFile` (every format), v1 `exportN5` and `exportStatus` (exports design X1-X3; built behind `vcell.api.data.exports.enabled`, default off; the export pod runs them from build step 4) | no (all final: EX-1, CD-105; style guide §0) |
+| `listDictionaryCompounds`, `listDictionaryEnzymes`, `listDictionaryProteins`, `listSpeciesNameMatches` (`/api/v2/dictionary/…`) | RPC B9 `getDatabaseSpecies` (#2555) | **yes** |
+| `listModelReactions`, `listReactionSources`, `getModelReactionModelVcml` (`/api/v2/dictionary/reactions…`, `…/reaction-sources`) | RPC B18, B13, B12 (#2555) | **yes** |
+| `createErrorReport` (`POST /api/v2/support/error-reports`) | v0 `/contactus` (#2545; CD-118) | no |
+| `getVersion` | v0 `/swversion` (which stays on the server for older clients) | no |
 
 Without a predecessor in either API: `getCapabilities`, `getSimulationRun`, `getSimulationRunRequest`, and the read
 sides of access and curation status (`get…Access`, `get…CurationStatus`).
