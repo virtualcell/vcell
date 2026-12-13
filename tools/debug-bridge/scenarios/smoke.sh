@@ -20,7 +20,7 @@ step "bridge is answering"
 "$BRIDGE" health
 
 step "a VCell frame is showing (waits up to 60s for startup)"
-"$BRIDGE" wait --type JFrame --contains VCell --timeout 60000 >/dev/null
+"$BRIDGE" wait --type JFrame --matches 'VCell|Virtual Cell' --timeout 60000 >/dev/null  # the Welcome window says "Virtual Cell"
 echo ok
 
 step "menu bar has a File menu with items"
