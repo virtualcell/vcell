@@ -22,6 +22,10 @@ tooling gets for free.
 - **Off by default.** Nothing starts unless `-Dvcell.debugBridge=true` (or env
   `VCELL_DEBUG_BRIDGE=true`). A normal production launch is completely unaffected.
 - **Loopback only.** Binds to `127.0.0.1`, never reachable off the machine.
+- **No browsers.** A request carrying `Origin`, or `Sec-Fetch-Site` other than `none` or
+  `same-origin`, or a `Host` other than `127.0.0.1:<port>` / `localhost:<port>` (DNS rebinding) gets
+  a 403, logged at WARN. A web page open on the same machine therefore can't drive the client.
+  curl, `bridge.sh`, `replay.py` and the tutorial helpers send none of these, so they pass.
 - **Never fatal.** Startup/handler failures are logged, never propagated.
 - **Never stuck.** A request never waits on the event thread for good. An action that opens a
   modal dialog and waits in it returns `"pending":true` with the dialog. A request the event

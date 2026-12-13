@@ -245,6 +245,57 @@ public class SwingDebugBridgeTest {
 	}
 
 	@Test
+	public void browserOriginatedRequestsAreRefusedAndCurlStyleOnesPass() throws Exception {
+		java.util.concurrent.atomic.AtomicInteger acted = new java.util.concurrent.atomic.AtomicInteger();
+		com.sun.net.httpserver.HttpServer server = com.sun.net.httpserver.HttpServer
+				.create(new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), 0), 0);
+		SwingDebugBridge.route(server, "/act", SwingDebugBridge.ACT, ex -> {
+			acted.incrementAndGet();
+			return "{\"ok\":true}";
+		});
+		server.start();
+		int port = server.getAddress().getPort();
+		String host = "127.0.0.1:" + port;
+		try {
+			// what a page in a browser sends: refused, and the action does not run
+			assertEquals(403, status(port, host, "Origin: https://evil.example"));
+			assertEquals(403, status(port, host, "Sec-Fetch-Site: cross-site"));
+			assertEquals(403, status(port, host, "Sec-Fetch-Site: same-site"));
+			assertEquals(403, status(port, "evil.example:" + port)); // a DNS-rebound name
+			assertEquals(403, status(port, "127.0.0.1:" + (port + 1)));
+			assertEquals(403, status(port, null));
+			assertEquals(0, acted.get(), "a refused request must not act");
+			// what curl, replay.py and bridge.sh send: passes
+			assertEquals(200, status(port, host));
+			assertEquals(200, status(port, "localhost:" + port));
+			assertEquals(200, status(port, host, "Sec-Fetch-Site: none")); // typed into the address bar
+			assertEquals(3, acted.get());
+		} finally {
+			server.stop(0);
+		}
+	}
+
+	/** The status of a raw GET /act, sent as curl would, with {@code host} (none if null) and extra header lines. */
+	private static int status(int port, String host, String... headers) throws Exception {
+		try (java.net.Socket socket = new java.net.Socket(java.net.InetAddress.getLoopbackAddress(), port)) {
+			socket.setSoTimeout(10_000);
+			StringBuilder req = new StringBuilder("GET /act HTTP/1.1\r\n");
+			if (host != null) {
+				req.append("Host: ").append(host).append("\r\n");
+			}
+			req.append("User-Agent: curl/8.7.1\r\nAccept: */*\r\n");
+			for (String h : headers) {
+				req.append(h).append("\r\n");
+			}
+			req.append("Connection: close\r\n\r\n");
+			socket.getOutputStream().write(req.toString().getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+			String statusLine = new java.io.BufferedReader(new java.io.InputStreamReader(socket.getInputStream(),
+					java.nio.charset.StandardCharsets.US_ASCII)).readLine();
+			return Integer.parseInt(statusLine.split(" ")[1]);
+		}
+	}
+
+	@Test
 	public void regexTellsSignedInFromNotSignedIn() {
 		BridgeScope.Criteria signedIn = new BridgeScope.Criteria(null, null, null, null, Pattern.compile("^Signed in as "));
 		assertTrue(signedIn.matches(new JLabel("Signed in as schaff")));
