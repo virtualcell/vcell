@@ -300,8 +300,10 @@ public final class SwingDebugBridge {
 					return;
 				}
 				SwingInspector.BlockedByModal blocked = causeOf(e, SwingInspector.BlockedByModal.class);
-				if (blocked != null) { // a read cannot open a dialog, but whatever it called did
-					respond(ex, 409, "application/json", pendingJson(blocked.dialog).getBytes(StandardCharsets.UTF_8));
+				if (blocked != null) { // a read that ran into app code which opened a modal dialog
+					respond(ex, 409, "application/json", ("{\"error\":\"this read is waiting inside a modal dialog it"
+							+ " reached; answer it (/dialogs, /answer)\",\"blockedBy\":\""
+							+ jsonEscape(BridgeScope.titleOf(blocked.dialog)) + "\"}").getBytes(StandardCharsets.UTF_8));
 					return;
 				}
 				BadRequest bad = badRequestCause(e);

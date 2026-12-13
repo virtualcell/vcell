@@ -170,6 +170,36 @@ public class SwingDebugBridgeTest {
 	}
 
 	@Test
+	public void aRequestQueuedBehindSomeoneElsesModalIsNotBlamedForIt() throws Exception {
+		assumeFalse(GraphicsEnvironment.isHeadless(), "needs a (non-headless) toolkit to show a dialog");
+		// as a progress popup does: a modal dialog opens, then slow event-thread work runs inside its loop - and a
+		// bridge read queued behind that work must wait for it and run, not report the popup as its own
+		javax.swing.JDialog[] modal = new javax.swing.JDialog[1];
+		SwingUtilities.invokeLater(() -> {
+			modal[0] = new javax.swing.JDialog((java.awt.Frame) null, "Bridge Test Progress", true);
+			modal[0].getContentPane().add(new JLabel("working"));
+			modal[0].pack();
+			modal[0].setVisible(true); // blocks here, pumping the queue
+		});
+		SwingUtilities.invokeLater(() -> {
+			long until = System.currentTimeMillis() + 1_500;
+			while (System.currentTimeMillis() < until) {
+				Thread.onSpinWait();
+			}
+		});
+		try {
+			assertEquals("ran", SwingInspector.onEdt(() -> "ran"));
+		} finally {
+			onEdt(() -> {
+				if (modal[0] != null) {
+					modal[0].dispose();
+				}
+				return null;
+			});
+		}
+	}
+
+	@Test
 	public void answerPressesTheButtonOfTheNamedDialogWhenTwoHaveTheSameLabel() throws Exception {
 		assumeFalse(GraphicsEnvironment.isHeadless(), "needs a (non-headless) toolkit to show a dialog");
 		java.util.concurrent.atomic.AtomicInteger first = new java.util.concurrent.atomic.AtomicInteger();

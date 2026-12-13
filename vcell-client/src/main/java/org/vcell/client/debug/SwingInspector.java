@@ -2449,6 +2449,8 @@ public final class SwingInspector {
 		if (!(c instanceof JComboBox)) {
 			return false;
 		}
+		// find the item first, select it second: a selection listener may open a modal dialog, and the recording
+		// must contain the step even though the selection does not come back here until that dialog is answered
 		Integer picked = onEdt(() -> {
 			JComboBox<?> cb = (JComboBox<?>) c;
 			int fallback = -1;
@@ -2458,23 +2460,24 @@ public final class SwingInspector {
 					continue;
 				}
 				if (label.equalsIgnoreCase(item)) {
-					cb.setSelectedIndex(i);
 					return i;
 				}
 				if (fallback < 0 && label.toLowerCase().startsWith(item.toLowerCase())) {
 					fallback = i;
 				}
 			}
-			if (fallback >= 0) {
-				cb.setSelectedIndex(fallback);
-			}
 			return fallback;
 		});
-		if (picked != null && picked >= 0) {
-			UiRecorder.noteSelectCombo(c, picked, item);
-			return true;
+		if (picked == null || picked < 0) {
+			return false;
 		}
-		return false;
+		UiRecorder.noteSelectCombo(c, picked, item);
+		final int index = picked;
+		onEdt(() -> {
+			((JComboBox<?>) c).setSelectedIndex(index);
+			return null;
+		});
+		return true;
 	}
 
 	/**
@@ -2504,33 +2507,44 @@ public final class SwingInspector {
 		if (!(c instanceof JTable)) {
 			return false;
 		}
-		Boolean ok = onEdt(() -> {
-			JTable t = (JTable) c;
-			if (row < 0 || row >= t.getRowCount() || column < 0 || column >= t.getColumnCount()) {
-				return false;
-			}
-			if (!t.isCellEditable(row, column)) {
-				return false;
-			}
-			Object typed = value;
-			Class<?> columnClass = t.getColumnClass(column);
-			if (columnClass == Boolean.class || columnClass == Boolean.TYPE) {
-				typed = Boolean.valueOf("true".equalsIgnoreCase(value) || "1".equals(value));
-			} else if (columnClass != String.class && columnClass != Object.class) {
-				Object item = comboItemMatching(t, row, column, value);
-				if (item != null) {
-					typed = item;
+		final JTable table = (JTable) c;
+		// read before the edit: an edit that opens a modal dialog does not come back here until it is answered
+		final String[] noted = onEdt(() -> (row >= 0 && row < table.getRowCount() && column >= 0
+				&& column < table.getColumnCount())
+						? new String[] { table.getColumnCount() > 0 ? cellText(table, row, 0) : null, table.getColumnName(column) }
+						: null);
+		Boolean ok;
+		try {
+			ok = onEdt(() -> {
+				JTable t = (JTable) c;
+				if (row < 0 || row >= t.getRowCount() || column < 0 || column >= t.getColumnCount()) {
+					return false;
 				}
+				if (!t.isCellEditable(row, column)) {
+					return false;
+				}
+				Object typed = value;
+				Class<?> columnClass = t.getColumnClass(column);
+				if (columnClass == Boolean.class || columnClass == Boolean.TYPE) {
+					typed = Boolean.valueOf("true".equalsIgnoreCase(value) || "1".equals(value));
+				} else if (columnClass != String.class && columnClass != Object.class) {
+					Object item = comboItemMatching(t, row, column, value);
+					if (item != null) {
+						typed = item;
+					}
+				}
+				t.setValueAt(typed, row, column);
+				return true;
+			});
+		} catch (BlockedByModal pending) {
+			// the edit happened and its model is showing a dialog (a veto): a recording must still contain it
+			if (noted != null) {
+				UiRecorder.noteSetCell(c, row, noted[0], column, noted[1], value);
 			}
-			t.setValueAt(typed, row, column);
-			return true;
-		});
-		if (Boolean.TRUE.equals(ok)) {
-			final JTable t = (JTable) c;
-			String rowText = onEdt(() ->
-					(t.getColumnCount() > 0 && row < t.getRowCount())
-							? cellText(t, row, 0) : null);
-			UiRecorder.noteSetCell(c, row, rowText, column, t.getColumnName(column), value);
+			throw pending;
+		}
+		if (Boolean.TRUE.equals(ok) && noted != null) {
+			UiRecorder.noteSetCell(c, row, noted[0], column, noted[1], value);
 		}
 		return Boolean.TRUE.equals(ok);
 	}
@@ -3418,7 +3432,13 @@ public final class SwingInspector {
 		// it - and invokeAndWait would hold this bridge thread, and so the caller, until then. Instead, notice the
 		// new modal dialog and let the caller have it (BlockedByModal); the task finishes when the dialog closes.
 		java.util.Set<Window> modalsBefore = showingModals();
-		java.util.concurrent.FutureTask<T> task = new java.util.concurrent.FutureTask<>(supplier::get);
+		// Only a task that has STARTED can be the one inside a new modal dialog: one still queued is waiting behind
+		// something else (a progress popup's own work), and must not be blamed for that dialog.
+		java.util.concurrent.atomic.AtomicBoolean started = new java.util.concurrent.atomic.AtomicBoolean();
+		java.util.concurrent.FutureTask<T> task = new java.util.concurrent.FutureTask<>(() -> {
+			started.set(true);
+			return supplier.get();
+		});
 		SwingUtilities.invokeLater(task);
 		long start = System.nanoTime();
 		long blockedSince = 0;
@@ -3427,7 +3447,7 @@ public final class SwingInspector {
 				return task.get(POLL_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
 			} catch (java.util.concurrent.TimeoutException e) {
 				long now = System.nanoTime();
-				Window modal = newModal(modalsBefore);
+				Window modal = started.get() ? newModal(modalsBefore) : null;
 				if (modal == null) {
 					blockedSince = 0;
 				} else if (blockedSince == 0) {
@@ -3436,7 +3456,7 @@ public final class SwingInspector {
 					throw new BlockedByModal(modal);
 				}
 				if (now - start >= EDT_LIMIT_MS * 1_000_000L) {
-					throw new EdtBusy(EDT_LIMIT_MS);
+					throw new EdtBusy(EDT_LIMIT_MS, started.get());
 				}
 			} catch (InterruptedException e) {
 				Thread.currentThread().interrupt();
@@ -3467,11 +3487,17 @@ public final class SwingInspector {
 		}
 	}
 
-	/** The event thread did not run a request in {@link #EDT_LIMIT_MS}: it is busy (or stuck) with something else. */
+	/**
+	 * A request did not finish within {@link #EDT_LIMIT_MS}: either the event thread never got to it (busy, or stuck,
+	 * with something else) or it started and is still running - in which case it may yet take effect, so a caller
+	 * must not simply retry it.
+	 */
 	static final class EdtBusy extends RuntimeException {
-		EdtBusy(long ms) {
-			super("the event thread did not run this request within " + ms + " ms; it is busy in: " + edtTop(), null,
-					false, false);
+		EdtBusy(long ms, boolean started) {
+			super((started ? "this request started on the event thread but has not finished within " + ms
+					+ " ms; it is still running and may yet take effect - don't repeat it blindly. The event thread is in: "
+					: "the event thread did not start this request within " + ms + " ms; it is busy in: ") + edtTop(),
+					null, false, false);
 		}
 	}
 

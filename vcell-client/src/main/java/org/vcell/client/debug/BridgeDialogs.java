@@ -210,10 +210,26 @@ final class BridgeDialogs {
 	 */
 	static AbstractButton target(String spec, String label) {
 		List<Dialog> dialogs = new ArrayList<>();
-		for (Component c : BridgeScope.resolve(spec)) {
-			Window w = c instanceof Window ? (Window) c : javax.swing.SwingUtilities.getWindowAncestor(c);
-			if (w instanceof Dialog && w.isShowing() && !BridgeEvents.isPopup(w) && !dialogs.contains(w)) {
-				dialogs.add((Dialog) w);
+		String s = spec.trim();
+		if (s.matches("c\\d+")) { // an id: the dialog it is, or the one it is in
+			for (Component c : BridgeScope.resolve(s)) {
+				Window w = c instanceof Window ? (Window) c : javax.swing.SwingUtilities.getWindowAncestor(c);
+				if (w instanceof Dialog && w.isShowing() && !BridgeEvents.isPopup(w)) {
+					dialogs.add((Dialog) w);
+				}
+			}
+		} else { // a title, among DIALOGS only: a frame with that exact title must not hide a dialog containing it
+			for (Dialog d : showing()) {
+				if (BridgeScope.titleOf(d).equalsIgnoreCase(s)) {
+					dialogs.add(d);
+				}
+			}
+			if (dialogs.isEmpty()) {
+				for (Dialog d : showing()) {
+					if (BridgeScope.titleOf(d).toLowerCase().contains(s.toLowerCase())) {
+						dialogs.add(d);
+					}
+				}
 			}
 		}
 		if (dialogs.isEmpty()) {
