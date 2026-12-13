@@ -272,9 +272,9 @@ concatenation:
 
 | Value | How it enters SQL |
 |---|---|
-| Any value, in new code | a `?` placeholder: `DbDriver.updateBoundSQL` / `DbDriver.bindParameters` with a `PreparedStatement` |
-| Text, in code that still builds SQL as a string | `DbDriver.sqlLiteral(value)`: a quoted literal with embedded quotes doubled (`NULL` for null). For `LIKE`, pair it with `ESCAPE '/'` as `DictionaryDbDriver` does |
-| A database key or other number | a `KeyValue`/`BigDecimal`, or a string parsed as a number first (`DictionaryDbDriver.numericIdLiteral`); refuse anything that does not parse |
+| Any value, in new code | a `?` placeholder: `DbDriver.updateBoundSQL` / `DbDriver.bindParameters` with a `PreparedStatement`, or a `BoundQuery` (the SQL and its values in placeholder order) from a method that builds the statement |
+| Text, in code that still builds SQL as a string | `DbDriver.sqlLiteral(value)`: a quoted literal with embedded quotes doubled (`NULL` for null). For `LIKE`, pair it with `ESCAPE '/'` |
+| A database key or other number | a `KeyValue`/`BigDecimal`, or a string parsed as a number first (`DictionaryDbDriver.numericId`); refuse anything that does not parse |
 | A whole condition or `WHERE` fragment | never from a caller. Build it from structured parameters on the server |
 
 Table, column and keyword text comes only from `Table`/`Field` definitions, never from a request. Each of these rules
@@ -292,6 +292,12 @@ When converting a concatenated statement to bind parameters, keep what it matche
   `setNull(i, Types.INTEGER)`. A `String`, or `bindParameters`' VARCHAR null, is converted implicitly by Oracle but
   refused by PostgreSQL for an integer column. `DbDriver.savePublicationRep` parses the endnote id and wittid into
   numbers before binding them, and refuses one that does not parse.
+- **`LIKE` patterns keep their escape character.** The dictionary searches bind their patterns
+  (`DictionaryDbDriver.getDatabaseSpecies`: `UPPER(col) LIKE ? ESCAPE '/'`; `ReactStepTable.getUserReactionListQuery`:
+  `upper(name) LIKE upper(?)`, no `ESCAPE`, so PostgreSQL's default, the backslash, still escapes and Oracle has
+  none) and their keys (`getReactionStepInfosQuery`), each returning a `BoundQuery`. A bound pattern matches the rows the
+  quoted literal matched: `DictionaryLikeBindingSqlTest` (Oracle_IT, both databases) compares the two forms for names and
+  patterns with `'`, `%`, `_`, `\` and `/`.
 - **Dates are bound as text into the same conversion.** `TO_DATE(?, 'yyyy-MM-dd')` with the server-formatted date, so
   both databases store what they stored before.
 
