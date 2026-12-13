@@ -249,7 +249,7 @@ private String getReactTypeDbString(ReactionStep reactionStep) throws DataAccess
 }
 
 
-public String getSQLReactionStepInfosQuery(KeyValue[] rxIDs,User user, DatabaseSyntax dbSyntax) {
+public BoundQuery getReactionStepInfosQuery(KeyValue[] rxIDs,User user, DatabaseSyntax dbSyntax) {
 	//Get Descriptive name for rxID
 	//watch for multiple copies of reactionsteps being return because of
 	//DatabasePolicy.  Happens because PermissionTable can have more than 1
@@ -273,12 +273,14 @@ public String getSQLReactionStepInfosQuery(KeyValue[] rxIDs,User user, DatabaseS
 		StructTable.table,
 	};
 	//
+	java.util.List<Object> parameters = new java.util.ArrayList<>();
 	StringBuffer sbForId = new StringBuffer("(" + ReactStepTable.table.id.getQualifiedColName() + " IN (");
 	for(int i=0;i < rxIDs.length;i+= 1){
 		if(i > 0 ){
 			sbForId.append(",");
 		}
-		sbForId.append(rxIDs[i].toString());
+		sbForId.append("?");
+		parameters.add(new java.math.BigDecimal(rxIDs[i].toString()).longValueExact());
 	}
 	sbForId.append("))");
 	//
@@ -309,7 +311,7 @@ public String getSQLReactionStepInfosQuery(KeyValue[] rxIDs,User user, DatabaseS
 	StringBuffer sb = new StringBuffer(sql);
 	//LOBs cannot be accessed if the query uses the DISTINCT or UNIQUE keyword
 	sb.insert(7," DISTINCT ");
-	return sb.toString();
+	return new BoundQuery(sb.toString(), parameters);
 }
 
 
@@ -321,7 +323,7 @@ public String getSQLReactionStepInfosQuery(KeyValue[] rxIDs,User user, DatabaseS
  */
 private static final String BMID_NAME = "bmid";
 private static final String SPECCONT_NAME = "scname";
-public String getSQLUserReactionListQuery(ReactionQuerySpec rqs, User user, DatabaseSyntax dbSyntax) {
+public BoundQuery getUserReactionListQuery(ReactionQuerySpec rqs, User user, DatabaseSyntax dbSyntax) {
 	
 	String reactant_or_flux_likeString = rqs.getReactantLikeString();
 	String catalyst_likeString = rqs.getCatalystLikeString();
@@ -335,91 +337,46 @@ public String getSQLUserReactionListQuery(ReactionQuerySpec rqs, User user, Data
 	//Get list of distinct USER reactions that are visible to user
 	
 	//
-	//Create comma-separated lists of dbspeciesid
+	//Conditions for reactant (or flux), catalyst and product; every value is a bound parameter
 	//
-	StringBuffer reactant_flux_list = new StringBuffer();
-	StringBuffer catalyst_list = new StringBuffer();
-	StringBuffer product_list = new StringBuffer();
-	if (reactant_or_flux_dbspecies != null){
-		reactant_flux_list.append(reactant_or_flux_dbspecies.getDBFormalSpeciesKey().toString());
-	}
-	if (catalyst_dbspecies != null){
-		catalyst_list.append(catalyst_dbspecies.getDBFormalSpeciesKey().toString());
-	}
-	if (product_dbspecies != null){
-		product_list.append(product_dbspecies.getDBFormalSpeciesKey().toString());
-	}
-	//Creat conditions for flux,reaction,catalyst,product
+	String[] likeStrings = { reactant_or_flux_likeString, catalyst_likeString, product_likeString };
+	DBFormalSpecies[] boundSpecies = { reactant_or_flux_dbspecies, catalyst_dbspecies, product_dbspecies };
+	String[] roleConditions = {
+		"(vc_reactpart_sub.role = 'reactant' OR vc_reactpart_sub.role = 'flux')",
+		"vc_reactpart_sub.role = 'catalyst'",
+		"vc_reactpart_sub.role = 'product'"
+	};
 	boolean[] bNeedsDBSpeciesTableArr = new boolean[3];
 	StringBuffer[] subConditionsArr = new StringBuffer[3];
+	java.util.List<java.util.List<Object>> subParametersArr = new java.util.ArrayList<>();
 	for(int i=0;i< 3;i+= 1){
-		boolean bHasLike = false;
-		boolean bHasDBspid = false;
 		StringBuffer subConditions = new StringBuffer();
+		java.util.List<Object> subParameters = new java.util.ArrayList<>();
 		subConditionsArr[i] = subConditions;
-		if(i == 0){
-			bHasLike = (reactant_or_flux_likeString != null && reactant_or_flux_likeString.length() > 0);
-			bHasDBspid = (reactant_or_flux_dbspecies != null);
-			if(!bHasLike && !bHasDBspid){continue;}
-			subConditions.append("(");
-			subConditions.append("(vc_reactpart_sub.role = 'reactant' OR vc_reactpart_sub.role = 'flux') AND ");
-			if(bHasLike){
-				subConditions.append("upper("+"vc_modelsc_sub.name"+") LIKE upper("+DbDriver.sqlLiteral(reactant_or_flux_likeString)+")");
-				if(bHasDBspid){subConditions.append(" OR ");}
-			}
-			if(bHasDBspid){
-				bNeedsDBSpeciesTableArr[i] = true;
-				//subConditions.append("vc_species_sub.dbspeciesref IN ("+reactant_flux_list.toString()+")");
-				subConditions.append("vc_species_sub.dbspeciesref = vc_dbspecies_sub.id AND (");
-				subConditions.append("vc_dbspecies_sub.compoundref IN ("+reactant_flux_list.toString()+") OR ");
-				subConditions.append("vc_dbspecies_sub.enzymeref IN ("+reactant_flux_list.toString()+") OR ");
-				subConditions.append("vc_dbspecies_sub.proteinref IN ("+reactant_flux_list.toString()+")");
-				subConditions.append(")");
-			}
-			subConditions.append(")");
-		}else if(i == 1){
-			bHasLike = (catalyst_likeString != null && catalyst_likeString.length() > 0);
-			bHasDBspid = (catalyst_dbspecies != null);
-			if(!bHasLike && !bHasDBspid){continue;}
-			if(subConditions.length() > 0){subConditions.append(" AND ");}
-			subConditions.append("(");
-			subConditions.append("vc_reactpart_sub.role = 'catalyst' AND ");
-			if(bHasLike){
-				subConditions.append("upper("+"vc_modelsc_sub.name"+") LIKE upper("+DbDriver.sqlLiteral(catalyst_likeString)+")");
-				if(bHasDBspid){subConditions.append(" OR ");}
-			}
-			if(bHasDBspid){
-				bNeedsDBSpeciesTableArr[i] = true;
-				//subConditions.append("vc_species_sub.dbspeciesref IN ("+catalyst_list.toString()+")");
-				subConditions.append("vc_species_sub.dbspeciesref = vc_dbspecies_sub.id AND (");
-				subConditions.append("vc_dbspecies_sub.compoundref IN ("+catalyst_list.toString()+") OR ");
-				subConditions.append("vc_dbspecies_sub.enzymeref IN ("+catalyst_list.toString()+") OR ");
-				subConditions.append("vc_dbspecies_sub.proteinref IN ("+catalyst_list.toString()+")");
-				subConditions.append(")");
-			}
-			subConditions.append(")");
-		}else if(i == 2){
-			bHasLike = (product_likeString != null && product_likeString.length() > 0);
-			bHasDBspid = (product_dbspecies != null);
-			if(!bHasLike && !bHasDBspid){continue;}
-			if(subConditions.length() > 0){subConditions.append(" AND ");}
-			subConditions.append("(");
-			subConditions.append("vc_reactpart_sub.role = 'product' AND ");
-			if(bHasLike){
-				subConditions.append("upper ("+"vc_modelsc_sub.name"+") LIKE upper("+DbDriver.sqlLiteral(product_likeString)+")");
-				if(bHasDBspid){subConditions.append(" OR ");}
-			}
-			if(bHasDBspid){
-				bNeedsDBSpeciesTableArr[i] = true;
-				//subConditions.append("vc_species_sub.dbspeciesref IN ("+product_list.toString()+")");
-				subConditions.append("vc_species_sub.dbspeciesref = vc_dbspecies_sub.id AND (");
-				subConditions.append("vc_dbspecies_sub.compoundref IN ("+product_list.toString()+") OR ");
-				subConditions.append("vc_dbspecies_sub.enzymeref IN ("+product_list.toString()+") OR ");
-				subConditions.append("vc_dbspecies_sub.proteinref IN ("+product_list.toString()+")");
-				subConditions.append(")");
-			}
-			subConditions.append(")");
+		subParametersArr.add(subParameters);
+		boolean bHasLike = (likeStrings[i] != null && likeStrings[i].length() > 0);
+		boolean bHasDBspid = (boundSpecies[i] != null);
+		if(!bHasLike && !bHasDBspid){continue;}
+		subConditions.append("(");
+		subConditions.append(roleConditions[i] + " AND ");
+		if(bHasLike){
+			subConditions.append("upper("+"vc_modelsc_sub.name"+") LIKE upper(?)");
+			subParameters.add(likeStrings[i]);
+			if(bHasDBspid){subConditions.append(" OR ");}
 		}
+		if(bHasDBspid){
+			bNeedsDBSpeciesTableArr[i] = true;
+			Long dbSpeciesKey = new java.math.BigDecimal(boundSpecies[i].getDBFormalSpeciesKey().toString()).longValueExact();
+			subConditions.append("vc_species_sub.dbspeciesref = vc_dbspecies_sub.id AND (");
+			subConditions.append("vc_dbspecies_sub.compoundref IN (?) OR ");
+			subConditions.append("vc_dbspecies_sub.enzymeref IN (?) OR ");
+			subConditions.append("vc_dbspecies_sub.proteinref IN (?)");
+			subConditions.append(")");
+			subParameters.add(dbSpeciesKey);
+			subParameters.add(dbSpeciesKey);
+			subParameters.add(dbSpeciesKey);
+		}
+		subConditions.append(")");
 	}
 	//
 	String sql = null;
@@ -452,8 +409,10 @@ public String getSQLUserReactionListQuery(ReactionQuerySpec rqs, User user, Data
 	//Non-WildCard subcondition
 	boolean hadPreviousCondiiton = false;
 	String searchConditions = "";
+	java.util.List<Object> parameters = new java.util.ArrayList<>();
 	for(int i = 0;i < 3;i+= 1){
 		if(subConditionsArr[i].length() > 0){
+			parameters.addAll(subParametersArr.get(i));
 			//
 			if(hadPreviousCondiiton){
 				searchConditions+= " INTERSECT ";
@@ -484,6 +443,17 @@ public String getSQLUserReactionListQuery(ReactionQuerySpec rqs, User user, Data
 	//
 	//WildCard subcondtion
 	if(repWildCard != null || typeWildCard != null){
+		// replaces the conditions above, and so their parameters
+		parameters.clear();
+		if(repWildCard != null){
+			parameters.add(repWildCard);
+		}
+		if(typeWildCard != null){
+			Long typeKey = new java.math.BigDecimal(typeWildCard.getDBFormalSpeciesKey().toString()).longValueExact();
+			parameters.add(typeKey);
+			parameters.add(typeKey);
+			parameters.add(typeKey);
+		}
 		searchConditions =
 		    "(" +
 		    " SELECT "+Table.SQL_GLOBAL_HINT+" DISTINCT " +
@@ -496,16 +466,16 @@ public String getSQLUserReactionListQuery(ReactionQuerySpec rqs, User user, Data
 		    (typeWildCard != null ? "," + DBSpeciesTable.table.getTableName() + " vc_dbspecies_sub":"") +
 		    " WHERE " +
 		    "(" +
-		    (repWildCard != null ? "upper("+"vc_modelsc_sub.name"+") LIKE upper("+DbDriver.sqlLiteral(repWildCard)+")":"") +
+		    (repWildCard != null ? "upper("+"vc_modelsc_sub.name"+") LIKE upper(?)":"") +
 		    (repWildCard != null && typeWildCard != null?" OR  ":"") +
 		    (typeWildCard != null?
 			    "(" +
 			    "vc_species_sub.dbspeciesref IS NOT NULL AND " +
 			    "vc_species_sub.dbspeciesref = vc_dbspecies_sub.id AND " +
 			    "(" +
-			    "vc_dbspecies_sub.compoundref="+typeWildCard.getDBFormalSpeciesKey() + " OR " +
-			    "vc_dbspecies_sub.enzymeref="+typeWildCard.getDBFormalSpeciesKey() + " OR " +
-			    "vc_dbspecies_sub.proteinref="+typeWildCard.getDBFormalSpeciesKey() +
+			    "vc_dbspecies_sub.compoundref=?" + " OR " +
+			    "vc_dbspecies_sub.enzymeref=?" + " OR " +
+			    "vc_dbspecies_sub.proteinref=?" +
 			    ")" +
 			    ")"
 			    :"") +
@@ -538,7 +508,7 @@ public String getSQLUserReactionListQuery(ReactionQuerySpec rqs, User user, Data
 	StringBuffer sb = new StringBuffer(sql);
 	//LOBs cannot be accessed if the query uses the DISTINCT or UNIQUE keyword
 	sb.insert(7,Table.SQL_GLOBAL_HINT+" DISTINCT ");
-	return sb.toString();
+	return new BoundQuery(sb.toString(), parameters);
 }
 
 

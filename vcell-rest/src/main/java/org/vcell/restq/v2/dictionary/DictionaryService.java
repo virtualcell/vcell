@@ -4,7 +4,6 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
@@ -15,6 +14,7 @@ import cbit.vcell.model.FormalSpeciesType;
 import cbit.vcell.model.ReactionQuerySpec;
 import cbit.vcell.model.ReactionStepInfo;
 import cbit.vcell.modeldb.BioModelTable;
+import cbit.vcell.modeldb.BoundQuery;
 import cbit.vcell.modeldb.DatabaseServerImpl;
 import cbit.vcell.modeldb.ModelTable;
 import cbit.vcell.modeldb.ReactStepTable;
@@ -244,12 +244,12 @@ public class DictionaryService {
         refuse(errors);
         ReactionQuerySpec spec = ReactionSearchMapper.toQuerySpec(search);
         User asUser = withClaims(caller);
-        String sql = ReactStepTable.table.getSQLUserReactionListQuery(spec, asUser, connectionFactory.getDatabaseSyntax());
+        BoundQuery query = ReactStepTable.table.getUserReactionListQuery(spec, asUser, connectionFactory.getDatabaseSyntax());
         return read(con -> {
-            try (Statement stmt = con.createStatement()) {
+            try (PreparedStatement stmt = query.prepare(con)) {
                 // stream the participant rows: PostgreSQL would otherwise read the whole result before the first row
                 stmt.setFetchSize(REACTION_FETCH_SIZE);
-                ResultSet rs = stmt.executeQuery(sql);
+                ResultSet rs = stmt.executeQuery();
                 ReactStepTable.UserReactionList list = ReactStepTable.table.getUserReactionList(rs, lim);
                 return ModelReactionMapper.toWire(list.reactions(), list.truncated());
             }
