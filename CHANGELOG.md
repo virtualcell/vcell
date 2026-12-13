@@ -14,6 +14,16 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+### Fixed
+
+- `/api/v2` error reports reach VCell support. They were mailed from the bare name `vcellserver`, which the mail
+  client refuses, so every report since 8.3.12.01 was answered `503` and none was delivered. The sender is now
+  `"vcellserver" <the site's support address>` (`VCELL_SMTP_EMAILADDRESS`, default `VCell_Support@uchc.edu`; property
+  `vcell.api.support.error-report-from`), and a sender or recipient the mail client would refuse stops vcell-rest at
+  startup instead. A new test sends reports through the real mail client to an SMTP server in the test.
+- Desktop: when a report the user chose to send is not accepted, a message now says so and gives VCell support's
+  address; before, the failure was only logged.
+
 ## [8.3.13.01] - 2026-12-12
 
 **Highlights.** FEniCSx runs moving-boundary models on image-based geometries (vcell-fenics 0.3.0, now the default
