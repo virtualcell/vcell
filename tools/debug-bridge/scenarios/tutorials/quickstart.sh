@@ -48,7 +48,7 @@ fi
 
 step "\"VCell supports VCML and SBML files\" (File > Import)"
 must menu "File>Import..." >/dev/null; sleep 6
-FORMATS=$(curl -s "http://127.0.0.1:9123/tree" | python3 -c '
+FORMATS=$(curl -s "$BRIDGE_URL/tree" | python3 -c '
 import json, sys
 for root in json.load(sys.stdin):
     if str(root.get("text")) != "Open":
@@ -121,7 +121,7 @@ must tab name=ApplicationSpecificationsPanelTabbedPane "Reaction" >/dev/null; sl
 # "Reaction", and until this branch named it ReactionSpecsTable it was one of eight tables
 # all called "ScrollPaneTable" - so the signature is what this check was written against,
 # and it is left that way rather than re-verified against a name it did not use.
-FAST=$(curl -s "http://127.0.0.1:9123/tree" | python3 -c '
+FAST=$(curl -s "$BRIDGE_URL/tree" | python3 -c '
 import json, sys
 def walk(n):
     t = n.get("table")
@@ -154,7 +154,7 @@ step "\"MatLab format supports math export from compartmental Applications\""
 tree_pick 'Applications' 'New Application>Deterministic'; sleep 4
 
 must menu "File>Export..." >/dev/null; sleep 8
-EXPORTS=$(curl -s "http://127.0.0.1:9123/tree" | python3 -c '
+EXPORTS=$(curl -s "$BRIDGE_URL/tree" | python3 -c '
 import json, sys
 for root in json.load(sys.stdin):
     if "Export Virtual Cell" not in str(root.get("text")):

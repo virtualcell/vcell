@@ -1,6 +1,6 @@
 /**
  * VCell API
- * VCell API
+ * VCell API. /api/v2 is designed to the VCell REST API style guide (docs/api-style-guide.md in https://github.com/virtualcell/vcell); /api/v1 is legacy.  **Transitional (RPC-shaped) operations.** Some /api/v2 operations are temporary ports of the desktop\'s legacy RPC calls, made so that the 2027-01-05 desktop makes no RPC call. Each is marked x-vcell-transitional: true and its description starts with \"**Transitional (RPC-shaped).**\". They are not the final shape of this API and not a precedent: do not model new endpoints on them, and do not add parameters, fields or capabilities to them. Each will be replaced by properly designed resources after the cutover (style guide §0).
  *
  * The version of the OpenAPI document: 2.0.0
  * Contact: vcell_support@uchc.com

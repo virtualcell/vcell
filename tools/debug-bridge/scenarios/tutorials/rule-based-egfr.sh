@@ -106,7 +106,7 @@ must choosefile "type=VCFileChooser" "$BNGL" >/dev/null; sleep 12
 # entering any numeric values, otherwise all values will be converted") - the reference
 # model is in nM, and the seed species above are concentrations.
 must click "text=Concentrations" >/dev/null; sleep 2
-UNITS=$(curl -s "http://127.0.0.1:9123/tree" | python3 -c '
+UNITS=$(curl -s "$BRIDGE_URL/tree" | python3 -c '
 import json, sys
 for root in json.load(sys.stdin):
     if "Bngl Units Selector" not in str(root.get("text")):
@@ -129,7 +129,7 @@ must menu "File>Close" 0 >/dev/null; sleep 6
 
 step "Check what came in against the reference model"
 counts() {   # $1 = node prefix, e.g. "Reactions ("
-  curl -s "http://127.0.0.1:9123/tree" | python3 -c '
+  curl -s "$BRIDGE_URL/tree" | python3 -c '
 import json, sys
 want = sys.argv[1]
 def walk(n):

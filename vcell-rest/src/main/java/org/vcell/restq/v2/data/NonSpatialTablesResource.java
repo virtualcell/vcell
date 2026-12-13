@@ -49,6 +49,8 @@ import org.vcell.restq.v2.problems.SignInRequiredException;
 import org.vcell.util.DataAccessException;
 import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.User;
+import org.eclipse.microprofile.openapi.annotations.extensions.Extension;
+import org.vcell.restq.v2.Transitional;
 
 /**
  * A table of a job's non-spatial results (docs/api-v2-nonspatial-results-design.md §2, §3.1; build step 3),
@@ -66,7 +68,7 @@ import org.vcell.util.document.User;
  * connection.
  */
 @Path(ApiV2.PATH + "/data/simulations/{simulationId}/jobs/{jobIndex}/tables")
-@Tag(name = ApiV2.TAG_SIMULATION_DATA, description = "Simulation data: the results of simulation runs.")
+@Tag(name = ApiV2.TAG_SIMULATION_DATA, description = ApiV2.TAG_SIMULATION_DATA_DESCRIPTION)
 @PermitAll
 public class NonSpatialTablesResource {
 
@@ -98,8 +100,11 @@ public class NonSpatialTablesResource {
     @Produces({MediaType.APPLICATION_JSON, ArrowStream.MEDIA_TYPE})
     @SecurityRequirementsSet(@SecurityRequirement(name = "openId"))
     @SecurityRequirementsSet
-    @Operation(operationId = "getNonSpatialTable", summary = "Get a table of a job's non-spatial results",
-            description = "Returns one table of a job's non-spatial results (ODE, stochastic, rule-based and Langevin "
+    @Operation(operationId = "getNonSpatialTable",
+            extensions = @Extension(name = Transitional.EXTENSION, value = "true", parseValue = true),
+            summary = "Get a table of a job's non-spatial results",
+            description = Transitional.PORT_OF + "RPC D6 `getODEData` and D7 `getLangevinBatchResultSet`" + Transitional.NOT_FINAL
+                    + "Returns one table of a job's non-spatial results (ODE, stochastic, rule-based and Langevin "
                     + "results: the dataset's info.format is 'nonspatial'): 'values', the results table, or a table of "
                     + "a Langevin batch run ('mean', 'min', 'max', 'std-dev', 'cluster-counts', 'cluster-mean', "
                     + "'cluster-overall'). The dataset's info.outputs.tables lists the tables it has. Data columns carry "

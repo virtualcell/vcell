@@ -190,6 +190,9 @@ explicit DTOs; v2 conventions (`AccessPolicy`, problem+json, the D-20 limits, si
 behind its existing interfaces by a facade, behind flags; **no redesign** of the resource model and no new features.
 The designs written to it are the 3D viewer data, non-spatial results, time series, exports and post-processing, and
 identity and events designs (§4, Phase 3).
+_2026-12-12 (lead architect):_ the `/api/v2` operations that are RPC-shaped ports are **transitional**: temporary, not
+the final shape of the API, never copied or extended (style guide §0). Which ones are transitional is the Spectral allowlist
+that §0 names; replacing them is post-cutover work (§5.1.1).
 
 ### 3.1 Resource modelling and URLs
 
@@ -945,6 +948,10 @@ call**. It uses only `/api/v1` and `/api/v2`.
 - **v0 `/events`:** the desktop moves to the v2 events feed (identity and events design EV-1) before the RC.
 - **v0 `/contactus`:** error reports move to the v2 error-report endpoint (contract defaults CD-118; #2545, desktop
   #2546).
+
+**After the cutover** (_2026-12-12, lead architect_): the transitional RPC-shaped `/api/v2` operations (style guide
+§0) are replaced by properly decomposed resources designed to the style guide. That work is **post-cutover**: it is not a
+prerequisite of the RC or of Jan 5, and until it is done those operations are neither copied nor extended.
 
 **The fallback rule.**
 

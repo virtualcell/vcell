@@ -100,7 +100,7 @@ must menu "File>Close" 0 >/dev/null; sleep 6
 
 step "Check what came in against the reference model"
 counts() {   # $1 = node prefix, e.g. "Reactions ("
-  curl -s "http://127.0.0.1:9123/tree" | python3 -c '
+  curl -s "$BRIDGE_URL/tree" | python3 -c '
 import json, sys
 want = sys.argv[1]
 def walk(n):

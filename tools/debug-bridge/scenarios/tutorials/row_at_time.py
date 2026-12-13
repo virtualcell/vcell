@@ -6,6 +6,7 @@ loop over the bridge, and a shell function that shells out per probe is slower a
 harder to read than the nine HTTP calls this makes.
 """
 import json
+import os
 import sys
 import urllib.parse
 import urllib.request
@@ -15,7 +16,7 @@ path, rows, target = sys.argv[1], int(sys.argv[2]), float(sys.argv[3])
 
 def time_at(row):
     query = urllib.parse.urlencode({"path": path, "row": row, "column": 0})
-    with urllib.request.urlopen("http://127.0.0.1:9123/readCell?" + query) as response:
+    with urllib.request.urlopen("http://127.0.0.1:%s/readCell?%s" % (os.environ.get("BRIDGE_PORT", "9123"), query)) as response:
         return float(json.load(response)["value"])
 
 

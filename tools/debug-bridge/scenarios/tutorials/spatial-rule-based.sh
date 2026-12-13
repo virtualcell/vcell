@@ -39,7 +39,7 @@ step "\"Tutorial rule-based models are located in Tutorial... under VCellDB -> B
 DB="0/0/1/0/1/0/0/1/2/0/0/0/1/0/0"
 TUT=$(row "$DB" 'Tutorials')
 must expand "$DB" "$TUT" true >/dev/null; sleep 6
-LISTING=$(curl -s "http://127.0.0.1:9123/tree" | python3 -c '
+LISTING=$(curl -s "$BRIDGE_URL/tree" | python3 -c '
 import json, sys
 want = sys.argv[1]
 def walk(n):
@@ -91,7 +91,7 @@ must menu "File>Import..." >/dev/null; sleep 6
 must choosefile "type=VCFileChooser" "$BNGL" >/dev/null; sleep 12
 # "You will be asked about units and simulation volume during import" - so this prompt
 # appearing is itself one of the guide's claims.
-if curl -s "http://127.0.0.1:9123/windows" | grep -q "Bngl Units Selector"; then
+if curl -s "$BRIDGE_URL/windows" | grep -q "Bngl Units Selector"; then
   claim holds "the import asks about units and simulation volume"
 else
   claim stale "\"You will be asked about units and simulation volume during import\"" \
@@ -100,7 +100,7 @@ fi
 dialog_button "Bngl Units Selector" OK; sleep 15
 must menu "File>Close" 0 >/dev/null; sleep 6
 
-APPS=$(curl -s "http://127.0.0.1:9123/tree" | python3 -c '
+APPS=$(curl -s "$BRIDGE_URL/tree" | python3 -c '
 import json, sys
 def walk(n):
     if n.get("name") == "bioModelEditorTree" and n.get("tree"):
@@ -131,7 +131,7 @@ step "\"Only mass-action kinetic laws are supported\" in reaction rules"
 navselect 'Reactions'; sleep 3
 must trow name=ReactionsTable "$(row name=ReactionsTable 'bind' --exact --in 'Name')" >/dev/null
 sleep 3
-KINETICS=$(curl -s "http://127.0.0.1:9123/tree" | python3 -c '
+KINETICS=$(curl -s "$BRIDGE_URL/tree" | python3 -c '
 import json, sys
 def walk(n):
     combo = n.get("combo")
@@ -166,7 +166,7 @@ SETCELL=$!
 REFUSAL=""
 for i in $(seq 1 20); do
   sleep 1
-  REFUSAL=$(curl -s "http://127.0.0.1:9123/tree" | python3 -c '
+  REFUSAL=$(curl -s "$BRIDGE_URL/tree" | python3 -c '
 import json, re, sys
 for root in json.load(sys.stdin):
     if "Error" not in str(root.get("text")):
@@ -196,10 +196,10 @@ fi
 wait "$SETCELL" 2>/dev/null || true
 
 step "\"Deterministic, Stochastic and Network-Free\" applications"
-OFFERED=$(curl -s "http://127.0.0.1:9123/menus" > /dev/null 2>&1; \
+OFFERED=$(curl -s "$BRIDGE_URL/menus" > /dev/null 2>&1; \
     "$B" rrow name=bioModelEditorTree "$(navrow 'Applications')" >/dev/null 2>&1; sleep 2; \
-    curl -s "http://127.0.0.1:9123/find?text=New%20Application&limit=1" >/dev/null 2>&1; \
-    curl -s "http://127.0.0.1:9123/tree" | python3 -c '
+    curl -s "$BRIDGE_URL/find?text=New%20Application&limit=1" >/dev/null 2>&1; \
+    curl -s "$BRIDGE_URL/tree" | python3 -c '
 import json, sys
 for root in json.load(sys.stdin):
     if "HeavyWeight" not in str(root.get("class")):

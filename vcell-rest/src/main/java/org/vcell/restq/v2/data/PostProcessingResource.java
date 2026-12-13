@@ -50,6 +50,8 @@ import org.vcell.restq.v2.arrow.BulkRepresentations;
 import org.vcell.restq.v2.auth.Callers;
 import org.vcell.restq.v2.problems.ProblemException;
 import org.vcell.util.DataAccessException;
+import org.eclipse.microprofile.openapi.annotations.extensions.Extension;
+import org.vcell.restq.v2.Transitional;
 
 /**
  * A job's post-processing results (docs/api-v2-exports-postprocessing-design.md §5, PP-1; build step 6; RPC D18
@@ -64,7 +66,7 @@ import org.vcell.util.DataAccessException;
  * {@code data.post-processing} leaves the capabilities.
  */
 @Path(ApiV2.PATH + "/data/simulations/{simulationId}/jobs/{jobIndex}/post-processing")
-@Tag(name = ApiV2.TAG_SIMULATION_DATA, description = "Simulation data: the results of simulation runs.")
+@Tag(name = ApiV2.TAG_SIMULATION_DATA, description = ApiV2.TAG_SIMULATION_DATA_DESCRIPTION)
 @PermitAll
 public class PostProcessingResource {
 
@@ -113,8 +115,11 @@ public class PostProcessingResource {
     @Produces(MediaType.APPLICATION_JSON)
     @SecurityRequirementsSet(@SecurityRequirement(name = "openId"))
     @SecurityRequirementsSet
-    @Operation(operationId = "getPostProcessingInfo", summary = "Get a job's post-processing results: times, statistics, images",
-            description = "Returns the post-processing results a run saved (info.outputs.postProcessing is true): the "
+    @Operation(operationId = "getPostProcessingInfo",
+            extensions = @Extension(name = Transitional.EXTENSION, value = "true", parseValue = true),
+            summary = "Get a job's post-processing results: times, statistics, images",
+            description = Transitional.PORT_OF + "RPC D18 `doDataOperation` (`DataProcessingOutputInfoOP`)" + Transitional.NOT_FINAL
+                    + "Returns the post-processing results a run saved (info.outputs.postProcessing is true): the "
                     + "post-processing times, every statistic channel with its value at each of those times, and each "
                     + "image variable's grid (sizes, origin, extent). The post-processing times can differ from "
                     + "info.times; the images and time series of the post-processing results are indexed by these. "
@@ -207,8 +212,11 @@ public class PostProcessingResource {
     @Produces({MediaType.APPLICATION_JSON, ArrowStream.MEDIA_TYPE})
     @SecurityRequirementsSet(@SecurityRequirement(name = "openId"))
     @SecurityRequirementsSet
-    @Operation(operationId = "getPostProcessingImage", summary = "Get a post-processing image at one post-processing time",
-            description = "Returns every pixel's value of a post-processing image variable at one post-processing "
+    @Operation(operationId = "getPostProcessingImage",
+            extensions = @Extension(name = Transitional.EXTENSION, value = "true", parseValue = true),
+            summary = "Get a post-processing image at one post-processing time",
+            description = Transitional.PORT_OF + "RPC D18 `doDataOperation` (`DataProcessingOutputDataValuesOP`)" + Transitional.NOT_FINAL
+                    + "Returns every pixel's value of a post-processing image variable at one post-processing "
                     + "time (timeIndex, an index into …/post-processing's times, not info.times), x fastest, then y, then "
                     + "z, as the desktop's post-processing viewer reads it. As an Arrow IPC stream (one non-nullable "
                     + "float64 column 'value'; schema metadata vcell.variable, vcell.timeIndex, vcell.time, "
@@ -304,8 +312,10 @@ public class PostProcessingResource {
     @SecurityRequirementsSet(@SecurityRequirement(name = "openId"))
     @SecurityRequirementsSet
     @Operation(operationId = "queryPostProcessingTimeSeries",
+            extensions = @Extension(name = Transitional.EXTENSION, value = "true", parseValue = true),
             summary = "Get post-processing image values at pixels over post-processing times",
-            description = "Returns, for each image variable of the body (1 to 16) and each of its pixel indices (at most "
+            description = Transitional.PORT_OF + "RPC D18 `doDataOperation` (`DataProcessingOutputTimeSeriesOP`)" + Transitional.NOT_FINAL
+                    + "Returns, for each image variable of the body (1 to 16) and each of its pixel indices (at most "
                     + "65,536 in all; x fastest, then y, then z), its values at the post-processing times of the window "
                     + "(fromTimeIndex to toTimeIndex, every step-th; indexes into …/post-processing's times), as the "
                     + "desktop's post-processing time plots read them. As an Arrow IPC stream (one row per time; a "
