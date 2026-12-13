@@ -842,8 +842,15 @@ public class DialogUtils {
                             sent = false;
                         }
                         if (!sent) {
-                            // the user asked to send it: say it did not go, and where to send it instead
-                            showWarningDialog(requester, REPORT_NOT_SENT);
+                            // the user asked to send it: say it did not go, and where to send it instead (owned
+                            // as the error dialog was, so it cannot open behind the window)
+                            JOptionPane notSent = new JOptionPane(MessagePanelFactory.createSimple(REPORT_NOT_SENT),
+                                    JOptionPane.WARNING_MESSAGE);
+                            LWDialog notSentDialog = new LWTitledOptionPaneDialog(lwParent, "Warning", notSent);
+                            if(OperatingSystemInfo.getInstance().isMac()){
+                                notSentDialog.setAlwaysOnTop(true);
+                            }
+                            showOnce(notSentDialog);
                         }
                     }
                 }

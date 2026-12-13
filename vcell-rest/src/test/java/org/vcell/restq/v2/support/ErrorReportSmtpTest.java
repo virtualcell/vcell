@@ -205,7 +205,7 @@ public class ErrorReportSmtpTest {
                 return new FakeSmtpServer(null, Integer.parseInt(port), Path.of(System.getProperty(SPOOL)));
             }
             try {
-                ServerSocket socket = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
+                ServerSocket socket = new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"));
                 Path spool = Files.createTempDirectory("fake-smtp");
                 FakeSmtpServer s = new FakeSmtpServer(socket, socket.getLocalPort(), spool);
                 Thread acceptor = new Thread(s::accept, "fake-smtp");
