@@ -128,7 +128,18 @@ public class Hdf5PostProcessor {
             this.imageMetadata = new ArrayList<>();
         }
 
+        /** {@link #read(boolean)} with the statistics' values. */
         public void read() {
+            read(true);
+        }
+
+        /**
+         * Reads the file's catalogue: the times, the statistics' names and units (attributes of
+         * {@code VariableStatistics}) and each image's shape, origin and extent. With {@code statistics}, also every
+         * statistic's values, one {@code VariableStatistics/timeNNNNNN} dataset per time: the costly part, which a read
+         * that needs only the catalogue or an image skips ({@link #readVariableData} then has nothing to return).
+         */
+        public void read(boolean statistics) {
             try (HdfFile hdfFile = new HdfFile(postprocessingHdf5Path.toFile())) {
                 // Read dataset with path /PostProcessing/Times
                 Dataset timesDataset = hdfFile.getDatasetByPath("/PostProcessing/Times");
@@ -173,18 +184,18 @@ public class Hdf5PostProcessor {
 
                 // read VariableStatistics datasets for each time
                 List<double[]> statistics_by_time = new ArrayList<>();
-                for (int time_index=0; time_index<times.length; time_index++) {
+                for (int time_index=0; statistics && time_index<times.length; time_index++) {
                     // Read dataset with path /PostProcessing/VariableStatistics/time000000
                     Dataset variableStatisticsDataset = hdfFile.getDatasetByPath("/PostProcessing/VariableStatistics/time" + String.format(Locale.ROOT, "%06d", time_index));
                     statistics_by_time.add((double[])variableStatisticsDataset.getData());
                 }
                 // transpose statistics_by_time into statistics_by_channel
-                for (int channel=0; channel<variables.size(); channel++) {
-                    double[] statistics = new double[times.length];
+                for (int channel=0; statistics && channel<variables.size(); channel++) {
+                    double[] values = new double[times.length];
                     for (int time_index=0; time_index<times.length; time_index++) {
-                        statistics[time_index] = statistics_by_time.get(time_index)[channel];
+                        values[time_index] = statistics_by_time.get(time_index)[channel];
                     }
-                    this.statistics_by_channel.add(statistics);
+                    this.statistics_by_channel.add(values);
                 }
 
                 // Get list of child groups from /PostProcessing which are not Times or VariableStatistics

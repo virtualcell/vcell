@@ -2068,7 +2068,9 @@ private void refreshDataProcessingOutputInfo(OutputContext outputContext) throws
 		DataProcessingOutputInfoOP dataProcessingOutputInfoOP = new DataProcessingOutputInfoOP(vcDataId, false, outputContext);
 		try{
 			Hdf5DataProcessingReaderPure hdf5DataProcessingReaderPure = new Hdf5DataProcessingReaderPure();
-			dataProcessingOutputInfo = hdf5DataProcessingReaderPure.getDataProcessingOutput(dataProcessingOutputInfoOP, dataProcessingOutputFile);
+			// the catalogue only: the identifiers, times and image sizes read from it need no statistic's values, and reading
+			// them (one dataset per post-processing time) took minutes and most of the heap for a run of ~16k times
+			dataProcessingOutputInfo = hdf5DataProcessingReaderPure.getDataProcessingOutput(dataProcessingOutputInfoOP, dataProcessingOutputFile, false);
 		}catch(Exception e){
 			throw new DataAccessException(e.getMessage(),(e.getCause()==null?e:e.getCause()));
 		}

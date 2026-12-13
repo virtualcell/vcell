@@ -590,6 +590,11 @@ public final class SimulationStorage implements DatasetStorage {
     public cbit.vcell.simdata.DataOperationResults postProcessing(SimResampleInfoProvider id,
                                                                   cbit.vcell.simdata.DataOperation operation)
             throws DataAccessException {
+        if (operation instanceof cbit.vcell.simdata.DataOperation.DataProcessingOutputInfoOP info
+                && !info.shouldIncludeStatValuesInInfo()) {
+            // the catalogue alone: RPC reads every statistic whatever the flag, which a run of many times cannot afford
+            return controllerFor(id).getDataProcessingOutputInfo(info, false);
+        }
         return controllerFor(id).doDataOperation(operation);
     }
 

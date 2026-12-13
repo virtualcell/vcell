@@ -151,6 +151,20 @@ public final class PostProcessingMapper {
      * {@code [from, to)} (clamped to the times; empty when {@code from} is at or past the last).
      */
     public static PostProcessingInfo toDto(DataProcessingOutputInfo info, String version, int from, int to) {
+        return toDto(info, version, from, to, true);
+    }
+
+    /**
+     * The catalogue of an info read without the statistics' values ({@code DataProcessingOutputInfoOP(id, false, …)}
+     * as the v2 storage answers it): the times and images as {@link #toDto(DataProcessingOutputInfo, String)} maps them,
+     * each statistic's name and unit with no values. What an image or a time series needs to check a query against.
+     */
+    public static PostProcessingInfo catalogueOf(DataProcessingOutputInfo info) {
+        return toDto(info, "", 0, 0, false);
+    }
+
+    private static PostProcessingInfo toDto(DataProcessingOutputInfo info, String version, int from, int to,
+                                            boolean withValues) {
         String[] names = info.getVariableNames();
         String[] units = units(info);
         Map<String, double[]> statValues = info.getVariableStatValues();
@@ -159,7 +173,9 @@ public final class PostProcessingMapper {
         for (int i = 0; i < names.length; i++) {
             String name = names[i];
             PostProcessDataType type = info.getPostProcessDataType(name);
-            if (type == PostProcessDataType.statistic) {
+            if (type == PostProcessDataType.statistic && !withValues) {
+                statistics.add(new PostProcessingStatistic(name, units == null ? null : units[i], List.of()));
+            } else if (type == PostProcessDataType.statistic) {
                 double[] values = statValues == null ? null : statValues.get(name);
                 if (values == null) {
                     throw new IllegalArgumentException("statistic " + name + " has no values");
