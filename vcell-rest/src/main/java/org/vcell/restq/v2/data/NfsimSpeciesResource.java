@@ -36,6 +36,8 @@ import org.vcell.api.mapping.simulations.SimulationIds;
 import org.vcell.restq.v2.ApiV2;
 import org.vcell.restq.v2.auth.Callers;
 import org.vcell.util.DataAccessException;
+import org.eclipse.microprofile.openapi.annotations.extensions.Extension;
+import org.vcell.restq.v2.Transitional;
 
 /**
  * An NFSim run's species list at its end (docs/api-v2-nonspatial-results-design.md §2, §3.3; build step 4),
@@ -44,7 +46,7 @@ import org.vcell.util.DataAccessException;
  * reservation's release are as on every data endpoint.
  */
 @Path(ApiV2.PATH + "/data/simulations/{simulationId}/jobs/{jobIndex}/nfsim-species")
-@Tag(name = ApiV2.TAG_SIMULATION_DATA, description = "Simulation data: the results of simulation runs.")
+@Tag(name = ApiV2.TAG_SIMULATION_DATA, description = ApiV2.TAG_SIMULATION_DATA_DESCRIPTION)
 @PermitAll
 public class NfsimSpeciesResource {
 
@@ -72,8 +74,11 @@ public class NfsimSpeciesResource {
     @Produces(MediaType.APPLICATION_JSON)
     @SecurityRequirementsSet(@SecurityRequirement(name = "openId"))
     @SecurityRequirementsSet
-    @Operation(operationId = "getNfsimSpecies", summary = "Get an NFSim run's species at its end",
-            description = "Returns the species an NFSim (rule-based) run listed at its end, each with its count, in the "
+    @Operation(operationId = "getNfsimSpecies",
+            extensions = @Extension(name = Transitional.EXTENSION, value = "true", parseValue = true),
+            summary = "Get an NFSim run's species at its end",
+            description = Transitional.PORT_OF + "RPC D25 `getNFSimMolecularConfigurations`" + Transitional.NOT_FINAL
+                    + "Returns the species an NFSim (rule-based) run listed at its end, each with its count, in the "
                     + "order the run listed them. The dataset's info.outputs.nfsimMolecularConfigurations says whether "
                     + "it has them. Readable by whoever can read the dataset's info. A list whose file is longer than "
                     + "one response may carry is 413. The ETag depends on the file; send it back in If-None-Match to "

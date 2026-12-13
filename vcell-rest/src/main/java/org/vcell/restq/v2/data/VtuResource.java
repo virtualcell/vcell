@@ -51,6 +51,8 @@ import org.vcell.restq.v2.problems.SignInRequiredException;
 import org.vcell.util.DataAccessException;
 import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.User;
+import org.eclipse.microprofile.openapi.annotations.extensions.Extension;
+import org.vcell.restq.v2.Transitional;
 
 /**
  * The VTU meshes of Chombo and moving boundary results, as thin v2 for the desktop's 3D viewer
@@ -65,7 +67,7 @@ import org.vcell.util.document.User;
  * reservation's release registered on the response's end before the read; the write deadline closing the connection.
  */
 @Path(ApiV2.PATH + "/data/simulations/{simulationId}/jobs/{jobIndex}/vtu")
-@Tag(name = ApiV2.TAG_SIMULATION_DATA, description = "Simulation data: the results of simulation runs.")
+@Tag(name = ApiV2.TAG_SIMULATION_DATA, description = ApiV2.TAG_SIMULATION_DATA_DESCRIPTION)
 @PermitAll
 public class VtuResource {
 
@@ -117,8 +119,11 @@ public class VtuResource {
     @Produces(MediaType.APPLICATION_JSON)
     @SecurityRequirementsSet(@SecurityRequirement(name = "openId"))
     @SecurityRequirementsSet
-    @Operation(operationId = "getVtuVariables", summary = "Get the variables of a job's VTU meshes",
-            description = "Returns the variables of the VTU meshes of a job's results, as the desktop's 3D viewer lists "
+    @Operation(operationId = "getVtuVariables",
+            extensions = @Extension(name = Transitional.EXTENSION, value = "true", parseValue = true),
+            summary = "Get the variables of a job's VTU meshes",
+            description = Transitional.PORT_OF + "RPC D23 `getVtuVarInfos`" + Transitional.NOT_FINAL
+                    + "Returns the variables of the VTU meshes of a job's results, as the desktop's 3D viewer lists "
                     + "them: each named by its name and VTU domain, with the kind of domain, whether its values are on "
                     + "cells or points, and whether it is a quantity of the mesh itself. " + FORMATS + " Readable by "
                     + "whoever can read the dataset's info. The ETag depends on the results' version; send it back in "
@@ -193,8 +198,11 @@ public class VtuResource {
     @Produces({MediaType.APPLICATION_JSON, ArrowStream.MEDIA_TYPE})
     @SecurityRequirementsSet(@SecurityRequirement(name = "openId"))
     @SecurityRequirementsSet
-    @Operation(operationId = "getVtuMeshes", summary = "Get a job's VTU meshes at one saved time",
-            description = "Returns the VTU meshes of one saved time of a job's results, one per VTU domain, as the "
+    @Operation(operationId = "getVtuMeshes",
+            extensions = @Extension(name = Transitional.EXTENSION, value = "true", parseValue = true),
+            summary = "Get a job's VTU meshes at one saved time",
+            description = Transitional.PORT_OF + "RPC D21 `getEmptyVtuMeshFiles`" + Transitional.NOT_FINAL
+                    + "Returns the VTU meshes of one saved time of a job's results, one per VTU domain, as the "
                     + "desktop's 3D viewer reads them: as an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; "
                     + "one row per domain, with columns 'domain' (string), 'time' (float64) and 'content' (binary, the "
                     + "VTU file's bytes unchanged); the schema metadata carries vcell.timeIndex, vcell.meshVersion and "
@@ -313,8 +321,11 @@ public class VtuResource {
     @Produces({MediaType.APPLICATION_JSON, ArrowStream.MEDIA_TYPE})
     @SecurityRequirementsSet(@SecurityRequirement(name = "openId"))
     @SecurityRequirementsSet
-    @Operation(operationId = "getVtuFieldValues", summary = "Get the values of one VTU variable at one saved time",
-            description = "Returns the values of one variable of a job's VTU meshes at one saved time, one per cell (or "
+    @Operation(operationId = "getVtuFieldValues",
+            extensions = @Extension(name = Transitional.EXTENSION, value = "true", parseValue = true),
+            summary = "Get the values of one VTU variable at one saved time",
+            description = Transitional.PORT_OF + "RPC D22 `getVtuMeshData`" + Transitional.NOT_FINAL
+                    + "Returns the values of one variable of a job's VTU meshes at one saved time, one per cell (or "
                     + "point) of the variable's VTU mesh, in the mesh's order, as the desktop's 3D viewer reads them. The "
                     + "variable is named by its name and domain, as getVtuVariables lists it; functions stored with the "
                     + "results are evaluated on the server. A value is missing (null in JSON, a cleared validity bit in "

@@ -35,13 +35,24 @@ public final class ApiV2 {
 
     /** The description of {@link #TAG_DICTIONARY}, the same on every resource class that carries it. */
     public static final String TAG_DICTIONARY_DESCRIPTION = "Dictionary: reference compounds, enzymes and proteins, "
-            + "and the reactions saved in BioModels you can read.";
+            + "and the reactions saved in BioModels you can read. Every operation here is transitional (RPC-shaped, "
+            + Transitional.EXTENSION + "): a temporary port of the desktop's RPC calls, not the final shape of this "
+            + "API. Do not model new endpoints on them or extend them (style guide §0).";
 
     /** Swagger tag of running simulations: run control, and later status and jobs (style guide §5.1: "Simulations"). */
     public static final String TAG_SIMULATIONS = "Simulations";
 
     /** Swagger tag of simulation results under {@code /api/v2/data} (style guide §5.1: "Simulation data"). */
     public static final String TAG_SIMULATION_DATA = "Simulation data";
+
+    /**
+     * The description of {@link #TAG_SIMULATION_DATA}, the same on every resource class that carries it. Some of the
+     * tag's operations are transitional ({@link Transitional}).
+     */
+    public static final String TAG_SIMULATION_DATA_DESCRIPTION = "Simulation data: the results of simulation runs. "
+            + "Operations marked " + Transitional.EXTENSION + " (their description starts \"Transitional "
+            + "(RPC-shaped)\") are temporary ports of the desktop's RPC calls, not the final shape of this API. Do not "
+            + "model new endpoints on them or extend them (style guide §0).";
 
     /** Swagger tag of exports of simulation results to files (style guide §5.1: "Exports", after Simulation data). */
     public static final String TAG_EXPORTS = "Exports";
