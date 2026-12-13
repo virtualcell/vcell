@@ -111,6 +111,8 @@ index (`name=Foo[2]`) to pick a specific one.
 Two windows can both be showing with the same names, and even the same title. Don't write a
 tree-walker or take "the last showing match": `find ... --window <id|title|newest> --compact`, then
 act on the returned `c<id>`. The bridge rejects unknown parameters with a 400 naming them.
+It refuses browser-originated requests with a 403 (`Origin`, any `Sec-Fetch-Site`, a foreign `Host`);
+call it with curl or the scripts here, and always via `127.0.0.1` or `localhost`.
 
 For scripted runs, `source tools/debug-bridge/scenarios/tutorials/_common.sh`: `must` (fail when a
 verb reports `false`), `row`/`col` (by displayed text), `navselect`, `dialog_button`, `answer`,

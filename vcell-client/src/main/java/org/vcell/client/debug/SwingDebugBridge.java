@@ -135,7 +135,8 @@ public final class SwingDebugBridge {
 		int port = Integer.getInteger(PORT_PROP, DEFAULT_PORT);
 		try {
 			HttpServer s = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), 0);
-			s.createContext("/health", ex -> respond(ex, 200, "text/plain", "ok".getBytes(StandardCharsets.UTF_8)));
+			s.createContext("/health", ex -> respond(ex, 200, "text/plain", "ok".getBytes(StandardCharsets.UTF_8)))
+					.getFilters().add(BROWSER_GUARD);
 			route(s, "/windows", READ, SwingDebugBridge::handleWindows, "compact");
 			route(s, "/tree", READ, SwingDebugBridge::handleTree,
 					"maxDepth", "depth", "window", "within", "compact", "showing");
@@ -245,7 +246,63 @@ public final class SwingDebugBridge {
 		if (acts) {
 			allowed.addAll(java.util.Arrays.asList(ACTION_PARAMS));
 		}
-		s.createContext(context, wrap(context, allowed, acts, h));
+		s.createContext(context, wrap(context, allowed, acts, h)).getFilters().add(BROWSER_GUARD);
+	}
+
+	/**
+	 * Refuses (403) a request a web browser made, so a page open on this machine can't drive the client while the
+	 * bridge is on. Loopback binding keeps other machines out, but not a local browser: every endpoint is a GET, which
+	 * a page can send to 127.0.0.1 without asking. A current browser marks its requests: an {@code Origin} header, or a
+	 * {@code Sec-Fetch-Site} of ANY value - even {@code none}, which is not only the address bar but also a link opened
+	 * from another app (chat, mail, a terminal) or a bookmark, so one click on a crafted link would otherwise act. And
+	 * {@code Host} must be this bridge's own loopback name and port, which a DNS-rebound name is not. curl, Python and
+	 * Java clients send no {@code Origin} or {@code Sec-Fetch-*} and name the host they dialled, so they pass.
+	 *
+	 * <p>Not covered: a requester that sends neither header (a browser older than Fetch Metadata - Chrome 76, Firefox
+	 * 90, Safari 16.4 - or an HTML renderer embedded in another app) and the right Host, e.g. via an image tag.
+	 */
+	static final com.sun.net.httpserver.Filter BROWSER_GUARD = new com.sun.net.httpserver.Filter() {
+		@Override
+		public void doFilter(HttpExchange ex, Chain chain) throws java.io.IOException {
+			String refused = refusal(ex.getRequestHeaders(), ex.getLocalAddress().getPort());
+			if (refused != null) {
+				long now = System.currentTimeMillis();
+				if (now - lastRefusalLogged >= 10_000) { // a page looping requests must not flood the client log
+					lastRefusalLogged = now;
+					LG.warn("debug bridge refused {} {}: {} (further refusals within 10 s are not logged)",
+							ex.getRequestMethod(), ex.getRequestURI().getPath(), refused);
+				}
+				respond(ex, 403, "application/json", ("{\"error\":\"" + jsonEscape(refused) + "\"}")
+						.getBytes(StandardCharsets.UTF_8));
+				return;
+			}
+			chain.doFilter(ex);
+		}
+
+		@Override
+		public String description() {
+			return "refuses browser-originated requests";
+		}
+	};
+
+	private static volatile long lastRefusalLogged;
+
+	/** Why the guard refuses a request with these headers to a bridge on {@code port}, or null if it doesn't. */
+	static String refusal(com.sun.net.httpserver.Headers headers, int port) {
+		if (headers.containsKey("Origin")) {
+			return "refused: the request carries an Origin header (made by a web page)";
+		}
+		String site = headers.getFirst("Sec-Fetch-Site");
+		if (site != null) {
+			return "refused: Sec-Fetch-Site is '" + site + "' (made by a web browser)";
+		}
+		java.util.List<String> hosts = headers.get("Host");
+		String host = hosts == null || hosts.size() != 1 ? null : hosts.get(0).trim();
+		if (host == null || !(host.equalsIgnoreCase("127.0.0.1:" + port) || host.equalsIgnoreCase("localhost:" + port))) {
+			return "refused: Host must be 127.0.0.1:" + port + " or localhost:" + port + ", not '"
+					+ (hosts == null ? "" : String.join(",", hosts)) + "'";
+		}
+		return null;
 	}
 
 	private static com.sun.net.httpserver.HttpHandler wrap(String context, java.util.Set<String> allowed, boolean acts,

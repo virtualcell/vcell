@@ -22,6 +22,13 @@ tooling gets for free.
 - **Off by default.** Nothing starts unless `-Dvcell.debugBridge=true` (or env
   `VCELL_DEBUG_BRIDGE=true`). A normal production launch is completely unaffected.
 - **Loopback only.** Binds to `127.0.0.1`, never reachable off the machine.
+- **No browsers.** A request carrying `Origin`, any `Sec-Fetch-Site` (even `none`: a link opened from
+  chat or mail is `none`), or a `Host` other than `127.0.0.1:<port>` / `localhost:<port>` (DNS
+  rebinding) gets a 403, logged at WARN at most every 10 s. So a page in a current browser can't
+  drive the client. Not covered: a requester that sends neither header (a browser older than Fetch
+  Metadata, or an HTML renderer embedded in another app) with the right `Host`. A forwarded port
+  (`ssh -L 9999:127.0.0.1:9123`) is refused too, because its `Host` names the other port.
+  curl, `bridge.sh`, `replay.py` and the tutorial helpers send none of these headers, so they pass.
 - **Never fatal.** Startup/handler failures are logged, never propagated.
 - **Never stuck.** A request never waits on the event thread for good. An action that opens a
   modal dialog and waits in it returns `"pending":true` with the dialog. A request the event
