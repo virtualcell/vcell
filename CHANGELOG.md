@@ -14,27 +14,49 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+## [8.3.13.01] - 2026-12-12
+
+**Highlights.** FEniCSx runs moving-boundary models on image-based geometries (vcell-fenics 0.3.0, now the default
+FEniCSx image): in 2D as on an analytic geometry, in 3D with every species inside the moving compartment. On dev and
+stage, four more parts of the desktop can talk to `/api/v2` instead of RPC or `/api/v0`: post-processing results, the
+species and reaction dictionary, and error reports for VCell support, plus exports of tables and volumes on dev only.
+All four switches are off in prod installers. Post-processing results of runs with many saved times are no longer slow
+to list or to refuse. `/api/v2` marks its 28 RPC-shaped operations as transitional: they will be replaced after the
+Jan 5 cutover and must not be built on. The surface viewer's Define ROI no longer crashes on a surface with no
+membrane mapped to it.
+
 ### Added
 - Desktop: post-processing results (the post-processing tab, the "Data Processing Output" statistics plot,
   VirtualFRAP import) over `/api/v2` behind `-Dvcell.desktop.dataV2.postProcessing` (default off: RPC). The installers
-  set it per site: on for dev and stage, off for prod until the release candidate decides. A time series larger than
-  one v2 call carries (16 variables, 65,536 indices, a 64 KB body, the values one call reads) is split into several
-  calls and put back together, so it answers as RPC does; so are statistics larger than one response
-  (`statisticsFromTimeIndex`, a page at a time), and values and time series read no statistics at all.
+  set it per site: on for dev and stage, off for prod until the release candidate decides. New per-site gate
+  `_client_datav2_postprocessing_enabled` in `docker/swarm/serverconfig-uch.sh` (site config key
+  `VCELL_DATAV2_POSTPROCESSING_ENABLED`). A time series larger than one v2 call carries (16 variables, 65,536 indices,
+  a 64 KB body, the values one call reads) is split into several calls and put back together, so it answers as RPC
+  does; so are statistics larger than one response (`statisticsFromTimeIndex`, a page at a time), and values and time
+  series read no statistics at all. (#2554)
 - Desktop: with the new exports switch on (`vcell.desktop.dataV2.exports`; installer gate
   `VCELL_DATAV2_EXPORTS_ENABLED`, on for dev only; stage and prod follow the prod decision), an export
   of a simulation's results as a table (CSV, HDF5) or a volume (NRRD, UCD, VTK, PLY) is sent to
   `POST /api/v2/data/exports/{format}` instead of RPC, its progress comes from
   the `/api/v2` event feed (and `GET /api/v2/data/exports/{id}` when the feed is silent), and the file is streamed
   to disk through the signed-in session. Images and animations, N5 exports and exports of merged datasets keep the
-  old path for now.
+  old path for now. (#2574)
+- FEniCSx: moving-boundary applications on image-based geometries are offered (vcell-fenics ADR 025;
+  vcell-fenics 0.3.0, to which the FEniCSx image pins move).
+  In 2D as on an analytic geometry; in 3D only with every species inside the moving compartment, which VCell checks
+  before the run: a 3D image geometry with species outside the moving compartment or on its membrane is a new
+  refusal, of models that no VCell solver ran before. A new simulation of such an application defaults to FEniCSx.
+  The moving membrane's shape (one closed curve or surface) is checked by the solver on its mesh.
+  The Moving Boundary solver's refusals now send the user to FEniCSx (only when FEniCSx would take the simulation),
+  and the error dialog shows each FEniCSx or Moving Boundary refusal's remedy under its message. (#2578; issue #2262)
 
 ### Changed
-- Desktop: the data viewer reads a simulation's post-processing image variables over `/api/v2` `field-values`
-  instead of RPC, whenever `vcell.desktop.dataV2` is on.
-- Desktop data (with `vcell.desktop.dataV2`): a moving boundary point object's position is read over `/api/v2`
-  field values (FM-20); a nonspatial or undetermined variable of a spatial result is refused with a message instead
-  of being read over RPC (FM-21; its time series once `vcell.desktop.dataV2.timeSeries` is on too).
+- Desktop: error reports (signed in or not) go to `POST /api/v2/support/error-reports` instead of v0 `/contactus` when
+  `-Dvcell.desktop.errorReportsV2=true` (CD-118). The dev (`alpha`) and stage (`test`) installers are built with it
+  **on**; prod (`rel`) installers keep it **off** until the Dec 29 release candidate decides. New per-site gate
+  `_client_errorreports_v2_enabled` in `docker/swarm/serverconfig-uch.sh` (site config key
+  `VCELL_ERRORREPORTS_V2_ENABLED`, install4j compiler variable `errorReportsV2Enabled`); every step falls back to
+  `false`. A report the server accepts with `202` is no longer logged as a failure. (#2546)
 - Desktop: the species and reaction dictionary (the reaction wizard's species and reaction searches, the BioModel
   list's species filter, and copying a reaction from a saved model) goes over API v2 when
   `-Dvcell.desktop.dictionaryV2=true`: on in dev and stage installers, off on prod until the switch is turned on
@@ -44,12 +66,84 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   BioModel species filter ignores case, and the searches return at most 1,000 dictionary names, 10,000 BioModels and
   5,000 reactions (plan D-21, §5.1.1 G10). A slash typed in a species search or the species filter now matches
   itself, over RPC too (it failed with a database error before). (#2556)
+- Desktop: the data viewer reads a simulation's post-processing image variables over `/api/v2` `field-values`
+  instead of RPC, whenever `vcell.desktop.dataV2` is on. (#2554)
+- Desktop data (with `vcell.desktop.dataV2`): a moving boundary point object's position is read over `/api/v2`
+  field values (FM-20); a nonspatial or undetermined variable of a spatial result is refused with a message instead
+  of being read over RPC (FM-21; its time series once `vcell.desktop.dataV2.timeSeries` is on too). (#2554)
+- The desktop's default FEniCSx image is `vcell-fenics:0.3.0` (was `0.2.0`). The servers' pin
+  (`htc_vcellfenics_apptainer_image`) is `vcell-fenics_singularity:0.3.0` on dev and stage (vcell-fluxcd #89). (#2578)
+- `/api/v2`: the 28 operations that are as-is ports of RPC calls are marked transitional (`x-vcell-transitional: true`
+  and a "Transitional (RPC-shaped)" banner at the start of each description), with a paragraph in the spec's
+  `info.description`, the Simulation data and Dictionary tag descriptions, a new style guide §0, and three Spectral
+  rules in the `api-contract` job that hold the list to those 28. Descriptions and `x-` extensions only; see Notes for
+  API consumers. (#2590)
+- OpenAPI: the **Exports** tag is declared after Simulation data, before Admin (CD-108 order); a test now fails any
+  tag left out of the order. (#2581)
+- Operator tooling: `tools/release/send-broadcast.sh` checks a `--base-url` against the named site (a known site
+  host must belong to that site, and a prod host needs `--confirm-prod`), and checks the v2 announcement's stored
+  size before sending. (#2585)
+- Developer tooling, the desktop's local debug bridge (off unless `-Dvcell.debugBridge=true`, loopback only, off in
+  installers): queries scoped to a window (`window=`, `within=`) with a compact output; unknown or repeated
+  parameters refused with a 400 naming them; acting endpoints report new and closed windows and exceptions;
+  `/waitFor` waits on text, a new window or the session state; new `/session` and `/checkList`; `launch-client.sh`
+  takes `--home`, `-D` options, `--client-name` and `--switches`, and runs repo modules from `target/classes`
+  (#2589). An action blocked by a modal dialog returns `pending` with the dialog instead of hanging; new `/dialogs`,
+  `/answer` and `/sysprop` (an allowlist of `vcell.desktop.*` and the two installer feature gates) (#2591).
+- Docs: the API v2 migration plan's RPC-free gap table refreshed to 2026-12-11, review round 11 recorded with its
+  corrections, and a release checklist step for the RPC-free check. (#2580, #2583, #2588)
+
+### Removed
+- Desktop: the unused client wrappers `findReferences`, `getBoundSpecies` and `getDictionaryReactions` (RPC B6, B8,
+  B10) are deleted from `DocumentManager` and `ClientDocumentManager`. The server handlers, proxies and allowlist
+  entries are kept (plan §5.1.1 G16). (#2582)
 
 ### Fixed
+- API v2 post-processing info (P1) answers its `413 too-large` from the catalogue, before reading every statistic's
+  values: an over-limit request on a run of many saved times no longer costs that read. Answers are unchanged.
+  (#2594)
 - A dataset's variable list (RPC `getDataIdentifiers`, API v2 `info`) and post-processing images and time series no
   longer read every post-processing statistic's values: one HDF5 dataset per saved time, which took minutes and most
   of the heap on a run of ~16k times (seen on dev, 2026-12-11). Only the statistics read itself (RPC's post-processing
-  info, API v2 P1) reads them; RPC's answers are unchanged.
+  info, API v2 P1) reads them; RPC's answers are unchanged. (#2586)
+- API v2 exports: a job failed as stale while it waited in the export pod's queue is no longer run afterwards (it left
+  an orphaned file); the staleness sweep counts from the job's start, not its claim, and never fails a job waiting in
+  its own pod's queue; a job unchanged for `vcell.export.timeout` + 1 h stops counting toward a user's active
+  exports (was a fixed 5 h); a completion arriving after a timeout is dropped quietly instead of failing with an error. (#2587)
+- The `/api/v2` announcement and the event log's payloads keep characters that Windows-1252 lacks (arrows, emoji and
+  the like): they are stored as ASCII escapes and read back as the original text. Before, the database replaced them
+  with `¿`. Rows written before read back as they were. (#2585)
+- Desktop: in a 3D simulation's Surface View, Define ROI's Area of Interest no longer crashes on a surface with no
+  membrane mapped to it; such a surface is listed under its geometry name. Apply with a blank analytic expression
+  asks for one instead of logging parse errors, and the dialog's fields have labels for keyboard use. (#2579)
+
+### Security
+- Use bound parameters in dictionary queries (`/api/v2/dictionary` and the RPC dictionary methods). (#2592)
+- Refuse browser-originated requests to the desktop's local debug bridge. (#2593)
+- Desktop sign-in: don't log the token request parameters. (#2585)
+
+### Notes for API consumers
+- No `/api/v1/` schema changes in this build.
+- `/api/v2` (descriptions and extensions only; no path, parameter, schema or behaviour change; `info.version` stays
+  `2.0.0`): **28 operations are transitional**, marked `x-vcell-transitional: true` with a description that starts
+  "**Transitional (RPC-shaped).**": the 3D viewer's VTU, FEniCSx bundle and Chombo mesh file operations; the
+  non-spatial tables, Langevin and NFSim operations; the three post-processing operations; the six time-series,
+  region-statistics and line-scan queries (on simulations and on field data); and every Dictionary operation. They
+  are temporary ports of RPC calls for the Jan 5, 2027 desktop, not the final shape of the API. Do not model new
+  clients or endpoints on them; each will be replaced by properly designed resources after the cutover. They are
+  exempt from additive-only for their retirement: a transitional operation is marked `deprecated` (with `x-sunset`)
+  when its replacement ships, and removed once telemetry shows no callers. The other 62 operations, including the
+  per-format exports, `getExportFile` and `getMyAccount`, are final. The contract gate
+  (`tools/oasdiff/check-breaking.sh`) now allows removing an operation the base spec marks transitional, and still
+  refuses any other breaking change to one. Generated clients: doc comments only. (#2590)
+- `/api/v2`: the **Exports** tag moves before Admin in the spec's tag list; the generated clients are unchanged.
+  (#2581)
+- `PUT /api/v2/admin/announcement`: the message is also refused with `400 too-long` when its stored form (each
+  character outside ASCII as a 6-byte escape, an emoji 12) or its event payload is over 4,000 bytes, so a message
+  of mostly non-ASCII characters can be refused below 1,000 characters. The description still says "at most 1000
+  characters". (#2585)
+- `GET …/post-processing` (P1): an over-limit request gets the same `413` text as before, without the cost of reading
+  the statistics first. (#2594)
 
 ## [8.3.12.01] - 2026-12-11
 
@@ -100,26 +194,12 @@ VirtualFRAP imports VCell post-processing data again.
   N5 job fails with a clear problem), and the retention sweeper. (#2550, #2561, #2562, #2569, #2570, #2573)
 
 ### Changed
-- Desktop: error reports (signed in or not) go to `POST /api/v2/support/error-reports` instead of v0 `/contactus` when
-  `-Dvcell.desktop.errorReportsV2=true` (CD-118). The dev (`alpha`) and stage (`test`) installers are built with it
-  **on**; prod (`rel`) installers keep it **off** until the Dec 29 release candidate decides. New per-site gate
-  `_client_errorreports_v2_enabled` in `docker/swarm/serverconfig-uch.sh` (site config key
-  `VCELL_ERRORREPORTS_V2_ENABLED`, install4j compiler variable `errorReportsV2Enabled`); every step falls back to
-  `false`. A report the server accepts with `202` is no longer logged as a failure.
 - API v2 data: a moving boundary point object's position variables (kind `point`) are served by field values (one
   value, `kind: point`; a `subdomain` is `400 invalid-value`) and by the time-series query (`indices: [0]`), equal to
   RPC's blocks. Generated clients: only the `FieldValues` and `IndexPoints.indices` descriptions change (FM-20).
   (#2572)
 - Generated clients (Java, Python, Angular): `getPostProcessingInfo` takes the optional `statisticsFromTimeIndex`;
   the Java client's method gains an `Integer` parameter before `ifNoneMatch`. (#2565)
-- FEniCSx: moving-boundary applications on image-based geometries are offered (vcell-fenics ADR 025;
-  vcell-fenics 0.3.0, to which the FEniCSx image pins move).
-  In 2D as on an analytic geometry; in 3D only with every species inside the moving compartment, which VCell checks
-  before the run. The moving membrane's shape (one closed curve or surface) is checked by the solver on its mesh.
-  The Moving Boundary solver's refusals now send the user to FEniCSx, and the error dialog shows each FEniCSx or
-  Moving Boundary refusal's remedy under its message. (#2262)
-- The desktop's default FEniCSx image is `vcell-fenics:0.3.0` (was `0.2.0`). The servers' pin
-  (`htc_vcellfenics_apptainer_image`) is `vcell-fenics_singularity:0.3.0` on dev and stage (vcell-fluxcd #89). (#2578)
 - Desktop: time plots, region-statistics plots, kymographs and line scans read results over API v2 when
   `-Dvcell.desktop.dataV2.timeSeries=true` (installer gate `VCELL_TIMESERIES_V2_ENABLED`: on in dev and stage
   installers, off for prod until the lead architect turns it on). Long jobs are read in time windows with progress and
