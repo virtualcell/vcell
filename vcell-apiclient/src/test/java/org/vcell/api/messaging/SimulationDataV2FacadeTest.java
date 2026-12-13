@@ -746,11 +746,118 @@ public class SimulationDataV2FacadeTest {
     @Test
     public void variablesWithoutFieldValuesHereStayOnRpc() throws Exception {
         SimulationDataV2Facade f = facade();
-        for (String v : List.of("projectionZ", "contourV", "ppFn")) {
+        for (String v : List.of("contourV", "ppFn")) {
             assertSame(rpc.block, f.getSimDataBlock(null, ID, v, 0.5), v);
         }
-        assertEquals(List.of("getSimDataBlock projectionZ", "getSimDataBlock contourV", "getSimDataBlock ppFn"), rpc.calls);
+        assertEquals(List.of("getSimDataBlock contourV", "getSimDataBlock ppFn"), rpc.calls);
         assertEquals(List.of("info 123/2"), v2.requests);
+    }
+
+    /** The description of {@link #info} with a nonspatial and an undetermined function (an old functions file). */
+    void serveRefusedKinds() {
+        List<DatasetVariable> variables = new java.util.ArrayList<>(VARIABLES);
+        variables.add(function("nsV", VariableKind.NONSPATIAL, "cyt", "(3.0 * C)", FunctionOrigin.PREDEFINED));
+        variables.add(function("undV", VariableKind.UNDETERMINED, "cyt", "(4.0 * C)", FunctionOrigin.PREDEFINED));
+        DatasetInfo base = info(ResultsFormat.FINITE_VOLUME, TIMES, MeshKind.CARTESIAN);
+        DatasetInfo withThem = new DatasetInfo(base.simulationId(), base.jobIndex(), base.dataSimulationId(), base.resultsVersion(),
+                base.resultsFinal(), base.format(), base.times(), List.copyOf(variables), base.outputs(), base.dimension(),
+                base.origin(), base.extent(), base.lengthUnit(), base.meshes());
+        v2.info = req -> Reply.ok(withThem, INFO_TAG);
+    }
+
+    /**
+     * Plan §5.1.1 G2, Jim 2026-12-11: a nonspatial or undetermined variable of a spatial result is refused here, with
+     * no request but the description and no RPC call. Negative control: a contour variable, also outside the field
+     * kinds, still goes to RPC from the same facade, so the refusal is by kind, not every non-field variable.
+     */
+    @Test
+    public void nonspatialAndUndeterminedVariablesAreRefusedWithoutARequest() throws Exception {
+        serveRefusedKinds();
+        SimulationDataV2Facade f = facade();
+        for (String v : List.of("nsV", "undV")) {
+            DataAccessException e = assertThrows(DataAccessException.class, () -> f.getSimDataBlock(null, ID, v, 0.5), v);
+            assertEquals(SimulationDataV2Facade.refusedKind(v, v.equals("nsV") ? VariableKind.NONSPATIAL
+                    : VariableKind.UNDETERMINED), e.getMessage());
+        }
+        assertEquals("Values of 'nsV', a nonspatial variable, are not available in a spatial result.",
+                SimulationDataV2Facade.refusedKind("nsV", VariableKind.NONSPATIAL));
+        assertEquals(List.of(), rpc.calls, "no RPC path");
+        assertSame(rpc.block, f.getSimDataBlock(null, ID, "contourV", 0.5), "control: contour stays on RPC");
+        assertEquals(List.of("getSimDataBlock contourV"), rpc.calls);
+        assertTrue(v2.requests.stream().allMatch(r -> r.startsWith("info 123/2")), "only the description: " + v2.requests);
+    }
+
+    /**
+     * Review of the G2 refusal: a cached description may predate a re-run that writes the variable with a served kind,
+     * so the refusal re-reads it first; then the variable is read over v2. Control: the refusal test above, where the
+     * fresh description still says nonspatial.
+     */
+    @Test
+    public void aStaleDescriptionIsReadAgainBeforeRefusing() throws Exception {
+        serveRefusedKinds();
+        SimulationDataV2Facade f = facade();
+        f.getDataIdentifiers(null, ID);   // the viewer opens: nsV is nonspatial in the cached description
+        List<DatasetVariable> rerun = new java.util.ArrayList<>(VARIABLES);
+        rerun.add(variable("nsV", VariableKind.VOLUME, "cyt"));
+        DatasetInfo base = info(ResultsFormat.FINITE_VOLUME, TIMES, MeshKind.CARTESIAN);
+        DatasetInfo after = new DatasetInfo(base.simulationId(), base.jobIndex(), base.dataSimulationId(),
+                base.resultsVersion(), base.resultsFinal(), base.format(), base.times(), List.copyOf(rerun), base.outputs(),
+                base.dimension(), base.origin(), base.extent(), base.lengthUnit(), base.meshes());
+        v2.info = req -> Reply.ok(after, "\"info-rerun\"");
+        serveAnyFieldAtHalf();
+        v2.requests.clear();
+        SimDataBlock block = f.getSimDataBlock(null, ID, "nsV", 0.5);
+        assertArrayEquals(new double[]{4}, block.getData());
+        assertEquals(List.of(), rpc.calls);
+        assertTrue(v2.requests.contains("field-values 123/2 nsV@1"), v2.requests.toString());
+    }
+
+    /** Plan §5.1.1 G2 (a): a post-processing image variable is #7 (VD-5), served as stored on its own grid. */
+    @Test
+    public void postProcessingVariablesAreReadOverFieldValues() throws Exception {
+        v2.fieldValues = req -> {
+            try {
+                return Reply.ok(field("projectionZ", VariableKind.POST_PROCESSING, 1, 0.5, new double[]{1, 2, 3}, null), "\"p\"");
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        };
+        SimDataBlock block = facade().getSimDataBlock(null, ID, "projectionZ", 0.5);
+        assertArrayEquals(new double[]{1, 2, 3}, block.getData());
+        assertEquals(VariableType.POSTPROCESSING, block.getVariableType());
+        assertEquals(List.of(), rpc.calls);
+        assertEquals(List.of("info 123/2", "field-values 123/2 projectionZ@1"), v2.requests);
+    }
+
+    /**
+     * FM-20: a moving boundary point object's position is #7, its one value, as RPC's one-value Point block. Control: a
+     * point function (which the server does not serve) still goes to RPC.
+     */
+    @Test
+    public void pointVariablesAreReadOverFieldValues() throws Exception {
+        List<DatasetVariable> variables = new java.util.ArrayList<>(VARIABLES);
+        variables.add(variable("posX", VariableKind.POINT, null));
+        variables.add(function("posFn", VariableKind.POINT, null, "(2.0 * posX)", FunctionOrigin.PREDEFINED));
+        DatasetInfo base = info(ResultsFormat.MOVING_BOUNDARY, TIMES, MeshKind.MOVING_BOUNDARY);
+        DatasetInfo withPoints = new DatasetInfo(base.simulationId(), base.jobIndex(), base.dataSimulationId(),
+                base.resultsVersion(), base.resultsFinal(), base.format(), base.times(), List.copyOf(variables),
+                base.outputs(), base.dimension(), base.origin(), base.extent(), base.lengthUnit(), base.meshes());
+        v2.info = req -> Reply.ok(withPoints, INFO_TAG);
+        v2.fieldValues = req -> {
+            try {
+                return Reply.ok(field("posX", VariableKind.POINT, 1, 0.5, new double[]{0.3}, null), "\"pt\"");
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        };
+        SimulationDataV2Facade f = facade();
+        SimDataBlock block = f.getSimDataBlock(null, ID, "posX", 0.5);
+        assertArrayEquals(new double[]{0.3}, block.getData());
+        assertEquals(VariableType.POINT_VARIABLE, block.getVariableType());
+        assertEquals(List.of(), rpc.calls);
+        assertEquals(List.of("info 123/2", "field-values 123/2 posX@1"), v2.requests);
+        assertSame(rpc.block, f.getSimDataBlock(null, ID, "posFn", 0.5), "control: a point function stays on RPC");
+        assertEquals(List.of("getSimDataBlock posFn"), rpc.calls);
     }
 
     /** A field reply for whatever is asked: the variable's name echoed, time index 1 (t = 0.5). */
@@ -1597,6 +1704,34 @@ public class SimulationDataV2FacadeTest {
         assertEquals(SimulationDataV2Facade.TIME_STATISTICS_REFUSED, e.getMessage());
         assertEquals(List.of("info 123/2"), v2.requests);
         assertEquals(List.of(), rpc.calls, "no RPC fallback");
+    }
+
+    /**
+     * Plan §5.1.1 G2, Jim 2026-12-11: a time series naming a nonspatial or undetermined variable is refused before any
+     * request but the description, beside a served variable too, with no RPC call. Negative control: the same series
+     * without it is read over v2.
+     */
+    @Test
+    public void timeSeriesOfNonspatialOrUndeterminedVariablesAreRefused() throws Exception {
+        serveRefusedKinds();
+        serveMesh(mesh(), "mv1");
+        for (String v : List.of("nsV", "undV")) {
+            rpc.calls.clear();
+            v2.requests.clear();
+            org.vcell.util.document.TimeSeriesJobSpec spec = new org.vcell.util.document.TimeSeriesJobSpec(
+                    new String[]{"C", v}, new int[][]{{1}, {1}}, null, 0.0, 1, 1.0, BACKGROUND);
+            DataAccessException e = assertThrows(DataAccessException.class,
+                    () -> timeSeriesFacade().getTimeSeriesValues(null, ID, spec), v);
+            assertTrue(e.getMessage().startsWith("Values of '" + v + "', a "), e.getMessage());
+            assertEquals(List.of("info 123/2"), v2.requests, v + ": no query");
+            assertEquals(List.of(), rpc.calls, v + ": no RPC path");
+        }
+        serveTimeSeries();
+        v2.requests.clear();
+        assertTrue(timeSeriesFacade().getTimeSeriesValues(null, ID, points(new int[]{1}, BACKGROUND))
+                instanceof org.vcell.util.document.TSJobResultsNoStats, "control: C alone is read over v2");
+        assertTrue(v2.requests.stream().anyMatch(r -> r.contains("time-series") || r.startsWith("timeSeries")), v2.requests.toString());
+        assertEquals(List.of(), rpc.calls);
     }
 
     @Test

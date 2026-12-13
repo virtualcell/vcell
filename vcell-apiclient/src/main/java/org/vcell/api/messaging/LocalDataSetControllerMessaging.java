@@ -59,6 +59,12 @@ public class LocalDataSetControllerMessaging implements DataSetController {
 	/** D17 over /api/v2/data/exports with its switch on (ExportsV2Facade.PROPERTY, default off: RPC, and v1 for N5). */
 	private final ExportsV2Facade exportsV2;
 
+	/**
+	 * RPC D18 doDataOperation (post-processing results) over /api/v2 with its own switch
+	 * (PostProcessingV2Facade.PROPERTY, default off: RPC); docs/api-v2-exports-postprocessing-design.md §6.
+	 */
+	private final PostProcessingV2Facade postProcessingV2;
+
 /**
  * This method was created by a SmartGuide.
  */
@@ -66,6 +72,7 @@ public LocalDataSetControllerMessaging (UserLoginInfo userLoginInfo, RpcSender r
 	this.dataServerProxy = new RpcDataServerProxy(userLoginInfo, rpcSender);
 	this.vCellApiClient = vCellApiClient;
 	this.dataV2 = new SimulationDataV2Facade(new RpcData(dataServerProxy), SimulationDataClient.of(vCellApiClient));
+	this.postProcessingV2 = new PostProcessingV2Facade(dataServerProxy::doDataOperation, SimulationDataClient.of(vCellApiClient));
 	this.exportsV2 = new ExportsV2Facade(SimulationDataClient.of(vCellApiClient), dataV2::exportFunctions);
 }
 
@@ -74,9 +81,13 @@ public ExportsV2Facade exportsV2() {
 	return exportsV2;
 }
 
-/** Where the time-series facade delivers a background job's progress (the session's AsynchMessageManager). */
+/**
+ * Where the facades deliver a background job's events (the session's AsynchMessageManager): the time-series facade's
+ * progress, and a post-processing time series' completion.
+ */
 public void setDataJobEvents(java.util.function.Consumer<cbit.rmi.event.DataJobEvent> sink) {
 	dataV2.setDataJobEvents(sink);
+	postProcessingV2.setDataJobEvents(sink);
 }
 
 /** The RPC calls of the facade's methods: what has no v2 endpoint, and every call with the measurement switch off. */
@@ -583,7 +594,7 @@ public ExportEvent makeRemoteFile(OutputContext outputContext,ExportSpecs export
 public DataOperationResults doDataOperation(DataOperation dataOperation) throws DataAccessException, RemoteProxyException {
 	if (lg.isTraceEnabled()) lg.trace("LocalDataSetControllerMessaging.doDataOperation(...)");
 	try {
-		return dataServerProxy.doDataOperation(dataOperation);
+		return postProcessingV2.doDataOperation(dataOperation);
 	} catch (DataAccessException e){
 		lg.error(e.getMessage(),e);
 		throw e;
