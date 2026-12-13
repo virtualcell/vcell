@@ -17,16 +17,32 @@ import java.util.List;
 public class Hdf5DataProcessingReaderPure {
 
 
+    /**
+     * The post-processing info RPC answers ({@code DataSetControllerImpl.doDataOperation}): with every statistic's
+     * values, whatever {@code infoOP.shouldIncludeStatValuesInInfo()} says (the reader has always ignored it, and some
+     * callers asking without them read them: HybridSolverTester).
+     */
     public DataOperationResults.DataProcessingOutputInfo getDataProcessingOutput(DataOperation.DataProcessingOutputInfoOP infoOP, File dataProcessingOutputFileHDF5) throws Exception {
+        return getDataProcessingOutput(infoOP, dataProcessingOutputFileHDF5, true);
+    }
+
+    /**
+     * The post-processing info, with the statistics' values only when {@code statistics}. Without, it is the catalogue
+     * (the variables, units, types, image sizes, origins, extents and times, as with them) and
+     * {@code getVariableStatValues()} is null: reading the values opens one dataset per post-processing time, which
+     * takes minutes and much memory for a run of many thousands of times, and the dataset's variable list
+     * ({@code SimulationData}) and an image read need none of them.
+     */
+    public DataOperationResults.DataProcessingOutputInfo getDataProcessingOutput(DataOperation.DataProcessingOutputInfoOP infoOP, File dataProcessingOutputFileHDF5, boolean statistics) throws Exception {
         Hdf5PostProcessor.PostProcessing postProcessing = new Hdf5PostProcessor.PostProcessing(dataProcessingOutputFileHDF5.toPath());
-        postProcessing.read();
+        postProcessing.read(statistics);
         //DataSetControllerImpl.DataProcessingHelper dataProcessingHelper = new DataSetControllerImpl.DataProcessingHelper();
         // TODO: populate this data from postprocessing
 
         // status_by_channel is a list of double arrays of shape (times), where each item of the list corresponds to a statistic
         List<double[]> timeseries_per_statistic = postProcessing.statistics_by_channel;
-        HashMap<String,double[]> varStatValues = new HashMap<>();
-        for (int i = 0; i < postProcessing.getVariables().size(); i++) {
+        HashMap<String,double[]> varStatValues = statistics ? new HashMap<>() : null;
+        for (int i = 0; statistics && i < postProcessing.getVariables().size(); i++) {
             varStatValues.put(postProcessing.getVariables().get(i).stat_var_name(), timeseries_per_statistic.get(i));
         }
         // collect data for the statistics variables
@@ -66,7 +82,7 @@ public class Hdf5DataProcessingReaderPure {
 
     public DataOperationResults.DataProcessingOutputDataValues getDataProcessingOutput(DataOperation.DataProcessingOutputDataValuesOP dataValuesOp, File dataProcessingOutputFileHDF5) throws Exception {
         Hdf5PostProcessor.PostProcessing postProcessing = new Hdf5PostProcessor.PostProcessing(dataProcessingOutputFileHDF5.toPath());
-        postProcessing.read();
+        postProcessing.read(false);   // the times and the images' catalogue: no statistic is read
         // every post-processing time (LoadFRAPData, FrapDataUtils), or the indices of the times asked for, found by ==
         TimePointHelper timePointHelper = dataValuesOp.getTimePointHelper();
         int[] timeIndices = new int[timePointHelper.isAllTimePoints() ? postProcessing.times.length
@@ -139,7 +155,7 @@ public class Hdf5DataProcessingReaderPure {
 
     public DataOperationResults.DataProcessingOutputTimeSeriesValues getDataProcessingOutput(DataOperation.DataProcessingOutputTimeSeriesOP timeSeriesOp, File dataProcessingOutputFileHDF5) throws Exception {
         Hdf5PostProcessor.PostProcessing postProcessing = new Hdf5PostProcessor.PostProcessing(dataProcessingOutputFileHDF5.toPath());
-        postProcessing.read();
+        postProcessing.read(false);   // the times and the images' catalogue: no statistic is read
         String[] varNames = timeSeriesOp.getTimeSeriesJobSpec().getVariableNames();
         int[][] meshIndices = timeSeriesOp.getTimeSeriesJobSpec().getIndices(); // shape is (n_variables, n_indices)
         double startTime = timeSeriesOp.getTimeSeriesJobSpec().getStartTime();

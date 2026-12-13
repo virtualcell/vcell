@@ -319,7 +319,9 @@ public interface DatasetStorage {
      * RPC D18 {@code doDataOperation} for this dataset, exactly as the data service answers it
      * ({@code DataSetControllerImpl.doDataOperation}: the post-processing file read by {@code Hdf5DataProcessingReaderPure};
      * null for results that are not a simulation's own data); the post-processing endpoints' only storage read
-     * (docs/api-v2-exports-postprocessing-design.md §5). Opens the file on every call: no shared cache (§5.3).
+     * (docs/api-v2-exports-postprocessing-design.md §5). Opens the file on every call: no shared cache (§5.3). One
+     * difference: an info operation without statistics ({@code shouldIncludeStatValuesInInfo()} false) is answered
+     * without their values ({@code getVariableStatValues()} null), where RPC reads and sends them whatever the flag.
      */
     default cbit.vcell.simdata.DataOperationResults postProcessing(SimResampleInfoProvider id,
                                                                    cbit.vcell.simdata.DataOperation operation)
