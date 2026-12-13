@@ -267,7 +267,10 @@ public class SwingDebugBridgeTest {
 			assertEquals(403, status(port, host, "origin: null"));
 			assertEquals(403, status(port, "evil.example:" + port)); // a DNS-rebound name
 			assertEquals(403, status(port, "127.0.0.1:" + (port + 1)));
-			assertEquals(403, status(port, null));
+			// no Host at all: newer JDK 17 updates refuse it themselves (400) before the guard sees it; older ones
+			// leave it to the guard (403). Refused either way - and acted stays 0 below.
+			int noHost = status(port, null);
+			assertTrue(noHost == 400 || noHost == 403, "no Host: " + noHost);
 			assertEquals(0, acted.get(), "a refused request must not act");
 			// what curl, replay.py and bridge.sh send: passes
 			assertEquals(200, status(port, host));
