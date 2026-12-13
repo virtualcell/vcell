@@ -830,14 +830,27 @@ public class DialogUtils {
                         // pushed the frames identifying the fault past tens of thousands of
                         // characters of routine logging.
                         //
+                        boolean sent;
                         try {
-                            ErrorUtils.sendErrorReport(reported, dialogMessagePanel.getUserNote(),
+                            sent = ErrorUtils.sendErrorReport(reported, dialogMessagePanel.getUserNote(),
                                     dialogMessagePanel.getModelInfo(),
                                     dialogMessagePanel.getClientLog(),
                                     collectRecordedUserEvents());
                         } catch (Exception sendFailure) {
                             // reporting an error must never raise one of its own
                             lg.error("failed to send error report", sendFailure);
+                            sent = false;
+                        }
+                        if (!sent) {
+                            // the user asked to send it: say it did not go, and where to send it instead (owned
+                            // as the error dialog was, so it cannot open behind the window)
+                            JOptionPane notSent = new JOptionPane(MessagePanelFactory.createSimple(REPORT_NOT_SENT),
+                                    JOptionPane.WARNING_MESSAGE);
+                            LWDialog notSentDialog = new LWTitledOptionPaneDialog(lwParent, "Warning", notSent);
+                            if(OperatingSystemInfo.getInstance().isMac()){
+                                notSentDialog.setAlwaysOnTop(true);
+                            }
+                            showOnce(notSentDialog);
                         }
                     }
                 }
@@ -848,6 +861,9 @@ public class DialogUtils {
 
         VCSwingFunction.executeConsumeException(doer);
     }
+
+    /** Shown when an error report the user chose to send was not accepted by the server, or could not reach it. */
+    static final String REPORT_NOT_SENT = "Your report could not be sent. Please email it to VCell_Support@uchc.edu.";
 
     // the VCell server's own failure (a 5xx answer, a gateway's included), anywhere among the causes: the team's to hear of
     private static boolean isServerFault(Throwable exception){

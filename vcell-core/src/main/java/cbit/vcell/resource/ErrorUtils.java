@@ -252,15 +252,17 @@ public class ErrorUtils {
      * frames that identify the fault past fifty thousand characters of routine logging.
      *
      * @param exception the exception as thrown, not wrapped
+     * @return whether the server accepted the report (a 2xx answer); false when it refused it (a 503 when it cannot
+     *         mail it, for one), so the caller can tell the user
      */
-    public static void sendErrorReport(Throwable exception, String userMessage, String modelInfo,
+    public static boolean sendErrorReport(Throwable exception, String userMessage, String modelInfo,
                                        String clientLog, String userEvents) throws RuntimeException{
         String exceptionMessage = exception != null ? describe(exception) : null;
         String stackTrace = exception != null ? StackTraceUtils.getStackTrace(exception) : null;
         ErrorReport report = ErrorReport.version2(currentUsername(), userMessage, exceptionMessage, stackTrace,
                 PropertyLoader.getRequiredProperty(PropertyLoader.vcellSoftwareVersion), currentPlatform(),
                 modelInfo, clientLog, userEvents);
-        postErrorReport(report);
+        return postErrorReport(report);
     }
 
     /** Type and message, so the section reads as an exception rather than a bare sentence. */
@@ -323,7 +325,8 @@ public class ErrorUtils {
         return new Gson().toJson(body);
     }
 
-    private static void postErrorReport(ErrorReport errorReport) throws RuntimeException{
+    /** Posts the report; true when the server accepted it (2xx), false when it answered otherwise (logged). */
+    private static boolean postErrorReport(ErrorReport errorReport) throws RuntimeException{
         String serverHost = PropertyLoader.getProperty(PropertyLoader.vcellServerHost, null);
         String serverPrefixV0 = PropertyLoader.getProperty(PropertyLoader.vcellServerPrefixV0, null);
         if(clientServerInfo != null && clientServerInfo.getApihost() != null){
@@ -355,9 +358,10 @@ public class ErrorUtils {
                 // v0 answers 202 too (SUCCESS_ACCEPTED), which the earlier check of == 200 logged as a failure
                 if(status >= 200 && status < 300){
                     lg.info("sent error message to " + (v2 ? V2_PATH : "/contactus"));
-                } else {
-                    lg.error("failed to send error message to " + (v2 ? V2_PATH : "/contactus") + ": HTTP " + status);
+                    return true;
                 }
+                lg.error("failed to send error message to " + (v2 ? V2_PATH : "/contactus") + ": HTTP " + status);
+                return false;
             }
         } catch(IOException e){
             throw new RuntimeException(e);
