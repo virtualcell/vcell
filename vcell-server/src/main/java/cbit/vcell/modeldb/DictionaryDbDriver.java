@@ -272,19 +272,8 @@ public class DictionaryDbDriver {
 
 
     /**
-     * Insert the method's description here.
-     * Creation date: (2/15/2003 10:12:24 PM)
-     *
-     * @param con       java.sql.Connection
-     * @param user      cbit.vcell.server.User
-     * @param bOnlyUser boolean
-     * @return cbit.vcell.dictionary.DBSpecies[]
+     * An ID search's value: a dictionary entry's id. IDs are database keys; anything that is not a number is refused.
      */
-    /**
-     * An ID search's value as a numeric SQL literal. IDs are database keys; anything that is not a number is refused
-     * rather than placed in the query.
-     */
-    /** The number an ID search compares with: a dictionary entry's id. */
     static java.math.BigDecimal numericId(String id) {
         try {
             return new java.math.BigDecimal(id.trim());
@@ -293,6 +282,15 @@ public class DictionaryDbDriver {
         }
     }
 
+    /**
+     * Insert the method's description here.
+     * Creation date: (2/15/2003 10:12:24 PM)
+     *
+     * @param con       java.sql.Connection
+     * @param user      cbit.vcell.server.User
+     * @param bOnlyUser boolean
+     * @return cbit.vcell.dictionary.DBSpecies[]
+     */
     public DBFormalSpecies[] getDatabaseSpecies(Connection con, User user, String likeString, boolean isBound, FormalSpeciesType speciesType, int restrictSearch, int rowLimit, boolean bOnlyUser) throws SQLException{
 
         if(speciesType != null && speciesType.equals(FormalSpeciesType.speciesMatchSearch)){
@@ -517,13 +515,14 @@ public class DictionaryDbDriver {
 
         java.util.List<Object> parameters = new java.util.ArrayList<>(likeParameters);
         if(isBound && bOnlyUser){
-            parameters.add(new java.math.BigDecimal(user.getID().toString()));
+            // a long: PostgreSQL compares a bigint column with a numeric parameter by casting the column, using no index
+            parameters.add(new java.math.BigDecimal(user.getID().toString()).longValueExact());
         }
         PreparedStatement stmt = new BoundQuery(sql, parameters).prepare(con);
-        if(rowLimit > 0){
-            stmt.setMaxRows(rowLimit);
-        }
         try {
+            if(rowLimit > 0){
+                stmt.setMaxRows(rowLimit);
+            }
             ResultSet rset = stmt.executeQuery();
             if(speciesType.equals(FormalSpeciesType.compound)){
                 databaseSpecies = CompoundTable.table.getCompounds(rset, isBound);

@@ -7,7 +7,8 @@ import java.util.List;
 
 /**
  * A query whose values are bound, not written into its text: the SQL with a {@code ?} for each value, and the values in
- * placeholder order ({@code String} or {@code BigDecimal}).
+ * placeholder order. Keys are {@code Long}s: PostgreSQL compares a {@code bigint} column with a {@code numeric} parameter
+ * by casting the column, which uses no index.
  */
 public record BoundQuery(String sql, List<Object> parameters) {
 

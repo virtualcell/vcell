@@ -295,7 +295,8 @@ When converting a concatenated statement to bind parameters, keep what it matche
 - **`LIKE` patterns keep their escape character.** The dictionary searches bind their patterns
   (`DictionaryDbDriver.getDatabaseSpecies`: `UPPER(col) LIKE ? ESCAPE '/'`; `ReactStepTable.getUserReactionListQuery`:
   `upper(name) LIKE upper(?)`, no `ESCAPE`, so PostgreSQL's default, the backslash, still escapes and Oracle has
-  none) and their keys (`getReactionStepInfosQuery`), each returning a `BoundQuery`. A bound pattern matches the rows the
+  none) and their keys as `long`s (`getReactionStepInfosQuery`; a `numeric` bind would keep PostgreSQL off the key
+  indexes), each returning a `BoundQuery`. A bound pattern matches the rows the
   quoted literal matched: `DictionaryLikeBindingSqlTest` (Oracle_IT, both databases) compares the two forms for names and
   patterns with `'`, `%`, `_`, `\` and `/`.
 - **Dates are bound as text into the same conversion.** `TO_DATE(?, 'yyyy-MM-dd')` with the server-formatted date, so

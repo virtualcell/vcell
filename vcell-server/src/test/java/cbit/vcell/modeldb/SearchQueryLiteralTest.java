@@ -57,16 +57,16 @@ public class SearchQueryLiteralTest {
 				null, null, null));
 		ReactionQuerySpec byRole = new ReactionQuerySpec("%a%", atp, null, null, null, null);
 		BoundQuery query = ReactStepTable.table.getUserReactionListQuery(byRole, user, DatabaseSyntax.ORACLE);
-		assertEquals(List.of("%a%", new BigDecimal("123"), new BigDecimal("123"), new BigDecimal("123")),
+		assertEquals(List.of("%a%", 123L, 123L, 123L),
 				query.parameters());
 		ReactionQuerySpec anyParticipant = new ReactionQuerySpec("%b%", atp);
-		assertEquals(List.of("%b%", new BigDecimal("123"), new BigDecimal("123"), new BigDecimal("123")),
+		assertEquals(List.of("%b%", 123L, 123L, 123L),
 				ReactStepTable.table.getUserReactionListQuery(anyParticipant, user, DatabaseSyntax.ORACLE).parameters());
 
 		BoundQuery infos = ReactStepTable.table.getReactionStepInfosQuery(
 				new KeyValue[] { new KeyValue("7"), new KeyValue("8") }, user, DatabaseSyntax.POSTGRES);
 		assertTrue(infos.sql().contains("IN (?,?)"), infos.sql());
-		assertEquals(List.of(new BigDecimal("7"), new BigDecimal("8")), infos.parameters());
+		assertEquals(List.of(7L, 8L), infos.parameters());
 	}
 
 	@Test

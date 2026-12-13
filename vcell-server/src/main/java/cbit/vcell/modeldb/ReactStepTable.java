@@ -280,7 +280,7 @@ public BoundQuery getReactionStepInfosQuery(KeyValue[] rxIDs,User user, Database
 			sbForId.append(",");
 		}
 		sbForId.append("?");
-		parameters.add(new java.math.BigDecimal(rxIDs[i].toString()));
+		parameters.add(new java.math.BigDecimal(rxIDs[i].toString()).longValueExact());
 	}
 	sbForId.append("))");
 	//
@@ -366,7 +366,7 @@ public BoundQuery getUserReactionListQuery(ReactionQuerySpec rqs, User user, Dat
 		}
 		if(bHasDBspid){
 			bNeedsDBSpeciesTableArr[i] = true;
-			java.math.BigDecimal dbSpeciesKey = new java.math.BigDecimal(boundSpecies[i].getDBFormalSpeciesKey().toString());
+			Long dbSpeciesKey = new java.math.BigDecimal(boundSpecies[i].getDBFormalSpeciesKey().toString()).longValueExact();
 			subConditions.append("vc_species_sub.dbspeciesref = vc_dbspecies_sub.id AND (");
 			subConditions.append("vc_dbspecies_sub.compoundref IN (?) OR ");
 			subConditions.append("vc_dbspecies_sub.enzymeref IN (?) OR ");
@@ -449,7 +449,7 @@ public BoundQuery getUserReactionListQuery(ReactionQuerySpec rqs, User user, Dat
 			parameters.add(repWildCard);
 		}
 		if(typeWildCard != null){
-			java.math.BigDecimal typeKey = new java.math.BigDecimal(typeWildCard.getDBFormalSpeciesKey().toString());
+			Long typeKey = new java.math.BigDecimal(typeWildCard.getDBFormalSpeciesKey().toString()).longValueExact();
 			parameters.add(typeKey);
 			parameters.add(typeKey);
 			parameters.add(typeKey);
