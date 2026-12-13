@@ -13,7 +13,7 @@ import cbit.vcell.model.ReactionQuerySpec;
  * by a dictionary entry, or both, either for any participant or per role (reactant or flux, catalyst, product); the
  * two forms are exclusive, as {@code ReactionQuerySpec}'s two constructors are.
  *
- * <p>Of a dictionary entry the search uses only its id ({@code ReactStepTable.getSQLUserReactionListQuery} compares
+ * <p>Of a dictionary entry the search uses only its id ({@code ReactStepTable.getUserReactionListQuery} compares
  * {@code getDBFormalSpeciesKey()} with the bindings' entry references), so the server builds a placeholder entry that
  * carries the id alone.
  */

@@ -284,9 +284,10 @@ public class DictionaryDbDriver {
      * An ID search's value as a numeric SQL literal. IDs are database keys; anything that is not a number is refused
      * rather than placed in the query.
      */
-    static String numericIdLiteral(String id) {
+    /** The number an ID search compares with: a dictionary entry's id. */
+    static java.math.BigDecimal numericId(String id) {
         try {
-            return new java.math.BigDecimal(id.trim()).toPlainString();
+            return new java.math.BigDecimal(id.trim());
         } catch (RuntimeException e) {
             throw new IllegalArgumentException("An ID search needs a numeric ID.");
         }
@@ -381,69 +382,89 @@ public class DictionaryDbDriver {
 
 
         java.util.Vector<String> likeConditions = new java.util.Vector<String>();
+        // the values of the conditions, in placeholder order
+        java.util.List<Object> likeParameters = new java.util.ArrayList<>();
 
         if(speciesType.equals(FormalSpeciesType.compound)){
 
             if((restrictSearch & FormalSpeciesType.COMPOUND_ID) != 0){
-                likeConditions.add(" UPPER(" + CompoundTable.table.id.getQualifiedColName() + ") = " + numericIdLiteral(likeString));
+                likeConditions.add(" UPPER(" + CompoundTable.table.id.getQualifiedColName() + ") = ?");
+                likeParameters.add(numericId(likeString));
             }
             if((restrictSearch & FormalSpeciesType.COMPOUND_ALIAS) != 0){
-                likeConditions.add(" UPPER(" + CompoundAliasTable.table.name.getQualifiedColName() + ") LIKE " + DbDriver.sqlLiteral(likeString) + " ESCAPE '/'");
+                likeConditions.add(" UPPER(" + CompoundAliasTable.table.name.getQualifiedColName() + ") LIKE ? ESCAPE '/'");
+                likeParameters.add(likeString);
             }
             if((restrictSearch & FormalSpeciesType.COMPOUND_KEGGID) != 0){
-                likeConditions.add(" UPPER(" + CompoundTable.table.keggID.getQualifiedColName() + ") LIKE " + DbDriver.sqlLiteral(likeString) + " ESCAPE '/'");
+                likeConditions.add(" UPPER(" + CompoundTable.table.keggID.getQualifiedColName() + ") LIKE ? ESCAPE '/'");
+                likeParameters.add(likeString);
             }
             if((restrictSearch & FormalSpeciesType.COMPOUND_CASID) != 0){
-                likeConditions.add(" UPPER(" + CompoundTable.table.casID.getQualifiedColName() + ") LIKE " + DbDriver.sqlLiteral(likeString) + " ESCAPE '/'");
+                likeConditions.add(" UPPER(" + CompoundTable.table.casID.getQualifiedColName() + ") LIKE ? ESCAPE '/'");
+                likeParameters.add(likeString);
             }
             if((restrictSearch & FormalSpeciesType.COMPOUND_FORMULA) != 0){
-                likeConditions.add(" UPPER(" + CompoundTable.table.formula.getQualifiedColName() + ") LIKE " + DbDriver.sqlLiteral(likeString) + " ESCAPE '/'");
+                likeConditions.add(" UPPER(" + CompoundTable.table.formula.getQualifiedColName() + ") LIKE ? ESCAPE '/'");
+                likeParameters.add(likeString);
             }
 
         } else if(speciesType.equals(FormalSpeciesType.enzyme)){
 
             if((restrictSearch & FormalSpeciesType.ENZYME_ID) != 0){
-                likeConditions.add(" UPPER(" + EnzymeTable.table.id.getQualifiedColName() + ") = " + numericIdLiteral(likeString));
+                likeConditions.add(" UPPER(" + EnzymeTable.table.id.getQualifiedColName() + ") = ?");
+                likeParameters.add(numericId(likeString));
             }
             if((restrictSearch & FormalSpeciesType.ENZYME_ALIAS) != 0){
-                likeConditions.add(" UPPER(" + EnzymeAliasTable.table.name.getQualifiedColName() + ") LIKE " + DbDriver.sqlLiteral(likeString) + " ESCAPE '/'");
+                likeConditions.add(" UPPER(" + EnzymeAliasTable.table.name.getQualifiedColName() + ") LIKE ? ESCAPE '/'");
+                likeParameters.add(likeString);
             }
             if((restrictSearch & FormalSpeciesType.ENZYME_SYSNAME) != 0){
-                likeConditions.add(" UPPER(" + EnzymeTable.table.sysname.getQualifiedColName() + ") LIKE " + DbDriver.sqlLiteral(likeString) + " ESCAPE '/'");
+                likeConditions.add(" UPPER(" + EnzymeTable.table.sysname.getQualifiedColName() + ") LIKE ? ESCAPE '/'");
+                likeParameters.add(likeString);
             }
             if((restrictSearch & FormalSpeciesType.ENZYME_ECNUMBER) != 0){
-                likeConditions.add(" UPPER(" + EnzymeTable.table.ecNumber.getQualifiedColName() + ") LIKE " + DbDriver.sqlLiteral(likeString) + " ESCAPE '/'");
+                likeConditions.add(" UPPER(" + EnzymeTable.table.ecNumber.getQualifiedColName() + ") LIKE ? ESCAPE '/'");
+                likeParameters.add(likeString);
             }
             //if((restrictSearch & FormalSpeciesType.ENZYME_ECNUMBER) != 0){likeConditions.add(" UPPER("+EnzymeTable.table.ecNumber.getQualifiedColName() + ") LIKE " + "'EC "+likeString+"'");}
             if((restrictSearch & FormalSpeciesType.ENZYME_REACTION) != 0){
-                likeConditions.add(" UPPER(" + EnzymeTable.table.reaction.getQualifiedColName() + ") LIKE " + DbDriver.sqlLiteral(likeString) + " ESCAPE '/'");
+                likeConditions.add(" UPPER(" + EnzymeTable.table.reaction.getQualifiedColName() + ") LIKE ? ESCAPE '/'");
+                likeParameters.add(likeString);
             }
             if((restrictSearch & FormalSpeciesType.ENZYME_CASID) != 0){
-                likeConditions.add(" UPPER(" + EnzymeTable.table.casID.getQualifiedColName() + ") LIKE " + DbDriver.sqlLiteral(likeString) + " ESCAPE '/'");
+                likeConditions.add(" UPPER(" + EnzymeTable.table.casID.getQualifiedColName() + ") LIKE ? ESCAPE '/'");
+                likeParameters.add(likeString);
             }
 
         } else if(speciesType.equals(FormalSpeciesType.protein)){
 
             if((restrictSearch & FormalSpeciesType.PROTEIN_ID) != 0){
-                likeConditions.add(" UPPER(" + ProteinTable.table.id.getQualifiedColName() + ") = " + numericIdLiteral(likeString));
+                likeConditions.add(" UPPER(" + ProteinTable.table.id.getQualifiedColName() + ") = ?");
+                likeParameters.add(numericId(likeString));
             }
             if((restrictSearch & FormalSpeciesType.PROTEIN_ALIAS) != 0){
-                likeConditions.add(" UPPER(" + ProteinAliasTable.table.name.getQualifiedColName() + ") LIKE " + DbDriver.sqlLiteral(likeString) + " ESCAPE '/'");
+                likeConditions.add(" UPPER(" + ProteinAliasTable.table.name.getQualifiedColName() + ") LIKE ? ESCAPE '/'");
+                likeParameters.add(likeString);
             }
             if((restrictSearch & FormalSpeciesType.PROTEIN_ACCESSION) != 0){
-                likeConditions.add(" UPPER(" + ProteinTable.table.accessionNumber.getQualifiedColName() + ") LIKE " + DbDriver.sqlLiteral(likeString) + " ESCAPE '/'");
+                likeConditions.add(" UPPER(" + ProteinTable.table.accessionNumber.getQualifiedColName() + ") LIKE ? ESCAPE '/'");
+                likeParameters.add(likeString);
             }
             if((restrictSearch & FormalSpeciesType.PROTEIN_SWISSPROTID) != 0){
-                likeConditions.add(" UPPER(" + ProteinTable.table.swissProtEntryName.getQualifiedColName() + ") LIKE " + DbDriver.sqlLiteral(likeString) + " ESCAPE '/'");
+                likeConditions.add(" UPPER(" + ProteinTable.table.swissProtEntryName.getQualifiedColName() + ") LIKE ? ESCAPE '/'");
+                likeParameters.add(likeString);
             }
             if((restrictSearch & FormalSpeciesType.PROTEIN_ORGANISM) != 0){
-                likeConditions.add(" UPPER(" + ProteinTable.table.organism.getQualifiedColName() + ") LIKE " + DbDriver.sqlLiteral(likeString) + " ESCAPE '/'");
+                likeConditions.add(" UPPER(" + ProteinTable.table.organism.getQualifiedColName() + ") LIKE ? ESCAPE '/'");
+                likeParameters.add(likeString);
             }
             if((restrictSearch & FormalSpeciesType.PROTEIN_KEYWORD) != 0){
-                likeConditions.add(" UPPER(" + ProteinTable.table.keywords.getQualifiedColName() + ") LIKE " + DbDriver.sqlLiteral(likeString) + " ESCAPE '/'");
+                likeConditions.add(" UPPER(" + ProteinTable.table.keywords.getQualifiedColName() + ") LIKE ? ESCAPE '/'");
+                likeParameters.add(likeString);
             }
             if((restrictSearch & FormalSpeciesType.PROTEIN_DESCR) != 0){
-                likeConditions.add(" UPPER(" + ProteinTable.table.description.getQualifiedColName() + ") LIKE " + DbDriver.sqlLiteral(likeString) + " ESCAPE '/'");
+                likeConditions.add(" UPPER(" + ProteinTable.table.description.getQualifiedColName() + ") LIKE ? ESCAPE '/'");
+                likeParameters.add(likeString);
             }
         } else {
             throw new RuntimeException(speciesType.getName() + " Unsupported");
@@ -476,7 +497,7 @@ public class DictionaryDbDriver {
                         " AND " + SpeciesContextModelTable.table.speciesRef.getQualifiedColName() + " = " + SpeciesTable.table.id.getQualifiedColName() +
                         " AND " + SpeciesTable.table.dbSpeciesRef.getQualifiedColName() + " = " + DBSpeciesTable.table.id.getQualifiedColName() +
                         " AND " + SpeciesContextModelTable.table.modelRef.getQualifiedColName() + " = " + ModelTable.table.id.getQualifiedColName() +
-                        " AND " + ModelTable.table.ownerRef.getQualifiedColName() + " = " + user.getID();
+                        " AND " + ModelTable.table.ownerRef.getQualifiedColName() + " = ?";
             }
         }
 
@@ -494,12 +515,16 @@ public class DictionaryDbDriver {
 
         DBFormalSpecies[] databaseSpecies = null;
 
-        Statement stmt = con.createStatement();
+        java.util.List<Object> parameters = new java.util.ArrayList<>(likeParameters);
+        if(isBound && bOnlyUser){
+            parameters.add(new java.math.BigDecimal(user.getID().toString()));
+        }
+        PreparedStatement stmt = new BoundQuery(sql, parameters).prepare(con);
         if(rowLimit > 0){
             stmt.setMaxRows(rowLimit);
         }
         try {
-            ResultSet rset = stmt.executeQuery(sql);
+            ResultSet rset = stmt.executeQuery();
             if(speciesType.equals(FormalSpeciesType.compound)){
                 databaseSpecies = CompoundTable.table.getCompounds(rset, isBound);
             } else if(speciesType.equals(FormalSpeciesType.enzyme)){
@@ -801,11 +826,11 @@ public class DictionaryDbDriver {
      * Creation date: (4/18/2003 10:23:37 AM)
      */
     public ReactionStepInfo[] getReactionStepInfos(Connection con, User user, KeyValue reactionStepKeys[]) throws SQLException{
-        String sql = ReactStepTable.table.getSQLReactionStepInfosQuery(reactionStepKeys, user, dbSyntax);
-        Statement stmt = con.createStatement();
+        BoundQuery query = ReactStepTable.table.getReactionStepInfosQuery(reactionStepKeys, user, dbSyntax);
+        PreparedStatement stmt = query.prepare(con);
         Vector<ReactionStepInfo> reactionStepInfoList = new Vector<>();
         try {
-            ResultSet rset = stmt.executeQuery(sql);
+            ResultSet rset = stmt.executeQuery();
             while (rset.next()) {
                 java.math.BigDecimal rxID = rset.getBigDecimal(ReactStepTable.table.id.toString());
                 KeyValue rxKey = new KeyValue(rxID);
@@ -835,12 +860,12 @@ public class DictionaryDbDriver {
      */
     public ReactionDescription[] getUserReactionDescriptions(Connection con, User user, ReactionQuerySpec reactionQuerySpec) throws SQLException{
 
-        String sql = ReactStepTable.table.getSQLUserReactionListQuery(reactionQuerySpec, user, dbSyntax);
+        BoundQuery query = ReactStepTable.table.getUserReactionListQuery(reactionQuerySpec, user, dbSyntax);
 
         ReactionDescription[] rxArr = null;
 
-        try (Statement stmt = con.createStatement()) {
-            ResultSet rset = stmt.executeQuery(sql);
+        try (PreparedStatement stmt = query.prepare(con)) {
+            ResultSet rset = stmt.executeQuery();
             rxArr = ReactStepTable.table.getUserReactionList(rset);
         }
         return rxArr;

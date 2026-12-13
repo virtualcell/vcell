@@ -1,5 +1,8 @@
 package cbit.vcell.modeldb;
 
+import cbit.vcell.dictionary.CompoundInfo;
+import cbit.vcell.dictionary.FormalCompound;
+import cbit.vcell.model.DBFormalSpecies;
 import cbit.vcell.model.ReactionQuerySpec;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -8,6 +11,8 @@ import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.SpecialUser;
 import org.vcell.util.document.User;
 
+import java.math.BigDecimal;
+import java.util.List;
 import java.util.TreeMap;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -16,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Search values a client supplies stay inside SQL string literals or are refused, and test-suite operations other than
+ * Search values a client supplies are bound parameters, never part of the query text, and test-suite operations other than
  * finding a model's geometry need the test account or an administrator listed in the database.
  */
 @Tag("Fast")
@@ -30,26 +35,47 @@ public class SearchQueryLiteralTest {
 	}
 
 	@Test
-	public void reactionSearchStringsStayInsideLiterals() {
+	public void reactionSearchValuesAreBoundNotWritten() {
 		User user = new User("someone", new KeyValue("17"));
 		ReactionQuerySpec byParticipant = new ReactionQuerySpec(HOSTILE, null, HOSTILE, null, HOSTILE, null);
 		ReactionQuerySpec byWildCard = new ReactionQuerySpec(HOSTILE, null);
 		for (ReactionQuerySpec spec : new ReactionQuerySpec[] { byParticipant, byWildCard }) {
 			for (DatabaseSyntax syntax : DatabaseSyntax.values()) {
-				String sql = ReactStepTable.table.getSQLUserReactionListQuery(spec, user, syntax);
-				assertTrue(sql.contains("'x'') OR 1=1 OR ('''"), "the value is quoted with its quotes doubled: " + sql);
-				assertFalse(outsideLiterals(sql).contains("1=1"), "nothing of the value reaches the query structure: " + sql);
+				BoundQuery query = ReactStepTable.table.getUserReactionListQuery(spec, user, syntax);
+				assertFalse(query.sql().contains("1=1"), "nothing of the value is in the query's text: " + query.sql());
+				assertEquals(query.sql().chars().filter(c -> c == '?').count(), query.parameters().size(),
+						"one value per placeholder: " + query.sql());
+				assertTrue(query.parameters().stream().allMatch(HOSTILE::equals), query.parameters().toString());
 			}
 		}
 	}
 
 	@Test
+	public void boundSpeciesAndReactionIdsAreBound() {
+		User user = new User("someone", new KeyValue("17"));
+		DBFormalSpecies atp = new FormalCompound(new KeyValue("123"), new CompoundInfo("C00002", new String[] { "ATP" },
+				null, null, null));
+		ReactionQuerySpec byRole = new ReactionQuerySpec("%a%", atp, null, null, null, null);
+		BoundQuery query = ReactStepTable.table.getUserReactionListQuery(byRole, user, DatabaseSyntax.ORACLE);
+		assertEquals(List.of("%a%", new BigDecimal("123"), new BigDecimal("123"), new BigDecimal("123")),
+				query.parameters());
+		ReactionQuerySpec anyParticipant = new ReactionQuerySpec("%b%", atp);
+		assertEquals(List.of("%b%", new BigDecimal("123"), new BigDecimal("123"), new BigDecimal("123")),
+				ReactStepTable.table.getUserReactionListQuery(anyParticipant, user, DatabaseSyntax.ORACLE).parameters());
+
+		BoundQuery infos = ReactStepTable.table.getReactionStepInfosQuery(
+				new KeyValue[] { new KeyValue("7"), new KeyValue("8") }, user, DatabaseSyntax.POSTGRES);
+		assertTrue(infos.sql().contains("IN (?,?)"), infos.sql());
+		assertEquals(List.of(new BigDecimal("7"), new BigDecimal("8")), infos.parameters());
+	}
+
+	@Test
 	public void idSearchAcceptsOnlyNumbers() {
-		assertEquals("123", DictionaryDbDriver.numericIdLiteral("123"));
-		assertEquals("123", DictionaryDbDriver.numericIdLiteral(" 123 "));
-		assertThrows(IllegalArgumentException.class, () -> DictionaryDbDriver.numericIdLiteral("0 OR 1=1"));
-		assertThrows(IllegalArgumentException.class, () -> DictionaryDbDriver.numericIdLiteral("1; DROP TABLE x"));
-		assertThrows(IllegalArgumentException.class, () -> DictionaryDbDriver.numericIdLiteral("'1'"));
+		assertEquals(new BigDecimal("123"), DictionaryDbDriver.numericId("123"));
+		assertEquals(new BigDecimal("123"), DictionaryDbDriver.numericId(" 123 "));
+		assertThrows(IllegalArgumentException.class, () -> DictionaryDbDriver.numericId("0 OR 1=1"));
+		assertThrows(IllegalArgumentException.class, () -> DictionaryDbDriver.numericId("1; DROP TABLE x"));
+		assertThrows(IllegalArgumentException.class, () -> DictionaryDbDriver.numericId("'1'"));
 	}
 
 	private static TreeMap<SpecialUser.SPECIAL_CLAIM, TreeMap<User, String>> adminsAre(User... admins) {
