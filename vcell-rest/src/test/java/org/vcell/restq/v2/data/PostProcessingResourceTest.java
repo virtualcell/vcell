@@ -823,6 +823,58 @@ public class PostProcessingResourceTest {
 
     // ------------------------------------------------------------------ caps
 
+    /**
+     * P1 over its caps answers its {@code 413} from the catalogue, before reading a statistic's values (one dataset per
+     * post-processing time: minutes on a run of ~16k times): the whole catalogue over {@code json-max-values}, and a
+     * page when one page cannot carry one time. Under the caps the answer is unchanged. Negative control: the same
+     * spy sees the statistics read for the request under the caps.
+     */
+    @Test
+    public void p1OverItsCapsIs413WithoutReadingTheStatistics() throws Exception {
+        KeyValue sim = bobsSimulation();
+        String whole = as(Caller.BOB).get(info(sim)).then().statusCode(200).extract().asString();
+        PostProcessingInfo dto = objectMapper.readValue(whole, PostProcessingInfo.class);
+        long statistics = dto.statistics().stream().mapToLong(s -> s.values().size()).sum();
+        int channels = dto.statistics().size();
+        int times = dto.times().size();
+        assertTrue(statistics > 0 && statistics == (long) channels * times, "fixture: " + channels + " x " + times);
+        java.util.function.Supplier<Long> statisticsReads = () -> storage.postProcessingOperations.stream()
+                .filter(op -> op instanceof DataOperation.DataProcessingOutputInfoOP i && i.shouldIncludeStatValuesInInfo())
+                .count();
+        java.util.function.Supplier<Long> catalogueReads = () -> storage.postProcessingOperations.stream()
+                .filter(op -> op instanceof DataOperation.DataProcessingOutputInfoOP i && !i.shouldIncludeStatValuesInInfo())
+                .count();
+        try {
+            // the whole catalogue over json-max-values: the 413 it answered after the read, without the read
+            storage.postProcessingOperations.clear();
+            store.setPostProcessingLimitsForTesting(1L << 40, 1L << 40, statistics - 1);
+            Response r = as(Caller.BOB).get(info(sim));
+            assertProblem(r, 413, ProblemType.TOO_LARGE);
+            assertTrue(r.path("detail").toString().contains("have " + statistics + " statistic values, more than the "
+                    + (statistics - 1)), r.asString());
+            assertEquals(0L, statisticsReads.get(), "no statistic's values read for the 413");
+            assertEquals(1L, catalogueReads.get(), "the catalogue read for it");
+
+            // a page that cannot carry one time (the times and one value of each statistic)
+            storage.postProcessingOperations.clear();
+            store.setPostProcessingLimitsForTesting(1L << 40, 1L << 40, (long) times + channels - 1);
+            r = as(Caller.BOB).get(info(sim) + "?" + PostProcessingMapper.STATISTICS_FROM_PARAM + "=0");
+            assertProblem(r, 413, ProblemType.TOO_LARGE);
+            assertTrue(r.path("detail").toString().contains("more than one response may page through"), r.asString());
+            assertEquals(0L, statisticsReads.get(), "no statistic's values read for the page's 413");
+
+            // negative control: under the caps, the statistics are read (the spy sees them) and the answer is unchanged
+            storage.postProcessingOperations.clear();
+            store.setPostProcessingLimitsForTesting(1L << 40, 1L << 40, statistics);
+            String again = as(Caller.BOB).get(info(sim)).then().statusCode(200).extract().asString();
+            assertEquals(dto, objectMapper.readValue(again, PostProcessingInfo.class));
+            assertEquals(1L, statisticsReads.get(), "the statistics read once under the caps");
+        } finally {
+            store.setPostProcessingLimitsForTesting(null, null, null);
+        }
+        assertReservationsReleased();
+    }
+
     @Test
     public void overTheCapsIs413() throws Exception {
         KeyValue sim = bobsSimulation();
