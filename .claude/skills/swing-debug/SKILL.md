@@ -54,6 +54,23 @@ it did without `windows` or a log grep. Then wait for the state you need:
 | a person signing in | `wait --session signedIn --timeout 600000`; `session` reads it from the client, not the UI |
 | `tab`, `row`, `combo`, `settext` | `idle` |
 
+**Dialogs.** `dialogs --compact` reads every open dialog as a person does: id, title, message and
+buttons. `answer <dialog> <button>` presses a button in ONE dialog, by its id or unique title,
+so two dialogs that each have an OK are never confused. Don't use `click text=OK` for this.
+An act that opens a modal dialog and waits inside it (a vetoed `setcell` shows its error from
+inside the table model) returns at once with `"pending":true`, plus the dialog in
+`blockedBy` with its message. Read it, `answer` it, and the act finishes. The bridge never
+hangs on a dialog any more; if the event thread is truly stuck, a request returns 503 within
+30 s naming where it is stuck.
+
+**Switch negative controls without a relaunch.** `sysprop vcell.desktop.dataV2.nonSpatial false`
+flips a feature switch in the running client and reports the old value. A relaunch would lose
+Jim's sign-in. Only `vcell.desktop.*`, `vcell.fieldViewer.enabled` and `vcell.fenics.enabled`
+are allowed. It only bites where the client reads the switch per use (the v2 data groups do);
+a switch read once at connect needs a reconnect. Put it back afterwards. Example: on a
+signed-out dev client, a published ODE result opens with the switch on and fails with "Sign
+in to view these results" with it off.
+
 Already there, and underused: `choosefile <chooser> <path>` answers Open **and** Save dialogs (an
 export ends in one); `tab <pane> "Title"` rather than an index; `click text=OK` resolves in the
 active window first; `find` returns `id`, `enabled` and `selected`, so don't re-dump the tree to

@@ -69,6 +69,16 @@ bridge.sh idle                                                              # af
 `wait --matches REGEX` matches text exactly where `--contains` can't: `--matches '^Signed in as '`
 is false on "Not signed in".
 
+An action that opens a modal dialog and waits inside it returns at once, with `"pending":true`
+and the dialog in `blockedBy`. Answer it by dialog, not by label:
+
+```bash
+bridge.sh setcell name=SpeciesTable 0 0 "1 bad name"    # -> pending, blockedBy c12 "Error" + message
+bridge.sh dialogs --compact                             # every open dialog: id, title, message, buttons
+bridge.sh answer c12 OK                                 # that dialog's OK, even if another has one too
+bridge.sh sysprop vcell.desktop.dataV2.nonSpatial false # flip a switch in place (negative control)
+```
+
 ## Addressing things
 
 **Scope first.** `--window W` on `tree`, `find` and `wait` (and a window argument on `menu`,

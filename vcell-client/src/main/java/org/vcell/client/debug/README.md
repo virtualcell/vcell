@@ -23,6 +23,12 @@ tooling gets for free.
   `VCELL_DEBUG_BRIDGE=true`). A normal production launch is completely unaffected.
 - **Loopback only.** Binds to `127.0.0.1`, never reachable off the machine.
 - **Never fatal.** Startup/handler failures are logged, never propagated.
+- **Never stuck.** A request never waits on the event thread for good. An action that opens a
+  modal dialog and waits in it returns `"pending":true` with the dialog. A request the event
+  thread doesn't run within 30 s gets a 503 naming where the thread is busy.
+- **`/sysprop` is allowlisted.** It reads and sets only the client feature switches
+  (`vcell.desktop.*`, `vcell.fieldViewer.enabled`, `vcell.fenics.enabled`), never the API host,
+  paths or the bridge's own settings. Each change is logged at WARN.
 
 ## Enable
 
@@ -157,6 +163,9 @@ their reply:
 | `GET /key?path=&key=` | Send a key, named as `KeyStroke.getKeyStroke` names it (`ENTER`, `ESCAPE`, `SPACE`, `DOWN`, `shift TAB`, `ctrl F`), to a component (`path=focus` or none: the focus owner) as pressed / typed / released **events dispatched inside the client** — never a real keystroke, which would go to whatever application is in front. Key bindings all run (a default button's Enter, Escape, list arrows, Space on a button). Tab moves real focus only while the window has it; use `/focusOrder` for where it goes. JSON `{sent, to, focusOwner, windowFocused}` |
 | `GET /selectList?path=&items=` | select list items by displayed label (comma-separated); `lo-hi` selects a position range. On a list drawn as **check boxes** it ticks the items instead, since selecting a row ticks nothing there. `path` may name the list or a component it is inside |
 | `GET /checkList?path=&items=&checked=true\|false` | tick (default) or untick items of a list drawn as check boxes (VCell's `CheckBoxScrollList`: the export dialog's variable list), by a press and release in each row whose box is not already as asked — those lists toggle on the mouse press. JSON `{"ok", "changed", "unchanged", "missing", "checked": [indices]}`. The `list` block in `/tree` reports `checked` for such lists |
+| `GET /dialogs[?compact]` | the open dialogs (popups excluded), oldest first: `{"dialogs":[{"id","title","class","modal","active","owner","message","buttons":[{"id","text","enabled","default"}]}]}`. `message` is a `JOptionPane`'s message, else the dialog's labels and read-only text, capped at 2000 characters. `compact` gives one block per dialog |
+| `GET /answer?dialog=<id\|title>&button=<label>` | press a button in ONE dialog: the dialog is an id or a title (exact, else a fragment, which must match only one open dialog), and the button its label (exact, else ignoring case). Anything ambiguous, missing or disabled is a 400 naming what is there. Fire-and-forget like `/click`; it is an action, so the reply lists `closedWindows` |
+| `GET /sysprop[?key=K[&value=V\|&clear=true]]` | read, set or clear one allowed JVM system property. Setting replies `{"key","old","value","changed"}`. With no key it lists the allowed properties that are set. A key outside the allowlist is a 400 |
 | `GET /log[?lines=N]` | text/plain tail (default 200 lines) of the client's real log — VCell redirects System.out/err to `<vcellHome>/logs/vcellrun_<site>.log`, so exceptions never appear on the launcher's stdout |
 
 Buttons/checkboxes are clicked via `doClick()` posted with `invokeLater` (no

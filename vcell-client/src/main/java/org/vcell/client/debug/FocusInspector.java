@@ -4,10 +4,8 @@ import javax.swing.*;
 import javax.swing.text.JTextComponent;
 import java.awt.*;
 import java.awt.event.KeyEvent;
-import java.lang.reflect.InvocationTargetException;
 import java.util.*;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 /**
@@ -269,24 +267,6 @@ final class FocusInspector {
 	}
 
 	private static <T> T onEdt(Supplier<T> supplier) {
-		if (SwingUtilities.isEventDispatchThread()) return supplier.get();
-		AtomicReference<T> result = new AtomicReference<>();
-		AtomicReference<Throwable> error = new AtomicReference<>();
-		try {
-			SwingUtilities.invokeAndWait(() -> {
-				try {
-					result.set(supplier.get());
-				} catch (Throwable t) {
-					error.set(t);
-				}
-			});
-		} catch (InterruptedException e) {
-			Thread.currentThread().interrupt();
-			throw new RuntimeException("interrupted waiting on the Swing thread", e);
-		} catch (InvocationTargetException e) {
-			throw new RuntimeException(e.getCause());
-		}
-		if (null != error.get()) throw new RuntimeException(error.get());
-		return result.get();
+		return SwingInspector.onEdt(supplier); // bounded: never holds a bridge thread on a stuck event thread
 	}
 }

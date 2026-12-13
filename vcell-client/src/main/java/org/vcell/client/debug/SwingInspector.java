@@ -27,11 +27,9 @@ import java.awt.event.FocusListener;
 import java.awt.event.InputEvent;
 import java.awt.image.BufferedImage;
 import java.io.File;
-import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
 import java.util.LinkedList;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 import javax.imageio.ImageIO;
@@ -2284,7 +2282,7 @@ public final class SwingInspector {
 		return drawn instanceof AbstractButton && ((AbstractButton) drawn).isSelected();
 	}
 
-	private static String jsonStrings(List<String> values) {
+	static String jsonStrings(List<String> values) {
 		StringBuilder sb = new StringBuilder("[");
 		for (int i = 0; i < values.size(); i++) {
 			sb.append(i > 0 ? "," : "").append('"').append(escape(values.get(i))).append('"');
@@ -2451,6 +2449,8 @@ public final class SwingInspector {
 		if (!(c instanceof JComboBox)) {
 			return false;
 		}
+		// find the item first, select it second: a selection listener may open a modal dialog, and the recording
+		// must contain the step even though the selection does not come back here until that dialog is answered
 		Integer picked = onEdt(() -> {
 			JComboBox<?> cb = (JComboBox<?>) c;
 			int fallback = -1;
@@ -2460,23 +2460,24 @@ public final class SwingInspector {
 					continue;
 				}
 				if (label.equalsIgnoreCase(item)) {
-					cb.setSelectedIndex(i);
 					return i;
 				}
 				if (fallback < 0 && label.toLowerCase().startsWith(item.toLowerCase())) {
 					fallback = i;
 				}
 			}
-			if (fallback >= 0) {
-				cb.setSelectedIndex(fallback);
-			}
 			return fallback;
 		});
-		if (picked != null && picked >= 0) {
-			UiRecorder.noteSelectCombo(c, picked, item);
-			return true;
+		if (picked == null || picked < 0) {
+			return false;
 		}
-		return false;
+		UiRecorder.noteSelectCombo(c, picked, item);
+		final int index = picked;
+		onEdt(() -> {
+			((JComboBox<?>) c).setSelectedIndex(index);
+			return null;
+		});
+		return true;
 	}
 
 	/**
@@ -2506,33 +2507,44 @@ public final class SwingInspector {
 		if (!(c instanceof JTable)) {
 			return false;
 		}
-		Boolean ok = onEdt(() -> {
-			JTable t = (JTable) c;
-			if (row < 0 || row >= t.getRowCount() || column < 0 || column >= t.getColumnCount()) {
-				return false;
-			}
-			if (!t.isCellEditable(row, column)) {
-				return false;
-			}
-			Object typed = value;
-			Class<?> columnClass = t.getColumnClass(column);
-			if (columnClass == Boolean.class || columnClass == Boolean.TYPE) {
-				typed = Boolean.valueOf("true".equalsIgnoreCase(value) || "1".equals(value));
-			} else if (columnClass != String.class && columnClass != Object.class) {
-				Object item = comboItemMatching(t, row, column, value);
-				if (item != null) {
-					typed = item;
+		final JTable table = (JTable) c;
+		// read before the edit: an edit that opens a modal dialog does not come back here until it is answered
+		final String[] noted = onEdt(() -> (row >= 0 && row < table.getRowCount() && column >= 0
+				&& column < table.getColumnCount())
+						? new String[] { table.getColumnCount() > 0 ? cellText(table, row, 0) : null, table.getColumnName(column) }
+						: null);
+		Boolean ok;
+		try {
+			ok = onEdt(() -> {
+				JTable t = (JTable) c;
+				if (row < 0 || row >= t.getRowCount() || column < 0 || column >= t.getColumnCount()) {
+					return false;
 				}
+				if (!t.isCellEditable(row, column)) {
+					return false;
+				}
+				Object typed = value;
+				Class<?> columnClass = t.getColumnClass(column);
+				if (columnClass == Boolean.class || columnClass == Boolean.TYPE) {
+					typed = Boolean.valueOf("true".equalsIgnoreCase(value) || "1".equals(value));
+				} else if (columnClass != String.class && columnClass != Object.class) {
+					Object item = comboItemMatching(t, row, column, value);
+					if (item != null) {
+						typed = item;
+					}
+				}
+				t.setValueAt(typed, row, column);
+				return true;
+			});
+		} catch (BlockedByModal pending) {
+			// the edit happened and its model is showing a dialog (a veto): a recording must still contain it
+			if (noted != null) {
+				UiRecorder.noteSetCell(c, row, noted[0], column, noted[1], value);
 			}
-			t.setValueAt(typed, row, column);
-			return true;
-		});
-		if (Boolean.TRUE.equals(ok)) {
-			final JTable t = (JTable) c;
-			String rowText = onEdt(() ->
-					(t.getColumnCount() > 0 && row < t.getRowCount())
-							? cellText(t, row, 0) : null);
-			UiRecorder.noteSetCell(c, row, rowText, column, t.getColumnName(column), value);
+			throw pending;
+		}
+		if (Boolean.TRUE.equals(ok) && noted != null) {
+			UiRecorder.noteSetCell(c, row, noted[0], column, noted[1], value);
 		}
 		return Boolean.TRUE.equals(ok);
 	}
@@ -3415,26 +3427,113 @@ public final class SwingInspector {
 		if (SwingUtilities.isEventDispatchThread()) {
 			return supplier.get();
 		}
-		final AtomicReference<T> result = new AtomicReference<>();
-		final AtomicReference<Throwable> error = new AtomicReference<>();
-		try {
-			SwingUtilities.invokeAndWait(() -> {
-				try {
-					result.set(supplier.get());
-				} catch (Throwable t) {
-					error.set(t);
+		// Not invokeAndWait: when the task reaches app code that opens a modal dialog (a vetoed table edit shows
+		// one from inside setValueAt), the task runs that dialog's event loop and returns only when someone answers
+		// it - and invokeAndWait would hold this bridge thread, and so the caller, until then. Instead, notice the
+		// new modal dialog and let the caller have it (BlockedByModal); the task finishes when the dialog closes.
+		java.util.Set<Window> modalsBefore = showingModals();
+		// Only a task that has STARTED can be the one inside a new modal dialog: one still queued is waiting behind
+		// something else (a progress popup's own work), and must not be blamed for that dialog.
+		java.util.concurrent.atomic.AtomicBoolean started = new java.util.concurrent.atomic.AtomicBoolean();
+		java.util.concurrent.FutureTask<T> task = new java.util.concurrent.FutureTask<>(() -> {
+			started.set(true);
+			return supplier.get();
+		});
+		SwingUtilities.invokeLater(task);
+		long start = System.nanoTime();
+		long blockedSince = 0;
+		while (true) {
+			try {
+				return task.get(POLL_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+			} catch (java.util.concurrent.TimeoutException e) {
+				long now = System.nanoTime();
+				Window modal = started.get() ? newModal(modalsBefore) : null;
+				if (modal == null) {
+					blockedSince = 0;
+				} else if (blockedSince == 0) {
+					blockedSince = now;
+				} else if (now - blockedSince >= MODAL_GRACE_MS * 1_000_000L) {
+					throw new BlockedByModal(modal);
 				}
-			});
-		} catch (InterruptedException e) {
-			Thread.currentThread().interrupt();
-			throw new RuntimeException("interrupted waiting on EDT", e);
-		} catch (InvocationTargetException e) {
-			throw new RuntimeException(e.getCause());
+				if (now - start >= EDT_LIMIT_MS * 1_000_000L) {
+					throw new EdtBusy(EDT_LIMIT_MS, started.get());
+				}
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+				throw new RuntimeException("interrupted waiting on EDT", e);
+			} catch (java.util.concurrent.ExecutionException e) {
+				throw new RuntimeException(e.getCause());
+			}
 		}
-		if (error.get() != null) {
-			throw new RuntimeException(error.get());
+	}
+
+	/** How often a caller waiting on the event thread looks for a modal dialog the task opened. */
+	private static final long POLL_MS = 50;
+	/** How long a new modal dialog must be showing, with the task still not done, before the caller gives up waiting. */
+	private static final long MODAL_GRACE_MS = 300;
+	/** The longest any request waits for the event thread: past it, the event thread is stuck, and the reply says so. */
+	static final long EDT_LIMIT_MS = 30_000;
+
+	/**
+	 * The event-thread task opened a modal dialog and is inside it, waiting for an answer. Not a failure: an action
+	 * reports it as pending, with the dialog, so the caller can read it and answer it ({@code /dialogs}, {@code /answer}).
+	 */
+	static final class BlockedByModal extends RuntimeException {
+		final transient Window dialog;
+
+		BlockedByModal(Window dialog) {
+			super("waiting for a modal dialog to be answered", null, false, false);
+			this.dialog = dialog;
 		}
-		return result.get();
+	}
+
+	/**
+	 * A request did not finish within {@link #EDT_LIMIT_MS}: either the event thread never got to it (busy, or stuck,
+	 * with something else) or it started and is still running - in which case it may yet take effect, so a caller
+	 * must not simply retry it.
+	 */
+	static final class EdtBusy extends RuntimeException {
+		EdtBusy(long ms, boolean started) {
+			super((started ? "this request started on the event thread but has not finished within " + ms
+					+ " ms; it is still running and may yet take effect - don't repeat it blindly. The event thread is in: "
+					: "the event thread did not start this request within " + ms + " ms; it is busy in: ") + edtTop(),
+					null, false, false);
+		}
+	}
+
+	/** The top of the event thread's stack, to say what it is doing instead. */
+	static String edtTop() {
+		for (java.util.Map.Entry<Thread, StackTraceElement[]> e : Thread.getAllStackTraces().entrySet()) {
+			if (e.getKey().getName().startsWith("AWT-EventQueue")) {
+				StringBuilder sb = new StringBuilder();
+				StackTraceElement[] st = e.getValue();
+				for (int i = 0; i < Math.min(6, st.length); i++) {
+					sb.append(i == 0 ? "" : " < ").append(st[i]);
+				}
+				return sb.toString();
+			}
+		}
+		return "(no event thread found)";
+	}
+
+	/** The modal dialogs showing now. Safe off the event thread: it only reads. */
+	static java.util.Set<Window> showingModals() {
+		java.util.Set<Window> out = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+		for (Window w : Window.getWindows()) {
+			if (w instanceof java.awt.Dialog && ((java.awt.Dialog) w).isModal() && w.isShowing()) {
+				out.add(w);
+			}
+		}
+		return out;
+	}
+
+	private static Window newModal(java.util.Set<Window> before) {
+		for (Window w : showingModals()) {
+			if (!before.contains(w)) {
+				return w;
+			}
+		}
+		return null;
 	}
 
 	private static void comma(StringBuilder sb) {
