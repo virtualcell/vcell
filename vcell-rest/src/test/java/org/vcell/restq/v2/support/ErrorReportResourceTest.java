@@ -171,7 +171,8 @@ public class ErrorReportResourceTest {
             List<Mail> sent = mailbox.getMailsSentTo("VCell_Support@uchc.edu");
             assertEquals(1, sent.size(), "one email to VCell support");
             assertEquals(ErrorReportMailer.SUBJECT, sent.get(0).getSubject());
-            assertEquals("vcellserver", sent.get(0).getFrom(), "v0's sender (ContactUsRestlet)");
+            assertEquals("\"vcellserver\" <VCell_Support@uchc.edu>", sent.get(0).getFrom(),
+                    "v0's sender name (ContactUsRestlet) on the support address");
             assertEquals(expected, sent.get(0).getText());
         }
         assertTrue(mailbox.getMailsSentTo("VCell_Support@uchc.edu").get(0).getText().contains("Client log"),
@@ -309,7 +310,7 @@ public class ErrorReportResourceTest {
     static ErrorReportMailer mailerAnswering(io.smallrye.mutiny.Uni<Void> answer, java.time.Duration timeout) {
         ErrorReportMailer m = new ErrorReportMailer();
         m.to = "VCell_Support@uchc.edu";
-        m.from = "vcellserver";
+        m.from = ErrorReportMailer.DEFAULT_FROM;
         m.sendTimeout = timeout;
         m.mailer = mails -> answer;
         return m;
