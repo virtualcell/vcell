@@ -61,15 +61,10 @@ import java.awt.image.BaseMultiResolutionImage;
 import java.awt.image.BufferedImage;
 import java.awt.event.ActionListener;
 import java.awt.event.MouseEvent;
-import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStreamReader;
-import java.net.HttpURLConnection;
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.net.URL;
-import java.text.DecimalFormat;
 import java.text.SimpleDateFormat;
 import java.util.*;
 
@@ -79,7 +74,6 @@ import java.util.*;
 @SuppressWarnings("serial")
 public class DocumentWindow extends LWTopFrame implements TopLevelWindow, ReconnectListener {
 
-    private static final String notificationsUrl = "https://vcell.org/webstart/VCell_alert/VCell_Alert.html";
     private final ChildWindowManager childWindowManager;
 
     private JMenuItem ivjAbout_BoxMenuItem = null;
@@ -144,7 +138,7 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
     private JPanel windowButtons = null; // the welcome window's and the Model Explorer's
     private JMenuItem jMenuItemPermissions = null;
     private JLabel warningText = null;
-    private JLabel iconText = null;
+    private NoticeIndicator noticeIndicator = null;
     private JDialog viewSpeciesDialog = null;
 
     private JMenuItem exportedDataViewer = null;
@@ -284,14 +278,6 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
 
         @Override
         public void mouseReleased(MouseEvent e) {
-            if (e.getSource() == DocumentWindow.this.getIconBar()) {
-                //	PopupGenerator.showInfoDialog(DocumentWindow.this, "VCell admin notification message");
-
-                DialogUtils.browserLauncher(DocumentWindow.this, notificationsUrl, "Please visit '" + notificationsUrl + "' for server administrator notifications.");
-
-//	PopupGenerator.browserLauncher(this, BeanUtils.getDynamicClientProperties().getProperty(PropertyLoader.VC_TUT_PERMISSION_URL),
-//		"Please visit "+BeanUtils.getDynamicClientProperties().getProperty(PropertyLoader.VC_TUT_PERMISSION_URL)+" for instructions on how to change permissions to your Model");
-            }
         }
 
     }
@@ -1241,7 +1227,7 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
                 gbc.gridx = gridx;
                 gbc.gridy = 0;
                 gbc.insets = new Insets(2, 5, 2, 10);
-                this.ivjStatusBarPane.add(this.getIconBar(), gbc);
+                this.ivjStatusBarPane.add(this.getNoticeIndicator(), gbc);
 
                 gridx++;
                 gbc = new GridBagConstraints();
@@ -1397,168 +1383,12 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
         return this.warningText;
     }
 
-    private String iconTextString = "Administrator Notification";
-    private String iconToolTipString = "View VCell Administrator Notification";
-    private Color darkRed = new Color(139, 0, 0);
-    public JLabel getIconBar() {
-        if (this.iconText == null) {
-            try {
-                this.iconText = new JLabel();
-                this.iconText.setName("IconBarLabel");
-                this.iconText.setIcon(VCellIcons.noteRedIcon);
-                this.iconText.setText(iconTextString);
-                this.iconText.setForeground(darkRed);
-                this.iconText.setHorizontalTextPosition(SwingConstants.RIGHT);
-                this.iconText.setToolTipText(iconToolTipString);
-            } catch (java.lang.Throwable ivjExc) {
-                this.handleException(ivjExc);
-            }
-        }
-        return this.iconText;
+    // VCell's notices (the administrators' notice, a version mismatch), while there are any: in the status bar, after
+    // the sign-in
+    private NoticeIndicator getNoticeIndicator() {
+        if (null == this.noticeIndicator) this.noticeIndicator = new NoticeIndicator("DocumentWindowNotices");
+        return this.noticeIndicator;
     }
-
-    private void checkForNotifications() {
-        new SwingWorker<Integer, Void>() {
-
-            @Override
-            protected Integer doInBackground() {
-                int code = HttpURLConnection.HTTP_BAD_REQUEST;
-                try {
-                    URL u = new URL(notificationsUrl);
-                    HttpURLConnection huc = (HttpURLConnection) u.openConnection();
-                    huc.setRequestMethod("HEAD");
-                    huc.connect();
-                    code = huc.getResponseCode();
-                } catch (IOException e) {
-                    code = HttpURLConnection.HTTP_INTERNAL_ERROR;
-                }
-                return code;
-            }
-
-            @Override
-            protected void done() {
-                int code;
-                try {
-                    code = get();
-                } catch (Exception e) {
-                    code = HttpURLConnection.HTTP_INTERNAL_ERROR;
-                }
-                if (code != HttpURLConnection.HTTP_OK) {
-                    getIconBar().setEnabled(false);
-                    getIconBar().setVisible(false);
-                    return;
-                }
-
-                fetchNotificationTitleAsync();
-                getIconBar().setEnabled(true);
-                getIconBar().setVisible(true);
-
-                Timer blinkTimer = new Timer(500, new ActionListener() {
-                    private int count = 0;
-                    private final int maxCount = 90;      // 110 (55 seconds)
-
-                    @Override
-                    public void actionPerformed(ActionEvent e) {
-                        getIconBar().setText(iconTextString);
-                        if (count >= maxCount) {    // end of blinking, keep the icon, remove the text
-//                            getIconBar().setText("");
-                            getIconBar().setIcon(VCellIcons.noteRedIcon);
-                            fadeOutIconText(getIconBar());
-                            ((Timer) e.getSource()).stop();
-                            return;
-                        }
-                        if (count % 2 == 0) {
-                            getIconBar().setIcon(VCellIcons.noteRedIcon);
-                        } else {
-                            getIconBar().setIcon(VCellIcons.noteWhiteIcon);
-                        }
-                        count++;
-                    }
-                });
-                blinkTimer.start();
-            }
-        }.execute();
-    }
-    private void fetchNotificationTitleAsync() {
-        new SwingWorker<String, Void>() {
-
-            @Override
-            protected String doInBackground() {
-                try {
-                    URL url = new URL(notificationsUrl);
-                    HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-                    conn.setRequestMethod("GET");   // need GET to read body
-                    conn.setConnectTimeout(5000);
-                    conn.setReadTimeout(5000);
-
-                    try (BufferedReader br = new BufferedReader(
-                            new InputStreamReader(conn.getInputStream()))) {
-
-                        StringBuilder sb = new StringBuilder();
-                        String line;
-                        while ((line = br.readLine()) != null) {
-                            sb.append(line);
-                        }
-                        String html = sb.toString();
-                        return extractTitle(html);   // may return null
-                    }
-                } catch (Exception ignored) {
-                    return null;   // swallow silently
-                }
-            }
-            @Override
-            protected void done() {
-                try {
-                    String title = get();
-                    if (title != null && !title.isEmpty()) {
-                        iconTextString = title;
-                    }
-                } catch (Exception ignored) {
-                    // swallow silently
-                }
-            }
-        }.execute();
-    }
-    private String extractTitle(String html) {
-        if (html == null) return null;
-
-        String lower = html.toLowerCase();      // case-insensitive search for <title>...</title>
-        int start = lower.indexOf("<title>");
-        int end   = lower.indexOf("</title>");
-
-        if (start == -1 || end == -1 || end <= start) {
-            return null;
-        }
-        // extract the actual title text
-        return html.substring(start + "<title>".length(), end).trim();
-    }
-    private void fadeOutIconText(JLabel label) {
-        final int steps = 20;          // number of fade increments
-        final int delay = 50;          // ms between steps (total ~1 second)
-        final int r = darkRed.getRed();
-        final int g = darkRed.getGreen();
-        final int b = darkRed.getBlue();
-
-        Timer fadeTimer = new Timer(delay, null);
-        fadeTimer.addActionListener(new ActionListener() {
-            int step = 0;
-
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                float alpha = 1.0f - (float) step / steps;
-                if (alpha <= 0f) {
-                    label.setText("");     // remove text completely
-                    fadeTimer.stop();
-                    return;
-                }
-                Color faded = new Color(r, g, b, (int) (alpha * 255));  // create same color with decreasing alpha
-                label.setForeground(faded);
-                step++;
-            }
-        });
-        fadeTimer.start();
-    }
-
 
     /**
      * Insert the method's description here.
@@ -1651,7 +1481,6 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
         this.getJMenuItemFieldData().addActionListener(this.ivjEventHandler);
         this.getPermissionsMenuItem().addActionListener(this.ivjEventHandler);
 
-        this.getIconBar().addMouseListener(this.ivjEventHandler);
         this.getExportedDataViewer().addActionListener(this.ivjEventHandler);
     }
 
@@ -1669,7 +1498,7 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
             this.setTitle("DocumentWindow");
             this.getContentPane().add(this.getStatusBarPane(), BorderLayout.SOUTH);
             this.initConnections();
-            this.checkForNotifications();
+            AdminNotice.check();
         } catch (java.lang.Throwable ivjExc) {
             this.handleException(ivjExc);
         }
