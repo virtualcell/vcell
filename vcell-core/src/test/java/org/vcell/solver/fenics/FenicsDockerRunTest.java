@@ -102,7 +102,7 @@ public class FenicsDockerRunTest {
 	}
 
 	/**
-	 * A moving boundary on a 2D image geometry (vcell-fenics 0.3.0, ADR 025), as a quick run of a new simulation:
+	 * A moving boundary on a 2D image geometry (vcell-fenics 0.3.0 on, ADR 025), as a quick run of a new simulation:
 	 * BioModel 294599465 ("moving_bleb"), a segmented cell whose membrane bulges and retracts, with a species
 	 * outside the cell ('A' in 'EC') and two on its moving membrane ('X', 'B' on 'PM'), so the whole partition
 	 * moves. Its results bundle must open and read: a moving mesh, every output time, finite values.
@@ -161,5 +161,27 @@ public class FenicsDockerRunTest {
 				.findFirst().orElseThrow(() -> new AssertionError("no membrane in " + bundle.getDomains().keySet()));
 		assertFalse(java.util.Arrays.equals(bundle.coords(membrane.name(), 0), bundle.coords(membrane.name(), last)),
 				"the membrane moved");
+
+		// conservation through the moving mesh: X + B on the membrane is constant (molecules/um2 x um2), and what A
+		// loses in EC (uM x um2, 2D) is what B gains, once converted to molecules (1/KMOLE)
+		double membrane0 = totalOf(bundle, "X", 0) + totalOf(bundle, "B", 0);
+		double membraneEnd = totalOf(bundle, "X", last) + totalOf(bundle, "B", last);
+		double kmole = added.getMathDescription().getVariable("KMOLE").getExpression().evaluateConstant();
+		double aLost = (totalOf(bundle, "A", 0) - totalOf(bundle, "A", last)) / kmole;
+		double bGained = totalOf(bundle, "B", last) - totalOf(bundle, "B", 0);
+		System.out.printf("e2e conservation: X + B %.9g -> %.9g; A lost %.9g molecules, B gained %.9g%n",
+				membrane0, membraneEnd, aLost, bGained);
+		assertEquals(membrane0, membraneEnd, 1e-9 * membrane0, "X + B on the moving membrane");
+		assertTrue(bGained > 0.1 * membrane0, "the reaction ran: B gained " + bGained);
+		assertEquals(bGained, aLost, 1e-5 * bGained, "A's loss is B's gain");
+	}
+
+	/** a variable's total (its "total" statistic) at output row {@code row} */
+	private static double totalOf(FenicsBundle bundle, String name, int row) throws java.io.IOException {
+		int total = bundle.getStatsColumns().indexOf("total");
+		assertTrue(total >= 0, bundle.getStatsColumns().toString());
+		FenicsBundle.Variable variable = bundle.getVariables().stream().filter(v -> v.name().equals(name)).findFirst()
+				.orElseThrow(() -> new AssertionError(name + " not in " + bundle.getVariables()));
+		return bundle.stats(variable.domain(), name, row)[total];
 	}
 }

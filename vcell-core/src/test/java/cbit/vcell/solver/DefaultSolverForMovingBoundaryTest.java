@@ -281,6 +281,15 @@ public class DefaultSolverForMovingBoundaryTest {
 	}
 
 	@Test
+	public void aLoneMembraneMovingAlongItsNormalDefaultsToMovingBoundary() throws Exception {
+		// species on the moving membrane only, the front moving along its normal: vcell-fenics refuses it at its start
+		assertRefusedAndMovingBoundary(mathOf(org.vcell.solver.fenics.FenicsSolverTest.loneMovingMembrane(resourceText(MOVING), true)),
+				"along its own normal");
+		// the control: the same membrane moving by a velocity of position is solved by FEniCSx
+		assertSame(SolverDescription.FEniCSx, newSimulationSolver(mathOf(org.vcell.solver.fenics.FenicsSolverTest.loneMovingMembrane(resourceText(MOVING), false))));
+	}
+
+	@Test
 	public void a1DMovingBoundaryDefaultsToMovingBoundary() throws Exception {
 		String xml = resourceText(MOVING);
 		xml = replaceOnce(xml, "Dimension=\"2\"", "Dimension=\"1\"");

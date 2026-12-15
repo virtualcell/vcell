@@ -14,6 +14,20 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+### Changed
+
+- FEniCSx: the desktop's default FEniCSx image is `vcell-fenics:0.4.0` (was `0.3.0`). On a 3D analytic geometry a
+  moving membrane with species outside it or on it now remeshes both sides as it moves, instead of stopping at the
+  first tangle; a membrane that is stretched or crowded still stops, saying its surface mesh has degraded, until
+  vcell-fenics renews the membrane's own surface mesh. Membrane species on a 3D front that reads the normal dilute
+  evenly (a fitted normal, vcell-fenics ADR 029). Prescribed fronts are second order in time, a failed solve stops
+  the run with a message, and a stride never exceeds the time step. The servers' pin
+  (`htc_vcellfenics_apptainer_image`, vcell-fluxcd) is unchanged: `vcell-fenics_singularity:0.3.0` on dev and stage.
+  (#2597)
+- FEniCSx: a moving membrane that carries all of the model's species and moves along its own normal (`normalX()`,
+  `normalY()`) is refused before the run, with a remedy, and a new simulation of it defaults to the Moving Boundary
+  solver. FEniCSx stopped it at its start before (vcell-fenics 0.3.0 and 0.4.0 alike). (#2597)
+
 ### Fixed
 
 - `/api/v2` error reports reach VCell support. They were mailed from the bare name `vcellserver`, which the mail

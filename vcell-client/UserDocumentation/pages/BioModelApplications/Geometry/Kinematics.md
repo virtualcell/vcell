@@ -6,9 +6,9 @@ application, which only the moving-boundary solvers run. Either a constant value
 be used to describe the velocity of defined spatial objects within the simulation.
 
 Two solvers run moving-boundary applications. The [FEniCSx solver](../Simulations/FEniCSxSolver.md)
-runs them in 2D and 3D, on analytic geometries with one moving membrane, and is the default for a
-new simulation of an application it supports. The Moving Boundary solver runs 2D geometries, and is
-the default for a new simulation of the others (see
+runs them in 2D and 3D, on analytic and image geometries with one moving membrane, and is the
+default for a new simulation of an application it supports. The Moving Boundary solver runs 2D
+geometries, and is the default for a new simulation of the others (see
 [The default for moving-boundary applications](../Simulations/FEniCSxSolver.md#the-default-for-moving-boundary-applications)).
 Saved simulations keep their solver.
 

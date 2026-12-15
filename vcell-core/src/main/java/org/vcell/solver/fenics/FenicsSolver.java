@@ -260,6 +260,8 @@ public class FenicsSolver extends SimpleCompiledSolver {
 	static final String REMEDY_3D_IMAGE_MOVING = "Keep only species inside the moving compartment: remove those outside it "
 			+ "and on its membrane, or clamp them to a fixed concentration. A 2D image geometry runs species there too.";
 	static final String REMEDY_ONE_MOVING_MEMBRANE = "Give only one membrane a velocity in the geometry's Kinematics.";
+	static final String REMEDY_LONE_NORMAL_LAW = "Add a diffusing species in a compartment next to the moving membrane, or "
+			+ "write the membrane's velocity in the geometry's Kinematics as a function of position (x, y, z) instead of normalX(), normalY().";
 	static final String REMEDY_DIFFUSE = "Give each of these species a diffusion coefficient greater than zero.";
 	static final String REMEDY_DILUTION = "In a BioModel, regenerate the application's math with this version of VCell; "
 			+ "in a MathModel, add 'Dilution true' to the moving membrane's subdomain.";
@@ -275,7 +277,8 @@ public class FenicsSolver extends SimpleCompiledSolver {
 	/**
 	 * What in {@code simulation} the FEniCSx solver cannot solve yet, each with its own remedy; empty if it
 	 * can. Mirrors the solver's own refusals (vcell-fenics {@code backend/realize.py},
-	 * {@code simtask.check_moving_boundary} and {@code runner._refuse_a_3d_image_partition}): a 2D or 3D geometry
+	 * {@code simtask.check_moving_boundary}, {@code runner._refuse_a_3d_image_partition} and
+	 * {@code runner._refuse_a_normal_law_on_a_lone_moving_membrane}): a 2D or 3D geometry
 	 * with no CSG subvolume, and in a moving-boundary simulation what {@link #movingBoundaryRefusals} checks. Checked
 	 * before a run (see {@link cbit.vcell.solver.Simulation#gatherIssues}) so the user is told without starting
 	 * a container. Region variables in a one-subdomain model are refused by the solver itself, at its start.
@@ -321,7 +324,13 @@ public class FenicsSolver extends SimpleCompiledSolver {
 	 * membrane, carried by it and diluting as it stretches (its math states {@code Dilution}: vcell-fenics
 	 * ADR 014), and in any compartment, each compartment's material at rest; every species must diffuse
 	 * (pure advection needs stabilization). On a 3D image geometry the species must all live inside the moving
-	 * front (see {@link #threeDImageRefusal}).
+	 * front (see {@link #threeDImageRefusal}); a membrane whose species are the model's only ones cannot move along its
+	 * own normal (see {@link #loneNormalLawRefusal}).
+	 * <p>
+	 * On a 3D analytic geometry the moving partition (species outside the front or on its membrane) remeshes from
+	 * vcell-fenics 0.4.0 on (ADR 028 increment 1), and a front moving along its normal carries membrane species with a
+	 * fitted normal (ADR 029). Neither was refused here before: on 0.3.0 such runs started and stopped, if at all,
+	 * when the mesh tangled. So nothing here depends on which solver version a site runs.
 	 */
 	private static java.util.List<Refusal> movingBoundaryRefusals(cbit.vcell.math.MathDescription math,
 			cbit.vcell.geometry.Geometry geometry, int dim) {
@@ -345,6 +354,10 @@ public class FenicsSolver extends SimpleCompiledSolver {
 		Refusal threeDImage = threeDImageRefusal(math, geometry, dim, front);
 		if (threeDImage != null) {
 			refusals.add(threeDImage);
+		}
+		Refusal loneNormalLaw = loneNormalLawRefusal(math, front);
+		if (loneNormalLaw != null) {
+			refusals.add(loneNormalLaw);
 		}
 		java.util.List<String> frontOdes = odeVariables(front);
 		if (!frontOdes.isEmpty()) {
@@ -372,14 +385,16 @@ public class FenicsSolver extends SimpleCompiledSolver {
 
 	/**
 	 * On a 3D image geometry FEniCSx runs a moving front only with every species inside it, on its single-domain
-	 * path; species outside the front or on its membrane need the moving partition, which does not remesh in 3D,
-	 * so vcell-fenics refuses them on an image before meshing (ADR 025 decision 3, {@code
-	 * runner._refuse_a_3d_image_partition}). The solver takes the moving partition when the equations live on more
+	 * path; species outside the front or on its membrane need the moving partition. From vcell-fenics 0.4.0 the 3D
+	 * partition remeshes its tetrahedra (ADR 028 increment 1) but never renews the moving membrane's own triangles,
+	 * which an image membrane (built from SurfaceNets triangles) needs, so vcell-fenics still refuses it on an image
+	 * before meshing ({@code runner._refuse_a_3d_image_partition}, until ADR 028 increment 2; before 0.4.0 the 3D
+	 * partition did not remesh at all, ADR 025 decision 3). The solver takes the moving partition when the equations live on more
 	 * than one subdomain; with one moving membrane that means any equation off the front's inside compartment.
 	 * (Species outside the front alone are refused by the solver on any geometry, the single-domain path solving
 	 * only the volume the front encloses; on a 3D image this refusal names them first.)
 	 * <p>
-	 * Two cases where this is stricter than vcell-fenics 0.3.0's code, and deliberately so: species on the moving
+	 * Two cases where this is stricter than vcell-fenics' code (0.3.0 and 0.4.0), and deliberately so: species on the moving
 	 * membrane alone (one subdomain, so the solver's single-domain path, which its runner does not refuse, though ADR
 	 * 025 decision 3 lists membrane species as refused), and a MathModel whose {@code MembraneSubDomain} names the
 	 * enclosed volume as its outside compartment ("inside" here is the math's naming; the solver finds the volume
@@ -407,8 +422,56 @@ public class FenicsSolver extends SimpleCompiledSolver {
 			return null;
 		}
 		return new Refusal("On a 3D image geometry the FEniCSx solver runs a moving boundary only with every species inside "
-				+ "the moving compartment '" + inside + "' (it cannot yet rebuild a 3D mesh of both sides of the moving membrane together); "
+				+ "the moving compartment '" + inside + "' (it cannot yet rebuild the moving membrane's own surface mesh, which a "
+				+ "3D image needs to run species on both sides of it); "
 				+ "this application has species " + String.join(" and ", elsewhere) + ".", REMEDY_3D_IMAGE_MOVING);
+	}
+
+	/**
+	 * A moving membrane that carries every equation of the model (species on the membrane, none in a compartment) and
+	 * whose velocity reads the membrane's normal ({@code normalX()}, {@code normalY()}) is refused by vcell-fenics at the
+	 * start of the run, in 2D and 3D: such a model runs on the single-domain moving path as a membrane alone, a surface
+	 * mesh with no volume mesh beside it to take the normal from (vcell-fenics ADR 029 review, {@code
+	 * runner._refuse_a_normal_law_on_a_lone_moving_membrane} in 0.4.0; vcell-fenics 0.3.0 failed on it too, with a
+	 * {@code CompileError} about {@code geom.normal}). Refused here so the user is told before a container starts, on
+	 * whichever solver version a site runs. The same membrane moving by a velocity of position runs.
+	 *
+	 * @return the refusal, or null when another subdomain has equations or the velocity does not read the normal
+	 */
+	static Refusal loneNormalLawRefusal(cbit.vcell.math.MathDescription math, cbit.vcell.math.MembraneSubDomain front) {
+		if (front.getEquationCollection().isEmpty()) {
+			return null;
+		}
+		for (cbit.vcell.math.SubDomain subDomain : java.util.Collections.list(math.getSubDomains())) {
+			if (subDomain != front && !subDomain.getEquationCollection().isEmpty()) {
+				return null;
+			}
+		}
+		if (!readsTheNormal(math, front.getVelocityX()) && !readsTheNormal(math, front.getVelocityY())
+				&& !(math.getGeometry().getDimension() == 3 && readsTheNormal(math, front.getVelocityZ()))) {
+			return null;
+		}
+		java.util.List<String> names = front.getEquationCollection().stream().map(e -> e.getVariable().getName()).toList();
+		return new Refusal("The FEniCSx solver cannot move the membrane '" + front.getName() + "' along its own normal when "
+				+ "its species (" + String.join(", ", names) + ") are the model's only ones: with no species in a compartment "
+				+ "next to it, the solver has no volume mesh beside the membrane to take the normal from.", REMEDY_LONE_NORMAL_LAW);
+	}
+
+	/** whether {@code velocity}, its functions substituted, calls {@code normalX()}, {@code normalY()} or {@code normalZ()} */
+	private static boolean readsTheNormal(cbit.vcell.math.MathDescription math, cbit.vcell.parser.Expression velocity) {
+		if (velocity == null) {
+			return false;
+		}
+		cbit.vcell.parser.Expression flattened;
+		try {
+			flattened = cbit.vcell.math.MathUtilities.substituteFunctions(velocity, math).flattenSafe();
+		} catch (cbit.vcell.parser.ExpressionException e) {
+			lg.debug("could not flatten the velocity " + velocity.infix() + ": " + e.getMessage(), e);
+			flattened = velocity;
+		}
+		cbit.vcell.parser.FunctionInvocation[] calls = flattened.getFunctionInvocations(null);
+		return calls != null && java.util.Arrays.stream(calls)
+				.anyMatch(call -> call.getFunctionName().matches("normal[XYZ]"));
 	}
 
 	private static java.util.List<String> odeVariables(cbit.vcell.math.SubDomain subDomain) {

@@ -39,7 +39,7 @@ container, so the quick run needs **Docker**:
   the Docker engine.
 - **Docker running.** Start Docker Desktop (or the Docker engine) before you press Quick Run.
 
-The first quick run downloads the FEniCSx solver image, `ghcr.io/virtualcell/vcell-fenics:0.3.0`,
+The first quick run downloads the FEniCSx solver image, `ghcr.io/virtualcell/vcell-fenics:0.4.0`,
 a download of about 800 MB (it takes more space once Docker has unpacked it). VCell shows the
 download's progress, and you can cancel it. Later quick runs use the downloaded image.
 
