@@ -107,19 +107,17 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
     private JPanel ivjStatusBarPane = null;
     private JLabel ownerLabel = null; // in the status bar's middle: whose model this is, when it is someone else's
     private static final javax.swing.Icon OWNER_ICON = VCellIcons.makeIcon("/icons/aUser.png");
-    private long usedMemoryBytes = 0, totalMemoryBytes = 0;
-    private boolean showMemoryAmounts = false; // while the pointer is over the memory bar
     //--------------------------------------
     private JSeparator ivjJSeparator6 = null;
     private JMenuItem ivjJMenuItemNewBioModel = null;
     private JMenuItem ivjJMenuItemOpenBioModel = null;
     private JMenuItem ivjJMenuItemOpenLocal = null;
     private JMenuItem ivjJMenuItemOpenMathModel = null;
-    private JProgressBar ivjJProgressBarMemory = null;
+    private MemoryBar ivjJProgressBarMemory = null;
     private DocumentWindowManager fieldWindowManager = null;
     private JMenuItem ivjJMenuItemExport = null;
     private JMenuItem menuItemImport = null;
-    private JProgressBar ivjJProgressBarConnection = null;
+    private ConnectionBar ivjJProgressBarConnection = null;
     private JMenuItem ivjJMenuItemCompare = null;
     private JMenuItem ivjJMenuItemRevert = null;
     private JMenuItem ivjMathFromBioMenuItem = null;
@@ -935,61 +933,13 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
         return this.ivjJMenuItemRevert;
     }
 
-    private javax.swing.JProgressBar getJProgressBarConnection() {
-        if (this.ivjJProgressBarConnection == null) {
-            try {
-                this.ivjJProgressBarConnection = new javax.swing.JProgressBar();
-                this.ivjJProgressBarConnection.setName("JProgressBarConnection");
-                this.ivjJProgressBarConnection.setString("NOT CONNECTED");
-                this.ivjJProgressBarConnection.setStringPainted(true);
-                // a progress bar only repaints when its text changes; re-measure it, or a longer status (the user
-                // name, once connected) is cut off until something else lays the status bar out again
-                this.ivjJProgressBarConnection.addPropertyChangeListener("string", e -> this.ivjJProgressBarConnection.revalidate());
-            } catch (java.lang.Throwable ivjExc) {
-                this.handleException(ivjExc);
-            }
-        }
+    private ConnectionBar getJProgressBarConnection() {
+        if (null == this.ivjJProgressBarConnection) this.ivjJProgressBarConnection = new ConnectionBar();
         return this.ivjJProgressBarConnection;
     }
 
-    private javax.swing.JProgressBar getJProgressBarMemory() {
-        if (this.ivjJProgressBarMemory == null) {
-            try {
-                this.ivjJProgressBarMemory = new javax.swing.JProgressBar() {
-                    // Wide enough for either text at its largest, so switching between them (on hover) or a growing
-                    // number doesn't resize the bar
-                    @Override
-                    public Dimension getPreferredSize() {
-                        Dimension size = super.getPreferredSize();
-                        long maxBytes = Runtime.getRuntime().maxMemory();
-                        java.awt.FontMetrics metrics = this.getFontMetrics(this.getFont());
-                        int textWidth = Math.max(metrics.stringWidth(DocumentWindow.memoryPercent(100)), metrics.stringWidth(DocumentWindow.memoryFraction(maxBytes, maxBytes)));
-                        Insets insets = this.getInsets();
-                        return new Dimension(Math.max(size.width, metrics.stringWidth("  ") + textWidth + insets.left + insets.right), size.height);
-                    }
-                };
-                this.ivjJProgressBarMemory.setName("JProgressBarMemory");
-                this.ivjJProgressBarMemory.setMinimum(0);
-                this.ivjJProgressBarMemory.setStringPainted(true);
-                this.ivjJProgressBarMemory.setToolTipText("Java memory in use");
-                // a percentage; the amounts while the pointer is over it
-                this.ivjJProgressBarMemory.addMouseListener(new java.awt.event.MouseAdapter() {
-                    @Override
-                    public void mouseEntered(java.awt.event.MouseEvent e) {
-                        DocumentWindow.this.showMemoryAmounts = true;
-                        DocumentWindow.this.showMemoryStatus();
-                    }
-
-                    @Override
-                    public void mouseExited(java.awt.event.MouseEvent e) {
-                        DocumentWindow.this.showMemoryAmounts = false;
-                        DocumentWindow.this.showMemoryStatus();
-                    }
-                });
-            } catch (java.lang.Throwable ivjExc) {
-                this.handleException(ivjExc);
-            }
-        }
+    private MemoryBar getJProgressBarMemory() {
+        if (null == this.ivjJProgressBarMemory) this.ivjJProgressBarMemory = new MemoryBar();
         return this.ivjJProgressBarMemory;
     }
 
@@ -1947,13 +1897,10 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
     public void updateConnectionStatus(ConnectionStatus connStatus) {
         this.showOwnership(); // the user may have changed: signed in, or out
 
-        // other updates
-        String status = "";
+        boolean signedIn = null != this.getWindowManager() && this.getWindowManager().isSignedIn();
+        this.getJProgressBarConnection().showStatus(connStatus, signedIn);
         switch (connStatus.getStatus()) {
             case ConnectionStatus.NOT_CONNECTED: {
-                status = "";
-                this.getJProgressBarConnection().setString("NOT CONNECTED");
-                this.getJProgressBarConnection().setValue(0);
                 this.getManageUserMenuItem().setEnabled(false);
                 this.getLoginItem().setEnabled(true);
                 this.getSignInButton().setText(WelcomePanel.OFFLINE_SIGN_IN);
@@ -1978,11 +1925,6 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
             }
             case ConnectionStatus.CONNECTED: {
                 // connected without signing in: no user, so nothing that needs one (anonymous-access design §4.5)
-                boolean signedIn = this.getWindowManager() != null && this.getWindowManager().isSignedIn();
-                String who = signedIn ? connStatus.getUserName() : "not signed in";
-                status = "Server: " + connStatus.getApihost() + ":" + connStatus.getApiport() + " User: " + who;
-                this.getJProgressBarConnection().setString("CONNECTED (" + who + ")");
-                this.getJProgressBarConnection().setValue(100);
                 this.getManageUserMenuItem().setEnabled(signedIn);
                 this.getLoginItem().setEnabled(!signedIn);
                 this.getSignInButton().setText(WelcomePanel.NOT_SIGNED_IN_SIGN_IN);
@@ -2016,9 +1958,6 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
                 break;
             }
             case ConnectionStatus.INITIALIZING: {
-                status = "Server: " + connStatus.getApihost() + ":" + connStatus.getApiport() + " User: " + connStatus.getUserName();
-                this.getJProgressBarConnection().setString("INITIALIZING...");
-                this.getJProgressBarConnection().setValue(0);
                 this.getManageUserMenuItem().setEnabled(false);
                 this.getLoginItem().setEnabled(false);
                 this.getSignInButton().setVisible(false);
@@ -2039,9 +1978,6 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
                 break;
             }
             case ConnectionStatus.DISCONNECTED: {
-                status = "Server: " + connStatus.getApihost() + ":" + connStatus.getApiport() + " User: " + connStatus.getUserName();
-                this.getJProgressBarConnection().setString("DISCONNECTED");
-                this.getJProgressBarConnection().setValue(0);
                 this.getManageUserMenuItem().setEnabled(false);
                 this.getLoginItem().setEnabled(false);
                 this.getSignInButton().setVisible(false);
@@ -2063,7 +1999,6 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
                 break;
             }
         }
-        this.getJProgressBarConnection().setToolTipText(status);
     }
 
     private void checkForReconnecting(ConnectionStatus connStatus) {
@@ -2075,9 +2010,7 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
 
     @Override
     public void refactorCountdown(long seconds) {
-        if (seconds > 0) {
-            this.getJProgressBarConnection().setString("RECONNECT in " + seconds-- + " s");
-        }
+        this.getJProgressBarConnection().showReconnectCountdown(seconds);
     }
 
     /**
@@ -2085,26 +2018,7 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
      * Creation date: (5/7/2004 11:51:20 AM)
      */
     public void updateMemoryStatus(long freeBytes, long totalBytes) {
-        this.usedMemoryBytes = totalBytes - freeBytes;
-        this.totalMemoryBytes = totalBytes;
-        this.showMemoryStatus();
-    }
-
-    private void showMemoryStatus() {
-        if (this.totalMemoryBytes <= 0) return;
-        int percent = (int) (100 * this.usedMemoryBytes / this.totalMemoryBytes);
-        this.getJProgressBarMemory().setValue(percent);
-        this.getJProgressBarMemory().setString(this.showMemoryAmounts ? DocumentWindow.memoryFraction(this.usedMemoryBytes, this.totalMemoryBytes) : DocumentWindow.memoryPercent(percent));
-    }
-
-    private static String memoryPercent(int percent) {
-        return "Memory Usage: " + percent + "%";
-    }
-
-    private static String memoryFraction(long usedBytes, long totalBytes) {
-        DecimalFormat df = (DecimalFormat) DecimalFormat.getInstance();
-        df.setMaximumFractionDigits(1);
-        return df.format(usedBytes / 1000000.0) + "MB / " + df.format(totalBytes / 1000000.0) + "MB";
+        this.getJProgressBarMemory().setUsage(freeBytes, totalBytes);
     }
 
 
