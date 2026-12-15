@@ -113,9 +113,8 @@ The mesh moves with the membrane and is rebuilt when it becomes too distorted; t
 species is kept across each rebuild. In 3D, with species outside the moving compartment or on its
 membrane, the mesh on both sides of the membrane is rebuilt but the membrane's own surface mesh is
 not yet: a membrane that keeps its shape (a cell that translates or rotates) runs on, and one that
-is stretched or crowded stops the run when its surface mesh has degraded, with a message saying so
-(`MembraneDegraded`). A time step whose solve fails also stops the run with a message saying so
-(`SolveFailed`).
+is stretched or crowded stops the run when its surface mesh has degraded, with a message saying so.
+A time step whose solve fails also stops the run with a message saying so.
 
 ## What FEniCSx does not support
 

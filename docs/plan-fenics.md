@@ -316,9 +316,10 @@ moving-boundary path (PRs #176–#178: 3D ALE, 3D remeshing, verification agains
   disconnected regions.
 - **vcell-fenics 0.4.0** (2026-12-15; draft PR "FEniCSx 0.4.0", not merged before the lead architect's decision):
   the default image `vcell-fenics:0.4.0`. On a 3D analytic geometry the moving partition (species outside the
-  front or on its membrane) remeshes its tetrahedra (vcell-fenics ADR 028 increment 1) and stops by name,
-  `MembraneDegraded`, when the membrane's own triangles, which it does not renew yet, degrade; on 0.3.0 the same run
-  stopped at the first tangle. A front that reads the normal carries membrane species with a fitted 3D normal
+  front or on its membrane) remeshes its tetrahedra (vcell-fenics ADR 028 increment 1) and stops when the membrane's
+  own triangles, which it does not renew yet, degrade (`MembraneDegraded`, which the user sees as a `RunError` saying
+  the surface mesh has degraded); on 0.3.0 the same run stopped at the first tangle. Measured on the 3D furrow with a
+  species outside it (h = 0.65): 0.3.0 tangles at t = 1.2, 0.4.0 remeshes three times and stops at t = 2.7. A front that reads the normal carries membrane species with a fitted 3D normal
   (ADR 029). Neither was refused by VCell before, so no VCell refusal is lifted and none depends on the solver
   version a site runs. Still refused: a 3D image with species outside the front or on its membrane
   (`FenicsSolver.threeDImageRefusal`, until ADR 028 increment 2), and, new here, a moving membrane that carries all
