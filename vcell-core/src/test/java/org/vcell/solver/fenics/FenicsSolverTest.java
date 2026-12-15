@@ -420,6 +420,97 @@ public class FenicsSolverTest {
 		assertTrue(reasons.get(0).endsWith("this application has species on the moving membrane 'Cyt_EC_membrane' (S_pm)."), reasons.get(0));
 	}
 
+	/**
+	 * The 2D moving fixture with its three species in 'cell' removed and one diffusing species, S_pm, on the moving
+	 * membrane, its math stating Dilution: the membrane carries the model's only species. With {@code onItsNormal} the
+	 * front moves along its own normal, {@code 0.5 * normalX(), 0.5 * normalY()}; otherwise at (sin t, cos t).
+	 */
+	public static String loneMovingMembrane(String movingFixtureXml, boolean onItsNormal) {
+		String xml = movingFixtureXml
+				.replaceAll("      <PdeEquation Name=\"\\w+\" SolutionType=\"Unknown\">(?s:.*?)</PdeEquation>\n", "")
+				.replaceAll("      <JumpCondition Name=\"\\w+\">(?s:.*?)</JumpCondition>\n", "")
+				.replaceAll("    <VolumeVariable Name=\"\\w+\" Domain=\"cell\" />\n", "")
+				.replace("    <Function Name=\"C_cyt_init_uM\"",
+						"    <MembraneVariable Name=\"S_pm\" Domain=\"cell_ec_membrane\" />\n    <Function Name=\"C_cyt_init_uM\"")
+				.replace("OutsideCompartment=\"ec\">", "OutsideCompartment=\"ec\" Dilution=\"true\">\n"
+						+ "      <PdeEquation Name=\"S_pm\" SolutionType=\"Unknown\"><Rate>0.0</Rate><Diffusion>1.0</Diffusion><Initial>1.0</Initial></PdeEquation>");
+		assertFalse(xml.contains("<VolumeVariable"), "every species in 'cell' is removed");
+		return onItsNormal ? onItsNormal(xml) : xml;
+	}
+
+	/** the 2D moving fixture's front velocity, (sin t, cos t), replaced by {@code 0.5 * normal} */
+	private static String onItsNormal(String xml) {
+		String edited = xml
+				.replace("<Function Name=\"sproc_0.velocityX\" Domain=\"cell_ec_membrane\">sin(t)</Function>",
+						"<Function Name=\"sproc_0.velocityX\" Domain=\"cell_ec_membrane\">(0.5 * normalX())</Function>")
+				.replace("<Function Name=\"sproc_0.velocityY\" Domain=\"cell_ec_membrane\">cos(t)</Function>",
+						"<Function Name=\"sproc_0.velocityY\" Domain=\"cell_ec_membrane\">(0.5 * normalY())</Function>");
+		assertEquals(2, edited.split("normal[XY]\\(\\)", -1).length - 1, "both velocity components edited");
+		return edited;
+	}
+
+	@Test
+	public void testALoneMembraneMovingAlongItsNormalIsRefused() throws Exception {
+		// vcell-fenics refuses it at the start of the run, in 2D and 3D: 0.4.0 by name (runner.
+		// _refuse_a_normal_law_on_a_lone_moving_membrane), 0.3.0 with a CompileError about geom.normal; measured on both
+		SimulationTask simTask = fenicsSimTaskFromXml(loneMovingMembrane(resourceText(MOVING), true));
+		List<FenicsSolver.Refusal> refusals = FenicsSolver.refusals(simTask.getSimulation());
+		assertEquals(1, refusals.size(), refusals.toString());
+		assertEquals("The FEniCSx solver cannot move the membrane 'cell_ec_membrane' along its own normal when its species "
+				+ "(S_pm) are the model's only ones: with no species in a compartment next to it, the solver has no volume mesh "
+				+ "beside the membrane to take the normal from.", refusals.get(0).reason());
+		assertEquals(FenicsSolver.REMEDY_LONE_NORMAL_LAW, refusals.get(0).remedy());
+		List<org.vcell.util.Issue> issues = fenicsIssues(simTask);
+		assertEquals(1, issues.size(), issues.toString());
+		assertEquals(org.vcell.util.Issue.Severity.ERROR, issues.get(0).getSeverity());
+		assertEquals(FenicsSolver.REMEDY_LONE_NORMAL_LAW, issues.get(0).getTooltip());
+	}
+
+	@Test
+	public void testALoneMembraneMovingByPositionOrBesideASpeciesIsOffered() throws Exception {
+		// the same membrane moving at (sin t, cos t) runs on the single-domain moving path (vcell-fenics ADR 013)
+		SimulationTask byPosition = fenicsSimTaskFromXml(loneMovingMembrane(resourceText(MOVING), false));
+		assertEquals(List.of(), FenicsSolver.unsupportedReasons(byPosition.getSimulation()));
+		// moving along its normal beside a species inside the cell: the moving partition reads the normal
+		SimulationTask besideASpecies = fenicsSimTaskFromXml(onItsNormal(resourceText(MOVING)));
+		assertEquals(List.of(), FenicsSolver.unsupportedReasons(besideASpecies.getSimulation()));
+	}
+
+	/** the 3D furrow with species S_pm on its moving membrane (Dilution) and its front's X and Y on the normal */
+	private static String furrowWithMembraneSpeciesOnItsNormal(String xml) {
+		String edited = xml
+				.replace("<VolumeVariable Name=\"Dex\" Domain=\"Cyt\" />",
+						"<VolumeVariable Name=\"Dex\" Domain=\"Cyt\" /><MembraneVariable Name=\"S_pm\" Domain=\"Cyt_EC_membrane\" />")
+				.replace("OutsideCompartment=\"EC\">", "OutsideCompartment=\"EC\" Dilution=\"true\">\n"
+						+ "      <PdeEquation Name=\"S_pm\" SolutionType=\"Unknown\"><Rate>0.0</Rate><Diffusion>1.0</Diffusion><Initial>1.0</Initial></PdeEquation>")
+				.replace("<Function Name=\"sobj_Cyt1_EC0_velX\" Domain=\"Cyt_EC_membrane\">sproc_0.velocityX</Function>",
+						"<Function Name=\"sobj_Cyt1_EC0_velX\" Domain=\"Cyt_EC_membrane\">(0.2 * normalX())</Function>")
+				.replace("<Function Name=\"sobj_Cyt1_EC0_velY\" Domain=\"Cyt_EC_membrane\">sproc_0.velocityY</Function>",
+						"<Function Name=\"sobj_Cyt1_EC0_velY\" Domain=\"Cyt_EC_membrane\">(0.2 * normalY())</Function>");
+		assertEquals(2, edited.split("normal[XY]\\(\\)", -1).length - 1, "both velocity components edited");
+		return edited;
+	}
+
+	@Test
+	public void testA3DNormalLawWithMembraneSpeciesIsOffered() throws Exception {
+		// vcell-fenics 0.4.0 carries membrane species on a 3D front that reads the normal with a fitted normal (ADR 029);
+		// 0.3.0 ran it too, with a local dilution error (measured: 0.4 % spread of a uniform species, 0.002 % on 0.4.0).
+		// VCell math has no normalZ() (the parser has no such function), so its Z component here is the furrow's own.
+		String xml = furrowWithMembraneSpeciesOnItsNormal(resourceText(MOVING_3D));
+		SimulationTask simTask = fenicsSimTaskFromXml(xml);
+		assertEquals(List.of(), FenicsSolver.unsupportedReasons(simTask.getSimulation()));
+		assertTrue(fenicsIssues(simTask).isEmpty());
+
+		// the same front with its species inside removed: the membrane alone cannot read the normal, in 3D too
+		String lone = xml
+				.replace("<VolumeVariable Name=\"Dex\" Domain=\"Cyt\" />", "")
+				.replaceAll("      <PdeEquation Name=\"Dex\" SolutionType=\"Unknown\">(?s:.*?)</PdeEquation>\n", "")
+				.replaceAll("      <JumpCondition Name=\"Dex\">(?s:.*?)</JumpCondition>\n", "");
+		List<FenicsSolver.Refusal> refusals = FenicsSolver.refusals(fenicsSimTaskFromXml(lone).getSimulation());
+		assertEquals(1, refusals.size(), refusals.toString());
+		assertEquals(FenicsSolver.REMEDY_LONE_NORMAL_LAW, refusals.get(0).remedy());
+	}
+
 	private static String resourceText(String resource) throws Exception {
 		try (InputStream in = FenicsSolverTest.class.getResourceAsStream(resource)) {
 			assertNotNull(in, resource);
