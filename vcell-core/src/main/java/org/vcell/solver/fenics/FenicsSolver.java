@@ -326,6 +326,11 @@ public class FenicsSolver extends SimpleCompiledSolver {
 	 * (pure advection needs stabilization). On a 3D image geometry the species must all live inside the moving
 	 * front (see {@link #threeDImageRefusal}); a membrane whose species are the model's only ones cannot move along its
 	 * own normal (see {@link #loneNormalLawRefusal}).
+	 * <p>
+	 * On a 3D analytic geometry the moving partition (species outside the front or on its membrane) remeshes from
+	 * vcell-fenics 0.4.0 on (ADR 028 increment 1), and a front moving along its normal carries membrane species with a
+	 * fitted normal (ADR 029). Neither was refused here before: on 0.3.0 such runs started and stopped, if at all,
+	 * when the mesh tangled. So nothing here depends on which solver version a site runs.
 	 */
 	private static java.util.List<Refusal> movingBoundaryRefusals(cbit.vcell.math.MathDescription math,
 			cbit.vcell.geometry.Geometry geometry, int dim) {
@@ -380,14 +385,16 @@ public class FenicsSolver extends SimpleCompiledSolver {
 
 	/**
 	 * On a 3D image geometry FEniCSx runs a moving front only with every species inside it, on its single-domain
-	 * path; species outside the front or on its membrane need the moving partition, which does not remesh in 3D,
-	 * so vcell-fenics refuses them on an image before meshing (ADR 025 decision 3, {@code
-	 * runner._refuse_a_3d_image_partition}). The solver takes the moving partition when the equations live on more
+	 * path; species outside the front or on its membrane need the moving partition. From vcell-fenics 0.4.0 the 3D
+	 * partition remeshes its tetrahedra (ADR 028 increment 1) but never renews the moving membrane's own triangles,
+	 * which an image membrane (built from SurfaceNets triangles) needs, so vcell-fenics still refuses it on an image
+	 * before meshing ({@code runner._refuse_a_3d_image_partition}, until ADR 028 increment 2; before 0.4.0 the 3D
+	 * partition did not remesh at all, ADR 025 decision 3). The solver takes the moving partition when the equations live on more
 	 * than one subdomain; with one moving membrane that means any equation off the front's inside compartment.
 	 * (Species outside the front alone are refused by the solver on any geometry, the single-domain path solving
 	 * only the volume the front encloses; on a 3D image this refusal names them first.)
 	 * <p>
-	 * Two cases where this is stricter than vcell-fenics 0.3.0's code, and deliberately so: species on the moving
+	 * Two cases where this is stricter than vcell-fenics' code (0.3.0 and 0.4.0), and deliberately so: species on the moving
 	 * membrane alone (one subdomain, so the solver's single-domain path, which its runner does not refuse, though ADR
 	 * 025 decision 3 lists membrane species as refused), and a MathModel whose {@code MembraneSubDomain} names the
 	 * enclosed volume as its outside compartment ("inside" here is the math's naming; the solver finds the volume
@@ -415,7 +422,8 @@ public class FenicsSolver extends SimpleCompiledSolver {
 			return null;
 		}
 		return new Refusal("On a 3D image geometry the FEniCSx solver runs a moving boundary only with every species inside "
-				+ "the moving compartment '" + inside + "' (it cannot yet rebuild a 3D mesh of both sides of the moving membrane together); "
+				+ "the moving compartment '" + inside + "' (it cannot yet rebuild the moving membrane's own surface mesh, which a "
+				+ "3D image needs to run species on both sides of it); "
 				+ "this application has species " + String.join(" and ", elsewhere) + ".", REMEDY_3D_IMAGE_MOVING);
 	}
 
