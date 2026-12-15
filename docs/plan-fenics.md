@@ -314,6 +314,17 @@ moving-boundary path (PRs #176–#178: 3D ALE, 3D remeshing, verification agains
   interface-flux Jacobian comes with it. Still refused: membrane species with bulk species on one side
   only; region variables in single-compartment and moving-boundary models, and on several
   disconnected regions.
+- **vcell-fenics 0.4.0** (2026-12-15; draft PR "FEniCSx 0.4.0", not merged before the lead architect's decision):
+  the default image `vcell-fenics:0.4.0`. On a 3D analytic geometry the moving partition (species outside the
+  front or on its membrane) remeshes its tetrahedra (vcell-fenics ADR 028 increment 1) and stops by name,
+  `MembraneDegraded`, when the membrane's own triangles, which it does not renew yet, degrade; on 0.3.0 the same run
+  stopped at the first tangle. A front that reads the normal carries membrane species with a fitted 3D normal
+  (ADR 029). Neither was refused by VCell before, so no VCell refusal is lifted and none depends on the solver
+  version a site runs. Still refused: a 3D image with species outside the front or on its membrane
+  (`FenicsSolver.threeDImageRefusal`, until ADR 028 increment 2), and, new here, a moving membrane that carries all
+  of the model's equations and moves by `normalX()`/`normalY()` (`FenicsSolver.loneNormalLawRefusal`; 0.4.0 refuses
+  it by name, 0.3.0 failed on it with a `CompileError`). VCell math has no `normalZ()` (the parser lacks it and
+  `DiffEquMathMapping` writes `normalZ_not_implemented()`), so a 3D front reads at most the normal's X and Y.
 
 ## Verification
 - **Per PR:**
