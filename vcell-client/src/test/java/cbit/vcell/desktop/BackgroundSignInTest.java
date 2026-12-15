@@ -94,7 +94,7 @@ public class BackgroundSignInTest {
 	@Test
 	public void theWaitForTheBrowserHoldsNoDispatchAndContinuingCancelsIt() throws Exception {
 		OpenBrowser browser = new OpenBrowser();
-		Hashtable<String, Object> hash = dispatchStart(false, ClientLogin.signInInBackground(requester -> this.backgroundSignIn(browser), false));
+		Hashtable<String, Object> hash = dispatchStart(false, ClientLogin.signInInBackground(requester -> this.backgroundSignIn(browser)));
 
 		assertTrue(browser.waiting.await(10, TimeUnit.SECONDS), "the browser sign-in started");
 		await(() -> !ClientTaskDispatcher.isBusy(), "the dispatch has finished");
@@ -117,7 +117,7 @@ public class BackgroundSignInTest {
 	@Test
 	public void theBrowserComingBackGoesOnWithTheSignIn() throws Exception {
 		OpenBrowser browser = new OpenBrowser();
-		Hashtable<String, Object> hash = dispatchStart(false, ClientLogin.signInInBackground(requester -> this.backgroundSignIn(browser), false));
+		Hashtable<String, Object> hash = dispatchStart(false, ClientLogin.signInInBackground(requester -> this.backgroundSignIn(browser)));
 		assertTrue(browser.waiting.await(10, TimeUnit.SECONDS));
 		BackgroundSignIn signIn = (BackgroundSignIn) hash.get(ClientLogin.BACKGROUND_SIGN_IN);
 
@@ -130,12 +130,34 @@ public class BackgroundSignInTest {
 	}
 
 	@Test
+	public void theWelcomeWindowHearsTheWaitStartAndStop() throws Exception {
+		// what another test's sign-in said as it ended, still on its way to the event thread, is not heard
+		List<Object> heard = new java.util.concurrent.CopyOnWriteArrayList<>();
+		java.util.function.Consumer<BackgroundSignIn> listener = heard::add;
+		BackgroundSignIn.addWaitingListener(listener);
+		try {
+			OpenBrowser browser = new OpenBrowser();
+			BackgroundSignIn signIn = this.backgroundSignIn(browser);
+			signIn.start();
+			assertTrue(browser.waiting.await(10, TimeUnit.SECONDS));
+			javax.swing.SwingUtilities.invokeAndWait(() -> { });
+			assertEquals(java.util.Collections.singletonList(signIn), heard, "waiting: its Cancel shows");
+			signIn.continueWithoutSigningIn();
+			assertTrue(signIn.awaitEnd(5, TimeUnit.SECONDS));
+			javax.swing.SwingUtilities.invokeAndWait(() -> { });
+			assertEquals(java.util.Arrays.asList(signIn, null), heard, "stopped once, though both the button and the thread end it");
+		} finally {
+			BackgroundSignIn.removeWaitingListener(listener);
+		}
+	}
+
+	@Test
 	public void cancelledFromElsewhereTheWaitEndsQuietly() throws Exception {
 		// the user signed in again, or logged out: that cancels the browser sign-in (cancelPendingSignIn), and does
 		// what comes next itself
 		OpenBrowser browser = new OpenBrowser();
 		BackgroundSignIn signIn = this.backgroundSignIn(browser);
-		signIn.start(null, false);
+		signIn.start();
 		assertTrue(browser.waiting.await(10, TimeUnit.SECONDS));
 
 		browser.cancel();
@@ -149,7 +171,7 @@ public class BackgroundSignInTest {
 	public void aFailedSignInIsReported() throws Exception {
 		OpenBrowser browser = new OpenBrowser();
 		BackgroundSignIn signIn = this.backgroundSignIn(browser);
-		signIn.start(null, false);
+		signIn.start();
 		assertTrue(browser.waiting.await(10, TimeUnit.SECONDS));
 
 		browser.failure = new IllegalStateException("no callback port");
@@ -167,7 +189,7 @@ public class BackgroundSignInTest {
 		// only the background step: connecting without signing in is left to the steps after it, as before
 		ClientTaskDispatcher.dispatch(null, hash, new AsynchClientTask[] { ClientLogin.signInInBackground(requester -> {
 			throw new AssertionError("no browser sign-in");
-		}, false) });
+		}) });
 		await(() -> !ClientTaskDispatcher.isBusy(), "the dispatch has finished");
 		assertNull(hash.get(ClientLogin.BACKGROUND_SIGN_IN));
 		assertEquals(true, hash.get("login"), "the steps after it still connect");

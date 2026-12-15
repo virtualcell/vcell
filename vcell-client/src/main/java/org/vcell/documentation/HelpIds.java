@@ -10,7 +10,7 @@ package org.vcell.documentation;
  */
 public final class HelpIds {
 	// ------------------------------------------------------------------ getting started
-	/** The introduction to VCell; what the Welcome window's Learn VCell button opens. */
+	/** The introduction to VCell; what the Welcome window's Learn How to Use VCell button opens. */
 	public static final String INTRODUCTION = "GeneralOverview";
 	public static final String LOGIN = "Login";
 	public static final String PERMISSIONS = "Permissions";

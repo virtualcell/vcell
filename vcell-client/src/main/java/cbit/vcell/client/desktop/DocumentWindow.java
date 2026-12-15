@@ -61,15 +61,10 @@ import java.awt.image.BaseMultiResolutionImage;
 import java.awt.image.BufferedImage;
 import java.awt.event.ActionListener;
 import java.awt.event.MouseEvent;
-import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStreamReader;
-import java.net.HttpURLConnection;
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.net.URL;
-import java.text.DecimalFormat;
 import java.text.SimpleDateFormat;
 import java.util.*;
 
@@ -79,7 +74,6 @@ import java.util.*;
 @SuppressWarnings("serial")
 public class DocumentWindow extends LWTopFrame implements TopLevelWindow, ReconnectListener {
 
-    private static final String notificationsUrl = "https://vcell.org/webstart/VCell_alert/VCell_Alert.html";
     private final ChildWindowManager childWindowManager;
 
     private JMenuItem ivjAbout_BoxMenuItem = null;
@@ -107,19 +101,17 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
     private JPanel ivjStatusBarPane = null;
     private JLabel ownerLabel = null; // in the status bar's middle: whose model this is, when it is someone else's
     private static final javax.swing.Icon OWNER_ICON = VCellIcons.makeIcon("/icons/aUser.png");
-    private long usedMemoryBytes = 0, totalMemoryBytes = 0;
-    private boolean showMemoryAmounts = false; // while the pointer is over the memory bar
     //--------------------------------------
     private JSeparator ivjJSeparator6 = null;
     private JMenuItem ivjJMenuItemNewBioModel = null;
     private JMenuItem ivjJMenuItemOpenBioModel = null;
     private JMenuItem ivjJMenuItemOpenLocal = null;
     private JMenuItem ivjJMenuItemOpenMathModel = null;
-    private JProgressBar ivjJProgressBarMemory = null;
+    private MemoryBar ivjJProgressBarMemory = null;
     private DocumentWindowManager fieldWindowManager = null;
     private JMenuItem ivjJMenuItemExport = null;
     private JMenuItem menuItemImport = null;
-    private JProgressBar ivjJProgressBarConnection = null;
+    private ConnectionBar ivjJProgressBarConnection = null;
     private JMenuItem ivjJMenuItemCompare = null;
     private JMenuItem ivjJMenuItemRevert = null;
     private JMenuItem ivjMathFromBioMenuItem = null;
@@ -146,7 +138,7 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
     private JPanel windowButtons = null; // the welcome window's and the Model Explorer's
     private JMenuItem jMenuItemPermissions = null;
     private JLabel warningText = null;
-    private JLabel iconText = null;
+    private NoticeIndicator noticeIndicator = null;
     private JDialog viewSpeciesDialog = null;
 
     private JMenuItem exportedDataViewer = null;
@@ -286,14 +278,6 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
 
         @Override
         public void mouseReleased(MouseEvent e) {
-            if (e.getSource() == DocumentWindow.this.getIconBar()) {
-                //	PopupGenerator.showInfoDialog(DocumentWindow.this, "VCell admin notification message");
-
-                DialogUtils.browserLauncher(DocumentWindow.this, notificationsUrl, "Please visit '" + notificationsUrl + "' for server administrator notifications.");
-
-//	PopupGenerator.browserLauncher(this, BeanUtils.getDynamicClientProperties().getProperty(PropertyLoader.VC_TUT_PERMISSION_URL),
-//		"Please visit "+BeanUtils.getDynamicClientProperties().getProperty(PropertyLoader.VC_TUT_PERMISSION_URL)+" for instructions on how to change permissions to your Model");
-            }
         }
 
     }
@@ -935,61 +919,13 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
         return this.ivjJMenuItemRevert;
     }
 
-    private javax.swing.JProgressBar getJProgressBarConnection() {
-        if (this.ivjJProgressBarConnection == null) {
-            try {
-                this.ivjJProgressBarConnection = new javax.swing.JProgressBar();
-                this.ivjJProgressBarConnection.setName("JProgressBarConnection");
-                this.ivjJProgressBarConnection.setString("NOT CONNECTED");
-                this.ivjJProgressBarConnection.setStringPainted(true);
-                // a progress bar only repaints when its text changes; re-measure it, or a longer status (the user
-                // name, once connected) is cut off until something else lays the status bar out again
-                this.ivjJProgressBarConnection.addPropertyChangeListener("string", e -> this.ivjJProgressBarConnection.revalidate());
-            } catch (java.lang.Throwable ivjExc) {
-                this.handleException(ivjExc);
-            }
-        }
+    private ConnectionBar getJProgressBarConnection() {
+        if (null == this.ivjJProgressBarConnection) this.ivjJProgressBarConnection = new ConnectionBar();
         return this.ivjJProgressBarConnection;
     }
 
-    private javax.swing.JProgressBar getJProgressBarMemory() {
-        if (this.ivjJProgressBarMemory == null) {
-            try {
-                this.ivjJProgressBarMemory = new javax.swing.JProgressBar() {
-                    // Wide enough for either text at its largest, so switching between them (on hover) or a growing
-                    // number doesn't resize the bar
-                    @Override
-                    public Dimension getPreferredSize() {
-                        Dimension size = super.getPreferredSize();
-                        long maxBytes = Runtime.getRuntime().maxMemory();
-                        java.awt.FontMetrics metrics = this.getFontMetrics(this.getFont());
-                        int textWidth = Math.max(metrics.stringWidth(DocumentWindow.memoryPercent(100)), metrics.stringWidth(DocumentWindow.memoryFraction(maxBytes, maxBytes)));
-                        Insets insets = this.getInsets();
-                        return new Dimension(Math.max(size.width, metrics.stringWidth("  ") + textWidth + insets.left + insets.right), size.height);
-                    }
-                };
-                this.ivjJProgressBarMemory.setName("JProgressBarMemory");
-                this.ivjJProgressBarMemory.setMinimum(0);
-                this.ivjJProgressBarMemory.setStringPainted(true);
-                this.ivjJProgressBarMemory.setToolTipText("Java memory in use");
-                // a percentage; the amounts while the pointer is over it
-                this.ivjJProgressBarMemory.addMouseListener(new java.awt.event.MouseAdapter() {
-                    @Override
-                    public void mouseEntered(java.awt.event.MouseEvent e) {
-                        DocumentWindow.this.showMemoryAmounts = true;
-                        DocumentWindow.this.showMemoryStatus();
-                    }
-
-                    @Override
-                    public void mouseExited(java.awt.event.MouseEvent e) {
-                        DocumentWindow.this.showMemoryAmounts = false;
-                        DocumentWindow.this.showMemoryStatus();
-                    }
-                });
-            } catch (java.lang.Throwable ivjExc) {
-                this.handleException(ivjExc);
-            }
-        }
+    private MemoryBar getJProgressBarMemory() {
+        if (null == this.ivjJProgressBarMemory) this.ivjJProgressBarMemory = new MemoryBar();
         return this.ivjJProgressBarMemory;
     }
 
@@ -1291,7 +1227,7 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
                 gbc.gridx = gridx;
                 gbc.gridy = 0;
                 gbc.insets = new Insets(2, 5, 2, 10);
-                this.ivjStatusBarPane.add(this.getIconBar(), gbc);
+                this.ivjStatusBarPane.add(this.getNoticeIndicator(), gbc);
 
                 gridx++;
                 gbc = new GridBagConstraints();
@@ -1447,168 +1383,12 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
         return this.warningText;
     }
 
-    private String iconTextString = "Administrator Notification";
-    private String iconToolTipString = "View VCell Administrator Notification";
-    private Color darkRed = new Color(139, 0, 0);
-    public JLabel getIconBar() {
-        if (this.iconText == null) {
-            try {
-                this.iconText = new JLabel();
-                this.iconText.setName("IconBarLabel");
-                this.iconText.setIcon(VCellIcons.noteRedIcon);
-                this.iconText.setText(iconTextString);
-                this.iconText.setForeground(darkRed);
-                this.iconText.setHorizontalTextPosition(SwingConstants.RIGHT);
-                this.iconText.setToolTipText(iconToolTipString);
-            } catch (java.lang.Throwable ivjExc) {
-                this.handleException(ivjExc);
-            }
-        }
-        return this.iconText;
+    // VCell's notices (the administrators' notice, a version mismatch), while there are any: in the status bar, after
+    // the sign-in
+    private NoticeIndicator getNoticeIndicator() {
+        if (null == this.noticeIndicator) this.noticeIndicator = new NoticeIndicator("DocumentWindowNotices");
+        return this.noticeIndicator;
     }
-
-    private void checkForNotifications() {
-        new SwingWorker<Integer, Void>() {
-
-            @Override
-            protected Integer doInBackground() {
-                int code = HttpURLConnection.HTTP_BAD_REQUEST;
-                try {
-                    URL u = new URL(notificationsUrl);
-                    HttpURLConnection huc = (HttpURLConnection) u.openConnection();
-                    huc.setRequestMethod("HEAD");
-                    huc.connect();
-                    code = huc.getResponseCode();
-                } catch (IOException e) {
-                    code = HttpURLConnection.HTTP_INTERNAL_ERROR;
-                }
-                return code;
-            }
-
-            @Override
-            protected void done() {
-                int code;
-                try {
-                    code = get();
-                } catch (Exception e) {
-                    code = HttpURLConnection.HTTP_INTERNAL_ERROR;
-                }
-                if (code != HttpURLConnection.HTTP_OK) {
-                    getIconBar().setEnabled(false);
-                    getIconBar().setVisible(false);
-                    return;
-                }
-
-                fetchNotificationTitleAsync();
-                getIconBar().setEnabled(true);
-                getIconBar().setVisible(true);
-
-                Timer blinkTimer = new Timer(500, new ActionListener() {
-                    private int count = 0;
-                    private final int maxCount = 90;      // 110 (55 seconds)
-
-                    @Override
-                    public void actionPerformed(ActionEvent e) {
-                        getIconBar().setText(iconTextString);
-                        if (count >= maxCount) {    // end of blinking, keep the icon, remove the text
-//                            getIconBar().setText("");
-                            getIconBar().setIcon(VCellIcons.noteRedIcon);
-                            fadeOutIconText(getIconBar());
-                            ((Timer) e.getSource()).stop();
-                            return;
-                        }
-                        if (count % 2 == 0) {
-                            getIconBar().setIcon(VCellIcons.noteRedIcon);
-                        } else {
-                            getIconBar().setIcon(VCellIcons.noteWhiteIcon);
-                        }
-                        count++;
-                    }
-                });
-                blinkTimer.start();
-            }
-        }.execute();
-    }
-    private void fetchNotificationTitleAsync() {
-        new SwingWorker<String, Void>() {
-
-            @Override
-            protected String doInBackground() {
-                try {
-                    URL url = new URL(notificationsUrl);
-                    HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-                    conn.setRequestMethod("GET");   // need GET to read body
-                    conn.setConnectTimeout(5000);
-                    conn.setReadTimeout(5000);
-
-                    try (BufferedReader br = new BufferedReader(
-                            new InputStreamReader(conn.getInputStream()))) {
-
-                        StringBuilder sb = new StringBuilder();
-                        String line;
-                        while ((line = br.readLine()) != null) {
-                            sb.append(line);
-                        }
-                        String html = sb.toString();
-                        return extractTitle(html);   // may return null
-                    }
-                } catch (Exception ignored) {
-                    return null;   // swallow silently
-                }
-            }
-            @Override
-            protected void done() {
-                try {
-                    String title = get();
-                    if (title != null && !title.isEmpty()) {
-                        iconTextString = title;
-                    }
-                } catch (Exception ignored) {
-                    // swallow silently
-                }
-            }
-        }.execute();
-    }
-    private String extractTitle(String html) {
-        if (html == null) return null;
-
-        String lower = html.toLowerCase();      // case-insensitive search for <title>...</title>
-        int start = lower.indexOf("<title>");
-        int end   = lower.indexOf("</title>");
-
-        if (start == -1 || end == -1 || end <= start) {
-            return null;
-        }
-        // extract the actual title text
-        return html.substring(start + "<title>".length(), end).trim();
-    }
-    private void fadeOutIconText(JLabel label) {
-        final int steps = 20;          // number of fade increments
-        final int delay = 50;          // ms between steps (total ~1 second)
-        final int r = darkRed.getRed();
-        final int g = darkRed.getGreen();
-        final int b = darkRed.getBlue();
-
-        Timer fadeTimer = new Timer(delay, null);
-        fadeTimer.addActionListener(new ActionListener() {
-            int step = 0;
-
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                float alpha = 1.0f - (float) step / steps;
-                if (alpha <= 0f) {
-                    label.setText("");     // remove text completely
-                    fadeTimer.stop();
-                    return;
-                }
-                Color faded = new Color(r, g, b, (int) (alpha * 255));  // create same color with decreasing alpha
-                label.setForeground(faded);
-                step++;
-            }
-        });
-        fadeTimer.start();
-    }
-
 
     /**
      * Insert the method's description here.
@@ -1701,7 +1481,6 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
         this.getJMenuItemFieldData().addActionListener(this.ivjEventHandler);
         this.getPermissionsMenuItem().addActionListener(this.ivjEventHandler);
 
-        this.getIconBar().addMouseListener(this.ivjEventHandler);
         this.getExportedDataViewer().addActionListener(this.ivjEventHandler);
     }
 
@@ -1719,7 +1498,7 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
             this.setTitle("DocumentWindow");
             this.getContentPane().add(this.getStatusBarPane(), BorderLayout.SOUTH);
             this.initConnections();
-            this.checkForNotifications();
+            AdminNotice.check();
         } catch (java.lang.Throwable ivjExc) {
             this.handleException(ivjExc);
         }
@@ -1947,13 +1726,10 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
     public void updateConnectionStatus(ConnectionStatus connStatus) {
         this.showOwnership(); // the user may have changed: signed in, or out
 
-        // other updates
-        String status = "";
+        boolean signedIn = null != this.getWindowManager() && this.getWindowManager().isSignedIn();
+        this.getJProgressBarConnection().showStatus(connStatus, signedIn);
         switch (connStatus.getStatus()) {
             case ConnectionStatus.NOT_CONNECTED: {
-                status = "";
-                this.getJProgressBarConnection().setString("NOT CONNECTED");
-                this.getJProgressBarConnection().setValue(0);
                 this.getManageUserMenuItem().setEnabled(false);
                 this.getLoginItem().setEnabled(true);
                 this.getSignInButton().setText(WelcomePanel.OFFLINE_SIGN_IN);
@@ -1978,11 +1754,6 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
             }
             case ConnectionStatus.CONNECTED: {
                 // connected without signing in: no user, so nothing that needs one (anonymous-access design §4.5)
-                boolean signedIn = this.getWindowManager() != null && this.getWindowManager().isSignedIn();
-                String who = signedIn ? connStatus.getUserName() : "not signed in";
-                status = "Server: " + connStatus.getApihost() + ":" + connStatus.getApiport() + " User: " + who;
-                this.getJProgressBarConnection().setString("CONNECTED (" + who + ")");
-                this.getJProgressBarConnection().setValue(100);
                 this.getManageUserMenuItem().setEnabled(signedIn);
                 this.getLoginItem().setEnabled(!signedIn);
                 this.getSignInButton().setText(WelcomePanel.NOT_SIGNED_IN_SIGN_IN);
@@ -2016,9 +1787,6 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
                 break;
             }
             case ConnectionStatus.INITIALIZING: {
-                status = "Server: " + connStatus.getApihost() + ":" + connStatus.getApiport() + " User: " + connStatus.getUserName();
-                this.getJProgressBarConnection().setString("INITIALIZING...");
-                this.getJProgressBarConnection().setValue(0);
                 this.getManageUserMenuItem().setEnabled(false);
                 this.getLoginItem().setEnabled(false);
                 this.getSignInButton().setVisible(false);
@@ -2039,9 +1807,6 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
                 break;
             }
             case ConnectionStatus.DISCONNECTED: {
-                status = "Server: " + connStatus.getApihost() + ":" + connStatus.getApiport() + " User: " + connStatus.getUserName();
-                this.getJProgressBarConnection().setString("DISCONNECTED");
-                this.getJProgressBarConnection().setValue(0);
                 this.getManageUserMenuItem().setEnabled(false);
                 this.getLoginItem().setEnabled(false);
                 this.getSignInButton().setVisible(false);
@@ -2063,7 +1828,6 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
                 break;
             }
         }
-        this.getJProgressBarConnection().setToolTipText(status);
     }
 
     private void checkForReconnecting(ConnectionStatus connStatus) {
@@ -2075,9 +1839,7 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
 
     @Override
     public void refactorCountdown(long seconds) {
-        if (seconds > 0) {
-            this.getJProgressBarConnection().setString("RECONNECT in " + seconds-- + " s");
-        }
+        this.getJProgressBarConnection().showReconnectCountdown(seconds);
     }
 
     /**
@@ -2085,26 +1847,7 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
      * Creation date: (5/7/2004 11:51:20 AM)
      */
     public void updateMemoryStatus(long freeBytes, long totalBytes) {
-        this.usedMemoryBytes = totalBytes - freeBytes;
-        this.totalMemoryBytes = totalBytes;
-        this.showMemoryStatus();
-    }
-
-    private void showMemoryStatus() {
-        if (this.totalMemoryBytes <= 0) return;
-        int percent = (int) (100 * this.usedMemoryBytes / this.totalMemoryBytes);
-        this.getJProgressBarMemory().setValue(percent);
-        this.getJProgressBarMemory().setString(this.showMemoryAmounts ? DocumentWindow.memoryFraction(this.usedMemoryBytes, this.totalMemoryBytes) : DocumentWindow.memoryPercent(percent));
-    }
-
-    private static String memoryPercent(int percent) {
-        return "Memory Usage: " + percent + "%";
-    }
-
-    private static String memoryFraction(long usedBytes, long totalBytes) {
-        DecimalFormat df = (DecimalFormat) DecimalFormat.getInstance();
-        df.setMaximumFractionDigits(1);
-        return df.format(usedBytes / 1000000.0) + "MB / " + df.format(totalBytes / 1000000.0) + "MB";
+        this.getJProgressBarMemory().setUsage(freeBytes, totalBytes);
     }
 
 

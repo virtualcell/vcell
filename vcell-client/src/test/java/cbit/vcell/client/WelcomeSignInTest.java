@@ -15,7 +15,6 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
-import javax.swing.JLabel;
 import javax.swing.JRootPane;
 import javax.swing.SwingUtilities;
 
@@ -26,6 +25,7 @@ import org.vcell.api.server.Reconnector;
 import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.User;
 
+import cbit.vcell.client.desktop.ConnectionGreeting;
 import cbit.vcell.client.desktop.WelcomePanel;
 import cbit.vcell.clientdb.DocumentManager;
 
@@ -155,7 +155,6 @@ public class WelcomeSignInTest {
 		JButton logOut = find(panel, JButton.class, "WelcomeLogOut");
 
 		onEdt(() -> { panel.updateConnectionStatus(status(ConnectionStatus.CONNECTED, null), documentManager(null, false)); return null; });
-		assertEquals("Not signed in", find(panel, JLabel.class, "WelcomeAccountStatus").getText());
 		assertEquals(WelcomePanel.SIGN_IN, signIn.getText());
 		assertEquals(WelcomePanel.SIGN_UP, signUp.getText());
 		assertTrue(isShowing(signIn) && signIn.isEnabled() && isShowing(signUp) && signUp.isEnabled());
@@ -179,13 +178,27 @@ public class WelcomeSignInTest {
 
 		onEdt(() -> { panel.updateConnectionStatus(status(ConnectionStatus.CONNECTED, "me"),
 				documentManager(new User("me", new KeyValue("1")), true)); return null; });
-		assertEquals("Signed in as me", find(panel, JLabel.class, "WelcomeAccountStatus").getText());
 		assertTrue(isShowing(logOut));
 		assertFalse(isShowing(find(panel, JButton.class, "WelcomeSignIn")));
 		assertFalse(isShowing(find(panel, JButton.class, "WelcomeSignUp")));
 		assertNotSame(logOut, onEdt(root::getDefaultButton));
 		onEdt(() -> { logOut.doClick(); return null; });
 		assertEquals(List.of("log out"), this.asked);
+	}
+
+	@Test
+	public void theGreetingSaysWhoIsSignedIn() throws Exception {
+		ConnectionGreeting greeting = onEdt(ConnectionGreeting::new);
+		onEdt(() -> { greeting.showGreeting(status(ConnectionStatus.CONNECTED, "me"), true, false); return null; });
+		assertEquals("Welcome, me", greeting.getText());
+		onEdt(() -> { greeting.showGreeting(status(ConnectionStatus.CONNECTED, null), false, false); return null; });
+		assertEquals("Not signed in", greeting.getText(), "never a name when not signed in");
+		onEdt(() -> { greeting.showGreeting(status(ConnectionStatus.INITIALIZING, null), false, false); return null; });
+		assertEquals("Connecting...", greeting.getText());
+		onEdt(() -> { greeting.showGreeting(status(ConnectionStatus.NOT_CONNECTED, null), false, true); return null; });
+		assertEquals("Working offline", greeting.getText());
+		onEdt(() -> { greeting.showGreeting(null, false, false); return null; });
+		assertEquals("Offline", greeting.getText());
 	}
 
 	@Test
@@ -231,7 +244,6 @@ public class WelcomeSignInTest {
 
 		onEdt(() -> { offline.doClick(); return null; });
 		onEdt(() -> { panel.updateConnectionStatus(status(ConnectionStatus.NOT_CONNECTED, null), null); return null; });
-		assertEquals("Working offline", find(panel, JLabel.class, "WelcomeAccountStatus").getText());
 		assertTrue(isShowing(signIn) && isShowing(find(panel, JButton.class, "WelcomeSignUp")), "offline: sign in or up, all the same");
 
 		onEdt(() -> { signIn.doClick(); return null; });

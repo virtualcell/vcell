@@ -6,6 +6,7 @@ import cbit.vcell.client.desktop.biomodel.BioModelsNetPanel;
 import cbit.vcell.client.laf.VCellColors;
 import cbit.vcell.client.laf.VCellFonts;
 import cbit.vcell.clientdb.DocumentManager;
+import cbit.vcell.desktop.BackgroundSignIn;
 import cbit.vcell.desktop.BioModelLoader;
 import cbit.vcell.desktop.DatabaseModelsPanel;
 import cbit.vcell.desktop.ModelExplorerDetailsPanel;
@@ -28,12 +29,13 @@ import javax.swing.event.PopupMenuListener;
 import java.awt.*;
 
 /**
- * What the welcome window shows: VCell's logo at the left; beside it any version mismatch, and at the right who is
- * signed in, with a button to log out, or, not signed in or offline, buttons to sign in and to sign up; below those,
- * buttons for new models; then, once connected, tabs of the models the user saved most recently (signed in) and of the
- * databases' models; and at the bottom whether the window stays open after a model opens and whether VCell works
- * offline. VCell opens straight to it, connected without signing in unless a sign-in is saved, or offline if chosen.
- * VCell's version is in the window's title.
+ * What the welcome window shows: VCell's logo at the left; at its right who is signed in, under it a button to
+ * log out, or, not signed in or offline, buttons to sign in and to sign up, with a "?" on signing in; below those,
+ * buttons for new models; then, once connected,
+ * tabs of the models the user saved most recently (signed in) and of the databases' models; and at the bottom whether
+ * the window stays open after a model opens, whether lists are compact and whether VCell works offline, and, once
+ * connected, the Model Explorer. VCell opens straight to it, connected without signing in unless a sign-in is saved, or
+ * offline if chosen. VCell's version is in the window's title.
  */
 public class WelcomePanel extends JPanel {
 	private final WelcomeWindowManager manager;
@@ -75,16 +77,17 @@ public class WelcomePanel extends JPanel {
 	private final SearchOptionsPanel searchOptions = new SearchOptionsPanel(this.searchPause::restart); // the advanced search
 	private final JToggleButton filtersButton = new JToggleButton(); // shows the search options, in the header's place
 	private final JPanel headerArea = new JPanel(new BorderLayout()); // the header, or the search options while they show
-	private JComponent headerSection = null; // the logo, account and new model buttons, and any version mismatch
+	private JComponent headerSection = null; // the logo, the account and the new model buttons
 	private int optionsGrowth = 0, optionsRise = 0; // how much taller the window grew, and how far up it moved, for the search options
 	private JComponent startSection = null; // the new model buttons, in a row under the logo and account
-	private final JPanel besideLogo = new JPanel(new GridBagLayout()); // any version mismatch, then the account at the right
-	private final JLabel accountStatus = new JLabel();
+	private final JPanel besideLogo = new JPanel(new GridBagLayout()); // the account, at the right
+	private final JPanel connectionRow = new JPanel(new FlowLayout(FlowLayout.TRAILING, 0, 0)); // above the account: who is signed in
 	private final JButton signInButton = new JButton(SIGN_IN); // not signed in, or offline
 	private final JButton signUpButton = new JButton(SIGN_UP); // beside it
 	private final JButton logOutButton = new JButton("Log Out"); // signed in
-	private final HelpButton accountHelp = new HelpButton("WelcomeAccountHelp", "signing in"); // beside who is signed in
-	private final JPanel statusRow = new JPanel(new FlowLayout(FlowLayout.TRAILING, 0, 0)); // who is signed in
+	private final JButton cancelSignInButton = new JButton("Cancel"); // in Sign in's place, while VCell signs in again as it starts
+	private BackgroundSignIn waitingSignIn = null; // that sign-in, while it waits for the browser
+	private final JButton exploreButton = new JButton("Open Model Database Explorer"); // at the bottom, once connected
 	private final JCheckBox keepOpen = new JCheckBox("Keep Open");
 	private final JCheckBox workOffline = new JCheckBox("Work Offline");
 	private final JCheckBox oneLine = new JCheckBox("Compact Mode");
@@ -92,16 +95,11 @@ public class WelcomePanel extends JPanel {
 	private int state = ConnectionStatus.NOT_CONNECTED;
 	private boolean loggedOut = true; // not connected, or a connection that failed to start
 	private boolean notSignedIn = false; // connected without signing in
-	private final CautionIcon caution = new CautionIcon();
-	private final JLabel versionNotice = new JLabel("Version mismatch", this.caution, SwingConstants.LEADING);
-	private final HelpButton versionHelp = new HelpButton("WelcomeVersionHelp", "the version mismatch");
-	private final JPanel versionMismatchPanel = new JPanel(new GridBagLayout()); // when this VCell isn't the server's
 	private final JPanel header = new JPanel(new BorderLayout(14, 0));
 	private final Icon logoIcon = new ImageIcon(VCellIcons.getJFrameImageIcon());
 	private final JLabel logo = new JLabel(this.logoIcon, SwingConstants.CENTER);
 	private final ModelsBackdrop backdrop = new ModelsBackdrop(); // in the models' place until they're there (after the logo it shows)
 	private int fittedWidth = -1; // the window's width as last fitted here: a different one, its user gave it
-	private Timer cautionPulse = null;
 
 	/** Signs in through the browser: the window's default button while not signed in, or offline. */
 	public static final String SIGN_IN = "Sign in";
@@ -119,7 +117,7 @@ public class WelcomePanel extends JPanel {
 		this.databaseModels.setMenuMaker(manager::createModelMenu);
 		this.bioModelsNetPanel.setDocumentWindowManager(manager);
 		this.setName("WelcomePanel");
-		HelpContext.setPage(this, HelpIds.INTRODUCTION); // Help > VCell Help, as Learn VCell
+		HelpContext.setPage(this, HelpIds.INTRODUCTION); // Help > VCell Help, as Learn How to Use VCell
 		this.logo.setName("WelcomeLogo");
 		this.logo.getAccessibleContext().setAccessibleName("VCell");
 		this.setBorder(BorderFactory.createEmptyBorder(18, 22, 16, 22));
@@ -184,27 +182,11 @@ public class WelcomePanel extends JPanel {
 		boolean reconnecting = (ConnectionStatus.DISCONNECTED == state || ConnectionStatus.INITIALIZING == state) && null != this.documentManager;
 		// not signed in: the session's state, never the user's name (anonymous-access design §4.1)
 		boolean signedIn = ConnectionStatus.CONNECTED == state && null != documentManager && documentManager.isSignedIn();
-		this.accountStatus.setText(switch (state) {
-			case ConnectionStatus.CONNECTED -> !signedIn ? "Not signed in" : "Signed in as " + status.getUserName();
-			case ConnectionStatus.INITIALIZING -> reconnecting ? "Reconnecting..." : "Connecting...";
-			case ConnectionStatus.DISCONNECTED -> "Disconnected from the VCell server";
-			default -> this.workOffline.isSelected() ? "Working offline" : "Offline";
-		});
 		this.loggedOut = ConnectionStatus.NOT_CONNECTED == state || ConnectionStatus.DISCONNECTED == state && !reconnecting;
 		boolean wasNotSignedIn = this.notSignedIn;
 		if (ConnectionStatus.CONNECTED == state) this.notSignedIn = !signedIn; // and while reconnecting
 		if (this.loggedOut) this.notSignedIn = false;
-		// not signed in, or offline: the ways to sign in and up, in view for as long as that lasts; signed in, logging out
-		boolean signInShown = this.loggedOut || this.notSignedIn;
-		this.signInButton.setVisible(signInShown);
-		this.signUpButton.setVisible(signInShown);
-		this.logOutButton.setVisible(!signInShown);
-		boolean settled = ConnectionStatus.INITIALIZING != state;
-		this.signInButton.setEnabled(settled);
-		this.signUpButton.setEnabled(settled);
-		this.logOutButton.setEnabled(settled);
-		this.showLoading(ConnectionStatus.INITIALIZING == state);
-		this.suggestNextStep();
+		this.showAccountButtons();
 		DocumentManager current = ConnectionStatus.CONNECTED == state ? documentManager : reconnecting ? this.documentManager : null;
 		// signing in from a session that was not signed in keeps the session's document manager: the lists (and Recent
 		// Models) follow the change of identity all the same
@@ -231,6 +213,7 @@ public class WelcomePanel extends JPanel {
 	// The models (logged in), or in their place, at their size, the backdrop
 	private void showModels(boolean shown) {
 		this.modelsShown = shown;
+		this.exploreButton.setVisible(shown); // the database's models, as the lists are: only once connected
 		((CardLayout) this.modelsOrBackdrop.getLayout()).show(this.modelsOrBackdrop, shown ? MODELS_CARD : BACKDROP_CARD);
 	}
 
@@ -287,19 +270,10 @@ public class WelcomePanel extends JPanel {
 		if (overBottom > 0) window.setLocation(window.getX(), Math.max(screen.y, window.getY() - overBottom));
 	}
 
-	// The logo; beside it, the account (and below them both, any version mismatch)
+	// The logo; beside it, the account
 	private JComponent createHeader() {
 		this.besideLogo.setOpaque(false);
-		this.besideLogo.add(this.versionMismatchPanel, WelcomePanel.mismatchBesideLogo());
 		this.besideLogo.add(this.createAccount(), WelcomePanel.accountBesideLogo());
-
-		this.versionNotice.setName("WelcomeVersionNotice");
-		this.versionNotice.setIconTextGap(6);
-		VCellFonts.setCategory(this.versionNotice, VCellFonts.Category.HEADING);
-		this.versionMismatchPanel.setOpaque(false);
-		this.versionMismatchPanel.add(this.versionNotice);
-		this.versionMismatchPanel.add(this.versionHelp);
-		this.versionMismatchPanel.setVisible(false);
 
 		this.header.setOpaque(false);
 		this.header.add(this.logo, BorderLayout.WEST);
@@ -307,82 +281,28 @@ public class WelcomePanel extends JPanel {
 		return this.header;
 	}
 
+	/** The version mismatch's notice: its key in {@link Notices}. */
+	public static final String VERSION_MISMATCH_NOTICE = "version-mismatch";
+
 	/**
-	 * Shows, beside the account, that this VCell doesn't match the server's (its caution sign pulsing for a few
-	 * seconds, then steady, with a "?" that explains), or nothing when it does.
+	 * Shows, among the window footer's notices, as an alert, that this VCell doesn't match the server's; or withdraws
+	 * that notice when it does.
 	 */
 	public void showVersionMismatch(VersionMismatch mismatch) {
-		if (null != this.cautionPulse) this.cautionPulse.stop();
-		this.caution.alpha = 1f;
-		this.versionMismatchPanel.setVisible(null != mismatch);
-		this.besideLogo.revalidate();
-		if (null == mismatch) return;
+		if (null == mismatch) {
+			Notices.withdraw(VERSION_MISMATCH_NOTICE);
+			return;
+		}
 		String server = mismatch.server().getVersionNumber() + " (build " + mismatch.server().getBuildNumber() + ")";
 		String client = mismatch.client().getVersionNumber() + " (build " + mismatch.client().getBuildNumber() + ")";
-		this.versionHelp.setExplanation("<html>The latest VCell version is " + server + "; this is " + client + ".<br>"
-				+ "Until you upgrade, some features will be unavailable.</html>");
-		long start = System.currentTimeMillis();
-		this.cautionPulse = new Timer(40, e -> { // three slow pulses, then steady
-			long elapsed = System.currentTimeMillis() - start;
-			if (elapsed >= CautionIcon.PULSE_MILLIS * CautionIcon.PULSES) {
-				this.caution.alpha = 1f;
-				((Timer) e.getSource()).stop();
-			} else {
-				double phase = 2 * Math.PI * elapsed / CautionIcon.PULSE_MILLIS;
-				this.caution.alpha = (float) (0.15 + 0.85 * (0.5 + 0.5 * Math.cos(phase)));
-			}
-			this.versionNotice.repaint();
-		});
-		this.cautionPulse.start();
-		this.revalidate();
-		this.packWindow();
+		Notices.post(new Notice(VERSION_MISMATCH_NOTICE, Notice.Level.ALERT, "Version mismatch",
+				"The latest VCell version is " + server + "; this is " + client + ". Until you upgrade, some features will be unavailable.",
+				null, null, HelpIds.VERSION_MISMATCH));
 	}
 
-	// A caution sign: an amber triangle with an exclamation mark, about twice the text's height, fading as it pulses
-	private static final class CautionIcon implements Icon {
-		static final int PULSE_MILLIS = 1000, PULSES = 3;
-		private static final Color AMBER = new Color(0xF2A900);
-		float alpha = 1f;
-
-		@Override
-		public void paintIcon(Component c, Graphics g, int x, int y) {
-			Graphics2D g2 = (Graphics2D) g.create();
-			g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-			g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, this.alpha));
-			int size = this.getIconWidth();
-			float inset = size * 0.06f;
-			java.awt.geom.Path2D triangle = new java.awt.geom.Path2D.Float();
-			triangle.moveTo(x + size / 2f, y + inset);
-			triangle.lineTo(x + size - inset, y + size - inset);
-			triangle.lineTo(x + inset, y + size - inset);
-			triangle.closePath();
-			g2.setColor(AMBER);
-			g2.fill(triangle);
-			g2.setStroke(new BasicStroke(size / 12f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-			g2.draw(triangle); // rounds its corners
-			g2.setColor(Color.BLACK);
-			g2.setStroke(new BasicStroke(size / 9f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-			g2.draw(new java.awt.geom.Line2D.Float(x + size / 2f, y + size * 0.38f, x + size / 2f, y + size * 0.66f));
-			float dot = size / 8f;
-			g2.fill(new java.awt.geom.Ellipse2D.Float(x + (size - dot) / 2f, y + size * 0.76f, dot, dot));
-			g2.dispose();
-		}
-
-		@Override
-		public int getIconWidth() {
-			return VCellFonts.ems(2.2f);
-		}
-
-		@Override
-		public int getIconHeight() {
-			return this.getIconWidth();
-		}
-	}
-
-	// Who is signed in (with what signing in does, on a help icon beside it), and below it the ways to sign in and to
-	// sign up (not signed in, or offline) or to log out (signed in), at the right
+	// At the right: who is signed in (the window's connection greeting, once placed); under it, the ways to sign in and
+	// to sign up (not signed in, or offline) or to log out (signed in), and a "?" on what signing in gives
 	private JComponent createAccount() {
-		this.accountStatus.setName("WelcomeAccountStatus");
 		this.signInButton.setName("WelcomeSignIn");
 		this.signInButton.setToolTipText("Signs in through your browser, to save models, run simulations on the VCell servers and see your own models");
 		this.signInButton.addActionListener(e -> {
@@ -397,30 +317,67 @@ public class WelcomePanel extends JPanel {
 		});
 		this.logOutButton.setName("WelcomeLogOut");
 		this.logOutButton.addActionListener(e -> this.manager.logOut());
-		this.accountHelp.setExplanation("<html>Not signed in, you can browse the public models and open, build and run models on this computer.<br>"
-				+ "Sign in to save models, run simulations on the VCell servers and see your own models.<br>"
-				+ "Once signed in, you stay signed in, even when VCell restarts, until you log out.</html>");
-		this.accountHelp.setPage(HelpIds.LOGIN);
-		this.accountHelp.setLeadingGap(6);
-		this.versionHelp.setLeadingGap(6);
-		this.versionHelp.setPage(HelpIds.VERSION_MISMATCH);
-		this.statusRow.setOpaque(false);
-		this.statusRow.add(this.accountStatus);
-		this.statusRow.add(this.accountHelp);
+		this.cancelSignInButton.setName("WelcomeCancelSignIn");
+		this.cancelSignInButton.setToolTipText("Stops waiting for your browser, and connects without signing in");
+		this.cancelSignInButton.setVisible(false);
+		this.cancelSignInButton.addActionListener(e -> {
+			BackgroundSignIn signIn = this.waitingSignIn;
+			if (null != signIn) signIn.continueWithoutSigningIn();
+		});
+		BackgroundSignIn.addWaitingListener(signIn -> { // on the event thread
+			this.waitingSignIn = signIn;
+			this.showAccountButtons();
+		});
+		HelpButton accountHelp = new HelpButton("WelcomeAccountHelp", "signing in");
+		accountHelp.setExplanation("""
+				<html>Most features of VCell, including building models, running simulations on this computer<br>
+				and browsing public models, are available even when not signed in. Having a VCell account<br>
+				allows you to save your models, run simulations on the VCell servers and share models with others.<br><br>
+				Once you sign in, you stay signed in, even after VCell restarts, until you log out.</html>""");
+		accountHelp.setPage(HelpIds.LOGIN);
+		accountHelp.setLeadingGap(4);
 		JPanel buttons = new JPanel();
 		buttons.setLayout(new BoxLayout(buttons, BoxLayout.X_AXIS));
 		buttons.setOpaque(false);
 		buttons.add(Box.createHorizontalGlue());
 		buttons.add(this.signInButton);
+		buttons.add(this.cancelSignInButton);
 		buttons.add(Box.createHorizontalStrut(6));
 		buttons.add(this.signUpButton);
 		buttons.add(this.logOutButton);
-		JPanel account = new JPanel(new BorderLayout(0, 4));
+		buttons.add(accountHelp);
+
+		JPanel account = new JPanel(new BorderLayout(0, 6));
 		account.setName("WelcomeAccount");
 		account.setOpaque(false);
-		account.add(this.statusRow, BorderLayout.NORTH);
-		account.add(buttons, BorderLayout.SOUTH);
+		this.connectionRow.setOpaque(false);
+		account.add(this.connectionRow, BorderLayout.NORTH);
+		account.add(buttons, BorderLayout.CENTER);
 		return account;
+	}
+
+	/** Shows the window's connection, as a greeting ("Welcome, name"), at the top right, above the account's buttons. */
+	public void placeConnection(JComponent connection) {
+		this.connectionRow.removeAll();
+		this.connectionRow.add(connection);
+		this.connectionRow.revalidate();
+	}
+
+	// Not signed in, or offline: the ways to sign in and up, in view for as long as that lasts; signed in, logging out.
+	// While VCell signs in again as it starts, Cancel in Sign in's place, and the loading wheel turning.
+	private void showAccountButtons() {
+		boolean waiting = null != this.waitingSignIn;
+		boolean signInShown = this.loggedOut || this.notSignedIn;
+		this.signInButton.setVisible(signInShown && !waiting);
+		this.cancelSignInButton.setVisible(signInShown && waiting);
+		this.signUpButton.setVisible(signInShown);
+		this.logOutButton.setVisible(!signInShown);
+		boolean settled = ConnectionStatus.INITIALIZING != this.state;
+		this.signInButton.setEnabled(settled);
+		this.signUpButton.setEnabled(settled);
+		this.logOutButton.setEnabled(settled);
+		this.showLoading(ConnectionStatus.INITIALIZING == this.state || waiting);
+		this.suggestNextStep();
 	}
 
 	// Signing in or up from offline: VCell is to be online from now on
@@ -431,11 +388,11 @@ public class WelcomePanel extends JPanel {
 	}
 
 	// The button the user is most likely after, as the window's default (drawn by the theme as the one to press, and
-	// pressed by Enter): signing in, when not signed in or offline; none, when signed in
+	// pressed by Enter): signing in, when not signed in or offline; none, when signed in or while signing in
 	private void suggestNextStep() {
 		JRootPane rootPane = SwingUtilities.getRootPane(this);
 		if (null == rootPane) return; // not in its window yet: addNotify() sets it then
-		JButton suggested = this.loggedOut || this.notSignedIn ? this.signInButton : null;
+		JButton suggested = (this.loggedOut || this.notSignedIn) && null == this.waitingSignIn ? this.signInButton : null;
 		if (rootPane.getDefaultButton() != suggested) rootPane.setDefaultButton(suggested);
 	}
 
@@ -445,26 +402,14 @@ public class WelcomePanel extends JPanel {
 		this.suggestNextStep();
 	}
 
-	// The account beside the logo, its top level with the logo's, at the right: the room a version mismatch leaves (it
-	// takes nearly all of it, to be centered in it); all of it without one, to stay at the right (a grid with no weight
-	// centers what it holds)
+	// The account beside the logo, its top level with the logo's, at the right: all the room there is, to stay at the
+	// right (a grid with no weight centers what it holds)
 	private static GridBagConstraints accountBesideLogo() {
 		GridBagConstraints constraints = new GridBagConstraints();
 		constraints.gridx = 1;
 		constraints.anchor = GridBagConstraints.FIRST_LINE_END;
 		constraints.fill = GridBagConstraints.NONE;
-		constraints.weightx = 0.001;
-		return constraints;
-	}
-
-	// A version mismatch: centered in the room between the logo and the account, its top level
-	// with theirs (so Tab reaches its "?" before the account's, reading the row left to right)
-	private static GridBagConstraints mismatchBesideLogo() {
-		GridBagConstraints constraints = new GridBagConstraints();
-		constraints.gridx = 0;
-		constraints.anchor = GridBagConstraints.PAGE_START;
 		constraints.weightx = 1;
-		constraints.insets = new Insets(0, 8, 0, 8);
 		return constraints;
 	}
 
@@ -551,27 +496,16 @@ public class WelcomePanel extends JPanel {
 		this.filtersButton.setToolTipText("More ways to search: where to look, which models, and their order");
 		this.filtersButton.addActionListener(e -> this.showSearchOptions(this.filtersButton.isSelected()));
 		this.showFiltersChanged(SearchOptions.defaults());
-		JButton explore = new JButton("Open Model Database Explorer");
-		explore.setName("WelcomeModelExplorer");
-		explore.setToolTipText("Opens the Model Explorer: the database's models in folders, with each one's details");
-		explore.addActionListener(e -> this.manager.showModelExplorer(null));
 		JPanel searchRow = new JPanel(new BorderLayout(6, 0));
 		searchRow.setOpaque(false);
 		searchRow.add(this.searchField, BorderLayout.CENTER);
 		searchRow.add(this.filtersButton, BorderLayout.EAST);
 
 		this.modelsArea.setOpaque(false);
-		// headed as Start is; the Model Explorer at the heading's right, keeping the search its width
-		JPanel headingRow = new JPanel(new BorderLayout(6, 0));
-		headingRow.setOpaque(false);
-		JPanel headingAt = new JPanel(new GridBagLayout()); // the heading level with the button's middle
-		headingAt.setOpaque(false);
-		headingAt.add(WelcomePanel.heading("Open existing Model"));
-		headingRow.add(headingAt, BorderLayout.WEST);
-		headingRow.add(explore, BorderLayout.EAST);
+		// headed as Start is
 		JPanel openSection = new JPanel(new BorderLayout(0, 6));
 		openSection.setOpaque(false);
-		openSection.add(headingRow, BorderLayout.NORTH);
+		openSection.add(WelcomePanel.heading("Open existing Model"), BorderLayout.NORTH);
 		openSection.add(searchRow, BorderLayout.CENTER);
 		this.modelsArea.add(openSection, BorderLayout.NORTH);
 		this.modelsArea.add(this.modelTabs, BorderLayout.CENTER);
@@ -697,7 +631,8 @@ public class WelcomePanel extends JPanel {
 		}
 	}
 
-	// Whether the window stays open after a model opens (once a way to log in is picked), and, always, under it, VCell's help
+	// Whether the window stays open after a model opens, whether lists are compact, and whether VCell works offline; at
+	// their right, once connected, the Model Explorer
 	private JComponent createFooter() {
 		this.keepOpen.setName("WelcomeKeepOpen");
 		this.keepOpen.setSelected(WelcomeWindowManager.isKeptOpen());
@@ -713,16 +648,18 @@ public class WelcomePanel extends JPanel {
 			this.showOnOneLine(this.oneLine.isSelected());
 		});
 
-		JButton learn = new JButton("Learn VCell");
+		this.exploreButton.setName("WelcomeModelExplorer");
+		this.exploreButton.setToolTipText("Opens the Model Explorer: the database's models in folders, with each one's details");
+		this.exploreButton.addActionListener(e -> this.manager.showModelExplorer(null));
+
+		JButton learn = new JButton("Learn How to Use VCell");
 		learn.setName("WelcomeLearn");
 		learn.setToolTipText("Opens VCell's help at its introduction");
 		learn.addActionListener(e -> HelpViewer.showHelp(HelpIds.INTRODUCTION));
 
-		// the help on a line of its own, at the right, under the checkbox: beside it, the two widen the window
-		JPanel learnRow = new JPanel(new BorderLayout());
-		learnRow.setOpaque(false);
-		learnRow.add(learn, BorderLayout.EAST);
-		JPanel footer = new JPanel(new BorderLayout(0, 6));
+		// the checkboxes at the left; at the right, Learn How to Use VCell above the Model Explorer (once connected),
+		// as wide as each other, the lower level with the last checkbox
+		JPanel footer = new JPanel(new GridBagLayout());
 		footer.setOpaque(false);
 		JPanel checkboxes = new JPanel();
 		checkboxes.setLayout(new BoxLayout(checkboxes, BoxLayout.Y_AXIS));
@@ -734,8 +671,24 @@ public class WelcomePanel extends JPanel {
 		checkboxes.add(WelcomePanel.withHelp(this.workOffline, "working offline",
 				"When selected, VCell will not attempt to connect to the VCell Servers.<br><b>WARNING:</b> Some VCell features will not be available in this mode.",
 				HelpIds.LOGIN));
-		footer.add(checkboxes, BorderLayout.NORTH);
-		footer.add(learnRow, BorderLayout.SOUTH);
+		GridBagConstraints constraints = new GridBagConstraints();
+		constraints.gridx = 0;
+		constraints.weightx = 1;
+		constraints.anchor = GridBagConstraints.LAST_LINE_START;
+		footer.add(checkboxes, constraints);
+		JPanel buttons = new JPanel(new GridBagLayout()); // a column: what is hidden takes no room
+		buttons.setOpaque(false);
+		GridBagConstraints inColumn = new GridBagConstraints();
+		inColumn.gridx = 0;
+		inColumn.fill = GridBagConstraints.HORIZONTAL;
+		inColumn.insets = new Insets(0, 0, 6, 0);
+		buttons.add(learn, inColumn);
+		inColumn.insets = new Insets(0, 0, 0, 0);
+		buttons.add(this.exploreButton, inColumn);
+		constraints.gridx = 1;
+		constraints.weightx = 0;
+		constraints.anchor = GridBagConstraints.LAST_LINE_END;
+		footer.add(buttons, constraints);
 		return footer;
 	}
 
