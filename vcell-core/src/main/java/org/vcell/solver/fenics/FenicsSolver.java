@@ -448,7 +448,7 @@ public class FenicsSolver extends SimpleCompiledSolver {
 			}
 		}
 		if (!readsTheNormal(math, front.getVelocityX()) && !readsTheNormal(math, front.getVelocityY())
-				&& !readsTheNormal(math, front.getVelocityZ())) {
+				&& !(math.getGeometry().getDimension() == 3 && readsTheNormal(math, front.getVelocityZ()))) {
 			return null;
 		}
 		java.util.List<String> names = front.getEquationCollection().stream().map(e -> e.getVariable().getName()).toList();
