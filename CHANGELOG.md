@@ -14,29 +14,49 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
-### Changed
+## [8.3.14.01] - 2026-12-15
 
+**Highlights.** FEniCSx moves to vcell-fenics 0.4.0, on the desktop and on the dev and stage servers. On a 3D
+analytic geometry, a moving membrane with species outside it or on it now remeshes as it moves instead of stopping at
+the first tangle, and membrane species on a 3D front that moves along its normal dilute evenly. Error reports sent
+over `/api/v2` (the dev and stage desktops) reach VCell support again: none had been delivered since that path
+opened. They now go out from `"vcellserver" <VCell_Support@uchc.edu>`, and the desktop tells the user when a report
+could not be sent.
+
+### Changed
 - FEniCSx: the desktop's default FEniCSx image is `vcell-fenics:0.4.0` (was `0.3.0`). On a 3D analytic geometry a
   moving membrane with species outside it or on it now remeshes both sides as it moves, instead of stopping at the
   first tangle; a membrane that is stretched or crowded still stops, saying its surface mesh has degraded, until
   vcell-fenics renews the membrane's own surface mesh. Membrane species on a 3D front that reads the normal dilute
   evenly (a fitted normal, vcell-fenics ADR 029). Prescribed fronts are second order in time, a failed solve stops
-  the run with a message, and a stride never exceeds the time step. The servers' pin
-  (`htc_vcellfenics_apptainer_image`, vcell-fluxcd) is unchanged: `vcell-fenics_singularity:0.3.0` on dev and stage.
-  (#2597)
+  the run with a message, and a stride never exceeds the time step. Results of runs without a moving boundary are
+  unchanged. The servers' pin (`htc_vcellfenics_apptainer_image`) is `vcell-fenics_singularity:0.4.0` on dev and
+  stage (vcell-fluxcd #90), and 0.4.0 in the prod configuration for the cutover (vcell-fluxcd #75, not yet merged).
+  Known limit: VCell math has no `normalZ()`, so a 3D front moving along its normal can read only the normal's X and
+  Y components (#2598). (#2597)
+- FEniCSx: a 3D image geometry with species outside the moving compartment or on its membrane is still refused
+  before the run; only the refusal's reason changes (0.4.0 remeshes the 3D volume on both sides but not yet the moving
+  membrane's own surface, which an image membrane needs). (#2597)
 - FEniCSx: a moving membrane that carries all of the model's species and moves along its own normal (`normalX()`,
   `normalY()`) is refused before the run, with a remedy, and a new simulation of it defaults to the Moving Boundary
   solver. FEniCSx stopped it at its start before (vcell-fenics 0.3.0 and 0.4.0 alike). (#2597)
+- Help pages *FEniCSx Finite Element Solver*, *Running FEniCSx Simulations* (the 0.4.0 image) and *Kinematics*
+  (FEniCSx runs image geometries too) updated. (#2597)
 
 ### Fixed
-
 - `/api/v2` error reports reach VCell support. They were mailed from the bare name `vcellserver`, which the mail
   client refuses, so every report since 8.3.12.01 was answered `503` and none was delivered. The sender is now
   `"vcellserver" <the site's support address>` (`VCELL_SMTP_EMAILADDRESS`, default `VCell_Support@uchc.edu`; property
   `vcell.api.support.error-report-from`), and a sender or recipient the mail client would refuse stops vcell-rest at
-  startup instead. A new test sends reports through the real mail client to an SMTP server in the test.
-- Desktop: when a report the user chose to send is not accepted, a message now says so and gives VCell support's
-  address; before, the failure was only logged.
+  startup instead. A new test sends reports through the real mail client to an SMTP server in the test. (#2596)
+- Desktop: when a report the user chose to send is not accepted, over `/api/v2` or v0 `/contactus`, a message now
+  says so and gives VCell support's address ("Your report could not be sent. Please email it to
+  VCell_Support@uchc.edu."); before, the failure was only logged. (#2596)
+
+### Notes for API consumers
+- No `/api/v1/` or `/api/v2` schema changes in this build.
+- `POST /api/v2/support/error-reports` now delivers what it accepts with `202`; before this build it answered `503`
+  for every report. (#2596)
 
 ## [8.3.13.01] - 2026-12-12
 
