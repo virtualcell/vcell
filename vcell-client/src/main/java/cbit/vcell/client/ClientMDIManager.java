@@ -286,7 +286,7 @@ public void showWelcomeWindow() {
 		getWindowsHash().put(WELCOME_WINDOW_ID, welcomeWindow);
 		getManagersHash().put(WELCOME_WINDOW_ID, welcomeWindowManager);
 		welcomeWindow.addWindowListener(windowListener); // closing goes to the request manager
-		welcomeWindowManager.updateConnectionStatus(getRequestManager().getConnectionStatus());
+		welcomeWindow.updateConnectionStatus(getRequestManager().getConnectionStatus()); // the panel, and the header's connection
 		// as tall as it needs, and centered as it is once logged in; it packs again as the model tabs come and go
 		((WelcomePanel) welcomeWindowManager.getComponent()).packAndCenter();
 	}
