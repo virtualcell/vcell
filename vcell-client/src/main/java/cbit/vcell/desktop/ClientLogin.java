@@ -16,7 +16,6 @@ import org.vcell.util.UserCancelException;
 import org.vcell.util.gui.VCellIcons;
 
 import javax.swing.*;
-import java.awt.GraphicsEnvironment;
 import java.util.Hashtable;
 import java.util.function.Function;
 
@@ -118,8 +117,8 @@ public class ClientLogin {
 
     /**
      * Signs in through the browser off the task dispatcher ({@link BackgroundSignIn}), for VCell's start: if the tasks
-     * before it chose to sign in, it starts the browser sign-in on a thread of its own, with a notice offering to
-     * continue without signing in, and the dispatch carries on without it ("login" is then false, so
+     * before it chose to sign in, it starts the browser sign-in on a thread of its own (the welcome window offers to
+     * cancel it, continuing without signing in), and the dispatch carries on without it ("login" is then false, so
      * {@link #loginWithAuth0} and {@link #connectToServer} after it do nothing). A browser left open, or a sign-in
      * abandoned there, then holds no dispatch: nothing else waits behind it. Once the browser comes back signed in, the
      * rest of the sign-in ({@link #connectToServer}) is dispatched as before; continuing without signing in connects
@@ -153,11 +152,11 @@ public class ClientLogin {
                     // as the dispatcher would have reported it; then not left offline: connected without signing in
                     PopupGenerator.showErrorDialog(requester, ClientTaskDispatcher.describeFailure(failure), failure);
                     ClientLogin.connectWithoutSigningIn(requester);
-                })), !GraphicsEnvironment.isHeadless());
+                })));
     }
 
     /** As {@link #signInInBackground(Auth0ConnectionUtils, ClientServerInfo)}, with the background sign-in given (tests). */
-    static AsynchClientTask signInInBackground(Function<TopLevelWindowManager, BackgroundSignIn> backgroundSignIn, boolean showNotice){
+    static AsynchClientTask signInInBackground(Function<TopLevelWindowManager, BackgroundSignIn> backgroundSignIn){
         return new AsynchClientTask("Signing in...", AsynchClientTask.TASKTYPE_SWING_BLOCKING) {
             @Override
             public void run(Hashtable<String, Object> hashTable) throws Exception {
@@ -167,7 +166,7 @@ public class ClientLogin {
                 TopLevelWindowManager requester = (TopLevelWindowManager)hashTable.get("currWindowManager");
                 BackgroundSignIn signIn = backgroundSignIn.apply(requester);
                 hashTable.put(BACKGROUND_SIGN_IN, signIn);
-                signIn.start(requester == null ? null : requester.getComponent(), showNotice);
+                signIn.start();
             }
         };
     }
