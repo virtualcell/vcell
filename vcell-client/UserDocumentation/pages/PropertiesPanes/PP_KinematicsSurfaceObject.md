@@ -11,9 +11,12 @@ the selected object.
 
 When a **Surface Object** is selected, the table displays
 
-- **Surface Normal** to specify the x and y component of the normal to the surface. (z is not used
-  because the current solver is limited to 2D)
-- **Surface Velocity** to specify the x and y components of the surface velocity.
+- **Surface Normal** to use the components of the surface's unit normal (x and y; in a 3D geometry
+  also z) in the surface's velocity. Only the moving-boundary solvers have a surface normal: the
+  [FEniCSx solver](../BioModelApplications/Simulations/FEniCSxSolver.md) reads all three in 3D, and
+  the Moving Boundary solver, which runs 2D geometries, reads x and y. Any other solver refuses a
+  model that uses the normal before the run.
+- **Surface Velocity** to specify the x and y components of the surface velocity (in 3D, also z).
 - **Distance to Surface** to specify the shortest distance from a point object to the surface.
   Currently unavailable.
 - **Direction to Surface** to specify the x and y direction from a point object to the surface.
