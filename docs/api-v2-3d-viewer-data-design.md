@@ -459,12 +459,12 @@ listed in plan §5.1, "Jan 5 scope".
 | Edge (Facade line) | Disposition |
 |---|---|
 | D5 Chombo mesh (:496-498) | **here**, M1 (VD-4). _Amended 2026-12-09 (lead architect):_ not behind the group switch; v2 whenever `vcell.desktop.dataV2` is on (§8) |
-| D5 finite volume mesh answered `400 unsupported-mesh` (contour elements, no regions; :528-529) | **refused cleanly** unless step 1 finds any: the Facade raises RPC's message without a call. No live solver writes contour elements (FM §3) |
+| D5 finite volume mesh answered `400 unsupported-mesh` (contour elements, no regions; :528-529) | **refused cleanly** unless step 1 finds any: the Facade raises RPC's message without a call. No live solver writes contour elements (FM §3). _Built, #2608:_ RPC reads such a mesh, so there is no RPC message; the Facade raises the server's words ("This mesh (with contour elements, or without regions) is not available here."). FM §6.1 records CD-20 (2026-12-10) keeping this edge on RPC; which ruling stands is asked in #2608 |
 | D15 post-processing variables and stored post-processing functions (:731-734) | **here**, E1 (VD-5). DSI's `getSimDataBlock` answers them today, on their own per-variable mesh |
-| D15 contour variables | refused cleanly (as above) |
-| D15 `OutputContext` function of field data (:701-704) | **here**, E2: #8 under `{fd}`, the same code |
-| D5, D15, D13 on COMSOL or non-spatial results (:496, :694, :909) | refused cleanly with RPC's own message. COMSOL is dead; non-spatial results have no mesh or field (RPC fails too) |
-| D13 on field data (:903-904) | refused cleanly: field data has no particles (RPC answers "particle data doesn't exist") |
+| D15 contour variables | refused cleanly (as above). _Built, #2608:_ RPC reads them, so the server's words ("Field values of 'X', a contour variable, are not available.") |
+| D15 `OutputContext` function of field data (:701-704) | **here**, E2: #8 under `{fd}`, the same code. _Built, #2608:_ `POST {fd}/field-values/query`; values inside the function's domain as RPC's (FM-5, as for a job's #8), on real field data |
+| D5, D15, D13 on COMSOL or non-spatial results (:496, :694, :909) | refused cleanly with RPC's own message. COMSOL is dead; non-spatial results have no mesh or field (RPC fails too). _Built, #2608, with corrections:_ RPC's D5 of non-spatial results does not fail, it answers `null`, which the Facade now answers without the call; RPC's D15 and D13 of non-spatial results fail with a `NullPointerException`'s text, and COMSOL's failures depend on the files, so D15 and COMSOL's D5 use the server's words and D13 RPC's "particle data doesn't exist for time = t" |
+| D13 on field data (:903-904) | refused cleanly: field data has no particles (RPC answers "particle data doesn't exist"). _Built, #2608:_ RPC's exact message, compared on real field data |
 | Every method on `MergedDataInfo` or `…OldStyle` (:279-292) | **not here.** Still RPC after this design. Merged datasets need the comparison design (DM-16). OldStyle identifiers need a check of whether `{job}` resolves their file naming |
 
 "Refused cleanly" means the desktop shows the same message RPC would have, without any RPC call. Each refusal is
