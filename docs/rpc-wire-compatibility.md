@@ -25,7 +25,9 @@ or later. It does not protect:
   compare against the baseline only, so a change made before the baseline is cut can still break them; the
   `RunningStateInfo` row below is an example.
 
-There is no minimum client version at the Jan 5 deployment (`VCELL_CLIENT_MINIMUM_VERSION` unset).
+Prod's minimum client version is the Jan 5 desktop itself (lead architect, 2026-12-16; `VCELL_CLIENT_MINIMUM_VERSION`
+set right after the cutover's installers are verified). No master-line build older than the baseline connects to prod.
+Dev and stage keep the per-release rule in [`RELEASING.md`](RELEASING.md).
 
 **Since 2026-12-10 the gate matters only for groups still on their fallback.** The lead architect set the goal that
 the Jan 5 desktop makes no RPC call and no other `/api/v0` call (plan §5.1.1). RPC past Jan 5 is only a per-group
