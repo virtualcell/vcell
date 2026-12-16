@@ -21,7 +21,8 @@ public class DocumentValidUtil {
 			IssueCategory.FEniCSx_Geometry_NotSupported,
 			IssueCategory.MovingBoundary_Dimension_NotSupported,
 			IssueCategory.MovingBoundary_MembraneSpecies_NotSupported,
-			IssueCategory.MovingBoundary_Geometry_NotSupported);
+			IssueCategory.MovingBoundary_Geometry_NotSupported,
+			IssueCategory.MembraneNormal_NotSupported);
 
 	public static void checkIssuesForErrors(SimulationContext simulationContext, boolean bIgnoreMathDescription) {
 		Vector<Issue> issueList = new Vector<Issue>();

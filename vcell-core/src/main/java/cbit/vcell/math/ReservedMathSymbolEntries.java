@@ -76,6 +76,7 @@ public class ReservedMathSymbolEntries {
 			mathSymbolTableFunctionEntries_0.put(MathFunctionDefinitions.gradientFunctionDefinition.getName(),MathFunctionDefinitions.gradientFunctionDefinition);
 			mathSymbolTableFunctionEntries_0.put(MathFunctionDefinitions.Function_normalX.getName(), MathFunctionDefinitions.Function_normalX);
 			mathSymbolTableFunctionEntries_0.put(MathFunctionDefinitions.Function_normalY.getName(), MathFunctionDefinitions.Function_normalY);
+			mathSymbolTableFunctionEntries_0.put(MathFunctionDefinitions.Function_normalZ.getName(), MathFunctionDefinitions.Function_normalZ);
 			mathSymbolTableFunctionEntries = mathSymbolTableFunctionEntries_0;			
 		}
 		return mathSymbolTableFunctionEntries;

@@ -54,6 +54,9 @@ public class SolverUtilities {
 			if (fi.getFunctionName().equals(MathFunctionDefinitions.Function_normalY.getFunctionName())){
 				exp.substituteInPlace(fi.getFunctionExpression(), new Expression("normalY"));
 			}
+			if (fi.getFunctionName().equals(MathFunctionDefinitions.Function_normalZ.getFunctionName())){
+				exp.substituteInPlace(fi.getFunctionExpression(), new Expression("normalZ"));
+			}
 		}
 		return exp;
 	}
@@ -80,6 +83,167 @@ public class SolverUtilities {
 		return fiSet;
 	}
 	
+	/** the membrane normal's components, as the math calls them: normalX(), normalY(), normalZ() */
+	private static final List<String> MEMBRANE_NORMAL_FUNCTIONS = List.of(
+			MathFunctionDefinitions.Function_normalX.getFunctionName(),
+			MathFunctionDefinitions.Function_normalY.getFunctionName(),
+			MathFunctionDefinitions.Function_normalZ.getFunctionName());
+
+	/**
+	 * Where a math calls the membrane's normal ({@code normalX()}, {@code normalY()}, {@code normalZ()}), each list in
+	 * the order X, Y, Z: in a membrane's velocity, and anywhere else its subdomains reach.
+	 */
+	public record MembraneNormalUse(List<String> inVelocity, List<String> elsewhere) {
+	}
+
+	/**
+	 * The membrane-normal functions {@code math}'s subdomains reach, through the functions they use, followed to any
+	 * depth: in a membrane's velocity, and elsewhere (equations, jump conditions, initial conditions, jump processes,
+	 * point positions, events). A function nothing uses is not followed: a solver never evaluates it. A math with no
+	 * membrane has no normal to read and is not scanned.
+	 */
+	public static MembraneNormalUse membraneNormalFunctionsUsed(cbit.vcell.math.MathDescription math) {
+		List<Expression> velocities = new ArrayList<>();
+		List<Expression> elsewhere = new ArrayList<>();
+		if (java.util.Collections.list(math.getSubDomains()).stream().noneMatch(cbit.vcell.math.MembraneSubDomain.class::isInstance)) {
+			return new MembraneNormalUse(List.of(), List.of());
+		}
+		for (cbit.vcell.math.SubDomain subDomain : java.util.Collections.list(math.getSubDomains())) {
+			List<Expression> all = new ArrayList<>();
+			subDomain.getAllExpressions(all, math);
+			if (subDomain instanceof cbit.vcell.math.MembraneSubDomain membrane) {
+				List<Expression> velocity = java.util.stream.Stream.of(
+						membrane.getVelocityX(), membrane.getVelocityY(), membrane.getVelocityZ())
+						.filter(java.util.Objects::nonNull).toList();
+				velocities.addAll(velocity);
+				all.removeIf(e -> velocity.stream().anyMatch(v -> v == e));
+				for (cbit.vcell.math.JumpCondition jump : java.util.Collections.list(membrane.getJumpConditions())) {
+					all.addAll(jump.getExpressions(math));
+				}
+			}
+			elsewhere.addAll(all);
+		}
+		for (java.util.Iterator<cbit.vcell.math.Event> events = math.getEvents(); events.hasNext(); ) {
+			cbit.vcell.math.Event event = events.next();
+			elsewhere.add(event.getTriggerExpression());
+			if (event.getDelay() != null) {
+				elsewhere.add(event.getDelay().getDurationExpression());
+			}
+			for (java.util.Iterator<cbit.vcell.math.Event.EventAssignment> assignments = event.getEventAssignments();
+					assignments != null && assignments.hasNext(); ) {
+				elsewhere.add(assignments.next().getAssignmentExpression());
+			}
+		}
+		return new MembraneNormalUse(normalsReached(math, velocities), normalsReached(math, elsewhere));
+	}
+
+	/** the membrane-normal functions {@code expressions} call, directly or through the math's functions */
+	private static List<String> normalsReached(cbit.vcell.math.MathDescription math, List<Expression> expressions) {
+		Set<String> called = new HashSet<>();
+		Set<String> followed = new HashSet<>();
+		java.util.ArrayDeque<Expression> pending = new java.util.ArrayDeque<>();
+		expressions.stream().filter(java.util.Objects::nonNull).forEach(pending::add);
+		while (!pending.isEmpty()) {
+			Expression exp = pending.pop();
+			FunctionInvocation[] calls = exp.getFunctionInvocations(null);
+			if (calls != null) {
+				for (FunctionInvocation call : calls) {
+					if (MEMBRANE_NORMAL_FUNCTIONS.contains(call.getFunctionName())) {
+						called.add(call.getFunctionName());
+					}
+				}
+			}
+			String[] symbols = exp.getSymbols();
+			if (symbols != null) {
+				for (String symbol : symbols) {
+					if (math.getVariable(symbol) instanceof cbit.vcell.math.Function function && followed.add(symbol)
+							&& function.getExpression() != null) {
+						pending.add(function.getExpression());
+					}
+				}
+			}
+		}
+		return MEMBRANE_NORMAL_FUNCTIONS.stream().filter(called::contains).toList();
+	}
+
+	/** why a solver cannot run a math that uses the membrane's normal, and what the user can do instead */
+	public record MembraneNormalRefusal(String reason, String remedy) {
+		/** both, as one message (a solver's start refused) */
+		public String message() {
+			return reason + " " + remedy;
+		}
+	}
+
+	/**
+	 * Why {@code solverDescription} cannot run {@code math}: the membrane-normal functions its subdomains use (see
+	 * {@link #membraneNormalFunctionsUsed}) that the solver has no value for; null if there are none. Stated before a
+	 * run (see {@link Simulation#gatherIssues} and {@code SolverFactory.createSolver}) rather than as a failure inside
+	 * the solver.
+	 * <ul>
+	 * <li>The FEniCSx solver reads the normal in the moving membrane's velocity only (vcell-fenics turns
+	 * {@code normalX()}, {@code normalY()}, {@code normalZ()} there into {@code geom.normal}): X and Y, and Z in 3D.</li>
+	 * <li>The Moving Boundary solver (2D only) has {@code normalX} and {@code normalY} in any expression.</li>
+	 * <li>No other solver has a membrane normal: finite volume, Chombo, Smoldyn and the rest.</li>
+	 * </ul>
+	 */
+	public static MembraneNormalRefusal membraneNormalRefusal(cbit.vcell.math.MathDescription math, SolverDescription solverDescription) {
+		if (math == null || solverDescription == null) {
+			return null;
+		}
+		int dimension = math.getGeometry() == null ? 0 : math.getGeometry().getDimension();
+		MembraneNormalUse use = membraneNormalFunctionsUsed(math);
+		List<String> velocityRefused;
+		List<String> elsewhereRefused;
+		if (solverDescription == SolverDescription.FEniCSx) {
+			List<String> evaluated = dimension == 3 ? MEMBRANE_NORMAL_FUNCTIONS : MEMBRANE_NORMAL_FUNCTIONS.subList(0, 2);
+			velocityRefused = use.inVelocity().stream().filter(f -> !evaluated.contains(f)).toList();
+			elsewhereRefused = use.elsewhere();
+		} else if (solverDescription == SolverDescription.MovingBoundary) {
+			List<String> evaluated = MEMBRANE_NORMAL_FUNCTIONS.subList(0, 2);
+			velocityRefused = use.inVelocity().stream().filter(f -> !evaluated.contains(f)).toList();
+			elsewhereRefused = use.elsewhere().stream().filter(f -> !evaluated.contains(f)).toList();
+		} else {
+			velocityRefused = use.inVelocity();
+			elsewhereRefused = use.elsewhere();
+		}
+		if (velocityRefused.isEmpty() && elsewhereRefused.isEmpty()) {
+			return null;
+		}
+		List<String> where = new ArrayList<>();
+		if (!velocityRefused.isEmpty()) {
+			where.add(calls(velocityRefused) + " in a membrane's velocity");
+		}
+		if (!elsewhereRefused.isEmpty()) {
+			where.add(calls(elsewhereRefused) + (velocityRefused.isEmpty() ? "" : " elsewhere") + " in its equations");
+		}
+		String reason = "The solver '" + solverDescription.getDisplayLabel() + "' cannot evaluate the membrane normal "
+				+ "that this model's math uses (" + String.join("; ", where) + "): "
+				+ (solverDescription == SolverDescription.FEniCSx
+						? "it reads the normal only in the moving membrane's velocity, and normalZ() only in 3D."
+						: solverDescription == SolverDescription.MovingBoundary
+						? "it has normalX() and normalY() only (it runs 2D geometries)."
+						: "it has no membrane normal.");
+		String remedy;
+		if (solverDescription == SolverDescription.FEniCSx) {
+			remedy = "Use the membrane's normal only in its velocity (the geometry's Kinematics), and normalZ() only in a 3D geometry.";
+		} else if (!elsewhereRefused.isEmpty()) {
+			// no solver reads the normal there but Moving Boundary (2D): FEniCSx would refuse it too
+			remedy = "Use the membrane's normal only in its velocity (the geometry's Kinematics)"
+					+ (SolverDescription.FEniCSx.isOffered() ? ", and choose the FEniCSx solver, which moves a membrane along "
+					+ "its normal (normalX(), normalY() and, in 3D, normalZ())." : ".");
+		} else if (SolverDescription.FEniCSx.isOffered()) {
+			remedy = "Choose the FEniCSx solver, which moves a membrane along its normal (normalX(), normalY() and, in 3D, "
+					+ "normalZ()), or write the membrane's velocity as a function of position (x, y, z).";
+		} else {
+			remedy = "Write the membrane's velocity as a function of position (x, y, z) instead of the normal.";
+		}
+		return new MembraneNormalRefusal(reason, remedy);
+	}
+
+	private static String calls(List<String> functions) {
+		return String.join(", ", functions.stream().map(f -> f + "()").toList());
+	}
+
 	public static boolean isPowerOf2(int n) {
 		return n != 0 && ((n & (n-1)) == 0);
 	}

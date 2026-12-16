@@ -324,8 +324,21 @@ moving-boundary path (PRs #176–#178: 3D ALE, 3D remeshing, verification agains
   version a site runs. Still refused: a 3D image with species outside the front or on its membrane
   (`FenicsSolver.threeDImageRefusal`, until ADR 028 increment 2), and, new here, a moving membrane that carries all
   of the model's equations and moves by `normalX()`/`normalY()` (`FenicsSolver.loneNormalLawRefusal`; 0.4.0 refuses
-  it by name, 0.3.0 failed on it with a `CompileError`). VCell math has no `normalZ()` (the parser lacks it and
-  `DiffEquMathMapping` writes `normalZ_not_implemented()`), so a 3D front reads at most the normal's X and Y.
+  it by name, 0.3.0 failed on it with a `CompileError`). VCell math had no `normalZ()` (the parser lacked it and
+  `DiffEquMathMapping` wrote `normalZ_not_implemented()`), so a 3D front read at most the normal's X and Y.
+- **`normalZ()`** (vcell#2598): a reserved math function as `normalX()`/`normalY()` are
+  (`MathFunctionDefinitions`, `ReservedMathSymbolEntries`); BioModel math writes it for a 3D surface whose kinematics
+  use the normal, and vcell-fenics 0.4.0 reads it in the front's velocity as `geom.normal[2]` (its importer's
+  `normal([XYZ])()` pattern), so a 3D normal-law front reads all three components. Only 3D models with normal
+  kinematics change: their math could not be generated before (`normalZ_not_implemented()` failed to bind). Measured
+  on 0.4.0 (`FenicsDockerRunTest.testA3DSphereGrowingAlongItsNormalInDocker`): the 3D sphere of radius sqrt(30)
+  with velocity 0.5·normal, 897 front points at t = 2, every one at r0 + c t to 5e-8 %; with `normalZ()` replaced by
+  0 the points off the equator lag (spread 16 %), so the test sees the Z component. Which solver evaluates the normal is decided in one place,
+  `SolverUtilities.membraneNormalRefusal`, checked before a run (`Simulation.gatherIssues`, and
+  `FenicsSolver.refusals` for FEniCSx) and when any solver is started (`SolverFactory.createSolver`): FEniCSx reads
+  the normal in the moving membrane's velocity only, `normalZ()` in 3D only; Moving Boundary reads `normalX()` and
+  `normalY()` (2D); no other solver has a normal (the finite-volume solver binds no such symbol). A function that no
+  equation or velocity reaches is not checked: no solver evaluates it.
 
 ## Verification
 - **Per PR:**

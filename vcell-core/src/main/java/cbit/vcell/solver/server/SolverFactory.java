@@ -24,6 +24,7 @@ import cbit.util.xml.XmlUtil;
 import cbit.vcell.messaging.server.SimulationTask;
 import cbit.vcell.solver.SolverDescription;
 import cbit.vcell.solver.SolverException;
+import cbit.vcell.solver.SolverUtilities;
 import cbit.vcell.solver.ode.AdamsMoultonFiveSolver;
 import cbit.vcell.solver.ode.CVodeSolverStandalone;
 import cbit.vcell.solver.ode.ForwardEulerSolver;
@@ -119,6 +120,13 @@ public static Solver createSolver(File userDir, File parallelDir, SimulationTask
 
 	if (solverDescription == null) {
 		throw new IllegalArgumentException("SolverDescription cannot be null");
+	}
+	// a membrane normal the solver has no value for is refused here, before its input is written, on every path that
+	// starts a solver (desktop, batch worker, CLI), rather than as a failure inside it (vcell#2598)
+	SolverUtilities.MembraneNormalRefusal normalRefusal =
+			SolverUtilities.membraneNormalRefusal(simTask.getSimulation().getMathDescription(), solverDescription);
+	if (normalRefusal != null) {
+		throw new SolverException(normalRefusal.message());
 	}
 	Maker maker = FACTORY.get(solverDescription);
 	if (maker != null) {
