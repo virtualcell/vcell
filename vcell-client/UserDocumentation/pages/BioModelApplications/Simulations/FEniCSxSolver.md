@@ -92,8 +92,11 @@ In a moving-boundary application FEniCSx supports:
 - **one moving membrane**, whose velocity you prescribe in the geometry's
   [Kinematics](../Geometry/Kinematics.md) (in 3D, with a Z component). The velocity may depend on
   the species; FEniCSx then evaluates it with the species values of the previous time step. It may
-  also read the membrane's unit normal (`normalX()`, `normalY()`), as long as the moving membrane
-  does not carry all of the model's species (see [below](#what-fenicsx-does-not-support));
+  also read the membrane's unit normal (`normalX()`, `normalY()` and, in 3D, `normalZ()`), as long
+  as the moving membrane does not carry all of the model's species (see
+  [below](#what-fenicsx-does-not-support)). A sphere whose velocity is `c` times its normal grows
+  with radius exactly `r0 + c t`. FEniCSx reads the normal only in the membrane's velocity;
+  a model that uses it in a rate or another equation is refused before the run;
 - **analytic and image geometries**. On an image geometry the moving membrane must be one closed
   curve (in 3D, one closed surface): the moving compartment in one piece, with no pockets of the
   outside compartment inside it, not reaching the edge of the image, and not meeting a third
@@ -146,12 +149,12 @@ simulation editor's **Mesh** tab; "a smaller time step" means a smaller time ste
 - **Image geometries in moving-boundary applications whose moving membrane is not one closed
   curve or surface** (see [above](#what-fenicsx-supports)).
 - **A moving membrane that carries all of the model's species and moves along its own normal**
-  (its velocity reads `normalX()` or `normalY()`, and nothing else in the model has an equation).
-  FEniCSx then has no mesh beside the membrane to take the normal from. Add a diffusing species in a
-  compartment next to the membrane, or write the velocity as a function of position (x, y, z). On a
-  3D image geometry such a membrane is refused however it moves, since FEniCSx cannot yet rebuild
-  its surface mesh alone; add a diffusing species next to it. On a 3D analytic geometry it runs
-  until its surface mesh would need rebuilding, and then stops with an error.
+  (its velocity reads `normalX()`, `normalY()` or `normalZ()`, and nothing else in the model has an
+  equation). FEniCSx then has no mesh beside the membrane to take the normal from. Add a diffusing
+  species in a compartment next to the membrane, or write the velocity as a function of position
+  (x, y, z). On a 3D image geometry such a membrane is refused however it moves, since FEniCSx
+  cannot yet rebuild its surface mesh alone; add a diffusing species next to it. On a 3D analytic
+  geometry it runs until its surface mesh would need rebuilding, and then stops with an error.
 - **More than one moving membrane.**
 - **Non-diffusing species in a moving-boundary application** (species with no diffusion, such as
   buffers or gating variables), in a compartment or on the moving membrane.
