@@ -128,7 +128,7 @@ v1 endpoints do (inv §5.1). The intent is that the agreed answers become a shor
 | D-25 | decided 2026-12-02 (lead architect): **the desktop has no RPC fallback.** No per-call fallback (transport errors, `5xx`, `401`; every session, signed in or not), and no capability check per feature group: the desktop uses v2 for every feature that has a v2 endpoint. Supersedes the RPC-fallback part of D-24 and of §5.1 rule 3, §6 and §9. pyvcell keeps its own capability check; the capabilities endpoint (D-16) stays on the server. Point 2 clarified 2026-12-03 (per-group desktop switches); point 8 added 2026-12-10 (RPC only as a group's fallback; the RPC-free Jan 5 goal, §5.1.1) | D-25 below the table |
 
 **Contract-defaults rulings (2026-12-10, lead architect).** The ruling sheet
-[`api-v2-contract-defaults.md`](api-v2-contract-defaults.md) (PR #2537) listed 119 values picked by builders and
+`api-v2-contract-defaults.md` ([PR #2537](https://github.com/virtualcell/vcell/pull/2537), open; not on master) listed 119 values picked by builders and
 never ruled. Ruled on 2026-12-10, each as the sheet recommended unless noted:
 - **Changed in code** (PR #2543): CD-8 (`VariableKind` sends `post-processing`), CD-106 (an `errors[].code`
   catalogue in `FieldError`; every size or work cap answers `413`: CD-12's work limit and the 3D viewer's JSON row cap

@@ -28,7 +28,7 @@ Status:
 
 | Path | Role | Status | What it is for |
 |---|---|---|---|
-| `docs/api-v0-to-v1-migration-plan.md` | plan | authoritative | phases 0–8, decision table §3.0, release plan §5.1 (the master-line release), independent reviews §5.2; round 9 decisions A–J (2026-12-03); **the RPC-free Jan 5 goal (2026-12-10, §5.1.1): the Jan 5, 2027 desktop makes no `/api/v0` call, RPC only as a per-group fallback (D-25 point 8), with the audit of every remaining call site and its owner**; the gap table refreshed 2026-12-11 (releases 8.3.11.01 and 8.3.12.01, the open desktop drafts for release D, the G2 rulings) |
+| `docs/api-v0-to-v1-migration-plan.md` | plan | authoritative | phases 0–8, decision table §3.0, release plan §5.1 (the master-line release), independent reviews §5.2; round 9 decisions A–J (2026-12-03); **the RPC-free Jan 5 goal (2026-12-10, §5.1.1): the Jan 5, 2027 desktop makes no `/api/v0` call, RPC only as a per-group fallback (D-25 point 8), with the audit of every remaining call site and its owner**; the gap table refreshed 2026-12-11 (releases 8.3.11.01 and 8.3.12.01, the open desktop drafts for release D, the G2 rulings) and 2026-12-16 (those drafts shipped in 8.3.13.01, FEniCSx 0.4.1, the error-report fix, G7's images and animations pending a ruling) |
 | `docs/api-style-guide.md` | rules | authoritative | how every `/api/v2` endpoint is built: resources, DTOs, errors, auth, testing, tooling; §0 (2026-12-12): the transitional RPC-shaped operations, not to be copied or extended |
 | `docs/api-v0-rpc-inventory.md` | rules | authoritative | every v0 RPC method and where it goes; the work list |
 | `docs/api-v1-plan-timeseries.md` | design | authoritative | time series and region statistics (P-1..P-5 decided); the style guide's worked example; amended 2026-12-09 by the time-series design's TS-3 (request structure), TS-5 (no job, `413` over the caps) and TS-7 (statistics) |
@@ -39,7 +39,7 @@ Status:
 | `docs/RELEASING.md` | rules | authoritative | release mechanics behind plan §5.1; decisions for the first master-line release (2026-12-03: window, item 13, #75 approved with #52 folded in; 2026-12-06: the cutover decisions (the 2027-01-05 date, a PATCH version named VCell 8.3, the notice plan, prod's vcell-rest at 84–85 Oracle sessions); 2026-12-07: prod installers with the browser 3D field viewer and FEniCSx on; 2026-12-09: the D-20 ingress guard's numbers, 40 rps, burst ×5, 96 connections) |
 | `docs/api-v2-dataset-metadata-design.md` | design | authoritative | Phase 3 dataset metadata and area switch; decided 2026-12-01 (DM-1 to DM-23, Q-1 to Q-3; Q-2 by the hosted viewer design's HV-6); step 7 (desktop) built in #2428 (§5.1, §8 row 7), merged and accepted 2026-12-04 |
 | `docs/api-v2-field-values-mesh-design.md` | design | authoritative | Phase 3 field values and mesh (D5, D13, D15; D21-D23 deferred): Arrow IPC for bulk arrays (D-6), mesh DTO (D-7); decided 2026-12-01 (FM-1 to FM-17); step 9 (the desktop facade, its defaults in §6.1 and §9 row 9) built in #2428, merged and accepted 2026-12-04 after §7.4's third run; step 10's desktop part #2439; §7.4's budget carries NS-8's ~50 ms allowance (2026-12-09) |
-| `docs/api-v2-database-families-design.md` | design | authoritative | Phase 4 database families: sharing, curation, references, document geometries; decided 2026-12-01 (P4 defaults, Q-1 to Q-5; dictionary and testing framework deferred, data retained; v1 publish tightened); amended 2026-12-10 (D-21): the dictionary ported thin v2 (§2.9, server #2555, desktop draft #2556), the testing framework's desktop UI dropped (#2551), tables and server handlers kept |
+| `docs/api-v2-database-families-design.md` | design | authoritative | Phase 4 database families: sharing, curation, references, document geometries; decided 2026-12-01 (P4 defaults, Q-1 to Q-5; dictionary and testing framework deferred, data retained; v1 publish tightened); amended 2026-12-10 (D-21): the dictionary ported thin v2 (§2.9, server #2555, desktop #2556, merged 2026-12-12), the testing framework's desktop UI dropped (#2551), tables and server handlers kept |
 | `docs/api-v2-hosted-viewer-design.md` | design | authoritative | plan §7 hosted 3D field viewer: option C, one protocol on vcell-rest and the desktop's loopback server; decided 2026-12-01 (HV-1 to HV-17) |
 | `docs/api-v2-anonymous-access-design.md` | design | authoritative | retire the desktop's guest account and guest token; a desktop not signed in sends no token and uses only anonymous endpoints (D-18, #2220); decided 2026-12-02, all defaults (PR #2387): AA-1 to AA-12, AA-2 revised (not sticky), AA-9 prod pending, AA-13 superseded by D-25; the hold until review round 9 ended 2026-12-03; steps 3–6 are prerequisites of the master-line release (decision E, §5.3); AA-3 superseded for the master-line release 2026-12-03 (`RELEASING.md` item 13: anonymous result viewing at parity with 8.1 guests) |
 | `docs/api-v2-anonymous-limits-design.md` | design | authoritative | D-20: limits for anonymous callers; decided 2026-12-03 (lead architect, PR #2419), D20-1 to D20-16: dedicated `rest-data` pods for `/api/v2/data/` (stage B), an ingress guard on that route, a per-pod limiter for anonymous callers (no token, or no linked VCell account), anonymous shares of the data budgets, `429 too-many-requests`; the dev trial gated the master-line release, and that gate closed 2026-12-05 (lead architect, §4.1.3); prod's `VCELL_API_DATA_ANONYMOUS=true` in the cutover change |
@@ -53,6 +53,7 @@ Status:
 | `docs/sched-stop-robustness-proposal.md` | decisions | authoritative | round-2 sched findings: stop regression from A, dispatch race, B1 limits, cross-site kill; D/E/F/G (decided and merged: #2294, #2295, #2296) |
 | `docs/sched-event-log-proposal.md` | decisions | authoritative | Phase 5 step 3: `vc_eventlog`, sched writing events; Q1–Q8 decided 2026-12-01 |
 | `docs/api-v2-migration-manifest.md` | plan | authoritative | this file (added by #2289) |
+| `docs/api-v2-contract-defaults.md` | decisions | open PR #2537 | the contract-defaults ruling sheet: 119 values picked by builders, ruled 2026-12-10 by the lead architect (plan §3.0, "Contract-defaults rulings"); not on master |
 | `tools/openapi.yaml` | contract | authoritative | the generated OpenAPI spec; its diff is reviewed as the contract |
 | `tools/spectral/vcell-api.spectral.yaml` | contract | authoritative | Spectral rules for the style guide; `baseline.txt` records legacy violations |
 | `tools/oasdiff/check-breaking.sh` | contract | authoritative | the breaking-change gate (style guide §6.1); since 2026-12-12 `drop-removed-transitional.mjs` lets a change remove an operation the base marks transitional (§0), and no other |
@@ -72,7 +73,7 @@ Status:
 | `docs/rpc-wire-compatibility.md` | rules | authoritative | what a server release may change in the classes the remaining RPC carries without forcing a desktop update, and how `RpcWireCompatibilityTest` gates it (approved 2026-12-06; interim until Phase 6 moves those paths to v2); since 2026-12-10 it matters only for groups on their fallback, and protects desktops from the Jan 5 baseline on, not 8.1 |
 | `docs/MESSAGING.md` | context | authoritative | brokers and RPC transport; Artemis is the destination |
 | `release-notes/major/8.3.md` | context | authoritative | the user-facing narrative of VCell 8.3, the master-line release of 2027-01-05 (#2479); `RELEASING.md` names it |
-| `docker/build/installers/README.md` | rules | authoritative | how each site's installers are built and their per-site gates (`vcell.fieldViewer.enabled`, `vcell.fenics.enabled`) set; cited by `RELEASING.md` |
+| `docker/build/installers/README.md` | rules | authoritative | how each site's installers are built and their eleven per-site gates set (`vcell.fieldViewer.enabled`, `vcell.fenics.enabled` and the `vcell.desktop.*` switches of plan §5.1.1); cited by `RELEASING.md` |
 | `docs/geometry-memory.md` | context | authoritative | geometry and image memory plan (the 62 MP OOM, `vc_image` duplicates and their cleanup); cited by the documents design for save memory and #2212 |
 | `docs/chombo-solver-notes.md` | context | authoritative | Chombo's file formats and retired status; cited by the field values and mesh design (FM-8) |
 | `tools/debug-bridge/` | context | authoritative | drives the running desktop client; used to verify desktop facades against dev |
@@ -95,10 +96,7 @@ deleted. Reviewers treat these rows as binding.
 | Date | Decision | Will be recorded in |
 |---|---|---|
 | 2026-12-09 | The time-series desktop switch's default for the Jan 5 release is decided by the lead architect before the release candidate; the 8.3 notes' statistics item depends on it | time-series design (when the desktop switch merges) |
-| 2026-12-09 | Prod solvers after the cutover mirror dev's per-family set, FEniCSx at vcell-fenics 0.3.0 (vcell-fluxcd #89 for dev and stage, 2026-12-11, after 0.2.0 in #85; prod `vcell-fenics_singularity:0.3.0` on #75's branch, `2a7fe05`; vcell #2578, open) | `docs/RELEASING.md` cutover section (recorded in the round 11 corrections PR) |
 | 2026-12-10 | RPC-free Jan 5 (plan §5.1.1): each group's desktop switch name, its per-site gate and prod's setting (decided Dec 22–26) are recorded by the group's desktop PR | the group designs, `docker/build/installers/README.md`, and plan §5.1.1's gap table |
-| 2026-12-10 | Coordinator defaults, overturnable: Dictionary tag after Field data; `info.version` held at 2.0.0 until the cutover | style guide §5.1, §6.1 |
-| 2026-12-11 | Region-variable statistics keep RPC's arithmetic (its NaN and domain rules differ from TS-7 (b)); awaiting the lead architect | time-series design §6.3a, plan §5.1.1 G5 |
 | 2026-12-01 | Known, accepted gaps are tracked by reference to issue #2321 | issue #2321, then the design each one belongs to |
 
 ## v1 → v2 coverage
@@ -113,7 +111,7 @@ _Taken 2026-12-04 from `master` at `68fa504b04`, against `tools/openapi.yaml` (6
 unchanged) and 58 `/api/v2` operations._ _Re-counted 2026-12-11 on `master` at `ab0f78f30d`: 59 `/api/v1` operations in
 the spec (`getMe`, removed in #2508, keeps its row below) and 90 `/api/v2` operations._
 
-**Summary: 60 v1 operations. 2 `replaced`, 3 `partial`, 51 `not yet`, 4 `drop`, all 4 decided.**
+**Summary: 60 v1 operations. 3 `replaced`, 3 `partial`, 49 `not yet`, 5 `drop`, all 5 decided.** _(Re-counted from the rows 2026-12-16.)_
 
 Status:
 - `replaced`: a v2 operation does the same job for its callers. Marked only where both operations were read, in the
@@ -184,7 +182,7 @@ telemetry (§6.3 of the style guide) says that.
 | `POST /api/v1/fieldData/createFromSimulation` `createFromSimulation` | — | not yet | none found | desktop; others: none found |
 | `DELETE /api/v1/fieldData/delete/{fieldDataID}` `delete` | — | not yet | none found | desktop; others: none found |
 | `POST /api/v1/fieldData/save` `save` | — | not yet | none found | desktop; others: none found |
-| `GET /api/v1/fieldData/shape/{fieldDataID}` `getShapeFromID` | `getFieldDataInfo` `GET /api/v2/data/field-data/{fieldDataId}/info`, plus `getFieldDataMesh` for the grid size | partial (unverified field for field): `info` gives times, variables, origin and extent; the grid size is in the mesh, a second call; `DatasetVariable` and v1 `DataIdentifier` name some fields differently (`kind`, `variableType`) | Phase 3, field values step 10 (#2434 built the server side); the desktop part is the next PR | desktop (`getFieldDataShape`, still v1); others: none found |
+| `GET /api/v1/fieldData/shape/{fieldDataID}` `getShapeFromID` | `getFieldDataInfo` `GET /api/v2/data/field-data/{fieldDataId}/info`, plus `getFieldDataMesh` for the grid size | partial (unverified field for field): `info` gives times, variables, origin and extent; the grid size is in the mesh, a second call; `DatasetVariable` and v1 `DataIdentifier` name some fields differently (`kind`, `variableType`) | Phase 3, field values step 10 (#2434 built the server side; the desktop part, #2439, merged and kept `getFieldDataShape` on v1, which the RPC-free goal allows); the v2 replacement is Phase 6b's | desktop (`getFieldDataShape`, still v1); others: none found |
 
 #### Geometry
 
