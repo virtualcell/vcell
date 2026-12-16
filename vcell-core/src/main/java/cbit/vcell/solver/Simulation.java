@@ -1056,7 +1056,8 @@ public void vetoableChange(java.beans.PropertyChangeEvent evt) throws java.beans
 			SolverUtilities.MembraneNormalRefusal refusal = SolverUtilities.membraneNormalRefusal(getMathDescription(), solver);
 			if (refusal != null) {
 				issueList.add(new Issue(this, issueContext, IssueCategory.MembraneNormal_NotSupported, refusal.reason(),
-						solver == SolverDescription.MovingBoundary ? movingBoundaryTip(refusal.remedy()) : refusal.remedy(),
+						solver == SolverDescription.MovingBoundary && SolverDescription.FEniCSx.isOffered()
+								? movingBoundaryTip(refusal.remedy()) : refusal.remedy(),
 						Issue.Severity.ERROR));
 			}
 		}

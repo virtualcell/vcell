@@ -102,6 +102,29 @@ public class MembraneNormalRefusalTest {
 	}
 
 	@Test
+	public void testANormalOutsideTheVelocityIsRefusedWithoutSendingTheUserToFenics() throws Exception {
+		// in a rate: FEniCSx would refuse it too, so the remedy is to move it into the velocity
+		String inARate = moving2DOnItsNormal("(0.5 * normalY())").replaceFirst("<Rate>0.0</Rate>", "<Rate>(0.1 * normalX())</Rate>");
+		List<Issue> issues = normalIssues(task(inARate, SolverDescription.SundialsPDE));
+		assertEquals(1, issues.size(), issues.toString());
+		assertTrue(issues.get(0).getMessage().contains("(normalX(), normalY() in a membrane's velocity; normalX() elsewhere in "
+				+ "its equations)"), issues.get(0).getMessage());
+		assertTrue(issues.get(0).getTooltip().startsWith("Use the membrane's normal only in its velocity"),
+				issues.get(0).getTooltip());
+
+		// in an event: scanned too
+		String inAnEvent = moving2DOnItsNormal("cos(t)").replace("  </MathDescription>",
+				"    <Event Name=\"event0\"><Trigger>(t &gt; (1.0 + normalZ()))</Trigger>"
+						+ "<EventAssignment Variable=\"C_cyt\">0.0</EventAssignment></Event>\n  </MathDescription>");
+		assertTrue(inAnEvent.contains("<Event Name"));
+		SimulationTask simTask = task(inAnEvent, SolverDescription.SundialsPDE);
+		issues = normalIssues(simTask);
+		assertEquals(1, issues.size(), issues.toString());
+		assertTrue(issues.get(0).getMessage().contains("normalZ() elsewhere in its equations"), issues.get(0).getMessage());
+		assertThrows(SolverException.class, () -> SolverFactory.createSolver(userDir, simTask, false));
+	}
+
+	@Test
 	public void testFenicsEvaluatesTheNormalInTheVelocity() throws Exception {
 		// 3D: X, Y and Z; 2D: X and Y. The solver is created (its own checks, FenicsSolverTest, are not this test's)
 		for (String xml : List.of(MembraneNormalZTest.sphereOnItsNormal(0.5), moving2DOnItsNormal("(0.5 * normalY())"))) {

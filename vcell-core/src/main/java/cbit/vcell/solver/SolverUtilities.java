@@ -99,11 +99,15 @@ public class SolverUtilities {
 	/**
 	 * The membrane-normal functions {@code math}'s subdomains reach, through the functions they use, followed to any
 	 * depth: in a membrane's velocity, and elsewhere (equations, jump conditions, initial conditions, jump processes,
-	 * point positions). A function no subdomain uses is not followed: a solver never evaluates it.
+	 * point positions, events). A function nothing uses is not followed: a solver never evaluates it. A math with no
+	 * membrane has no normal to read and is not scanned.
 	 */
 	public static MembraneNormalUse membraneNormalFunctionsUsed(cbit.vcell.math.MathDescription math) {
 		List<Expression> velocities = new ArrayList<>();
 		List<Expression> elsewhere = new ArrayList<>();
+		if (java.util.Collections.list(math.getSubDomains()).stream().noneMatch(cbit.vcell.math.MembraneSubDomain.class::isInstance)) {
+			return new MembraneNormalUse(List.of(), List.of());
+		}
 		for (cbit.vcell.math.SubDomain subDomain : java.util.Collections.list(math.getSubDomains())) {
 			List<Expression> all = new ArrayList<>();
 			subDomain.getAllExpressions(all, math);
@@ -118,6 +122,17 @@ public class SolverUtilities {
 				}
 			}
 			elsewhere.addAll(all);
+		}
+		for (java.util.Iterator<cbit.vcell.math.Event> events = math.getEvents(); events.hasNext(); ) {
+			cbit.vcell.math.Event event = events.next();
+			elsewhere.add(event.getTriggerExpression());
+			if (event.getDelay() != null) {
+				elsewhere.add(event.getDelay().getDurationExpression());
+			}
+			for (java.util.Iterator<cbit.vcell.math.Event.EventAssignment> assignments = event.getEventAssignments();
+					assignments != null && assignments.hasNext(); ) {
+				elsewhere.add(assignments.next().getAssignmentExpression());
+			}
 		}
 		return new MembraneNormalUse(normalsReached(math, velocities), normalsReached(math, elsewhere));
 	}
@@ -211,6 +226,11 @@ public class SolverUtilities {
 		String remedy;
 		if (solverDescription == SolverDescription.FEniCSx) {
 			remedy = "Use the membrane's normal only in its velocity (the geometry's Kinematics), and normalZ() only in a 3D geometry.";
+		} else if (!elsewhereRefused.isEmpty()) {
+			// no solver reads the normal there but Moving Boundary (2D): FEniCSx would refuse it too
+			remedy = "Use the membrane's normal only in its velocity (the geometry's Kinematics)"
+					+ (SolverDescription.FEniCSx.isOffered() ? ", and choose the FEniCSx solver, which moves a membrane along "
+					+ "its normal (normalX(), normalY() and, in 3D, normalZ())." : ".");
 		} else if (SolverDescription.FEniCSx.isOffered()) {
 			remedy = "Choose the FEniCSx solver, which moves a membrane along its normal (normalX(), normalY() and, in 3D, "
 					+ "normalZ()), or write the membrane's velocity as a function of position (x, y, z).";
