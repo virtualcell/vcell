@@ -609,7 +609,8 @@ public class SimulationSymbolTable implements ScopedSymbolTable, MathSymbolTable
         for(FunctionInvocation fi : functionInvocations){
             String functionName = fi.getFunctionName();
             if(functionName.equals(MathFunctionDefinitions.Function_normalX.getFunctionName())
-                    || functionName.equals(MathFunctionDefinitions.Function_normalY.getFunctionName())){
+                    || functionName.equals(MathFunctionDefinitions.Function_normalY.getFunctionName())
+                    || functionName.equals(MathFunctionDefinitions.Function_normalZ.getFunctionName())){
                 varTypeList.add(VariableType.MEMBRANE);
             }
         }

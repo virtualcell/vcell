@@ -54,6 +54,9 @@ public class SolverUtilities {
 			if (fi.getFunctionName().equals(MathFunctionDefinitions.Function_normalY.getFunctionName())){
 				exp.substituteInPlace(fi.getFunctionExpression(), new Expression("normalY"));
 			}
+			if (fi.getFunctionName().equals(MathFunctionDefinitions.Function_normalZ.getFunctionName())){
+				exp.substituteInPlace(fi.getFunctionExpression(), new Expression("normalZ"));
+			}
 		}
 		return exp;
 	}
