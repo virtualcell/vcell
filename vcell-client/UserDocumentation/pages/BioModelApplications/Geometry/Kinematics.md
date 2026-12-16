@@ -5,6 +5,9 @@ Specifying a velocity field for objects using the **Kinematics** tab in the Geom
 automatically invokes use of the moving boundary solver for simulations. Either a constant value or
 a function can be used to describe the velocity of defined spatial objects within the simulation.
 
+The [FEniCSx solver](../Simulations/FEniCSxSolver.md) also runs moving-boundary applications, in
+2D and 3D, on analytic geometries with one moving membrane.
+
 ![](../../../images/KinematicsTab.png)
 
 The kinematics tab in the geometry workspace displays two Tables.
