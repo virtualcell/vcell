@@ -393,16 +393,52 @@ public class FenicsSolverTest {
 		assertTrue(fenicsIssues(simTask).isEmpty());
 	}
 
+	/** the 3D furrow with a diffusing species, S_pm, on its moving membrane, its math stating Dilution */
+	private static final java.util.function.UnaryOperator<String> MEMBRANE_SPECIES_3D = xml -> xml
+			.replace("<VolumeVariable Name=\"Dex\" Domain=\"Cyt\" />",
+					"<VolumeVariable Name=\"Dex\" Domain=\"Cyt\" /><MembraneVariable Name=\"S_pm\" Domain=\"Cyt_EC_membrane\" />")
+			.replace("OutsideCompartment=\"EC\">",
+					"OutsideCompartment=\"EC\" Dilution=\"true\">\n"
+							+ "      <PdeEquation Name=\"S_pm\" SolutionType=\"Unknown\"><Rate>0.0</Rate><Diffusion>1.0</Diffusion><Initial>1.0</Initial></PdeEquation>");
+
+	/** {@link #MEMBRANE_SPECIES_3D} with Dex removed: the moving membrane carries the model's only species */
+	private static final java.util.function.UnaryOperator<String> LONE_MEMBRANE_SPECIES_3D = xml -> MEMBRANE_SPECIES_3D.apply(xml)
+			.replaceAll("      <PdeEquation Name=\"Dex\" SolutionType=\"Unknown\">(?s:.*?)</PdeEquation>\n", "")
+			.replaceAll("      <JumpCondition Name=\"Dex\">(?s:.*?)</JumpCondition>\n?", "")
+			.replace("<VolumeVariable Name=\"Dex\" Domain=\"Cyt\" />", "");
+
+	private static void assertTheMembraneCarriesS_pm(SimulationTask simTask) {
+		cbit.vcell.math.MathDescription math = simTask.getSimulation().getMathDescription();
+		assertNotNull(math.getSubDomain("Cyt_EC_membrane").getEquation(math.getVariable("S_pm")), "the edit adds S_pm's equation");
+	}
+
 	@Test
 	public void testA3DImageMovingBoundaryWithSpeciesOnTheMembraneIsOffered() throws Exception {
-		SimulationTask simTask = furrowOnA3DImage(xml -> xml
-				.replace("<VolumeVariable Name=\"Dex\" Domain=\"Cyt\" />",
-						"<VolumeVariable Name=\"Dex\" Domain=\"Cyt\" /><MembraneVariable Name=\"S_pm\" Domain=\"Cyt_EC_membrane\" />")
-				.replace("OutsideCompartment=\"EC\">",
-						"OutsideCompartment=\"EC\" Dilution=\"true\">\n"
-								+ "      <PdeEquation Name=\"S_pm\" SolutionType=\"Unknown\"><Rate>0.0</Rate><Diffusion>1.0</Diffusion><Initial>1.0</Initial></PdeEquation>"));
-		assertNotNull(simTask.getSimulation().getMathDescription().getVariable("S_pm"), "the edit adds S_pm");
+		// S_pm beside Dex: equations on two subdomains, the moving partition, which renews the image membrane (0.4.1)
+		SimulationTask simTask = furrowOnA3DImage(MEMBRANE_SPECIES_3D);
+		assertTheMembraneCarriesS_pm(simTask);
 		assertEquals(List.of(), FenicsSolver.unsupportedReasons(simTask.getSimulation()));
+	}
+
+	@Test
+	public void testA3DImageWithSpeciesOnTheMembraneAloneIsRefused() throws Exception {
+		// the control: on the analytic furrow the membrane alone is offered, as it always was
+		SimulationTask analytic = fenicsSimTaskFromXml(LONE_MEMBRANE_SPECIES_3D.apply(resourceText(MOVING_3D)));
+		assertTheMembraneCarriesS_pm(analytic);
+		assertNull(analytic.getSimulation().getMathDescription().getVariable("Dex"), "the edit removes Dex");
+		assertEquals(List.of(), FenicsSolver.unsupportedReasons(analytic.getSimulation()));
+
+		// on a 3D image the single-domain path cannot rebuild the membrane's surface mesh
+		SimulationTask simTask = furrowOnA3DImage(LONE_MEMBRANE_SPECIES_3D);
+		List<FenicsSolver.Refusal> refusals = FenicsSolver.refusals(simTask.getSimulation());
+		assertEquals(1, refusals.size(), refusals.toString());
+		assertEquals("On a 3D image geometry the FEniCSx solver cannot move the membrane 'Cyt_EC_membrane' when its species "
+				+ "(S_pm) are the model's only ones: it would have to rebuild the membrane's surface mesh with no volume mesh "
+				+ "beside it, which it cannot do yet.", refusals.get(0).reason());
+		assertEquals(FenicsSolver.REMEDY_LONE_3D_IMAGE_MEMBRANE, refusals.get(0).remedy());
+		List<org.vcell.util.Issue> issues = fenicsIssues(simTask);
+		assertEquals(1, issues.size(), issues.toString());
+		assertEquals(org.vcell.util.Issue.Severity.ERROR, issues.get(0).getSeverity());
 	}
 
 	/**
