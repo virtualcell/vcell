@@ -1,5 +1,7 @@
 # API v2 Phase 3: non-spatial results, thin v2 (design)
 
+_Amended 2026-12-12 (lead architect):_ the operations built here are transitional ([style guide §0](api-style-guide.md)): `getNonSpatialTable`, `getLangevinTrajectory`, `getLangevinSiteIds` and `getNfsimSpecies`.
+
 Status: **proposed 2026-12-06, decided 2026-12-06** (lead architect, NS-1 to NS-6 all accepted as recommended; §9). **Server side (build steps 2-4) built in #2483**; dev soak (step 5) done 2026-12-07 (§7.3); **the desktop switch (step 6) built in #2521**, behind `vcell.desktop.dataV2.nonSpatial`, default off in code (§6, §8 step 6); step 1's dev counts are not yet recorded. It designs the non-spatial part of the plan's
 **Bulk results** group ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §4, Phase 3): RPC D6
 `getODEData`, D7 `getLangevinBatchResultSet`, D8 `getLangevinTrajectory` and D25 `getNFSimMolecularConfigurations`

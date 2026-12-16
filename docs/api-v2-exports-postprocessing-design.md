@@ -1,9 +1,18 @@
 # API v2: thin v2 for exports (D17) and post-processing data (D18) (design)
 
+_Amended 2026-12-12 (lead architect):_ the operations built here are transitional ([style guide §0](api-style-guide.md)) for post-processing: `getPostProcessingInfo`, `getPostProcessingImage` and
+`queryPostProcessingTimeSeries`. The export operations are final, not transitional (EX-1, CD-105; style guide §0).
+
 Status: **proposed 2026-12-07, decided 2026-12-09** (lead architect; every question in §10, EX-1 to EX-11 and PP-1
 to PP-7, is decided; EX-11 reversed 2026-12-10, §10): EX-1 **against the recommendation** (one endpoint per format; request bodies grouped in five
 families, amended 2026-12-09; display masks computed by the server, 2026-12-09), EX-8 **against the
-recommendation** (new N5 under random keys at `/n5Data`, no token), the rest as recommended. Nothing here is built.
+recommendation** (new N5 under random keys at `/n5Data`, no token), the rest as recommended. ~~Nothing here is built.~~
+_Built (updated 2026-12-16; §8 gives each step):_ post-processing P1–P3 (#2536; the reader #2532, #2558; statistics a
+page at a time #2557, #2566; read cost #2586, #2594) and its desktop facade behind `vcell.desktop.dataV2.postProcessing`
+(#2554). Exports: the job table (#2550, #2562), DTOs and mappers (#2561), X1–X3 behind `vcell.api.data.exports.enabled`
+(#2569, on for dev only), the export pod's runner (#2570, #2573, #2587), and the desktop facade for tables and volumes
+behind `vcell.desktop.dataV2.exports` (#2574). Not built: display masks (images and animations stay on RPC), N5 under
+random keys (N5 stays on v1), the retention sweeper.
 
 It moves the last two data RPC families the desktop calls, apart from the time-series group, to `/api/v2` as
 **thin v2** (lead architect, 2026-12-06):
@@ -784,7 +793,7 @@ record PostProcessingTimeSeriesQuery(List<String> variables, List<List<Integer>>
 - the local history (`updateExportMetaData`) reads its labels from X2's `labels` when the event lacks them;
 - `401` → "Sign in to export"; `404`, `400` → `DataAccessException` with the problem's text; no RPC fallback (D-25).
 
-*As built (step 11, exports half, 2026-12-11; draft PR).* Behind `vcell.desktop.dataV2.exports` (and the master
+*As built (step 11, exports half, 2026-12-11; #2574, merged 2026-12-12).* Behind `vcell.desktop.dataV2.exports` (and the master
 `vcell.desktop.dataV2`); installer gate `VCELL_DATAV2_EXPORTS_ENABLED`, on for dev (ALPHA) only; stage (TEST) and REL off until the prod default is decided (Jim, 2026-12-11). The facade
 is `ExportsV2Facade` (vcell-apiclient). Differences from the text above:
 - **Only the formats v2 exports as RPC does go to X1:** CSV, HDF5, NRRD, UCD, VTK (both) and PLY
@@ -997,7 +1006,7 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
 10. **Measure on dev** (§7.4) after a soak.
 11. **Desktop facade** (§6), within budget. Desktop help (`UserDocumentation/`): exports download through VCell;
     post-processing results viewable signed out. Release notes: the Chombo image-mask deviation from RPC (§4.2).
-    _Post-processing built 2026-12-10 (draft, PP-7):_ `PostProcessingV2Facade` (vcell-apiclient) answers RPC D18's three
+    _Post-processing built 2026-12-10 (PP-7; #2554, merged 2026-12-13):_ `PostProcessingV2Facade` (vcell-apiclient) answers RPC D18's three
     operations from P1-P3 as the classes RPC answers, behind `-Dvcell.desktop.dataV2.postProcessing` (default off;
     installers: `_client_datav2_postprocessing_enabled`, on for dev and stage, off for prod until Dec 22-26). Only an
     exact `VCSimulationDataIdentifier` goes to v2. Data values find each time by `==` and read P2 per time (four in

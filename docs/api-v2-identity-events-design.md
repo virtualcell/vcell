@@ -1,7 +1,12 @@
 # API v2: users/me, roles and the desktop's last v0 events, thin v2 (design)
 
 Status: **decided 2026-12-09** (lead architect's rulings on ID-1 to ID-9 and EV-1 to EV-4, recorded in §0 below; §11
-keeps the questions as asked). Proposed 2026-12-07. Where §0 and the body disagree, §0 rules. Nothing here is built. It
+keeps the questions as asked). Proposed 2026-12-07. Where §0 and the body disagree, §0 rules. ~~Nothing here is built.~~
+_Built (updated 2026-12-16; §10 gives each step):_ steps 1 and 2 (#2508: `GET /api/v2/users/me`, v1 `getMe` removed,
+RPC B1 narrowed to the caller), step 3 (#2560: the desktop identity facade behind `vcell.desktop.identityV2`), and step 6
+with step 8 as amended (#2552, EV-1: the v2 poll is the heartbeat, behind `vcell.desktop.eventsV2`); operators send the
+v2 announcement with `send-broadcast.sh --to v2|both` (#2571). Not built: steps 4 (webapp-ng), 5 (Auth0 roles unread)
+and 7 (VCell-AI). It
 designs three related pieces of the plan ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md)):
 
 1. **Identity and roles** (plan §4 "Identity and roles"; Phase 6b area 2, first half): `GET /api/v2/users/me`, which
