@@ -407,7 +407,7 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
 10. **The version endpoint and forced update** (plan D-16, decision C, 2026-12-03): `GET /api/v2/version`, the
     desktop's forced-update check and its refusal of an older server, and the server's `426 client-too-old` filter
     are built (#2402). What remains is prod's settings: `VCELL_CLIENT_MINIMUM_VERSION` in prod's `rest.env` (the
-    master-line release's first build, or unset), per "The minimum client version" above: left unset in the change
+    Jan 5 release's own version; lead architect, 2026-12-16), per "The minimum client version" above: left unset in the change
     that rolls the server out, and set, if at all, in a separate change once the release's installers are published
     and verified downloadable.
 11. **Built: anonymous-access steps 3–6** ([`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md)
@@ -498,8 +498,10 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
 - **The refusal window is accepted:** the 8.1 refusal goes on with the rollout and the installers are published after
   it is verified, so 8.1 users are refused for those minutes; the cutover is done at a quiet time, and the alert page
   says when the new version will be available.
-- **`VCELL_CLIENT_MINIMUM_VERSION` stays unset** for the first master-line release: no master-line desktop exists on
-  prod yet, and 8.1 desktops are handled by the refusal switch.
+- **`VCELL_CLIENT_MINIMUM_VERSION` is set to the Jan 5 release's own version** (lead architect, 2026-12-16; this
+  replaces "stays unset"). The 8.1 desktops are handled by the refusal switch; the minimum makes sure that no
+  master-line desktop older than the Jan 5 one ever connects to prod (dev and stage installers, test builds), so prod
+  starts from one known desktop. It is set in step 4 of the cutover, never in the rollout change.
 - **Stage B (lead architect, 2026-12-03):** `/api/v2/data/` goes to a separate `rest-data` deployment so data load cannot take down the main API (D20-16; dev in vcell-fluxcd #76, prod in #75). Before the cutover, confirm prod's Oracle session limit has room: vcell-rest's ceiling rises from 60 to 80 connections (2×20 `rest`, 2×10 `rest-data`, 20 `export`). _Decided 2026-12-06 (lead architect):_ the "80" is
   wrong: vcell-rest now holds one extra readiness session per pod (#2443), so prod's vcell-rest pods need **84–85**. Dev shares the database
   (about 53 more), and stage adds its own pools. The session check (Jim, DBA) is still open.
@@ -593,8 +595,9 @@ Steps, each for prod with the lead architect's permission (plan §5.1 rule 1):
    "Merging vcell-fluxcd #75 at the cutover" below.
 3. **Publish the master-line installers** to `webstart/Rel` after the rollout is verified (decision B; "How the order
    is enforced" above), and check that the installer links download.
-4. **Then, if the release needs it, raise `VCELL_CLIENT_MINIMUM_VERSION`** in prod's `rest.env`, in its own
-   vcell-fluxcd change (see "Raising the minimum" above).
+4. **Then set `VCELL_CLIENT_MINIMUM_VERSION`** in prod's `rest.env` to the Jan 5 release's exact version
+   (`Rel_Version_X.Y.Z_build_BB`), in its own vcell-fluxcd change, once the installer links download (see "Raising the
+   minimum" above). Check `GET /api/v2/version` on prod afterwards: `minimumClientVersion` shows it.
 5. **Afterwards**, count the refusals in the logs to see how many 8.1 installs are still trying to log in.
 
 ### Merging vcell-fluxcd #75 at the cutover

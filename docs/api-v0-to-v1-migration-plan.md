@@ -936,8 +936,10 @@ call**. It uses only `/api/v1` and `/api/v2`.
 - RPC past Jan 5 is only a per-group **fallback**, for a group whose v2 path is not ready (D-25 point 8).
 - Every existing desktop, 8.1 and older, stops working on Jan 5 (decision C; `RELEASING.md`, "Moving prod to the
   master line").
-- There is no minimum client version at the Jan 5 deployment (`VCELL_CLIENT_MINIMUM_VERSION` stays unset,
-  `RELEASING.md`).
+- **The desktop released on Jan 5 is prod's minimum client version** (`VCELL_CLIENT_MINIMUM_VERSION` set to that
+  release's exact version, `RELEASING.md`). _Decided 2026-12-16 (lead architect), replacing "no minimum at the Jan 5
+  deployment"._ So every desktop that connects to prod after the cutover has the Jan 5 math language and the Jan 5
+  contracts. It is set in its own vcell-fluxcd change, after the installers are published and verified downloadable.
 - The release candidate (RC) is cut about Dec 29.
 
 **Rulings that go with it** (same day):
