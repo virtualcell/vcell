@@ -17,11 +17,11 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 ### Changed
 - Desktop: the field data viewer's output functions are read over `/api/v2`
   (`POST /api/v2/data/field-data/{id}/field-values/query`), as a simulation's are; as there, a function's values
-  outside its domain are missing (shown as 0) where RPC computed them. Results data the server cannot serve is now
-  refused by the desktop without an RPC call: a mesh with contour elements or without regions, contour variables,
-  the mesh, fields and particles of non-spatial and COMSOL results (the mesh of non-spatial results is still none, as
-  RPC answered), and particles of field data, with RPC's message where it had one a person can read, and otherwise the server's
-  words or RPC's wording for the same case. (#2608; 3D viewer data design §10)
+  outside its domain are missing (shown as 0) where RPC computed them. Results data that has none to give is now
+  answered by the desktop without an RPC call: the mesh, fields and particles of non-spatial and COMSOL results (the
+  mesh of non-spatial results is still none, as RPC answered), and particles of field data, with RPC's message where
+  it had one a person can read, and otherwise the server's words or RPC's wording for the same case. Meshes with
+  contour elements or without regions, and contour variables, stay on RPC. (#2608; 3D viewer data design §10)
 
 ## [8.3.15.01] - 2026-12-16
 

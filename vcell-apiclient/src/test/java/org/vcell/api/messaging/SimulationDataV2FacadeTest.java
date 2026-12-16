@@ -709,41 +709,17 @@ public class SimulationDataV2FacadeTest {
         }
     }
 
-    /**
-     * 3D viewer data design §10: a finite volume mesh the server answers {@code 400 unsupported-mesh} for (contour
-     * elements, or no regions) is refused with the server's reason (or, if it gives none, the server's words for this
-     * case), with no RPC call (it went to RPC before). Control:
-     * another {@code 400} is reported with its own text, also without RPC.
-     */
+    /** CD-20 (2026-12-10, FM §6.1; supersedes §10's refusal): a mesh the server answers unsupported-mesh for is RPC's. */
     @Test
-    public void aMeshTheServerDoesNotServeIsRefusedWithoutRpc() throws Exception {
-        // a reason-less unsupported-mesh error: the facade's own text, the server's words for this case
-        String reasonless = "{\"type\":\"/api/problems/validation-failed\",\"title\":\"t\",\"status\":400,\"errors\":"
-                + "[{\"field\":\"meshId\",\"code\":\"" + MeshMapper.UNSUPPORTED_MESH + "\",\"message\":\"\"}]}";
-        v2.mesh = req -> Reply.fail(new ApiException(400, "HTTP 400", null, reasonless));
-        DataAccessException e = assertThrows(DataAccessException.class, () -> facade().getMesh(ID));
-        assertEquals("Reading the mesh of simulation 123 job 2 failed: " + SimulationDataV2Facade.UNSUPPORTED_MESH_REFUSED,
-                e.getMessage());
-        assertEquals("This mesh (with contour elements, or without regions) is not available here.",
-                SimulationDataV2Facade.UNSUPPORTED_MESH_REFUSED);
-        assertEquals(List.of(), rpc.calls, "no RPC call");
-        // the server's reason, when it gives one (a mesh of another kind than the cached description said)
-        FakeRpc r0 = new FakeRpc();
-        FakeV2 c0 = new FakeV2();
-        String body = "{\"type\":\"/api/problems/validation-failed\",\"title\":\"t\",\"status\":400,\"errors\":"
-                + "[{\"field\":\"meshId\",\"code\":\"" + MeshMapper.UNSUPPORTED_MESH + "\",\"message\":\"A chombo mesh is not available here.\"}]}";
-        c0.mesh = req -> Reply.fail(new ApiException(400, "HTTP 400", null, body));
-        DataAccessException reason = assertThrows(DataAccessException.class,
-                () -> new SimulationDataV2Facade(r0, c0, () -> true, () -> true, now::get).getMesh(ID));
-        assertEquals("Reading the mesh of simulation 123 job 2 failed: A chombo mesh is not available here.", reason.getMessage());
-        assertEquals(List.of(), r0.calls);
-        // control: another 400 is reported with its own text, not sent to RPC
+    public void aMeshTheServerDoesNotServeStaysOnRpc() throws Exception {
+        v2.mesh = req -> Reply.fail(validation(MeshMapper.UNSUPPORTED_MESH));
+        facade().getMesh(ID);
+        assertEquals(List.of("getMesh"), rpc.calls);
+        // negative control: another 400 is reported, not sent to RPC
         FakeRpc r = new FakeRpc();
         FakeV2 c = new FakeV2();
         c.mesh = req -> Reply.fail(validation("unknown-name"));
-        DataAccessException other = assertThrows(DataAccessException.class,
-                () -> new SimulationDataV2Facade(r, c, () -> true, () -> true, now::get).getMesh(ID));
-        assertFalse(other.getMessage().contains(SimulationDataV2Facade.UNSUPPORTED_MESH_REFUSED), other.getMessage());
+        assertThrows(DataAccessException.class, () -> new SimulationDataV2Facade(r, c, () -> true, () -> true, now::get).getMesh(ID));
         assertEquals(List.of(), r.calls);
     }
 
@@ -833,31 +809,15 @@ public class SimulationDataV2FacadeTest {
         assertEquals(List.of("z"), SimulationDataV2Facade.dependencies(z, oc).stream().map(AnnotatedFunction::getName).toList());
     }
 
-    /** A stored post-processing function of the volume kind has no field values here: RPC, its only path. */
+    /** Contour variables (CD-20, superseding §10's refusal) and a stored post-processing function: RPC. */
     @Test
     public void variablesWithoutFieldValuesHereStayOnRpc() throws Exception {
         SimulationDataV2Facade f = facade();
-        assertSame(rpc.block, f.getSimDataBlock(null, ID, "ppFn", 0.5));
-        assertEquals(List.of("getSimDataBlock ppFn"), rpc.calls);
+        for (String v : List.of("contourV", "ppFn")) {
+            assertSame(rpc.block, f.getSimDataBlock(null, ID, v, 0.5), v);
+        }
+        assertEquals(List.of("getSimDataBlock contourV", "getSimDataBlock ppFn"), rpc.calls);
         assertEquals(List.of("info 123/2"), v2.requests);
-    }
-
-    /**
-     * 3D viewer data design §10: D15 of a contour variable is refused in the server's words, with no RPC call (it went to
-     * RPC before), after reading the description once more (as the G2 refusal does). Control: the post-processing
-     * function beside it still goes to RPC, so the refusal is by kind.
-     */
-    @Test
-    public void contourVariablesAreRefusedWithoutRpc() throws Exception {
-        SimulationDataV2Facade f = facade();
-        DataAccessException e = assertThrows(DataAccessException.class, () -> f.getSimDataBlock(null, ID, "contourV", 0.5));
-        assertEquals(SimulationDataV2Facade.refusedContour("contourV"), e.getMessage());
-        assertEquals("Field values of 'contourV', a contour variable, are not available.", e.getMessage());
-        assertEquals(List.of(), rpc.calls, "no RPC call");
-        assertEquals(List.of("info 123/2", "info 123/2 If-None-Match=" + INFO_TAG), v2.requests,
-                "the description, then once more before refusing");
-        assertSame(rpc.block, f.getSimDataBlock(null, ID, "ppFn", 0.5), "control: a post-processing function stays on RPC");
-        assertEquals(List.of("getSimDataBlock ppFn"), rpc.calls);
     }
 
     /** The description of {@link #info} with a nonspatial and an undetermined function (an old functions file). */
@@ -874,8 +834,8 @@ public class SimulationDataV2FacadeTest {
 
     /**
      * Plan §5.1.1 G2, Jim 2026-12-11: a nonspatial or undetermined variable of a spatial result is refused here, with
-     * no request but the description and no RPC call. Negative control: a stored post-processing function, also outside
-     * the field kinds, still goes to RPC from the same facade, so the refusal is by kind, not every non-field variable.
+     * no request but the description and no RPC call. Negative control: a contour variable, also outside the field
+     * kinds, still goes to RPC from the same facade, so the refusal is by kind, not every non-field variable.
      */
     @Test
     public void nonspatialAndUndeterminedVariablesAreRefusedWithoutARequest() throws Exception {
@@ -889,8 +849,8 @@ public class SimulationDataV2FacadeTest {
         assertEquals("Values of 'nsV', a nonspatial variable, are not available in a spatial result.",
                 SimulationDataV2Facade.refusedKind("nsV", VariableKind.NONSPATIAL));
         assertEquals(List.of(), rpc.calls, "no RPC path");
-        assertSame(rpc.block, f.getSimDataBlock(null, ID, "ppFn", 0.5), "control: a post-processing function stays on RPC");
-        assertEquals(List.of("getSimDataBlock ppFn"), rpc.calls);
+        assertSame(rpc.block, f.getSimDataBlock(null, ID, "contourV", 0.5), "control: contour stays on RPC");
+        assertEquals(List.of("getSimDataBlock contourV"), rpc.calls);
         assertTrue(v2.requests.stream().allMatch(r -> r.startsWith("info 123/2")), "only the description: " + v2.requests);
     }
 
