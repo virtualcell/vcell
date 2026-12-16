@@ -336,6 +336,13 @@ repo unless otherwise noted.
 
 ## Site notes: stage
 
+_Updated 2026-12-16:_ stage now gets each release by CD-sites, as dev does. On 2026-12-16 it answered
+`Test_Version_8.3.14_build_01` (`curl -s https://vcell-stage.cam.uchc.edu/api/v2/version`), and `webstart/Test`
+offered 8.3.14.01; 8.3.15.01 follows with today's release. **The Dec 30 rehearsal does not exercise v2 exports**
+unless the exports gate (`_client_datav2_exports_enabled` in the `TEST` case) and stage's export endpoints and
+`exportdir-v2` mount are turned on first (lead architect, 2026-12-11: they stay off for stage until the prod default
+is decided). The 2026-12-09 notes follow.
+
 **As of 2026-12-09 stage runs 8.3.9.01 in prod's post-cutover shape, and Flux is resumed.** vcell-fluxcd #86
 (`d228a83`) gave stage what draft #75 gives prod: the `rest-data` deployment, the `vcell-api-v2-data-ingress` and
 `vcell-api-v0-ingress` Ingresses, 2 `rest` replicas with the readiness probe, the master-line `rest.env`, and the
@@ -508,8 +515,8 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
 - **vcell-fluxcd #75's content is approved**; it merges only at the cutover, with the image bump. It also carries
   vcell-fluxcd #52 (`/api/v0/` on its own Ingress, with the crawler refusal), folded in on 2026-12-03.
 - **Prod's solvers after the cutover mirror dev's per-family set** (2026-12-09). Prod's FEniCSx pin is
-  `vcell-fenics_singularity:0.3.0` (#75's branch, `2a7fe05`, 2026-12-11), as on dev and stage (vcell-fluxcd #89),
-  with vcell #2578 (vcell-fenics 0.3.0, open, for release D).
+  `vcell-fenics_singularity:0.4.1` on #75's branch (_updated 2026-12-16;_ it was 0.3.0, `2a7fe05`, 2026-12-11), as on
+  dev and stage (vcell-fluxcd #91, merged 2026-12-16), with vcell #2602 (vcell-fenics 0.4.1, in 8.3.15.01).
 - **Prod installers ship with the browser 3D field viewer and FEniCSx turned on** (team decision 2026-12-07,
   relayed by the lead architect; supersedes the 2026-12-05 decision to ship them off): both go live on prod at the
   Jan 5, 2027 cutover, not behind feature flags. The gates stay as a kill switch. They are baked into each installer's
