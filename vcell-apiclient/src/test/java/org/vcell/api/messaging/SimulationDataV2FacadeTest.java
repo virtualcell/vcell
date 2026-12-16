@@ -411,6 +411,15 @@ public class SimulationDataV2FacadeTest {
             requests.add(req);
             return answer(fdFieldValues.apply(req), arrow);
         }
+
+        Function<FieldValuesQuery, Reply> fdQuery = q -> Reply.fail(new ApiException(0, "no field data query answer set"));
+
+        @Override
+        public <T> Answer<T> queryFieldDataFieldValues(String fd, FieldValuesQuery q, Decoder<T> arrow) throws ApiException {
+            requests.add("fd-query " + fd + " " + q.variable() + "@" + q.timeIndex());
+            queries.add(q);
+            return answer(fdQuery.apply(q), arrow);
+        }
     }
 
     final FakeRpc rpc = new FakeRpc();
@@ -619,16 +628,72 @@ public class SimulationDataV2FacadeTest {
         assertEquals(List.of("info 123/2", "mesh 123/2/0"), v2.requests);
     }
 
+    /** The facade over a fake RPC and a fake v2 whose description is of {@code format}, with no mesh. */
+    private SimulationDataV2Facade over(FakeRpc r, FakeV2 c, ResultsFormat format) {
+        c.info = req -> Reply.ok(info(format, TIMES, null), INFO_TAG);
+        return new SimulationDataV2Facade(r, c, () -> true, () -> true, now::get);
+    }
+
+    /**
+     * 3D viewer data design §10: D5 of results without a mesh makes no RPC call. Non-spatial results answer RPC's own
+     * {@code null} (DataSetControllerImpl.getMesh finds no mesh file and answers null; probed on the IDA fixture);
+     * COMSOL results are refused. Control: a format this client does not know still goes to RPC.
+     */
     @Test
-    public void resultsWithoutAMeshStayOnRpc() throws Exception {
+    public void resultsWithoutAMeshAreAnsweredWithoutRpc() throws Exception {
+        FakeRpc r = new FakeRpc();
+        FakeV2 c = new FakeV2();
+        assertNull(over(r, c, ResultsFormat.NONSPATIAL).getMesh(ID), "non-spatial: RPC's null");
+        assertEquals(List.of(), r.calls, "non-spatial: no RPC call");
+        assertEquals(List.of("info 123/2"), c.requests, "non-spatial: only the description, no mesh request");
+
+        FakeRpc r2 = new FakeRpc();
+        FakeV2 c2 = new FakeV2();
+        DataAccessException e = assertThrows(DataAccessException.class, () -> over(r2, c2, ResultsFormat.COMSOL).getMesh(ID));
+        assertEquals(SimulationDataV2Facade.COMSOL_MESH_REFUSED, e.getMessage());
+        assertEquals("A comsol mesh is not available here.", SimulationDataV2Facade.COMSOL_MESH_REFUSED);
+        assertEquals(List.of(), r2.calls, "comsol: no RPC call");
+        assertEquals(List.of("info 123/2"), c2.requests, "comsol: only the description, no mesh request");
+
+        FakeRpc r3 = new FakeRpc();
+        over(r3, new FakeV2(), ResultsFormat.UNKNOWN).getMesh(ID);
+        assertEquals(List.of("getMesh"), r3.calls, "control: a format this client does not know stays on RPC");
+    }
+
+    /**
+     * 3D viewer data design §10: D15 and D13 of non-spatial and COMSOL results are refused with no RPC call: D15 in the
+     * server's words (RPC's own failure is a NullPointerException's text for non-spatial results, probed on the IDA
+     * fixture, and depends on the files for COMSOL), D13 with RPC's own message. Control: a format this client does not
+     * know still goes to RPC.
+     */
+    @Test
+    public void fieldsAndParticlesOfResultsWithoutAMeshAreRefusedWithoutRpc() throws Exception {
         for (ResultsFormat format : List.of(ResultsFormat.NONSPATIAL, ResultsFormat.COMSOL)) {
             FakeRpc r = new FakeRpc();
             FakeV2 c = new FakeV2();
-            c.info = req -> Reply.ok(info(format, TIMES, null), INFO_TAG);
-            new SimulationDataV2Facade(r, c, () -> true, () -> true, now::get).getMesh(ID);
-            assertEquals(List.of("getMesh"), r.calls, format.value());
-            assertEquals(List.of("info 123/2"), c.requests, format.value() + ": only the description, no mesh request");
+            SimulationDataV2Facade f = over(r, c, format);
+            OutputContext oc = new OutputContext(new AnnotatedFunction[]{outputFunction("mine", "C + 1")});
+            for (String variable : List.of("C", "mine", "unknown")) {
+                DataAccessException e = assertThrows(DataAccessException.class, () -> f.getSimDataBlock(oc, ID, variable, 0.5),
+                        format.value() + " " + variable);
+                assertEquals(SimulationDataV2Facade.refusedFormat(format), e.getMessage());
+            }
+            DataAccessException p = assertThrows(DataAccessException.class, () -> f.getParticleDataBlock(ID, 0.5));
+            assertEquals("particle data doesn't exist for time = 0.5", p.getMessage(), format.value() + ": RPC's message");
+            assertEquals(List.of(), r.calls, format.value() + ": no RPC call");
+            assertEquals(List.of("info 123/2"), c.requests, format.value() + ": only the description");
+            assertEquals(List.of(), c.queries);
         }
+        assertEquals("These results are not spatial: they have no field values.",
+                SimulationDataV2Facade.refusedFormat(ResultsFormat.NONSPATIAL));
+        assertEquals("Field values of comsol results are not available.",
+                SimulationDataV2Facade.refusedFormat(ResultsFormat.COMSOL));
+
+        FakeRpc r = new FakeRpc();
+        SimulationDataV2Facade f = over(r, new FakeV2(), ResultsFormat.UNKNOWN);
+        assertSame(r.block, f.getSimDataBlock(null, ID, "C", 0.5));
+        f.getParticleDataBlock(ID, 0.5);
+        assertEquals(List.of("getSimDataBlock C", "getParticleDataBlock"), r.calls, "control: an unknown format stays on RPC");
     }
 
     /** M1 serves simulations only: a Chombo-format field data dataset's mesh stays on RPC, with the group on or off. */
@@ -644,6 +709,7 @@ public class SimulationDataV2FacadeTest {
         }
     }
 
+    /** CD-20 (2026-12-10, FM §6.1; supersedes §10's refusal): a mesh the server answers unsupported-mesh for is RPC's. */
     @Test
     public void aMeshTheServerDoesNotServeStaysOnRpc() throws Exception {
         v2.mesh = req -> Reply.fail(validation(MeshMapper.UNSUPPORTED_MESH));
@@ -743,6 +809,7 @@ public class SimulationDataV2FacadeTest {
         assertEquals(List.of("z"), SimulationDataV2Facade.dependencies(z, oc).stream().map(AnnotatedFunction::getName).toList());
     }
 
+    /** Contour variables (CD-20, superseding §10's refusal) and a stored post-processing function: RPC. */
     @Test
     public void variablesWithoutFieldValuesHereStayOnRpc() throws Exception {
         SimulationDataV2Facade f = facade();
@@ -1434,47 +1501,85 @@ public class SimulationDataV2FacadeTest {
         assertEquals(List.of(), rpc.calls);
     }
 
-    /**
-     * There is no {@code POST …/field-values/query} under {@code {fd}} (FM §2.1): an {@code OutputContext} function not
-     * stored with the field data is RPC's, its only path, clashing {@code OutputContext} included (RPC handles it); an
-     * {@code OutputContext} function named like a stored variable is the stored variable, read over v2 as RPC reads it.
-     */
-    @Test
-    public void anOutputFunctionOfFieldDataStaysOnRpc() throws Exception {
-        serveAnyFieldDataFieldAtHalf();
-        SimulationDataV2Facade f = facade();
-        OutputContext oc = new OutputContext(new AnnotatedFunction[]{outputFunction("a", "C + 1"), outputFunction("mine", "a * 2")});
-        assertSame(rpc.block, f.getSimDataBlock(oc, FD, "mine", 0.5));
-        assertSame(rpc.block, f.getSimDataBlock(oc, FD, "a", 0.5));
-        OutputContext clashing = new OutputContext(new AnnotatedFunction[]{outputFunction("C", "2"), outputFunction("after", "C")});
-        assertSame(rpc.block, f.getSimDataBlock(clashing, FD, "after", 0.5), "after the clash: RPC answers (or refuses) it");
-        assertEquals(List.of("getSimDataBlock mine", "getSimDataBlock a", "getSimDataBlock after"), rpc.calls);
-        assertArrayEquals(new double[]{4}, f.getSimDataBlock(clashing, FD, "C", 0.5).getData(), "the stored variable, over v2");
-        assertEquals(List.of("fd-info 77", "fd-field-values 77 C@1"), v2.requests);
-        assertEquals(List.of(), v2.queries, "never a query, under {fd} or a simulation's");
+    /** #8 under {@code {fd}} answers {@code variable} at index 1, time 0.5, with {@code values}. */
+    private void serveFieldDataQueryAtHalf(double... values) {
+        v2.fdQuery = q -> {
+            try {
+                return Reply.ok(field(q.variable(), VariableKind.VOLUME, 1, 0.5, values, null), null);
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        };
     }
 
     /**
-     * The guard in {@code clientFunction}: a field data key never reaches the simulations' query path. Every way an
-     * {@code OutputContext} function of field data can be asked for (alone, using another one, after a clash, with a
-     * stale description) ends on RPC, with no query and no {@code IllegalStateException}. Removing the field data branch
-     * of {@code getSimDataBlock} sends these to {@code clientFunction}, whose guard then throws, and this test fails.
+     * 3D viewer data design §4 E2, §10: an {@code OutputContext} function not stored with the field data is
+     * {@code POST {fd}/field-values/query} ({@code queryFieldDataFieldValues}), with the same body as a job's #8 (the
+     * function and only the {@code OutputContext} functions it uses, at the time's index), not cached, and no RPC call
+     * (it went to RPC before). Never the simulations' query path.
      */
     @Test
-    public void anOutputFunctionOfFieldDataNeverReachesTheQueryPath() throws Exception {
-        serveAnyFieldDataFieldAtHalf();
+    public void anOutputFunctionOfFieldDataIsTheQueryUnderFd() throws Exception {
+        serveFieldDataQueryAtHalf(8, 9);
         SimulationDataV2Facade f = facade();
-        OutputContext chain = new OutputContext(new AnnotatedFunction[]{outputFunction("a", "C + 1"),
-                outputFunction("b", "a * fStored"), outputFunction("C", "2"), outputFunction("late", "b")});
-        for (String name : List.of("a", "b", "late")) {
-            assertSame(rpc.block, assertDoesNotThrow(() -> f.getSimDataBlock(chain, FD, name, 0.5)), name);
-        }
-        now.addAndGet(SimulationDataV2Facade.INFO_FRESH_MILLIS);
-        v2.fdInfo = req -> Reply.notModified(FD_INFO_TAG);
-        assertSame(rpc.block, assertDoesNotThrow(() -> f.getSimDataBlock(chain, FD, "a", 0.25)), "a time not listed");
-        assertEquals(List.of("getSimDataBlock a", "getSimDataBlock b", "getSimDataBlock late", "getSimDataBlock a"), rpc.calls);
-        assertEquals(List.of(), v2.queries, "no query, under {fd} or a simulation's");
-        assertTrue(v2.requests.stream().noneMatch(r -> r.startsWith("query")), v2.requests.toString());
+        AnnotatedFunction a = outputFunction("a", "C + 1");
+        AnnotatedFunction unrelated = outputFunction("unrelated", "J * 3");
+        AnnotatedFunction mine = outputFunction("mine", "a * fStored");
+        OutputContext oc = new OutputContext(new AnnotatedFunction[]{unrelated, a, mine});
+        SimDataBlock block = f.getSimDataBlock(oc, FD, "mine", 0.5);
+        assertArrayEquals(new double[]{8, 9}, block.getData());
+        assertEquals(VariableType.VOLUME, block.getVariableType());
+        assertEquals("mine", block.getPDEDataInfo().getVarName());
+        assertEquals(0.5, block.getPDEDataInfo().getSimTime());
+        assertEquals(List.of("fd-info 77", "fd-query 77 mine@1"), v2.requests);
+        FieldValuesQuery q = v2.queries.get(0);
+        assertEquals("mine", q.variable());
+        assertEquals(1, q.timeIndex());
+        assertNull(q.subdomain());
+        assertEquals(List.of("a", "mine"), q.functions().stream().map(FunctionDefinition::name).toList(),
+                "the function and what it uses, in the OutputContext's order; not the unrelated one");
+        assertEquals("(a * fStored)", q.functions().get(1).expression());
+        assertEquals("cyt", q.functions().get(1).domain());
+        assertEquals(VariableKind.VOLUME, q.functions().get(1).kind());
+        // #8 has no ETag: not cached, a repeat is another query
+        f.getSimDataBlock(oc, FD, "a", 0.5);
+        assertEquals(List.of("fd-info 77", "fd-query 77 mine@1", "fd-query 77 a@1"), v2.requests);
+        assertEquals(List.of("a"), v2.queries.get(1).functions().stream().map(FunctionDefinition::name).toList());
+        assertEquals(List.of(), rpc.calls, "no RPC call");
+        assertTrue(v2.requests.stream().noneMatch(r -> r.startsWith("query ")), "never a simulation's query: " + v2.requests);
+    }
+
+    /**
+     * A clashing {@code OutputContext} on field data is read as {@code SimulationData} reads it, as for a job's results:
+     * a name that is a stored variable is the stored variable over {@code GET {fd}/field-values}; a function defined
+     * before the clash is the query; one defined after it is not found, RPC's message, with no request and no RPC call.
+     * A time the description does not list is revalidated once, then the query at its index.
+     */
+    @Test
+    public void aClashingOutputContextOnFieldDataIsReadAsRpcReadsIt() throws Exception {
+        serveAnyFieldDataFieldAtHalf();
+        serveFieldDataQueryAtHalf(5);
+        SimulationDataV2Facade f = facade();
+        OutputContext clashing = new OutputContext(new AnnotatedFunction[]{outputFunction("before", "C + 1"),
+                outputFunction("C", "2"), outputFunction("after", "C")});
+        assertArrayEquals(new double[]{4}, f.getSimDataBlock(clashing, FD, "C", 0.5).getData(), "the stored variable");
+        assertArrayEquals(new double[]{5}, f.getSimDataBlock(clashing, FD, "before", 0.5).getData(), "before the clash");
+        DataAccessException e = assertThrows(DataAccessException.class, () -> f.getSimDataBlock(clashing, FD, "after", 0.5));
+        assertEquals("Reading after of field data 77 failed: Error adding function 'C', identifier exists with same name",
+                e.getMessage());
+        assertEquals(List.of("fd-info 77", "fd-field-values 77 C@1", "fd-query 77 before@1"), v2.requests);
+        assertEquals(List.of(), rpc.calls, "no RPC call");
+    }
+
+    /** Field data's #8 fails as every v2 failure does (D-25): reported once, never repeated over RPC. */
+    @Test
+    public void aFailedFieldDataQueryIsReportedWithoutRpc() throws Exception {
+        v2.fdQuery = q -> Reply.fail(validation("expression-rejected"));
+        OutputContext oc = new OutputContext(new AnnotatedFunction[]{outputFunction("mine", "C + 1")});
+        DataAccessException e = assertThrows(DataAccessException.class, () -> facade().getSimDataBlock(oc, FD, "mine", 0.5));
+        assertTrue(e.getMessage().startsWith("Evaluating mine of field data 77 at t=0.5 failed: "), e.getMessage());
+        assertEquals(List.of("fd-info 77", "fd-query 77 mine@1"), v2.requests);
+        assertEquals(List.of(), rpc.calls);
     }
 
     private void serveAnyFieldDataFieldAtHalf() {
@@ -1488,12 +1593,20 @@ public class SimulationDataV2FacadeTest {
         };
     }
 
-    /** D13 of field data: RPC (no particles under {@code {fd}}), without reading {@code info}. */
+    /**
+     * 3D viewer data design §10: D13 of field data is refused with RPC's own message (DataServerImpl on field data
+     * answers "particle data doesn't exist for time = t"; DesktopFieldDataFacadeEquivalenceTest compares it with RPC's on
+     * real field data), with no RPC call and no request. Control: with the measurement switch off it goes to RPC.
+     */
     @Test
-    public void fieldDataParticlesStayOnRpc() throws Exception {
+    public void fieldDataParticlesAreRefusedWithRpcsMessageWithoutRpc() throws Exception {
+        DataAccessException e = assertThrows(DataAccessException.class, () -> facade().getParticleDataBlock(FD, 0.5));
+        assertEquals("particle data doesn't exist for time = 0.5", e.getMessage());
+        assertEquals(List.of(), rpc.calls, "no RPC call");
+        assertEquals(List.of(), v2.requests, "no request");
+        enabled = false;
         facade().getParticleDataBlock(FD, 0.5);
-        assertEquals(List.of("getParticleDataBlock"), rpc.calls);
-        assertEquals(List.of(), v2.requests);
+        assertEquals(List.of("getParticleDataBlock"), rpc.calls, "control: the switch off is RPC");
     }
 
     /** A time not in the field data's times: one revalidation, then RPC's message. */

@@ -169,6 +169,27 @@ public class SimulationDataClientHttpTest {
         assertTrue(r.contains("\"variable\":\"g\"") && r.contains("\"expression\":\"C + 1\"") && r.endsWith("(application/json)"), r);
     }
 
+    /**
+     * E2 (3D viewer data design §4): field data's #8 is {@code POST {fd}/field-values/query}
+     * ({@code queryFieldDataFieldValues}), with the body, {@code Accept} and gzip of a job's #8, and its Arrow answer
+     * read through the facade's decoder.
+     */
+    @Test
+    public void theFieldDataQueryIsPostedAsJsonUnderFd() throws Exception {
+        SimulationDataClient c = client(Map.of("POST " + FD + "/field-values/query",
+                new Stub(200, ArrowStream.MEDIA_TYPE, field(1, 0.5, new double[]{7}), null, true)), true);
+        FieldValuesQuery q = new FieldValuesQuery("g", 1, null, List.of(new FunctionDefinition("g", "C + 1", "cyt", VariableKind.VOLUME)));
+        SimulationDataClient.Answer<FieldValuesMapper.ArrowBlock> a = c.queryFieldDataFieldValues("77", q,
+                in -> FieldValuesMapper.blockFromArrow(in, SimulationDataV2FacadeTest.OWNER, "s", 0L, 0.0));
+        assertArrayEquals(new double[]{7}, a.body().block().getData());
+        assertNull(a.eTag());
+        assertEquals(1, requests.size());
+        String r = requests.get(0);
+        assertTrue(r.startsWith("POST " + FD + "/field-values/query | " + ArrowStream.MEDIA_TYPE + " | gzip | null | {"), r);
+        assertTrue(r.contains("\"variable\":\"g\"") && r.contains("\"timeIndex\":1") && r.contains("\"expression\":\"C + 1\"")
+                && r.endsWith("(application/json)"), r);
+    }
+
     @Test
     public void meshAndParticlePathsAreTheDesignsPaths() throws Exception {
         SimulationDataClient c = client(Map.of(), true);

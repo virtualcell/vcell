@@ -30,8 +30,9 @@ import org.vcell.restclient.ApiException;
 
 /**
  * The {@code /api/v2/data} calls the desktop's data facade makes ({@link SimulationDataV2Facade};
- * docs/api-v2-dataset-metadata-design.md #1 and #2, docs/api-v2-field-values-mesh-design.md #4-#9, and #4-#7 under
- * {@code {fd}} = {@code /api/v2/data/field-data/{fieldDataId}} for field data, FM §9 row 10), as one seam: production
+ * docs/api-v2-dataset-metadata-design.md #1 and #2, docs/api-v2-field-values-mesh-design.md #4-#9, and #4-#8 under
+ * {@code {fd}} = {@code /api/v2/data/field-data/{fieldDataId}} for field data, FM §9 row 10 and the 3D viewer data
+ * design's E2), as one seam: production
  * uses the session's generated client ({@link #of}); tests use a fake, or a client signed in as a test user
  * ({@link #over}).
  *
@@ -100,7 +101,8 @@ public interface SimulationDataClient {
     /** #9 {@code GET …/particles?timeIndex=} as Arrow. */
     <T> Answer<T> getParticles(String simulationId, int jobIndex, int timeIndex, Decoder<T> arrow) throws ApiException;
 
-    // field data, under {fd} = /api/v2/data/field-data/{fieldDataId} (FM §9 row 10; no #8 or #9 there, FM §2.1)
+    // field data, under {fd} = /api/v2/data/field-data/{fieldDataId} (FM §9 row 10; no #9 there, FM §2.1; #8 since
+    // docs/api-v2-3d-viewer-data-design.md §4 E2)
 
     /** DM #2 {@code GET {fd}/info}, with {@code If-None-Match} when not null. */
     Answer<DatasetInfo> getFieldDataInfo(String fieldDataId, String ifNoneMatch) throws ApiException;
@@ -118,6 +120,16 @@ public interface SimulationDataClient {
     /** #7 {@code GET {fd}/field-values?variable=&timeIndex=} as Arrow, with {@code If-None-Match} when not null. */
     <T> Answer<T> getFieldDataFieldValues(String fieldDataId, String variable, int timeIndex, String ifNoneMatch,
                                           Decoder<T> arrow) throws ApiException;
+
+    /**
+     * #8 {@code POST {fd}/field-values/query} as Arrow (no {@code ETag}, §5.2): {@link #queryFieldValues} for field data
+     * (docs/api-v2-3d-viewer-data-design.md §4 E2, operation {@code queryFieldDataFieldValues}). A fake that does not
+     * serve it answers {@code UnsupportedOperationException}.
+     */
+    default <T> Answer<T> queryFieldDataFieldValues(String fieldDataId, FieldValuesQuery query, Decoder<T> arrow)
+            throws ApiException {
+        throw new UnsupportedOperationException("queryFieldDataFieldValues");
+    }
 
     // time series, region statistics and line scans (docs/api-v2-time-series-design.md TS-1, TS-4), of a job or under {fd}
 
@@ -527,6 +539,19 @@ public interface SimulationDataClient {
                                                      Decoder<T> arrow) throws ApiException {
             return send(clients.apply(DATA_TIMEOUT), "GET", fieldData(fieldDataId) + "/field-values?variable="
                     + encode(variable) + "&timeIndex=" + timeIndex, ArrowStream.MEDIA_TYPE, ifNoneMatch, null, arrow);
+        }
+
+        @Override
+        public <T> Answer<T> queryFieldDataFieldValues(String fieldDataId, FieldValuesQuery query, Decoder<T> arrow)
+                throws ApiException {
+            ApiClient c = clients.apply(DATA_TIMEOUT);
+            byte[] body;
+            try {
+                body = c.getObjectMapper().writeValueAsBytes(query);
+            } catch (IOException e) {
+                throw new ApiException(e);
+            }
+            return send(c, "POST", fieldData(fieldDataId) + "/field-values/query", ArrowStream.MEDIA_TYPE, null, body, arrow);
         }
 
         @Override
