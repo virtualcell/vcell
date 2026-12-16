@@ -384,6 +384,7 @@ jobs:
   #   * oasdiff: no breaking change against the base spec (§6.1). A deliberate break passes only
   #     when the PR carries the `api-breaking-change` label. CI runs on push, so adding the label
   #     does not re-run anything: re-run this job after labelling.
+  #   * The oasdiff gate's own fixture test (tools/oasdiff/test-check-breaking.sh).
   # ---------------------------------------------------------------------------
   api-contract:
     name: api-contract
@@ -405,6 +406,9 @@ jobs:
 
       - name: Spectral (style rules, new findings only)
         run: tools/spectral/lint.sh
+
+      - name: oasdiff gate self-test (transitional removal needs deprecation)
+        run: tools/oasdiff/test-check-breaking.sh
 
       - name: oasdiff (no breaking change)
         shell: bash

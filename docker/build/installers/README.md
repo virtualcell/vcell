@@ -10,7 +10,7 @@ the values from the site config file that `docker/swarm/serverconfig-uch.sh` wri
 
 ## Client feature gates
 
-Ten features are switched on or off in each installer's launcher `vmoptions`:
+Eleven features are switched on or off in each installer's launcher `vmoptions`:
 
 | Feature | vmoption | install4j compiler variable | site config key |
 |---|---|---|---|
@@ -28,19 +28,22 @@ Ten features are switched on or off in each installer's launcher `vmoptions`:
 
 The values are fixed when the installer is built; they are not server settings.
 
-| Site | Field viewer | FEniCSx | 3D viewer data over v2 | Non-spatial results over v2 | Events from v2 only | Time series over v2 | Identity from v2 | Exports over v2 | Error reports over v2 | Dictionary over v2 |
-|---|---|---|---|---|---|---|---|---|---|---|
-| `rel` (prod) | on | on | **off** (decided at the Dec 29 release candidate) | **off** (decided at the Dec 29 release candidate) | **off** (decided at the Dec 29 release candidate) | off | **off** (decided at the Dec 29 release candidate) | **off** (decided Dec 22-26) | **off** (decided at the Dec 29 release candidate) | off |
-| `alpha` (dev) | on | on | on | on | on | on | on | on | on | on |
-| `test` (stage) | on | on | on | on | on | on | on | **off** (until stage's export endpoints and mount are on; Jim, 2026-12-11) | on | on |
+| Site | Field viewer | FEniCSx | 3D viewer data over v2 | Non-spatial results over v2 | Post-processing results over v2 | Events from v2 only | Time series over v2 | Identity from v2 | Exports over v2 | Error reports over v2 | Dictionary over v2 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| `rel` (prod) | on | on | **off** (decided Dec 22-26, before the RC) | **off** (decided Dec 22-26, before the RC) | **off** (decided Dec 22-26, before the RC) | **off** (decided Dec 22-26, before the RC) | off | **off** (decided Dec 22-26, before the RC) | **off** (decided Dec 22-26, before the RC) | **off** (decided Dec 22-26, before the RC) | off |
+| `alpha` (dev) | on | on | on | on | on | on | on | on | on | on | on |
+| `test` (stage) | on | on | on | on | on | on | on | on | **off** (until stage's export endpoints and mount are on; Jim, 2026-12-11) | on | on |
+
+_Corrected 2026-12-16:_ prod's settings for the Jan 5 release are decided Dec 22-26, before the release candidate
+(plan D-25 point 8, §5.1.1 fallback rule 2), not at the Dec 29 candidate itself.
 
 The time-series and dictionary gates default to `false` (above the `case` block, in `build_installers.sh`, the Dockerfile and
 `generate_installers.sh`'s fallback for a config without the key) and the `ALPHA` and `TEST` cases turn them on.
 
-**The per-site rule is in one place: `docker/swarm/serverconfig-uch.sh`.** The nine other gates default to `true` (the time-series and dictionary gates to `false`) above
+**The per-site rule is in one place: `docker/swarm/serverconfig-uch.sh`.** Nine of the eleven gates default to `true` (the time-series and dictionary gates to `false`) above
 its `case $VCELL_SITE` block, and the `REL` case sets them explicitly (prod ships the field viewer and FEniCSx on from
-the Jan 5, 2027 cutover, team decision 2026-12-07; the 3D viewer's data over v2 stays off for prod until the Dec 29
-release candidate decides, after a soak on dev, lead architect 2026-12-09; non-spatial results over v2 likewise, NS-6;
+the Jan 5, 2027 cutover, team decision 2026-12-07; the 3D viewer's data over v2 stays off for prod until the lead
+architect decides it Dec 22-26, before the RC, after a soak on dev (lead architect 2026-12-09; D-25 point 8); non-spatial results over v2 likewise, NS-6;
 post-processing results over v2 likewise, PP-7, decided Dec 22-26; the events switch likewise, EV-1; the identity switch likewise, G8/G9; error reports over v2
 likewise, CD-118; exports over v2 off for prod and stage until Dec 22-26, Jim 2026-12-11; the dictionary until the lead architect turns it on, D-21; the lines are the prod kill switch):
 

@@ -15,11 +15,14 @@
 #       tolerate unknown ones). oasdiff calls it error.
 #
 # Transitional operations (style guide §0 and §6.1; lead architect, 2026-12-12) may be REMOVED without the
-# additive-only rule; nothing else about them is exempt. drop-removed-transitional.mjs drops from the base each
-# operation that the BASE marks x-vcell-transitional and the revision no longer has, before oasdiff runs. So:
-#   - removing a transitional operation passes;
+# additive-only rule, once deprecated; nothing else about them is exempt. drop-removed-transitional.mjs drops from the
+# base each operation that the BASE marks both x-vcell-transitional and deprecated: true and the revision no longer
+# has, before oasdiff runs. So:
+#   - removing a transitional operation passes only if the base already marks it deprecated: true;
+#   - removing a transitional operation that is not yet deprecated fails (§0: deprecate first, remove later);
 #   - removing any other operation fails, also one marked in the revision only (marked and removed in one change);
 #   - any other break to a transitional operation (a new required parameter, a removed field) still fails.
+# tools/oasdiff/test-check-breaking.sh checks these cases on fixtures (run in CI's api-contract job).
 # The conversion from YAML needs node (npx, js-yaml pinned below), as Spectral does.
 set -euo pipefail
 

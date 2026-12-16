@@ -40,7 +40,7 @@ tools/debug-bridge/launch-client.sh --port=9131 --home=temp --client-name=vcell-
 |---|---|
 | `--port=N` | the bridge port (default 9123). Refused if a bridge already answers there, so a second client can't take over a running one's port |
 | `--home=DIR` / `--home=temp` | the client's `user.home`: its `.vcell`, saved sign-in and log. `temp` makes a fresh one. Keeps an agent's client off your own saved sign-in |
-| `--client-name=NAME` | `-Dvcell.client.name`, what the server logs the client as |
+| `--client-name=NAME` | `-Dvcell.client.name`, the `VCell-Client` header the server logs the client as. Default `vcell-desktop-source`: the client reports the server's version, so this name is what keeps a source build apart from the released desktop (`vcell-desktop`) in telemetry. Only `vcell-desktop` gets the minimum-version check (`426 client-too-old`); pass `--client-name=vcell-desktop` to test it |
 | `--switches=all\|none\|<site>` | the client feature switches (`vcell.desktop.*`, `vcell.fieldViewer.enabled`, `vcell.fenics.enabled`) as an installer sets them. `<site>` is `rel`/`prod`, `alpha`/`dev` or `test`/`stage`. Read from the installer build (`VCell.install4j` → `generate_installers.sh` → `serverconfig-uch.sh <site>`), so a new gate needs no change here |
 | `-Dkey=value` | any other client JVM property; repeatable; applied last, so it overrides a preset |
 

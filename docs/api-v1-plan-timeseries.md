@@ -1,8 +1,13 @@
 # Taking apart `getTimeSeriesValues`: detailed plan
 
-> **Decided 2026-11-27: the target is `/api/v2`,** not `/api/v1` (style guide §6). `/api/v1` is frozen;
-> wherever this document says "v1" for new endpoints, read "v2". The style guide is
-> [`api-style-guide.md`](api-style-guide.md).
+> **Decided 2026-11-27: the target is `/api/v2`,** not `/api/v1` (style guide §6). ~~`/api/v1` is frozen;~~
+> _Revised 2026-11-30 (lead architect):_ `/api/v1` gets no new endpoints, but may change during the transition where
+> that makes the move simpler (style guide §6.2). Wherever this document says "v1" for new endpoints, read "v2". The
+> style guide is [`api-style-guide.md`](api-style-guide.md).
+>
+> _Amended 2026-12-12 (lead architect):_ the six time-series operations built from the thin-v2
+> [time-series design](api-v2-time-series-design.md) are transitional ([style guide §0](api-style-guide.md)). They
+> are replaced by a design built on this plan's P-1 to P-5, not extended.
 
 > **Superseded for what is built, 2026-12-09.** The endpoints and request shapes were decided in the thin-v2
 > [time-series design](api-v2-time-series-design.md) (lead architect, 2026-12-09, TS-1 to TS-9; plan §4 Phase 3).

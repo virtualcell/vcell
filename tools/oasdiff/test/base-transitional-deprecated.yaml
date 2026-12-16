@@ -1,0 +1,20 @@
+openapi: 3.0.3
+info:
+  title: fixture
+  version: "1"
+paths:
+  /api/v2/plain:
+    get:
+      operationId: getPlain
+      responses:
+        "200":
+          description: ok
+  /api/v2/rpc-port:
+    post:
+      operationId: rpcPort
+      deprecated: true
+      x-sunset: "2027-06-30"
+      x-vcell-transitional: true
+      responses:
+        "200":
+          description: ok

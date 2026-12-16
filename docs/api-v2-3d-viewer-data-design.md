@@ -1,6 +1,9 @@
 # API v2: thin v2 for the 3D viewer's data (VTU, FEniCSx) (design)
 
-Status: **proposed 2026-12-06, decided 2026-12-06** (lead architect: VD-1 to VD-5 as recommended, VD-6 decided against the recommendation: all seven VTU and bundle RPC methods and Chombo `getMesh` stay in the RPC wire-compatibility gate's live scope; §12). Design only; nothing here is built.
+_Amended 2026-12-12 (lead architect):_ the operations built here are transitional ([style guide §0](api-style-guide.md)): `getVtuVariables`, `getVtuMeshes`, `getVtuFieldValues`, the four FEniCSx bundle operations and
+`getChomboMeshFile`.
+
+Status: **proposed 2026-12-06, decided 2026-12-06** (lead architect: VD-1 to VD-5 as recommended, VD-6 decided against the recommendation: all seven VTU and bundle RPC methods and Chombo `getMesh` stay in the RPC wire-compatibility gate's live scope; §12). ~~Design only; nothing here is built.~~ _Built (updated 2026-12-16):_ the endpoints (#2484; `400 unsupported-format` for VTU of Chombo results in VCell's format, #2491), the desktop switch `vcell.desktop.dataV2.viewerData` (#2504; installer gate #2509: on for dev and stage, prod decided Dec 22–26), and the Chombo mesh read over v2 whatever that switch says (#2520).
 
 It moves the desktop 3D field viewer's remaining RPC data paths to `/api/v2` as **thin v2**, as defined on
 2026-12-06:
