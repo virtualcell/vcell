@@ -4,11 +4,11 @@ VCell opens straight to its welcome window. If you signed in before and didn't l
 in again; otherwise it connects to the VCell server without signing you in. At the top right of the
 welcome window it shows who you are, with the buttons that go with it.
 
-Signing you in again opens your browser. If your browser asks you to sign in there and you would
-rather not, choose **Continue without signing in** in the small *Signing in to VCell* window VCell
-shows meanwhile: VCell stops waiting for the browser and connects without signing you in. You stay
-signed in for the next time VCell starts; log out to stop that. Choosing **Sign in**, **Sign up** or
-**Work Offline** also stops a sign-in still waiting for the browser.
+Signing you in again opens your browser. While VCell waits for it, the welcome window says
+*Signing in...* and shows **Cancel** where **Sign in** usually is. If your browser asks you to sign in
+there and you would rather not, choose **Cancel**: VCell stops waiting for the browser and connects
+without signing you in. You stay signed in for the next time VCell starts; log out to stop that.
+Choosing **Sign up** or **Work Offline** also stops a sign-in still waiting for the browser.
 
 ![](../../images/WelcomeAccount.png)
 

@@ -1,6 +1,6 @@
 # VCell user help
 
-The help users open from **Help > VCell Help**, the Welcome window's **Learn VCell** button and
+The help users open from **Help > VCell Help**, the Welcome window's **Learn How to Use VCell** button and
 the Help buttons in dialogs. It is plain Markdown: edit a page, rebuild the client (or just
 `mvn compile -pl vcell-client`), and reopen the help.
 
