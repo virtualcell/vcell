@@ -408,7 +408,7 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
     desktop's forced-update check and its refusal of an older server, and the server's `426 client-too-old` filter
     are built (#2402). What remains is prod's settings: `VCELL_CLIENT_MINIMUM_VERSION` in prod's `rest.env` (the
     Jan 5 release's own version; lead architect, 2026-12-16), per "The minimum client version" above: left unset in the change
-    that rolls the server out, and set, if at all, in a separate change once the release's installers are published
+    that rolls the server out, and set in a separate change once the release's installers are published
     and verified downloadable.
 11. **Built: anonymous-access steps 3–6** ([`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md)
     §7; decision E, 2026-12-03), so no released master-line desktop uses the guest token or RPC.
