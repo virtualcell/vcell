@@ -991,7 +991,9 @@ prerequisite of the RC or of Jan 5, and until it is done those operations are ne
    its completion, a background time series while in flight), not for as long as a switch is off; see the identity
    and events design §5.3. A background time series's result comes in the RPC reply; v0 carries only its progress.
 6. **The check:** on dev, the RC build with every switch on is driven through the gap table's features, and the v0
-   telemetry (#2254, by `VCell-Client-Version`) must show no `/api/v0` request from that build. As a negative
+   telemetry (#2254, by `VCell-Client-Version`, counting only `VCell-Client: vcell-desktop`) must show no `/api/v0`
+   request from that build. A client built from source and started by `tools/debug-bridge/launch-client.sh` reports
+   the server's version but names itself `vcell-desktop-source` (or its `--client-name`), so it is not counted. As a negative
    control, one switch is turned off and its group's RPC methods must then show up.
 
 **The audit** (2026-12-10, from the code on master `6064e9e710`: vcell-client, vcell-apiclient and the vcell-core

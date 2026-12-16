@@ -74,8 +74,10 @@ Transitional operations are **exempt from §6.1's additive-only rule** for their
 
 Only removal is exempt. Any other breaking change to a transitional operation is still a breaking change under §6.1,
 and any change at all needs the lead architect. The contract gate enforces this (§4.1): `tools/oasdiff/check-breaking.sh`
-lets a change remove an operation that carries `x-vcell-transitional` in the base spec, and still fails on the removal
-of any other operation.
+lets a change remove an operation only if the base spec marks it both `x-vcell-transitional` and `deprecated: true`, so
+step 1 must have landed in an earlier change. It fails on the removal of a transitional operation that is not yet
+deprecated, and on the removal of any other operation. `tools/oasdiff/test-check-breaking.sh` checks these cases on
+fixtures in the same CI job.
 
 **Feature groups.** The names of transitional feature groups (§6.3) go when the group is retired: `data.vtu`,
 `data.fenics-bundle`, `data.nonspatial`, `data.time-series`, `data.post-processing`, `dictionary.species` and
@@ -97,8 +99,8 @@ group of its own, so it takes no name with it.
 `vcell-transitional-allowlist` (only listed operations may be marked, so adding one is a visible edit to the
 ruleset) and `vcell-transitional-marked` (a listed operation stays marked).
 
-**The contract gate** (oasdiff, §4.1) allows removing a transitional operation and nothing else that would break a
-client, as described above.
+**The contract gate** (oasdiff, §4.1) allows removing a transitional operation that the base already marks deprecated,
+and nothing else that would break a client, as described above.
 
 ## 1. Resources and URLs
 

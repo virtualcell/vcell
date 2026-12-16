@@ -1,0 +1,11 @@
+openapi: 3.0.3
+info:
+  title: fixture
+  version: "1"
+paths:
+  /api/v2/plain:
+    get:
+      operationId: getPlain
+      responses:
+        "200":
+          description: ok

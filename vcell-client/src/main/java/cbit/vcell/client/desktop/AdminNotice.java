@@ -19,6 +19,8 @@ import java.util.function.Consumer;
 public final class AdminNotice {
 	private static final String NOTIFICATIONS_URL = "https://vcell.org/webstart/VCell_alert/VCell_Alert.html";
 	private static final String DEFAULT_TITLE = "Administrator Notification";
+	/** Connect and read timeout of both requests: {@link #check} runs on the shared SwingWorker pool at each window open. */
+	private static final int TIMEOUT_MS = 5000;
 	/** The administrators' notice: its key in {@link Notices}. */
 	public static final String KEY = "admin-notice";
 
@@ -58,6 +60,8 @@ public final class AdminNotice {
 				try {
 					HttpURLConnection connection = (HttpURLConnection) new URL(NOTIFICATIONS_URL).openConnection();
 					connection.setRequestMethod("HEAD");
+					connection.setConnectTimeout(TIMEOUT_MS);
+					connection.setReadTimeout(TIMEOUT_MS);
 					connection.connect();
 					if (HttpURLConnection.HTTP_OK != connection.getResponseCode()) return null;
 				} catch (IOException e) {
@@ -91,8 +95,8 @@ public final class AdminNotice {
 		try {
 			HttpURLConnection connection = (HttpURLConnection) new URL(NOTIFICATIONS_URL).openConnection();
 			connection.setRequestMethod("GET"); // the body, for its title
-			connection.setConnectTimeout(5000);
-			connection.setReadTimeout(5000);
+			connection.setConnectTimeout(TIMEOUT_MS);
+			connection.setReadTimeout(TIMEOUT_MS);
 			try (BufferedReader reader = new BufferedReader(new InputStreamReader(connection.getInputStream()))) {
 				StringBuilder html = new StringBuilder();
 				String line;
