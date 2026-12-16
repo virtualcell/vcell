@@ -336,6 +336,13 @@ repo unless otherwise noted.
 
 ## Site notes: stage
 
+_Updated 2026-12-16:_ stage now gets each release by CD-sites, as dev does. On 2026-12-16 it answered
+`Test_Version_8.3.14_build_01` (`curl -s https://vcell-stage.cam.uchc.edu/api/v2/version`), and `webstart/Test`
+offered 8.3.14.01; 8.3.15.01 follows with today's release. **The Dec 30 rehearsal does not exercise v2 exports**
+unless the exports gate (`_client_datav2_exports_enabled` in the `TEST` case) and stage's export endpoints and
+`exportdir-v2` mount are turned on first (lead architect, 2026-12-11: they stay off for stage until the prod default
+is decided). The 2026-12-09 notes follow.
+
 **As of 2026-12-09 stage runs 8.3.9.01 in prod's post-cutover shape, and Flux is resumed.** vcell-fluxcd #86
 (`d228a83`) gave stage what draft #75 gives prod: the `rest-data` deployment, the `vcell-api-v2-data-ingress` and
 `vcell-api-v0-ingress` Ingresses, 2 `rest` replicas with the readiness probe, the master-line `rest.env`, and the
@@ -429,8 +436,8 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
     the non-spatial reads (D6, D7, D8, D25) over `/api/v2`, so a signed-out desktop opens and plots public non-spatial
     results (checked on dev in the real app). **Default off** in code; per site an installer gate,
     `_client_datav2_nonspatial_enabled` in `docker/swarm/serverconfig-uch.sh` (#2522, built on #2509's pattern):
-    **on for dev (`alpha`) and stage (`test`), off for prod (`rel`)** until the lead architect decides at the Dec 29
-    release candidate (NS-6). Before turning prod on: the signed-in D7/D8 measurement on a private SpringSaLaD run and
+    **on for dev (`alpha`) and stage (`test`), off for prod (`rel`)** until the lead architect decides Dec 22–26,
+    before the RC (NS-6; D-25 point 8; it said "at the Dec 29 release candidate" until 2026-12-16). Before turning prod on: the signed-in D7/D8 measurement on a private SpringSaLaD run and
     the re-measurement of the large ODE re-reads after NS-7 (design §7.3); then flip the `REL` line and, if parity is
     claimed, drop the 8.3 known issue.
     D-20 is decided in [`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md) (2026-12-03). Two of its decisions belong
@@ -508,8 +515,8 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
 - **vcell-fluxcd #75's content is approved**; it merges only at the cutover, with the image bump. It also carries
   vcell-fluxcd #52 (`/api/v0/` on its own Ingress, with the crawler refusal), folded in on 2026-12-03.
 - **Prod's solvers after the cutover mirror dev's per-family set** (2026-12-09). Prod's FEniCSx pin is
-  `vcell-fenics_singularity:0.3.0` (#75's branch, `2a7fe05`, 2026-12-11), as on dev and stage (vcell-fluxcd #89),
-  with vcell #2578 (vcell-fenics 0.3.0, open, for release D).
+  `vcell-fenics_singularity:0.4.1` on #75's branch (_updated 2026-12-16;_ it was 0.3.0, `2a7fe05`, 2026-12-11), as on
+  dev and stage (vcell-fluxcd #91, merged 2026-12-16), with vcell #2602 (vcell-fenics 0.4.1, in 8.3.15.01).
 - **Prod installers ship with the browser 3D field viewer and FEniCSx turned on** (team decision 2026-12-07,
   relayed by the lead architect; supersedes the 2026-12-05 decision to ship them off): both go live on prod at the
   Jan 5, 2027 cutover, not behind feature flags. The gates stay as a kill switch. They are baked into each installer's
@@ -527,7 +534,7 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
   OFF in prod's** (lead architect, 2026-12-09). It has its own per-site gate, `_client_datav2_viewerdata_enabled` in
   `docker/swarm/serverconfig-uch.sh` (`true` above the `case`, `false` in `REL`; site config key
   `VCELL_DATAV2_VIEWERDATA_ENABLED`), carried into the installers like the two above, and changed for prod the same
-  way. **Decision at the Dec 29 release candidate:** turn it on for prod only if the dev soak is clean (no v2 errors
+  way. **Decision Dec 22–26, before the RC** (D-25 point 8; it said "at the Dec 29 release candidate" until 2026-12-16): turn it on for prod only if the dev soak is clean (no v2 errors
   on the desktop's 3D viewer reads, the FEniCSx soak's v2 times within RPC's, and signed-out 3D viewing of public
   Chombo and moving-boundary results working); the lead architect gets a report first. Turning it on is one line,
   `_client_datav2_viewerdata_enabled=true` in the `REL` case, merged before the candidate is cut. With it on, the
@@ -587,7 +594,7 @@ Steps, each for prod with the lead architect's permission (plan §5.1 rule 1):
    page, as in the table above. Clear the broadcast and take the alert page down after the cutover. Prod runs 8.1
    until the cutover, so it has no v2 announcement yet: the prod notice goes the legacy way
    (`send-broadcast.sh --confirm-prod prod "<text>"`); notices after the cutover use `--to both` (which path a prod
-   desktop reads depends on prod's events switch, decided at the RC). Dev and stage, which already run the master
+   desktop reads depends on prod's events switch, decided Dec 22–26, before the RC). Dev and stage, which already run the master
    line, take `--to both` now.
 2. **At the cutover**, with the master-line release: set `VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE` in prod's
    `api.env` in the same change, with the recommended text above. Leave `VCELL_CLIENT_MINIMUM_VERSION` out of this

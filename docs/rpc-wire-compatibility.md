@@ -36,19 +36,23 @@ gate covers.
 
 The gate still matters for each group whose switch is off on some site, or can be turned off in a user's `vmoptions`.
 Its methods stay in `LIVE_METHODS` until `VCELL_CLIENT_MINIMUM_VERSION` passes a release whose desktop no longer has
-that group's RPC code (EX-10, PP-5, VD-6). Two exceptions leave `LIVE_METHODS` when their PRs merge:
+that group's RPC code (EX-10, PP-5, VD-6). Two exceptions left `LIVE_METHODS` when their PRs merged:
 
 - the testing framework's calls, because its desktop UI is removed (left 2026-12-10);
 - sched's `getSimpleJobStatus`, because the jobs dialog's RPC branch is replaced by a local refusal (plan §5.1.1, G12;
-  left 2026-12-10);
-- the dictionary's calls, because the dictionary is ported to v2 (plan D-21, amended 2026-12-10).
+  left 2026-12-10).
+
+_Corrected 2026-12-16:_ the dictionary is not an exception. Its RPC calls (`getDatabaseSpecies`,
+`getReactionStepAsModel`, `getReactionStepInfos`, `getUserReactionDescriptions`) are the off position of
+`vcell.desktop.dictionaryV2` (#2556; plan §5.1.1, fallback rule 4), so they stay in `LIVE_METHODS` like any other
+group's.
 
 ## What is on the wire
 
 The **live** scope: the RPC methods a current desktop still calls (simulation results, export, the field viewer,
 and `getSpecialUsers`), plus the
-shelved reaction-database calls, which stay live until that feature is hidden (_2026-12-10:_ the dictionary is
-ported to v2 before the release candidate, so it leaves the live scope then). The testing-framework calls
+species and reaction dictionary's calls, which stay live while RPC is the off position of the dictionary's switch
+(_corrected 2026-12-16:_ the v2 port, #2556, did not take them out of the live scope; fallback rule 4). The testing-framework calls
 (`doTestSuiteOP`, `getSimulationXML`, `getTestSuite`, `getTestSuiteInfos`) left the live scope on 2026-12-10, when
 the desktop's testing-framework UI was removed (plan D-21); 44 classes left the closure with them. So did sched's
 `getSimpleJobStatus` (G12): the jobs dialog reads `/api/v2` #7 and refuses any other query locally; 44 more classes

@@ -1,5 +1,8 @@
 # API v2 Phase 4: database families (design)
 
+_Amended 2026-12-12 (lead architect):_ the operations built here are transitional ([style guide §0](api-style-guide.md)): the seven dictionary operations of §2.9 (`/api/v2/dictionary/…`, #2555). The other operations of this
+design are final.
+
 Status: **decided 2026-12-01** (lead architect: recommended defaults; Q-1 per its recommendation; Q-2 option B with
 the tightening; Q-3–Q-5 resolved by deferring the dictionary and the testing framework, database content retained).
 Proposed 2026-11-30 (PR #2314). Steps 1 (#2347), 2 (#2348), 2b (#2350), 4a (#2351), 4b (#2353) and 5 (#2357) are
