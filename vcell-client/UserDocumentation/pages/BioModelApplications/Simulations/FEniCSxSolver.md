@@ -29,7 +29,7 @@ A **new** simulation in a moving-boundary application uses FEniCSx when FEniCSx 
 (see [What FEniCSx supports](#what-fenicsx-supports)), and the Moving Boundary solver otherwise:
 for example with more than one moving membrane, with a species that does not diffuse, in 1D,
 when the math predates the membrane's `Dilution` setting, or when the moving membrane carries all
-of the model's species and moves along its own normal. The same holds
+of the model's species and moves along its own normal (or, on a 3D image geometry, moves at all). The same holds
 for a new simulation in a MathModel whose math has a moving membrane. The new simulation starts
 with the same settings it would have if you had chosen FEniCSx in the **Solver** tab yourself.
 
@@ -116,7 +116,7 @@ carried over with their amounts kept.
 ### When a moving-boundary run stops part-way
 
 Some moving membranes cannot be followed at the mesh size you chose. FEniCSx then stops the run
-with an error whose first word names the reason. "A finer mesh" means more grid points in the
+with an error that names the reason. "A finer mesh" means more grid points in the
 simulation editor's **Mesh** tab; "a smaller time step" means a smaller time step in its
 **Solver** tab.
 
@@ -131,10 +131,11 @@ simulation editor's **Mesh** tab; "a smaller time step" means a smaller time ste
 - **`MembraneRemeshLoop`** (3D): the membrane needed rebuilding again before one time step had
   completed on it; the front moves too far in one time step for this mesh. Use a smaller time step
   or a finer mesh.
-- **`StepGuardExhausted`**: only in a moving-cell model, whose membrane moves by a force balance
-  (VCell's own applications do not write these yet). FEniCSx shortens the time step on its own
-  when the moving front needs it; this stop means even a much shorter step could not keep the front
-  stable. The message gives the next time step to try.
+- **"cannot take a stable step"**: only in a moving-cell model, whose membrane moves by a force
+  balance (VCell's own applications do not write these yet). FEniCSx shortens the time step on its
+  own when the moving front needs it; this stop (`StepGuardExhausted` in the solver's log) means
+  even a much shorter step could not keep the front stable. The message gives the next time step
+  to try.
 - A time step whose solve fails also stops the run with a message saying so.
 
 ## What FEniCSx does not support
@@ -147,7 +148,10 @@ simulation editor's **Mesh** tab; "a smaller time step" means a smaller time ste
 - **A moving membrane that carries all of the model's species and moves along its own normal**
   (its velocity reads `normalX()` or `normalY()`, and nothing else in the model has an equation).
   FEniCSx then has no mesh beside the membrane to take the normal from. Add a diffusing species in a
-  compartment next to the membrane, or write the velocity as a function of position (x, y, z).
+  compartment next to the membrane, or write the velocity as a function of position (x, y, z). On a
+  3D image geometry such a membrane is refused however it moves, since FEniCSx cannot yet rebuild
+  its surface mesh alone; add a diffusing species next to it. On a 3D analytic geometry it runs
+  until its surface mesh would need rebuilding, and then stops with an error.
 - **More than one moving membrane.**
 - **Non-diffusing species in a moving-boundary application** (species with no diffusion, such as
   buffers or gating variables), in a compartment or on the moving membrane.

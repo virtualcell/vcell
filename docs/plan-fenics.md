@@ -287,7 +287,8 @@ cytosolic field (vcell-fenics `cross_validation/README.md`).
   images is `sha-a651c4b`, and `sha-cf08ec2` fixes a segfault it had meshing 3D images on Linux.
   *(2026-12-11: superseded. The default image is now the release `vcell-fenics:0.3.0`, which also runs moving
   boundaries on image geometries (vcell-fenics ADR 025), so image geometries in moving-boundary applications are
-  no longer refused, except a 3D image with species outside the moving compartment or on its membrane.)*
+  no longer refused, except a 3D image with species outside the moving compartment or on its membrane, which
+  vcell-fenics 0.4.1 runs too: see V-3D.)*
 
 ## 3D moving boundaries (V-3D)
 
@@ -314,7 +315,7 @@ moving-boundary path (PRs #176–#178: 3D ALE, 3D remeshing, verification agains
   interface-flux Jacobian comes with it. Still refused: membrane species with bulk species on one side
   only; region variables in single-compartment and moving-boundary models, and on several
   disconnected regions.
-- **vcell-fenics 0.4.0** (2026-12-15; draft PR "FEniCSx 0.4.0", not merged before the lead architect's decision):
+- **vcell-fenics 0.4.0** (2026-12-15; vcell #2597, merged; superseded by 0.4.1 below):
   the default image `vcell-fenics:0.4.0`. On a 3D analytic geometry the moving partition (species outside the
   front or on its membrane) remeshes its tetrahedra (vcell-fenics ADR 028 increment 1) and stops when the membrane's
   own triangles, which it does not renew yet, degrade (`MembraneDegraded`, which the user sees as a `RunError` saying
@@ -326,6 +327,24 @@ moving-boundary path (PRs #176–#178: 3D ALE, 3D remeshing, verification agains
   of the model's equations and moves by `normalX()`/`normalY()` (`FenicsSolver.loneNormalLawRefusal`; 0.4.0 refuses
   it by name, 0.3.0 failed on it with a `CompileError`). VCell math has no `normalZ()` (the parser lacks it and
   `DiffEquMathMapping` writes `normalZ_not_implemented()`), so a 3D front reads at most the normal's X and Y.
+- **vcell-fenics 0.4.1** (2026-12-16; Jim approved adopting it in the next release): the default image
+  `vcell-fenics:0.4.1`. The 3D partition remesh renews the moving membrane's own triangles too, with a conservative
+  surface transfer (ADR 028 increment 2, vcell-fenics #302, #305), so vcell-fenics drops
+  `runner._refuse_a_3d_image_partition` and VCell lifts `FenicsSolver.threeDImageRefusal` outright: not by the
+  server's solver version (#2578), since the dev, stage and prod pins move with the release. One part of it stays,
+  narrowed: a 3D image whose moving membrane carries all of the model's equations
+  (`FenicsSolver.loneMembraneOnA3DImageRefusal`). That model takes vcell-fenics' single-domain path, a surface mesh
+  alone, which cannot remesh in 3D (`ale.py` raises `NotImplementedError`) and never renews an image membrane; its
+  runner does not refuse it, and the same membrane on a 3D analytic geometry is offered, as it always was, and stops
+  at its first remesh. A membrane the mesh cannot follow stops by name: `MembraneRemeshTooCoarse` (area or a uniform
+  species' density changed past 1 %, with a suggested h; the furrow at ordinary h ends this way by design),
+  `MembraneRemeshContact`, `MembraneRemeshTooPoor`, `MembraneRemeshLoop`. The moving cell (force balance, ADR 030)
+  guards its step and stops with `StepGuardExhausted` (the user sees "cannot take a stable step" and the next step
+  to try). Measured, 0.4.0 → 0.4.1: non-moving and 2D runs agree to 1e-14; the 3D furrow with a species outside
+  (h = 0.65) stops at t = 2.7 on both (0.4.1 by `MembraneRemeshTooCoarse`, suggesting h ≤ 0.35); the 3D furrow
+  control remeshes 15 times (13 on 0.4.0), its Dex total equal to 1e-13 and its max within 1.7 %; E4-ZV at the
+  default Δt = 0.25, which tangled at t = 0.625 on 0.4.0, completes (`dt_effective` 0.083, 72 strides, one
+  rejected). The 3D image furrow with a species outside, refused at start by 0.4.0, runs on 0.4.1.
 
 ## Verification
 - **Per PR:**

@@ -18,16 +18,19 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 - FEniCSx: the desktop's default FEniCSx image is `vcell-fenics:0.4.1` (was `0.4.0`). In 3D, a moving membrane with
   species outside it or on it now has its own surface mesh rebuilt as it moves, its species carried over with their
   amounts kept (vcell-fenics ADR 028 increment 2), instead of stopping when that mesh degrades. A membrane the mesh
-  cannot follow stops the run with an error whose first word names the reason: `MembraneRemeshTooCoarse` (a groove
+  cannot follow stops the run with an error that names the reason: `MembraneRemeshTooCoarse` (a groove
   or crease narrower than the mesh; the message suggests a finer mesh size; a sharp furrow at an ordinary mesh size
   ends this way by design), `MembraneRemeshContact`, `MembraneRemeshTooPoor` or `MembraneRemeshLoop`. A moving-cell
-  (force-balance) run shortens its time step when the front needs it (ADR 030) and stops with `StepGuardExhausted`,
-  naming the next step to try, only when even that cannot keep the front stable. The servers' pin
+  (force-balance) run shortens its time step when the front needs it (ADR 030) and stops ("cannot take a stable
+  step", `StepGuardExhausted` in the solver's log), naming the next step to try, only when even that cannot keep the
+  front stable. The servers' pin
   (`htc_vcellfenics_apptainer_image`, vcell-fluxcd) must move to `vcell-fenics_singularity:0.4.1` with this
   release. (#PR)
 - FEniCSx: a 3D image geometry whose moving-boundary simulation has species outside the moving compartment or on its
   membrane is no longer refused, and a new simulation of one defaults to FEniCSx (it used the Moving Boundary
-  solver). A server still on vcell-fenics 0.4.0 stops such a run at its start. (#PR)
+  solver). A server still on vcell-fenics 0.4.0 stops such a run at its start. Still refused on a 3D image: a moving
+  membrane that carries all of the model's species, which FEniCSx would run without rebuilding its surface mesh
+  (`FenicsSolver.loneMembraneOnA3DImageRefusal`). (#PR)
 - Help pages *FEniCSx Finite Element Solver* (a new section on why a moving-boundary run stops part-way, and the 3D
   image limitation removed) and *Running FEniCSx Simulations* (the 0.4.1 image) updated. (#PR)
 
