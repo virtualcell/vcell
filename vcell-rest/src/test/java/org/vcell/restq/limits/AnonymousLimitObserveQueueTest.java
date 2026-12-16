@@ -89,9 +89,10 @@ public class AnonymousLimitObserveQueueTest {
         for (CompletableFuture<Integer> f : held) {
             assertEquals(200, f.get(20, TimeUnit.SECONDS));
         }
-        await(() -> limits.limiter().waiting() == 0 && limits.limiter().inProgress() == 0, "the would-be wait ended");
+        // the wait leaves the queue before it is counted (whenGranted's callback): wait for the count, not the queue
+        await(() -> limits.limiter().waiting() == 0 && limits.limiter().inProgress() == 0
+                && waits("admitted") == admitted + 1, "the would-be wait ended and was counted as a wait");
         assertEquals(refused, limited(metrics, "capacity", "observe"), "enforce would have served it: no refusal");
-        assertEquals(admitted + 1, waits("admitted"), "counted as a wait");
     }
 
     @Test
@@ -101,9 +102,10 @@ public class AnonymousLimitObserveQueueTest {
         long timedOut = waits("refused");
         from(newAddress()).get(V2).then().statusCode(200);   // observe refuses nothing
         assertEquals(refused, limited(metrics, "capacity", "observe"), "not counted yet: a slot may still free");
-        await(() -> limits.limiter().waiting() == 0, "the would-be wait timed out");
-        assertEquals(refused + 1, limited(metrics, "capacity", "observe"), "enforce would have refused it");
-        assertEquals(timedOut + 1, waits("refused"));
+        // the timeout takes the wait out of the queue (abandon) and only then counts it, on the timer's thread: wait for
+        // the counts, not for the queue to empty (vcell#2602's CI failed here twice on a slower runner)
+        await(() -> limits.limiter().waiting() == 0 && limited(metrics, "capacity", "observe") == refused + 1
+                && waits("refused") == timedOut + 1, "the would-be wait timed out and was counted as a refusal");
         LimiterTestResource.release();
         for (CompletableFuture<Integer> f : held) {
             assertEquals(200, f.get(20, TimeUnit.SECONDS));
