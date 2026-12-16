@@ -5,9 +5,8 @@
 > ([Tracking issue](https://github.com/virtualcell/vcell/issues/2226))
 
 FEniCSx is a finite-element solver for deterministic spatial simulations. In the **Solver** tab of
-the [simulation editor](simulationEditor.md) it is listed as **FEniCSx Finite Element
-(Experimental)**, next to the finite-volume solvers. It is experimental: its results and its
-limits may change between VCell versions.
+the [simulation editor](simulationEditor.md) it is listed as **FEniCSx Finite Element**, next
+to the finite-volume solvers.
 
 VCell's finite-volume solvers (see [Numerical Solvers](numerical_solvers.md)) work on a
 rectangular grid, and a membrane cuts across the grid's cells. FEniCSx instead builds a mesh of
