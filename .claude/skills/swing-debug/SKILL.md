@@ -34,6 +34,10 @@ $B menu "File>Open>Local..." newest --wait newWindow --timeout 30000
 defaults to vcell-dev; override with `VCELL_API_HOST`. Launch with your **own port** (other agents'
 clients may hold 9123, 9131, ...: the launcher refuses a port in use), `--home=temp` (stays off
 Jim's saved sign-in), and `--switches=all|none|<site>` plus `-Dkey=value` for feature switches.
+The client reports the server's version but names itself `vcell-desktop-source` (or your
+`--client-name`) in `VCell-Client`, never the release's `vcell-desktop`, so telemetry that counts
+desktop requests (the RPC-free check, plan §5.1.1 rule 6) leaves it out; keep any `--client-name`
+other than exactly `vcell-desktop` unless you are testing the minimum-version check.
 **Never `JAVA_TOOL_OPTIONS`**: it reaches every JVM in the shell. `-Dvcell.debugBridge.stubBrowser=true`
 makes a sign-in open no browser.
 

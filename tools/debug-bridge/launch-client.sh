@@ -17,7 +17,11 @@
 #   --port=N              debug bridge port (default 9123). Refuses a port a bridge already answers on.
 #   --home=DIR|temp       the client's home (-Duser.home): its ~/.vcell, saved sign-in and log live there.
 #                         "temp" makes a fresh directory. Use it to keep away from your own saved sign-in.
-#   --client-name=NAME    -Dvcell.client.name, what the server logs this client as
+#   --client-name=NAME    -Dvcell.client.name, the VCell-Client header the server logs this client as
+#                         (default vcell-desktop-source). A source build reports the server's version, so the
+#                         name is what keeps it apart from the released desktop (vcell-desktop) in telemetry.
+#                         Only vcell-desktop gets the minimum-version check (426 client-too-old); pass
+#                         --client-name=vcell-desktop to test that check.
 #   --switches=PRESET     the client feature switches (vcell.desktop.*, vcell.fieldViewer.enabled,
 #                         vcell.fenics.enabled) as an installer sets them: all, none, or a site's values -
 #                         rel|prod, alpha|dev, test|stage. Derived from the installer build itself
@@ -76,7 +80,7 @@ PORT=9123
 REFRESH_CP=false
 FOREGROUND=false
 CLIENT_HOME=""
-CLIENT_NAME=""
+CLIENT_NAME="vcell-desktop-source"
 SWITCHES=""
 props=()
 passthrough=()
@@ -251,9 +255,7 @@ if [ -n "$SWITCHES" ]; then
   while IFS= read -r line; do vmopts+=("$line"); done <<< "$switch_lines"
   echo "switches ($SWITCHES): $(echo "$switch_lines" | sed 's/^-D//' | tr '\n' ' ')" >&2
 fi
-if [ -n "$CLIENT_NAME" ]; then
-  vmopts+=("-Dvcell.client.name=$CLIENT_NAME")
-fi
+vmopts+=("-Dvcell.client.name=$CLIENT_NAME")
 if [ -n "$CLIENT_HOME" ]; then
   if [ "$CLIENT_HOME" = temp ]; then
     CLIENT_HOME="$(mktemp -d "${TMPDIR:-/tmp}/vcell-home-$PORT.XXXXXX")"
@@ -287,7 +289,7 @@ if [ "${VCELL_UI_BACKGROUND:-false}" = "true" ]; then
   echo "background mode: accessory app (no Dock icon, will not steal your Space)" >&2
 fi
 
-echo "VCell client (target/classes): host=$API_HOST version=$VERSION bridge=:$PORT" >&2
+echo "VCell client (target/classes): host=$API_HOST version=$VERSION client=$CLIENT_NAME bridge=:$PORT" >&2
 echo "client log: ${CLIENT_HOME:-$HOME}/.vcell/logs/vcellrun_<site>.log (or: bridge.sh -p $PORT log)" >&2
 
 if $FOREGROUND; then
