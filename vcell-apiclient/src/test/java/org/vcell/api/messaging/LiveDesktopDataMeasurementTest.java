@@ -221,6 +221,11 @@ public class LiveDesktopDataMeasurementTest {
             public <T> Answer<T> getFieldDataFieldValues(String fd, String v, int t, String i, Decoder<T> d) throws ApiException {
                 return n(c.getFieldDataFieldValues(fd, v, t, i, d));
             }
+
+            @Override
+            public <T> Answer<T> queryFieldDataFieldValues(String fd, FieldValuesQuery q, Decoder<T> d) throws ApiException {
+                return n(c.queryFieldDataFieldValues(fd, q, d));
+            }
         };
     }
 

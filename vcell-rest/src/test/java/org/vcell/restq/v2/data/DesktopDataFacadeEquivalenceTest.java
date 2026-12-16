@@ -362,6 +362,12 @@ public class DesktopDataFacadeEquivalenceTest {
         }
 
         @Override
+        public <T> Answer<T> queryFieldDataFieldValues(String fd, FieldValuesQuery q, Decoder<T> d) throws ApiException {
+            return note("fd-query " + q.variable() + "@" + q.timeIndex() + " " + q.functions().size() + " functions",
+                    http.queryFieldDataFieldValues(fd, q, d));
+        }
+
+        @Override
         public <T> Answer<T> query(boolean fieldData, String id, int jobIndex, String what, Object query, String accept,
                                    Decoder<T> decoder) throws ApiException {
             return note(what, http.query(fieldData, id, jobIndex, what, query, accept, decoder));
