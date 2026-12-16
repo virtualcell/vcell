@@ -711,18 +711,32 @@ public class SimulationDataV2FacadeTest {
 
     /**
      * 3D viewer data design §10: a finite volume mesh the server answers {@code 400 unsupported-mesh} for (contour
-     * elements, or no regions) is refused in the server's words, with no RPC call (it went to RPC before). Control:
+     * elements, or no regions) is refused with the server's reason (or, if it gives none, the server's words for this
+     * case), with no RPC call (it went to RPC before). Control:
      * another {@code 400} is reported with its own text, also without RPC.
      */
     @Test
     public void aMeshTheServerDoesNotServeIsRefusedWithoutRpc() throws Exception {
-        v2.mesh = req -> Reply.fail(validation(MeshMapper.UNSUPPORTED_MESH));
+        // a reason-less unsupported-mesh error: the facade's own text, the server's words for this case
+        String reasonless = "{\"type\":\"/api/problems/validation-failed\",\"title\":\"t\",\"status\":400,\"errors\":"
+                + "[{\"field\":\"meshId\",\"code\":\"" + MeshMapper.UNSUPPORTED_MESH + "\",\"message\":\"\"}]}";
+        v2.mesh = req -> Reply.fail(new ApiException(400, "HTTP 400", null, reasonless));
         DataAccessException e = assertThrows(DataAccessException.class, () -> facade().getMesh(ID));
         assertEquals("Reading the mesh of simulation 123 job 2 failed: " + SimulationDataV2Facade.UNSUPPORTED_MESH_REFUSED,
                 e.getMessage());
         assertEquals("This mesh (with contour elements, or without regions) is not available here.",
                 SimulationDataV2Facade.UNSUPPORTED_MESH_REFUSED);
         assertEquals(List.of(), rpc.calls, "no RPC call");
+        // the server's reason, when it gives one (a mesh of another kind than the cached description said)
+        FakeRpc r0 = new FakeRpc();
+        FakeV2 c0 = new FakeV2();
+        String body = "{\"type\":\"/api/problems/validation-failed\",\"title\":\"t\",\"status\":400,\"errors\":"
+                + "[{\"field\":\"meshId\",\"code\":\"" + MeshMapper.UNSUPPORTED_MESH + "\",\"message\":\"A chombo mesh is not available here.\"}]}";
+        c0.mesh = req -> Reply.fail(new ApiException(400, "HTTP 400", null, body));
+        DataAccessException reason = assertThrows(DataAccessException.class,
+                () -> new SimulationDataV2Facade(r0, c0, () -> true, () -> true, now::get).getMesh(ID));
+        assertEquals("Reading the mesh of simulation 123 job 2 failed: A chombo mesh is not available here.", reason.getMessage());
+        assertEquals(List.of(), r0.calls);
         // control: another 400 is reported with its own text, not sent to RPC
         FakeRpc r = new FakeRpc();
         FakeV2 c = new FakeV2();

@@ -572,7 +572,8 @@ public class DesktopNonSpatialFacadeEquivalenceTest {
 
     /**
      * docs/api-v2-3d-viewer-data-design.md §10 on every non-spatial fixture: D5 is RPC's own answer, {@code null}; D15
-     * and D13 are refused (RPC fails them too, with no message for a person); none of the three makes an RPC call (this
+     * and D13 are refused (RPC fails them too, with a NullPointerException's text; D13 uses RPC's wording for missing
+     * particles instead); none of the three makes an RPC call (this
      * {@link Rpc} throws on all three, so a call would fail the test). Each of RPC's answers is checked on the same files.
      */
     @ParameterizedTest
@@ -595,9 +596,13 @@ public class DesktopNonSpatialFacadeEquivalenceTest {
         DataAccessException field = assertThrows(DataAccessException.class, () -> facade.getSimDataBlock(null, w.id(), variable, t));
         assertEquals("These results are not spatial: they have no field values.", field.getMessage(), name + ": D15");
 
-        assertThrows(DataAccessException.class, () -> rpc.getParticleDataBlock(FIXTURE_OWNER, fid, t), name + ": RPC fails D13 too");
+        DataAccessException rpcParticles = assertThrows(DataAccessException.class,
+                () -> rpc.getParticleDataBlock(FIXTURE_OWNER, fid, t), name + ": RPC fails D13 too");
         DataAccessException particles = assertThrows(DataAccessException.class, () -> facade.getParticleDataBlock(w.id(), t));
-        assertEquals("particle data doesn't exist for time = " + t, particles.getMessage(), name + ": D13");
+        assertEquals("particle data doesn't exist for time = " + t, particles.getMessage(), name + ": D13, RPC's wording");
+        // RPC's own answer here is no message for a person: SimulationData never sets pdeDataMap for these results
+        assertTrue(String.valueOf(rpcParticles.getMessage()).contains("pdeDataMap"),
+                name + ": RPC's D13 is a NullPointerException's text: " + rpcParticles.getMessage());
 
         assertEquals(List.of(), w.rpc().calls, name + ": no RPC call");
     }
