@@ -149,7 +149,7 @@ never ruled. Ruled on 2026-12-10, each as the sheet recommended unless noted:
   design), CD-62 (old-constant math never "unchanged", intentionally), CD-65 (strict `If-Match` kept; no ingress
   compresses, prod checked), CD-78 (settle 5 s, retention 23 h 59 min, export progress ≤ every 10 s; the per-job
   progress interval waits for the event-volume measurement).
-- **Still open:** CD-32, CD-39 and CD-45 (at the release candidate), CD-79 (after Jan 5), CD-98 (documents step 9),
+- **Still open:** CD-32, CD-39 and CD-45 (prod's switches, decided Dec 22–26, before the RC (D-25 point 8); they said "at the release candidate" until 2026-12-16), CD-79 (after Jan 5), CD-98 (documents step 9),
   CD-100 (the retention sweep, per site), CD-72 (scheduled after Jan 5, #2531), CD-78's per-job progress interval,
   and CD-48's Arrow form for P1. (The `change` rows CD-43 and CD-112 were done in #2538, `16d7eb2e46`.)
 - **Ruled after review (2026-12-10):** CD-14 (2)'s conflation accepted (every NaN of a Chombo function is missing,

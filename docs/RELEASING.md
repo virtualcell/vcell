@@ -429,8 +429,8 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
     the non-spatial reads (D6, D7, D8, D25) over `/api/v2`, so a signed-out desktop opens and plots public non-spatial
     results (checked on dev in the real app). **Default off** in code; per site an installer gate,
     `_client_datav2_nonspatial_enabled` in `docker/swarm/serverconfig-uch.sh` (#2522, built on #2509's pattern):
-    **on for dev (`alpha`) and stage (`test`), off for prod (`rel`)** until the lead architect decides at the Dec 29
-    release candidate (NS-6). Before turning prod on: the signed-in D7/D8 measurement on a private SpringSaLaD run and
+    **on for dev (`alpha`) and stage (`test`), off for prod (`rel`)** until the lead architect decides Dec 22–26,
+    before the RC (NS-6; D-25 point 8; it said "at the Dec 29 release candidate" until 2026-12-16). Before turning prod on: the signed-in D7/D8 measurement on a private SpringSaLaD run and
     the re-measurement of the large ODE re-reads after NS-7 (design §7.3); then flip the `REL` line and, if parity is
     claimed, drop the 8.3 known issue.
     D-20 is decided in [`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md) (2026-12-03). Two of its decisions belong
@@ -527,7 +527,7 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
   OFF in prod's** (lead architect, 2026-12-09). It has its own per-site gate, `_client_datav2_viewerdata_enabled` in
   `docker/swarm/serverconfig-uch.sh` (`true` above the `case`, `false` in `REL`; site config key
   `VCELL_DATAV2_VIEWERDATA_ENABLED`), carried into the installers like the two above, and changed for prod the same
-  way. **Decision at the Dec 29 release candidate:** turn it on for prod only if the dev soak is clean (no v2 errors
+  way. **Decision Dec 22–26, before the RC** (D-25 point 8; it said "at the Dec 29 release candidate" until 2026-12-16): turn it on for prod only if the dev soak is clean (no v2 errors
   on the desktop's 3D viewer reads, the FEniCSx soak's v2 times within RPC's, and signed-out 3D viewing of public
   Chombo and moving-boundary results working); the lead architect gets a report first. Turning it on is one line,
   `_client_datav2_viewerdata_enabled=true` in the `REL` case, merged before the candidate is cut. With it on, the
@@ -587,7 +587,7 @@ Steps, each for prod with the lead architect's permission (plan §5.1 rule 1):
    page, as in the table above. Clear the broadcast and take the alert page down after the cutover. Prod runs 8.1
    until the cutover, so it has no v2 announcement yet: the prod notice goes the legacy way
    (`send-broadcast.sh --confirm-prod prod "<text>"`); notices after the cutover use `--to both` (which path a prod
-   desktop reads depends on prod's events switch, decided at the RC). Dev and stage, which already run the master
+   desktop reads depends on prod's events switch, decided Dec 22–26, before the RC). Dev and stage, which already run the master
    line, take `--to both` now.
 2. **At the cutover**, with the master-line release: set `VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE` in prod's
    `api.env` in the same change, with the recommended text above. Leave `VCELL_CLIENT_MINIMUM_VERSION` out of this

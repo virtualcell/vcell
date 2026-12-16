@@ -340,7 +340,7 @@ identifiers are untouched.
   non-spatial open, so a signed-out desktop opens nothing unless D7 is on v2 as well (for a result without batch tables
   the facade answers it from `info`, without a table request). Per site it is an installer vmoption, as the 3D viewer
   data group's (#2509): on for dev (`alpha`) and stage (`test`) installers, off for prod (`rel`) until the lead
-  architect decides at the release candidate (#2522).
+  architect decides Dec 22–26, before the RC (#2522; plan D-25 point 8, corrected 2026-12-16).
 - **Gate and release (NS-6, decided)**: the switch ships only after §7.3's measurement meets the budget, after a dev soak (§8). The Jan 5, 2027 release is aimed at but not held: if the desktop switch meets its dev budget before the release-candidate cut (about Dec 29) it ships in that release; otherwise Jan 5 ships with "Sign in to view results" (AA-4) for non-spatial results, and a patch follows.
 
 ---
