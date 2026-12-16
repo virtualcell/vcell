@@ -29,7 +29,8 @@ Geometries can be viewed as:
 
 [Kinematics](Kinematics.md) can be used to specify velocities of spatial objects in applications
 that employing moving boundaries. The Moving Boundary solver can be used for 2D geometries only;
-the [FEniCSx solver](../Simulations/FEniCSxSolver.md) runs moving boundaries in 2D and 3D.
+the [FEniCSx solver](../Simulations/FEniCSxSolver.md) runs moving boundaries in 2D and 3D, and is the
+default for new moving-boundary simulations it supports.
 
 The Geometry domain (origin and extent) can be edited. The geometry can be exported in different
 surface mesh formats by clicking the **Export...** button. Analytic geometries functions can be

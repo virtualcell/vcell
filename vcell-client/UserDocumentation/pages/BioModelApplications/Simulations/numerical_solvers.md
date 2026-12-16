@@ -129,7 +129,9 @@ slower but gives better error messages.
 - **FEniCSx Finite Element:** a finite-element solver. Instead of a rectangular
   grid, it builds a mesh of triangles (2D) or tetrahedra (3D) that follows each membrane, from an
   analytic geometry or a segmented image, and solves the reaction-diffusion equations on it. It
-  also runs moving-boundary applications, in 2D and 3D. It runs on the VCell servers, or on your
+  also runs moving-boundary applications, in 2D and 3D, and is the default solver for a new
+  simulation of a moving-boundary application it supports; the Moving Boundary solver is the
+  default for the others. It runs on the VCell servers, or on your
   own computer with Docker, and its results open in the
   [3D field viewer](Results/Spatial/FieldViewer3D.md). See
   [FEniCSx Finite Element Solver](FEniCSxSolver.md) for what it supports and when to choose it,

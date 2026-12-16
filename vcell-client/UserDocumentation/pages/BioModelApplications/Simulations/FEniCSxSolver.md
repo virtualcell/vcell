@@ -19,7 +19,26 @@ FEniCSx runs in two kinds of application:
 - **Spatial applications without moving boundaries**, in 2D and 3D, on an analytic geometry or a
   geometry made from a segmented image.
 - **Moving-boundary applications**, in 2D and 3D, where one membrane moves with the velocity you
-  prescribe in the geometry's [Kinematics](../Geometry/Kinematics.md).
+  prescribe in the geometry's [Kinematics](../Geometry/Kinematics.md). It is the default solver
+  for new simulations of the moving-boundary applications it supports (see
+  [below](#the-default-for-moving-boundary-applications)).
+
+## The default for moving-boundary applications
+
+A **new** simulation in a moving-boundary application uses FEniCSx when FEniCSx can solve it
+(see [What FEniCSx supports](#what-fenicsx-supports)), and the Moving Boundary solver otherwise:
+for example on an image geometry, with more than one moving membrane, with a species that does
+not diffuse, in 1D, or when the math predates the membrane's `Dilution` setting. The same holds
+for a new simulation in a MathModel whose math has a moving membrane. The new simulation starts
+with the same settings it would have if you had chosen FEniCSx in the **Solver** tab yourself.
+
+Simulations you have already saved keep their solver: opening a model never switches a Moving
+Boundary simulation to FEniCSx. A copy of a simulation keeps the solver of the original. You can
+switch any moving-boundary simulation between the two solvers in the **Solver** tab of the
+[simulation editor](simulationEditor.md).
+
+If FEniCSx is switched off at your site, new moving-boundary simulations use the Moving Boundary
+solver, as before.
 
 How to start a run and what you need on your own computer is described in
 [Running FEniCSx Simulations](FEniCSxRunning.md). Its results open in the
