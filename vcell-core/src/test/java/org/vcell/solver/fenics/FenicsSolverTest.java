@@ -476,7 +476,7 @@ public class FenicsSolverTest {
 		assertEquals(List.of(), FenicsSolver.unsupportedReasons(besideASpecies.getSimulation()));
 	}
 
-	/** the 3D furrow with species S_pm on its moving membrane (Dilution) and its front's X and Y on the normal */
+	/** the 3D furrow with species S_pm on its moving membrane (Dilution) and its front moving along its normal */
 	private static String furrowWithMembraneSpeciesOnItsNormal(String xml) {
 		String edited = xml
 				.replace("<VolumeVariable Name=\"Dex\" Domain=\"Cyt\" />",
@@ -486,8 +486,10 @@ public class FenicsSolverTest {
 				.replace("<Function Name=\"sobj_Cyt1_EC0_velX\" Domain=\"Cyt_EC_membrane\">sproc_0.velocityX</Function>",
 						"<Function Name=\"sobj_Cyt1_EC0_velX\" Domain=\"Cyt_EC_membrane\">(0.2 * normalX())</Function>")
 				.replace("<Function Name=\"sobj_Cyt1_EC0_velY\" Domain=\"Cyt_EC_membrane\">sproc_0.velocityY</Function>",
-						"<Function Name=\"sobj_Cyt1_EC0_velY\" Domain=\"Cyt_EC_membrane\">(0.2 * normalY())</Function>");
-		assertEquals(2, edited.split("normal[XY]\\(\\)", -1).length - 1, "both velocity components edited");
+						"<Function Name=\"sobj_Cyt1_EC0_velY\" Domain=\"Cyt_EC_membrane\">(0.2 * normalY())</Function>")
+				.replace("<Function Name=\"sobj_Cyt1_EC0_velZ\" Domain=\"Cyt_EC_membrane\">sproc_0.velocityZ</Function>",
+						"<Function Name=\"sobj_Cyt1_EC0_velZ\" Domain=\"Cyt_EC_membrane\">(0.2 * normalZ())</Function>");
+		assertEquals(3, edited.split("normal[XYZ]\\(\\)", -1).length - 1, "the three velocity components edited");
 		return edited;
 	}
 
@@ -495,7 +497,7 @@ public class FenicsSolverTest {
 	public void testA3DNormalLawWithMembraneSpeciesIsOffered() throws Exception {
 		// vcell-fenics 0.4.0 carries membrane species on a 3D front that reads the normal with a fitted normal (ADR 029);
 		// 0.3.0 ran it too, with a local dilution error (measured: 0.4 % spread of a uniform species, 0.002 % on 0.4.0).
-		// VCell math has no normalZ() (the parser has no such function), so its Z component here is the furrow's own.
+		// Its Z component reads normalZ() (vcell#2598), which vcell-fenics turns into geom.normal[2].
 		String xml = furrowWithMembraneSpeciesOnItsNormal(resourceText(MOVING_3D));
 		SimulationTask simTask = fenicsSimTaskFromXml(xml);
 		assertEquals(List.of(), FenicsSolver.unsupportedReasons(simTask.getSimulation()));
@@ -509,6 +511,47 @@ public class FenicsSolverTest {
 		List<FenicsSolver.Refusal> refusals = FenicsSolver.refusals(fenicsSimTaskFromXml(lone).getSimulation());
 		assertEquals(1, refusals.size(), refusals.toString());
 		assertEquals(FenicsSolver.REMEDY_LONE_NORMAL_LAW, refusals.get(0).remedy());
+	}
+
+	@Test
+	public void testA3DFrontOnItsNormalIncludingZIsOffered() throws Exception {
+		// velocity 0.5 * (normalX(), normalY(), normalZ()) beside a diffusing species inside: the sphere grows along its
+		// normal (vcell#2598); offered, and the solver is created and writes the task as it is
+		SimulationTask simTask = fenicsSimTaskFromXml(cbit.vcell.math.MembraneNormalZTest.sphereOnItsNormal(0.5));
+		assertEquals(List.of(), FenicsSolver.unsupportedReasons(simTask.getSimulation()));
+		assertTrue(fenicsIssues(simTask).isEmpty());
+		FenicsSolver fenics = (FenicsSolver) SolverFactory.createSolver(userDir, simTask, false);
+		assertNotNull(fenics);
+		String written = XmlHelper.simTaskToXML(simTask);
+		assertTrue(written.contains("(0.5 * normalZ())"), "normalZ() is passed to vcell-fenics as written");
+	}
+
+	@Test
+	public void testNormalZIn2DIsRefused() throws Exception {
+		// a 2D membrane's normal has no Z component: vcell-fenics reads normalZ() as geom.normal[2], which a 2D mesh lacks
+		String xml = onItsNormal(resourceText(MOVING))
+				.replace("(0.5 * normalY())", "(0.5 * normalY() + 0.1 * normalZ())");
+		SimulationTask simTask = fenicsSimTaskFromXml(xml);
+		List<FenicsSolver.Refusal> refusals = FenicsSolver.refusals(simTask.getSimulation());
+		assertEquals(1, refusals.size(), refusals.toString());
+		assertEquals("The solver 'FEniCSx Finite Element' cannot evaluate the membrane normal that this model's math uses "
+				+ "(normalZ() in a membrane's velocity): it reads the normal only in the moving membrane's velocity, and "
+				+ "normalZ() only in 3D.", refusals.get(0).reason());
+		assertTrue(refusals.get(0).remedy().contains("normalZ() only in a 3D geometry"), refusals.get(0).remedy());
+		assertEquals(1, fenicsIssues(simTask).size());
+		assertThrows(cbit.vcell.solver.SolverException.class, () -> SolverFactory.createSolver(userDir, simTask, false));
+	}
+
+	@Test
+	public void testTheNormalOutsideTheVelocityIsRefused() throws Exception {
+		// vcell-fenics reads the normal in the front's velocity only; elsewhere it would reach its compiler unresolved
+		String xml = onItsNormal(resourceText(MOVING));
+		int rate = xml.indexOf("<Rate>");
+		assertTrue(rate > 0);
+		xml = xml.substring(0, rate) + "<Rate>(0.1 * normalX() + " + xml.substring(rate + "<Rate>".length()).replaceFirst("</Rate>", ")</Rate>");
+		List<FenicsSolver.Refusal> refusals = FenicsSolver.refusals(fenicsSimTaskFromXml(xml).getSimulation());
+		assertEquals(1, refusals.size(), refusals.toString());
+		assertTrue(refusals.get(0).reason().contains("(normalX() in its equations)"), refusals.get(0).reason());
 	}
 
 	private static String resourceText(String resource) throws Exception {

@@ -261,7 +261,8 @@ public class FenicsSolver extends SimpleCompiledSolver {
 			+ "and on its membrane, or clamp them to a fixed concentration. A 2D image geometry runs species there too.";
 	static final String REMEDY_ONE_MOVING_MEMBRANE = "Give only one membrane a velocity in the geometry's Kinematics.";
 	static final String REMEDY_LONE_NORMAL_LAW = "Add a diffusing species in a compartment next to the moving membrane, or "
-			+ "write the membrane's velocity in the geometry's Kinematics as a function of position (x, y, z) instead of normalX(), normalY().";
+			+ "write the membrane's velocity in the geometry's Kinematics as a function of position (x, y, z) instead of the "
+			+ "membrane's normal (normalX(), normalY(), normalZ()).";
 	static final String REMEDY_DIFFUSE = "Give each of these species a diffusion coefficient greater than zero.";
 	static final String REMEDY_DILUTION = "In a BioModel, regenerate the application's math with this version of VCell; "
 			+ "in a MathModel, add 'Dilution true' to the moving membrane's subdomain.";
@@ -304,6 +305,12 @@ public class FenicsSolver extends SimpleCompiledSolver {
 		}
 		if (math.isMovingMembrane()) {
 			refusals.addAll(movingBoundaryRefusals(math, geometry, dim));
+		}
+		// the membrane's normal is read in the moving membrane's velocity only, normalZ() in 3D only (vcell#2598)
+		cbit.vcell.solver.SolverUtilities.MembraneNormalRefusal normal =
+				cbit.vcell.solver.SolverUtilities.membraneNormalRefusal(math, cbit.vcell.solver.SolverDescription.FEniCSx);
+		if (normal != null) {
+			refusals.add(new Refusal(normal.reason(), normal.remedy()));
 		}
 		// Analytic and image subvolumes are realized (image geometries body-fitted from their smoothed label
 		// field: vcell-fenics ADR 012), with or without a moving boundary (ADR 025); CSG is not yet.
@@ -429,7 +436,7 @@ public class FenicsSolver extends SimpleCompiledSolver {
 
 	/**
 	 * A moving membrane that carries every equation of the model (species on the membrane, none in a compartment) and
-	 * whose velocity reads the membrane's normal ({@code normalX()}, {@code normalY()}) is refused by vcell-fenics at the
+	 * whose velocity reads the membrane's normal ({@code normalX()}, {@code normalY()}, {@code normalZ()}) is refused by vcell-fenics at the
 	 * start of the run, in 2D and 3D: such a model runs on the single-domain moving path as a membrane alone, a surface
 	 * mesh with no volume mesh beside it to take the normal from (vcell-fenics ADR 029 review, {@code
 	 * runner._refuse_a_normal_law_on_a_lone_moving_membrane} in 0.4.0; vcell-fenics 0.3.0 failed on it too, with a

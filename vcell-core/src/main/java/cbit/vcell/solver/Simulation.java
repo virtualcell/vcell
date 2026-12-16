@@ -1047,6 +1047,19 @@ public void vetoableChange(java.beans.PropertyChangeEvent evt) throws java.beans
 						movingBoundaryTip(refusal.tip()), Issue.Severity.ERROR));
 			}
 		}
+		SolverDescription solver = getSolverTaskDescription().getSolverDescription();
+		boolean movingBoundaryIn3D = solver == SolverDescription.MovingBoundary && getMathDescription() != null
+				&& getMathDescription().getGeometry() != null && getMathDescription().getGeometry().getDimension() != 2;
+		// a solver with no value for a membrane normal the math uses (vcell#2598); FEniCSx states its own among its
+		// refusals above, and a 3D Moving Boundary task is refused for its dimension already
+		if (solver != SolverDescription.FEniCSx && !movingBoundaryIn3D) {
+			SolverUtilities.MembraneNormalRefusal refusal = SolverUtilities.membraneNormalRefusal(getMathDescription(), solver);
+			if (refusal != null) {
+				issueList.add(new Issue(this, issueContext, IssueCategory.MembraneNormal_NotSupported, refusal.reason(),
+						solver == SolverDescription.MovingBoundary ? movingBoundaryTip(refusal.remedy()) : refusal.remedy(),
+						Issue.Severity.ERROR));
+			}
+		}
 		if (getSolverTaskDescription().getSolverDescription() == SolverDescription.Langevin) {
 			int[] nPart = getSolverTaskDescription().getLangevinSimulationOptions().getNPart();
 			if(getMathDescription() != null && getMathDescription().getGeometry() != null && simulationOwner instanceof SimulationContext) {
