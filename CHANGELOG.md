@@ -14,7 +14,23 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+### Added
+- Math: `normalZ()`, the Z component of a membrane's unit normal, is a math function as `normalX()` and `normalY()`
+  are: it parses, and it reads back from the VCML and the math XML. A BioModel whose 3D surface moves along its normal
+  (the surface's Kinematics use the Surface Normal) now generates `normalZ()`; before, it wrote the placeholder
+  `normalZ_not_implemented()`, an unknown function, and the application's math could not be generated. FEniCSx moves
+  such a front along all three components of its normal (vcell-fenics 0.4.0): a sphere growing along its normal
+  keeps the exact radius `r0 + c t` at every point. The math of every other model is unchanged. (#2598)
+
 ### Changed
+- A solver given math that uses a membrane normal it has no value for refuses it before the run, with a remedy,
+  instead of failing inside the solver: every solver but FEniCSx (the normal in the moving membrane's velocity; Z in
+  3D only) and Moving Boundary (`normalX()` and `normalY()`). The check also stops such a run when the solver is
+  started on a server or from the command line. (#2598)
+- FEniCSx: the refusal of a moving membrane that carries all of the model's species and moves along its normal now
+  names `normalZ()` too, and its remedy no longer says only `normalX()`, `normalY()` can be used. (#2598)
+- Help pages *FEniCSx Finite Element Solver* and *Surface Object Kinematics Properties Pane* (the normal's Z
+  component; which solvers read the normal) updated. (#2598)
 - FEniCSx: the desktop's default FEniCSx image is `vcell-fenics:0.4.1` (was `0.4.0`). In 3D, a moving membrane with
   species outside it or on it now has its own surface mesh rebuilt as it moves, its species carried over with their
   amounts kept (vcell-fenics ADR 028 increment 2), instead of stopping when that mesh degrades. A membrane the mesh
@@ -25,14 +41,14 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   step", `StepGuardExhausted` in the solver's log), naming the next step to try, only when even that cannot keep the
   front stable. The servers' pin
   (`htc_vcellfenics_apptainer_image`, vcell-fluxcd) must move to `vcell-fenics_singularity:0.4.1` with this
-  release. (#PR)
+  release. (#2602)
 - FEniCSx: a 3D image geometry whose moving-boundary simulation has species outside the moving compartment or on its
   membrane is no longer refused, and a new simulation of one defaults to FEniCSx (it used the Moving Boundary
   solver). A server still on vcell-fenics 0.4.0 stops such a run at its start. Still refused on a 3D image: a moving
   membrane that carries all of the model's species, which FEniCSx would run without rebuilding its surface mesh
-  (`FenicsSolver.loneMembraneOnA3DImageRefusal`). (#PR)
+  (`FenicsSolver.loneMembraneOnA3DImageRefusal`). (#2602)
 - Help pages *FEniCSx Finite Element Solver* (a new section on why a moving-boundary run stops part-way, and the 3D
-  image limitation removed) and *Running FEniCSx Simulations* (the 0.4.1 image) updated. (#PR)
+  image limitation removed) and *Running FEniCSx Simulations* (the 0.4.1 image) updated. (#2602)
 
 ## [8.3.14.01] - 2026-12-15
 

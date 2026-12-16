@@ -2749,14 +2749,14 @@ public class DiffEquMathMapping extends AbstractMathMapping {
                                     getMathSymbol(velZParam, surfaceClass),
                                     getIdentifierSubstitutions(velZParam.getExpression(), velZParam.getUnitDefinition(), surfaceClass),
                                     surfaceClass));
-                            Expression velYExp = new Expression(velZParam, surfaceKinematics.getNameScope());
+                            Expression velZExp = new Expression(velZParam, surfaceKinematics.getNameScope());
                             varHash.addVariable(newFunctionOrConstant(
                                     getMathSymbol(velZQuantity, surfaceClass),
-                                    getIdentifierSubstitutions(velYExp, velZQuantity.getUnitDefinition(), surfaceClass),
+                                    getIdentifierSubstitutions(velZExp, velZQuantity.getUnitDefinition(), surfaceClass),
                                     surfaceClass));
                             if(bNormal){
                                 SpatialQuantity normZQuantity = surfaceRegionObject.getSpatialQuantity(QuantityCategory.Normal, QuantityComponent.Z);
-                                Expression normZExp = new Expression("normalZ_not_implemented()"); // MathFunctionDefinitions.FUNCTION_normalZ);
+                                Expression normZExp = new Expression(MathFunctionDefinitions.FUNCTION_normalZ);
                                 varHash.addVariable(newFunctionOrConstant(
                                         getMathSymbol(normZQuantity, surfaceClass),
                                         getIdentifierSubstitutions(normZExp, normZQuantity.getUnitDefinition(), surfaceClass),

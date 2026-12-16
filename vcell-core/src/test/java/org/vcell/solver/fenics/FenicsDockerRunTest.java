@@ -176,6 +176,66 @@ public class FenicsDockerRunTest {
 		assertEquals(bGained, aLost, 1e-5 * bGained, "A's loss is B's gain");
 	}
 
+	/**
+	 * A 3D sphere growing along its own normal (vcell#2598): the 3D moving fixture (a sphere of radius sqrt(30) with a
+	 * diffusing species inside) with its front's velocity {@code c * (normalX(), normalY(), normalZ())}, so every
+	 * point of the surface moves outward at speed c and the radius is exactly r(t) = r0 + c t. The front's points
+	 * (the compartment's mesh points on the sphere at the start, followed through the moving mesh) must lie on that
+	 * sphere at the end; with normalZ() dropped (0) the points off the equator lag, and this fails.
+	 */
+	@Test
+	public void testA3DSphereGrowingAlongItsNormalInDocker() throws Exception {
+		LocalImage local = localImage();
+		double c = 0.5;
+		double end = 2.0;
+		String xml = cbit.vcell.math.MembraneNormalZTest.sphereOnItsNormal(c)
+				.replace("<TimeBound StartTime=\"0.0\" EndTime=\"12.0\" />", "<TimeBound StartTime=\"0.0\" EndTime=\"" + end + "\" />");
+		assertTrue(xml.contains("EndTime=\"" + end + "\""));
+		SimulationTask simTask = XmlHelper.XMLToSimTask(xml);
+		simTask.getSimulation().getSolverTaskDescription().setSolverDescription(SolverDescription.FEniCSx);
+		FenicsSolver fenics = (FenicsSolver) SolverFactory.createSolver(userDir, simTask, false);
+		runToTheEnd(fenics, local);
+
+		FenicsBundle bundle = FenicsBundle.open(fenics.getBundleDirectory());
+		assertTrue(bundle.isMoving(), "the mesh moves with the membrane");
+		List<Double> times = bundle.getTimes();
+		int last = times.size() - 1;
+		assertEquals(end, times.get(last), 1e-9);
+		System.out.printf("normalZ e2e times %s, segments %s, domains %s%n", times, bundle.getSegments(), bundle.getDomains().values());
+		double r0 = Math.sqrt(30.0);
+		// the front: the compartment's mesh points on the sphere at t = 0, followed through the moving (ALE) segment
+		assertEquals(1, bundle.getSegments().size(), "one moving segment (no remesh), so a point keeps its index");
+		double[] r0s = radii(bundle.coords("Cyt", 0));
+		int[] front = java.util.stream.IntStream.range(0, r0s.length).filter(i -> Math.abs(r0s[i] - r0) < 1e-6 * r0).toArray();
+		assertTrue(front.length > 100, "front points at t = 0: " + front.length);
+		double[] xyzEnd = bundle.coords("Cyt", last);
+		double[] rEnd = radii(xyzEnd);
+		double[] atEnd = java.util.Arrays.stream(front).mapToDouble(i -> rEnd[i]).toArray();
+		double exact = r0 + c * times.get(last);
+		double mean = java.util.Arrays.stream(atEnd).average().orElseThrow();
+		double min = java.util.Arrays.stream(atEnd).min().orElseThrow();
+		double max = java.util.Arrays.stream(atEnd).max().orElseThrow();
+		double[] zEnd = java.util.Arrays.stream(front).mapToDouble(i -> Math.abs(xyzEnd[3 * i + 2])).toArray();
+		System.out.printf("normalZ e2e: %d front points (of %d); r at t=%.3f mean %.7f min %.7f max %.7f, exact %.7f; "
+						+ "mean error %.3g %%, spread (max-min)/mean %.3g %%; max |z| %.4f%n",
+				front.length, r0s.length, times.get(last), mean, min, max, exact, 100 * (mean - exact) / exact,
+				100 * (max - min) / mean, java.util.Arrays.stream(zEnd).max().orElseThrow());
+		// every point of the front moved outward by c t, the points near the poles too: Z of the normal reached the solver
+		assertEquals(exact, mean, 1e-4 * exact, "the front's mean radius");
+		assertEquals(exact, min, 1e-3 * exact, "the front's nearest point");
+		assertEquals(exact, max, 1e-3 * exact, "the front's farthest point");
+	}
+
+	/** the distance from the origin of each point of x,y,z triples */
+	private static double[] radii(double[] xyz) {
+		assertNotNull(xyz, "no moving coordinates");
+		double[] r = new double[xyz.length / 3];
+		for (int i = 0; i < r.length; i++) {
+			r[i] = Math.sqrt(xyz[3 * i] * xyz[3 * i] + xyz[3 * i + 1] * xyz[3 * i + 1] + xyz[3 * i + 2] * xyz[3 * i + 2]);
+		}
+		return r;
+	}
+
 	/** a variable's total (its "total" statistic) at output row {@code row} */
 	private static double totalOf(FenicsBundle bundle, String name, int row) throws java.io.IOException {
 		int total = bundle.getStatsColumns().indexOf("total");

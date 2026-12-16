@@ -168,6 +168,7 @@ public class Issue implements java.io.Serializable, Matchable {
 		MovingBoundary_Dimension_NotSupported,
 		MovingBoundary_MembraneSpecies_NotSupported,
 		MovingBoundary_Geometry_NotSupported,
+		MembraneNormal_NotSupported,
 
 		Microscope_Measurement_ProjectionZKernel_Geometry_3DWarning,
 
