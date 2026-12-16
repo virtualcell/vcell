@@ -102,9 +102,10 @@ import cbit.vcell.solvers.CartesianMeshChombo;
  * mappers and caches, under {@code {fd}} = {@code /api/v2/data/field-data/{id}}: D1, D2, D3, D14, D24 from
  * {@code GET {fd}/info} (DM #2; a copy of a simulation's results lists the functions copied with it, decided
  * 2026-12-04, option (a)), D5 from {@code {fd}/meshes/0} and its two element tables, D15 of a stored variable or stored
- * function from {@code GET {fd}/field-values}. There is no {@code POST …/field-values/query} and no particles under
- * {@code {fd}} (FM §2.1), so D15 of an {@code OutputContext} function not stored with the field data (the field data
- * viewer's output functions) and D13 stay on RPC, their only path.
+ * function from {@code GET {fd}/field-values}, and D15 of an {@code OutputContext} function not stored with the field
+ * data (the field data viewer's output functions) from {@code POST {fd}/field-values/query}
+ * ({@code queryFieldDataFieldValues}; docs/api-v2-3d-viewer-data-design.md §4 E2, §10), by the same code as a job's #8.
+ * There are no particles under {@code {fd}} (FM §2.1): D13 of field data is refused with RPC's own message (below).
  *
  * <p><b>The 3D viewer's data</b> (docs/api-v2-3d-viewer-data-design.md §8, build step 10), for a
  * {@link VCSimulationDataIdentifier} and only while the group switch {@value #VIEWER_DATA_PROPERTY} is on (default
@@ -145,14 +146,27 @@ import cbit.vcell.solvers.CartesianMeshChombo;
  * </ul>
  * With the group switch off these four methods go to RPC. Merged datasets and other identifiers stay on RPC.
  *
+ * <p><b>Refused cleanly</b> (docs/api-v2-3d-viewer-data-design.md §10): a {@link DataAccessException} with no RPC call,
+ * where v2 has no path and RPC has nothing to give:
+ * <ul>
+ *   <li>D5 of a finite volume mesh the server answers {@code 400 unsupported-mesh} for (contour elements, no regions:
+ *       FM §2.6), {@link #UNSUPPORTED_MESH_REFUSED};</li>
+ *   <li>D15 of a contour variable, {@link #refusedContour}, and of a {@code nonspatial} or {@code undetermined} one,
+ *       {@link #refusedKind} (plan §5.1.1 G2, FM-21);</li>
+ *   <li>D5, D15 and D13 of non-spatial and COMSOL results: D5 of non-spatial results is RPC's own answer,
+ *       {@code null}; D5 of COMSOL results {@link #COMSOL_MESH_REFUSED}; D15 {@link #refusedFormat}; D13 RPC's own
+ *       message, {@link #noParticles};</li>
+ *   <li>D13 of field data, RPC's own message, {@link #noParticles}.</li>
+ * </ul>
+ * Where RPC's message is one a person can read (D13) it is RPC's; where RPC answered something else (a mesh, a
+ * {@code NullPointerException}'s text, a failure that depends on the files) it is the server's own words for the same
+ * refusal.
+ *
  * <p><b>What stays on RPC</b>, its only path (no v2 endpoint serves it): every other identifier (merged datasets,
- * DM-16; old-style identifiers), results formats without fields or a mesh here
- * (COMSOL), variables of kinds without field values here (contour, and the rest outside
- * {@link FieldValuesMapper#FIELD_KINDS} but post-processing and a stored point variable, FM-20; {@code nonspatial} and
- * {@code undetermined} ones are refused
- * here instead, {@link #REFUSED_KINDS}) and stored post-processing functions of another kind, and a
- * finite volume mesh the server answers {@code 400 unsupported-mesh} for (contour elements, no regions: FM §2.6). The
- * facade decides from the cached {@code DatasetInfo} (its {@code format}, a variable's {@code kind} and
+ * DM-16; old-style identifiers), a results format this client does not know, variables of kinds without field values
+ * here other than those refused above (the rest outside {@link FieldValuesMapper#FIELD_KINDS} but post-processing and
+ * a stored point variable, FM-20) and stored post-processing functions of another kind, and the mesh of Chombo-format
+ * field data. The facade decides from the cached {@code DatasetInfo} (its {@code format}, a variable's {@code kind} and
  * {@code functionOrigin}, the mesh's {@code kind}).
  *
  * <p><b>No RPC fallback and no capability check</b> (plan D-25). A v2 failure, a transport failure, a timeout, a
@@ -512,6 +526,12 @@ public final class SimulationDataV2Facade {
                 : v2.getFieldValues(key.id(), key.jobIndex(), variable, timeIndex, ifNoneMatch, decoder);
     }
 
+    private <T> SimulationDataClient.Answer<T> requestQuery(DatasetKey key, FieldValuesQuery query,
+                                                            SimulationDataClient.Decoder<T> decoder) throws ApiException {
+        return key.fieldData() ? v2.queryFieldDataFieldValues(key.id(), query, decoder)
+                : v2.queryFieldValues(key.id(), key.jobIndex(), query, decoder);
+    }
+
     // ------------------------------------------------------------------ dataset metadata (#1)
 
     /** D1: {@code info.variables}, then the {@code OutputContext}'s functions with {@code SimulationData}'s checks. */
@@ -674,7 +694,10 @@ public final class SimulationDataV2Facade {
 
     /**
      * D5: #4, and for a finite volume mesh #5 and #6 with every column; Chombo's M1 whatever the 3D viewer data group's
-     * switch says (lead architect, 2026-12-09), except for field data; otherwise RPC.
+     * switch says (lead architect, 2026-12-09), except for field data. Without any RPC call (3D viewer data design §10):
+     * non-spatial results are RPC's own {@code null} (they have no mesh), COMSOL results are refused
+     * ({@link #COMSOL_MESH_REFUSED}), and so is a finite volume mesh the server answers {@code 400 unsupported-mesh}
+     * for ({@link #UNSUPPORTED_MESH_REFUSED}). Otherwise RPC.
      */
     public CartesianMesh getMesh(VCDataIdentifier id) throws DataAccessException {
         DatasetKey key = v2Dataset(id);
@@ -685,6 +708,15 @@ public final class SimulationDataV2Facade {
         DatasetInfo info = info(key, Revalidate.NEVER, trace);
         if (info.format() == ResultsFormat.CHOMBO && !key.fieldData()) {
             return chomboMesh(key, trace);
+        }
+        if (info.format() == ResultsFormat.NONSPATIAL) {
+            // RPC's own answer: SimulationData finds no mesh file and DataSetControllerImpl.getMesh answers null
+            trace.done("non-spatial results: no mesh, null");
+            return null;
+        }
+        if (info.format() == ResultsFormat.COMSOL) {
+            trace.done("refused: comsol results");
+            throw new DataAccessException(COMSOL_MESH_REFUSED);
         }
         if (!DatasetInfoMapper.MESH_FORMATS.contains(info.format()) || info.format() == ResultsFormat.CHOMBO) {
             trace.done("RPC: " + info.format().value() + " results");
@@ -717,9 +749,11 @@ public final class SimulationDataV2Facade {
                 structure = requestMesh(key, summary.meshId(), cached == null ? null : cached.eTag());
             } catch (ApiException e) {
                 if (isUnsupportedMesh(e)) {
-                    // the server serves no such mesh (a finite volume mesh with contour elements or without regions, §2.6)
-                    trace.done("RPC: unsupported-mesh");
-                    return rpc.getMesh(id);
+                    // the server serves no such mesh (a finite volume mesh with contour elements or without regions,
+                    // FM §2.6): refused, no RPC call (3D viewer data design §10)
+                    trace.done("refused: unsupported-mesh");
+                    throw new DataAccessException("Reading the mesh of " + describe(key) + " failed: "
+                            + UNSUPPORTED_MESH_REFUSED, e);
                 }
                 throw failure("Reading the mesh of " + describe(key) + " failed", e);
             }
@@ -873,9 +907,9 @@ public final class SimulationDataV2Facade {
      * (VD-5; plan §5.1.1 G2 (a)), whatever the post-processing switch says. One of the {@code OutputContext}'s functions: #8 with it and the {@code OutputContext} functions it uses.
      * A clashing {@code OutputContext} is read as RPC reads it: {@code SimulationData} logs the clash and keeps the
      * functions added before it, so a stored name is read as stored, and a function after the clash is not found.
-     * The time is matched exactly against {@code info.times}, as {@code SimulationData} does. Field data: a stored
-     * variable or stored function is #7 under {@code {fd}}; an {@code OutputContext} function not stored with it is RPC's
-     * (no #8 under {@code {fd}}).
+     * The time is matched exactly against {@code info.times}, as {@code SimulationData} does. Field data: the same, under
+     * {@code {fd}} (#7, and #8 since the 3D viewer data design's E2). Refused without any RPC call (§10): non-spatial
+     * and COMSOL results ({@link #refusedFormat}) and contour variables ({@link #refusedContour}).
      */
     public SimDataBlock getSimDataBlock(OutputContext outputContext, VCDataIdentifier id, String variable, double time)
             throws DataAccessException {
@@ -885,31 +919,30 @@ public final class SimulationDataV2Facade {
         }
         Trace trace = new Trace("getSimDataBlock " + variable + " t=" + time, key);
         DatasetInfo info = info(key, Revalidate.NEVER, trace);
+        if (info.format() == ResultsFormat.NONSPATIAL || info.format() == ResultsFormat.COMSOL) {
+            trace.done("refused: " + info.format().value() + " results");
+            throw new DataAccessException(refusedFormat(info.format()));
+        }
         if (!FieldValuesMapper.FIELD_FORMATS.contains(info.format())) {
             trace.done("RPC: " + info.format().value() + " results");
             return rpc.getSimDataBlock(outputContext, id, variable, time);
         }
         DatasetVariable stored = FieldValuesMapper.variableOf(info, variable);
         boolean named = outputContext != null && outputContext.getOutputFunction(variable) != null;
-        if (key.fieldData() && stored == null && named) {
-            // no POST …/field-values/query under {fd} (FM §2.1): an OutputContext function of field data is RPC's,
-            // its only path (D-25), with RPC's own handling of a clashing OutputContext
-            trace.done("RPC: an OutputContext function of field data");
-            return rpc.getSimDataBlock(outputContext, id, variable, time);
-        }
         if (stored == null && !named) {
             // a variable the cached description does not list yet: once more with a fresh one
             info = info(key, Revalidate.ALWAYS, trace);
             stored = FieldValuesMapper.variableOf(info, variable);
         }
-        if (stored != null && REFUSED_KINDS.contains(stored.kind())) {
+        if (stored != null && refusedHere(stored.kind())) {
             // the description may predate a re-run that writes the variable with a served kind: refuse on a fresh one
             info = info(key, Revalidate.ALWAYS, trace);
             stored = FieldValuesMapper.variableOf(info, variable);
         }
-        if (stored != null && REFUSED_KINDS.contains(stored.kind())) {
+        if (stored != null && refusedHere(stored.kind())) {
             trace.done("refused: a " + stored.kind().value() + " variable");
-            throw new DataAccessException(refusedKind(variable, stored.kind()));
+            throw new DataAccessException(stored.kind() == VariableKind.CONTOUR ? refusedContour(variable)
+                    : refusedKind(variable, stored.kind()));
         }
         // as SimulationData.getFunction: the OutputContext functions added before the first refused one (logged, not
         // thrown); a stored variable or function of the name is read as stored, whatever the OutputContext defines
@@ -1004,18 +1037,12 @@ public final class SimulationDataV2Facade {
         return block;
     }
 
-    /** #8; null when the answer is of another time than {@code time}. */
+    /** #8, a job's or under {@code {fd}} (E2); null when the answer is of another time than {@code time}. */
     private SimDataBlock clientFunction(DatasetKey key, VCDataIdentifier id, FieldValuesQuery query, double time,
                                         double fill, Trace trace) throws DataAccessException {
-        if (key.fieldData()) {
-            // unreachable: getSimDataBlock sends field data's OutputContext functions to RPC before this (no #8 under
-            // {fd}, FM §2.1); a field data key must never reach the simulations' query path
-            throw new IllegalStateException("field data " + key.id() + " reached the simulations' query path for "
-                    + query.variable());
-        }
         SimulationDataClient.Answer<FieldValuesMapper.ArrowBlock> answer;
         try {
-            answer = v2.queryFieldValues(key.id(), key.jobIndex(), query,
+            answer = requestQuery(key, query,
                     in -> FieldValuesMapper.blockFromArrow(in, id.getOwner(), id.getID(), 0L, fill));
         } catch (ApiException e) {
             throw failure("Evaluating " + query.variable() + " of " + describe(key) + " at t=" + time + " failed", e);
@@ -1102,15 +1129,27 @@ public final class SimulationDataV2Facade {
 
     // ------------------------------------------------------------------ particles (#9)
 
-    /** D13: #9 at the time's index; field data on RPC (no #9 under {@code {fd}}). */
+    /**
+     * D13: #9 at the time's index. Field data, non-spatial and COMSOL results have no particles: refused with RPC's own
+     * message ({@link #noParticles}) without any RPC call (3D viewer data design §10), field data without reading
+     * {@code info}.
+     */
     public ParticleDataBlock getParticleDataBlock(VCDataIdentifier id, double time) throws DataAccessException {
         DatasetKey key = v2Dataset(id);
-        if (key == null || key.fieldData()) {
-            // field data has no particles endpoint (FM §2.1): RPC, its only path
+        if (key == null) {
             return rpc.getParticleDataBlock(id, time);
+        }
+        if (key.fieldData()) {
+            // no particles under {fd} (FM §2.1), and field data has none: RPC's answer, without the call
+            new Trace("getParticleDataBlock t=" + time, key).done("refused: field data has no particles");
+            throw new DataAccessException(noParticles(time));
         }
         Trace trace = new Trace("getParticleDataBlock t=" + time, key);
         DatasetInfo info = info(key, Revalidate.NEVER, trace);
+        if (info.format() == ResultsFormat.NONSPATIAL || info.format() == ResultsFormat.COMSOL) {
+            trace.done("refused: " + info.format().value() + " results");
+            throw new DataAccessException(noParticles(time));
+        }
         if (!DatasetInfoMapper.MESH_FORMATS.contains(info.format())) {
             trace.done("RPC: " + info.format().value() + " results");
             return rpc.getParticleDataBlock(id, time);
@@ -1123,7 +1162,7 @@ public final class SimulationDataV2Facade {
                 continue;
             }
             if (timeIndex < 0) {
-                throw new DataAccessException("particle data doesn't exist for time = " + time);
+                throw new DataAccessException(noParticles(time));
             }
             SimulationDataClient.Answer<Particles> answer;
             try {
@@ -1740,6 +1779,48 @@ public final class SimulationDataV2Facade {
     /** The refusal's message, in the style of the server's {@code 400 not-spatial}. */
     static String refusedKind(String variable, VariableKind kind) {
         return "Values of '" + variable + "', a " + kind.value() + " variable, are not available in a spatial result.";
+    }
+
+    // ------------------------------------------------------------------ §10's clean refusals (no RPC call)
+
+    /** D15 refuses these kinds without RPC: {@link #REFUSED_KINDS} (G2) and contour variables (3D viewer data §10). */
+    private static boolean refusedHere(VariableKind kind) {
+        return REFUSED_KINDS.contains(kind) || kind == VariableKind.CONTOUR;
+    }
+
+    /**
+     * D15 of a contour variable, in the server's words ({@code field-values}' {@code unsupported-variable}). RPC would
+     * read it from the results file; no live solver writes one (FM §3), and §10 refuses it.
+     */
+    static String refusedContour(String variable) {
+        return "Field values of '" + variable + "', a contour variable, are not available.";
+    }
+
+    /**
+     * D15 of non-spatial or COMSOL results, in the server's words ({@code field-values}' {@code not-spatial} and
+     * {@code unsupported-variable}). RPC fails too, but with no message for a person: a non-spatial result's is a
+     * {@code NullPointerException}'s text, a COMSOL result's depends on its files.
+     */
+    static String refusedFormat(ResultsFormat format) {
+        return format == ResultsFormat.NONSPATIAL ? "These results are not spatial: they have no field values."
+                : "Field values of " + format.value() + " results are not available.";
+    }
+
+    /** D5 of COMSOL results, in the server's words ({@code unsupported-mesh}); RPC's failure depends on the files. */
+    static final String COMSOL_MESH_REFUSED = "A comsol mesh is not available here.";
+
+    /**
+     * D5 of a finite volume mesh the server answers {@code 400 unsupported-mesh} for, in the server's words. RPC would
+     * read it; no live solver writes one (FM §3), and §10 refuses it.
+     */
+    static final String UNSUPPORTED_MESH_REFUSED = "This mesh (with contour elements, or without regions) is not available here.";
+
+    /**
+     * D13 where there are no particles at {@code time}: RPC's own message ({@code SimulationData}), which it also
+     * answers for field data, for which the facade now raises it without the call.
+     */
+    static String noParticles(double time) {
+        return "particle data doesn't exist for time = " + time;
     }
 
     /**

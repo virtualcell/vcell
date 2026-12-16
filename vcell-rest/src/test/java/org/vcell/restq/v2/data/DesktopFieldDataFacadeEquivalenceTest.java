@@ -45,7 +45,9 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.vcell.api.dto.data.DatasetInfo;
 import org.vcell.api.dto.data.DatasetVariable;
 import org.vcell.api.dto.data.FunctionOrigin;
+import org.vcell.api.dto.data.VariableKind;
 import org.vcell.api.mapping.arrow.ArrowStream;
+import org.vcell.api.mapping.data.DatasetVariableMapper;
 import org.vcell.api.mapping.data.FieldValuesMapper;
 import org.vcell.api.messaging.SimulationDataClient;
 import org.vcell.api.messaging.SimulationDataV2Facade;
@@ -74,11 +76,13 @@ import org.vcell.util.document.VCDataIdentifier;
  *   <li>D15: every stored variable and every copied stored function at the first, a middle and the last time
  *       bit-identical (functions inside their domain, FM-5), over {@code GET {fd}/field-values}; a second read is one
  *       {@code 304};</li>
- *   <li>the viewer's output functions (not stored with the field data): over RPC, their only path (no query under
- *       {@code {fd}}), and so RPC's answer;</li>
- *   <li>D13: RPC (no particles under {@code {fd}}).</li>
+ *   <li>the viewer's output functions (not stored with the field data): over {@code POST {fd}/field-values/query}
+ *       (3D viewer data design §4 E2, §10), equal to RPC's block at the first, a middle and the last time (type, name,
+ *       time, and values inside the function's domain, FM-5, as for a job's #8; where RPC fails, so does the
+ *       facade);</li>
+ *   <li>D13: refused with exactly RPC's message, without the call (§10: no particles under {@code {fd}}).</li>
  * </ul>
- * Every v2 request and RPC call is recorded: only the output functions and D13 reach RPC. Negative controls: some field
+ * Every v2 request and RPC call is recorded: nothing reaches RPC. Negative controls: some field
  * changes over time (a facade serving one time for every index fails), another variable's values differ, another
  * field data set's info is not this one's, and field data the caller does not own is a final {@code 404} with no RPC.
  *
@@ -344,7 +348,7 @@ public class DesktopFieldDataFacadeEquivalenceTest {
         assertEquals(null, FieldValuesResourceTest.difference(rpc.getSimDataBlock(NONE, NAGIOS, edi, firstStored.name(),
                 times[0]).getData(), again.getData(), new BitSet()));
 
-        // ---- the viewer's output functions: RPC, their only path, so exactly RPC's answer
+        // ---- the viewer's output functions: POST {fd}/field-values/query (E2), equal to RPC's answer, no RPC call
         w.rpc().calls.clear();
         w.v2().requests.clear();
         int outputCompared = 0;
@@ -358,22 +362,40 @@ public class DesktopFieldDataFacadeEquivalenceTest {
                     assertThrows(DataAccessException.class, () -> facade.getSimDataBlock(context, edi, f.getName(), times[ti]), what);
                     continue;
                 }
+                VariableKind kind = DatasetVariableMapper.kindOf(f.getFunctionType());
+                if (FieldReader.expectedValues(rpcMesh, kind) == 0) {
+                    // a kind without elements on this mesh: v2 refuses it (as for a job's #8), the facade reports it
+                    assertThrows(DataAccessException.class, () -> facade.getSimDataBlock(context, edi, f.getName(), times[ti]), what);
+                    continue;
+                }
                 SimDataBlock block = facade.getSimDataBlock(context, edi, f.getName(), times[ti]);
                 assertEquals(expected.getVariableType(), block.getVariableType(), what);
-                assertEquals(null, FieldValuesResourceTest.difference(expected.getData(), block.getData(), new BitSet()), what);
+                assertEquals(f.getName(), block.getPDEDataInfo().getVarName(), what + ": name");
+                assertEquals(expected.getPDEDataInfo().getSimTime(), block.getPDEDataInfo().getSimTime(), what + ": time");
+                // functions inside their domain (FM-5: v2 leaves them missing outside it, RPC evaluates everywhere), as
+                // DesktopDataFacadeEquivalenceTest compares a job's #8
+                String domain = f.getDomain() == null ? null : f.getDomain().getName();
+                BitSet outside = FieldValuesMapper.outsideDomain(rpcMesh, kind, domain);
+                assertEquals(null, FieldValuesResourceTest.difference(expected.getData(), block.getData(), outside), what);
                 outputCompared++;
             }
         }
         assertTrue(outputCompared > 0, name + ": compared some output functions");
-        assertTrue(w.rpc().calls.stream().allMatch(c -> outputFunctions.stream().anyMatch(f -> c.equals("getSimDataBlock " + f.getName()))),
-                name + ": only the output functions reached RPC " + w.rpc().calls);
-        assertTrue(w.v2().requests.stream().noneMatch(r -> r.startsWith("query") || r.startsWith("fd-field-values")),
-                name + ": no field request for an output function " + w.v2().requests);
+        assertEquals(List.of(), w.rpc().calls, name + ": no output function reached RPC");
+        assertTrue(w.v2().requests.stream().anyMatch(r -> r.startsWith("fd-query ")), name + ": the query under {fd} " + w.v2().requests);
+        assertTrue(w.v2().requests.stream().allMatch(r -> r.startsWith("fd-query ") || r.startsWith("fd-info")),
+                name + ": only {fd} queries (and the description) for the output functions " + w.v2().requests);
 
-        // ---- D13: RPC, no particles under {fd}
+        // ---- D13: no particles under {fd}: RPC's own message, without the call
         w.rpc().calls.clear();
-        assertThrows(DataAccessException.class, () -> facade.getParticleDataBlock(edi, times[0]), name + ": no particles (RPC)");
-        assertEquals(List.of("getParticleDataBlock"), w.rpc().calls, name);
+        for (double t : new double[]{times[0], times[last], 0.123456}) {
+            DataAccessException expected = assertThrows(DataAccessException.class, () -> rpc.getParticleDataBlock(NAGIOS, edi, t),
+                    name + ": RPC has no particles of field data at " + t);
+            DataAccessException got = assertThrows(DataAccessException.class, () -> facade.getParticleDataBlock(edi, t),
+                    name + ": no particles at " + t);
+            assertEquals(expected.getMessage(), got.getMessage(), name + ": RPC's message at " + t);
+        }
+        assertEquals(List.of(), w.rpc().calls, name + ": D13 made no RPC call");
     }
 
     /**
