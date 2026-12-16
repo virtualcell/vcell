@@ -942,7 +942,7 @@ public void vetoableChange(java.beans.PropertyChangeEvent evt) throws java.beans
 	/** where the Moving Boundary solver's refusals send the user: FEniCSx runs what it declines (vcell#2262) */
 	static final String MOVING_BOUNDARY_TIP_USE_FENICS = "Use the FEniCSx solver, which supports this.";
 	static final String MOVING_BOUNDARY_TIP_IMAGE = "Use the FEniCSx solver, which runs moving boundaries on image-based "
-			+ "geometries (in 3D with species inside the moving compartment only).";
+			+ "geometries, in 2D and 3D.";
 	static final String MOVING_BOUNDARY_TIP_3D = "Use the FEniCSx solver, which runs 3D moving boundaries.";
 	static final String MOVING_BOUNDARY_TIP_MEMBRANE_SPECIES = "Use the FEniCSx solver, which solves species on a moving "
 			+ "membrane, or remove the species from the moving membrane.";
@@ -1008,7 +1008,7 @@ public void vetoableChange(java.beans.PropertyChangeEvent evt) throws java.beans
 			issueList.add(new Issue(this, issueContext, IssueCategory.Simulation_Override_NotFound, msg, tip, Issue.Severity.ERROR));
 		}
 		if (getSolverTaskDescription().getSolverDescription() == SolverDescription.FEniCSx) {
-			// each refusal carries its own remedy (a CSG geometry, a 3D image with species outside the moving front, ...)
+			// each refusal carries its own remedy (a CSG geometry, several moving membranes, ...)
 			for (org.vcell.solver.fenics.FenicsSolver.Refusal refusal : org.vcell.solver.fenics.FenicsSolver.refusals(this)) {
 				issueList.add(new Issue(this, issueContext, IssueCategory.FEniCSx_Geometry_NotSupported, refusal.reason(),
 						refusal.remedy(), Issue.Severity.ERROR));

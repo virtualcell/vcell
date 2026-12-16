@@ -380,44 +380,29 @@ public class FenicsSolverTest {
 					"<JumpCondition Name=\"E_ec\"><InFlux>0.0</InFlux><OutFlux>0.0</OutFlux></JumpCondition><JumpCondition Name=\"Dex\">");
 
 	@Test
-	public void testA3DImageMovingBoundaryWithSpeciesOutsideIsRefused() throws Exception {
-		// the control: on the analytic furrow the exterior species runs (the moving partition, vcell-fenics ADR 014)
+	public void testA3DImageMovingBoundaryWithSpeciesOutsideIsOffered() throws Exception {
+		// the analytic furrow with a species outside it runs on the moving partition (vcell-fenics ADR 014)
 		SimulationTask analytic = fenicsSimTaskFromXml(EXTERIOR_SPECIES_3D.apply(resourceText(MOVING_3D)));
 		assertNotNull(analytic.getSimulation().getMathDescription().getSubDomain("EC").getEquation(
 				analytic.getSimulation().getMathDescription().getVariable("E_ec")), "the edit adds E_ec's equation");
 		assertEquals(List.of(), FenicsSolver.unsupportedReasons(analytic.getSimulation()));
 
-		// on a 3D image vcell-fenics refuses the moving partition (ADR 025 decision 3 (b))
+		// on a 3D image too, from vcell-fenics 0.4.1: the 3D partition renews its moving membrane (ADR 028 increment 2)
 		SimulationTask simTask = furrowOnA3DImage(EXTERIOR_SPECIES_3D);
-		List<FenicsSolver.Refusal> refusals = FenicsSolver.refusals(simTask.getSimulation());
-		assertEquals(1, refusals.size(), refusals.toString());
-		String reason = refusals.get(0).reason();
-		assertTrue(reason.startsWith("On a 3D image geometry the FEniCSx solver runs a moving boundary only with every species "
-				+ "inside the moving compartment 'Cyt'"), reason);
-		assertTrue(reason.endsWith("this application has species in 'EC' (E_ec)."), reason);
-		assertEquals(FenicsSolver.REMEDY_3D_IMAGE_MOVING, refusals.get(0).remedy());
-		List<org.vcell.util.Issue> issues = fenicsIssues(simTask);
-		assertEquals(1, issues.size(), issues.toString());
-		assertEquals(org.vcell.util.Issue.Severity.ERROR, issues.get(0).getSeverity());
-		assertEquals(FenicsSolver.REMEDY_3D_IMAGE_MOVING, issues.get(0).getTooltip());
-
-		// the error dialog shows the remedy under the reason (vcell#2262)
-		RuntimeException dialog = assertThrows(RuntimeException.class,
-				() -> org.vcell.util.document.DocumentValidUtil.checkIssuesForErrors(new java.util.Vector<>(issues)));
-		assertTrue(dialog.getMessage().contains(reason + "\n  " + FenicsSolver.REMEDY_3D_IMAGE_MOVING), dialog.getMessage());
+		assertEquals(List.of(), FenicsSolver.unsupportedReasons(simTask.getSimulation()));
+		assertTrue(fenicsIssues(simTask).isEmpty());
 	}
 
 	@Test
-	public void testA3DImageMovingBoundaryWithSpeciesOnTheMembraneIsRefused() throws Exception {
+	public void testA3DImageMovingBoundaryWithSpeciesOnTheMembraneIsOffered() throws Exception {
 		SimulationTask simTask = furrowOnA3DImage(xml -> xml
 				.replace("<VolumeVariable Name=\"Dex\" Domain=\"Cyt\" />",
 						"<VolumeVariable Name=\"Dex\" Domain=\"Cyt\" /><MembraneVariable Name=\"S_pm\" Domain=\"Cyt_EC_membrane\" />")
 				.replace("OutsideCompartment=\"EC\">",
 						"OutsideCompartment=\"EC\" Dilution=\"true\">\n"
 								+ "      <PdeEquation Name=\"S_pm\" SolutionType=\"Unknown\"><Rate>0.0</Rate><Diffusion>1.0</Diffusion><Initial>1.0</Initial></PdeEquation>"));
-		List<String> reasons = FenicsSolver.unsupportedReasons(simTask.getSimulation());
-		assertEquals(1, reasons.size(), reasons.toString());
-		assertTrue(reasons.get(0).endsWith("this application has species on the moving membrane 'Cyt_EC_membrane' (S_pm)."), reasons.get(0));
+		assertNotNull(simTask.getSimulation().getMathDescription().getVariable("S_pm"), "the edit adds S_pm");
+		assertEquals(List.of(), FenicsSolver.unsupportedReasons(simTask.getSimulation()));
 	}
 
 	/**

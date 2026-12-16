@@ -210,8 +210,8 @@ public class DefaultSolverForMovingBoundaryTest {
 	}
 
 	@Test
-	public void a3DImageWithSpeciesOutsideTheFrontDefaultsToMovingBoundary() throws Exception {
-		// FEniCSx runs a 3D image moving boundary only with species inside the front (vcell-fenics ADR 025 decision 3)
+	public void a3DImageWithSpeciesOutsideTheFrontDefaultsToFenicsx() throws Exception {
+		// FEniCSx runs a 3D image moving boundary with species outside the front too (vcell-fenics 0.4.1, ADR 028 increment 2)
 		String xml = resourceText(MOVING_3D);
 		xml = replaceOnce(xml, "<VolumeVariable Name=\"Dex\" Domain=\"Cyt\" />",
 				"<VolumeVariable Name=\"Dex\" Domain=\"Cyt\" /><VolumeVariable Name=\"E_ec\" Domain=\"EC\" />");
@@ -224,7 +224,8 @@ public class DefaultSolverForMovingBoundaryTest {
 		MathDescription math = mathOf(xml);
 		assertSame(SolverDescription.FEniCSx, newSimulationSolver(math), "on the analytic furrow FEniCSx runs it");
 		org.vcell.solver.fenics.FenicsSolverTest.makeImageBased(math.getGeometry());
-		assertRefusedAndMovingBoundary(math, "On a 3D image geometry");
+		assertTrue(math.getGeometry().getGeometrySpec().hasImage());
+		assertSame(SolverDescription.FEniCSx, newSimulationSolver(math), "on the 3D image too");
 	}
 
 	@Test
