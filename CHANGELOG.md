@@ -14,41 +14,81 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+## [8.3.15.01] - 2026-12-16
+
+**Highlights.** FEniCSx moves to vcell-fenics 0.4.1, on the desktop and on the dev and stage servers. Moving
+boundaries now run on 3D image-based geometries with species outside the moving compartment or on its membrane: the
+moving membrane's own surface mesh is rebuilt as it moves, its species carried over with their amounts kept. A
+membrane the mesh cannot follow stops the run with an error that names the reason. Moving-mesh runs are reproducible
+bit for bit, and species totals are kept to round-off. VCell math gains `normalZ()`, so a 3D membrane can move along
+its full normal; a solver that cannot evaluate a membrane normal now refuses such math before the run. The desktop
+gathers its notices (the administrators' notice, a version mismatch) into one list in every window's footer, in
+three levels, and the welcome window greets the signed-in user.
+
 ### Added
 - Math: `normalZ()`, the Z component of a membrane's unit normal, is a math function as `normalX()` and `normalY()`
   are: it parses, and it reads back from the VCML and the math XML. A BioModel whose 3D surface moves along its normal
-  (the surface's Kinematics use the Surface Normal) now generates `normalZ()`; before, it wrote the placeholder
-  `normalZ_not_implemented()`, an unknown function, and the application's math could not be generated. FEniCSx moves
-  such a front along all three components of its normal (vcell-fenics 0.4.0): a sphere growing along its normal
-  keeps the exact radius `r0 + c t` at every point. The math of every other model is unchanged. (#2598)
+  (the surface's Kinematics use the Surface Normal) now generates `normalZ()`. FEniCSx moves such a front along all
+  three components of its normal: a sphere growing along its normal keeps the exact radius `r0 + c t` at every point.
+  The math of every other model is unchanged (MathGen_IT over the VCML corpus). (#2603; closes issue #2598)
+- Desktop: notices in three levels, *notification*, *warning* and *alert*. Every window's footer shows the most
+  severe notice's sign with a count; clicking it lists them all, most severe first, each with its explanation and an
+  action or help button. The sign flashes when the first notice, or a more severe one, arrives. The administrators'
+  notice (the vcell.org notice page) becomes a warning in this list, replacing the model windows' blinking red note,
+  and a version mismatch becomes an alert, replacing the caution sign beside the welcome window's logo. (#2600)
 
 ### Changed
 - A solver given math that uses a membrane normal it has no value for refuses it before the run, with a remedy,
   instead of failing inside the solver: every solver but FEniCSx (the normal in the moving membrane's velocity; Z in
-  3D only) and Moving Boundary (`normalX()` and `normalY()`). The check also stops such a run when the solver is
-  started on a server or from the command line. (#2598)
+  3D only) and Moving Boundary (`normalX()` and `normalY()`). The check is a new issue in the simulation's Problems
+  (`MembraneNormal_NotSupported`), and it also stops such a run when the solver is started on a server or from the
+  command line (`SolverFactory`). (#2603)
 - FEniCSx: the refusal of a moving membrane that carries all of the model's species and moves along its normal now
-  names `normalZ()` too, and its remedy no longer says only `normalX()`, `normalY()` can be used. (#2598)
-- Help pages *FEniCSx Finite Element Solver* and *Surface Object Kinematics Properties Pane* (the normal's Z
-  component; which solvers read the normal) updated. (#2598)
+  names `normalZ()` too, and its remedy no longer says only `normalX()`, `normalY()` can be used. (#2603)
 - FEniCSx: the desktop's default FEniCSx image is `vcell-fenics:0.4.1` (was `0.4.0`). In 3D, a moving membrane with
   species outside it or on it now has its own surface mesh rebuilt as it moves, its species carried over with their
   amounts kept (vcell-fenics ADR 028 increment 2), instead of stopping when that mesh degrades. A membrane the mesh
-  cannot follow stops the run with an error that names the reason: `MembraneRemeshTooCoarse` (a groove
-  or crease narrower than the mesh; the message suggests a finer mesh size; a sharp furrow at an ordinary mesh size
-  ends this way by design), `MembraneRemeshContact`, `MembraneRemeshTooPoor` or `MembraneRemeshLoop`. A moving-cell
+  cannot follow stops the run with an error that names the reason: `MembraneRemeshTooCoarse` (a groove or crease
+  narrower than the mesh; the message suggests a finer mesh size; a sharp furrow at an ordinary mesh size ends this
+  way by design), `MembraneRemeshContact`, `MembraneRemeshTooPoor` or `MembraneRemeshLoop`. Moving-mesh runs are
+  reproducible bit for bit, and the method-of-lines integrators keep every species total to round-off. A moving-cell
   (force-balance) run shortens its time step when the front needs it (ADR 030) and stops ("cannot take a stable
-  step", `StepGuardExhausted` in the solver's log), naming the next step to try, only when even that cannot keep the
-  front stable. The servers' pin
-  (`htc_vcellfenics_apptainer_image`, vcell-fluxcd) must move to `vcell-fenics_singularity:0.4.1` with this
-  release. (#2602)
+  step"), naming the next step to try, only when even that cannot keep the front stable; VCell's own applications do
+  not write moving-cell models yet. Results of runs without a moving boundary agree with 0.4.0 to 1e-14. The servers'
+  pin (`htc_vcellfenics_apptainer_image`) is `vcell-fenics_singularity:0.4.1` on dev and stage (vcell-fluxcd #91,
+  merged with this release) and in the prod configuration for the cutover (vcell-fluxcd #75, not yet merged). (#2602)
 - FEniCSx: a 3D image geometry whose moving-boundary simulation has species outside the moving compartment or on its
   membrane is no longer refused, and a new simulation of one defaults to FEniCSx (it used the Moving Boundary
   solver). A server still on vcell-fenics 0.4.0 stops such a run at its start. Still refused on a 3D image: a moving
   membrane that carries all of the model's species, which FEniCSx would run without rebuilding its surface mesh
   (`FenicsSolver.loneMembraneOnA3DImageRefusal`). (#2602)
-- Help pages *FEniCSx Finite Element Solver* (a new section on why a moving-boundary run stops part-way, and the 3D
-  image limitation removed) and *Running FEniCSx Simulations* (the 0.4.1 image) updated. (#2602)
+- Help: *FEniCSx Finite Element Solver* (the normal's Z component and which solvers read the normal; a new section,
+  "When a moving-boundary run stops part-way", on each named stop; the 3D image limitation removed), *Running FEniCSx
+  Simulations* (the 0.4.1 image) and *Surface Object Kinematics Properties Pane*. (#2602, #2603)
+- Desktop: the welcome window says "Welcome, *name*" (or *Not signed in*, *Signing in...*, *Offline*) at the top right
+  above the account buttons, has a footer like the model windows' status bar (notices left, memory right), and
+  **Learn VCell** is renamed **Learn How to Use VCell**. While VCell waits for the browser to finish signing in at
+  start-up, the welcome window shows *Signing in...* and a **Cancel** button instead of a separate notice window.
+  The help page *Login* is updated. (#2600)
+- Release docs: prod's minimum client version (`VCELL_CLIENT_MINIMUM_VERSION`) will be the Jan 5 desktop's own
+  version, set in its own vcell-fluxcd change once that release's installers are published and download (lead
+  architect, 2026-12-16; it was to stay unset). Dev and stage keep the per-release rule. (#2601)
+
+### Fixed
+- A BioModel whose 3D surface moves along its normal can generate its math: it used to write the placeholder
+  `normalZ_not_implemented()`, an unknown function, and math generation failed. (#2603)
+- Tests: `AnonymousLimitObserveQueueTest` waits for the limiter's counts rather than for its queue to empty, which
+  raced on slower CI runners (test only). (#2602)
+
+### Notes for API consumers
+- No `/api/v1/` or `/api/v2` schema changes in this build.
+- VCML and math XML: `normalZ()` is a new math function name. A math that calls it does not load in an older desktop,
+  server or command-line tool. No stored model contains it before this build (such math could not be generated). On
+  prod the Jan 5 desktop will be the minimum client version (#2601), so no older master-line desktop meets such math
+  there. Dev and stage have no minimum set: desktops older than this build cannot open a model saved with it.
+  (#2603)
+- `/api/v2` client functions (`ClientFunctions.ALLOWED_CALLS`) still list `normalX` and `normalY` only; no data path
+  evaluates a membrane normal. (#2603)
 
 ## [8.3.14.01] - 2026-12-15
 
