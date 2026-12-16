@@ -318,7 +318,7 @@ public class ReactionRule implements RbmObject, Serializable, ModelProcess, Prop
 				String msg = "Reactant " + cnt + " does not have any molecules.\n";
 //				warning.append(msg);
 				if(issueList != null) {
-					issueList.add(new Issue(this, issueContext, IssueCategory.Identifiers, msg, Issue.Severity.ERROR));
+					issueList.add(new Issue(this, issueContext, IssueCategory.Identifiers, msg, Issue.Severity.WARNING));
 				}
 			} else {
 				rp.getSpeciesPattern().checkSpeciesPattern(issueContext, issueList);
@@ -345,7 +345,7 @@ public class ReactionRule implements RbmObject, Serializable, ModelProcess, Prop
 				String msg = "Product " + cnt + " does not have any molecules.\n";
 //				warning.append(msg);
 				if(issueList != null) {
-					issueList.add(new Issue(this, issueContext, IssueCategory.Identifiers, msg, Issue.Severity.ERROR));
+					issueList.add(new Issue(this, issueContext, IssueCategory.Identifiers, msg, Issue.Severity.WARNING));
 				}
 			} else {
 				pp.getSpeciesPattern().checkSpeciesPattern(issueContext, issueList);
