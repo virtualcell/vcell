@@ -200,8 +200,9 @@ public class ExportChomboMaskTest {
     }
 
     /**
-     * Each frame is masked by the exported variable's own defined values at that frame's time: equal to RPC given the
-     * desktop's mask built from that variable and time on screen. Negative control: the mask of another variable, or of
+     * Each frame is masked by the exported variable's own defined values at that frame's time: equal to a render given
+     * that set as a fixed mask (the design's reading of RPC's mask with the variable and time on screen; the desktop's
+     * own {@code isDefined} can set more, see the design's §4.2 "As built"). Negative control: the mask of another variable, or of
      * another time of the same variable, gives different frames, so a renderer that kept a fixed mask, or read the
      * wrong variable, fails.
      */

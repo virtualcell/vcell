@@ -190,7 +190,9 @@ public final class ExportDisplayMasks {
                 try {
                     names = source == null ? null : source.read();
                 } catch (Exception e) {
-                    throw new IllegalStateException("The geometry's sub-volume names could not be read: " + e.getMessage(), e);
+                    // the cause (a database error, say) is logged by the caller with the exception; the job's problem
+                    // text, which its user reads, does not carry it
+                    throw new IllegalStateException("The geometry's sub-volume names could not be read.", e);
                 }
                 if (names == null) {
                     throw new IllegalStateException("The geometry's sub-volume names could not be read.");
