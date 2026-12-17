@@ -55,7 +55,16 @@ public class IssueManager implements IssueListProvider {
 				}
 			}
 		});
-		timer.start();
+	}
+
+	/** Checks for changes each second from now on, until {@link #stopChecking()}: a running timer keeps the model in memory. */
+	public void startChecking() {
+		this.timer.start();
+	}
+
+	/** Stops checking, as the model's window closes. */
+	public void stopChecking() {
+		this.timer.stop();
 	}
 
 	public interface IssueEventListener {

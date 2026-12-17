@@ -62,6 +62,7 @@ import cbit.vcell.biomodel.meta.MiriamManager.MiriamResource;
 import cbit.vcell.client.BioModelWindowManager;
 import cbit.vcell.clientdb.DatabaseEvent;
 import cbit.vcell.clientdb.DatabaseListener;
+import cbit.vcell.clientdb.DocumentManager;
 import cbit.vcell.desktop.BioModelInfoCellRenderer;
 import cbit.vcell.desktop.BioModelInfoTreeModel;
 import cbit.vcell.desktop.BioModelNode;
@@ -81,6 +82,7 @@ public class BioModelPropertiesPanel extends JPanel {
 	private JLabel nameLabel;
 	private JButton changePermissionButton;
 	private BioModelWindowManager bioModelWindowManager;
+	private DocumentManager followedDocumentManager = null; // whose database changes eventHandler hears
 	private LocalMetaDataPanel applicationsPanel = null;
 	@Deprecated
 	private JPanel webLinksPanel = null;	// not in use anymore
@@ -351,9 +353,38 @@ public void setBioModel(BioModel newValue) {
 
 public void setBioModelWindowManager(BioModelWindowManager bioModelWindowManager) {
 	this.bioModelWindowManager = bioModelWindowManager;
-	bioModelWindowManager.getRequestManager().getDocumentManager().addDatabaseListener(eventHandler);
+	if (this.isDisplayable()) this.followDatabase();
 	updateInterface();
 }
+
+// Database changes are followed only while this is in a window, and caught up with when it comes back into one: the
+// document manager outlives the window, and would keep a closed model in memory
+@Override
+public void addNotify() {
+	super.addNotify();
+	this.followDatabase();
+	this.updateInterface();
+}
+
+@Override
+public void removeNotify() {
+	this.unfollowDatabase();
+	super.removeNotify();
+}
+
+private void followDatabase() {
+	this.unfollowDatabase(); // never twice
+	if (null == this.bioModelWindowManager) return;
+	this.followedDocumentManager = this.bioModelWindowManager.getRequestManager().getDocumentManager();
+	this.followedDocumentManager.addDatabaseListener(this.eventHandler);
+}
+
+private void unfollowDatabase() {
+	if (null == this.followedDocumentManager) return;
+	this.followedDocumentManager.removeDatabaseListener(this.eventHandler);
+	this.followedDocumentManager = null;
+}
+
 /**
  * Comment
  */
