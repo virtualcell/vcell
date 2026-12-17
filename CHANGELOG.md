@@ -14,7 +14,25 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+### Added
+- Export pod: a retention sweep for `/api/v2` export files (exports design §4.5, EX-9), **off by default**. When on
+  (`VCELL_EXPORT_RETENTION_SWEEP_ENABLED=true`), every 6 hours it removes `<v2 export dir>/<id>/` of this site's
+  completed exports whose 30-day expiry has passed, at most 500 a run (`VCELL_EXPORT_RETENTION_SWEEP_MAX_REMOVALS`),
+  and records it in the job row, so the download answers `410 export-expired`. It is driven by this site's job rows
+  only: it never lists the shared directory, never removes another site's export, a directory without a row, or
+  anything outside the v2 directory, and N5 exports are not swept. Off, it only logs at INFO what it would remove
+  (count, ids, bytes). It is turned on per site with the lead architect's OK.
+
 ### Changed
+- Exports: GIF, JPEG, animated GIF and QuickTime exports go over `/api/v2` too when the desktop's exports switch
+  (`vcell.desktop.dataV2.exports`) is on, so with it on no export of simulation results uses RPC (N5 stays on its v1
+  call). The export pod now computes each image and animation variable's display mask (where the variable is outside
+  its compartment or membrane, drawn in the "not in domain" colour, and left out of an automatic scale), as the
+  desktop computes it for RPC: equal bit for bit, and the frames equal RPC's, for results with and without a
+  `.subdomains` file (for the latter it reads the simulation's stored geometry). On Chombo results each frame is
+  masked by the exported variable's own undefined values at that frame's time; RPC masked every frame by the values
+  on screen when Export was pressed, and through rules that often counted every element as defined (a variable
+  without a domain; a compartment whose geometry handle is 0), so the two can differ where values are undefined. (#2612; exports design §4.2)
 - Desktop: the field data viewer's output functions are read over `/api/v2`
   (`POST /api/v2/data/field-data/{id}/field-values/query`), as a simulation's are; as there, a function's values
   outside its domain are missing (shown as 0) where RPC computed them. Results data that has none to give is now

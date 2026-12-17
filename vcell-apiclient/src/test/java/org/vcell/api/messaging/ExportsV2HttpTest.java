@@ -22,6 +22,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.api.io.TempDir;
 import org.vcell.api.client.VCellApiClient;
 import org.vcell.api.types.utils.DTOModelTransformerV0;
@@ -29,7 +31,17 @@ import org.vcell.restclient.ApiClient;
 import org.vcell.util.DataAccessException;
 import org.vcell.util.document.UserLoginInfo;
 
+import cbit.image.DisplayPreferences;
 import cbit.rmi.event.ExportEvent;
+import cbit.vcell.export.server.ExportEnums;
+import cbit.vcell.export.server.ExportFormat;
+import cbit.vcell.export.server.ExportSpecs;
+import cbit.vcell.export.server.FormatSpecificSpecs;
+import cbit.vcell.export.server.GeometrySpecs;
+import cbit.vcell.export.server.ImageSpecs;
+import cbit.vcell.export.server.MovieSpecs;
+import cbit.vcell.export.server.TimeSpecs;
+import cbit.vcell.export.server.VariableSpecs;
 import cbit.vcell.export.server.ExportEnums.ExportProgressType;
 import cbit.vcell.resource.PropertyLoader;
 import cbit.vcell.server.VCellConnection;
@@ -48,6 +60,7 @@ public class ExportsV2HttpTest {
     private HttpServer server;
     private final List<String> requests = new CopyOnWriteArrayList<>();
     private final Map<String, String> headers = new ConcurrentHashMap<>();
+    private final Map<String, String> bodies = new ConcurrentHashMap<>();
     private String previousIsHttp;
 
     @TempDir
@@ -61,7 +74,7 @@ public class ExportsV2HttpTest {
             String request = exchange.getRequestMethod() + " " + path;
             requests.add(request);
             exchange.getRequestHeaders().forEach((name, values) -> headers.put(request + " " + name.toLowerCase(), values.get(0)));
-            exchange.getRequestBody().readAllBytes();
+            bodies.put(request, new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
             int status = 200;
             String contentType = "application/json";
             byte[] body;
@@ -73,9 +86,10 @@ public class ExportsV2HttpTest {
             } else if (path.equals("/api/v0/rpc")) {
                 contentType = "application/octet-stream";
                 body = DTOModelTransformerV0.toCompressedSerialized("accepted");
-            } else if (path.equals("/api/v2/data/exports/ucd")) {
+            } else if (path.matches("/api/v2/data/exports/(ucd|gif|jpeg|animated-gif|quicktime)")) {
                 status = 202;
-                body = ("{\"exportJobId\":\"42\",\"simulationId\":\"1001\",\"jobIndex\":0,\"format\":\"ucd\","
+                body = ("{\"exportJobId\":\"42\",\"simulationId\":\"1001\",\"jobIndex\":0,\"format\":\""
+                        + path.substring(path.lastIndexOf('/') + 1) + "\","
                         + "\"state\":\"assembling\",\"createdAt\":\"2026-12-11T10:00:00Z\",\"updatedAt\":\"2026-12-11T10:00:00Z\"}")
                         .getBytes(StandardCharsets.UTF_8);
             } else if (path.equals("/api/v2/data/exports/42")) {
@@ -154,6 +168,64 @@ public class ExportsV2HttpTest {
         assertEquals(List.of(), v0(), "no RPC, and no /api/v0/events read for it: " + requests);
         assertFalse(headers.getOrDefault("POST /api/v2/data/exports/ucd idempotency-key", "").isBlank());
         assertEquals("Bearer auth0-token", headers.get("POST /api/v2/data/exports/ucd authorization"));
+    }
+
+    /** An image or animation export as the desktop builds it, with its display masks (RPC's {@code domainValid}). */
+    static ExportSpecs image(ExportFormat format) {
+        java.util.BitSet mask = new java.util.BitSet();
+        mask.set(0, 3);
+        DisplayPreferences[] displays = {new DisplayPreferences(
+                new DisplayPreferences("BlueRed", new org.vcell.util.Range(0, 1), null, false, false), mask)};
+        FormatSpecificSpecs specs = switch (format) {
+            case GIF -> new ImageSpecs(displays, format, ExportEnums.CompressionFormats.COMPRESSED_GIF_DEFAULT,
+                    ExportEnums.MirroringMethod.NO_MIRRORING, 0.0, 0, 1, 1, 1, 0, 1.0f, false, 0);
+            case FORMAT_JPEG -> new ImageSpecs(displays, format, ExportEnums.CompressionFormats.COMPRESSED_JPEG_DEFAULT,
+                    ExportEnums.MirroringMethod.NO_MIRRORING, 0.0, 0, 1, 1, 1, 0, 0.8f, false, 0);
+            case ANIMATED_GIF -> new ImageSpecs(displays, format, ExportEnums.CompressionFormats.COMPRESSED_GIF_DEFAULT,
+                    ExportEnums.MirroringMethod.NO_MIRRORING, 1000.0, 0, 1, 1, 1, 0, 1.0f, false, 0);
+            case QUICKTIME -> new MovieSpecs(1000.0, false, displays, ExportFormat.FORMAT_JPEG,
+                    ExportEnums.MirroringMethod.NO_MIRRORING, 1, 1, 1, 0, FormatSpecificSpecs.CODEC_JPEG, 0.8f, false, 0);
+            default -> throw new IllegalArgumentException(format.toString());
+        };
+        return new ExportSpecs(ExportsV2FacadeTest.SIM, format,
+                new VariableSpecs(new String[] {"Ca"}, ExportEnums.VariableMode.VARIABLE_MULTI),
+                new TimeSpecs(0, 1, new double[] {0.0, 1.0}, ExportEnums.TimeMode.TIME_RANGE),
+                new GeometrySpecs(null, 2, 0, ExportEnums.GeometryMode.GEOMETRY_SLICE), specs, "sim one", "app one",
+                ExportsV2FacadeTest.LABELS);
+    }
+
+    /**
+     * Images and animations go to X1 with the switch on, with no RPC and no {@code /api/v0} request; the request carries
+     * no display mask (the export pod computes it, design §4.2).
+     */
+    @ParameterizedTest
+    @EnumSource(value = ExportFormat.class, names = {"GIF", "FORMAT_JPEG", "ANIMATED_GIF", "QUICKTIME"})
+    public void switchOnAnImageOrAnimationIsX1WithNoRpc(ExportFormat format) throws Exception {
+        VCellConnection connection = signedIn();
+        exports(connection, true);
+        String path = org.vcell.api.mapping.exports.ExportFormats.path(format);
+        ExportEvent started = connection.getDataSetController().makeRemoteFile(
+                new OutputContext(new cbit.vcell.solver.AnnotatedFunction[0]), image(format));
+        assertEquals(42L, started.getJobID());
+        for (int i = 0; i < 3; i++) {
+            connection.getMessageEvents();
+        }
+        assertTrue(requests.contains("POST /api/v2/data/exports/" + path), requests.toString());
+        assertEquals(List.of(), v0(), "no RPC, and no /api/v0/events read for it: " + requests);
+        String body = bodies.get("POST /api/v2/data/exports/" + path);
+        assertTrue(body.contains("\"displays\""), body);
+        assertFalse(body.toLowerCase().contains("domain"), "no mask on the wire: " + body);
+    }
+
+    /** The negative control: the switch off, an image export is RPC D17. */
+    @ParameterizedTest
+    @EnumSource(value = ExportFormat.class, names = {"GIF", "FORMAT_JPEG", "ANIMATED_GIF", "QUICKTIME"})
+    public void switchOffAnImageOrAnimationIsRpc(ExportFormat format) throws Exception {
+        VCellConnection connection = signedIn();
+        exports(connection, false);
+        connection.getDataSetController().makeRemoteFile(new OutputContext(new cbit.vcell.solver.AnnotatedFunction[0]), image(format));
+        assertTrue(v0().contains("POST /api/v0/rpc"), requests.toString());
+        assertTrue(requests.stream().noneMatch(r -> r.startsWith("POST /api/v2/data/exports/")), requests.toString());
     }
 
     /** The negative control: the switch off, the same export is RPC D17, and v0 is read for its events. */

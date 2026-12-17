@@ -1501,6 +1501,18 @@ request, and sched carries it out. Built in step 2 (2c #2302 moved v1 and delete
 - **Volume measurement** before the release: on dev, rows per minute of `simulation-job` events under a
   real parameter scan, at progress intervals of 5 s and 30 s. Recorded in this document; it decides the
   default.
+  _Status 2026-12-17 (dev 8.3.15.01): not measured yet._ It needs three things the dev soak of that day did not
+  take on: a signed-in session to start the scan, a sched setting change for the 5 s run
+  (`vcell.eventlog.progressIntervalSeconds`, through dev's sched configuration, then a sched restart), and a count
+  of `vc_eventlog` rows. Steps: (1) as a linked user, start a 100-job ODE parameter scan on dev that runs at least
+  15 minutes, at the default 30 s; (2) count, read-only, as `vcell_dev` (never `vcell`), for the scan's window:
+  `SELECT eventType, TO_CHAR(insertDate,'YYYY-MM-DD HH24:MI') AS minute, COUNT(*) AS n, COUNT(DISTINCT subject) AS jobs
+  FROM vc_eventlog WHERE serverID = 'ALPHA' AND insertDate BETWEEN :t0 AND :t1 GROUP BY eventType,
+  TO_CHAR(insertDate,'YYYY-MM-DD HH24:MI') ORDER BY 2, 1` (rows per minute by type, and per running job as `n / jobs`);
+  (3) repeat at 5 s. Without database access the same counts come from the scan owner's own feed (`GET
+  /api/v2/users/me/events`, `listMyEvents`, from a cursor taken before the scan, every event of the scan is the owner's), counted per minute
+  by `type` and `subject`. Prod's *N* (running jobs) comes from a week of prod's running-job counts, read-only
+  ([`sched-event-log-proposal.md`](sched-event-log-proposal.md) §6).
 
 ### 5.5 Downstream
 

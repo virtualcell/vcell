@@ -54,8 +54,8 @@ import org.vcell.util.document.VCDataIdentifier;
  * <p>
  * {@link #toExportSpecs} is the export pod's direction: it builds the same {@code ExportSpecs} the RPC path builds,
  * with every field no exporter reads set to the fixed value of §4.2's table, the time array from the dataset's
- * times, and no display masks (the export pod computes those). {@link #toRequest} is the desktop's direction. A
- * request is checked with {@link ExportRequestValidator} before it is mapped.
+ * times, and no display masks (the export pod adds them, {@link ExportDisplayMasks}). {@link #toRequest} is the
+ * desktop's direction. A request is checked with {@link ExportRequestValidator} before it is mapped.
  */
 public final class ExportRequestMapper {
 

@@ -1111,15 +1111,26 @@ moves it through `started`/`progress` to `completed` or `failed`, and the status
   (`deleteCreatedBefore`, 90 days, EX-9) uses `exportjob_site_created` and `ROWNUM` on Oracle, as the event log's.
 - **Every foreign key cascades and is indexed** (rule 3): `ownerRef` by the unique index's leading column, `simRef`
   and `dataSimRef` by their own.
-- **Retention support, for a sweep not yet built (and never run without the lead architect's OK).** `getExpired` lists
-  completed rows past `expireDate` that still have a `fileName`; `markFileRemoved` clears the name (keeping
-  `expireDate`, so the download answers `410`), so the next call reaches the following rows. A row deleted before its
-  file (a cascade, or the 90-day cleanup) is not listed, so a sweep must also walk the directory for files without a
-  row.
+- **The retention sweep is driven by this site's rows** (`ExportV2RetentionSweeper` in the export pod, design §4.5;
+  off by default, when it only reports; never on without the lead architect's OK). The v2 export directory is one
+  volume for every site, so the rows, not the directory, say what may go. `getExpired` lists this site's completed
+  rows past `expireDate` that still have a `fileName`, except one format (N5's, whose container is elsewhere), oldest
+  expiry first, at most `limit` rows (`FETCH FIRST ? ROWS ONLY`, a bind on both databases, as the event-log poll's);
+  every value is a bind. After removing `<v2-dir>/<id>/` the sweep calls `markFileRemoved`, which clears the name
+  (keeping `expireDate`, so the download answers `410`), guarded on `state = 'completed'` and the file name, so the
+  next call reaches the following rows. The query filters on `serverID` (the leading column of
+  `exportjob_site_created`) and needs no new index: rows are kept 90 days. A row deleted before its file (a cascade,
+  or the 90-day cleanup) is not listed, and **its directory is left**: the sweep never walks the directory, since a
+  directory without a row may be another site's. `ExportJobSqlTest` covers both databases; `ExportV2RunnerTest` the
+  sweep, with the site filter dropped as a negative control.
 - **Windows are wall-clock arithmetic** in America/New_York (the zone-less `DATE` rule above): across a daylight-saving
   change the 24 h key window lasts 23 or 25 real hours, and the 5 h stale time 4 or 6. Accepted.
 - **Progress is not forced forward.** Only final states are guarded; the export pod sends each job's updates from one
   writer thread, in order.
+- **The export pod reads a geometry's sub-volume names** for an image or animation export of results without a
+  `.subdomains` file (exports design §4.2, display masks; `ExportV2Runner.geometryNames`): one read-only join,
+  `vc_simulation.mathRef` → `vc_math.geometryRef` → `vc_subvolume` (`handle`, `name`), on the simulation the request
+  names, bound by key. No write, no DDL; it reads what the desktop reads from the open document.
 
 ### Access tokens (vc_apiaccesstoken)
 

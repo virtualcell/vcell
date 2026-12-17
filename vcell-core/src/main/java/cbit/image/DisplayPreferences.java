@@ -29,6 +29,12 @@ public class DisplayPreferences implements java.io.Serializable,Matchable {
 	BitSet domainValid;
 	private boolean bAuto = false;
 	private boolean bAllTimes = false;
+	/**
+	 * Set only by the v2 export pod (exports design §4.2, the Chombo bullet): the renderer masks each frame by the
+	 * variable's own undefined values (NaN or the Chombo sentinel) at that frame's time, instead of by {@link #domainValid}.
+	 * Transient: never on the RPC wire, so an RPC export renders as before.
+	 */
+	private transient boolean maskEachFrameByOwnValues = false;
 
 /**
  * Insert the method's description here.
@@ -47,6 +53,13 @@ public DisplayPreferences(String colorMode, Range scaleSettings,int[] specialCol
 public DisplayPreferences(DisplayPreferences displayPreferences,BitSet domainValid){
 	this(displayPreferences.colorMode,displayPreferences.scaleSettings,displayPreferences.specialColors,displayPreferences.bAuto,displayPreferences.bAllTimes);
 	this.domainValid = domainValid;
+}
+/** Whether the renderer masks each frame by the variable's own undefined values (the v2 export pod sets it for Chombo). */
+public boolean isMaskEachFrameByOwnValues() {
+	return maskEachFrameByOwnValues;
+}
+public void setMaskEachFrameByOwnValues(boolean maskEachFrameByOwnValues) {
+	this.maskEachFrameByOwnValues = maskEachFrameByOwnValues;
 }
 public boolean isAuto() {
 	return bAuto;

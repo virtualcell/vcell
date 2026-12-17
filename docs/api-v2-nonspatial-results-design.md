@@ -431,6 +431,27 @@ Bytes are within budget everywhere (0.75-0.98 × RPC).
 
 (The Chombo mesh ruling is in the 3D viewer data design, §9.1.)
 
+**NS-7 re-measurement (2026-12-17 UTC, dev 8.3.15.01; the table cache #2505 shipped in 8.3.10.01).** The same
+harness and identities as the soak above (`LiveThinV2SoakMeasurementTest`, guest RPC, anonymous v2), one dataset at a
+time, 20 reps each (the 612 MB result had 5 on 2026-12-07; 20 this time, after the 173 MB run showed the cache
+hitting). Server time from Loki: v2's `RequestLogLine` `event.duration`, the data service's `rpcServiceTime`.
+
+| dataset (owner) | class | RPC first / p50 / p95 ms | v2 first / p50 / p95 ms | RPC bytes | v2 gzip bytes (×RPC) | server first RPC / v2 ms | server p50 RPC / v2 ms | budget |
+|---|---|---|---|---|---|---|---|---|
+| 259000293:0 (seriously) | L: 173 MB `.ida`, 605×24 +21 fn | 6,211 / 176 / 316 | 2,942 / 133 / 206 | 81,014 | 76,476 (0.94) | 5,160 / 2,695 | 0 / 7 | **pass** (p50 −43, p95 −110 ms) |
+| 82252327:0 (sihar) | XL: 612 MB `.ida`, 647×85 +311 fn | 14,098 / 457 / 1,139 | 8,490 / 325 / 577 | 251,159 | 225,306 (0.90) | 13,317 / 6,681 | 0 / 8 | **pass** (p50 −132, p95 −562 ms) |
+
+v2 identity (no gzip) bytes: 126,656 and 559,944, as on 2026-12-07. **Equality on the live data: EQUAL** on both
+(columns, functions' `infix()`, every value bit-equal). No refusals; no pod restarted (rest, rest-data, data, api).
+
+**Result: NS-7's miss is closed.** The re-read that was 21× slower than RPC at p50 is now faster than RPC at p50 and
+p95 on both results: the cache answers a re-read in 7-8 ms of server time (RPC: 0 ms from its `Cachetable`; the
+rest of each read is transfer and decoding, where v2's smaller gzip body wins). The first read stays faster on v2
+(2.9 s vs 6.2 s; 8.5 s vs 14.1 s). With the 2026-12-07 rulings (miss 2 within budget under NS-8), every measured
+non-spatial item (D6 in all five size classes, D25) is within budget. **Still not measured:** D7 and D8, which need a
+signed-in session on a private SpringSaLaD run (the "To re-run" block below, with `VCELL_API_TOKEN` and a `langevin`
+item), and the desktop path through the debug bridge.
+
 **To re-run** (for example signed in, for D7/D8): the test is tagged `live-service` and skipped unless `VCELL_LIVE_SOAK_TEST=1` (or `-Dvcell.soak.live=true`) is set, so no CI group runs it. From the repository root, on JDK 17:
 
 ```bash

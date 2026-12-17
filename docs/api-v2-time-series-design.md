@@ -726,6 +726,45 @@ spatial plot, with `vcell.desktop.dataV2` on and off; FVS `/timeseries`, `/kymog
 per-request log line records route, series, points, times, path (indexed or special), values read, windows per job
 (facade), bytes, ms.
 
+**Partial dev measurement (2026-12-17 UTC, dev 8.3.15.01): v2 alone, signed out. The budget is not evaluated.**
+RPC D16 and D4 are not on the guest allowlist (`RpcRestlet.vcellguestAllowed`), and `LiveThinV2SoakMeasurementTest`
+has no time-series kind, so only v2 was read, anonymously, with `curl` (one request at a time, 1 s apart, `Accept:
+application/json`, gzip). Fixtures: §1.4's three, all public: 22402940:0 (3,001 times, 35 variables), 148580126:0 (21
+times, 59 variables), 260475134:0 (301 times). Pattern C1: two volume variables at three indices (0, 10, 50), the
+whole time window.
+
+| dataset | request | answers | wall first / p50 / p95 ms | gzip / identity bytes | server ms (p50) |
+|---|---|---|---|---|---|
+| 148580126:0 | C1, 21 times | 20 × `200` | 233 / 197 / 1,381 | 225 / 843 | 22 (first 77) |
+| 22402940:0 | C1, 3,001 times | 20 × `413 too-large` | 281 / 157 / 347 | 428 | 4 |
+| 260475134:0 | C1, 301 times | 20 × `413 too-large` | 143 / 170 / 485 | 430 | 4 |
+| 22402940:0 | C1, times 0-99 (one window) | `503`, then `200` × 7, then `429` × 13 | `503` at 30,362; first `200` 15,874; the other `200`s 342-492 | 2,032 / 7,636 | 30,005 (`503`), 15,672 (first `200`), then 206-223 |
+
+**Found on the way** (for the lead architect; none blocks the run, each changes what a signed-out time plot costs):
+
+1. **A whole-window C1 time plot is over the work cap on both larger fixtures, even for 6 points.** The `413`'s detail
+   estimates 796,171,302 values read for 22402940 (about 132,650 per variable and time, so the work is counted as a
+   whole field per time, the special path's cost, not 6 points × 3,001 times) and 6,058,826,592 for 260475134,
+   against the signed-out cap of 33,554,432 (a quarter of `timeseries-max-work`). Both are also over the signed-in
+   2²⁷. So the facade's split (#2553) runs: about 24 windows of ~126 times for a signed-out plot of 22402940 (6
+   signed in), and, on 260475134's mesh, about one saved time per window signed out. Whether 6 indices really take
+   the special path on these results, or the estimate is conservative, was not checked; it decides whether a
+   desktop time plot of a large result is one request or hundreds.
+2. **A cold window outlasted the 30 s storage timeout.** The first read of times 0-99 answered `503
+   service-unavailable` ("Simulation storage did not answer in time") at 30.0 s; the same request 1 s later took
+   15.7 s (the abandoned read had warmed storage), then 206-223 ms. A desktop that splits a plot into windows meets
+   this on the first window of a cold result.
+3. **Signed-out callers meet the anonymous rate limit inside one plot.** From the 8th request of the windowed run
+   (1 s apart; each read about 2.7·10⁷ values by the estimate above, about 210 MB, so some 26 D-20 tokens per request by the "1 per 8 MB read" rule),
+   13 of 14 requests were `429 too-many-requests`. A signed-out desktop splitting a large plot into 24 windows would
+   be throttled the same way. The limiter worked as designed (D20-4, D20-6); the measurement stopped there.
+
+**Still to measure** (needs a signed-in session, see the plan §5.1 (a)): RPC D16/D4 against v2 per §7.3, which needs
+a harness kind for D16 and D4 (to add to `LiveThinV2SoakMeasurementTest`: the facade's mapper on one side, RPC
+`getTimeSeriesValues` / `getLineScan` as the signed-in user on the other), on the same three fixtures plus a membrane
+fixture with crossings; then the desktop through the debug bridge. Until then the §6.4 gate is **not met** for the
+time-series switch.
+
 ---
 
 ## 8. Reconciliation with the time-series plan (P-1 to P-5, §3)

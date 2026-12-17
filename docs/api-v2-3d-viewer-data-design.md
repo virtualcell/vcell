@@ -455,6 +455,14 @@ were called as the owner. Every item was **EQUAL** (v2's answer equal to RPC's):
 B4 is the one miss (over RPC by more than NS-8's about 50 ms at p95). The re-measurement after the next dev release is
 listed in plan §5.1, "Jan 5 scope".
 
+_Status 2026-12-17 (dev 8.3.15.01): not re-measured yet._ The B4 fix (#2515, a per-pod cache of parsed segment
+meshes) shipped in 8.3.10.01. Sim 326268289 is private and no public FEniCSx bundle exists, so the re-run needs its
+owner's token: `VCELL_API_TOKEN=<Auth0 access token of the owner>` with the "To re-run" command below and no
+`VCELL_SOAK_ITEMS` (the harness adds `fenics:326268289:0`), 20 reps. The same signed-in session can close miss 4
+(V1-V3 against RPC D23, and D21/D22 only if `VCELL_SOAK_RPC_VTU=1` is approved, since they write VTU into the
+results' storage) and re-check the MovingBoundary timing plateau. Until then step 9's budget is **not shown met** for
+B4 and the VTU endpoints.
+
 **To re-run** with the same harness, `LiveThinV2SoakMeasurementTest` (vcell-apiclient; how to run it, and its gate, are in the non-spatial design §7.3): items `chombo:113755016:0:DCResasco:14570623:S`, `chombo:103522094:0:DCResasco:14570623:L`, `mb:165035137:0:ZixiangLuo:160437509:S`, `mb:241783082:0:tutorial:2088465:L`. With `VCELL_API_TOKEN` it also calls RPC D23 and compares it with V1. **RPC D21 and D22 write VTU files into the results' storage directory** (§2), so the harness calls them, and compares them with V2 and V3, only when `VCELL_SOAK_RPC_VTU=1` is also set. Decide on that before running it against shared storage. The harness does not yet cover B1-B4 (FEniCSx); add them when a readable bundle is chosen.
 
 ## 10. The facade's other RPC edges

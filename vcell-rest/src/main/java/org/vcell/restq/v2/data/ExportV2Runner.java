@@ -33,9 +33,12 @@ import org.apache.logging.log4j.Logger;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.eclipse.microprofile.context.ManagedExecutor;
 import org.vcell.api.dto.data.DatasetInfo;
+import org.vcell.api.dto.exports.AnimationExportRequest;
 import org.vcell.api.dto.exports.ExportSelections;
+import org.vcell.api.dto.exports.ImageExportRequest;
 import org.vcell.api.dto.exports.TableExportRequest;
 import org.vcell.api.mapping.data.ClientFunctions;
+import org.vcell.api.mapping.exports.ExportDisplayMasks;
 import org.vcell.api.mapping.exports.ExportFormats;
 import org.vcell.api.mapping.exports.ExportRequestMapper;
 import org.vcell.restq.activemq.ExportRequestV2Message;
@@ -66,8 +69,10 @@ import org.vcell.util.document.UserInfo;
  *       directly as well as through the events, and a sweep fails this site's jobs that have stopped changing.</li>
  * </ol>
  *
- * <p>Not yet (later steps of the design): display masks (§4.2; images and animations have none yet), N5 under random
- * keys (§4.7; a v2 N5 export fails), the retention sweeper (§4.5).
+ * <p>Images and animations get each variable's display mask here, as the desktop computes it for RPC
+ * ({@link ExportDisplayMasks}, §4.2). A completed export's directory is removed after its retention by
+ * {@link ExportV2RetentionSweeper} (§4.5; off by default, when it only reports). Not yet (later steps of the design):
+ * N5 under random keys (§4.7; a v2 N5 export fails).
  */
 @ApplicationScoped
 @IfBuildProperty(name = "vcell.exporter", stringValue = "true")
@@ -553,16 +558,59 @@ public class ExportV2Runner {
         }
         double[] times = info0.times().stream().mapToDouble(Double::doubleValue).toArray();
         CartesianMesh mesh = null;
-        if (body instanceof TableExportRequest t && t.geometry() instanceof ExportSelections) {
-            VCSimulationDataIdentifier vcd = new VCSimulationDataIdentifier(
-                    new VCSimulationIdentifier(first.dataSimulationKey(), first.owner()), first.jobIndex());
+        VCSimulationDataIdentifier vcd = new VCSimulationDataIdentifier(
+                new VCSimulationIdentifier(first.dataSimulationKey(), first.owner()), first.jobIndex());
+        boolean images = body instanceof ImageExportRequest || body instanceof AnimationExportRequest;
+        if (images || (body instanceof TableExportRequest t && t.geometry() instanceof ExportSelections)) {
             mesh = dataServer().getMesh(requester, vcd);
         }
         ExportSpecs specs = ExportRequestMapper.toExportSpecs(row.format(), body, refs::get, times, mesh);
+        OutputContext outputContext = new OutputContext(functions.outputFunctions());
+        if (images) {
+            // §4.2: each variable's display mask, as the desktop computes it for RPC, from the dataset's variables as
+            // it lists them with the request's functions (their domains), the mesh, and, for results that do not name
+            // their compartments, the simulation's stored geometry
+            ExportDisplayMasks.apply(specs, mesh, dataServer().getDataIdentifiers(outputContext, requester, vcd),
+                    () -> geometryNames(connectionFactory, first.simulationKey()));
+        }
         Path dir = exportDir().resolve(Long.toString(row.id()));
         Files.createDirectories(dir);
         String origin = publicOrigin.map(o -> o.endsWith("/") ? o.substring(0, o.length() - 1) : o).orElse("http://localhost");
         String urlBase = origin + ApiV2.PATH + "/data/exports/" + row.id() + "/file/";
-        return new Prepared(requester, specs, new OutputContext(functions.outputFunctions()), dir, urlBase);
+        return new Prepared(requester, specs, outputContext, dir, urlBase);
+    }
+
+    /**
+     * The sub-volume names of a simulation's stored geometry, by handle: what the desktop's
+     * {@code SimulationWorkspaceModelInfo.getVolumeNameGeometry} reads from the open document, for results without a
+     * {@code .subdomains} file (§4.2). Read from the simulation's math description's geometry.
+     */
+    static java.util.Map<Integer, String> geometryNames(AgroalConnectionFactory connections, KeyValue simulationKey)
+            throws java.sql.SQLException {
+        cbit.vcell.modeldb.SimulationTable sim = cbit.vcell.modeldb.SimulationTable.table;
+        cbit.vcell.modeldb.MathDescTable math = cbit.vcell.modeldb.MathDescTable.table;
+        cbit.vcell.modeldb.SubVolumeTable sv = cbit.vcell.modeldb.SubVolumeTable.table;
+        String sql = "SELECT " + sv.handle.getQualifiedColName() + ", " + sv.name.getQualifiedColName()
+                + " FROM " + sim.getTableName() + ", " + math.getTableName() + ", " + sv.getTableName()
+                + " WHERE " + sim.id.getQualifiedColName() + " = ?"
+                + " AND " + math.id.getQualifiedColName() + " = " + sim.mathRef.getQualifiedColName()
+                + " AND " + sv.geometryRef.getQualifiedColName() + " = " + math.geometryRef.getQualifiedColName();
+        Object lock = new Object();
+        java.sql.Connection con = connections.getConnection(lock);
+        try (java.sql.PreparedStatement ps = con.prepareStatement(sql)) {
+            ps.setLong(1, Long.parseLong(simulationKey.toString()));
+            java.util.Map<Integer, String> names = new java.util.HashMap<>();
+            try (java.sql.ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    names.put(rs.getInt(1), rs.getString(2));
+                }
+            }
+            if (names.isEmpty()) {
+                throw new java.sql.SQLException("no stored geometry for simulation " + simulationKey);
+            }
+            return names;
+        } finally {
+            connections.release(con, lock);
+        }
     }
 }
