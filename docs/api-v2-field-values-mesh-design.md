@@ -707,7 +707,11 @@ so a job change or a function edit no longer re-reads the mesh.
     the server's answer for that one code. This is the only place the facade chooses RPC after a v2 answer; every
     other `400` is reported. _Decided 2026-12-10 (lead architect, contract defaults CD-20): kept, with the facade's
     caches and timeouts, as a **named exception to D-25** (no RPC fallback) until Chombo and contour meshes are on
-    v2._
+    v2._ _Superseded 2026-12-16 (lead architect): refused locally, no RPC call._ The facade refuses that mesh
+    (`UNSUPPORTED_MESH_REFUSED`), contour variables and the other D15 kinds without field values here
+    (`refusedVariable`), other mesh kinds, Chombo field data's mesh and unknown formats, each with a message saying
+    what is not available for this kind of data and why; with `vcell.desktop.dataV2` off they are RPC's, as before.
+    D-25 has no named exception left (3D viewer data design §10).
   - **#8's body** (row 9): the requested function and the `OutputContext` functions it uses, transitively (a name in
     its expression that names another `OutputContext` function), in the `OutputContext`'s order, each with its
     domain and kind (`queryOf`). _Corrected in #2428's review:_ a clashing `OutputContext` is read as RPC reads it

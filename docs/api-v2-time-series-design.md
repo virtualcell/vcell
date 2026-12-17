@@ -250,7 +250,8 @@ All in the data area (`rest-data`), tag **Simulation data**, DTOs in `org.vcell.
 - **Not here:** merged (comparison) datasets and `…OldStyle` identifiers stay on RPC (DM-16, VD §10); post-processing
   variables follow VD-5 (refused cleanly with `unsupported-variable` unless VD-5's step 1 finds any; if served, the
   window indexes the post-processing times DSI uses, 3155-3160); contour variables and contour selections are refused
-  cleanly (no live solver writes them, FM §3).
+  cleanly (no live solver writes them, FM §3). _2026-12-16 (lead architect): the desktop refuses contour selections
+  and crossings on region variables locally too, with no RPC call (§6.3a)._
 
 ---
 
@@ -557,7 +558,8 @@ a `DataAccessException` with the problem's text, `401` not retried), the cached 
 - **D4**: the facade sets the dataset's mesh on the selection (as the server did), takes `getIndexSamples(0, 1)` for a
   volume selection or `getIndexSamples()` for a membrane one, sends the indices and crossings, and returns
   `new PlotData(worldCoordinateLengths, values)`; a contour selection fails with RPC's message for an unsupported
-  selection, before any request.
+  selection, before any request. _As built (#2528) it went to RPC; since 2026-12-16 it is refused before any request
+  with the facade's own message (§6.3a)._
 - `vcell.desktop.dataV2=false` sends both to RPC, for the measurement only (as today for the others).
 
 ### 6.2 Long jobs and progress (TS-5)
@@ -595,10 +597,17 @@ frame.
   clientgen Dockerfile, `build_installers.sh`). Off sends D16 and D4 to RPC exactly as before; `vcell.desktop.dataV2=false`
   still sends everything to RPC.
 - **Formats:** finite volume, Chombo and moving boundary over v2 (§0.1 (a)); other formats (VTU families) stay on RPC.
-- **Stays on RPC (fallback; each case awaits the lead architect's choice between a v2 path and a local refusal,
+- ~~**Stays on RPC (fallback; each case awaits the lead architect's choice between a v2 path and a local refusal,
   migration plan §5.1.1 G5):** results of other formats (COMSOL; non-spatial and unknown never reach D16 or D4 from
   the desktop); contour selections (no desktop code builds a `SpatialSelectionContour`); a line scan or a time series
-  (a kymograph) with membrane crossings on a volume-region variable (v2 refuses those crossings).
+  (a kymograph) with membrane crossings on a volume-region variable (v2 refuses those crossings).~~
+  _Decided 2026-12-16 (lead architect): refused locally, no RPC call._ With the switch on, each is a
+  `DataAccessException` saying what is not available for this kind of data and why: other formats (COMSOL,
+  non-spatial, unknown; `refusedSeriesFormat`); a contour selection (`CONTOUR_SELECTION_REFUSED`); crossings on a
+  variable other than a volume variable in D16 (a kymograph across a membrane) and on a volume-region variable in D4
+  (`refusedCrossings`, which suggests drawing the line inside one compartment); and a line scan of a `nonspatial` or
+  `undetermined` variable (`refusedKind`, as D15 and D16 refuse it). The kymograph shows the message in its panel, a
+  line scan in the task's error dialog. With the switch off they are RPC's, as before.
 - **Served over v2 since G5 (2026-12-10, `queriesOf`):**
   - _Over one query's caps:_ a request with more than 64 series, a series of more than 65,536 points, or more
     index bytes than half the 1 MB body cap is split into several queries per window (a series into pieces of
