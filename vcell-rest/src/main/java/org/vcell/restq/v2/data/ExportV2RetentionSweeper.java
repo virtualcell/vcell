@@ -134,7 +134,52 @@ public class ExportV2RetentionSweeper {
      * @param refused      rows left as they are: a path that is not a plain directory under the v2 directory, a
      *                     removal that failed, or a row that changed meanwhile
      */
-    public record Result(boolean removing, List<Long> ids, long bytes, int removed, int alreadyGone, int refused) {
+    public static final class Result {
+        private final boolean removing;
+        private final List<Long> ids;
+        private final long bytes;
+        private final int removed;
+        private final int alreadyGone;
+        private final int refused;
+
+        Result(boolean removing, List<Long> ids, long bytes, int removed, int alreadyGone, int refused) {
+            this.removing = removing;
+            this.ids = List.copyOf(ids);
+            this.bytes = bytes;
+            this.removed = removed;
+            this.alreadyGone = alreadyGone;
+            this.refused = refused;
+        }
+
+        public boolean removing() {
+            return removing;
+        }
+
+        public List<Long> ids() {
+            return ids;
+        }
+
+        public long bytes() {
+            return bytes;
+        }
+
+        public int removed() {
+            return removed;
+        }
+
+        public int alreadyGone() {
+            return alreadyGone;
+        }
+
+        public int refused() {
+            return refused;
+        }
+
+        @Override
+        public String toString() {
+            return "Result[removing=" + removing + ", ids=" + ids + ", bytes=" + bytes + ", removed=" + removed
+                    + ", alreadyGone=" + alreadyGone + ", refused=" + refused + "]";
+        }
     }
 
     @Scheduled(identity = "export-v2-retention", every = "${" + EVERY_SETTING + ":6h}", delayed = "5m",
