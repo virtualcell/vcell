@@ -198,8 +198,12 @@ public class ExportJobDBTopLevel extends AbstractDBTopLevel {
 	}
 
 	/** See {@link ExportJobDbDriver#getExpired}; {@code now} is the database clock. */
-	public java.util.List<ExportJobRecord> getExpired(String serverID, int limit) throws SQLException, DataAccessException {
-		return inTransaction("getExpired", con -> driver.getExpired(con, serverID, driver.databaseNow(con), limit));
+	public java.util.List<ExportJobRecord> getExpired(String serverID, String skipFormat, int limit)
+			throws SQLException, DataAccessException {
+		if (limit < 1) {
+			throw new IllegalArgumentException("limit " + limit);
+		}
+		return inTransaction("getExpired", con -> driver.getExpired(con, serverID, skipFormat, driver.databaseNow(con), limit));
 	}
 
 	/** See {@link ExportJobDbDriver#markFileRemoved}. */

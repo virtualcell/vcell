@@ -317,21 +317,30 @@ public class ExportJobDbDriver {
 
 	/**
 	 * Up to {@code limit} completed jobs of site {@code serverID} whose output expired before {@code now} and still has
-	 * a file name, oldest first: what a retention sweep would remove next. Read-only; a sweep that removes a file
-	 * records it with {@link #markFileRemoved}, so the next call reaches the following rows. Rows deleted before their
-	 * file (a cascade from a deleted user or simulation, or the 90-day row cleanup) are not listed: a sweep must also
-	 * walk the directory for files without a row.
+	 * a file name, other than those of format {@code skipFormat}, oldest expiry first: what the retention sweep removes
+	 * next (design §4.5). Read-only; the sweep records each removal with {@link #markFileRemoved}, so the next call
+	 * reaches the following rows. {@code skipFormat} is N5's: an N5 container is not in the v2 directory, and §4.7 gives
+	 * it no retention. Only this site's rows, as {@link #failStale}. A row deleted before its file (a cascade from a
+	 * deleted user or simulation, or the 90-day row cleanup) is not listed, and its directory is left: the sweep never
+	 * removes a directory without a row (the directory is shared by every site).
 	 */
-	public List<ExportJobRecord> getExpired(Connection con, String serverID, LocalDateTime now, int limit) throws SQLException {
+	public List<ExportJobRecord> getExpired(Connection con, String serverID, String skipFormat, LocalDateTime now, int limit)
+			throws SQLException {
+		Objects.requireNonNull(skipFormat, "skipFormat");
+		if (limit < 1) {
+			throw new IllegalArgumentException("limit " + limit);
+		}
 		String sql = "SELECT " + SELECT_COLUMNS + " FROM " + t.getTableName()
 				+ " WHERE " + col(t.serverID) + " = ? AND " + col(t.state) + " = ? AND " + col(t.fileName) + " IS NOT NULL"
-				+ " AND " + col(t.expireDate) + " < " + dateParam()
-				+ " ORDER BY " + col(t.expireDate) + " FETCH FIRST " + Math.max(1, limit) + " ROWS ONLY";
+				+ " AND " + col(t.format) + " <> ? AND " + col(t.expireDate) + " < " + dateParam()
+				+ " ORDER BY " + col(t.expireDate) + ", " + col(t.id) + " FETCH FIRST ? ROWS ONLY";
 		List<ExportJobRecord> rows = new ArrayList<>();
 		try (PreparedStatement ps = con.prepareStatement(sql)) {
 			ps.setString(1, serverID);
 			ps.setString(2, ExportJobRecord.State.COMPLETED.dbValue);
-			ReferencingDocumentsQuery.bindDate(ps, 3, now, dbSyntax);
+			ps.setString(3, skipFormat);
+			ReferencingDocumentsQuery.bindDate(ps, 4, now, dbSyntax);
+			ps.setInt(5, limit);
 			try (ResultSet rs = ps.executeQuery()) {
 				while (rs.next()) {
 					rows.add(read(rs));
