@@ -12,7 +12,7 @@ page at a time #2557, #2566; read cost #2586, #2594) and its desktop facade behi
 (#2554). Exports: the job table (#2550, #2562), DTOs and mappers (#2561), X1–X3 behind `vcell.api.data.exports.enabled`
 (#2569, on for dev only), the export pod's runner (#2570, #2573, #2587), and the desktop facade for tables and volumes
 behind `vcell.desktop.dataV2.exports` (#2574). Display masks (§4.2) and images and animations on the facade
-(2026-12-16, PR #PRNUM). Not built: N5 under random keys (N5 stays on v1), the retention sweeper.
+(2026-12-16, PR #2612). Not built: N5 under random keys (N5 stays on v1), the retention sweeper.
 
 It moves the last two data RPC families the desktop calls, apart from the time-series group, to `/api/v2` as
 **thin v2** (lead architect, 2026-12-06):
@@ -485,7 +485,7 @@ record ExportN5Location(String containerUrl, String datasetName)
     set; for an animation, RPC's mask is the on-screen time's for every frame, v2's is each frame's own). The
     difference goes into the release notes when the exports desktop switch (step 11) ships. §7.2 compares v2 with RPC
     for Chombo only with the exported variable and time on screen.
-  - _As built (2026-12-16, PR #PRNUM):_ `ExportDisplayMasks` (vcell-api-mapping), called by `ExportV2Runner.prepare`
+  - _As built (2026-12-16, PR #2612):_ `ExportDisplayMasks` (vcell-api-mapping), called by `ExportV2Runner.prepare`
     for the images and animations families, after the request is mapped; `IMGExporter` unchanged. Where the build
     differs from the text above, or the text turned out not to hold:
     - **The stored geometry is read by the export pod**, not by rest-data and carried in the queued message: since
@@ -835,7 +835,7 @@ record PostProcessingTimeSeriesQuery(List<String> variables, List<List<Integer>>
 is `ExportsV2Facade` (vcell-apiclient). Differences from the text above:
 - **Only the formats v2 exports as RPC does go to X1:** CSV, HDF5, GIF, JPEG, animated GIF, QuickTime, NRRD, UCD,
   VTK (both) and PLY (`ExportsV2Facade.FORMATS`). ~~Images and animations stay on RPC until the export pod computes
-  their display masks~~ _2026-12-16 (PR #PRNUM):_ the export pod computes them (§4.2, "As built"), so images and
+  their display masks~~ _2026-12-16 (PR #2612):_ the export pod computes them (§4.2, "As built"), so images and
   animations go to X1 too; their requests carry no mask. PLY reads its display preferences for colours only, not the
   mask. **N5 stays on its v1 call** until step 9; merged datasets stay on RPC (DM-16; the desktop no longer opens any
   remotely since the testing framework's UI was removed, plan §5.1.1 G11). A request the mapper cannot express is an
@@ -994,7 +994,7 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
    never fails its own queue. A completion ends the job before its event is fired, so a completion and the timeout
    never both count; one after the job ended (a timeout) is dropped, with no size left in the row updater and no
    event. rest-data's active limit reads `vcell.export.timeout` too: set it on rest-data and the export pod alike. ~~**Not yet:** display masks (§4.2: images and
-   animations run without one),~~ _display masks built 2026-12-16 (PR #PRNUM, §4.2 "As built")_. **Not yet:** N5 under random keys (§4.7: a v2 N5 job fails), the retention sweeper (§4.5).
+   animations run without one),~~ _display masks built 2026-12-16 (PR #2612, §4.2 "As built")_. **Not yet:** N5 under random keys (§4.7: a v2 N5 job fails), the retention sweeper (§4.5).
 5. **X1-X3 in rest-data.** The twelve per-format X1 endpoints (EX-1), each taking its family's request, the
    publisher channel, `AccessPolicy` on every simulation, idempotency, limits, X2, X3 (streaming, `Range`),
    `data.exports`. §7.1 and §7.2 for exports.
@@ -1059,7 +1059,7 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
     G2 (a)).
 
     _Exports half as built (#2574, 2026-12-11):_ behind `vcell.desktop.dataV2.exports`; tables and volumes only,
-    images and animations on RPC until the display masks are built (§6 as built). _2026-12-16 (PR #PRNUM):_ display
+    images and animations on RPC until the display masks are built (§6 as built). _2026-12-16 (PR #2612):_ display
     masks built; images and animations go to X1 as well. Tests: the server's mask equals the desktop's bit for bit
     (`ExportDisplayMasksEquivalenceTest`, with and without `.subdomains`), GIF and animated GIF frames over v2 equal
     RPC's (`ExportImagesV2Test`), the Chombo per-frame mask (`ExportChomboMaskTest`), and each image format goes to
