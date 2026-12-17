@@ -216,6 +216,15 @@ public class VCellLookAndFeel {
 		uiDefaults.put("TabbedPane.focus", tabTitle);
 	}
 
+	// Aqua repaints every progress bar that is neither empty nor full, 50 times a second, to animate it; macOS no longer
+	// draws any such animation, and the memory bars alone kept an idle VCell at over 20% CPU. A bar still repaints when its
+	// value or text changes. An indeterminate bar (VCell has none) would stand still too.
+	private static void stopAquaProgressBarAnimation() {
+		String lookAndFeelID = UIManager.getLookAndFeel().getID();
+		if (!"Aqua".equals(lookAndFeelID) && !DARK_AQUA_LAF.equals(lookAndFeelID)) return;
+		UIManager.getLookAndFeelDefaults().put("ProgressBar.repaintInterval", Integer.MAX_VALUE);
+	}
+
 	/** Installs a fresh copy of the current theme, which reads the current font size as it is installed. */
 	static void reinstallLookAndFeel() {
 		String current = UIManager.getLookAndFeel().getClass().getName();
@@ -327,6 +336,7 @@ public class VCellLookAndFeel {
 		for (String lookAndFeelType : lookAndFeelTypes) {
 			try {
 				UIManager.setLookAndFeel(lookAndFeelType);
+				VCellLookAndFeel.stopAquaProgressBarAnimation();
 				return true;
 			} catch (Exception e) {
 				lg.warn("Error while setting look and feel {}, trying the next:", lookAndFeelType, e);
