@@ -14,6 +14,15 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+### Added
+- Export pod: a retention sweep for `/api/v2` export files (exports design §4.5, EX-9), **off by default**. When on
+  (`VCELL_EXPORT_RETENTION_SWEEP_ENABLED=true`), every 6 hours it removes `<v2 export dir>/<id>/` of this site's
+  completed exports whose 30-day expiry has passed, at most 500 a run (`VCELL_EXPORT_RETENTION_SWEEP_MAX_REMOVALS`),
+  and records it in the job row, so the download answers `410 export-expired`. It is driven by this site's job rows
+  only: it never lists the shared directory, never removes another site's export, a directory without a row, or
+  anything outside the v2 directory, and N5 exports are not swept. Off, it only logs at INFO what it would remove
+  (count, ids, bytes). It is turned on per site with the lead architect's OK.
+
 ### Changed
 - Exports: GIF, JPEG, animated GIF and QuickTime exports go over `/api/v2` too when the desktop's exports switch
   (`vcell.desktop.dataV2.exports`) is on, so with it on no export of simulation results uses RPC (N5 stays on its v1
