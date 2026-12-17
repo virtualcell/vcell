@@ -283,6 +283,10 @@ public class PDEOffscreenRenderer {
         getServerPDEDataContext().setVariableName(varName);
         getServerPDEDataContext().setTimePoint(timepoint);
         domainValid = (displayPreferences == null ? null : (displayPreferences.getDomainValid() == null ? null : displayPreferences.getDomainValid()));
+        if(displayPreferences != null && displayPreferences.isMaskEachFrameByOwnValues()){
+            // v2, Chombo (exports design §4.2): this variable's own defined values at this frame's time
+            domainValid = definedValues(getServerPDEDataContext().getDataValues());
+        }
         Range valueDomain = PDEOffscreenRenderer.calculateValueDomain(getServerPDEDataContext().getDataValues(), domainValid);
         ExportSpecs.setupDisplayAdapterService(displayPreferences, getDisplayAdapterService(), valueDomain);
 
@@ -292,6 +296,17 @@ public class PDEOffscreenRenderer {
         setServerPDEDataContext(new ServerPDEDataContext(outputContext, user, dataServerImpl, vcdID));
         getDisplayAdapterService().addColorModelForValues(DisplayAdapterService.createGrayColorModel(), DisplayAdapterService.createGraySpecialColors(), DisplayAdapterService.GRAY);
         getDisplayAdapterService().addColorModelForValues(DisplayAdapterService.createBlueRedColorModel(), DisplayAdapterService.createBlueRedSpecialColors(), DisplayAdapterService.BLUERED);
+    }
+
+    /** The elements whose value is defined: neither NaN nor the Chombo solver's sentinel (as DataInfoProvider.isDefined reads them). */
+    static BitSet definedValues(double[] values){
+        BitSet defined = new BitSet(values.length);
+        for(int i = 0; i < values.length; i++){
+            if(!Double.isNaN(values[i]) && values[i] != cbit.vcell.simdata.SimDataConstants.BASEFAB_REAL_SETVAL){
+                defined.set(i);
+            }
+        }
+        return defined;
     }
 
     private static Range calculateValueDomain(double[] values, BitSet domainValid){
