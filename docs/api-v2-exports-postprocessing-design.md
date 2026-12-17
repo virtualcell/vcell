@@ -12,7 +12,8 @@ page at a time #2557, #2566; read cost #2586, #2594) and its desktop facade behi
 (#2554). Exports: the job table (#2550, #2562), DTOs and mappers (#2561), X1–X3 behind `vcell.api.data.exports.enabled`
 (#2569, on for dev only), the export pod's runner (#2570, #2573, #2587), and the desktop facade for tables and volumes
 behind `vcell.desktop.dataV2.exports` (#2574). Display masks (§4.2) and images and animations on the facade
-(2026-12-16, PR #2612). Not built: N5 under random keys (N5 stays on v1), the retention sweeper.
+(2026-12-16, PR #2612). The retention sweeper (§4.5, off by default: it only reports). Not built: N5 under random keys
+(N5 stays on v1).
 
 It moves the last two data RPC families the desktop calls, apart from the time-series group, to `/api/v2` as
 **thin v2** (lead architect, 2026-12-06):
@@ -640,6 +641,23 @@ desktop ◀─listMyEvents── export-job events      desktop ◀─GET X2─�
 - **Retention** (EX-9, decided 2026-12-09): v2 files are removed `vcell.export.retention` (default 30 days) after completion by a sweeper
   in the export pod (the directory's only writer); the row keeps `expires_at` for 90 days. After removal X3 answers
   `410 export-expired`.
+  _As built (`ExportV2RetentionSweeper`, 2026-12-17):_ the v2 directory is one volume shared by every site, so the
+  sweep is driven by **this site's rows only**, never by the directory. Every `vcell.export.retention-sweep-every` (6 h;
+  `off` disables it), one run at a time, it reads this site's (`vcell.server.id`) `completed` rows whose `expireDate`
+  has passed and whose `fileName` is still set (`ExportJobDbDriver.getExpired`), at most
+  `vcell.export.retention-sweep.max-removals` (500) a run, oldest expiry first. N5 rows are not read: their container
+  is not in this directory, and §4.7 gives them no retention. For each row it removes exactly `<v2-dir>/<id>/` and what
+  is in it (links removed as links, never followed), then clears the row's `fileName` and keeps `expireDate`
+  (`markFileRemoved`, guarded on the state and the name), which is the state X3 answers `410` for; a directory already
+  gone is recorded the same way. Guards: the path must be a direct child of the v2 directory named by the row's
+  positive id, a directory and not a link, with the v2 directory as its resolved parent; the sweep does not run when
+  the v2 directory is unset or missing, or overlaps the legacy export directory or the N5 directory. It never lists the
+  directory, never judges by file date, and never touches a directory without such a row (another site's, or one
+  whose row was deleted: those stay, an operations matter). A removal that fails leaves the row, so the next run tries
+  again. **Off by default** (`vcell.export.retention-sweep.enabled=false`): it then only reports, logging at INFO the
+  count, ids and bytes it would remove, and changes nothing; the lead architect turns it on per site (EX-9's 2026-12-11
+  ruling). `ExportV2RunnerTest` (`theRetentionSweep*`): on, off, the cap, links, overlaps and N5; negative controls in
+  the PR.
 
 ### 4.6 Access (EX-7)
 
@@ -856,6 +874,10 @@ is `ExportsV2Facade` (vcell-apiclient). Differences from the text above:
   failed (the server is likely unreachable, and the poll holds the event manager's lock).
 - With the switch on, an export sends no RPC, so EV-1's `V0EventsOnDemand` never registers a wait: no `/api/v0`
   request is made for it (`ExportsV2HttpTest`).
+- _2026-12-17:_ a v2 export's file is kept 30 days after completion and then removed by the export pod's retention
+  sweep (§4.5, "As built"; off by default, report-only until the lead architect turns it on per site). A download of
+  a local-history entry after that answers `410 export-expired` (export again), where an RPC export's legacy URL
+  keeps working until the legacy directory's own retention.
 
 **Post-processing.** LDSCM `doDataOperation` goes to `SimulationDataV2Facade` for an exact
 `VCSimulationDataIdentifier`: Info → P1 (plus the client-side function map), DataValues → P2 per requested time (in
@@ -1003,14 +1025,17 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
    final row updates are retried; rest-data fails a job whose publish did not confirm only while it is unclaimed
    (`failIfUnclaimed`; claimed, the answer is `202`); a sweep (`vcell.export.stale-sweep.enabled`, default on, every
    `vcell.export.stale-sweep-every`, 10 min) fails this site's jobs unchanged for the timeout plus an hour. A timed-out
-   export's late file stays in its job's directory under a failed row (X3 refuses it); the retention sweeper is the
-   step that removes files. _2026-12-12 (round 11 review):_ a job waiting in the pool's queue is not running, so when
+   export's late file stays in its job's directory under a failed row (X3 refuses it). _2026-12-17:_ the retention
+   sweeper removes only completed rows' files (§4.5), so such a late file is not removed by it; open, for the lead
+   architect. _2026-12-12 (round 11 review):_ a job waiting in the pool's queue is not running, so when
    a slot takes it the pod records its start with a guarded update (the sweep counts from the start, not the claim)
    and does not run a job made final meanwhile; while it waits, the sweep re-stamps it, so a busy but healthy pod
    never fails its own queue. A completion ends the job before its event is fired, so a completion and the timeout
    never both count; one after the job ended (a timeout) is dropped, with no size left in the row updater and no
    event. rest-data's active limit reads `vcell.export.timeout` too: set it on rest-data and the export pod alike. ~~**Not yet:** display masks (§4.2: images and
-   animations run without one),~~ _display masks built 2026-12-16 (PR #2612, §4.2 "As built")_. **Not yet:** N5 under random keys (§4.7: a v2 N5 job fails), the retention sweeper (§4.5).
+   animations run without one),~~ _display masks built 2026-12-16 (PR #2612, §4.2 "As built")_. **Not yet:** N5 under random keys (§4.7: a v2 N5 job fails).
+   _Built 2026-12-17 (retention):_ `ExportV2RetentionSweeper` (§4.5, "As built"): this site's expired rows only, off by
+   default (report-only), at most 500 removals a run, every 6 h.
 5. **X1-X3 in rest-data.** The twelve per-format X1 endpoints (EX-1), each taking its family's request, the
    publisher channel, `AccessPolicy` on every simulation, idempotency, limits, X2, X3 (streaming, `Range`),
    `data.exports`. §7.1 and §7.2 for exports.
