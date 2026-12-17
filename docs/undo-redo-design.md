@@ -240,8 +240,10 @@ reopen. Before clearing, the stack's last state is kept as a recovery version (�
   this phase adds a name/comment. Changing what Save keeps can come later if wanted.
 - **History in the document window.** A "Version History…" view listing named versions (server) and
   recovery versions (local) for this document: Open, Compare with current, Restore into this window.
-- **Waits for `/api/v2` completion (decided).** Built on the Phase 6b `/versions` endpoints and the
-  `409` stale base, not on new RPC.
+- ~~**Waits for `/api/v2` completion (decided).**~~ Superseded 2026-12-17: names go through today's v1
+  save, stored in `vc_softwareversion.givenName` ([#2542](https://github.com/virtualcell/vcell/pull/2542)),
+  and move to `/api/v2` under [#2541](https://github.com/virtualcell/vcell/issues/2541). The build plan
+  is §12.
 - Until then, Phase 3 ships a Version History view that lists recovery versions (local) and today's
   server versions as the Model Explorer already reads them; Phase 4 adds comments and server-side changes.
 
@@ -253,7 +255,7 @@ reopen. Before clearing, the stack's last state is kept as a recovery version (�
 | **1 — undo core** ✅ | `org.vcell.client.undo` (+ unit tests), recording hook, restore path, clear rules, ShortcutsWizard UNDO/REDO, Edit menu, child-window bindings, MultiPurposeTextPanel mask fix, help page | Built 2026-12-08; checked in the running client for BioModel species add/undo/redo (§9) |
 | **2 — labels & polish** ✅ | Step names from a VCML diff (`VcmlEditDescriber`) instead of labels at each edit site; focus-order audit (`bridge.sh focusorder`); no redo icon (no toolbar buttons were added) | Built 2026-12-08; menu reads "Undo Add Reaction r0", "Undo Rename s0 to ATP" in the running client (§10) |
 | **3 — recovery versions** ✅ | Local store, retention, crash-recovery prompt, spill from byte cap, Version History view (recovery + existing server versions) | Built 2026-12-08; `kill -9` mid-edit offered recovery on restart; Version History lists, opens and compares (§11) |
-| **4 — named versions** (after `/api/v2`) | Version comment (DB), named versions in the history view, on `/api/v2` versions endpoints | Users can name, list, compare and restore versions from the document window |
+| **4 — named and record versions** (after #2542) | §12: names on save, rename, the results and stale-base prompts, thinning instead of deleting, Version History actions | Users name, rename and list versions; saving from an old version asks what Latest should be; Save no longer deletes |
 
 ## 7. Decisions
 
@@ -438,3 +440,104 @@ Open:
   crash prompt; once that window closes cleanly they wait out retention unseen.
 - Restoring a recovery version into its own window (see above), and *Not Now* asking again only at
   the next start.
+
+## 12. Phase 4 plan: named and record versions (2026-12-17; waits on #2542)
+
+**Not started. Nothing here is built until [#2542](https://github.com/virtualcell/vcell/pull/2542) is approved
+and merged, and its DDL and fill are applied.** Every step needs a version's name to be stored.
+
+### 12.1 The model
+
+- **A version is named when it has a name, and a record version when it has none.** The name lives in
+  `vc_softwareversion.givenName` and can change after the save: renamed, or removed (the version becomes a record
+  version). Existing versions get a generated label from a one-time fill (`Saved YYYY-MM-DD HH24:MI`); the desktop
+  chooses the name it suggests for new versions and need not match it.
+- **A save never changes a stored version.** Every save inserts a new version row with a new key
+  (`DbDriver.updateVersionable`); what users saw as overwriting was the client deleting the previous version after a
+  plain Save (`DeleteOldDocument`). What can change about a version is its name, its access and curation, and whether
+  it exists, and the desktop does each only through an explicit action.
+- **Latest is the newest version on a model's branch** (`versionBranchID`), by key, named or not, among the versions
+  the viewer may see. Nothing stores it; the welcome window's lists, Recent Models and the Model Explorer already
+  compute it (by date: change them to key, as `/api/v2` does). The key, from the one `newSeq` sequence, only rises
+  (prod is single-instance 19c SE2); the date is the saving pod's `new Date()` as New York wall time to the second,
+  so it ties within a second (the stale-base dialog's option 3 saves twice back to back), repeats in November's
+  1:00–2:00, and follows each pod's clock. Order versions by key everywhere, Version History included; show the date. A named version that is the newest *is* Latest; saving
+  on top of it makes a new Latest and leaves the named version as it was.
+- **Branches later.** A version saved "as its own model" is a Save As today (a new branch). `versionPRef`, unused for
+  BioModels and MathModels, can record where such a branch came from when branches are revived; out of scope here.
+
+### 12.2 Steps
+
+**A. Server: write, read and rename names** (vcell-server, vcell-rest)
+- v1 save (`saveBioModel`, `saveMathModel` and their Save As forms): an optional `givenName`, threaded through
+  `ServerDocumentManager` and `DBTopLevel` to `DbDriver.insertSoftwareVersion`
+  (`SoftwareVersionTable.getSQLValueList(KeyValue, KeyFactory, String)`). Refuse a name over 255 bytes once escaped
+  (`400`); blank is no name.
+- Read: the info queries already `LEFT OUTER JOIN` `vc_softwareversion`; add `givenName` to `BioModelInfo` and
+  `MathModelInfo` and the v1 DTOs. Adding a field is safe on the RPC wire (`docs/rpc-wire-compatibility.md`, "Safe
+  without a forced update"); accept it in `RpcWireCompatibilityTest` per that policy.
+- Rename (name, rename, remove a name): `SoftwareVersionTable.getSQLGivenNameUpdate`. Owner only; refused on Published
+  and Archived versions; a version with no `vc_softwareversion` row (saved before 2005) can't be named. **Decide
+  first:** a new `/api/v2` operation designed to [`docs/api-style-guide.md`](api-style-guide.md) (preferred: it is a
+  new capability, and transitional operations must not be extended), or a v1 stopgap tracked by #2541.
+- Tests: the save and rename paths against PostgreSQL (`@QuarkusTest`), Oracle through the existing Oracle_IT test.
+
+**B. Desktop: names on save**
+- **Save New Version** asks for a name (an `LWDialog`): pre-filled with the client's suggestion, selected and
+  focused; capped by escaped UTF-8 bytes as typed. Clearing it saves a record version.
+- **Save As** asks for the version name beside the model name.
+- **Plain Save** saves a record version and **no longer deletes the previous version**; thinning (E) takes its place.
+
+**C. Desktop: keeping old results** (replaces the "Saving the model will erase all existing simulation results"
+prompt in `CheckBeforeDelete`, on Save and on Run)
+- Asks whether to keep the old results as a named version, with a name field pre-filled, selected and focused.
+- **Keep** names the previous version (which holds the results); the user stays on the new one. **Discard** leaves it
+  a record version, thinned like any other. **Cancel** as today.
+- The low-precision variant keeps its explanation and gets the same choice.
+
+**D. Desktop: saving from a version that isn't Latest** (the stale-base dialog; §12.3)
+
+**E. Thinning instead of deleting** (replaces `DeleteOldDocument`)
+- After each save, thin the branch's record versions by age: group neighbours closer than a window that grows with
+  age (everything from the last day; one per hour for a week; one per day for a month; one per week for a year; one
+  per month after) and keep the latest of each group. No maximum count.
+- Never deleted: named versions, Latest, Published and Archived versions, branch points, versions a test suite
+  references. A delete the server refuses is skipped and logged, not shown.
+- Pure function from (versions, now) to the versions to delete, unit-tested on its own.
+
+**F. Version History** (`VersionHistoryDialog`)
+- Remove the help text. Add the search windows' filters and a Named / Record / All filter; a Latest marker; the name
+  column.
+- **Rename…**, **Remove Name…** (warns that the version can then be cleaned up), **Delete…** (confirms; names what
+  is lost). Each explicit, none on a double-click.
+- The document window's title says what the edits are based on: "Latest", or "Latest (from 'Figure 3')" once edited.
+
+**G. Latest in the welcome window and Model Explorer** (after F; may be its own PR): a version drop-down per model,
+Latest first and the default, then named versions newest first, then History… for record versions.
+
+**H. Throughout:** help pages (Version History, Saving, the new prompts) with `HelpIds` and screenshots; a
+`bridge.sh focusorder` audit of every new dialog in each of its states, 0 issues; a check on vcell-dev once the
+server image with A is there.
+
+### 12.3 The stale-base dialog (D)
+
+**When:** a save (Save, and the save before Run) whose base version is not Latest any more: the user opened an older
+version, or Latest moved since it was opened. Checked against fresh infos at save time, and again just before acting.
+
+**Form:** an `LWDialog` titled "This isn't the latest version", naming the version the edits are based on and the
+current Latest. Four radio buttons; selecting one shows its description below, and a name field or warning where it
+has one. **Continue** (default button) and **Cancel** (Escape). Default selection: option 2, which loses nothing.
+
+| Option | Description shown | Field / warning | What it does |
+|---|---|---|---|
+| 1. Save as a new model | Your work becomes a separate model; this model and its versions stay as they are. | — | The Save As flow (model name, version name). |
+| 2. Name the previous Latest, and make this work Latest | The current Latest is kept under a name; your work becomes the new Latest. | Name for the previous Latest, pre-filled, selected, focused (shown read-only if it already has a name). | Names the previous Latest (if unnamed), then saves the work as a record version on top. |
+| 3. Save this work as a named version; keep the previous Latest as Latest | Your work is kept under a name; Latest stays what it was. | Name for this work. **Warning:** "The previous Latest will be refreshed to today's date." | Saves the work with the name, then saves the previous Latest's content again on top (its base set to the new named version), so it is newest again. Unchanged parts, simulations and their results carry over; the copy gets the previous Latest's access. The original keeps its name if it had one, else becomes a record version (thinned; its content lives on in the copy). If the second save fails, say so: the named work is Latest until the user retries. |
+| 4. Make this work Latest, setting aside the previous work | Your work becomes Latest; the versions saved after the one you started from drop out of Latest. | **Warning:** "Latest will no longer include work saved after '<ancestor>' (<date>). Those versions stay in Version History until cleanup removes them." Adds "N named versions after it are kept." when there are any. | Saves the work as a record version on top; nothing is named or deleted now. Unnamed versions in between are thinned in time. |
+
+`<ancestor>` is the newest named version at or before the version the edits are based on, or "the version you
+started from (<date>)" when there is none.
+
+**Tests:** the option logic (which saves and renames, in what order) and the ancestor lookup as unit tests with a fake
+document manager; the dialog through the debug bridge (each option's description, field and warning; keyboard:
+arrows move within the radio group, Tab reaches the field, Escape cancels).
