@@ -603,11 +603,38 @@ frame.
   (a kymograph) with membrane crossings on a volume-region variable (v2 refuses those crossings).~~
   _Decided 2026-12-16 (lead architect): refused locally, no RPC call._ With the switch on, each is a
   `DataAccessException` saying what is not available for this kind of data and why: other formats (COMSOL,
-  non-spatial, unknown; `refusedSeriesFormat`); a contour selection (`CONTOUR_SELECTION_REFUSED`); crossings on a
-  variable other than a volume variable in D16 (a kymograph across a membrane) and on a volume-region variable in D4
-  (`refusedCrossings`, which suggests drawing the line inside one compartment); and a line scan of a `nonspatial` or
-  `undetermined` variable (`refusedKind`, as D15 and D16 refuse it). The kymograph shows the message in its panel, a
-  line scan in the task's error dialog. With the switch off they are RPC's, as before.
+  non-spatial, unknown; `refusedSeriesFormat`); a contour selection (`CONTOUR_SELECTION_REFUSED`); and a line scan of a
+  `nonspatial` or `undetermined` variable (`refusedKind`, as D15 and D16 refuse it). The kymograph shows the message
+  in its panel, a line scan in the task's error dialog. With the switch off they are RPC's, as before.
+- **Crossings on a volume-region variable: served from v2 in the facade** (_decided 2026-12-16, lead architect,
+  option A_; #2611). A kymograph (D16) or line scan (D4) of a volume-region variable along a line across a membrane
+  is the region values at the sampled region indexes, unadjusted: the facade does not send the crossings (v2 refuses
+  them) and makes no RPC call. No feature is lost, because RPC's crossing adjustment on region variables is an
+  **index-confusion artefact**, not a feature:
+  - A `SpatialSelectionVolume` of a volume-region variable samples **region** indexes (`getConvertedIndexFromCI` →
+    `getVolumeRegionIndex`). `resampleMeshBoundaries` then records a crossing only where a membrane's `IN_VOL` and
+    `OUT_VOL` **volume** element indexes equal the neighbouring sampled region indexes, so a crossing is recorded only
+    when a membrane among those at the crossing borders volume elements whose numbers happen to equal the two region
+    numbers on either side.
+  - On such a line `DataSetControllerImpl.adjustMembraneAdjacentVolumeValues` compares the membrane's near volume
+    index with the sampled region index; when they match it replaces the sample with `R_INSIDE`/`R_OUTSIDE`
+    extrapolated through volume indexes, otherwise it throws "couldn't match 'near' indexes". On the fixtures it
+    throws (a line scan's "Error getLineScan adjustingMembraneValues", a kymograph's `getTimeSeriesValues` error).
+  - Random lines between two compartments (seeded), counting the lines that RPC sees as crossing:
+
+    | Fixture | Volume elements, regions, membrane elements | Volume variable: crossings | Volume-region variable: lines with a crossing |
+    |---|---|---|---|
+    | MembraneFrap3D 956955326 | 9261, 2, 1158 | 252 over 157 lines | 2 of 157 |
+    | temp 1771409053 | 10201, 2, 236 | 372 over 186 lines | 1 of 186 |
+    | ezequiel23 597714292 | 225, 2, 52 | 414 over 214 lines | 0 of 214 |
+
+  - `DesktopDataFacadeEquivalenceTest.regionVariablesAcrossAMembraneAreTheRegionValuesAsRpcAnswersWithoutACoincidence`
+    checks `vcRegionVolume` on lines across a membrane on these three fixtures: where RPC records no crossing (58, 41
+    and 27 lines), the facade's kymograph and line scan equal RPC's bit for bit; on the coincidental lines (1 on
+    ezequiel23, 1 on MembraneFrap3D, none on temp, with this test's seed) RPC throws, and the facade answers RPC's
+    kymograph without the crossings. This difference is intended: the facade answers where RPC failed.
+  - Crossings on a variable of another kind (membrane, membrane region) are still refused (`refusedCrossings`); no
+    desktop selection makes them, because membrane selections carry no crossings.
 - **Served over v2 since G5 (2026-12-10, `queriesOf`):**
   - _Over one query's caps:_ a request with more than 64 series, a series of more than 65,536 points, or more
     index bytes than half the 1 MB body cap is split into several queries per window (a series into pieces of

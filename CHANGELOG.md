@@ -26,9 +26,9 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   with a message saying what is not available for this kind of data and why: a mesh with contour elements or without
   regions, a mesh of an unknown kind, the mesh of field data made from Chombo results, contour variables, point
   functions and other variables without field values, results stored in a format this version does not know, time
-  series and line scans of COMSOL or non-spatial results, contour line scans, a line scan of a nonspatial variable,
-  and a kymograph or line scan of a well-mixed (region) variable across a membrane (draw the line inside one
-  compartment). With a switch off these are read over RPC as before. (Lead architect, 2026-12-16, superseding CD-20;
+  series and line scans of COMSOL or non-spatial results, contour line scans, and a line scan of a nonspatial
+  variable. A kymograph or line scan of a well-mixed (region) variable across a membrane now shows the region values;
+  over RPC it failed on the rare lines where it detected a crossing. With a switch off these are read over RPC as before. (Lead architect, 2026-12-16, superseding CD-20;
   plan §5.1.1 G2, G5)
 
 ## [8.3.15.01] - 2026-12-16
