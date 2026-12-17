@@ -212,15 +212,7 @@ public class SimulationDataV2FacadeRareEdgesTest {
                     SimulationDataV2Facade.refusedSeriesFormat(format, SimulationDataV2Facade.LINE_SCANS_OF_THESE_RESULTS),
                     "getLineScan C", Switch.TIME_SERIES));
         }
-        // 4. crossings on a region variable: D16 (a kymograph across a membrane) and D4 (a volume-region variable)
-        cases.add(new Case("D16 crossings on a volume-region variable", SimulationDataV2FacadeRareEdgesTest::finiteVolume,
-                f -> f.getTimeSeriesValues(null, SimulationDataV2FacadeTest.ID, series("R", new int[][]{{-1, 0}})),
-                SimulationDataV2Facade.refusedCrossings(SimulationDataV2Facade.KYMOGRAPH, "R", VariableKind.VOLUME_REGION),
-                "getTimeSeriesValues", Switch.TIME_SERIES));
-        cases.add(new Case("D4 crossings on a volume-region variable", SimulationDataV2FacadeRareEdgesTest::finiteVolume,
-                f -> f.getLineScan(null, SimulationDataV2FacadeTest.ID, "R", 0.5, crossingLine(VariableType.VOLUME_REGION)),
-                SimulationDataV2Facade.refusedCrossings(SimulationDataV2Facade.LINE_SCAN, "R", VariableKind.VOLUME_REGION),
-                "getLineScan R", Switch.TIME_SERIES));
+        // 4. crossings on a volume-region variable: served from v2, unadjusted (option A; tests below)
         cases.add(new Case("D4 a contour selection", SimulationDataV2FacadeRareEdgesTest::finiteVolume,
                 f -> f.getLineScan(null, SimulationDataV2FacadeTest.ID, "C", 0.5, contour()),
                 SimulationDataV2Facade.CONTOUR_SELECTION_REFUSED, "getLineScan C", Switch.TIME_SERIES));
@@ -384,6 +376,64 @@ public class SimulationDataV2FacadeRareEdgesTest {
             c.call().on(g);
             assertEquals(List.of(c.rpcCall()), rpc2.calls, c.name() + ", master switch off");
         }
+    }
+
+    /** The finite volume result with every switch on, its v2 time series answering 100 * index + time index. */
+    SimulationDataV2Facade servedRegion(Rpc rpc, FakeV2 v2) {
+        finiteVolume(v2);
+        SimulationDataV2FacadeTest t = new SimulationDataV2FacadeTest();
+        t.serveTimeSeries();
+        v2.timeSeries = t.v2.timeSeries;
+        return everySwitchOn(rpc, v2);
+    }
+
+    /**
+     * Option A (lead architect, 2026-12-16): a kymograph (D16) of a volume-region variable across a membrane is the
+     * region values over v2, its crossings not sent, no RPC call. Hand-computed: the fake answers 100 * index + time
+     * index, so region 0 is 0, 1, 2 and region 1 is 100, 101, 102 at t = 0, 0.5, 1.
+     */
+    @Test
+    public void aKymographOfAVolumeRegionVariableAcrossAMembraneIsItsRegionValues() throws Exception {
+        Rpc rpc = new Rpc();
+        FakeV2 v2 = new FakeV2();
+        SimulationDataV2Facade f = servedRegion(rpc, v2);
+        org.vcell.util.document.TSJobResultsNoStats r = (org.vcell.util.document.TSJobResultsNoStats)
+                f.getTimeSeriesValues(null, SimulationDataV2FacadeTest.ID, series("R", new int[][]{{-1, 0}}));
+        org.junit.jupiter.api.Assertions.assertArrayEquals(
+                new double[][]{{0.0, 0.5, 1.0}, {0, 1, 2}, {100, 101, 102}}, r.getTimesAndValues(0));
+        org.vcell.api.dto.data.TimeSeriesQuery q = (org.vcell.api.dto.data.TimeSeriesQuery) v2.timeSeriesQueries.get(0);
+        org.junit.jupiter.api.Assertions.assertNull(
+                ((org.vcell.api.dto.data.IndexPoints) q.series().get(0).points()).crossingMembraneIndices());
+        assertEquals(List.of(), rpc.calls);
+    }
+
+    /**
+     * Option A: a line scan (D4) of a volume-region variable across a membrane is the region values at the sampled
+     * region indexes, its crossings not sent, no RPC call. Hand-computed: the fake answers 10 * index per sample.
+     */
+    @Test
+    public void aLineScanOfAVolumeRegionVariableAcrossAMembraneIsItsRegionValues() throws Exception {
+        Rpc rpc = new Rpc();
+        FakeV2 v2 = new FakeV2();
+        finiteVolume(v2);
+        v2.timeSeries = q -> {
+            org.vcell.api.dto.data.LineScanQuery query = (org.vcell.api.dto.data.LineScanQuery) q;
+            return Reply.ok(new org.vcell.api.dto.data.LineScan(query.variable(), VariableKind.VOLUME_REGION,
+                    query.timeIndex(), TIMES.get(query.timeIndex()),
+                    query.samples().indices().stream().map(i -> 10.0 * i).toList()), null);
+        };
+        SpatialSelectionVolume line = crossingLine(VariableType.VOLUME_REGION);
+        line.setMesh(SimulationDataV2FacadeTest.mesh());
+        SpatialSelection.SSHelper h = line.getIndexSamples(0.0, 1.0);
+        cbit.plot.PlotData plot = everySwitchOn(rpc, v2).getLineScan(null, SimulationDataV2FacadeTest.ID, "R", 0.5,
+                crossingLine(VariableType.VOLUME_REGION));
+        org.vcell.api.dto.data.LineScanQuery q = (org.vcell.api.dto.data.LineScanQuery) v2.timeSeriesQueries.get(0);
+        assertEquals(Arrays.stream(h.getSampledIndexes()).boxed().toList(), q.samples().indices(), "region indexes");
+        org.junit.jupiter.api.Assertions.assertNull(q.samples().crossingMembraneIndices(), "no crossings sent");
+        org.junit.jupiter.api.Assertions.assertArrayEquals(Arrays.stream(h.getSampledIndexes()).mapToDouble(i -> 10.0 * i)
+                .toArray(), plot.getDependent());
+        org.junit.jupiter.api.Assertions.assertArrayEquals(h.getWorldCoordinateLengths(), plot.getIndependent());
+        assertEquals(List.of(), rpc.calls);
     }
 
     /** The precondition of the crossing cases: the line does cross a membrane of the mesh. */

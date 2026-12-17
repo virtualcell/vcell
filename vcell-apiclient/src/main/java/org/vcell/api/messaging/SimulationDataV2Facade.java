@@ -173,12 +173,17 @@ import cbit.vcell.solvers.CartesianMeshChombo;
  *       of field data made from Chombo results, {@link #CHOMBO_FIELD_DATA_MESH_REFUSED};</li>
  *   <li>D5, D15, D13, D16 and D4 of a results format this client does not know, {@link #refusedUnknownFormat}, and D16
  *       and D4 of non-spatial and COMSOL results, {@link #refusedSeriesFormat};</li>
- *   <li>D16 crossings on a variable other than a volume variable (a kymograph across a membrane) and D4 crossings on a
- *       volume-region variable, {@link #refusedCrossings}; a D4 contour selection, {@link #CONTOUR_SELECTION_REFUSED};</li>
+ *   <li>D16 crossings on a variable other than a volume or volume-region variable (no desktop selection makes one),
+ *       {@link #refusedCrossings}; a D4 contour selection, {@link #CONTOUR_SELECTION_REFUSED};</li>
  *   <li>field data asked for the 3D viewer's data or non-spatial results with their group on (no endpoints under
  *       {@code {fd}}; no desktop caller asks), {@link #FIELD_DATA_VIEWER_DATA_REFUSED},
  *       {@link #FIELD_DATA_NON_SPATIAL_REFUSED}.</li>
  * </ul>
+ * Served, not refused (lead architect, 2026-12-16, option A): D16 and D4 crossings on a volume-region variable (a
+ * well-mixed species' kymograph or line scan across a membrane) are dropped, and the region values are read from v2
+ * unadjusted. RPC's adjustment there compares the membrane's volume indexes with the selection's region indexes: it
+ * fires only where the numbers happen to coincide, so on nearly every line RPC answered the same unadjusted values, and
+ * on the rest it threw (docs/api-v2-time-series-design.md §6.3a).
  * The facade decides from the cached {@code DatasetInfo} (its {@code format}, a variable's {@code kind} and
  * {@code functionOrigin}, the mesh's {@code kind}), and for an unsupported mesh from the server's {@code 400}.
  *
@@ -1823,8 +1828,8 @@ public final class SimulationDataV2Facade {
      * DataJobEvents and a cancel between windows (TS-5); a job RPC could not finish in its 120 s refused with RPC's
      * text. Finite-volume, Chombo and moving-boundary results ({@link #TIME_SERIES_FORMATS}). A request over one query's
      * caps is split into several queries, and region-variable statistics are computed here from v2 values (G5,
-     * {@link #queriesOf}). Other formats, contour selections and crossings on a region variable are refused here with no
-     * RPC call (lead architect, 2026-12-16).
+     * {@link #queriesOf}). Other formats and contour selections are refused here with no RPC call, and crossings on a
+     * volume-region variable are dropped, its region values read unadjusted (lead architect, 2026-12-16).
      */
 
     /**
@@ -1902,7 +1907,6 @@ public final class SimulationDataV2Facade {
     static final String TIME_SERIES_OF_THESE_RESULTS = "Time series of these results are";
     static final String LINE_SCANS_OF_THESE_RESULTS = "Line scans of these results are";
     static final String KYMOGRAPH = "A kymograph";
-    static final String LINE_SCAN = "A line scan";
 
     /**
      * D5, D15, D13, D16 and D4 of results whose {@code format} this client does not know ({@code unknown}: a value a
@@ -1967,8 +1971,9 @@ public final class SimulationDataV2Facade {
     }
 
     /**
-     * D16 (a kymograph) and D4 (a line scan) along a line that crosses a membrane, of a variable other than a volume
-     * variable: v2 adjusts the values beside a membrane for volume variables only, and refuses the rest.
+     * D16 (a kymograph) along a line that crosses a membrane, of a variable other than a volume or volume-region variable
+     * (no desktop selection makes one: membrane selections carry no crossings): v2 adjusts the values beside a membrane
+     * for volume variables only. A volume-region variable's crossings are dropped instead (its region values).
      */
     static String refusedCrossings(String what, String variable, VariableKind kind) {
         return what + " of '" + variable + "', a " + kind.value() + " variable, across a membrane is not available "
@@ -2061,17 +2066,22 @@ public final class SimulationDataV2Facade {
         if (spec.isCalcTimeStats()) {
             throw new DataAccessException(TIME_STATISTICS_REFUSED);
         }
-        if (spec.getCrossingMembraneIndices() != null) {
-            for (int v = 0; v < spec.getVariableNames().length; v++) {
-                int[] crossings = spec.getCrossingMembraneIndices()[v];
-                VariableKind kind = kindOf(info, outputContext, spec.getVariableNames()[v]);
-                if (crossings != null && java.util.Arrays.stream(crossings).anyMatch(c -> c >= 0)
-                        && kind != VariableKind.VOLUME) {
-                    // v2 refuses crossings on a region variable (as getLineScan): refused, no RPC call (a kymograph
-                    // across a membrane; lead architect, 2026-12-16)
-                    trace.done("refused: crossings on a " + kind.value() + " variable");
-                    throw new DataAccessException(refusedCrossings(KYMOGRAPH, spec.getVariableNames()[v], kind));
-                }
+        int[][] crossings = spec.getCrossingMembraneIndices() == null ? null : spec.getCrossingMembraneIndices().clone();
+        for (int v = 0; crossings != null && v < crossings.length; v++) {
+            if (crossings[v] == null || java.util.Arrays.stream(crossings[v]).noneMatch(c -> c >= 0)) {
+                continue;
+            }
+            VariableKind kind = kindOf(info, outputContext, spec.getVariableNames()[v]);
+            if (kind == VariableKind.VOLUME_REGION) {
+                // a well-mixed kymograph across a membrane: its values are the region values, unadjusted (lead
+                // architect, 2026-12-16, option A). RPC's adjustment here is an index-confusion artefact: the
+                // selection samples region indexes, which only coincide with the membrane's volume indexes (time-series
+                // design §6.3a); v2 refuses these crossings, so they are not sent
+                crossings[v] = null;
+            } else if (kind != VariableKind.VOLUME) {
+                // no desktop selection gives crossings to another kind (membrane selections carry none)
+                trace.done("refused: crossings on a " + kind.value() + " variable");
+                throw new DataAccessException(refusedCrossings(KYMOGRAPH, spec.getVariableNames()[v], kind));
             }
         }
         requireArrow();
@@ -2093,7 +2103,7 @@ public final class SimulationDataV2Facade {
         for (int v = 0; v < names.length; v++) {
             kinds[v] = kindOf(info, outputContext, names[v]);
         }
-        List<Query> queries = queriesOf(spec, indices, kinds, functions);
+        List<Query> queries = queriesOf(spec, crossings, indices, kinds, functions);
         long work = 0;
         long result = 0;
         boolean hasFunctions = false;
@@ -2154,7 +2164,7 @@ public final class SimulationDataV2Facade {
                     } else {
                         SimulationDataClient.Answer<TimeSeries> answer = v2.query(key.fieldData(), key.id(),
                                 key.jobIndex(), SimulationDataClient.TIME_SERIES,
-                                query.timeSeriesQuery(names, indices, spec.getCrossingMembraneIndices(), slice, meshId,
+                                query.timeSeriesQuery(names, indices, crossings, slice, meshId,
                                         functions),
                                 ArrowStream.MEDIA_TYPE, TimeSeriesMapper::timeSeriesFromArrow);
                         trace.request(answer.wireBytes());
@@ -2292,9 +2302,8 @@ public final class SimulationDataV2Facade {
      * statistics v2 does not compute: its values are read as a time series and its statistics computed here, as RPC
      * computes them ({@link #spaceStatistics}).
      */
-    static List<Query> queriesOf(org.vcell.util.document.TimeSeriesJobSpec spec, int[][] indices, VariableKind[] kinds,
-                                 List<org.vcell.api.dto.data.FunctionDefinition> functions) {
-        int[][] crossings = spec.getCrossingMembraneIndices();
+    static List<Query> queriesOf(org.vcell.util.document.TimeSeriesJobSpec spec, int[][] crossings, int[][] indices,
+                                 VariableKind[] kinds, List<org.vcell.api.dto.data.FunctionDefinition> functions) {
         long budget = QUERY_BODY_BUDGET;
         List<Piece> seriesPieces = new ArrayList<>();
         List<Long> seriesBytes = new ArrayList<>();
@@ -2628,7 +2637,8 @@ public final class SimulationDataV2Facade {
      * samples sent to {@code line-scan/query}, and {@code PlotData(distances, values)} back (TS-4). Refused with no RPC
      * call (lead architect, 2026-12-16): a contour selection ({@link #CONTOUR_SELECTION_REFUSED}), results of another
      * format ({@link #refusedSeriesFormat}), a {@code nonspatial} or {@code undetermined} variable ({@link #refusedKind},
-     * as D15 and D16), and crossings on a volume-region variable ({@link #refusedCrossings}).
+     * as D15 and D16). Crossings on a volume-region variable are not sent: its region values, unadjusted (option A,
+     * 2026-12-16; RPC's adjustment there is an index-confusion artefact).
      */
     public cbit.plot.PlotData getLineScan(OutputContext outputContext, VCDataIdentifier id, String variable, double time,
                                           cbit.vcell.simdata.SpatialSelection selection) throws DataAccessException {
@@ -2692,10 +2702,12 @@ public final class SimulationDataV2Facade {
         LineScanMapper.checkSelection(type, helper.getVariableType());
         if (volume && kind != VariableKind.VOLUME && helper.getMembraneIndexesInOut() != null
                 && java.util.Arrays.stream(helper.getMembraneIndexesInOut()).anyMatch(c -> c >= 0)) {
-            // v2 refuses crossings on a volume-region variable (the adjustment compares element indexes): refused, no
-            // RPC call (lead architect, 2026-12-16)
-            trace.done("refused: crossings on a " + kind.value() + " variable");
-            throw new DataAccessException(refusedCrossings(LINE_SCAN, variable, kind));
+            // a volume-region variable (the only other kind a volume selection takes): its region values, unadjusted
+            // (lead architect, 2026-12-16, option A). RPC's adjustment compares the membrane's volume indexes with the
+            // selection's region indexes, an artefact (time-series design §6.3a); v2 refuses these crossings
+            trace.note("crossings on a " + kind.value() + " variable not sent: region values unadjusted");
+            helper = new cbit.vcell.simdata.SpatialSelection.SSHelper(helper.getSampleCoordinates(),
+                    helper.getSampledIndexes(), helper.getVariableType(), null);
         }
         String meshId = info.meshes().get(0).meshId();
         for (int attempt = 0; ; attempt++) {

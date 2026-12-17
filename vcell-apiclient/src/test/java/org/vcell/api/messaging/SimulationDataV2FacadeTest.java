@@ -2182,11 +2182,12 @@ public class SimulationDataV2FacadeTest {
     }
 
     /**
-     * Review finding 3: a kymograph of a region variable across a membrane (crossings v2 refuses) is refused with no RPC
-     * call (2026-12-16; it was RPC's); without a crossing it is v2's (the control).
+     * Review finding 3, then option A (lead architect, 2026-12-16): a kymograph of a volume-region variable across a
+     * membrane is read from v2 with its crossings dropped, the region values unadjusted (RPC's adjustment there is an
+     * index-confusion artefact); no RPC call. The same series without a crossing is the same query (the control).
      */
     @Test
-    public void crossingsOnARegionVariableAreRefusedWithoutRpc() throws Exception {
+    public void crossingsOnARegionVariableAreDroppedAndItsValuesReadFromV2() throws Exception {
         serveMesh(mesh(), "mv1");
         serveTimeSeries();
         List<DatasetVariable> withRegion = new ArrayList<>(VARIABLES);
@@ -2195,17 +2196,19 @@ public class SimulationDataV2FacadeTest {
                 withRegion, new DatasetOutputs(true, false), 2, List.of(0.0, 0.0, 0.0), List.of(3.0, 1.0, 1.0), "um",
                 List.of(new MeshSummary("0", MeshKind.CARTESIAN, 0, 2))), INFO_TAG);
         SimulationDataV2Facade f = timeSeriesFacade();
-        DataAccessException e = assertThrows(DataAccessException.class, () -> f.getTimeSeriesValues(null, ID,
-                new org.vcell.util.document.TimeSeriesJobSpec(new String[]{"R"}, new int[][]{{0, 1}}, new int[][]{{-1, 0}},
-                        0.0, 1, 1.0, BACKGROUND)));
-        assertEquals(SimulationDataV2Facade.refusedCrossings(SimulationDataV2Facade.KYMOGRAPH, "R", VariableKind.VOLUME_REGION),
-                e.getMessage());
+        org.vcell.util.document.TSJobResultsNoStats crossed = (org.vcell.util.document.TSJobResultsNoStats)
+                f.getTimeSeriesValues(null, ID, new org.vcell.util.document.TimeSeriesJobSpec(new String[]{"R"},
+                        new int[][]{{0, 1}}, new int[][]{{-1, 0}}, 0.0, 1, 1.0, BACKGROUND));
+        // the fake answers 100 * index + time index: region 0 then region 1, at times 0, 0.5, 1
+        assertArrayEquals(new double[][]{{0.0, 0.5, 1.0}, {0, 1, 2}, {100, 101, 102}}, crossed.getTimesAndValues(0));
+        org.vcell.api.dto.data.TimeSeriesQuery sent = (org.vcell.api.dto.data.TimeSeriesQuery) v2.timeSeriesQueries.get(0);
+        assertNull(((org.vcell.api.dto.data.IndexPoints) sent.series().get(0).points()).crossingMembraneIndices(),
+                "no crossings sent");
+        org.vcell.util.document.TSJobResultsNoStats plain = (org.vcell.util.document.TSJobResultsNoStats)
+                f.getTimeSeriesValues(null, ID, new org.vcell.util.document.TimeSeriesJobSpec(new String[]{"R"},
+                        new int[][]{{0, 1}}, new int[][]{{-1, -1}}, 0.0, 1, 1.0, BACKGROUND));
+        assertArrayEquals(crossed.getTimesAndValues(0), plain.getTimesAndValues(0), "control: as without a crossing");
         assertEquals(List.of(), rpc.calls);
-        assertEquals(List.of(), v2.timeSeriesQueries);
-        f.getTimeSeriesValues(null, ID, new org.vcell.util.document.TimeSeriesJobSpec(new String[]{"R"},
-                new int[][]{{0, 1}}, new int[][]{{-1, -1}}, 0.0, 1, 1.0, BACKGROUND));
-        assertEquals(List.of(), rpc.calls);
-        assertEquals(1, v2.timeSeriesQueries.size(), "no crossing: v2's");
     }
 
     /**
