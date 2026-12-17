@@ -898,6 +898,22 @@ time to a downloaded file (request to file on disk); budget: v2 end-to-end ≤ 1
 streamed download replace the RPC reply and the web-server fetch). A miss goes to the lead architect with the
 numbers.
 
+**Status 2026-12-17 (dev 8.3.15.01): not measured yet, neither part.** So neither the post-processing switch (PP-7)
+nor the exports switch (G7) has met this gate.
+
+- **Exports.** X1 and RPC `makeRemoteFile` are signed-in only (§4.6), so the run needs a signed-in session. Steps:
+  as a linked user on dev, for one small public result (a finite-volume run of ~10⁴-10⁵ elements and ≤ 100 times),
+  one export per routed format (CSV, HDF5, NRRD, UCD, VTK, PLY) through the desktop with
+  `vcell.desktop.dataV2.exports` off, then on (debug bridge, `tools/debug-bridge/`), timing request to file on disk;
+  compare the two files as §7.2 does; 6 formats × 2 paths × 3 reps = 36 exports, one at a time. Each creates a file
+  under `/exportdir` (RPC) or `/exportdir-v2` (v2) through the normal API only.
+- **Post-processing (P1-P3 against RPC D18).** Both sides are readable signed out (`doDataOperation` is on the guest
+  allowlist, PP-6), but **no fixture is named**: step 1's post-processing counts were deferred to step 10, and finding
+  a public result with a post-processing file would be a storage scan, which this soak does not do. It also needs a
+  harness kind (P1-P3 against `doDataOperation`'s three operations) in `LiveThinV2SoakMeasurementTest`. Steps: the
+  builder names 2-3 public results with a post-processing file (a small one and one with many times, e.g. a
+  VirtualFRAP run), then 20 reps each way.
+
 ## 8. Build steps
 
 Each is one PR unless noted. Server first; the desktop after a dev soak.

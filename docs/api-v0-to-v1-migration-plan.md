@@ -924,15 +924,16 @@ with a release-candidate (RC) cut about Dec 29. What it holds for, what it aims 
 
 | Group | Item | Owner / state |
 |---|---|---|
-| (a) prerequisites held for the release | `RELEASING.md` item 4, the event-volume measurement | the main session |
+| (a) prerequisites held for the release | `RELEASING.md` item 4, the event-volume measurement | the main session. **Not measured** as of 2026-12-17: needs a signed-in 100-job scan, a dev sched setting change and a `vc_eventlog` count (steps and query in run-control §5.4) |
 | | Oracle session headroom (prod's vcell-rest about 84–85 sessions, plus dev's about 53) | Jim / DBA |
 | | Stage rehearsal, about Dec 30 | the main session, with Jim's OK |
-| | The 3D viewer data B4 located-samples p95 fix (§9.1 of the 3D viewer data design) | in progress |
-| | The signed-in FEniCSx re-measurement after the next dev release | the main session, with a token from Jim |
-| | The NS-7 re-measurement of the 173 MB and 612 MB `.ida` reads, after #2505 is released | the main session |
+| | The 3D viewer data B4 located-samples p95 fix (§9.1 of the 3D viewer data design) | fix built (#2515, in 8.3.10.01); re-measurement **not done** as of 2026-12-17 on 8.3.15.01: needs a signed-in session (the next row) |
+| | The signed-in FEniCSx re-measurement after the next dev release | the main session, with a token from Jim. **Not measured** as of 2026-12-17 (8.3.15.01): sim 326268289 is private and no public bundle exists; steps in the 3D viewer data design §9.1 |
+| | The NS-7 re-measurement of the 173 MB and 612 MB `.ida` reads, after #2505 is released | **done, pass: measured 2026-12-17 on 8.3.15.01.** v2 p50/p95 133/206 ms vs RPC 176/316 ms (173 MB) and 325/577 vs 457/1,139 ms (612 MB); gzip 0.94 and 0.90 × RPC; bit-equal (non-spatial design §7.3) |
 | | The RC cut, about Dec 29 | the main session, with Jim's OK for prod |
 | | Prod's `viewerData` setting, decided at the RC (D-25 point 7). _2026-12-10:_ decided Dec 22–26 with every other group's switch (§5.1.1) | Jim |
 | | The time-series desktop switch's default. _2026-12-10:_ decided Dec 22–26 (§5.1.1) | Jim |
+| | _Added 2026-12-17:_ the dev measurements the other switches' designs require (measured 2026-12-17 on 8.3.15.01 where anonymous reads allowed) | **Time series (TS §6.4): not met**, v2 alone measured signed out (RPC D16/D4 refuse the guest); found: a whole-window time plot of a large result is over the work cap even signed in (the facade splits it), a cold window can hit the 30 s storage timeout, and signed-out splits meet the anonymous rate limit (time-series design §7.3). **Post-processing and exports (exports design §7.4): not measured** (exports need sign-in; post-processing needs a named fixture). **Non-spatial D7/D8: not measured** (signed-in, private SpringSaLaD run). Non-spatial D6/D25: within budget |
 | | Q-12 reach (#2510): merges now and ships with the RC (Jim, 2026-12-09) | done: #2510 merged 2026-12-10 (in 8.3.11.01) |
 | | The Chombo mesh read over v2 whatever the `viewerData` switch, keeping signed-out Chombo viewing (Jim, 2026-12-09) | built: #2520 (`SimulationDataV2Facade.chomboMesh`, in 8.3.10.01) |
 | (b) aimed at Jan 5, not held | the non-spatial desktop switch (NS-6), starting now; the time-series desktop switch (TS-9), after #2511; the post-processing switch (PP-7) | built (2026-12-16): NS-6 (#2521, gate #2522), TS-9 (#2528, #2553), PP-7 (#2554, in 8.3.13.01); prod's settings Dec 22–26 |
