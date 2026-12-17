@@ -174,14 +174,17 @@ import cbit.vcell.solvers.CartesianMeshChombo;
  *   <li>D5, D15, D13, D16 and D4 of a results format this client does not know, {@link #refusedUnknownFormat}, and D16
  *       and D4 of non-spatial and COMSOL results, {@link #refusedSeriesFormat};</li>
  *   <li>D16 crossings on a variable other than a volume variable (a kymograph across a membrane) and D4 crossings on a
- *       volume-region variable, {@link #refusedCrossings}; a D4 contour selection, {@link #CONTOUR_SELECTION_REFUSED}.</li>
+ *       volume-region variable, {@link #refusedCrossings}; a D4 contour selection, {@link #CONTOUR_SELECTION_REFUSED};</li>
+ *   <li>field data asked for the 3D viewer's data or non-spatial results with their group on (no endpoints under
+ *       {@code {fd}}; no desktop caller asks), {@link #FIELD_DATA_VIEWER_DATA_REFUSED},
+ *       {@link #FIELD_DATA_NON_SPATIAL_REFUSED}.</li>
  * </ul>
  * The facade decides from the cached {@code DatasetInfo} (its {@code format}, a variable's {@code kind} and
  * {@code functionOrigin}, the mesh's {@code kind}), and for an unsupported mesh from the server's {@code 400}.
  *
  * <p><b>What stays on RPC</b>: every method with its switch off (as before), and every identifier but a
- * {@link VCSimulationDataIdentifier} and an {@link ExternalDataIdentifier} of exactly those classes. Of those, two kinds
- * exist, and neither reaches this facade from the desktop (checked 2026-12-16):
+ * {@link VCSimulationDataIdentifier} and an {@link ExternalDataIdentifier} (with a key) of exactly those classes. None of
+ * the others reaches this facade from the desktop (checked 2026-12-16):
  * <ul>
  *   <li>{@code MergedDataInfo} (merged datasets, DM-16): the desktop builds one only in Virtual FRAP
  *       ({@code FRAPStudyPanel}, {@code FRAPStudy}), over {@code LocalWorkspace.getVCDataManager()}, a
@@ -192,8 +195,10 @@ import cbit.vcell.solvers.CartesianMeshChombo;
  *       naming, inside the service) and the admin reclaim tools; no desktop code builds one: the viewers read the
  *       {@code VCSimulationDataIdentifier} they build themselves ({@code ClientRequestManager.getDataViewerController},
  *       {@code SimulationJob.getVCDataIdentifier}).</li>
+ *   <li>{@code ClientSimManager.LocalVCSimulationDataIdentifier} (a local run's results): read over a local
+ *       {@code DataSetControllerImpl} through {@code LocalDataSetControllerProvider}, never the remote one.</li>
  * </ul>
- * Both go to RPC here, as before, should one ever arrive.
+ * Each goes to RPC here, as before, should one ever arrive.
  *
  * <p><b>No RPC fallback and no capability check</b> (plan D-25). A v2 failure, a transport failure, a timeout, a
  * {@code 5xx}, a {@code 503}, a {@code 401} or a {@code 400}, is reported as a {@link DataAccessException} and never
@@ -1247,12 +1252,16 @@ public final class SimulationDataV2Facade {
     // ------------------------------------------------------------------ the 3D viewer's data (V1-V3, B1-B4, M1)
 
     /** The dataset over v2 for the 3D viewer data group: a simulation's, with both switches on; else null (RPC). */
-    private DatasetKey viewerDataset(VCDataIdentifier id) {
+    private DatasetKey viewerDataset(VCDataIdentifier id) throws DataAccessException {
         if (!viewerData.getAsBoolean()) {
             return null;
         }
         DatasetKey key = v2Dataset(id);
-        return key == null || key.fieldData() ? null : key;   // no VTU or bundle endpoints under {fd}
+        if (key != null && key.fieldData()) {
+            // no VTU or bundle endpoints under {fd}: refused, no RPC call (2026-12-16; no desktop caller asks)
+            throw new DataAccessException(FIELD_DATA_VIEWER_DATA_REFUSED);
+        }
+        return key;
     }
 
     private static void refuseOutputFunctions(OutputContext outputContext) throws DataAccessException {
@@ -1589,12 +1598,16 @@ public final class SimulationDataV2Facade {
     // ------------------------------------------------------------------ non-spatial results (D6, D7, D8, D25)
 
     /** The dataset over v2 for the non-spatial group: a simulation's, with both switches on; else null (RPC). */
-    private DatasetKey nonSpatialDataset(VCDataIdentifier id) {
+    private DatasetKey nonSpatialDataset(VCDataIdentifier id) throws DataAccessException {
         if (!nonSpatial.getAsBoolean()) {
             return null;
         }
         DatasetKey key = v2Dataset(id);
-        return key == null || key.fieldData() ? null : key;   // no tables, trajectory or species under {fd}
+        if (key != null && key.fieldData()) {
+            // no tables, trajectory or species under {fd}: refused, no RPC call (2026-12-16; no desktop caller asks)
+            throw new DataAccessException(FIELD_DATA_NON_SPATIAL_REFUSED);
+        }
+        return key;
     }
 
     /** {@code info.outputs}, or none: an older server's {@code info} may lack it. */
@@ -1865,6 +1878,19 @@ public final class SimulationDataV2Facade {
     /** D5 of field data made from Chombo results: M1 serves a simulation's Chombo mesh only, none under {@code {fd}}. */
     static final String CHOMBO_FIELD_DATA_MESH_REFUSED = "The mesh of this field data is not available for this kind "
             + "of data: VCell does not show the mesh of field data made from Chombo (embedded boundary) results.";
+
+    /**
+     * The 3D viewer's VTU and FEniCSx bundle data (D9-D12, D21-D23) of field data, with the group on: v2 has no such
+     * endpoints under {@code {fd}}, and the desktop's 3D viewer opens simulations only ({@code FieldViewerServer}).
+     */
+    static final String FIELD_DATA_VIEWER_DATA_REFUSED = "The 3D viewer's data is not available for this kind of data: "
+            + "field data has no VTU or FEniCSx results.";
+
+    /**
+     * D6-D8 and D25 of field data, with the group on: field data is spatial; it has no ODE, Langevin or NFSim results.
+     */
+    static final String FIELD_DATA_NON_SPATIAL_REFUSED = "Non-spatial results are not available for this kind of "
+            + "data: field data is spatial, and has no ODE, Langevin or NFSim results.";
 
     /** D4 of a contour selection: no desktop code builds one, and contour elements are no longer read (FM §3). */
     static final String CONTOUR_SELECTION_REFUSED = "A line scan along a contour is not available for this kind of "
@@ -2628,6 +2654,11 @@ public final class SimulationDataV2Facade {
             throw new DataAccessException(refusedSeriesFormat(info.format(), LINE_SCANS_OF_THESE_RESULTS));
         }
         DatasetVariable stored = FieldValuesMapper.variableOf(info, variable);
+        if (stored != null && REFUSED_KINDS.contains(stored.kind())) {
+            // the description may predate a re-run that writes the variable with a served kind: refuse on a fresh one
+            info = info(key, Revalidate.ALWAYS, trace);
+            stored = FieldValuesMapper.variableOf(info, variable);
+        }
         if (stored != null && REFUSED_KINDS.contains(stored.kind())) {
             // as D15 and D16 (G2 item 1): no line scan of a nonspatial or undetermined variable
             trace.done("refused: a " + stored.kind().value() + " variable");

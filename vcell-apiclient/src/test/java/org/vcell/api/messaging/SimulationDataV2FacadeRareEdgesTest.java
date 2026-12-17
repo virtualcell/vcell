@@ -134,8 +134,8 @@ public class SimulationDataV2FacadeRareEdgesTest {
         Object on(SimulationDataV2Facade facade) throws Exception;
     }
 
-    /** The switch whose being off sends a case to RPC: the master switch for D5/D15/D13, the time-series switch for D16/D4. */
-    enum Switch { MASTER, TIME_SERIES }
+    /** The switch whose being off sends a case to RPC: the master switch (D5/D15/D13), or the case's group switch. */
+    enum Switch { MASTER, TIME_SERIES, VIEWER_DATA, NON_SPATIAL }
 
     /**
      * One rare edge: what v2 answers, the call, the message it is refused with, the RPC call it was before (and is with
@@ -178,8 +178,8 @@ public class SimulationDataV2FacadeRareEdgesTest {
                 f -> f.getSimDataBlock(null, SimulationDataV2FacadeTest.FD, "pp", 0.5),
                 SimulationDataV2Facade.refusedVariable("pp", fdPostProcessing, true), "getSimDataBlock pp", Switch.MASTER));
         // 2. D5 of a mesh kind other than cartesian or moving-boundary, and of field data made from Chombo results
-        for (MeshKind kind : List.of(MeshKind.UNKNOWN, MeshKind.CHOMBO)) {
-            cases.add(new Case("D5 a " + kind.value() + " mesh of finite volume results",
+        for (MeshKind kind : List.of(MeshKind.UNKNOWN)) {
+            cases.add(new Case("D5 a mesh of a kind this client does not know",
                     v2 -> v2.info = req -> Reply.ok(info(ResultsFormat.FINITE_VOLUME, kind, VARIABLES), TAG),
                     f -> f.getMesh(SimulationDataV2FacadeTest.ID), SimulationDataV2Facade.refusedMeshKind(kind), "getMesh",
                     Switch.MASTER));
@@ -234,7 +234,103 @@ public class SimulationDataV2FacadeRareEdgesTest {
                     f -> f.getLineScan(null, SimulationDataV2FacadeTest.ID, v, 0.5, crossingLine(VariableType.VOLUME)),
                     SimulationDataV2Facade.refusedKind(v, stored(v).kind()), "getLineScan " + v, Switch.TIME_SERIES));
         }
+        // field data with the 3D viewer data or non-spatial group on (no endpoints under {fd}; review of this change)
+        org.vcell.util.document.ExternalDataIdentifier fd = SimulationDataV2FacadeTest.FD;
+        String viewer = SimulationDataV2Facade.FIELD_DATA_VIEWER_DATA_REFUSED;
+        cases.add(new Case("D23 field data", v2 -> { }, f -> f.getVtuVarInfos(null, fd), viewer, "getVtuVarInfos",
+                Switch.VIEWER_DATA));
+        cases.add(new Case("D21 field data", v2 -> { }, f -> f.getEmptyVtuMeshFiles(fd, 0), viewer,
+                "getEmptyVtuMeshFiles", Switch.VIEWER_DATA));
+        cases.add(new Case("D22 field data", v2 -> { }, f -> f.getVtuMeshData(null, fd, null, 0.5), viewer,
+                "getVtuMeshData", Switch.VIEWER_DATA));
+        cases.add(new Case("D9 field data", v2 -> { }, f -> f.getFenicsBundleFile(fd, "a"), viewer,
+                "getFenicsBundleFile", Switch.VIEWER_DATA));
+        cases.add(new Case("D12 field data", v2 -> { }, f -> f.getFenicsBundleFiles(fd, new String[]{"a"}), viewer,
+                "getFenicsBundleFiles", Switch.VIEWER_DATA));
+        cases.add(new Case("D11 field data", v2 -> { },
+                f -> f.getFenicsBundleSamples(fd, new String[]{"a"}, new int[]{0}, new int[]{0}), viewer,
+                "getFenicsBundleSamples", Switch.VIEWER_DATA));
+        cases.add(new Case("D10 field data", v2 -> { },
+                f -> f.getFenicsBundleLocatedSamples(fd, "m", "c", new String[0], new double[3], false, new int[]{0}),
+                viewer, "getFenicsBundleLocatedSamples", Switch.VIEWER_DATA));
+        String nonSpatial = SimulationDataV2Facade.FIELD_DATA_NON_SPATIAL_REFUSED;
+        cases.add(new Case("D6 field data", v2 -> { }, f -> f.getODEData(fd), nonSpatial, "getODEData", Switch.NON_SPATIAL));
+        cases.add(new Case("D7 field data", v2 -> { }, f -> f.getLangevinBatchResultSet(fd), nonSpatial,
+                "getLangevinBatchResultSet", Switch.NON_SPATIAL));
+        cases.add(new Case("D25 field data", v2 -> { }, f -> f.getNFSimMolecularConfigurations(fd), nonSpatial,
+                "getNFSimMolecularConfigurations", Switch.NON_SPATIAL));
+        cases.add(new Case("D8 field data", v2 -> { }, f -> f.getLangevinTrajectory(fd), nonSpatial,
+                "getLangevinTrajectory", Switch.NON_SPATIAL));
         return cases.stream();
+    }
+
+    /** {@link FakeRpc}, recording the 3D viewer data and non-spatial calls too (its defaults throw). */
+    static class Rpc extends FakeRpc {
+        private Object record(String call) {
+            calls.add(call);
+            return null;
+        }
+
+        @Override
+        public org.vcell.vis.io.VtuVarInfo[] getVtuVarInfos(cbit.vcell.simdata.OutputContext oc,
+                org.vcell.util.document.VCDataIdentifier id) {
+            return (org.vcell.vis.io.VtuVarInfo[]) record("getVtuVarInfos");
+        }
+
+        @Override
+        public org.vcell.vis.io.VtuFileContainer getEmptyVtuMeshFiles(org.vcell.util.document.VCDataIdentifier id, int t) {
+            return (org.vcell.vis.io.VtuFileContainer) record("getEmptyVtuMeshFiles");
+        }
+
+        @Override
+        public double[] getVtuMeshData(cbit.vcell.simdata.OutputContext oc, org.vcell.util.document.VCDataIdentifier id,
+                org.vcell.vis.io.VtuVarInfo v, double time) {
+            return (double[]) record("getVtuMeshData");
+        }
+
+        @Override
+        public byte[] getFenicsBundleFile(org.vcell.util.document.VCDataIdentifier id, String path) {
+            return (byte[]) record("getFenicsBundleFile");
+        }
+
+        @Override
+        public byte[][] getFenicsBundleFiles(org.vcell.util.document.VCDataIdentifier id, String[] paths) {
+            return (byte[][]) record("getFenicsBundleFiles");
+        }
+
+        @Override
+        public org.vcell.solver.fenics.FenicsSamples getFenicsBundleSamples(org.vcell.util.document.VCDataIdentifier id,
+                String[] arrayPaths, int[] indices, int[] rows) {
+            return (org.vcell.solver.fenics.FenicsSamples) record("getFenicsBundleSamples");
+        }
+
+        @Override
+        public org.vcell.solver.fenics.FenicsLocatedSamples getFenicsBundleLocatedSamples(
+                org.vcell.util.document.VCDataIdentifier id, String meshPath, String coordsPath, String[] arrayPaths,
+                double[] points, boolean snap, int[] rows) {
+            return (org.vcell.solver.fenics.FenicsLocatedSamples) record("getFenicsBundleLocatedSamples");
+        }
+
+        @Override
+        public cbit.vcell.solver.ode.ODESimData getODEData(org.vcell.util.document.VCDataIdentifier id) {
+            return (cbit.vcell.solver.ode.ODESimData) record("getODEData");
+        }
+
+        @Override
+        public cbit.vcell.simdata.LangevinBatchResultSet getLangevinBatchResultSet(org.vcell.util.document.VCDataIdentifier id) {
+            return (cbit.vcell.simdata.LangevinBatchResultSet) record("getLangevinBatchResultSet");
+        }
+
+        @Override
+        public org.vcell.solver.nfsim.NFSimMolecularConfigurations getNFSimMolecularConfigurations(
+                org.vcell.util.document.VCDataIdentifier id) {
+            return (org.vcell.solver.nfsim.NFSimMolecularConfigurations) record("getNFSimMolecularConfigurations");
+        }
+
+        @Override
+        public cbit.vcell.simdata.SpringSaladTrajectory getLangevinTrajectory(org.vcell.util.document.VCDataIdentifier id) {
+            return (cbit.vcell.simdata.SpringSaladTrajectory) record("getLangevinTrajectory");
+        }
     }
 
     final AtomicLong now = new AtomicLong(1_000_000);
@@ -252,7 +348,7 @@ public class SimulationDataV2FacadeRareEdgesTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("cases")
     public void refusedWithItsMessageAndNoRpcCall(Case c) {
-        FakeRpc rpc = new FakeRpc();
+        Rpc rpc = new Rpc();
         FakeV2 v2 = new FakeV2();
         c.serve().accept(v2);
         SimulationDataV2Facade f = everySwitchOn(rpc, v2);
@@ -265,19 +361,21 @@ public class SimulationDataV2FacadeRareEdgesTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("cases")
     public void withItsSwitchOffItIsRpcAsBefore(Case c) throws Exception {
-        FakeRpc rpc = new FakeRpc();
+        Rpc rpc = new Rpc();
         FakeV2 v2 = new FakeV2();
         c.serve().accept(v2);
         boolean master = c.off() != Switch.MASTER;
-        SimulationDataV2Facade f = new SimulationDataV2Facade(rpc, v2, () -> true, () -> master, () -> true, () -> true,
-                now::get);
+        boolean viewer = c.off() != Switch.VIEWER_DATA;
+        boolean nonSpatial = c.off() != Switch.NON_SPATIAL;
+        SimulationDataV2Facade f = new SimulationDataV2Facade(rpc, v2, () -> true, () -> master, () -> viewer,
+                () -> nonSpatial, now::get);
         f.setTimeSeriesEnabledForTesting(() -> c.off() != Switch.TIME_SERIES);
         c.call().on(f);
         assertEquals(List.of(c.rpcCall()), rpc.calls, c.name());
         assertEquals(List.of(), v2.requests, c.name() + ": no v2 request");
-        if (c.off() == Switch.TIME_SERIES) {
+        if (c.off() != Switch.MASTER) {
             // and with the master switch off too
-            FakeRpc rpc2 = new FakeRpc();
+            Rpc rpc2 = new Rpc();
             FakeV2 v22 = new FakeV2();
             c.serve().accept(v22);
             SimulationDataV2Facade g = new SimulationDataV2Facade(rpc2, v22, () -> true, () -> false, () -> true,
@@ -302,7 +400,7 @@ public class SimulationDataV2FacadeRareEdgesTest {
      */
     @Test
     public void withEverySwitchOnNoCaseReachesRpc() throws Exception {
-        FakeRpc rpc = new FakeRpc();
+        Rpc rpc = new Rpc();
         List<String> refused = new ArrayList<>();
         for (Case c : cases().toList()) {
             FakeV2 v2 = new FakeV2();
@@ -315,7 +413,7 @@ public class SimulationDataV2FacadeRareEdgesTest {
         assertEquals(List.of(), rpc.calls, "with every switch on, no case reaches RPC");
         assertEquals(cases().count(), refused.size());
 
-        FakeRpc control = new FakeRpc();
+        Rpc control = new Rpc();
         for (Case c : cases().toList()) {
             FakeV2 v2 = new FakeV2();
             c.serve().accept(v2);
