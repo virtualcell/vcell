@@ -46,8 +46,9 @@ import org.vcell.restq.services.Exports.ExportJobRowUpdater;
  *   <li>it never lists the directory, never judges a file by its date, never touches a directory without such a row
  *       (another site's, or one whose row was deleted), and refuses to run when the v2 directory is not set, does not
  *       exist, or is, contains or is inside the legacy export directory or the N5 directory;</li>
- *   <li>a directory already gone counts as removed; a removal that fails leaves the row as it is, so the next run tries
- *       again;</li>
+ *   <li>a directory storage says is gone ({@link NoSuchFileException}) counts as removed; one whose presence cannot be
+ *       read (a storage error), or whose removal fails, leaves the row as it is, so the next run tries again; an empty
+ *       v2 directory (likely an unmounted volume) stops the run;</li>
  *   <li>the row update is {@code ExportJobDbDriver.markFileRemoved}, guarded on the state and the file name.</li>
  * </ul>
  *
@@ -175,7 +176,13 @@ public class ExportV2RetentionSweeper {
                 refused++;
                 continue;
             }
-            if (!Files.exists(dir, LinkOption.NOFOLLOW_LINKS)) {
+            Boolean present = present(dir);
+            if (present == null) {
+                lg.warn("v2 export retention: cannot tell whether {} exists (export job {}), left", dir, row.id());
+                refused++;
+                continue;
+            }
+            if (!present) {
                 if (removing && !recordRemoved(row)) {
                     refused++;
                 } else {
@@ -273,6 +280,17 @@ public class ExportV2RetentionSweeper {
             lg.warn("v2 export retention: the v2 directory {} is not a directory; not run", root);
             return null;
         }
+        // an empty v2 directory is most likely a volume that is not mounted (the bare mount point): every expired
+        // row would look "already gone" and be recorded so, its files left on the volume for good. Reads one entry.
+        try (java.nio.file.DirectoryStream<Path> entries = Files.newDirectoryStream(real)) {
+            if (!entries.iterator().hasNext()) {
+                lg.warn("v2 export retention: the v2 directory {} is empty (not mounted?); not run", root);
+                return null;
+            }
+        } catch (IOException e) {
+            lg.warn("v2 export retention: the v2 directory {} cannot be read; not run", root, e);
+            return null;
+        }
         for (String other : new String[]{PropertyLoader.exportBaseDirInternalProperty, PropertyLoader.n5DataDir}) {
             String value = PropertyLoader.getProperty(other, null);
             if (value == null || value.isBlank()) {
@@ -292,6 +310,22 @@ public class ExportV2RetentionSweeper {
             }
         }
         return root;
+    }
+
+    /**
+     * Whether {@code dir} exists (a link counts, not followed): false only when storage says it does not
+     * ({@link NoSuchFileException}), null when it cannot tell (an NFS error, a timeout). {@link Files#exists} answers
+     * false for both, and a row recorded as removed on a storage error would leave its files for good.
+     */
+    static Boolean present(Path dir) {
+        try {
+            Files.readAttributes(dir, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            return true;
+        } catch (NoSuchFileException e) {
+            return false;
+        } catch (IOException | SecurityException e) {
+            return null;
+        }
     }
 
     /** {@code <root>/<id>}, or null (logged) if the id does not name a direct child of the root. */

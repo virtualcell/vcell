@@ -850,6 +850,18 @@ public class ExportV2RunnerTest {
         assertNull(sweeper.sweep());
         assertTrue(Files.exists(target.resolve("keep")));
 
+        // an empty v2 directory (an unmounted volume): not run, so an expired row is not recorded as "already gone"
+        PropertyLoader.setProperty(PropertyLoader.exportBaseDirInternalProperty, legacy.toString());
+        Path empty = Files.createDirectories(root.resolve("empty-v2"));
+        sweeper.setV2DirForTesting(empty);
+        assertNull(sweeper.sweep());
+        assertEquals(linked + ".csv", row(linked).fileName());
+        sweeper.setV2DirForTesting(exportDir);
+
+        // presence: gone only when storage says so
+        assertEquals(Boolean.FALSE, ExportV2RetentionSweeper.present(exportDir.resolve("404")));
+        assertEquals(Boolean.TRUE, ExportV2RetentionSweeper.present(exportDir.resolve(Long.toString(linked))));
+
         // a path that is not a direct child named by a positive id
         assertNull(ExportV2RetentionSweeper.jobDir(exportDir, 0));
         assertNull(ExportV2RetentionSweeper.jobDir(exportDir, -5));

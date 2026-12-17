@@ -653,8 +653,12 @@ desktop ◀─listMyEvents── export-job events      desktop ◀─GET X2─�
   positive id, a directory and not a link, with the v2 directory as its resolved parent; the sweep does not run when
   the v2 directory is unset or missing, or overlaps the legacy export directory or the N5 directory. It never lists the
   directory, never judges by file date, and never touches a directory without such a row (another site's, or one
-  whose row was deleted: those stay, an operations matter). A removal that fails leaves the row, so the next run tries
-  again. **Off by default** (`vcell.export.retention-sweep.enabled=false`): it then only reports, logging at INFO the
+  whose row was deleted: those stay, an operations matter). A removal that fails, or a directory whose presence storage cannot report (an NFS error; only
+  `NoSuchFileException` counts as gone), leaves the row, so the next run tries again; an empty v2 directory (most
+  likely an unmounted volume) stops the run. Known limits (review, 2026-12-17): a row refused on every run (a link, a
+  delete that keeps failing) stays at the head of the queue and takes a slot of every run's cap; and while a site stays
+  report-only, a row deleted before the sweep removes its directory (a cascade, or the 90-day row cleanup once it is
+  scheduled) leaves that directory on the volume for good, so turn the sweep on before the row cleanup. **Off by default** (`vcell.export.retention-sweep.enabled=false`): it then only reports, logging at INFO the
   count, ids and bytes it would remove, and changes nothing; the lead architect turns it on per site (EX-9's 2026-12-11
   ruling). `ExportV2RunnerTest` (`theRetentionSweep*`): on, off, the cap, links, overlaps and N5; negative controls in
   the PR.
