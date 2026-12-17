@@ -841,4 +841,147 @@ public class DesktopDataFacadeEquivalenceTest {
             }
         }
     }
+
+    static Stream<String> finiteVolumeFixtures() {
+        return Stream.of("FV_2D_15", "FV_2D_101", "FV_3D_MEMBRANE");
+    }
+
+    /**
+     * Option A (lead architect, 2026-12-16): a kymograph (D16) and a line scan (D4) of a volume-region variable along a
+     * line that crosses a membrane, through the facade over HTTP, are the region values, unadjusted, and equal to RPC's
+     * on every line where RPC finds no crossing. Lines join two random volume elements of different volume regions; the
+     * same line as a volume selection must cross a membrane (the precondition). A volume-region selection samples region
+     * indexes and RPC records a crossing only where the membrane's volume indexes coincide with them (time-series
+     * design §6.3a): on those coincidental lines RPC adjusts the values or throws, and the facade's answer is RPC's with
+     * the crossings removed, which is recorded and asserted. Nothing reaches RPC through the facade.
+     */
+    @ParameterizedTest
+    @MethodSource("finiteVolumeFixtures")
+    public void regionVariablesAcrossAMembraneAreTheRegionValuesAsRpcAnswersWithoutACoincidence(String name)
+            throws Exception {
+        assertTrue(ArrowStream.available(), "the test JVM has --add-opens for Arrow");
+        use(FieldValuesResourceTest.fixture(name));
+        Wired w = wire(nagiosSimulation());
+        SimulationDataV2Facade facade = w.facade();
+        DataServerImpl rpc = rpc();
+        User owner = MeshResourceTest.FIXTURE_OWNER;
+        VCSimulationDataIdentifier fixtureId = storage.fixtureId;
+        OutputContext none = new OutputContext(new AnnotatedFunction[0]);
+        String before = System.getProperty(SimulationDataV2Facade.TIME_SERIES_PROPERTY);
+        System.setProperty(SimulationDataV2Facade.TIME_SERIES_PROPERTY, "true");
+        try {
+            CartesianMesh mesh = rpc.getMesh(owner, fixtureId);
+            double[] times = rpc.getDataSetTimes(owner, fixtureId);
+            double time = times[times.length - 1];
+            DataIdentifier v = java.util.Arrays.stream(rpc.getDataIdentifiers(none, owner, fixtureId))
+                    .filter(d -> d.getName().equals("vcRegionVolume")).findFirst().orElseThrow();
+            assertEquals(cbit.vcell.math.VariableType.VOLUME_REGION, v.getVariableType());
+            double[] regionValues = rpc.getSimDataBlock(none, owner, fixtureId, v.getName(), time).getData();
+            assertTrue(mesh.getNumVolumeRegions() > 1, name + " has two volume regions");
+            java.util.Random random = new java.util.Random(20261216L);
+            int plain = 0;
+            int coincidental = 0;
+            int unsampled = 0;
+            List<String> coincidences = new ArrayList<>();
+            for (int tries = 0; tries < 400 && (plain < 12 || tries < 120); tries++) {
+                int a = random.nextInt(mesh.getNumVolumeElements());
+                int b = random.nextInt(mesh.getNumVolumeElements());
+                if (mesh.getVolumeRegionIndex(a) == mesh.getVolumeRegionIndex(b)) {
+                    continue;
+                }
+                org.vcell.util.Coordinate[] line = {mesh.getCoordinateFromVolumeIndex(a),
+                        mesh.getCoordinateFromVolumeIndex(b)};
+                cbit.vcell.simdata.SpatialSelection.SSHelper geometric;
+                cbit.vcell.simdata.SpatialSelection.SSHelper h;
+                try {
+                    geometric = selection(line, cbit.vcell.math.VariableType.VOLUME, mesh).getIndexSamples(0.0, 1.0);
+                    h = selection(line, cbit.vcell.math.VariableType.VOLUME_REGION, mesh).getIndexSamples(0.0, 1.0);
+                } catch (RuntimeException e) {
+                    unsampled++;   // the desktop cannot sample this line either ("Error resampling mesh boundaries")
+                    continue;
+                }
+                if (geometric.getMembraneIndexesInOut() == null
+                        || java.util.Arrays.stream(geometric.getMembraneIndexesInOut()).noneMatch(c -> c >= 0)) {
+                    continue;   // the precondition: the line crosses a membrane
+                }
+                int[] regions = h.getSampledIndexes();
+                int[] crossings = h.getMembraneIndexesInOut();
+                boolean coincides = crossings != null && java.util.Arrays.stream(crossings).anyMatch(c -> c >= 0);
+                String what = name + " line " + a + "-" + b;
+
+                // D4: the region values at the sampled region indexes
+                cbit.plot.PlotData scanV2 = facade.getLineScan(none, w.id(), v.getName(), time,
+                        selection(line, cbit.vcell.math.VariableType.VOLUME_REGION, mesh));
+                double[] expected = java.util.Arrays.stream(regions).mapToDouble(r -> regionValues[r]).toArray();
+                assertArrayEquals(expected, scanV2.getDependent(), what + " line scan: the region values");
+                // D16: a kymograph of the same samples, crossings as the desktop sends them
+                org.vcell.util.document.TimeSeriesJobSpec kymograph = new org.vcell.util.document.TimeSeriesJobSpec(
+                        new String[]{v.getName()}, new int[][]{regions}, new int[][]{crossings}, times[0], 1,
+                        times[times.length - 1], new org.vcell.util.document.VCDataJobID(4L, owner, false));
+                org.vcell.util.document.TSJobResultsNoStats seriesV2 = (org.vcell.util.document.TSJobResultsNoStats)
+                        facade.getTimeSeriesValues(none, w.id(), kymograph);
+                if (!coincides) {
+                    plain++;
+                    cbit.plot.PlotData scanRpc = rpc.getLineScan(none, owner, fixtureId, v.getName(), time,
+                            selection(line, cbit.vcell.math.VariableType.VOLUME_REGION, mesh));
+                    assertArrayEquals(scanRpc.getIndependent(), scanV2.getIndependent(), what + " distances");
+                    assertArrayEquals(scanRpc.getDependent(), scanV2.getDependent(), what + " line scan values");
+                    org.vcell.util.document.TSJobResultsNoStats seriesRpc = (org.vcell.util.document.TSJobResultsNoStats)
+                            rpc.getTimeSeriesValues(none, owner, fixtureId, kymograph);
+                    for (int p = 0; p <= regions.length; p++) {
+                        assertArrayEquals(seriesRpc.getTimesAndValues(0)[p], seriesV2.getTimesAndValues(0)[p],
+                                what + " kymograph row " + p);
+                    }
+                    continue;
+                }
+                // a coincidence: the facade answers RPC's values without the crossings; what RPC answers is recorded
+                coincidental++;
+                org.vcell.util.document.TimeSeriesJobSpec uncrossed = new org.vcell.util.document.TimeSeriesJobSpec(
+                        new String[]{v.getName()}, new int[][]{regions}, null, times[0], 1, times[times.length - 1],
+                        new org.vcell.util.document.VCDataJobID(5L, owner, false));
+                org.vcell.util.document.TSJobResultsNoStats seriesUncrossed = (org.vcell.util.document.TSJobResultsNoStats)
+                        rpc.getTimeSeriesValues(none, owner, fixtureId, uncrossed);
+                for (int p = 0; p <= regions.length; p++) {
+                    assertArrayEquals(seriesUncrossed.getTimesAndValues(0)[p], seriesV2.getTimesAndValues(0)[p],
+                            what + " kymograph row " + p + ", RPC's without crossings");
+                }
+                String rpcScan;
+                try {
+                    double[] r = rpc.getLineScan(none, owner, fixtureId, v.getName(), time,
+                            selection(line, cbit.vcell.math.VariableType.VOLUME_REGION, mesh)).getDependent();
+                    rpcScan = java.util.Arrays.equals(r, scanV2.getDependent()) ? "the same" : "adjusted";
+                } catch (DataAccessException e) {
+                    rpcScan = "throws (" + e.getMessage() + ")";
+                }
+                String rpcSeries;
+                try {
+                    double[][] r = ((org.vcell.util.document.TSJobResultsNoStats)
+                            rpc.getTimeSeriesValues(none, owner, fixtureId, kymograph)).getTimesAndValues(0);
+                    rpcSeries = java.util.Arrays.deepEquals(r, seriesV2.getTimesAndValues(0)) ? "the same" : "adjusted";
+                } catch (DataAccessException e) {
+                    rpcSeries = "throws (" + e.getMessage() + ")";
+                }
+                coincidences.add(what + ": RPC line scan " + rpcScan + ", RPC kymograph " + rpcSeries);
+            }
+            System.out.println(name + ": " + plain + " lines across a membrane with no crossing for a region variable, "
+                    + "equal to RPC; " + unsampled + " lines the selection cannot sample; " + coincidental + " coincidental "
+                    + coincidences);
+            assertTrue(plain >= 12, name + ": enough lines across a membrane, " + plain);
+            org.junit.jupiter.api.Assertions.assertFalse(w.rpc().calls.contains("getTimeSeriesValues")
+                    || w.rpc().calls.contains("getLineScan"), name + ": nothing over RPC " + w.rpc().calls);
+        } finally {
+            if (before == null) {
+                System.clearProperty(SimulationDataV2Facade.TIME_SERIES_PROPERTY);
+            } else {
+                System.setProperty(SimulationDataV2Facade.TIME_SERIES_PROPERTY, before);
+            }
+        }
+    }
+
+    private static cbit.vcell.simdata.SpatialSelectionVolume selection(org.vcell.util.Coordinate[] line,
+                                                                       cbit.vcell.math.VariableType type,
+                                                                       CartesianMesh mesh) {
+        return new cbit.vcell.simdata.SpatialSelectionVolume(new cbit.vcell.geometry.CurveSelectionInfo(
+                new cbit.vcell.geometry.PolyLine(line)), type, mesh);
+    }
 }
