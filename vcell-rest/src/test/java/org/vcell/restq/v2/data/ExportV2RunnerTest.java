@@ -97,6 +97,9 @@ public class ExportV2RunnerTest {
     ExportV2Runner runner;
 
     @Inject
+    ExportV2RetentionSweeper sweeper;
+
+    @Inject
     org.vcell.restq.activemq.ExportRequestListenerMQ listener;
 
     @Inject
@@ -156,6 +159,8 @@ public class ExportV2RunnerTest {
         runner.setV2DirForTesting(exportDir);
         runner.setTimeoutForTesting(Duration.ofHours(4));
         service.setV2DirForTesting(exportDir);
+        sweeper.setV2DirForTesting(exportDir);
+        sweeper.setForTesting(null, null);
         publisher = new ExportsResourceTest.RecordingPublisher();
         if (!info.getTestMethod().map(m -> m.getName().equals("aCsvExportRunsToCompletionThroughTheBroker")).orElse(false)) {
             QuarkusMock.installMockForType(publisher, ExportRequestPublisher.class);
@@ -170,6 +175,11 @@ public class ExportV2RunnerTest {
         runner.setV2DirForTesting(null);
         runner.setTimeoutForTesting(Duration.ofHours(4));
         service.setV2DirForTesting(null);
+        sweeper.setV2DirForTesting(null);
+        sweeper.setForTesting(null, null);
+        java.util.logging.Logger.getLogger("").removeHandler(capture);
+        String tmp = System.getProperty("java.io.tmpdir");
+        TestEndpointUtils.setSystemProperties(tmp, tmp);
         cleanupData();
         try (Stream<Path> files = Files.walk(root)) {
             files.sorted(java.util.Comparator.reverseOrder()).map(Path::toFile).forEach(File::delete);
@@ -615,5 +625,234 @@ public class ExportV2RunnerTest {
         ExportJobRecord r = row(id);
         assertEquals(ExportJobRecord.State.FAILED, r.state());
         assertTrue(r.problem().contains("N5"), r.problem());
+    }
+
+    // ------------------------------------------------------------------ retention (design §4.5, EX-9)
+
+    private static final String OTHER_SITE = "OTHERSITE";
+
+    /** A row created directly (no X1): site, completed with {@code retention} (negative: expired) or failed. */
+    private long job(String site, KeyValue sim, Duration retention) throws Exception {
+        return job(site, sim, "csv", retention);
+    }
+
+    private long job(String site, KeyValue sim, String format, Duration retention) throws Exception {
+        ExportJobDBTopLevel.CreateResult r = db().create(new ExportJobDBTopLevel.NewJob(site, Long.parseLong(BOB.getID().toString()),
+                        Long.parseLong(sim.toString()), Long.parseLong(sim.toString()), 0, format, "{}", null),
+                1000, Duration.ofHours(5), Duration.ofDays(1),
+                () -> java.util.concurrent.ThreadLocalRandom.current().nextLong(1, Long.MAX_VALUE));
+        long id = ((ExportJobDBTopLevel.CreateResult.Created) r).job().id();
+        if (retention != null) {
+            assertTrue(db().complete(id, id + ".csv", 3, retention));
+        }
+        return id;
+    }
+
+    /** {@code <v2-dir>/<id>/<id>.csv}, 3 bytes, and a nested file of 2 (the export never nests; the sweep still copes). */
+    private Path files(long id) throws Exception {
+        Path dir = Files.createDirectories(exportDir.resolve(Long.toString(id)));
+        Files.write(dir.resolve(id + ".csv"), new byte[]{1, 2, 3});
+        Files.write(Files.createDirectories(dir.resolve("sub")).resolve("x"), new byte[]{4, 5});
+        return dir;
+    }
+
+    /** The legacy export directory and the N5 directory: siblings of the v2 directory, as on the deployed sites. */
+    private Path legacyDirs() throws Exception {
+        Path legacy = Files.createDirectories(root.resolve("export"));
+        PropertyLoader.setProperty(PropertyLoader.exportBaseDirInternalProperty, legacy.toString());
+        PropertyLoader.setProperty(PropertyLoader.n5DataDir, Files.createDirectories(root.resolve("n5")).toString());
+        return legacy;
+    }
+
+    private final List<String> logged = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+    private final java.util.logging.Handler capture = new java.util.logging.Handler() {
+        @Override
+        public void publish(java.util.logging.LogRecord r) {
+            if (ExportV2RetentionSweeper.class.getName().equals(r.getLoggerName())
+                    && r.getLevel().intValue() >= java.util.logging.Level.INFO.intValue()) {
+                logged.add(r instanceof org.jboss.logmanager.ExtLogRecord e ? e.getFormattedMessage() : r.getMessage());
+            }
+        }
+
+        @Override
+        public void flush() {
+        }
+
+        @Override
+        public void close() {
+        }
+    };
+
+    private void captureLog() {
+        logged.clear();
+        java.util.logging.Logger root = java.util.logging.Logger.getLogger("");
+        root.removeHandler(capture);
+        root.addHandler(capture);
+    }
+
+    /**
+     * On: a sweep removes the directories of this site's completed, expired rows (and records each, so X2 shows no file
+     * and X3 answers 410), and handles a row whose directory is already gone. It leaves another site's expired row, an
+     * unexpired row, a failed row with a late file, a directory with no row, the legacy directory (a file and a
+     * directory named by an expired job's id) and a file beside the v2 directory. Negative controls: without the
+     * sweep the expired directories stay; without the site filter another site's directory goes.
+     */
+    @Test
+    public void theRetentionSweepRemovesOnlyThisSitesExpiredFiles() throws Exception {
+        Path legacy = legacyDirs();
+        Doc doc = simulation(BOB);
+        long expired = accepted("csv", csv(doc.simKey()));
+        Path expiredDir = Files.createDirectories(exportDir.resolve(Long.toString(expired)));
+        Files.write(expiredDir.resolve(expired + ".csv"), new byte[]{1, 2, 3});
+        assertTrue(db().complete(expired, expired + ".csv", 3, Duration.ofDays(-1)));
+        long expired2 = job(SITE, doc.simKey(), Duration.ofDays(-2));
+        Path expired2Dir = files(expired2);
+        long gone = job(SITE, doc.simKey(), Duration.ofDays(-3));                // no directory
+        long otherSite = job(OTHER_SITE, doc.simKey(), Duration.ofDays(-1));
+        Path otherSiteDir = files(otherSite);
+        long unexpired = job(SITE, doc.simKey(), Duration.ofDays(30));
+        Path unexpiredDir = files(unexpired);
+        long failed = job(SITE, doc.simKey(), null);
+        assertTrue(db().fail(failed, "timed out"));
+        Path failedDir = files(failed);                                            // a timed-out export's late file
+        Path noRowDir = files(4_242_424_242L);
+        Path legacyFile = Files.write(legacy.resolve(expired + ".csv"), new byte[]{9});
+        Path legacyDir = Files.createDirectories(legacy.resolve(Long.toString(expired2)));
+        Files.write(legacyDir.resolve("y"), new byte[]{9});
+        Path beside = Files.write(root.resolve("beside.txt"), new byte[]{9});
+
+        sweeper.setForTesting(true, null);
+        captureLog();
+        ExportV2RetentionSweeper.Result result = sweeper.sweep();
+
+        assertNotNull(result);
+        assertTrue(result.removing());
+        assertEquals(List.of(gone, expired2, expired), result.ids(), "oldest expiry first, this site's only");
+        assertEquals(2, result.removed());
+        assertEquals(1, result.alreadyGone());
+        assertEquals(0, result.refused());
+        assertEquals(3 + 5, result.bytes());
+        assertFalse(Files.exists(expiredDir), "removed");
+        assertFalse(Files.exists(expired2Dir), "removed, with what is in it");
+        for (Path left : List.of(otherSiteDir, unexpiredDir, failedDir, noRowDir, legacyFile, legacyDir.resolve("y"), beside,
+                exportDir)) {
+            assertTrue(Files.exists(left), "left: " + left);
+        }
+        assertTrue(Files.exists(otherSiteDir.resolve(otherSite + ".csv")));
+        for (long id : List.of(expired, expired2, gone)) {
+            assertNull(row(id).fileName(), "recorded: " + id);
+            assertNotNull(row(id).expireDate(), "the expiry is kept: " + id);
+            assertEquals(ExportJobRecord.State.COMPLETED, row(id).state());
+        }
+        assertEquals(otherSite + ".csv", db().get(otherSite, OTHER_SITE).fileName(), "another site's row untouched");
+        assertEquals(unexpired + ".csv", row(unexpired).fileName());
+
+        // what X3 expects of a removed file: 410 export-expired; X2 shows no file
+        DatasetInfoResourceTest.assertProblem(bob().get("/api/v2/data/exports/" + expired + "/file/" + expired + ".csv"),
+                410, org.vcell.api.dto.problem.ProblemType.EXPORT_EXPIRED);
+        Response status = bob().get("/api/v2/data/exports/" + expired);
+        assertEquals("completed", status.jsonPath().getString("state"));
+        assertNull(status.jsonPath().get("file"));
+
+        assertTrue(logged.stream().anyMatch(l -> l.contains("(removing)") && l.contains(String.valueOf(expired))
+                && l.contains("8 bytes")), String.valueOf(logged));
+
+        // the next run finds nothing more
+        assertEquals(List.of(), sweeper.sweep().ids());
+        assertTrue(Files.exists(otherSiteDir) && Files.exists(unexpiredDir) && Files.exists(failedDir) && Files.exists(noRowDir));
+    }
+
+    /** Off (the default): nothing is removed and no row changes; the report (count, ids, bytes) is logged at INFO. */
+    @Test
+    public void theRetentionSweepOnlyReportsWhenOff() throws Exception {
+        legacyDirs();
+        Doc doc = simulation(BOB);
+        long expired = job(SITE, doc.simKey(), Duration.ofDays(-1));
+        Path dir = files(expired);
+        long gone = job(SITE, doc.simKey(), Duration.ofDays(-2));
+        Path otherSiteDir = files(job(OTHER_SITE, doc.simKey(), Duration.ofDays(-3)));
+
+        captureLog();
+        ExportV2RetentionSweeper.Result result = sweeper.sweep();   // the configured default
+
+        assertFalse(result.removing());
+        assertEquals(List.of(gone, expired), result.ids());
+        assertEquals(1, result.removed(), "would remove");
+        assertEquals(1, result.alreadyGone());
+        assertEquals(5, result.bytes());
+        assertTrue(Files.exists(dir.resolve(expired + ".csv")) && Files.exists(dir.resolve("sub").resolve("x")), "nothing removed");
+        assertEquals(expired + ".csv", row(expired).fileName(), "no row changed");
+        assertEquals(gone + ".csv", row(gone).fileName(), "no row changed, even with its directory gone");
+        String report = logged.stream().filter(l -> l.contains("report only")).findFirst()
+                .orElseThrow(() -> new AssertionError("no report logged: " + logged));
+        assertTrue(report.contains("would remove 1 ") && report.contains(String.valueOf(expired)) && report.contains(String.valueOf(gone))
+                && report.contains("5 bytes"), report);
+        // and again: the same report, still nothing removed
+        assertEquals(List.of(gone, expired), sweeper.sweep().ids());
+        assertTrue(Files.exists(dir) && Files.exists(otherSiteDir));
+    }
+
+    /** At most the cap a run, oldest expiry first; the next run takes the rest. */
+    @Test
+    public void theRetentionSweepRespectsItsCap() throws Exception {
+        legacyDirs();
+        Doc doc = simulation(BOB);
+        List<Long> ids = new java.util.ArrayList<>();
+        for (int i = 5; i >= 1; i--) {
+            long id = job(SITE, doc.simKey(), Duration.ofDays(-i));
+            files(id);
+            ids.add(id);
+        }
+        Path otherSiteDir = files(job(OTHER_SITE, doc.simKey(), Duration.ofDays(-10)));   // the oldest, not this site's
+        sweeper.setForTesting(true, 2);
+        assertEquals(ids.subList(0, 2), sweeper.sweep().ids());
+        assertFalse(Files.exists(exportDir.resolve(Long.toString(ids.get(0)))));
+        assertFalse(Files.exists(exportDir.resolve(Long.toString(ids.get(1)))));
+        for (long id : ids.subList(2, 5)) {
+            assertTrue(Files.exists(exportDir.resolve(Long.toString(id))), "over the cap: " + id);
+        }
+        assertEquals(ids.subList(2, 4), sweeper.sweep().ids());
+        assertEquals(ids.subList(4, 5), sweeper.sweep().ids());
+        assertEquals(List.of(), sweeper.sweep().ids());
+        assertTrue(Files.exists(otherSiteDir));
+    }
+
+    /**
+     * What the sweep refuses: a v2 directory that is, or is inside, the legacy export directory (it does not run); an
+     * expired job's path that is a link (left, and so is what it points to); an N5 job (its container is elsewhere).
+     */
+    @Test
+    public void theRetentionSweepRefusesLinksAndOverlaps() throws Exception {
+        Path legacy = legacyDirs();
+        Doc doc = simulation(BOB);
+        long linked = job(SITE, doc.simKey(), Duration.ofDays(-1));
+        Path target = Files.createDirectories(legacy.resolve("target"));
+        Files.write(target.resolve("keep"), new byte[]{1});
+        Files.createSymbolicLink(exportDir.resolve(Long.toString(linked)), target);
+        Path otherSiteDir = files(job(OTHER_SITE, doc.simKey(), Duration.ofDays(-2)));
+        long n5 = job(SITE, doc.simKey(), "n5", null);
+        assertTrue(db().complete(n5, "0123456789abcdef0123456789abcdef.n5", 0, Duration.ofDays(-3)));
+        sweeper.setForTesting(true, null);
+
+        ExportV2RetentionSweeper.Result result = sweeper.sweep();
+        assertEquals(List.of(linked), result.ids());
+        assertEquals(1, result.refused());
+        assertTrue(Files.exists(target.resolve("keep")));
+        assertTrue(Files.isSymbolicLink(exportDir.resolve(Long.toString(linked))));
+        assertEquals(linked + ".csv", row(linked).fileName(), "not recorded: the next run sees it again");
+        assertTrue(Files.exists(otherSiteDir));
+        assertEquals("0123456789abcdef0123456789abcdef.n5", row(n5).fileName(), "N5 is not swept: X2 keeps its location");
+
+        // a v2 directory inside the legacy one: not run at all
+        PropertyLoader.setProperty(PropertyLoader.exportBaseDirInternalProperty, root.toString());
+        assertNull(sweeper.sweep());
+        PropertyLoader.setProperty(PropertyLoader.exportBaseDirInternalProperty, exportDir.toString());
+        assertNull(sweeper.sweep());
+        assertTrue(Files.exists(target.resolve("keep")));
+
+        // a path that is not a direct child named by a positive id
+        assertNull(ExportV2RetentionSweeper.jobDir(exportDir, 0));
+        assertNull(ExportV2RetentionSweeper.jobDir(exportDir, -5));
+        assertEquals(exportDir.resolve("12"), ExportV2RetentionSweeper.jobDir(exportDir, 12));
     }
 }

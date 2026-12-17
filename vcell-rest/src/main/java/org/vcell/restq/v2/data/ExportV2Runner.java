@@ -70,8 +70,9 @@ import org.vcell.util.document.UserInfo;
  * </ol>
  *
  * <p>Images and animations get each variable's display mask here, as the desktop computes it for RPC
- * ({@link ExportDisplayMasks}, §4.2). Not yet (later steps of the design): N5 under random keys (§4.7; a v2 N5 export
- * fails), the retention sweeper (§4.5).
+ * ({@link ExportDisplayMasks}, §4.2). A completed export's directory is removed after its retention by
+ * {@link ExportV2RetentionSweeper} (§4.5; off by default, when it only reports). Not yet (later steps of the design):
+ * N5 under random keys (§4.7; a v2 N5 export fails).
  */
 @ApplicationScoped
 @IfBuildProperty(name = "vcell.exporter", stringValue = "true")
