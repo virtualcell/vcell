@@ -109,13 +109,15 @@ final class FocusInspector {
 		}
 	}
 
-	// Reached itself, or (a combo box or spinner, say) through a part of it that takes the focus for it, or (a radio
-	// button) through its button group
+	// Reached itself, or (a combo box or spinner, say) through a part of it that takes the focus for it; or by keys other
+	// than Tab that Swing gives it: the arrow keys within a button group or a tool bar, F8 for a split pane's collapse
+	// arrows
 	private static boolean isReached(Component component, Set<Component> reached) {
 		for (Component stop : reached) {
 			if (stop == component || SwingUtilities.isDescendingFrom(stop, component)) return true;
 		}
-		return FocusInspector.isGroupReached(component, reached);
+		return FocusInspector.isGroupReached(component, reached) || FocusInspector.isReachedThroughToolBarKeys(component, reached)
+				|| FocusInspector.isReachedThroughSplitPaneKeys(component, reached);
 	}
 
 	// Swing's LayoutFocusTraversalPolicy makes one button of a ButtonGroup its Tab stop, and the arrow keys move between
@@ -126,6 +128,39 @@ final class FocusInspector {
 		if (null == group) return false;
 		for (Enumeration<AbstractButton> members = group.getElements(); members.hasMoreElements(); ) {
 			if (reached.contains(members.nextElement())) return true;
+		}
+		return false;
+	}
+
+	// Tab stops once in a tool bar (on the selected one of a button group, say); the arrow keys move between its tools,
+	// where the tool bar binds them and the tool can take the focus
+	private static boolean isReachedThroughToolBarKeys(Component component, Set<Component> reached) {
+		if (!component.isFocusable()) return false;
+		JToolBar toolBar = (JToolBar) SwingUtilities.getAncestorOfClass(JToolBar.class, component);
+		if (null == toolBar) return false;
+		InputMap keys = toolBar.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT);
+		KeyStroke arrow = JToolBar.VERTICAL == toolBar.getOrientation() ? KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, 0) : KeyStroke.getKeyStroke(KeyEvent.VK_RIGHT, 0);
+		Object arrowAction = keys.get(arrow);
+		if (null == arrowAction || null == toolBar.getActionMap().get(arrowAction)) return false;
+		for (Component stop : reached) {
+			if (SwingUtilities.isDescendingFrom(stop, toolBar)) return true;
+		}
+		return false;
+	}
+
+	// A split pane's one-touch arrows have a keyboard way to the same places: from inside it, F8 gives its divider the
+	// focus, then Home and End move it to either end and the arrow keys move it a few pixels. Unlike the one-touch
+	// arrows, Home and End don't remember where it was, so the way back is End, Home or the arrow keys. Counted only where those keys work: the split pane can take the
+	// focus, binds F8 to an action it has, and Tab reaches something inside it.
+	private static boolean isReachedThroughSplitPaneKeys(Component component, Set<Component> reached) {
+		javax.swing.plaf.basic.BasicSplitPaneDivider divider = (javax.swing.plaf.basic.BasicSplitPaneDivider)
+				SwingUtilities.getAncestorOfClass(javax.swing.plaf.basic.BasicSplitPaneDivider.class, component);
+		if (null == divider || !(divider.getParent() instanceof JSplitPane splitPane)) return false;
+		if (!splitPane.isFocusable()) return false;
+		Object f8Action = splitPane.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).get(KeyStroke.getKeyStroke(KeyEvent.VK_F8, 0));
+		if (null == f8Action || null == splitPane.getActionMap().get(f8Action)) return false;
+		for (Component stop : reached) {
+			if (SwingUtilities.isDescendingFrom(stop, splitPane)) return true;
 		}
 		return false;
 	}
