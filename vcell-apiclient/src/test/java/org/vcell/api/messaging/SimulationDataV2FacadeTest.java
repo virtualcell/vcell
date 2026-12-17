@@ -2184,7 +2184,9 @@ public class SimulationDataV2FacadeTest {
     /**
      * Review finding 3, then option A (lead architect, 2026-12-16): a kymograph of a volume-region variable across a
      * membrane is read from v2 with its crossings dropped, the region values unadjusted (RPC's adjustment there is an
-     * index-confusion artefact); no RPC call. The same series without a crossing is the same query (the control).
+     * index-confusion artefact); no RPC call. The same series with crossings all -1 sends none either (v2 refuses
+     * crossings on a region variable whatever their values) and answers the same. Crossings on a membrane variable,
+     * which no desktop selection makes, are still refused, with no RPC call.
      */
     @Test
     public void crossingsOnARegionVariableAreDroppedAndItsValuesReadFromV2() throws Exception {
@@ -2192,6 +2194,7 @@ public class SimulationDataV2FacadeTest {
         serveTimeSeries();
         List<DatasetVariable> withRegion = new ArrayList<>(VARIABLES);
         withRegion.add(variable("R", VariableKind.VOLUME_REGION, null));
+        withRegion.add(variable("Mb", VariableKind.MEMBRANE, null));
         v2.info = req -> Reply.ok(new DatasetInfo("123", 2, "123", "rv", true, ResultsFormat.FINITE_VOLUME, TIMES,
                 withRegion, new DatasetOutputs(true, false), 2, List.of(0.0, 0.0, 0.0), List.of(3.0, 1.0, 1.0), "um",
                 List.of(new MeshSummary("0", MeshKind.CARTESIAN, 0, 2))), INFO_TAG);
@@ -2208,6 +2211,15 @@ public class SimulationDataV2FacadeTest {
                 f.getTimeSeriesValues(null, ID, new org.vcell.util.document.TimeSeriesJobSpec(new String[]{"R"},
                         new int[][]{{0, 1}}, new int[][]{{-1, -1}}, 0.0, 1, 1.0, BACKGROUND));
         assertArrayEquals(crossed.getTimesAndValues(0), plain.getTimesAndValues(0), "control: as without a crossing");
+        org.vcell.api.dto.data.TimeSeriesQuery sentPlain =
+                (org.vcell.api.dto.data.TimeSeriesQuery) v2.timeSeriesQueries.get(v2.timeSeriesQueries.size() - 1);
+        assertNull(((org.vcell.api.dto.data.IndexPoints) sentPlain.series().get(0).points()).crossingMembraneIndices(),
+                "no crossings sent, even all -1");
+        DataAccessException membrane = assertThrows(DataAccessException.class, () -> f.getTimeSeriesValues(null, ID,
+                new org.vcell.util.document.TimeSeriesJobSpec(new String[]{"Mb"}, new int[][]{{0, 1}},
+                        new int[][]{{-1, 0}}, 0.0, 1, 1.0, BACKGROUND)));
+        assertEquals(SimulationDataV2Facade.refusedCrossings(SimulationDataV2Facade.KYMOGRAPH, "Mb",
+                VariableKind.MEMBRANE), membrane.getMessage());
         assertEquals(List.of(), rpc.calls);
     }
 

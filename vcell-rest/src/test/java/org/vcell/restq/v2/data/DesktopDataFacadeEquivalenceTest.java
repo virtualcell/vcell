@@ -852,8 +852,8 @@ public class DesktopDataFacadeEquivalenceTest {
      * on every line where RPC finds no crossing. Lines join two random volume elements of different volume regions; the
      * same line as a volume selection must cross a membrane (the precondition). A volume-region selection samples region
      * indexes and RPC records a crossing only where the membrane's volume indexes coincide with them (time-series
-     * design §6.3a): on those coincidental lines RPC adjusts the values or throws, and the facade's answer is RPC's with
-     * the crossings removed, which is recorded and asserted. Nothing reaches RPC through the facade.
+     * design §6.3a): on those coincidental lines RPC adjusts the values or throws (asserted: not the region values; it
+     * throws on the ones this seed finds), and the facade's kymograph is RPC's with the crossings removed (asserted). Nothing reaches RPC through the facade.
      */
     @ParameterizedTest
     @MethodSource("finiteVolumeFixtures")
@@ -962,11 +962,16 @@ public class DesktopDataFacadeEquivalenceTest {
                     rpcSeries = "throws (" + e.getMessage() + ")";
                 }
                 coincidences.add(what + ": RPC line scan " + rpcScan + ", RPC kymograph " + rpcSeries);
+                // the documented difference: RPC does not answer the region values here (it adjusts them or throws)
+                org.junit.jupiter.api.Assertions.assertNotEquals("the same", rpcScan, what + " RPC's line scan");
+                org.junit.jupiter.api.Assertions.assertNotEquals("the same", rpcSeries, what + " RPC's kymograph");
             }
             System.out.println(name + ": " + plain + " lines across a membrane with no crossing for a region variable, "
                     + "equal to RPC; " + unsampled + " lines the selection cannot sample; " + coincidental + " coincidental "
                     + coincidences);
             assertTrue(plain >= 12, name + ": enough lines across a membrane, " + plain);
+            // with this seed, a coincidental line on two fixtures: the facade's dropped crossings reach the real server
+            assertTrue(name.equals("FV_2D_101") || coincidental >= 1, name + ": a coincidental line, " + coincidental);
             org.junit.jupiter.api.Assertions.assertFalse(w.rpc().calls.contains("getTimeSeriesValues")
                     || w.rpc().calls.contains("getLineScan"), name + ": nothing over RPC " + w.rpc().calls);
         } finally {

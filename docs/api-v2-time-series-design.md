@@ -620,7 +620,8 @@ frame.
     index with the sampled region index; when they match it replaces the sample with `R_INSIDE`/`R_OUTSIDE`
     extrapolated through volume indexes, otherwise it throws "couldn't match 'near' indexes". On the fixtures it
     throws (a line scan's "Error getLineScan adjustingMembraneValues", a kymograph's `getTimeSeriesValues` error).
-  - Random lines between two compartments (seeded), counting the lines that RPC sees as crossing:
+  - A first measurement, on random lines between two compartments (its own line generator, not the test's below),
+    counting the lines that RPC sees as crossing:
 
     | Fixture | Volume elements, regions, membrane elements | Volume variable: crossings | Volume-region variable: lines with a crossing |
     |---|---|---|---|
@@ -631,10 +632,13 @@ frame.
   - `DesktopDataFacadeEquivalenceTest.regionVariablesAcrossAMembraneAreTheRegionValuesAsRpcAnswersWithoutACoincidence`
     checks `vcRegionVolume` on lines across a membrane on these three fixtures: where RPC records no crossing (58, 41
     and 27 lines), the facade's kymograph and line scan equal RPC's bit for bit; on the coincidental lines (1 on
-    ezequiel23, 1 on MembraneFrap3D, none on temp, with this test's seed) RPC throws, and the facade answers RPC's
-    kymograph without the crossings. This difference is intended: the facade answers where RPC failed.
-  - Crossings on a variable of another kind (membrane, membrane region) are still refused (`refusedCrossings`); no
-    desktop selection makes them, because membrane selections carry no crossings.
+    ezequiel23, 1 on MembraneFrap3D, none on temp, with this test's seed, so the rate depends on the lines drawn) RPC
+    throws, and the facade answers RPC's kymograph without the crossings; the test asserts both. This difference is
+    intended: the facade answers the region values where RPC adjusted them by mistake or failed.
+  - Crossings on a post-processing variable are dropped too (RPC never adjusts post-processing), and so are crossings
+    that are all -1 on any kind but a volume variable (v2 refuses crossings there whatever their values). Crossings on
+    a variable of another kind (membrane, membrane region) are still refused (`refusedCrossings`); no desktop
+    selection makes them, because membrane selections carry no crossings.
 - **Served over v2 since G5 (2026-12-10, `queriesOf`):**
   - _Over one query's caps:_ a request with more than 64 series, a series of more than 65,536 points, or more
     index bytes than half the 1 MB body cap is split into several queries per window (a series into pieces of
