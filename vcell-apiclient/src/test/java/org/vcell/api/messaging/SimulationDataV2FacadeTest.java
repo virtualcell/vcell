@@ -637,7 +637,7 @@ public class SimulationDataV2FacadeTest {
     /**
      * 3D viewer data design §10: D5 of results without a mesh makes no RPC call. Non-spatial results answer RPC's own
      * {@code null} (DataSetControllerImpl.getMesh finds no mesh file and answers null; probed on the IDA fixture);
-     * COMSOL results are refused. Control: a format this client does not know still goes to RPC.
+     * COMSOL results are refused. A format this client does not know is refused too (2026-12-16; it was RPC's).
      */
     @Test
     public void resultsWithoutAMeshAreAnsweredWithoutRpc() throws Exception {
@@ -656,15 +656,17 @@ public class SimulationDataV2FacadeTest {
         assertEquals(List.of("info 123/2"), c2.requests, "comsol: only the description, no mesh request");
 
         FakeRpc r3 = new FakeRpc();
-        over(r3, new FakeV2(), ResultsFormat.UNKNOWN).getMesh(ID);
-        assertEquals(List.of("getMesh"), r3.calls, "control: a format this client does not know stays on RPC");
+        assertEquals(SimulationDataV2Facade.refusedUnknownFormat(SimulationDataV2Facade.MESH_OF_THESE_RESULTS),
+                assertThrows(DataAccessException.class, () -> over(r3, new FakeV2(), ResultsFormat.UNKNOWN).getMesh(ID))
+                        .getMessage());
+        assertEquals(List.of(), r3.calls, "a format this client does not know: refused, no RPC call (2026-12-16)");
     }
 
     /**
      * 3D viewer data design §10: D15 and D13 of non-spatial and COMSOL results are refused with no RPC call: D15 in the
      * server's words (RPC's own failure is a NullPointerException's text for non-spatial results, probed on the IDA
-     * fixture, and depends on the files for COMSOL), D13 with RPC's own message. Control: a format this client does not
-     * know still goes to RPC.
+     * fixture, and depends on the files for COMSOL), D13 with RPC's own message. A format this client does not know is
+     * refused too, with its own message (2026-12-16; it was RPC's).
      */
     @Test
     public void fieldsAndParticlesOfResultsWithoutAMeshAreRefusedWithoutRpc() throws Exception {
@@ -691,30 +693,41 @@ public class SimulationDataV2FacadeTest {
 
         FakeRpc r = new FakeRpc();
         SimulationDataV2Facade f = over(r, new FakeV2(), ResultsFormat.UNKNOWN);
-        assertSame(r.block, f.getSimDataBlock(null, ID, "C", 0.5));
-        f.getParticleDataBlock(ID, 0.5);
-        assertEquals(List.of("getSimDataBlock C", "getParticleDataBlock"), r.calls, "control: an unknown format stays on RPC");
+        assertEquals(SimulationDataV2Facade.refusedUnknownFormat(SimulationDataV2Facade.FIELD_VALUES_OF_THESE_RESULTS),
+                assertThrows(DataAccessException.class, () -> f.getSimDataBlock(null, ID, "C", 0.5)).getMessage());
+        assertEquals(SimulationDataV2Facade.refusedUnknownFormat(SimulationDataV2Facade.PARTICLES_OF_THESE_RESULTS),
+                assertThrows(DataAccessException.class, () -> f.getParticleDataBlock(ID, 0.5)).getMessage());
+        assertEquals(List.of(), r.calls, "an unknown format: refused, no RPC call (2026-12-16)");
     }
 
-    /** M1 serves simulations only: a Chombo-format field data dataset's mesh stays on RPC, with the group on or off. */
+    /**
+     * M1 serves simulations only: a Chombo-format field data dataset's mesh is refused with no RPC call, with the group
+     * on or off (lead architect, 2026-12-16; it was RPC's).
+     */
     @Test
-    public void aChomboFieldDataMeshStaysOnRpc() throws Exception {
+    public void aChomboFieldDataMeshIsRefusedWithoutRpc() throws Exception {
         for (boolean group : new boolean[]{true, false}) {
             FakeRpc r = new FakeRpc();
             FakeV2 c = new FakeV2();
             c.fdInfo = req -> Reply.ok(info(ResultsFormat.CHOMBO, TIMES, MeshKind.CHOMBO), INFO_TAG);
-            new SimulationDataV2Facade(r, c, () -> true, () -> true, () -> group, now::get).getMesh(FD);
-            assertEquals(List.of("getMesh"), r.calls, "group switch " + group);
+            DataAccessException e = assertThrows(DataAccessException.class,
+                    () -> new SimulationDataV2Facade(r, c, () -> true, () -> true, () -> group, now::get).getMesh(FD));
+            assertEquals(SimulationDataV2Facade.CHOMBO_FIELD_DATA_MESH_REFUSED, e.getMessage());
+            assertEquals(List.of(), r.calls, "group switch " + group);
             assertEquals(List.of("fd-info 77"), c.requests, "only the description; getChomboMeshFile is not called");
         }
     }
 
-    /** CD-20 (2026-12-10, FM §6.1; supersedes §10's refusal): a mesh the server answers unsupported-mesh for is RPC's. */
+    /**
+     * Lead architect, 2026-12-16 (supersedes CD-20, which kept it on RPC): a mesh the server answers unsupported-mesh
+     * for is refused with no RPC call.
+     */
     @Test
-    public void aMeshTheServerDoesNotServeStaysOnRpc() throws Exception {
+    public void aMeshTheServerDoesNotServeIsRefusedWithoutRpc() throws Exception {
         v2.mesh = req -> Reply.fail(validation(MeshMapper.UNSUPPORTED_MESH));
-        facade().getMesh(ID);
-        assertEquals(List.of("getMesh"), rpc.calls);
+        DataAccessException e = assertThrows(DataAccessException.class, () -> facade().getMesh(ID));
+        assertEquals(SimulationDataV2Facade.UNSUPPORTED_MESH_REFUSED, e.getMessage());
+        assertEquals(List.of(), rpc.calls);
         // negative control: another 400 is reported, not sent to RPC
         FakeRpc r = new FakeRpc();
         FakeV2 c = new FakeV2();
@@ -809,15 +822,21 @@ public class SimulationDataV2FacadeTest {
         assertEquals(List.of("z"), SimulationDataV2Facade.dependencies(z, oc).stream().map(AnnotatedFunction::getName).toList());
     }
 
-    /** Contour variables (CD-20, superseding §10's refusal) and a stored post-processing function: RPC. */
+    /**
+     * Contour variables and a stored post-processing function of another kind: refused with no RPC call (lead architect,
+     * 2026-12-16, superseding CD-20, which kept them on RPC), after the description is read once more.
+     */
     @Test
-    public void variablesWithoutFieldValuesHereStayOnRpc() throws Exception {
+    public void variablesWithoutFieldValuesHereAreRefusedWithoutRpc() throws Exception {
         SimulationDataV2Facade f = facade();
+        DatasetInfo described = info(ResultsFormat.FINITE_VOLUME, TIMES, MeshKind.CARTESIAN);
         for (String v : List.of("contourV", "ppFn")) {
-            assertSame(rpc.block, f.getSimDataBlock(null, ID, v, 0.5), v);
+            DataAccessException e = assertThrows(DataAccessException.class, () -> f.getSimDataBlock(null, ID, v, 0.5), v);
+            assertEquals(SimulationDataV2Facade.refusedVariable(v, FieldValuesMapper.variableOf(described, v), false),
+                    e.getMessage());
         }
-        assertEquals(List.of("getSimDataBlock contourV", "getSimDataBlock ppFn"), rpc.calls);
-        assertEquals(List.of("info 123/2"), v2.requests);
+        assertEquals(List.of(), rpc.calls);
+        assertTrue(v2.requests.stream().allMatch(r -> r.startsWith("info 123/2")), "only the description: " + v2.requests);
     }
 
     /** The description of {@link #info} with a nonspatial and an undetermined function (an old functions file). */
@@ -834,8 +853,8 @@ public class SimulationDataV2FacadeTest {
 
     /**
      * Plan §5.1.1 G2, Jim 2026-12-11: a nonspatial or undetermined variable of a spatial result is refused here, with
-     * no request but the description and no RPC call. Negative control: a contour variable, also outside the field
-     * kinds, still goes to RPC from the same facade, so the refusal is by kind, not every non-field variable.
+     * no request but the description and no RPC call. Control: a contour variable, also outside the field kinds, is
+     * refused with its own message (2026-12-16), so each kind says why.
      */
     @Test
     public void nonspatialAndUndeterminedVariablesAreRefusedWithoutARequest() throws Exception {
@@ -849,8 +868,10 @@ public class SimulationDataV2FacadeTest {
         assertEquals("Values of 'nsV', a nonspatial variable, are not available in a spatial result.",
                 SimulationDataV2Facade.refusedKind("nsV", VariableKind.NONSPATIAL));
         assertEquals(List.of(), rpc.calls, "no RPC path");
-        assertSame(rpc.block, f.getSimDataBlock(null, ID, "contourV", 0.5), "control: contour stays on RPC");
-        assertEquals(List.of("getSimDataBlock contourV"), rpc.calls);
+        DataAccessException contour = assertThrows(DataAccessException.class, () -> f.getSimDataBlock(null, ID, "contourV", 0.5));
+        assertTrue(contour.getMessage().startsWith("Values of 'contourV', a contour variable, are not available"),
+                contour.getMessage());
+        assertEquals(List.of(), rpc.calls);
         assertTrue(v2.requests.stream().allMatch(r -> r.startsWith("info 123/2")), "only the description: " + v2.requests);
     }
 
@@ -897,8 +918,8 @@ public class SimulationDataV2FacadeTest {
     }
 
     /**
-     * FM-20: a moving boundary point object's position is #7, its one value, as RPC's one-value Point block. Control: a
-     * point function (which the server does not serve) still goes to RPC.
+     * FM-20: a moving boundary point object's position is #7, its one value, as RPC's one-value Point block. A point
+     * function (which the server does not serve) is refused with no RPC call (2026-12-16; it was RPC's).
      */
     @Test
     public void pointVariablesAreReadOverFieldValues() throws Exception {
@@ -923,8 +944,9 @@ public class SimulationDataV2FacadeTest {
         assertEquals(VariableType.POINT_VARIABLE, block.getVariableType());
         assertEquals(List.of(), rpc.calls);
         assertEquals(List.of("info 123/2", "field-values 123/2 posX@1"), v2.requests);
-        assertSame(rpc.block, f.getSimDataBlock(null, ID, "posFn", 0.5), "control: a point function stays on RPC");
-        assertEquals(List.of("getSimDataBlock posFn"), rpc.calls);
+        DataAccessException e = assertThrows(DataAccessException.class, () -> f.getSimDataBlock(null, ID, "posFn", 0.5));
+        assertTrue(e.getMessage().startsWith("Values of 'posFn', a point function, are not available"), e.getMessage());
+        assertEquals(List.of(), rpc.calls);
     }
 
     /** A field reply for whatever is asked: the variable's name echoed, time index 1 (t = 0.5). */
@@ -1848,10 +1870,10 @@ public class SimulationDataV2FacadeTest {
     }
 
     @Test
-    public void otherFormatsStayOnRpc() throws Exception {
-        // finite volume, Chombo and moving boundary are served (design §0.1 (a)); the rest (VTU families) stay on RPC
+    public void otherFormatsAreRefusedWithoutRpc() throws Exception {
+        // finite volume, Chombo and moving boundary are served (design §0.1 (a)); the rest are refused (2026-12-16)
         for (ResultsFormat format : ResultsFormat.values()) {
-            if (SimulationDataV2Facade.TIME_SERIES_FORMATS.contains(format) || format == ResultsFormat.NONSPATIAL) {
+            if (SimulationDataV2Facade.TIME_SERIES_FORMATS.contains(format)) {
                 continue;
             }
             FakeRpc r = new FakeRpc();
@@ -1859,8 +1881,11 @@ public class SimulationDataV2FacadeTest {
             c.info = req -> Reply.ok(info(format, TIMES, null), INFO_TAG);
             SimulationDataV2Facade f = new SimulationDataV2Facade(r, c, () -> true, () -> true, now::get);
             f.setTimeSeriesEnabledForTesting(() -> true);
-            f.getTimeSeriesValues(null, ID, points(new int[]{1}, BACKGROUND));
-            assertEquals(List.of("getTimeSeriesValues"), r.calls, format.value());
+            DataAccessException e = assertThrows(DataAccessException.class,
+                    () -> f.getTimeSeriesValues(null, ID, points(new int[]{1}, BACKGROUND)), format.value());
+            assertEquals(SimulationDataV2Facade.refusedSeriesFormat(format, SimulationDataV2Facade.TIME_SERIES_OF_THESE_RESULTS),
+                    e.getMessage());
+            assertEquals(List.of(), r.calls, format.value());
         }
         assertTrue(SimulationDataV2Facade.TIME_SERIES_FORMATS.containsAll(
                 java.util.EnumSet.of(ResultsFormat.FINITE_VOLUME, ResultsFormat.CHOMBO, ResultsFormat.MOVING_BOUNDARY)));
@@ -2005,16 +2030,19 @@ public class SimulationDataV2FacadeTest {
         assertEquals(List.of(), rpc.calls, "no RPC fallback");
     }
 
-    /** A contour selection stays on RPC (G5: kept on RPC fallback, no desktop caller builds one). */
+    /** A contour selection is refused with no RPC call (G5, 2026-12-16; no desktop caller builds one). */
     @Test
-    public void contoursAreRpcs() throws Exception {
+    public void contoursAreRefusedWithoutRpc() throws Exception {
         serveMesh(mesh(), "mv1");
         SimulationDataV2Facade f = timeSeriesFacade();
-        f.getLineScan(null, ID, "C", 0.5, new cbit.vcell.simdata.SpatialSelectionContour(
+        cbit.vcell.simdata.SpatialSelectionContour contour = new cbit.vcell.simdata.SpatialSelectionContour(
                 new cbit.vcell.geometry.CurveSelectionInfo(new cbit.vcell.geometry.PolyLine(new org.vcell.util.Coordinate[]{
                         new org.vcell.util.Coordinate(0, 0, 0), new org.vcell.util.Coordinate(1, 0, 0)})), VariableType.CONTOUR,
-                mesh(), new int[]{0, 1}));
-        assertEquals(List.of("getLineScan C"), rpc.calls);
+                mesh(), new int[]{0, 1});
+        DataAccessException e = assertThrows(DataAccessException.class, () -> f.getLineScan(null, ID, "C", 0.5, contour));
+        assertEquals(SimulationDataV2Facade.CONTOUR_SELECTION_REFUSED, e.getMessage());
+        assertEquals(List.of(), rpc.calls);
+        assertEquals(List.of(), v2.requests, "no request at all");
     }
 
     /** The dataset's info with a volume-region variable R and a membrane-region variable M besides VARIABLES. */
@@ -2154,11 +2182,11 @@ public class SimulationDataV2FacadeTest {
     }
 
     /**
-     * Review finding 3: a kymograph of a region variable across a membrane (crossings v2 refuses) is RPC's; without a
-     * crossing it is v2's (the control).
+     * Review finding 3: a kymograph of a region variable across a membrane (crossings v2 refuses) is refused with no RPC
+     * call (2026-12-16; it was RPC's); without a crossing it is v2's (the control).
      */
     @Test
-    public void crossingsOnARegionVariableAreRpcs() throws Exception {
+    public void crossingsOnARegionVariableAreRefusedWithoutRpc() throws Exception {
         serveMesh(mesh(), "mv1");
         serveTimeSeries();
         List<DatasetVariable> withRegion = new ArrayList<>(VARIABLES);
@@ -2167,13 +2195,16 @@ public class SimulationDataV2FacadeTest {
                 withRegion, new DatasetOutputs(true, false), 2, List.of(0.0, 0.0, 0.0), List.of(3.0, 1.0, 1.0), "um",
                 List.of(new MeshSummary("0", MeshKind.CARTESIAN, 0, 2))), INFO_TAG);
         SimulationDataV2Facade f = timeSeriesFacade();
-        f.getTimeSeriesValues(null, ID, new org.vcell.util.document.TimeSeriesJobSpec(new String[]{"R"},
-                new int[][]{{0, 1}}, new int[][]{{-1, 0}}, 0.0, 1, 1.0, BACKGROUND));
-        assertEquals(List.of("getTimeSeriesValues"), rpc.calls);
+        DataAccessException e = assertThrows(DataAccessException.class, () -> f.getTimeSeriesValues(null, ID,
+                new org.vcell.util.document.TimeSeriesJobSpec(new String[]{"R"}, new int[][]{{0, 1}}, new int[][]{{-1, 0}},
+                        0.0, 1, 1.0, BACKGROUND)));
+        assertEquals(SimulationDataV2Facade.refusedCrossings(SimulationDataV2Facade.KYMOGRAPH, "R", VariableKind.VOLUME_REGION),
+                e.getMessage());
+        assertEquals(List.of(), rpc.calls);
         assertEquals(List.of(), v2.timeSeriesQueries);
         f.getTimeSeriesValues(null, ID, new org.vcell.util.document.TimeSeriesJobSpec(new String[]{"R"},
                 new int[][]{{0, 1}}, new int[][]{{-1, -1}}, 0.0, 1, 1.0, BACKGROUND));
-        assertEquals(List.of("getTimeSeriesValues"), rpc.calls);
+        assertEquals(List.of(), rpc.calls);
         assertEquals(1, v2.timeSeriesQueries.size(), "no crossing: v2's");
     }
 
