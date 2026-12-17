@@ -11,8 +11,8 @@ _Built (updated 2026-12-16; §8 gives each step):_ post-processing P1–P3 (#253
 page at a time #2557, #2566; read cost #2586, #2594) and its desktop facade behind `vcell.desktop.dataV2.postProcessing`
 (#2554). Exports: the job table (#2550, #2562), DTOs and mappers (#2561), X1–X3 behind `vcell.api.data.exports.enabled`
 (#2569, on for dev only), the export pod's runner (#2570, #2573, #2587), and the desktop facade for tables and volumes
-behind `vcell.desktop.dataV2.exports` (#2574). Not built: display masks (images and animations stay on RPC), N5 under
-random keys (N5 stays on v1), the retention sweeper.
+behind `vcell.desktop.dataV2.exports` (#2574). Display masks (§4.2) and images and animations on the facade
+(2026-12-16, PR #PRNUM). Not built: N5 under random keys (N5 stays on v1), the retention sweeper.
 
 It moves the last two data RPC families the desktop calls, apart from the time-series group, to `/api/v2` as
 **thin v2** (lead architect, 2026-12-06):
@@ -485,6 +485,43 @@ record ExportN5Location(String containerUrl, String datasetName)
     set; for an animation, RPC's mask is the on-screen time's for every frame, v2's is each frame's own). The
     difference goes into the release notes when the exports desktop switch (step 11) ships. §7.2 compares v2 with RPC
     for Chombo only with the exported variable and time on screen.
+  - _As built (2026-12-16, PR #PRNUM):_ `ExportDisplayMasks` (vcell-api-mapping), called by `ExportV2Runner.prepare`
+    for the images and animations families, after the request is mapped; `IMGExporter` unchanged. Where the build
+    differs from the text above, or the text turned out not to hold:
+    - **The stored geometry is read by the export pod**, not by rest-data and carried in the queued message: since
+      step 5 the message carries only the job's id, site and format, and the export pod already reads the database
+      (the row, the owner, the access re-check). It reads the sub-volume names by handle of the named simulation's
+      math description's geometry (`vc_simulation` → `vc_math` → `vc_subvolume`), and only when the mesh cannot name
+      the elements' compartments itself (no `.subdomains`, or a mesh other than a representable finite volume one).
+      A failed read fails the export ("The geometry's sub-volume names could not be read"); it never exports without
+      the mask.
+    - **Moving boundary** takes the same element-by-element rule as results without `.subdomains`, which is the
+      desktop's rule applied to the same mesh. Whether the desktop offers image exports of moving boundary results
+      was not checked; the lead architect may rule otherwise.
+    - **A domain the mesh does not name** (only possible without the request validation's check, which applies with
+      `.subdomains`): `outsideDomain` throws; the server gives the desktop's answer, an empty mask (no name matches).
+    - **Region kinds** (volume region, membrane region) follow `outsideDomain` with `.subdomains`, and the desktop's
+      literal rule without (which reads a region index as a volume index); the renderer draws neither, so no image
+      depends on them.
+    - **The Chombo flag** is a transient field of `DisplayPreferences` (`maskEachFrameByOwnValues`), set only by the
+      mapper: not serialized, so the RPC wire is unchanged (`RpcWireCompatibilityTest` passes) and an RPC export never
+      has it. `PDEOffscreenRenderer.setVarAndTimeAndDisplay` builds the frame's mask from the values it has just read
+      (neither NaN nor `BASEFAB_REAL_SETVAL`, which is `chomboSentinel`'s value).
+    - **"With them equal, both masks are the variable's own NaN set" does not hold in general** (found in review,
+      2026-12-16). The panel calls the two-argument `isDefined(identifier, j)`, not the one-argument Chombo rule:
+      (i) a variable without a domain (or post-processing) is set everywhere before the Chombo check (rule 1 comes
+      before rule 2); (ii) an element whose on-screen value is NaN falls through to rule 3, and
+      `CartesianMeshChombo.getSubVolumeFromVolumeIndex` always answers 0, so where the geometry's handle 0 has no name
+      or is the variable's domain, **every** element is set, NaN ones included; (iii) the sentinel is never checked
+      there. In those cases RPC draws NaN elements in the NaN colour and v2 in the not-in-domain colour, even with the
+      same variable and time on screen. v2 keeps the decided rule (each variable's own undefined values); the
+      difference belongs in the release note with the accepted deviation above, or the lead architect rules
+      otherwise. `ExportChomboMaskTest` compares the per-frame mask with a fixed mask of the variable's own defined
+      set, not with a mask built through `DataInfoProvider`.
+    - **No fixture has the undefined elements §7.2 asks for.** The Chombo fixture (`104116603`) has NaN only outside
+      each variable's compartment: the same set for every variable of a compartment, at every time. The renderer test
+      punches further NaNs into the values it reads, different per variable and per time, to tell a per-frame mask
+      from a fixed one.
 - **Dropped: set by the desktop, read by no exporter of the formats named.** None is on the wire; the mapper
   fills each with the value shown:
 
@@ -796,12 +833,14 @@ record PostProcessingTimeSeriesQuery(List<String> variables, List<List<Integer>>
 *As built (step 11, exports half, 2026-12-11; #2574, merged 2026-12-12).* Behind `vcell.desktop.dataV2.exports` (and the master
 `vcell.desktop.dataV2`); installer gate `VCELL_DATAV2_EXPORTS_ENABLED`, on for dev (ALPHA) only; stage (TEST) and REL off until the prod default is decided (Jim, 2026-12-11). The facade
 is `ExportsV2Facade` (vcell-apiclient). Differences from the text above:
-- **Only the formats v2 exports as RPC does go to X1:** CSV, HDF5, NRRD, UCD, VTK (both) and PLY
-  (`ExportsV2Facade.FORMATS`). **Images and animations (GIF, JPEG, animated GIF, QuickTime) stay on RPC** until the
-  export pod computes their display masks (§4.2; `ExportV2Runner` does not yet), so they do not differ from RPC
-  (coordinator, 2026-12-11, following thin v2). PLY reads its display preferences for colours only, not the mask.
-  **N5 stays on its v1 call** until step 9; merged datasets stay on RPC (DM-16). A request the mapper cannot express
-  is an error ("This export is not available: …"), not an RPC.
+- **Only the formats v2 exports as RPC does go to X1:** CSV, HDF5, GIF, JPEG, animated GIF, QuickTime, NRRD, UCD,
+  VTK (both) and PLY (`ExportsV2Facade.FORMATS`). ~~Images and animations stay on RPC until the export pod computes
+  their display masks~~ _2026-12-16 (PR #PRNUM):_ the export pod computes them (§4.2, "As built"), so images and
+  animations go to X1 too; their requests carry no mask. PLY reads its display preferences for colours only, not the
+  mask. **N5 stays on its v1 call** until step 9; merged datasets stay on RPC (DM-16; the desktop no longer opens any
+  remotely since the testing framework's UI was removed, plan §5.1.1 G11). A request the mapper cannot express is an
+  error ("This export is not available: …"), not an RPC. So with the switch on, no export of a simulation's results
+  goes to RPC, and none needs v0 `/events` or the legacy token.
 - An X1 that gets no answer (a transport failure) is sent once more **with the same key**; a refusal is not.
 - The labels for the local history come from the `ExportSpecs` the session started with (kept per job id), not from
   X2's `labels`: an export the session did not start is not followed, so X2's copy is never the only one.
@@ -954,8 +993,8 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
    and does not run a job made final meanwhile; while it waits, the sweep re-stamps it, so a busy but healthy pod
    never fails its own queue. A completion ends the job before its event is fired, so a completion and the timeout
    never both count; one after the job ended (a timeout) is dropped, with no size left in the row updater and no
-   event. rest-data's active limit reads `vcell.export.timeout` too: set it on rest-data and the export pod alike. **Not yet:** display masks (§4.2: images and
-   animations run without one), N5 under random keys (§4.7: a v2 N5 job fails), the retention sweeper (§4.5).
+   event. rest-data's active limit reads `vcell.export.timeout` too: set it on rest-data and the export pod alike. ~~**Not yet:** display masks (§4.2: images and
+   animations run without one),~~ _display masks built 2026-12-16 (PR #PRNUM, §4.2 "As built")_. **Not yet:** N5 under random keys (§4.7: a v2 N5 job fails), the retention sweeper (§4.5).
 5. **X1-X3 in rest-data.** The twelve per-format X1 endpoints (EX-1), each taking its family's request, the
    publisher channel, `AccessPolicy` on every simulation, idempotency, limits, X2, X3 (streaming, `Range`),
    `data.exports`. §7.1 and §7.2 for exports.
@@ -1020,7 +1059,11 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
     G2 (a)).
 
     _Exports half as built (#2574, 2026-12-11):_ behind `vcell.desktop.dataV2.exports`; tables and volumes only,
-    images and animations on RPC until the display masks are built (§6 as built). _Decision (coordinator,
+    images and animations on RPC until the display masks are built (§6 as built). _2026-12-16 (PR #PRNUM):_ display
+    masks built; images and animations go to X1 as well. Tests: the server's mask equals the desktop's bit for bit
+    (`ExportDisplayMasksEquivalenceTest`, with and without `.subdomains`), GIF and animated GIF frames over v2 equal
+    RPC's (`ExportImagesV2Test`), the Chombo per-frame mask (`ExportChomboMaskTest`), and each image format goes to
+    X1 with no RPC (`ExportsV2HttpTest`). _Decision (coordinator,
     2026-12-11; the lead architect may overturn it):_ the help page's export text (sign-in needed, downloads written
     straight to disk) is deferred until REL turns the exports gate on, because prod installers ship with it off.
 12. **Retirement** (later, by telemetry, D-24): v1 `exportN5` and `exportStatus`, the in-memory export status queue

@@ -1120,6 +1120,10 @@ moves it through `started`/`progress` to `completed` or `failed`, and the status
   change the 24 h key window lasts 23 or 25 real hours, and the 5 h stale time 4 or 6. Accepted.
 - **Progress is not forced forward.** Only final states are guarded; the export pod sends each job's updates from one
   writer thread, in order.
+- **The export pod reads a geometry's sub-volume names** for an image or animation export of results without a
+  `.subdomains` file (exports design §4.2, display masks; `ExportV2Runner.geometryNames`): one read-only join,
+  `vc_simulation.mathRef` → `vc_math.geometryRef` → `vc_subvolume` (`handle`, `name`), on the simulation the request
+  names, bound by key. No write, no DDL; it reads what the desktop reads from the open document.
 
 ### Access tokens (vc_apiaccesstoken)
 
