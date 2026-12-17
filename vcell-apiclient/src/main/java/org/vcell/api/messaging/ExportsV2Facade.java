@@ -117,12 +117,13 @@ public final class ExportsV2Facade {
     }
 
     /**
-     * The formats v2 exports as RPC does: tables (CSV, HDF5) and volumes (NRRD, UCD, VTK, PLY). Not N5 (v1 until the
-     * export pod writes it, step 9), and not images and animations (GIF, JPEG, animated GIF, QuickTime): the export
-     * pod does not yet compute their display masks (§4.2), so they stay on RPC until it does.
+     * The formats v2 exports as RPC does: tables (CSV, HDF5), images (GIF, JPEG), animations (animated GIF, QuickTime)
+     * and volumes (NRRD, UCD, VTK, PLY). Images and animations carry no display mask: the export pod computes the one
+     * the desktop would send (§4.2), so the request drops it. Not N5 (v1 until the export pod writes it, step 9).
      */
     static final java.util.Set<ExportFormat> FORMATS = java.util.Collections.unmodifiableSet(java.util.EnumSet.of(
-            ExportFormat.CSV, ExportFormat.HDF5, ExportFormat.NRRD, ExportFormat.UCD, ExportFormat.VTK_IMAGE,
+            ExportFormat.CSV, ExportFormat.HDF5, ExportFormat.GIF, ExportFormat.FORMAT_JPEG, ExportFormat.ANIMATED_GIF,
+            ExportFormat.QUICKTIME, ExportFormat.NRRD, ExportFormat.UCD, ExportFormat.VTK_IMAGE,
             ExportFormat.VTK_UNSTRUCT, ExportFormat.PLY));
 
     /** Whether {@link #makeRemoteFile} takes this export: the switch on, an exact simulation dataset, a {@link #FORMATS} format. */
