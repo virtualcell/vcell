@@ -276,6 +276,45 @@ public class ExportsV2FacadeTest {
     // ---- following an export
 
     @Test
+    public void anExportWantsTheFastPollFromItsStartUntilItsFinalEventOrTheCeiling() throws Exception {
+        Fake fake = new Fake();
+        fake.next = job("42", ExportJobState.ASSEMBLING, null, null);   // X2 after a silence: still running
+        ExportsV2Facade facade = facade(fake, true);
+        List<String> told = new ArrayList<>();
+        facade.setOnStarted(() -> told.add("started"));
+        assertFalse(facade.wantsFastPoll(), "nothing outstanding");
+        facade.makeRemoteFile(null, ucd(SIM, "Ca"));
+        assertEquals(List.of("started"), told, "the poll is told when an export starts");
+        assertTrue(facade.wantsFastPoll());
+        ExportEvent done = new ExportEvent(this, 42L, OWNER, SIM.getID(), SIM.getDataKey(), ExportProgressType.EXPORT_FAILURE, "UCD", "no", null);
+        facade.polled(List.of(done), false, OWNER);
+        assertFalse(facade.wantsFastPoll(), "a final event ends it");
+
+        fake.createdId = "43";
+        facade.makeRemoteFile(null, ucd(SIM, "Ca"));
+        assertTrue(facade.wantsFastPoll());
+        clock.addAndGet(ExportsV2Facade.FAST_POLL_CEILING.toNanos() - 1);
+        facade.polled(List.of(), false, OWNER);   // reads X2 (silent): still running
+        assertTrue(facade.wantsFastPoll(), "just inside the ceiling");
+        clock.addAndGet(1);
+        assertFalse(facade.wantsFastPoll(), "30 minutes from its start, with no final event: no longer fast");
+        assertEquals(List.of(43L), facade.followed(), "though still followed (X2 at each silence), as before");
+        assertEquals(30, ExportsV2Facade.FAST_POLL_CEILING.toMinutes());
+    }
+
+    @Test
+    public void anExportThatIsNotAcceptedDoesNotTellThePoll() {
+        Fake fake = new Fake();
+        fake.createFailures.add(new ApiException(400, "bad"));
+        ExportsV2Facade facade = facade(fake, true);
+        List<String> told = new ArrayList<>();
+        facade.setOnStarted(() -> told.add("started"));
+        assertThrows(DataAccessException.class, () -> facade.makeRemoteFile(null, ucd(SIM, "Ca")));
+        assertTrue(told.isEmpty());
+        assertFalse(facade.wantsFastPoll());
+    }
+
+    @Test
     public void theFeedsEventsGetTheirLabelsAndAFinalOneEndsTheFollowing() throws Exception {
         Fake fake = new Fake();
         ExportsV2Facade facade = facade(fake, true);

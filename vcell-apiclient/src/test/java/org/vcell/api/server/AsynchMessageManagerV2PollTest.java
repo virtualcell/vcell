@@ -70,12 +70,25 @@ public class AsynchMessageManagerV2PollTest {
     /** With the switch on, the sender's on-demand reader (as RemoteProxyRpcSender uses it). */
     private final V0EventsOnDemand v0Demand = new V0EventsOnDemand(() -> true, System::nanoTime);
 
-    /** Records each scheduled poll's delay and never runs it: the test calls poll() itself. */
+    /** Each scheduled poll's delay in milliseconds. */
+    private final List<Long> scheduledMillis = new CopyOnWriteArrayList<>();
+    /** Each scheduled poll's handle. */
+    private final List<ScheduledFuture<?>> scheduledHandles = new CopyOnWriteArrayList<>();
+    /** The fast interval the manager is built with (ms). */
+    private long exportPollMillis = AsynchMessageManager.DEFAULT_EXPORT_POLL_MILLIS;
+
+    /**
+     * Records each scheduled poll's delay and never runs it (the test calls poll() itself): a no-op is scheduled in its
+     * place, at the same delay, so the handle's remaining delay is the poll's.
+     */
     private final ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1) {
         @Override
         public ScheduledFuture<?> schedule(Runnable command, long delay, TimeUnit unit) {
             scheduledDelays.add(unit.toSeconds(delay));
-            return super.schedule(() -> { }, 1, TimeUnit.HOURS);
+            scheduledMillis.add(unit.toMillis(delay));
+            ScheduledFuture<?> handle = super.schedule(() -> { }, delay, unit);
+            scheduledHandles.add(handle);
+            return handle;
         }
     };
 
@@ -145,7 +158,7 @@ public class AsynchMessageManagerV2PollTest {
                 return jobManager;
             }
         };
-        AsynchMessageManager amm = new AsynchMessageManager(csm, executor, () -> eventsV2) {
+        AsynchMessageManager amm = new AsynchMessageManager(csm, executor, () -> eventsV2, () -> exportPollMillis) {
             @Override
             protected void fireVCellMessageEvent(cbit.rmi.event.VCellMessageEvent event) {
                 order.add("broadcast " + event.getMessageData().getData());
@@ -465,5 +478,171 @@ public class AsynchMessageManagerV2PollTest {
         assertEquals(0, v0Requests);
         assertEquals(List.of(), v2.calls);
         assertEquals(60L, lastDelay());
+    }
+
+    // ---- the fast poll while an export is outstanding (exports design §7.4, decided 2026-12-18) ----
+
+    private static final OffsetDateTime T = OffsetDateTime.parse("2026-12-18T10:00:00-05:00");
+
+    private static org.vcell.api.dto.events.ExportJobEvent exportEvent(String eventId, long jobId,
+            org.vcell.api.dto.events.ExportJobState state) {
+        boolean done = state == org.vcell.api.dto.events.ExportJobState.COMPLETED;
+        return new org.vcell.api.dto.events.ExportJobEvent(eventId, T, Long.toString(jobId), "1001", "SimID_1001_0_",
+                state, done ? 1.0 : null, "CSV", done ? "https://h/" + jobId + ".zip" : null);
+    }
+
+    private long lastMillis() {
+        return scheduledMillis.get(scheduledMillis.size() - 1);
+    }
+
+    /** Scheduled polls not yet cancelled (nor run): there is one poller, so never more than one. */
+    private long pendingPolls() {
+        return scheduledHandles.stream().filter(h -> !h.isCancelled() && !h.isDone()).count();
+    }
+
+    /** A signed-in manager that has read the head of its events, following the fixture's exports. */
+    private AsynchMessageManager followingExports(org.vcell.api.messaging.ExportsV2Fixture exports) {
+        AsynchMessageManager amm = pollingManager();
+        amm.setExportsV2(exports.facade);
+        v2.pages.add(new EventPage(List.of(), "head", false));
+        amm.poll();
+        assertEquals(3000L, lastMillis(), "no export outstanding: the usual 3 s");
+        return amm;
+    }
+
+    @Test
+    public void anExportStartingBringsTheNextPollToOneSecondAndItsCompletionEndsIt() throws Exception {
+        org.vcell.api.messaging.ExportsV2Fixture exports = new org.vcell.api.messaging.ExportsV2Fixture();
+        AsynchMessageManager amm = followingExports(exports);
+        exports.start(42);
+        assertEquals(1000L, lastMillis(), "the poll 3 s away is brought forward to 1 s when the export starts");
+        assertEquals(1, pendingPolls());
+        v2.pages.add(new EventPage(List.of(exportEvent("e1", 42, org.vcell.api.dto.events.ExportJobState.PROGRESS)), "c1", false));
+        amm.poll();
+        assertEquals(1000L, lastMillis(), "outstanding: every second");
+        v2.pages.add(new EventPage(List.of(exportEvent("e2", 42, org.vcell.api.dto.events.ExportJobState.COMPLETED)), "c2", false));
+        amm.poll();
+        assertEquals(3000L, lastMillis(), "its final event: back to 3 s");
+        drainEventDispatchThread();
+        assertTrue(order.contains("export EXPORT_COMPLETE"), "the completion is delivered: " + order);
+    }
+
+    @Test
+    public void aFailedExportEndsTheFastPace() throws Exception {
+        org.vcell.api.messaging.ExportsV2Fixture exports = new org.vcell.api.messaging.ExportsV2Fixture();
+        AsynchMessageManager amm = followingExports(exports);
+        exports.start(42);
+        v2.pages.add(new EventPage(List.of(), "c1", false));
+        amm.poll();
+        assertEquals(1000L, lastMillis());
+        v2.pages.add(new EventPage(List.of(exportEvent("e1", 42, org.vcell.api.dto.events.ExportJobState.FAILED)), "c2", false));
+        amm.poll();
+        assertEquals(3000L, lastMillis(), "a failure is final too: back to 3 s");
+    }
+
+    @Test
+    public void twoExportsOutstandingShareOnePoll() throws Exception {
+        org.vcell.api.messaging.ExportsV2Fixture exports = new org.vcell.api.messaging.ExportsV2Fixture();
+        AsynchMessageManager amm = followingExports(exports);
+        exports.start(42);
+        exports.start(43);
+        assertEquals(1, pendingPolls(), "two exports, still one scheduled poll");
+        assertEquals(1000L, lastMillis());
+        int calls = v2.calls.size();
+        for (int i = 0; i < 3; i++) {
+            v2.pages.add(new EventPage(List.of(), "c" + i, false));
+            amm.poll();
+            assertEquals(1, pendingPolls());
+            assertEquals(1000L, lastMillis(), "every second, not every half second");
+        }
+        assertEquals(calls + 3, v2.calls.size(), "one events request a poll, whatever the number of exports");
+        v2.pages.add(new EventPage(List.of(exportEvent("e1", 42, org.vcell.api.dto.events.ExportJobState.COMPLETED)), "d1", false));
+        amm.poll();
+        assertEquals(1000L, lastMillis(), "43 still outstanding");
+        v2.pages.add(new EventPage(List.of(exportEvent("e2", 43, org.vcell.api.dto.events.ExportJobState.COMPLETED)), "d2", false));
+        amm.poll();
+        assertEquals(3000L, lastMillis(), "none outstanding");
+        assertEquals(1, pendingPolls());
+    }
+
+    @Test
+    public void theFastPaceStopsAtTheCeilingEvenWithNoFinalEvent() throws Exception {
+        org.vcell.api.messaging.ExportsV2Fixture exports = new org.vcell.api.messaging.ExportsV2Fixture();
+        AsynchMessageManager amm = followingExports(exports);
+        exports.start(42);
+        long ceiling = org.vcell.api.messaging.ExportsV2Facade.FAST_POLL_CEILING.toNanos();
+        exports.clock.set(ceiling - TimeUnit.SECONDS.toNanos(1));
+        v2.pages.add(new EventPage(List.of(), "c1", false));
+        amm.poll();
+        assertEquals(1000L, lastMillis(), "a second before the ceiling: still fast");
+        exports.clock.set(ceiling);
+        v2.pages.add(new EventPage(List.of(), "c2", false));
+        amm.poll();
+        assertEquals(3000L, lastMillis(), "at the ceiling (30 min from its start): 3 s, though no final event came");
+        exports.start(43);
+        assertEquals(1000L, lastMillis(), "a new export is fast again for its own 30 minutes");
+    }
+
+    @Test
+    public void aFailedPollWithAnExportOutstandingRetriesAtTheUsualPace() throws Exception {
+        org.vcell.api.messaging.ExportsV2Fixture exports = new org.vcell.api.messaging.ExportsV2Fixture();
+        eventsV2 = true;   // the v2 poll is the heartbeat
+        AsynchMessageManager amm = followingExports(exports);
+        exports.start(42);
+        v2.pages.add(new ApiException(503, "HTTP 503"));
+        amm.poll();
+        assertEquals(3000L, lastMillis(), "a failed heartbeat retries in 3 s, not 1 s (three in a row reconnect)");
+        v2.pages.add(new EventPage(List.of(), "c1", false));
+        amm.poll();
+        assertEquals(1000L, lastMillis(), "answered again: fast again");
+    }
+
+    @Test
+    public void aFailedV2ReadWithTheEventsSwitchOffRetriesAtTheUsualPace() throws Exception {
+        org.vcell.api.messaging.ExportsV2Fixture exports = new org.vcell.api.messaging.ExportsV2Fixture();
+        AsynchMessageManager amm = followingExports(exports);   // switch off: v0 is the heartbeat, a v2 failure is logged
+        exports.start(42);
+        v2.pages.add(new EventPage(List.of(), "c1", false));
+        amm.poll();
+        assertEquals(1000L, lastMillis());
+        v2.pages.add(new ApiException(503, "HTTP 503"));
+        amm.poll();
+        assertEquals(0, disconnects.size());
+        assertEquals(3000L, lastMillis(), "v2 did not answer: not every second at a failing server");
+    }
+
+    @Test
+    public void theFastIntervalIsASetting() throws Exception {
+        exportPollMillis = 500;
+        org.vcell.api.messaging.ExportsV2Fixture exports = new org.vcell.api.messaging.ExportsV2Fixture();
+        AsynchMessageManager amm = followingExports(exports);
+        exports.start(42);
+        assertEquals(500L, lastMillis());
+        assertEquals("vcell.desktop.events.exportPollMillis", AsynchMessageManager.EXPORT_POLL_PROPERTY);
+        assertEquals(1000L, AsynchMessageManager.exportPollMillisOf(null));
+        assertEquals(1000L, AsynchMessageManager.exportPollMillisOf(" "));
+        assertEquals(1000L, AsynchMessageManager.exportPollMillisOf("fast"));
+        assertEquals(1000L, AsynchMessageManager.exportPollMillisOf("0"));
+        assertEquals(1500L, AsynchMessageManager.exportPollMillisOf("1500"));
+        assertEquals(250L, AsynchMessageManager.exportPollMillisOf("10"), "a typo must not flood the server");
+    }
+
+    @Test
+    public void aReconnectsNewFacadeKeepsTheFastPace() throws Exception {
+        org.vcell.api.messaging.ExportsV2Fixture before = new org.vcell.api.messaging.ExportsV2Fixture();
+        AsynchMessageManager amm = followingExports(before);
+        before.start(42);
+        org.vcell.api.messaging.ExportsV2Fixture after = new org.vcell.api.messaging.ExportsV2Fixture();
+        amm.setExportsV2(after.facade);   // adopts 42
+        v2.pages.add(new EventPage(List.of(), "c1", false));
+        amm.poll();
+        assertEquals(1000L, lastMillis(), "the adopted export still counts");
+        v2.pages.add(new EventPage(List.of(exportEvent("e1", 42, org.vcell.api.dto.events.ExportJobState.COMPLETED)), "c2", false));
+        amm.poll();
+        assertEquals(3000L, lastMillis());
+        int scheduled = scheduledMillis.size();
+        before.start(7);   // the old connection's facade no longer moves the poll
+        assertEquals(scheduled, scheduledMillis.size(), "the old facade's hook was removed");
+        assertEquals(3000L, lastMillis());
     }
 }
