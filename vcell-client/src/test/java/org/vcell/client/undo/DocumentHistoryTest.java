@@ -5,6 +5,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -157,6 +158,35 @@ public class DocumentHistoryTest {
 	}
 
 	@Test
+	public void editsSinceResetFollowTheDocumentNotTheSteps(){
+		Assertions.assertFalse(this.documentHistory.hasEditsSinceReset());
+		this.edit("<doc>B</doc>");
+		Assertions.assertTrue(this.documentHistory.hasEditsSinceReset());
+		Assertions.assertEquals("<doc>B</doc>", this.documentHistory.currentVcml());
+
+		this.documentHistory.undo();
+		Assertions.assertFalse(this.documentHistory.hasEditsSinceReset(), "back where it started");
+
+		this.edit("<doc>C</doc>");
+		this.documentHistory.reset();
+		Assertions.assertFalse(this.documentHistory.hasEditsSinceReset(), "a save starts over");
+	}
+
+	@Test
+	public void droppedStepsAreHandedToTheOverflowListener(){
+		DocumentHistory shortHistory = new DocumentHistory(this.textDocumentHost, new HistoryBudget(Long.MAX_VALUE), 2);
+		List<String> overflowed = new ArrayList<>();
+		shortHistory.setOverflowListener((label, vcml) -> overflowed.add(vcml.get()));
+		shortHistory.reset();
+		this.textDocumentHost.text = "<doc>B</doc>";
+		shortHistory.record();
+		Assertions.assertTrue(overflowed.isEmpty());
+		this.textDocumentHost.text = "<doc>C</doc>";
+		shortHistory.record();
+		Assertions.assertEquals(List.of("<doc>A</doc>"), overflowed);
+	}
+
+	@Test
 	public void suspendedHistoryRecordsNothing(){
 		this.documentHistory.suspend();
 		this.edit("<doc>B</doc>");
@@ -255,7 +285,9 @@ public class DocumentHistoryTest {
 		String image = "<ImageData X=\"4\" Y=\"4\" Z=\"1\" CompressedSize=\"8\">0123456789ABCDEF</ImageData>";
 		this.textDocumentHost.text = "<doc>A" + image + image + "</doc>";
 		this.documentHistory.reset();
-		for (String letter : List.of("B", "C", "D")) this.edit("<doc>" + letter + image + image + "</doc>");
+		for (String letter : List.of("B", "C", "D")) {
+			this.edit("<doc>" + letter + image + image + "</doc>");
+		}
 
 		Assertions.assertEquals(1, this.documentHistory.imageCount());
 		this.documentHistory.undo();
