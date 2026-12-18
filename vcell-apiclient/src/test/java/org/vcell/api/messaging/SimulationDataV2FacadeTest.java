@@ -459,6 +459,57 @@ public class SimulationDataV2FacadeTest {
         assertEquals(List.of(), rpc.calls);
     }
 
+    /**
+     * Soak 2026-12-18: the desktop's root logger is WARN (log4j2-vcell-client.xml), so the timing switch's lines, at
+     * info, never appeared. With the switch on a v2 call's line passes a WARN logger; with it off (the control) it
+     * stays at debug and does not.
+     */
+    @Test
+    @ResourceLock("log4jConfiguration")
+    public void theTimingSwitchsLinePassesTheDesktopsWarnLogger() throws Exception {
+        org.apache.logging.log4j.core.LoggerContext context =
+                (org.apache.logging.log4j.core.LoggerContext) org.apache.logging.log4j.LogManager.getContext(false);
+        org.apache.logging.log4j.core.config.LoggerConfig root = context.getConfiguration().getRootLogger();
+        org.apache.logging.log4j.Level rootLevel = root.getLevel();
+        List<String> lines = java.util.Collections.synchronizedList(new ArrayList<>());
+        org.apache.logging.log4j.core.appender.AbstractAppender capture =
+                new org.apache.logging.log4j.core.appender.AbstractAppender("timingCapture", null, null, true,
+                        org.apache.logging.log4j.core.config.Property.EMPTY_ARRAY) {
+                    @Override
+                    public void append(org.apache.logging.log4j.core.LogEvent event) {
+                        if (event.getLoggerName().equals(SimulationDataV2Facade.class.getName())) {
+                            lines.add(event.getMessage().getFormattedMessage());
+                        }
+                    }
+                };
+        capture.start();
+        String before = System.getProperty(SimulationDataV2Facade.TIMING_PROPERTY);
+        try {
+            root.setLevel(org.apache.logging.log4j.Level.WARN);   // as the desktop configures it
+            root.addAppender(capture, null, null);
+            context.updateLoggers();
+
+            System.clearProperty(SimulationDataV2Facade.TIMING_PROPERTY);
+            facade().getDataSetTimes(ID);
+            assertEquals(List.of(), lines, "control: the switch off logs nothing at WARN");
+
+            System.setProperty(SimulationDataV2Facade.TIMING_PROPERTY, "true");
+            facade().getDataSetTimes(ID);
+            assertEquals(1, lines.size(), lines.toString());
+            assertTrue(lines.get(0).startsWith("data v2 getDataSetTimes "), lines.get(0));
+        } finally {
+            if (before == null) {
+                System.clearProperty(SimulationDataV2Facade.TIMING_PROPERTY);
+            } else {
+                System.setProperty(SimulationDataV2Facade.TIMING_PROPERTY, before);
+            }
+            root.removeAppender("timingCapture");
+            root.setLevel(rootLevel);
+            context.updateLoggers();
+            capture.stop();
+        }
+    }
+
     @Test
     public void aLaterTimesReadRevalidatesWithTheETag() throws Exception {
         SimulationDataV2Facade f = facade();
@@ -1845,6 +1896,27 @@ public class SimulationDataV2FacadeTest {
         assertEquals(List.of(), v2.requests, "no v2 request");
     }
 
+    /**
+     * Soak 2026-12-18: the Time Plot window with every Y-axis variable deselected sent a time series of no variables,
+     * which RPC failed with an index out of bounds. It is refused here with no request at all, v2 or RPC, whichever
+     * path the switch picks. Negative control: the same series of one variable is sent.
+     */
+    @Test
+    public void aTimeSeriesOfNoVariablesIsRefusedWithNoRequest() throws Exception {
+        org.vcell.util.document.TimeSeriesJobSpec none = new org.vcell.util.document.TimeSeriesJobSpec(new String[0],
+                new int[0][], null, 0.0, 1, 1.0, BACKGROUND);
+        for (SimulationDataV2Facade f : List.of(timeSeriesFacade(), facade())) {   // v2, then RPC (switch off)
+            DataAccessException e = assertThrows(DataAccessException.class, () -> f.getTimeSeriesValues(null, ID, none));
+            assertEquals(SimulationDataV2Facade.NO_TIME_SERIES_VARIABLES, e.getMessage());
+            assertEquals(List.of(), v2.requests, "no v2 request");
+            assertEquals(List.of(), rpc.calls, "no RPC call");
+        }
+        serveMesh(mesh(), "mv1");
+        serveTimeSeries();
+        timeSeriesFacade().getTimeSeriesValues(null, ID, points(new int[]{1}, BACKGROUND));
+        assertEquals(1, v2.timeSeriesQueries.size(), "control: one variable is sent");
+    }
+
     @Test
     public void timeStatisticsAreRefusedBeforeAnyRequestButTheDescription() throws Exception {
         org.vcell.util.document.TimeSeriesJobSpec spec = new org.vcell.util.document.TimeSeriesJobSpec(new String[]{"C"},
@@ -1988,6 +2060,63 @@ public class SimulationDataV2FacadeTest {
         timeSeriesFacade().getTimeSeriesValues(context, ID, spec);
         org.vcell.api.dto.data.TimeSeriesQuery q = (org.vcell.api.dto.data.TimeSeriesQuery) v2.timeSeriesQueries.get(0);
         assertEquals(List.of("g", "h"), q.functions().stream().map(FunctionDefinition::name).toList());
+    }
+
+    /**
+     * Soak 2026-12-18 (FRAP2, simulation 84241070): a CSV exported over v2 listed one function fewer in its header than
+     * RPC's, because the export carried only the functions its variables use, where RPC's carries the whole
+     * {@code OutputContext} (and the header lists the dataset's variables with it). An export now carries every
+     * function, in the {@code OutputContext}'s order, when the server accepts them all. Negative control (master): an
+     * export of a stored variable carried none.
+     */
+    @Test
+    public void anExportCarriesEveryOutputFunctionAsRpcDoes() throws Exception {
+        OutputContext context = new OutputContext(new AnnotatedFunction[]{outputFunction("g", "C * 2"),
+                outputFunction("h", "g + 1"), outputFunction("APCtot", "C + 1")});
+        SimulationDataV2Facade f = facade();
+        for (String[] names : List.of(new String[]{"C"}, new String[]{"h"}, new String[]{"C", "APCtot"})) {
+            List<FunctionDefinition> sent = f.exportFunctions(ID, context, names, true);
+            assertEquals(List.of("g", "h", "APCtot"), sent == null ? null : sent.stream().map(FunctionDefinition::name).toList(),
+                    String.join(",", names));
+        }
+        assertEquals(List.of("info 123/2"), v2.requests, "the description, once");
+        assertEquals(List.of(), rpc.calls);
+        assertNull(f.exportFunctions(ID, new OutputContext(new AnnotatedFunction[0]), new String[]{"C"}, true), "no functions, none");
+    }
+
+    /**
+     * One function the server would refuse (an unknown symbol) is not sent when the export does not use it, so it
+     * cannot fail the export: the export then carries only what it uses, as before (the CSV header differs from RPC's
+     * only in that case).
+     */
+    @Test
+    public void anExportWithARefusedFunctionCarriesOnlyWhatItUses() throws Exception {
+        OutputContext context = new OutputContext(new AnnotatedFunction[]{outputFunction("g", "C * 2"),
+                outputFunction("h", "g + 1"), outputFunction("unrelated", "C / 0 + nosuch")});
+        SimulationDataV2Facade f = facade();
+        assertEquals(List.of("g", "h"), f.exportFunctions(ID, context, new String[]{"h"}, true).stream()
+                .map(FunctionDefinition::name).toList());
+        assertNull(f.exportFunctions(ID, context, new String[]{"C"}, true), "a stored variable uses none");
+    }
+
+    /**
+     * A function that uses one defined after it fails RPC ({@code SimulationData} binds in order) while the server would
+     * accept it, so such a list is not sent whole: only what the export uses. Without {@code every} too (the export
+     * facade's fallback for a body over the server's limit). Control: the same functions in order are sent whole.
+     */
+    @Test
+    public void anExportSendsTheWholeListOnlyWhenRpcBindsItInOrder() throws Exception {
+        SimulationDataV2Facade f = facade();
+        OutputContext forward = new OutputContext(new AnnotatedFunction[]{outputFunction("h", "g + 1"),
+                outputFunction("g", "C * 2"), outputFunction("u", "C + 1")});
+        assertNull(f.exportFunctions(ID, forward, new String[]{"C"}, true), "a stored variable uses none");
+        assertEquals(List.of("h", "g"), f.exportFunctions(ID, forward, new String[]{"h"}, true).stream()
+                .map(FunctionDefinition::name).toList());
+        OutputContext inOrder = new OutputContext(new AnnotatedFunction[]{outputFunction("g", "C * 2"),
+                outputFunction("h", "g + 1"), outputFunction("u", "C + 1")});
+        assertEquals(List.of("g", "h", "u"), f.exportFunctions(ID, inOrder, new String[]{"C"}, true).stream()
+                .map(FunctionDefinition::name).toList(), "control");
+        assertNull(f.exportFunctions(ID, inOrder, new String[]{"C"}, false), "without every: what the export uses");
     }
 
     /** D4: a volume selection is sampled on the dataset's mesh here; the samples go to line-scan/query. */

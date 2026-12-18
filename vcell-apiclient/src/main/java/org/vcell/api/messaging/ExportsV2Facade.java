@@ -72,12 +72,19 @@ public final class ExportsV2Facade {
     /** At most this many exports followed; the oldest is forgotten first. */
     static final int FOLLOWED = 200;
 
-    /** The {@code OutputContext} functions an export of the named variables needs; null for none. */
+    /**
+     * The {@code OutputContext} functions an export of the named variables sends, checked against dataset {@code id};
+     * null for none. {@code every}: all of them when the server accepts them all (as RPC's export receives them),
+     * otherwise, and without it, those the variables use ({@link SimulationDataV2Facade#exportFunctions}).
+     */
     @FunctionalInterface
     interface Functions {
-        List<FunctionDefinition> of(VCSimulationDataIdentifier id, OutputContext outputContext, String[] names)
-                throws DataAccessException;
+        List<FunctionDefinition> of(VCSimulationDataIdentifier id, OutputContext outputContext, String[] names,
+                boolean every) throws DataAccessException;
     }
+
+    /** The server's limit on an X1 body ({@code vcell.api.data.export-body-max-bytes}'s default). */
+    static final int BODY_MAX_BYTES = 262_144;
 
     /** An export this session started over v2. */
     private static final class Started {
@@ -143,8 +150,13 @@ public final class ExportsV2Facade {
             throw new DataAccessException("This export is not available: " + e.getMessage(), e);
         }
         VCSimulationDataIdentifier id = (VCSimulationDataIdentifier) specs.getVCDataIdentifier();
-        Object body = ExportRequestMapper.withFunctions(call.body(),
-                functions.of(id, outputContext, specs.getVariableSpecs().getVariableNames()));
+        VCSimulationDataIdentifier checked = checkedDataset(call.body(), id);
+        String[] names = specs.getVariableSpecs().getVariableNames();
+        Object body = ExportRequestMapper.withFunctions(call.body(), functions.of(checked, outputContext, names, true));
+        if (bodyBytes(body) > BODY_MAX_BYTES) {
+            // the functions the export does not use must not push it over the server's limit
+            body = ExportRequestMapper.withFunctions(call.body(), functions.of(checked, outputContext, names, false));
+        }
         String key = UUID.randomUUID().toString();
         ExportJob job;
         try {
@@ -179,6 +191,31 @@ public final class ExportsV2Facade {
                 label(specs.getFormat()), "", 0.0);
         event.setHumanReadableExportData(specs.getHumanReadableExportData());
         return event;
+    }
+
+    /**
+     * The dataset the server checks a request's functions against (its first simulation and job, {@code
+     * ExportV2Runner.prepare}): for a table export of other simulations or scans that need not be {@code viewed}.
+     */
+    static VCSimulationDataIdentifier checkedDataset(Object body, VCSimulationDataIdentifier viewed) {
+        if (body instanceof org.vcell.api.dto.exports.TableExportRequest t && t.simulations() != null
+                && !t.simulations().isEmpty() && t.simulations().get(0) != null
+                && t.simulations().get(0).simulationId() != null) {
+            org.vcell.api.dto.exports.TableSimulation first = t.simulations().get(0);
+            int job = first.jobIndexes() == null || first.jobIndexes().isEmpty() ? 0 : first.jobIndexes().get(0);
+            return new VCSimulationDataIdentifier(new cbit.vcell.solver.VCSimulationIdentifier(
+                    new KeyValue(first.simulationId()), viewed.getVcSimID().getOwner()), job);
+        }
+        return viewed;
+    }
+
+    /** The request's size as JSON, as the client sends it; 0 if it cannot be measured (the server decides). */
+    static long bodyBytes(Object body) {
+        try {
+            return new org.vcell.restclient.CustomObjectMapper().writeValueAsBytes(body).length;
+        } catch (Exception e) {
+            return 0;
+        }
     }
 
     /** Whether {@link #download} fetches {@code location}: an X3 download of this API. */

@@ -155,7 +155,7 @@ public final class PostProcessingV2Facade {
             // as DataSetControllerImpl.doDataOperation wraps what is not a DataAccessException
             throw new DataAccessException("Datasetcontrollerimpl.doDataOperation error: " + e.getMessage(), e);
         }
-        Level level = Boolean.getBoolean(SimulationDataV2Facade.TIMING_PROPERTY) ? Level.INFO : Level.DEBUG;
+        Level level = Boolean.getBoolean(SimulationDataV2Facade.TIMING_PROPERTY) ? Level.WARN : Level.DEBUG;
         if (lg.isEnabled(level)) {
             lg.log(level, "data v2 {}: {} ms", what, (System.nanoTime() - started) / 1_000_000);
         }

@@ -452,6 +452,19 @@ non-spatial item (D6 in all five size classes, D25) is within budget. **Still no
 signed-in session on a private SpringSaLaD run (the "To re-run" block below, with `VCELL_API_TOKEN` and a `langevin`
 item), and the desktop path through the debug bridge.
 
+**D8 through the desktop, signed in (measured 2026-12-18 on Alpha_Version_8.3.15_build_01 (8.3.15.01)).** The
+private SpringSaLaD run "Copy of Simulation1" (model aaa-SpringSaLaD-transition-free-good, Application0, one trial),
+opened 10 times on each path (alternating blocks of 5) with `vcell.desktop.dataV2.nonSpatial` off and on. Wall time
+runs from the debug-bridge click to the results window shown.
+
+| Path | wall p50 / p95 (n=10) | server per open (Loki) |
+|---|---|---|
+| RPC | 616 / 679 ms (min 413) | D7 `getLangevinBatchResultSet` 10 ms p50 (first, cold: 819 ms), `getODEData` 9.5, `getNFSimMolecularConfigurations` 7.5, D8 `getLangevinTrajectory` 11.5 ms |
+| v2 | 420 / 454 ms | `info` 4 ms (`304`), `tables/{table}` 5 ms (16,408 B), `langevin-trajectory/site-ids` 4 ms, `langevin-trajectory` 4 ms (5,091 B) |
+
+**D8: pass** (v2 faster at p50 and p95). **D7 was not exercised on v2.** `info` reports no batch for a single-trial
+run, so v2 skips the batch read, while RPC calls D7 on every open. D7 needs a multi-trial SpringSaLaD run: **pending**.
+
 **To re-run** (for example signed in, for D7/D8): the test is tagged `live-service` and skipped unless `VCELL_LIVE_SOAK_TEST=1` (or `-Dvcell.soak.live=true`) is set, so no CI group runs it. From the repository root, on JDK 17:
 
 ```bash

@@ -63,6 +63,22 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   over RPC it could fail on the rare lines where it detected a crossing. With a switch off these are read over RPC as
   before. (Lead architect, 2026-12-16, superseding CD-20; plan §5.1.1 G2, G5)
 
+### Fixed
+- Desktop (found in the signed-in soak, 2026-12-18):
+  - Time Plot window: deselecting every Y-axis variable sent a time series of no variables, which RPC failed with an
+    index out of bounds, and then the plot threw a `NullPointerException`. Nothing is sent now and the plot is empty.
+    Such a request is refused with one clear message: by the desktop before any request (over `/api/v2` or RPC), and
+    by the data server (`DataSetControllerImpl`).
+  - Export panel: switching the format (CSV to HDF5) with a variable selected made the variable list throw a
+    `NullPointerException` on every repaint; the list's check boxes are now rebuilt when it draws a row it has none for.
+  - `-Dvcell.desktop.dataV2.timing=true` now shows its per-call timing lines: they are logged at WARN (they were at
+    INFO, below the desktop's WARN root logger, so they never appeared).
+  - Exports over `/api/v2` (`vcell.desktop.dataV2.exports`) carry every user function, as RPC's do, so a CSV's header
+    lists the same variables and functions as RPC's (a function no exported variable used was missing; the exported
+    values were already the same). If the server would refuse one of them, if one uses a function defined after it, or
+    if all of them would take the request over the server's size limit, the export still carries only the functions it
+    uses, as before. (exports design §6, "As built")
+
 ### Notes for API consumers
 - `/api/v2` time series and region statistics (`.../time-series/query`, `.../region-statistics/query`, for simulation
   results and field data): a window of more than 512 saved times (after `every`) is now `413 too-large`, and that

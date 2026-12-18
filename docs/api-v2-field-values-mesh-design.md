@@ -755,8 +755,9 @@ so a job change or a function edit no longer re-reads the mesh.
     the metadata reads need no Arrow and still work.
   - **Measurement switch.** JVM system property `vcell.desktop.dataV2` (default `true`), read on each call: `false`
     sends all eight methods to RPC as before this step, for §7.4 item 2's A/B run only. It is not a fallback: nothing
-    sets it on a failure. `vcell.desktop.dataV2.timing=true` logs one line per v2 call at info level (requests, bytes
-    on the wire, milliseconds; debug level otherwise), beside the field viewer's `StageTimer` lines.
+    sets it on a failure. `vcell.desktop.dataV2.timing=true` logs one line per v2 call at warn level (requests, bytes
+    on the wire, milliseconds; debug level otherwise), beside the field viewer's `StageTimer` lines. _(Info level
+    until 2026-12-18: the desktop's root logger is WARN, so the lines never appeared; the signed-in soak found it.)_
   - **Field data** (_built in step 10's desktop part, #2439; §9 row 10_). An `ExternalDataIdentifier` (exact class) is a
     dataset of kind `FIELD_DATA` in the facade's key (so it never shares a cache entry with a simulation of the same
     number), read under `{fd}` with the same mappers, caches and failure rules: D1, D2, D3, D14, D24 from `{fd}/info`, D5
