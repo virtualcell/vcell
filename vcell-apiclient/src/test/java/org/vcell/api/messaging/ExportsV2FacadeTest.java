@@ -297,26 +297,26 @@ public class ExportsV2FacadeTest {
     }
 
     @Test
-    public void aSilentExportIsReadAfterThirtySecondsAndItsFinalStateDelivered() throws Exception {
+    public void aYoungExportIsReadAtEveryPollSoItsCompletionIsNotHeldBackByTheFeedsSettleWindow() throws Exception {
+        // the soak of 2026-12-18 (exports design §7.4): the feed holds an event back 5 s, so the completion of a 1 s
+        // export reached the desktop 6-8 s later; X2 (the row) has it as soon as the export pod records it
         Fake fake = new Fake();
         ExportsV2Facade facade = facade(fake, true);
         facade.makeRemoteFile(null, ucd(SIM, "Ca"));
-        clock.addAndGet(TimeUnit.SECONDS.toNanos(29));
-        assertTrue(facade.polled(List.of(), false, OWNER).isEmpty());
-        assertEquals(1, fake.calls.size(), "not yet: 29 s");
-
-        clock.addAndGet(TimeUnit.SECONDS.toNanos(1));
+        clock.addAndGet(TimeUnit.SECONDS.toNanos(3));
         fake.next = job("42", ExportJobState.PROGRESS, null, null);
+        ExportEvent progress = new ExportEvent(this, 42L, OWNER, SIM.getID(), SIM.getDataKey(), ExportProgressType.EXPORT_PROGRESS, "UCD", null, 0.5);
+        assertTrue(facade.polled(List.of(progress), false, OWNER).isEmpty());
+        assertEquals("get 42", fake.calls.get(1), "read at the first poll, an event from the feed or not");
+        clock.addAndGet(TimeUnit.MILLISECONDS.toNanos(500));
         assertTrue(facade.polled(List.of(), false, OWNER).isEmpty());
-        assertEquals("get 42", fake.calls.get(1));
-        assertTrue(facade.polled(List.of(), false, OWNER).isEmpty());
-        assertEquals(2, fake.calls.size(), "running: read again only after another 30 s");
+        assertEquals(2, fake.calls.size(), "not again within a second (a poll at once, for hasMore)");
 
-        clock.addAndGet(TimeUnit.SECONDS.toNanos(30));
+        clock.addAndGet(TimeUnit.SECONDS.toNanos(3));
         // X2 gives the file's location as a path on the API, as ExportJobsService.fileLocation writes it
         fake.next = job("42", ExportJobState.COMPLETED, "/api/v2/data/exports/42/file/SimID_1001_0_.zip", null);
         List<MessageEvent> found = facade.polled(List.of(), false, OWNER);
-        assertEquals(1, found.size());
+        assertEquals(1, found.size(), "seen at the next poll, not after the settle window and a 30 s silence");
         ExportEvent event = (ExportEvent) found.get(0);
         assertEquals(ExportProgressType.EXPORT_COMPLETE, event.getEventType());
         assertEquals(42L, event.getJobID());
@@ -324,6 +324,48 @@ public class ExportsV2FacadeTest {
         assertEquals("https://h/api/v2/data/exports/42/file/SimID_1001_0_.zip", event.getLocation(), "made absolute on the API's origin");
         assertSame(LABELS, event.getHumanReadableData());
         assertTrue(facade.followed().isEmpty());
+        clock.addAndGet(TimeUnit.SECONDS.toNanos(3));
+        facade.polled(List.of(), false, OWNER);
+        assertEquals(3, fake.calls.size(), "a finished export is not read again");
+    }
+
+    @Test
+    public void aLongExportIsReadAtMostEveryTenthOfItsAgeAndAtLeastEveryThirtySeconds() throws Exception {
+        Fake fake = new Fake();
+        ExportsV2Facade facade = facade(fake, true);
+        facade.makeRemoteFile(null, ucd(SIM, "Ca"));
+        fake.next = job("42", ExportJobState.PROGRESS, null, null);
+        java.util.function.LongSupplier reads = () -> fake.calls.stream().filter(c -> c.startsWith("get ")).count();
+
+        clock.set(TimeUnit.SECONDS.toNanos(100));   // the export was started at 0
+        facade.polled(List.of(), false, OWNER);
+        assertEquals(1, reads.getAsLong());
+        clock.set(TimeUnit.SECONDS.toNanos(109));
+        facade.polled(List.of(), false, OWNER);
+        assertEquals(1, reads.getAsLong(), "9 s later: under a tenth of its age (10.9 s)");
+        clock.set(TimeUnit.SECONDS.toNanos(112));
+        facade.polled(List.of(), false, OWNER);
+        assertEquals(2, reads.getAsLong(), "12 s later: over a tenth of its age (11.2 s)");
+
+        clock.set(TimeUnit.SECONDS.toNanos(1000));
+        facade.polled(List.of(), false, OWNER);
+        assertEquals(3, reads.getAsLong());
+        clock.set(TimeUnit.SECONDS.toNanos(1029));
+        facade.polled(List.of(), false, OWNER);
+        assertEquals(3, reads.getAsLong(), "29 s later: never more often than a tenth of its age, here 100 s, capped at 30 s");
+        clock.set(TimeUnit.SECONDS.toNanos(1030));
+        facade.polled(List.of(), false, OWNER);
+        assertEquals(4, reads.getAsLong(), "30 s later: at least every 30 s");
+    }
+
+    @Test
+    public void theReadIntervalIsATenthOfTheAgeBetweenOneAndThirtySeconds() {
+        assertEquals(TimeUnit.SECONDS.toNanos(1), ExportsV2Facade.readInterval(0), "at most once a second");
+        assertEquals(TimeUnit.SECONDS.toNanos(1), ExportsV2Facade.readInterval(-5), "a clock that went back");
+        assertEquals(TimeUnit.SECONDS.toNanos(1), ExportsV2Facade.readInterval(TimeUnit.SECONDS.toNanos(3)));
+        assertEquals(TimeUnit.SECONDS.toNanos(2), ExportsV2Facade.readInterval(TimeUnit.SECONDS.toNanos(20)));
+        assertEquals(TimeUnit.SECONDS.toNanos(30), ExportsV2Facade.readInterval(TimeUnit.SECONDS.toNanos(300)));
+        assertEquals(TimeUnit.SECONDS.toNanos(30), ExportsV2Facade.readInterval(TimeUnit.HOURS.toNanos(4)));
     }
 
     @Test
