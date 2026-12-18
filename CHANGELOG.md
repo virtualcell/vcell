@@ -24,6 +24,9 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   (count, ids, bytes). It is turned on per site with the lead architect's OK.
 
 ### Changed
+- Desktop: the events switch (`vcell.desktop.eventsV2`, gate `VCELL_EVENTS_V2_ENABLED`) is on for every site's
+  installers, prod (REL) included (lead architect, 2026-12-18): desktops take their heartbeat and events from
+  `/api/v2` and read v0 `/events` only while an export or time series still goes to RPC.
 - Desktop: while an export sent over `/api/v2` is outstanding, the desktop polls its event feed every second rather
   than every 3 s (with the events switch `vcell.desktop.eventsV2` on; off, the v0 poll stays at 3 s), so it sees the export finish sooner (exports design §7.4, decided 2026-12-18). It is the same single
   poll, however many exports run; it returns to 3 s when the last one completes or fails, and after 30 minutes from an
