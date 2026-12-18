@@ -3420,8 +3420,14 @@ public static String timeSeriesTooLargeMessage(boolean bHasFunctionVars, long me
 			" bytes of memory (only "+MAX_TIME_SERIES_MEMORY+" bytes allowed).  Choose fewer datapoints or times.";
 }
 
+/** What a time series that names no variable is refused with (it read {@code getVariableNames()[0]} before). */
+public static final String NO_TIME_SERIES_VARIABLES = "A time series needs at least one variable; none was named.";
+
 private TimeSeriesJobResults getTimeSeriesValues_private(OutputContext outputContext, final VCDataIdentifier vcdID,final TimeSeriesJobSpec timeSeriesJobSpec,final TimeSeriesRule timeSeriesRule) throws DataAccessException {
 
+	if (timeSeriesJobSpec.getVariableNames() == null || timeSeriesJobSpec.getVariableNames().length == 0) {
+		throw new DataAccessException(NO_TIME_SERIES_VARIABLES);
+	}
 	double dataTimes[] = null;
 	boolean isPostProcessing = false;
 	try{

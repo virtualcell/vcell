@@ -1778,6 +1778,13 @@ public final class SimulationDataV2Facade {
     public static final String TIME_STATISTICS_REFUSED = "time statistics are not served";
 
     /**
+     * What a time series naming no variable is refused with, here, before any request on either path (the Time Plot
+     * window with every Y-axis variable deselected sent one; RPC failed it with an index out of bounds). The same text
+     * as {@code DataSetControllerImpl.NO_TIME_SERIES_VARIABLES}.
+     */
+    public static final String NO_TIME_SERIES_VARIABLES = cbit.vcell.simdata.DataSetControllerImpl.NO_TIME_SERIES_VARIABLES;
+
+    /**
      * The kinds of stored variable whose values (D15) and time series (D16) of a spatial result are refused here, with
      * no request and no RPC path (Jim, 2026-12-11, G2 item 1): a {@code nonspatial} variable (only an old
      * {@code .functions} file lists one in a spatial result; RPC evaluated it as a volume function, or failed its time
@@ -2017,6 +2024,9 @@ public final class SimulationDataV2Facade {
      */
     public org.vcell.util.document.TimeSeriesJobResults getTimeSeriesValues(OutputContext outputContext,
             VCDataIdentifier id, org.vcell.util.document.TimeSeriesJobSpec spec) throws DataAccessException {
+        if (spec.getVariableNames() == null || spec.getVariableNames().length == 0) {
+            throw new DataAccessException(NO_TIME_SERIES_VARIABLES);
+        }
         DatasetKey key = timeSeriesDataset(id);
         if (key == null) {
             return rpc.getTimeSeriesValues(outputContext, id, spec);

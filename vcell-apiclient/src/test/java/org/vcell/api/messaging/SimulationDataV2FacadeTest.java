@@ -1823,6 +1823,27 @@ public class SimulationDataV2FacadeTest {
         assertEquals(List.of(), v2.requests, "no v2 request");
     }
 
+    /**
+     * Soak 2026-12-18: the Time Plot window with every Y-axis variable deselected sent a time series of no variables,
+     * which RPC failed with an index out of bounds. It is refused here with no request at all, v2 or RPC, whichever
+     * path the switch picks. Negative control: the same series of one variable is sent.
+     */
+    @Test
+    public void aTimeSeriesOfNoVariablesIsRefusedWithNoRequest() throws Exception {
+        org.vcell.util.document.TimeSeriesJobSpec none = new org.vcell.util.document.TimeSeriesJobSpec(new String[0],
+                new int[0][], null, 0.0, 1, 1.0, BACKGROUND);
+        for (SimulationDataV2Facade f : List.of(timeSeriesFacade(), facade())) {   // v2, then RPC (switch off)
+            DataAccessException e = assertThrows(DataAccessException.class, () -> f.getTimeSeriesValues(null, ID, none));
+            assertEquals(SimulationDataV2Facade.NO_TIME_SERIES_VARIABLES, e.getMessage());
+            assertEquals(List.of(), v2.requests, "no v2 request");
+            assertEquals(List.of(), rpc.calls, "no RPC call");
+        }
+        serveMesh(mesh(), "mv1");
+        serveTimeSeries();
+        timeSeriesFacade().getTimeSeriesValues(null, ID, points(new int[]{1}, BACKGROUND));
+        assertEquals(1, v2.timeSeriesQueries.size(), "control: one variable is sent");
+    }
+
     @Test
     public void timeStatisticsAreRefusedBeforeAnyRequestButTheDescription() throws Exception {
         org.vcell.util.document.TimeSeriesJobSpec spec = new org.vcell.util.document.TimeSeriesJobSpec(new String[]{"C"},
