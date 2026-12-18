@@ -91,6 +91,7 @@ public final class TimeSeriesReader {
     private final long maxValues;
     private final long maxWork;
     private final long jsonMaxValues;
+    private final int maxTimes;
     private final int batchValues;
 
     /**
@@ -98,12 +99,14 @@ public final class TimeSeriesReader {
      * @param maxWork       {@code vcell.api.data.time-series-max-work}: the most values one request may read (a quarter
      *                      for anonymous readers)
      * @param jsonMaxValues {@code vcell.api.data.json-max-values}
+     * @param maxTimes      {@code vcell.api.data.time-series.max-times}: the most saved times one time-series or
+     *                      region-statistics request may read, counted after the window's {@code every}
      * @param batchValues   values per Arrow record batch
      */
     public TimeSeriesReader(Supplier<DatasetStorage> storage, Supplier<DataStorageWorkers> workers,
                             Supplier<ByteReservations> reservations, FieldReader.InfoSource infos, long maxValues,
-                            long maxWork, long jsonMaxValues, int batchValues) {
-        if (maxValues < 1 || maxWork < 1 || jsonMaxValues < 0 || batchValues < 1) {
+                            long maxWork, long jsonMaxValues, int maxTimes, int batchValues) {
+        if (maxValues < 1 || maxWork < 1 || jsonMaxValues < 0 || maxTimes < 1 || batchValues < 1) {
             throw new IllegalArgumentException("time-series limits must be positive");
         }
         this.storage = storage;
@@ -113,6 +116,7 @@ public final class TimeSeriesReader {
         this.maxValues = maxValues;
         this.maxWork = maxWork;
         this.jsonMaxValues = jsonMaxValues;
+        this.maxTimes = maxTimes;
         this.batchValues = batchValues;
     }
 
@@ -143,6 +147,7 @@ public final class TimeSeriesReader {
                     throw invalid(errors);
                 }
                 int[] timeIndexes = TimeSeriesMapper.timeIndexes(query.window());
+                requireTimesWithin(timeIndexes.length);
                 long values = 0;
                 List<String> variables = new ArrayList<>();
                 List<VariableKind> kinds = new ArrayList<>();
@@ -193,6 +198,7 @@ public final class TimeSeriesReader {
                     throw invalid(errors);
                 }
                 int[] timeIndexes = TimeSeriesMapper.timeIndexes(query.window());
+                requireTimesWithin(timeIndexes.length);
                 int n = query.regions().size();
                 String[] names = new String[n];
                 int[][] indices = new int[n][];
@@ -399,20 +405,30 @@ public final class TimeSeriesReader {
      */
     private long plan(ResolvedDataset dataset, Prepared p, TimeSeriesJobSpec spec, List<String> variables, int times,
                       ByteReservations.Reservation reservation) throws DataAccessException {
-        // per series, not per distinct variable: the controller reads each series' variable itself (no block cache)
-        long perTime = 0;
-        for (String name : variables) {
-            perTime = saturatingAdd(perTime, valuesReadPerTime(p, FieldValuesMapper.variableOf(p.info, name)));
-        }
-        Set<String> distinct = new LinkedHashSet<>(variables);
-        long read = saturatingMultiply(perTime, times);
-        requireWorkWithin(read, dataset.share());
+        // the controller's path first (metadata only, nothing read): the work is measured by the path it takes
         DatasetStorage.TimeSeriesPlan plan;
         try {
             plan = storage.get().timeSeriesPlan(dataset.dataIdentifier(), spec, times, p.functions);
         } catch (DatasetStorage.ClientFunctionException e) {
             throw invalid(List.of(ClientFunctions.notEvaluable("functions", e.getMessage())));
         }
+        // per series, not per distinct variable: the controller reads each series' variable itself (no block cache).
+        // The special path reads whole fields; the indexed path pages around the requested elements (design §5.2)
+        // field data's zips are compressed (written by a ZipOutputStream): an indexed read inflates every value before
+        // the element asked for, so only the whole-field measure bounds it
+        boolean fieldData = dataset.dataIdentifier() instanceof org.vcell.util.document.ExternalDataIdentifier;
+        long wholePerTime = 0;
+        long perTime = 0;
+        for (int i = 0; i < variables.size(); i++) {
+            DatasetVariable v = FieldValuesMapper.variableOf(p.info, variables.get(i));
+            long whole = valuesReadPerTime(p, v);
+            wholePerTime = saturatingAdd(wholePerTime, whole);
+            perTime = saturatingAdd(perTime, plan.special() || fieldData ? whole
+                    : indexedValuesReadPerTime(p, v, spec, i));
+        }
+        Set<String> distinct = new LinkedHashSet<>(variables);
+        long read = saturatingMultiply(perTime, times);
+        requireWorkWithin(read, dataset.share());
         if (!plan.special() && plan.memory() > DataSetControllerImpl.MAX_TIME_SERIES_MEMORY) {
             boolean functions = false;
             for (String name : distinct) {
@@ -422,12 +438,11 @@ public final class TimeSeriesReader {
                     DataSetControllerImpl.timeSeriesTooLargeMessage(functions, plan.memory()));
         }
         // the special path holds a whole field per variable at a time besides the answer; the indexed path RPC's estimate
-        p.planMemory = plan.special() ? 8 * perTime : plan.memory();
+        p.planMemory = plan.special() ? saturatingMultiply(8, wholePerTime) : plan.memory();
         p.planMemory = saturatingAdd(p.planMemory, resamplingBytes(dataset, p, distinct));
         return read;
     }
 
-    /** The values one saved time of {@code v} reads: its whole block, and for a function each argument's block. */
     /**
      * FM-8: the elements of {@code v} with no value on Chombo results, at {@code time}: a stored variable's sentinel in
      * its stored values (read from storage, a new array), a function's NaN in its field values (D15, whose arguments'
@@ -474,6 +489,34 @@ public final class TimeSeriesReader {
         return saturatingMultiply(8, values);
     }
 
+    /**
+     * The values one saved time of series {@code i} ({@code v}) reads on the controller's indexed path: pages around its
+     * points (and a function's arguments' and the crossings'), {@link TimeSeriesMapper#indexedValuesReadPerTime}. On
+     * Chombo results the indexed read copies each saved time's whole HDF5 file and reads the variable's whole dataset
+     * ({@code ChomboSimDataReader}): counted, as before, as one whole field, which is less than that copy (design §7.3).
+     */
+    private static long indexedValuesReadPerTime(Prepared p, DatasetVariable v, TimeSeriesJobSpec spec, int i) {
+        if (p.info.format() != ResultsFormat.FINITE_VOLUME) {
+            return valuesReadPerTime(p, v);
+        }
+        int whole = Math.max(TimeSeriesMapper.arraySize(p.mesh, v.kind()), 0);
+        long[] arguments = v.function() ? FieldReader.argumentSizes(p.info, v, p.mesh, whole) : new long[0];
+        int[][] crossings = spec.getCrossingMembraneIndices();
+        int crossed = crossings == null || i >= crossings.length ? 0 : TimeSeriesMapper.crossingCount(crossings[i]);
+        return TimeSeriesMapper.indexedValuesReadPerTime(spec.getIndices()[i], whole, arguments, crossed,
+                storedVariables(p.info));
+    }
+
+    /** The blocks of a saved time's file: the stored variables (region sizes included). */
+    static int storedVariables(DatasetInfo info) {
+        int n = 0;
+        for (DatasetVariable v : info.variables()) {
+            n += v.function() ? 0 : 1;
+        }
+        return n;
+    }
+
+    /** The values one saved time of {@code v} reads: its whole block, and for a function each argument's block. */
     private static long valuesReadPerTime(Prepared p, DatasetVariable v) {
         int whole = Math.max(TimeSeriesMapper.arraySize(p.mesh, v.kind()), 0);
         long read = whole;
@@ -491,6 +534,20 @@ public final class TimeSeriesReader {
             throw new ProblemException(ProblemType.TOO_LARGE, "This request reads about " + read + " values from storage, "
                     + "more than the " + cap + " one request may read" + (share.anonymous() ? " for visitors who are not "
                     + "signed in" : "") + ". Ask for fewer saved times per request (the window) or fewer variables.");
+        }
+    }
+
+    /**
+     * The saved-time cap (design §5.2, decided 2026-12-18): a request reads at most {@link #maxTimes} saved times, one
+     * results file each, counted after the window's {@code every}; above it {@code 413 too-large} with the cap as
+     * {@code maxTimes}, so a client can size its windows. Checked before anything of the window is read: cold storage
+     * takes 25-35 ms a file (§7.3), so a request inside the cap stays inside the 30 s storage timeout.
+     */
+    private void requireTimesWithin(int times) {
+        if (times > maxTimes) {
+            throw ProblemException.tooManyTimes("This request reads " + times + " saved times, more than the " + maxTimes
+                    + " one request may read. Split the window into requests of at most " + maxTimes + " saved times, "
+                    + "or read every n-th time (the window's 'every').", maxTimes);
         }
     }
 

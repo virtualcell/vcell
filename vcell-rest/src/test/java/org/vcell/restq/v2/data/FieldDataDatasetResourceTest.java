@@ -490,6 +490,18 @@ public class FieldDataDatasetResourceTest {
             }
         }
         assertTrue(compared >= 3 * times, compared + " in-domain comparisons");
+        // the saved-time cap (time-series design §5.2) holds for field data too: one time under the window, 413 with it
+        if (times >= 2) {
+            store.setTimeSeriesLimitsForTesting(1L << 24, 1L << 27, 100_000L, times - 1);
+            try {
+                Response over = as(Caller.BOB).contentType("application/json").body(objectMapper.writeValueAsString(q))
+                        .post(base + "time-series/query");
+                assertProblem(over, 413, ProblemType.TOO_LARGE);
+                over.then().body("maxTimes", org.hamcrest.Matchers.equalTo(times - 1));
+            } finally {
+                store.setTimeSeriesLimitsForTesting(null, null, null);
+            }
+        }
         int a = in.get(0);
         var rq = new org.vcell.api.dto.data.RegionStatisticsQuery(meshId, window, List.of(
                 new org.vcell.api.dto.data.RegionStatisticsRequest(v.name(), new org.vcell.api.dto.data.ElementRanges(

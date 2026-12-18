@@ -38,7 +38,11 @@ public class SimDataReader{
 	private int masterTimeIndex = 0;
 	private long masterStreamIndex = 0;
 	private org.apache.commons.compress.archivers.zip.ZipFile currentZipFile = null;
+	/** The zip of the current saved time (finite volume): stored entries whose skips seek ({@link SimDataZip}). */
+	private SimDataZip currentSimDataZip = null;
 	private String currentZipFileName = null;
+	/** The last saved time asked for: no zip past it is opened (-1: none asked for). */
+	private int lastWantedTimeIndex = -1;
 	private DataInputStream dis = null;
 	long[][][] sortedVarIndexes = null;
 
@@ -46,6 +50,41 @@ public class SimDataReader{
 	private boolean isChombo = false;
 
 	private ReorderVarIndexes rvi = new ReorderVarIndexes();
+
+	/**
+	 * The values one buffered read takes from a saved time's file: 8 KB, the {@link java.io.BufferedInputStream} over
+	 * the entry, filled from the position a skip left (a skip past the buffer seeks, {@link SimDataZip}).
+	 */
+	public static final int PAGE_VALUES = 1024;
+
+	/**
+	 * The values one pass of this reader takes from one saved time's file to read one variable at {@code indexes}: a
+	 * page for the file's headers, then a page at each index the previous page does not hold (indices sorted, as
+	 * {@link #order} sorts them). The pages are what is read from storage, so this is the read's own measure, whatever
+	 * the mesh's size (docs/api-v2-time-series-design.md §5.2). For a file of a few blocks (one header page).
+	 */
+	public static long valuesRead(int[] indexes) {
+		return valuesRead(indexes, 1);
+	}
+
+	/**
+	 * {@link #valuesRead(int[])} for a file of {@code blocks} variables: its headers (44 bytes and 136 a block) take
+	 * more than one page beyond ~60 blocks.
+	 */
+	public static long valuesRead(int[] indexes, int blocks) {
+		int[] sorted = indexes.clone();
+		Arrays.sort(sorted);
+		long headerBytes = 44L + 136L * Math.max(blocks, 0);
+		long pages = Math.max(1, (headerBytes + 8L * PAGE_VALUES - 1) / (8L * PAGE_VALUES));   // the file and block headers
+		long covered = -1;
+		for (int index : sorted) {
+			if (index > covered) {
+				pages++;
+				covered = (long) index + PAGE_VALUES - 1;
+			}
+		}
+		return pages * PAGE_VALUES;
+	}
 	private class ReorderVarIndexes implements java.util.Comparator<long[]>{
 		public int compare(long[] o1, long[] o2){
 			long[] temp1 = (long[])o1;
@@ -75,6 +114,12 @@ public SimDataReader(boolean[] argWantsThisTime,double[] argTimes,String[] argZi
 	
 	times = argTimes;
 	wantsThisTime = argWantsThisTime;
+	for (int i = argWantsThisTime.length - 1; i >= 0; i--) {
+		if (argWantsThisTime[i]) {
+			lastWantedTimeIndex = i;
+			break;
+		}
+	}
 	zipFilenNames = argZipFileNames;
 	simDataFileNames = argSimDataFileNames;
 	this.isChombo = isChombo;
@@ -99,6 +144,15 @@ public SimDataReader(boolean[] argWantsThisTime,double[] argTimes,String[] argZi
 public void close(){
 
 	String error = "";
+	if(currentSimDataZip != null){
+		try{
+			currentSimDataZip.close();
+		}catch(IOException e){
+			error+= "Error closing zipfile "+currentZipFileName+"\n"+(e.getMessage() != null?e.getMessage():e.getClass().getName());
+		}
+		currentSimDataZip = null;
+		currentZipFileName = null;
+	}
 	if(currentZipFile != null){
 		try{
 			currentZipFile.close();
@@ -132,9 +186,17 @@ public void getNextDataAtCurrentTime(double[][] returnValues) throws IOException
 			if (zipFilenNames == null || zipFilenNames[masterTimeIndex] == null) {
 				return;
 			}
+			if (!wantsThisTime[masterTimeIndex]) {
+				// a time not asked for is not read (its HDF5 file was copied out for nothing before)
+				++ masterTimeIndex;
+				if (!hasMoreData()) {
+					close();
+				}
+				return;
+			}
 			if (currentZipFile == null || !currentZipFileName.equals(zipFilenNames[masterTimeIndex])) {
 				close();
-				currentZipFile = new ZipFile(zipFilenNames[masterTimeIndex]);
+				currentZipFile = DataSet.openZipFile(new File(zipFilenNames[masterTimeIndex]));
 				currentZipFileName=zipFilenNames[masterTimeIndex];
 			}
 			ChomboSimDataReader.getNextDataAtCurrentTimeChombo(returnValues, currentZipFile, varNames, varIndexes, simDataFileNames, masterTimeIndex);
@@ -164,21 +226,22 @@ private void getNextDataAtCurrentTime0(double[][] returnValues) throws IOExcepti
 
 		//Setup the proper DataInputStream
 		String currentSimDataFileName = simDataFileNames[masterTimeIndex];
+		// a zip is opened only for a time asked for (every zip of the results was opened before, whatever the window)
 		if(zipFilenNames != null && zipFilenNames[masterTimeIndex] != null){
-			if(currentZipFile == null || !currentZipFileName.equals(zipFilenNames[masterTimeIndex])){
-				if(currentZipFile != null){
-					currentZipFile.close();
-					currentZipFileName=null;
-				}
-				currentZipFile = new org.apache.commons.compress.archivers.zip.ZipFile(zipFilenNames[masterTimeIndex]);
-				currentZipFileName=zipFilenNames[masterTimeIndex];
-			}
-			if(dis != null){dis.close();dis = null;}
-			ZipEntry ze = currentZipFile.getEntry(currentSimDataFileName);
 			if(wantsThisTime[masterTimeIndex]){
-				InputStream is = currentZipFile.getInputStream((ZipArchiveEntry) ze);
-				//java.io.BufferedInputStream bis = new java.io.BufferedInputStream(is);
-				dis = new java.io.DataInputStream(is);
+				if(currentSimDataZip == null || !currentZipFileName.equals(zipFilenNames[masterTimeIndex])){
+					if(currentSimDataZip != null){
+						currentSimDataZip.close();
+						currentSimDataZip = null;
+						currentZipFileName=null;
+					}
+					currentSimDataZip = SimDataZip.open(new File(zipFilenNames[masterTimeIndex]));
+					currentZipFileName=zipFilenNames[masterTimeIndex];
+				}
+				if(dis != null){dis.close();dis = null;}
+				ZipArchiveEntry ze = currentSimDataZip.getEntry(currentSimDataFileName);
+				// buffered as ZipFile's own stream was (8 KB); a skip past the buffer seeks
+				dis = new java.io.DataInputStream(new java.io.BufferedInputStream(currentSimDataZip.getInputStream(ze)));
 			}
 		}else if(wantsThisTime[masterTimeIndex]){
 			File file = new File(currentSimDataFileName);
@@ -252,7 +315,7 @@ private void getNextDataAtCurrentTime0(double[][] returnValues) throws IOExcepti
 		
 		masterTimeIndex+= 1;
 		
-		if(masterTimeIndex >= times.length){
+		if(!hasMoreData()){
 			close();
 		}
 		
@@ -273,7 +336,8 @@ private void getNextDataAtCurrentTime0(double[][] returnValues) throws IOExcepti
  */
 public boolean hasMoreData(){
 	
-	boolean bHasMoreData = (masterTimeIndex < times.length);
+	// no time after the last one asked for is visited (its zip was opened for nothing before)
+	boolean bHasMoreData = (masterTimeIndex < times.length && masterTimeIndex <= lastWantedTimeIndex);
 	if(!bHasMoreData){
 		close();
 	}
@@ -406,10 +470,11 @@ private void skip(InputStream is,long skipCount) throws IOException{
 		return;
 	}
 	
-	int total = 0;
-	int cur = 0;
+	// long: a stored entry's skip (SimDataZip) moves the position by the whole count, which may pass 2^31
+	long total = 0;
+	long cur = 0;
 
-	while ((total<skipCount) && ((cur = (int) is.skip(skipCount-total)) > 0)) {
+	while ((total<skipCount) && ((cur = is.skip(skipCount-total)) > 0)) {
 	    total += cur;
 	}
 

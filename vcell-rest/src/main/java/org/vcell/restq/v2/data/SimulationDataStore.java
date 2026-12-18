@@ -206,6 +206,14 @@ public class SimulationDataStore {
     long timeSeriesMaxWork;
 
     /**
+     * The most saved times one time-series or region-statistics request may read, counted after the window's
+     * {@code every} (docs/api-v2-time-series-design.md §5.2; decided 2026-12-18 by the lead architect): 512. Each is
+     * one results file; above it {@code 413 too-large} with the problem's {@code maxTimes}.
+     */
+    @ConfigProperty(name = "vcell.api.data.time-series.max-times", defaultValue = "512")
+    int timeSeriesMaxTimes;
+
+    /**
      * The anonymous share of the storage workers (docs/api-v2-anonymous-limits-design.md §3.3, D20-6): 4 of 16.
      * {@link AnonymousDataSharesCheck} checks it at startup.
      */
@@ -1114,9 +1122,10 @@ public class SimulationDataStore {
         if (r == null) {
             synchronized (this) {
                 if (timeSeriesReader == null) {
-                    timeSeriesReader = newTimeSeriesReader(fieldMaxValues, timeSeriesMaxWork, jsonMaxValues);
-                    lg.info("data area: time series with at most {} values an answer and {} values read a request",
-                            fieldMaxValues, timeSeriesMaxWork);
+                    timeSeriesReader = newTimeSeriesReader(fieldMaxValues, timeSeriesMaxWork, jsonMaxValues,
+                            timeSeriesMaxTimes);
+                    lg.info("data area: time series with at most {} values an answer, {} values read and {} saved "
+                            + "times a request", fieldMaxValues, timeSeriesMaxWork, timeSeriesMaxTimes);
                 }
                 r = timeSeriesReader;
             }
@@ -1146,9 +1155,10 @@ public class SimulationDataStore {
                 dataset -> infoOnWorker(storage(), dataset), maxValues, maxWork, jsonMax);
     }
 
-    private TimeSeriesReader newTimeSeriesReader(long maxValues, long maxWork, long jsonMax) {
+    private TimeSeriesReader newTimeSeriesReader(long maxValues, long maxWork, long jsonMax, int maxTimes) {
         return new TimeSeriesReader(this::storage, this::workers, () -> fieldReader().reservations(),
-                dataset -> infoOnWorker(storage(), dataset), maxValues, maxWork, jsonMax, ArrowStream.DEFAULT_BATCH_VALUES);
+                dataset -> infoOnWorker(storage(), dataset), maxValues, maxWork, jsonMax, maxTimes,
+                ArrowStream.DEFAULT_BATCH_VALUES);
     }
 
     /** The FEniCSx bundle reader: the same storage, workers and reservations as fields. */
@@ -1536,8 +1546,14 @@ public class SimulationDataStore {
      * next use); it shares the field reader's reservations.
      */
     public void setTimeSeriesLimitsForTesting(Long maxValues, Long maxWork, Long jsonMaxValues) {
+        setTimeSeriesLimitsForTesting(maxValues, maxWork, jsonMaxValues, timeSeriesMaxTimes);
+    }
+
+    /** As {@link #setTimeSeriesLimitsForTesting(Long, Long, Long)}, with this saved-time cap too. */
+    public void setTimeSeriesLimitsForTesting(Long maxValues, Long maxWork, Long jsonMaxValues, int maxTimes) {
         synchronized (this) {
-            timeSeriesReader = maxValues == null ? null : newTimeSeriesReader(maxValues, maxWork, jsonMaxValues);
+            timeSeriesReader = maxValues == null ? null
+                    : newTimeSeriesReader(maxValues, maxWork, jsonMaxValues, maxTimes);
         }
     }
 

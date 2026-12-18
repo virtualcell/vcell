@@ -42,13 +42,26 @@ public final class ProblemMapper {
         return problem(ProblemType.TOO_MANY_REQUESTS, detail, instance, requestId, null, null, reason);
     }
 
+    /**
+     * A {@code too-large} problem of a time-series or region-statistics query that would read more saved times than one
+     * request may (docs/api-v2-time-series-design.md §5.2), with its {@code maxTimes} extension member: that most.
+     */
+    public static Problem tooManyTimes(String detail, int maxTimes, String instance, String requestId) {
+        return problem(ProblemType.TOO_LARGE, detail, instance, requestId, null, null, null, maxTimes);
+    }
+
     private static Problem problem(ProblemType type, String detail, String instance, String requestId,
                                    List<FieldError> errors, String cursor, String reason) {
+        return problem(type, detail, instance, requestId, errors, cursor, reason, null);
+    }
+
+    private static Problem problem(ProblemType type, String detail, String instance, String requestId,
+                                   List<FieldError> errors, String cursor, String reason, Integer maxTimes) {
         if (type == ProblemType.UNKNOWN) {
             throw new IllegalArgumentException("the server never sends " + ProblemType.UNKNOWN);
         }
         return new Problem(type.type(), type.title(), type.status(), detail, instance, requestId,
-                errors == null || errors.isEmpty() ? null : List.copyOf(errors), cursor, reason);
+                errors == null || errors.isEmpty() ? null : List.copyOf(errors), cursor, reason, maxTimes);
     }
 
     /**
