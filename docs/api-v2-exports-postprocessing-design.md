@@ -484,7 +484,8 @@ record ExportN5Location(String containerUrl, String datasetName)
   - **Known, accepted deviation from RPC.** A v2 Chombo image or animation differs from RPC's only when the variable
     or the time on screen at Export was not the one exported (with them equal, both masks are the variable's own NaN
     set; for an animation, RPC's mask is the on-screen time's for every frame, v2's is each frame's own). The
-    difference goes into the release notes when the exports desktop switch (step 11) ships. §7.2 compares v2 with RPC
+    difference goes into the release notes when the exports desktop switch (step 11) ships. _Decided 2026-12-18 (lead
+    architect): keep v2's behaviour; release notes 8.3, "A change in results"._ §7.2 compares v2 with RPC
     for Chombo only with the exported variable and time on screen.
   - _As built (2026-12-16, PR #2612):_ `ExportDisplayMasks` (vcell-api-mapping), called by `ExportV2Runner.prepare`
     for the images and animations families, after the request is mapped; `IMGExporter` unchanged. Where the build
