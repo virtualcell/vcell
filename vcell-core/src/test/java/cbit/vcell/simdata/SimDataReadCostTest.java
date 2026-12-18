@@ -42,7 +42,7 @@ public class SimDataReadCostTest {
 	/**
 	 * Negative control for "every zip opened": a time series of times 0 and 1 is answered with {@code _01.zip}
 	 * unreadable. Before 2026-12-17 the reader walked every saved time of the results and opened every zip on the way
-	 * (twenty attempts at a zip that does not open, then a failure); a desktop time plot of a window paid for the whole
+	 * (a failure at a zip that does not open); a desktop time plot of a window paid for the whole
 	 * run's zips, and on dev a cold run of 3,001 saved times outlasted the 30 s storage timeout.
 	 */
 	@Test
@@ -72,17 +72,17 @@ public class SimDataReadCostTest {
 		long entry = fx.entrySize(0);
 		assertTrue(entry > 300_000, "a file large enough to tell: " + entry);
 		timeSeries(fx, last, new int[]{0}, 0.5, 0.5);   // the results' description read first, as any request does
-		long before = SimDataZip.BYTES_READ.sum();
+		long before = SimDataZip.BYTES_READ.get()[0];
 		timeSeries(fx, last, new int[]{10_000}, 0.0, 0.0);
-		long read = SimDataZip.BYTES_READ.sum() - before;
+		long read = SimDataZip.BYTES_READ.get()[0] - before;
 		long pages = 8 * SimDataReader.valuesRead(new int[]{10_000});
 		assertTrue(read <= pages, "read " + read + " bytes of a " + entry + "-byte file; the measure is " + pages);
 		assertTrue(read > 0);
 		// the field read (getSimDataBlock, the special path) reads its block and the headers, not the file before it
-		before = SimDataZip.BYTES_READ.sum();
+		before = SimDataZip.BYTES_READ.get()[0];
 		DataSetControllerImpl controller = fx.controller();
 		double[] block = controller.getSimDataBlock(NONE, fx.id, last, 1.0).getData();
-		read = SimDataZip.BYTES_READ.sum() - before;
+		read = SimDataZip.BYTES_READ.get()[0] - before;
 		assertTrue(read <= 8L * block.length + 3 * 8 * SimDataReader.PAGE_VALUES,
 				"read " + read + " bytes for a block of " + 8L * block.length + " bytes");
 		assertArrayEquals(fx.reference(2, last), block);

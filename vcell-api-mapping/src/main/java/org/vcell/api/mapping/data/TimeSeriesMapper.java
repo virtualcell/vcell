@@ -315,10 +315,12 @@ public final class TimeSeriesMapper {
     /**
      * The values one series reads from storage per saved time on the controller's <b>indexed</b> path
      * ({@code SimulationData.getSimDataTimeSeries0}, which reads only the requested elements of each saved time's file),
-     * as pages of {@link cbit.vcell.simdata.SimDataReader#PAGE_VALUES} (design §5.2, as amended 2026-12-17):
+     * as pages of {@link cbit.vcell.simdata.SimDataReader#PAGE_VALUES} (design §5.2, as amended 2026-12-17). Only for
+     * results whose saved files are stored in their zips (simulation results): a compressed entry (field data's)
+     * inflates everything before the element asked for, which only the whole-field measure bounds.
      * <ul>
-     * <li>a stored variable: one pass over the file, its headers' page and a page per index the previous page does not
-     * hold ({@link cbit.vcell.simdata.SimDataReader#valuesRead}), exact;</li>
+     * <li>a stored variable: one pass over the file, its headers' pages and a page per index the previous page does
+     * not hold ({@link cbit.vcell.simdata.SimDataReader#valuesRead(int[], int)});</li>
      * <li>a function: one pass reading every argument at each point (twice for a membrane function's volume arguments,
      * near and far), at most two pages per point per argument and never more than the argument's array and a page;</li>
      * <li>membrane crossings: two passes more (the inside and the outside values), each at most two pages per crossing
@@ -333,20 +335,24 @@ public final class TimeSeriesMapper {
      * @param argumentSizes for a function, the size of each array it reads (as the special path counts them); empty
      *                      for a stored variable
      * @param crossings     the series' membrane crossings (0 for none)
+     * @param blocks        the variables a saved time's file holds (its stored variables): each pass reads their
+     *                      headers, a page per ~60
      */
-    public static long indexedValuesReadPerTime(int[] points, long arraySize, long[] argumentSizes, int crossings) {
-        long page = cbit.vcell.simdata.SimDataReader.PAGE_VALUES;
+    public static long indexedValuesReadPerTime(int[] points, long arraySize, long[] argumentSizes, int crossings,
+                                                int blocks) {
+        // the headers' pages of one pass
+        long header = cbit.vcell.simdata.SimDataReader.valuesRead(new int[0], blocks);
         long read;
         long[] crossed;
         if (argumentSizes.length == 0) {
-            read = cbit.vcell.simdata.SimDataReader.valuesRead(points);
+            read = cbit.vcell.simdata.SimDataReader.valuesRead(points, blocks);
             crossed = new long[]{arraySize};
         } else {
-            read = page + pagesAtMost(2L * points.length, argumentSizes);
+            read = header + pagesAtMost(2L * points.length, argumentSizes);
             crossed = argumentSizes;
         }
         if (crossings > 0) {
-            long pass = saturatingAdd(page, pagesAtMost(2L * crossings, crossed));
+            long pass = saturatingAdd(header, pagesAtMost(2L * crossings, crossed));
             read = saturatingAdd(read, saturatingAdd(pass, pass));
         }
         // never more than the whole-field measure: on a small mesh a page holds more than the file has

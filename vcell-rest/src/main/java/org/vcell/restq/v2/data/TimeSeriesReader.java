@@ -408,13 +408,17 @@ public final class TimeSeriesReader {
         }
         // per series, not per distinct variable: the controller reads each series' variable itself (no block cache).
         // The special path reads whole fields; the indexed path pages around the requested elements (design §5.2)
+        // field data's zips are compressed (written by a ZipOutputStream): an indexed read inflates every value before
+        // the element asked for, so only the whole-field measure bounds it
+        boolean fieldData = dataset.dataIdentifier() instanceof org.vcell.util.document.ExternalDataIdentifier;
         long wholePerTime = 0;
         long perTime = 0;
         for (int i = 0; i < variables.size(); i++) {
             DatasetVariable v = FieldValuesMapper.variableOf(p.info, variables.get(i));
             long whole = valuesReadPerTime(p, v);
             wholePerTime = saturatingAdd(wholePerTime, whole);
-            perTime = saturatingAdd(perTime, plan.special() ? whole : indexedValuesReadPerTime(p, v, spec, i));
+            perTime = saturatingAdd(perTime, plan.special() || fieldData ? whole
+                    : indexedValuesReadPerTime(p, v, spec, i));
         }
         Set<String> distinct = new LinkedHashSet<>(variables);
         long read = saturatingMultiply(perTime, times);
@@ -493,7 +497,17 @@ public final class TimeSeriesReader {
         long[] arguments = v.function() ? FieldReader.argumentSizes(p.info, v, p.mesh, whole) : new long[0];
         int[][] crossings = spec.getCrossingMembraneIndices();
         int crossed = crossings == null || i >= crossings.length ? 0 : TimeSeriesMapper.crossingCount(crossings[i]);
-        return TimeSeriesMapper.indexedValuesReadPerTime(spec.getIndices()[i], whole, arguments, crossed);
+        return TimeSeriesMapper.indexedValuesReadPerTime(spec.getIndices()[i], whole, arguments, crossed,
+                storedVariables(p.info));
+    }
+
+    /** The blocks of a saved time's file: the stored variables (region sizes included). */
+    static int storedVariables(DatasetInfo info) {
+        int n = 0;
+        for (DatasetVariable v : info.variables()) {
+            n += v.function() ? 0 : 1;
+        }
+        return n;
     }
 
     /** The values one saved time of {@code v} reads: its whole block, and for a function each argument's block. */

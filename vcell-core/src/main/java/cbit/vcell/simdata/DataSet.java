@@ -248,7 +248,6 @@ static void pauseBeforeZipRetry(File zipFile) {
 		System.out.println("<ALERT> Failed reading zip file " + zipFile + ", try again");
 		Thread.sleep(50);
 	} catch (InterruptedException iex) {
-		Thread.currentThread().interrupt();
 	}
 }
 
@@ -285,7 +284,8 @@ void read(File file, File zipFile, SolverDataType solverDataType) throws IOExcep
 //				System.out.println("DataSet.read() open " + zipFile + " for " + file.getName());
 				zipZipFile = SimDataZip.open(zipFile);
 				ZipArchiveEntry dataEntry = zipZipFile.getEntry(file.getName());
-				is = zipZipFile.getInputStream(dataEntry);
+				// buffered, as ZipFile's own stream was: the Chombo branch copies it out 1 KB at a time
+				is = new BufferedInputStream(zipZipFile.getInputStream(dataEntry));
 				length = dataEntry.getSize();
 			} else {		
 				if (!file.exists()){

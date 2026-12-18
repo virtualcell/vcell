@@ -1850,6 +1850,10 @@ public final class SimulationDataV2Facade {
         long files = 0;
         boolean hasFunctions = false;
         long largest = Math.max(1, Math.max(mesh.getNumVolumeElements(), mesh.getNumMembraneElements()));
+        int blocks = 0;   // the stored variables, each a block of every saved time's file (its headers' pages)
+        for (DatasetVariable dv : info.variables()) {
+            blocks += dv.function() ? 0 : 1;
+        }
         for (Query q : queries) {
             boolean indexed = pages && !q.regionStatistics()
                     && indexedPath(info, outputContext, names, kinds, indices, mesh, q);
@@ -1862,13 +1866,14 @@ public final class SimulationDataV2Facade {
                 int arguments = arguments(info, outputContext, names[v]);
                 hasFunctions |= arguments > 0;
                 int crossed = q.regionStatistics() || crossings == null || crossings[v] == null ? 0
-                        : TimeSeriesMapper.crossingCount(crossings[v]);
+                        : TimeSeriesMapper.crossingCount(java.util.Arrays.copyOfRange(crossings[v],
+                                Math.min(piece.from(), crossings[v].length), Math.min(piece.to(), crossings[v].length)));
                 if (indexed) {
                     long[] argumentSizes = new long[functionOf(info, outputContext, names[v]) == null ? 0 : arguments];
                     java.util.Arrays.fill(argumentSizes, largest);
                     queryWork += TimeSeriesMapper.indexedValuesReadPerTime(
                             java.util.Arrays.copyOfRange(indices[v], piece.from(), piece.to()), size, argumentSizes,
-                            crossed);
+                            crossed, blocks);
                 } else {
                     queryWork += size + arguments * largest;
                 }
@@ -2053,7 +2058,8 @@ public final class SimulationDataV2Facade {
         int every = TimeSeriesMapper.every(window);
         int total = (window.toTimeIndex() - window.fromTimeIndex()) / every + 1;
         // the server's measure where the facade can tell its path; whole fields where it cannot, or after a 413 (below)
-        Work estimate = workOf(queries, info, outputContext, names, kinds, indices, crossings, mesh, true);
+        // field data's zips are compressed: an indexed read inflates the file before each element, so whole fields
+        Work estimate = workOf(queries, info, outputContext, names, kinds, indices, crossings, mesh, !key.fieldData());
         if (estimate.job() * total > jobMaxWork) {
             throw new DataAccessException(jobTooLargeMessage(estimate.functions(), estimate.job() * total, jobMaxWork));
         }
@@ -2099,9 +2105,10 @@ public final class SimulationDataV2Facade {
                         throw org.vcell.util.UserCancelException.CANCEL_GENERIC;
                     }
                     if (e.getCode() == 413 && i == 0 && !wholeFields) {
-                        // the server read a query by whole fields where the facade counted pages (its path decided
-                        // otherwise): the job again in windows sized by whole fields, as before 2026-12-17. Every window
-                        // is as large as the first, so only the first can find this out
+                        // a cap the server applies that the facade's paged estimate did not foresee: the server read a
+                        // query by whole fields where the facade counted pages (its path decided otherwise), or RPC's
+                        // 20 MB rule met by a larger paged window. The job again in windows sized by whole fields, as
+                        // before 2026-12-17. Every window is as large as the first, so only the first can find this out
                         wholeFields = true;
                         estimate = workOf(queries, info, outputContext, names, kinds, indices, crossings, mesh, false);
                         if (estimate.job() * total > jobMaxWork) {

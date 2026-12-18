@@ -61,13 +61,21 @@ public class SimDataReader{
 	 * The values one pass of this reader takes from one saved time's file to read one variable at {@code indexes}: a
 	 * page for the file's headers, then a page at each index the previous page does not hold (indices sorted, as
 	 * {@link #order} sorts them). The pages are what is read from storage, so this is the read's own measure, whatever
-	 * the mesh's size (docs/api-v2-time-series-design.md §5.2). A block's headers longer than a page (over ~60
-	 * variables) take a page more.
+	 * the mesh's size (docs/api-v2-time-series-design.md §5.2). For a file of a few blocks (one header page).
 	 */
 	public static long valuesRead(int[] indexes) {
+		return valuesRead(indexes, 1);
+	}
+
+	/**
+	 * {@link #valuesRead(int[])} for a file of {@code blocks} variables: its headers (44 bytes and 136 a block) take
+	 * more than one page beyond ~60 blocks.
+	 */
+	public static long valuesRead(int[] indexes, int blocks) {
 		int[] sorted = indexes.clone();
 		Arrays.sort(sorted);
-		long pages = 1;   // the file and block headers
+		long headerBytes = 44L + 136L * Math.max(blocks, 0);
+		long pages = Math.max(1, (headerBytes + 8L * PAGE_VALUES - 1) / (8L * PAGE_VALUES));   // the file and block headers
 		long covered = -1;
 		for (int index : sorted) {
 			if (index > covered) {

@@ -7,7 +7,6 @@ import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.StandardOpenOption;
-import java.util.concurrent.atomic.LongAdder;
 
 import org.apache.commons.compress.archivers.zip.ZipArchiveEntry;
 import org.apache.commons.compress.archivers.zip.ZipFile;
@@ -33,8 +32,11 @@ import org.apache.commons.compress.archivers.zip.ZipMethod;
  */
 public final class SimDataZip implements Closeable {
 
-    /** Bytes read through stored entries' streams since the JVM started; for tests of what a read touches. */
-    static final LongAdder BYTES_READ = new LongAdder();
+    /**
+     * Bytes read through stored entries' streams by the current thread; for tests of what a read touches (per thread:
+     * test classes run concurrently).
+     */
+    static final ThreadLocal<long[]> BYTES_READ = ThreadLocal.withInitial(() -> new long[1]);
 
     private final FileChannel channel;
     private final ZipFile zip;
@@ -45,8 +47,8 @@ public final class SimDataZip implements Closeable {
     }
 
     /**
-     * Opens {@code file}, retrying a {@link java.util.zip.ZipException} as {@link DataSet#openZipFile} does (a zip being
-     * written by the solver).
+     * Opens {@code file}, with {@link DataSet#openZipFile}'s retry of a {@link java.util.zip.ZipException} (which
+     * commons-compress wraps in a plain IOException, so in practice a zip that does not open fails at once, as before).
      */
     public static SimDataZip open(File file) throws IOException {
         for (int attempt = 1; ; attempt++) {
@@ -126,7 +128,7 @@ public final class SimDataZip implements Closeable {
             int n = channel.read(ByteBuffer.wrap(b, off, want), position);
             if (n > 0) {
                 position += n;
-                BYTES_READ.add(n);
+                BYTES_READ.get()[0] += n;
             }
             return n;
         }
