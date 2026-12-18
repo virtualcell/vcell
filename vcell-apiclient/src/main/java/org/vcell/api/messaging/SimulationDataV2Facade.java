@@ -202,8 +202,9 @@ import cbit.vcell.solvers.CartesianMeshChombo;
  * {@code false} sends these eight methods to RPC as before this step. It exists only for the A/B measurement of the
  * desktop path (FM §7.4 item 2), is read on each call, and is not a fallback: nothing switches it on a failure.
  *
- * <p><b>Timing.</b> Each v2 call logs one line (requests, bytes on the wire, milliseconds) at debug level, or at info
- * level when the JVM system property {@value #TIMING_PROPERTY} is {@code true} (§7.4).
+ * <p><b>Timing.</b> Each v2 call logs one line (requests, bytes on the wire, milliseconds) at debug level, or at warn
+ * level when the JVM system property {@value #TIMING_PROPERTY} is {@code true} (§7.4): the desktop's root logger is
+ * WARN ({@code log4j2-vcell-client.xml}), so a line at info would never appear.
  */
 public final class SimulationDataV2Facade {
 
@@ -231,7 +232,7 @@ public final class SimulationDataV2Facade {
     /** What V1 and V3 refuse: they take no {@code OutputContext} functions (design §4 notes). */
     static final String NO_OUTPUT_FUNCTIONS = "The 3D viewer's VTU data takes no OutputContext functions over /api/v2";
 
-    /** {@code true}: the per-call timing lines at info level instead of debug. */
+    /** {@code true}: the per-call timing lines at warn level (which the desktop's WARN root logger shows) instead of debug. */
     public static final String TIMING_PROPERTY = "vcell.desktop.dataV2.timing";
 
     /** How long a {@code DatasetInfo} answers the metadata calls before they revalidate it. */
@@ -1778,6 +1779,13 @@ public final class SimulationDataV2Facade {
     public static final String TIME_STATISTICS_REFUSED = "time statistics are not served";
 
     /**
+     * What a time series naming no variable is refused with, here, before any request on either path (the Time Plot
+     * window with every Y-axis variable deselected sent one; RPC failed it with an index out of bounds). The same text
+     * as {@code DataSetControllerImpl.NO_TIME_SERIES_VARIABLES}.
+     */
+    public static final String NO_TIME_SERIES_VARIABLES = cbit.vcell.simdata.DataSetControllerImpl.NO_TIME_SERIES_VARIABLES;
+
+    /**
      * The kinds of stored variable whose values (D15) and time series (D16) of a spatial result are refused here, with
      * no request and no RPC path (Jim, 2026-12-11, G2 item 1): a {@code nonspatial} variable (only an old
      * {@code .functions} file lists one in a spatial result; RPC evaluated it as a volume function, or failed its time
@@ -2017,6 +2025,9 @@ public final class SimulationDataV2Facade {
      */
     public org.vcell.util.document.TimeSeriesJobResults getTimeSeriesValues(OutputContext outputContext,
             VCDataIdentifier id, org.vcell.util.document.TimeSeriesJobSpec spec) throws DataAccessException {
+        if (spec.getVariableNames() == null || spec.getVariableNames().length == 0) {
+            throw new DataAccessException(NO_TIME_SERIES_VARIABLES);
+        }
         DatasetKey key = timeSeriesDataset(id);
         if (key == null) {
             return rpc.getTimeSeriesValues(outputContext, id, spec);
@@ -2521,21 +2532,78 @@ public final class SimulationDataV2Facade {
     }
 
     /**
-     * The {@code OutputContext} functions an export of {@code names} needs (each and those it uses; null for none), for
-     * {@link ExportsV2Facade}: as #8 sends them (exports design §6), the dataset's info read through this facade's cache.
+     * The {@code OutputContext} functions an export of {@code names} sends (null for none), for {@link ExportsV2Facade},
+     * against the dataset {@code id} (the one the server checks them against: the request's first simulation and job),
+     * its info read through this facade's cache. With {@code every}: every function {@code SimulationData} appends, as
+     * RPC's export receives the whole {@code OutputContext} (a CSV's header lists them all as the dataset's variables),
+     * when RPC binds them all in order ({@link #bindsInOrder}) and the server accepts them all
+     * ({@link #acceptedByTheServer}). Otherwise, as #8 sends them, only those the exported variables use and the
+     * functions they use (exports design §6), so one function the server refuses that the export does not use cannot
+     * fail it. A function the export uses that the server refuses fails it, as before.
      */
     List<org.vcell.api.dto.data.FunctionDefinition> exportFunctions(VCSimulationDataIdentifier id,
-            OutputContext outputContext, String[] names) throws DataAccessException {
+            OutputContext outputContext, String[] names, boolean every) throws DataAccessException {
         if (outputContext == null || outputContext.getOutputFunctions() == null
                 || outputContext.getOutputFunctions().length == 0) {
             return null;
         }
         DatasetKey key = new DatasetKey(Kind.SIMULATION, id.getSimulationKey().toString(), id.getJobIndex());
         Trace trace = new Trace("exportFunctions", key);
-        List<org.vcell.api.dto.data.FunctionDefinition> functions =
-                functionsFor(info(key, Revalidate.IF_STALE, trace), outputContext, names, key);
-        trace.done((functions == null ? 0 : functions.size()) + " function(s)");
-        return functions;
+        DatasetInfo info = info(key, Revalidate.IF_STALE, trace);
+        List<org.vcell.api.dto.data.FunctionDefinition> needed = functionsFor(info, outputContext, names, key);
+        Appended appended = appendOutputFunctions(info, outputContext);
+        List<org.vcell.api.dto.data.FunctionDefinition> all = !every || appended.failure() != null
+                || appended.functions().isEmpty() || !bindsInOrder(appended.functions())
+                ? null : TimeSeriesMapper.functionsOf(new OutputContext(appended.functions().toArray(new AnnotatedFunction[0])));
+        if (all != null && acceptedByTheServer(info, all)) {
+            trace.done(all.size() + " function(s), all of the OutputContext's");
+            return all;
+        }
+        trace.done((needed == null ? 0 : needed.size()) + " function(s), those the export uses");
+        return needed;
+    }
+
+    /**
+     * Whether no function uses one defined after it: {@code SimulationData} binds each function against what precedes
+     * it, so RPC fails on such a list where the server (which orders them by use) would accept it.
+     */
+    static boolean bindsInOrder(List<AnnotatedFunction> functions) {
+        Set<String> later = new HashSet<>();
+        for (AnnotatedFunction f : functions) {
+            later.add(f.getName());
+        }
+        for (AnnotatedFunction f : functions) {
+            later.remove(f.getName());
+            String[] symbols = f.getExpression() == null ? null : f.getExpression().getSymbols();
+            if (symbols != null) {
+                for (String symbol : symbols) {
+                    if (later.contains(symbol)) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Whether an export request carrying {@code functions} passes the server's checks of them: {@code ClientFunctions}'
+     * validation and resolution against the dataset (as {@code ExportJobsService} and {@code ExportV2Runner} make
+     * them), and, well within the request body's limit, at most {@code ClientFunctions.MAX_BODY_BYTES} of names and
+     * expressions.
+     */
+    static boolean acceptedByTheServer(DatasetInfo info, List<org.vcell.api.dto.data.FunctionDefinition> functions) {
+        long bytes = 0;
+        for (org.vcell.api.dto.data.FunctionDefinition f : functions) {
+            bytes += 64 + length(f.name()) + length(f.expression()) + length(f.domain());
+        }
+        return bytes <= org.vcell.api.mapping.data.ClientFunctions.MAX_BODY_BYTES
+                && org.vcell.api.mapping.data.ClientFunctions.validateFunctions(functions).isEmpty()
+                && org.vcell.api.mapping.data.ClientFunctions.resolve(info, functions).errors().isEmpty();
+    }
+
+    private static int length(String s) {
+        return s == null ? 0 : s.length();
     }
 
     /**
@@ -2812,7 +2880,7 @@ public final class SimulationDataV2Facade {
         }
 
         void done(String detail) {
-            Level level = Boolean.getBoolean(TIMING_PROPERTY) ? Level.INFO : Level.DEBUG;
+            Level level = Boolean.getBoolean(TIMING_PROPERTY) ? Level.WARN : Level.DEBUG;
             if (lg.isEnabled(level)) {
                 lg.log(level, "data v2 {}: {} request(s), {} bytes, {} ms ({}{})", what, requests, bytes,
                         (System.nanoTime() - start) / 1_000_000, detail, note == null ? "" : "; " + note);

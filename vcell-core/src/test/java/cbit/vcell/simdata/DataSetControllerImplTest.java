@@ -235,6 +235,24 @@ public class DataSetControllerImplTest {
 		}
 	}
 
+	/**
+	 * Soak 2026-12-18: a time series of no variables (the Time Plot window with every Y-axis variable deselected) is
+	 * refused with a clear message, not an ArrayIndexOutOfBoundsException from getVariableNames()[0]. Negative control:
+	 * the same series of one variable is read.
+	 */
+	@Test
+	public void aTimeSeriesOfNoVariablesIsRefusedClearly() throws DataAccessException {
+		org.vcell.util.document.TimeSeriesJobSpec none = new org.vcell.util.document.TimeSeriesJobSpec(new String[0],
+				new int[0][], null, 0.0, 1, 1.0, null);
+		DataAccessException e = Assertions.assertThrows(DataAccessException.class,
+				() -> dsc.getTimeSeriesValues(outputContext, vcDataIdentifier, none));
+		Assertions.assertEquals(DataSetControllerImpl.NO_TIME_SERIES_VARIABLES, e.getMessage());
+
+		org.vcell.util.document.TimeSeriesJobSpec one = new org.vcell.util.document.TimeSeriesJobSpec(new String[] {"C_cyt"},
+				new int[][] {{0}}, null, 0.0, 1, 1.0, null);
+		Assertions.assertNotNull(dsc.getTimeSeriesValues(outputContext, vcDataIdentifier, one), "control: one variable is read");
+	}
+
 	private static double[][] fluorSeries(DataOperationResults r) {
 		return ((org.vcell.util.document.TSJobResultsNoStats) ((DataOperationResults.DataProcessingOutputTimeSeriesValues) r)
 				.getTimeSeriesJobResults()).getTimesAndValuesForVariable("fluor");

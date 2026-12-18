@@ -145,6 +145,11 @@ public class PdeTimePlotMultipleVariablesPanel extends JPanel {
 		Object[] selectedValues = variableJList.getSelectedValues();
 		DataIdentifier[] selectedDataIdentifiers = new DataIdentifier[selectedValues.length];
 		System.arraycopy(selectedValues, 0, selectedDataIdentifiers, 0, selectedValues.length);
+		if (selectedDataIdentifiers.length == 0) {
+			// every Y-axis variable deselected: nothing to ask for (a series of no variables is refused), an empty plot
+			plotPane.setPlot2D(null);
+			return;
+		}
 		if (selectedDataIdentifiers.length > 1) {
 			for (DataIdentifier selectedDataIdentifier : selectedDataIdentifiers) {
 				if (!selectedDataIdentifier.getVariableType().getVariableDomain().equals(varType.getVariableDomain())) {
