@@ -58,7 +58,7 @@ public class PathwayStep extends BioPaxObjectImpl implements UtilityClass {
 				nextStep.set(i, (PathwayStep)concreteObject);
 			}
 		}
-		for (int i=0;i<stepProcessInteraction.size();i++){
+		for (int i = stepProcessInteraction.size() - 1; i >= 0; i--){
 			Interaction thing = stepProcessInteraction.get(i);
 			if (thing == objectProxy && concreteObject instanceof Interaction){
 				stepProcessInteraction.set(i, (Interaction)concreteObject);
@@ -66,7 +66,7 @@ public class PathwayStep extends BioPaxObjectImpl implements UtilityClass {
 				stepProcessInteraction.remove(i);
 			}
 		}
-		for (int i=0;i<stepProcessPathway.size();i++){
+		for (int i = stepProcessPathway.size() - 1; i >= 0; i--){
 			Pathway thing = stepProcessPathway.get(i);
 			if (thing == objectProxy && concreteObject instanceof Pathway){
 				stepProcessPathway.set(i, (Pathway)concreteObject);
@@ -97,7 +97,7 @@ public class PathwayStep extends BioPaxObjectImpl implements UtilityClass {
 				}
 			}
 		}
-		for (int i=0;i<stepProcessInteraction.size();i++){
+		for (int i = stepProcessInteraction.size() - 1; i >= 0; i--){
 			Interaction thing = stepProcessInteraction.get(i);
 			if(thing instanceof RdfObjectProxy) {
 				RdfObjectProxy rdfObjectProxy = (RdfObjectProxy)thing;
@@ -113,7 +113,7 @@ public class PathwayStep extends BioPaxObjectImpl implements UtilityClass {
 				}
 			}
 		}
-		for (int i=0;i<stepProcessPathway.size();i++){
+		for (int i = stepProcessPathway.size() - 1; i >= 0; i--){
 			Pathway thing = stepProcessPathway.get(i);
 			if(thing instanceof RdfObjectProxy) {
 				RdfObjectProxy rdfObjectProxy = (RdfObjectProxy)thing;

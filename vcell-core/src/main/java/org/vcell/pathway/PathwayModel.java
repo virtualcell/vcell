@@ -213,11 +213,20 @@ public class PathwayModel {
 				allPathways.add((Pathway)bpObject);
 			}
 		}
-		ArrayList<Pathway> topLevelPathways = new ArrayList<Pathway>(allPathways);
+		// match sub-pathways by ID: a pathwayComponent that is a Pathway stays an unresolved proxy
+		// (see Pathway.replace), so it is never the same object as the pathway it names
+		HashSet<String> childPathwayIDs = new HashSet<String>();
 		for (Pathway pathway : allPathways){
 			for (Pathway childPathway : pathway.getPathwayComponentPathway()){
-				topLevelPathways.remove(childPathway);
+				childPathwayIDs.add(childPathway.getID());
 			}
+		}
+		ArrayList<Pathway> topLevelPathways = new ArrayList<Pathway>();
+		for (Pathway pathway : allPathways){
+			if (childPathwayIDs.contains(pathway.getID())){
+				continue;
+			}
+			topLevelPathways.add(pathway);
 		}
 		if (topLevelPathways.size()>0){
 			return topLevelPathways.get(0);

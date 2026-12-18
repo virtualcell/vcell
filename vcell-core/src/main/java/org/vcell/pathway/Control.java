@@ -65,7 +65,7 @@ public class Control extends InteractionImpl {
 		super.replace(objectProxy,concreteObject);
 		
 		// we can have a combination of controllers
-		for (int i=0;i<pathwayControllers.size();i++){
+		for (int i = pathwayControllers.size() - 1; i >= 0; i--){
 			Pathway controller = pathwayControllers.get(i);
 			if (controller == objectProxy && concreteObject instanceof Pathway){
 				pathwayControllers.set(i, (Pathway)concreteObject);
@@ -88,7 +88,7 @@ public class Control extends InteractionImpl {
 		super.replace(resourceMap, replacedBPObjects);
 		
 		// we can have a combination of controllers
-		for (int i=0;i<pathwayControllers.size();i++){
+		for (int i = pathwayControllers.size() - 1; i >= 0; i--){
 			Pathway controller = pathwayControllers.get(i);
 			if(controller instanceof RdfObjectProxy) {
 				RdfObjectProxy rdfObjectProxy = (RdfObjectProxy)controller;
