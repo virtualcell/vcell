@@ -24,6 +24,20 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   (count, ids, bytes). It is turned on per site with the lead architect's OK.
 
 ### Changed
+- Time series (desktop time plots, `/api/v2` `time-series/query`, and RPC, which shares the read): reading a few points
+  over many saved times no longer reads far more than it returns. The reader opened every results zip of the run
+  for any window, reading a header per saved time of the whole run (a cold window of a 3,001-time result answered
+  `503` after 30 s on dev), and a skip inside a saved file read every byte it passed, so a point cost the file up to
+  its variable. Now only the window's zips are opened, without reading every entry's header, and skips seek; values
+  are unchanged. The v2 server measures a few-point read by the 8 KB pages it actually reads instead of whole fields,
+  so such plots are no longer refused `413` (a 6-point plot of 22402940 was estimated at 796 million values, now 12
+  million) and are debited by the anonymous limiter for what they read; the desktop sizes its windows by that measure
+  and by at most 512 saved-time files a window (12 requests instead of ~24 for that plot, 2 instead of 301 on a
+  10-million-element mesh). One cap is new: a time-series or region-statistics request reads at most 512 saved times
+  (`vcell.api.data.time-series.max-times`, counted after the window's `every`; decided by the lead architect
+  2026-12-18), so a cold request stays inside the 30 s storage timeout; above it `413 too-large` with the cap. The
+  desktop's windows never reach it; if a site lowers it, the desktop splits by the returned cap. (#2617;
+  time-series design §5.2, §7.3)
 - Exports: GIF, JPEG, animated GIF and QuickTime exports go over `/api/v2` too when the desktop's exports switch
   (`vcell.desktop.dataV2.exports`) is on, so with it on no export of simulation results uses RPC (N5 stays on its v1
   call). The export pod now computes each image and animation variable's display mask (where the variable is outside
@@ -48,6 +62,13 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   variable. A kymograph or line scan of a well-mixed (region) variable across a membrane now shows the region values;
   over RPC it could fail on the rare lines where it detected a crossing. With a switch off these are read over RPC as
   before. (Lead architect, 2026-12-16, superseding CD-20; plan §5.1.1 G2, G5)
+
+### Notes for API consumers
+- `/api/v2` time series and region statistics (`.../time-series/query`, `.../region-statistics/query`, for simulation
+  results and field data): a window of more than 512 saved times (after `every`) is now `413 too-large`, and that
+  problem carries a new extension member `maxTimes`, the most saved times one request may read (the `Problem` schema
+  gains the optional `maxTimes`; additive). Split the window into requests of at most `maxTimes` saved times. Other
+  `413`s carry no `maxTimes`. Post-processing time series and line scans are unchanged. (#2617)
 
 ## [8.3.15.01] - 2026-12-16
 

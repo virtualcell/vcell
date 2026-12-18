@@ -37,18 +37,29 @@ public record Problem(
         @Schema(description = "For too-many-requests (429) only: which of the caller's anonymous limits was reached: "
                 + "'rate' (the short-term rate), 'hourly' (the hourly allowance) or 'concurrency' (too many requests "
                 + "in progress at once). Wait Retry-After seconds and retry, or sign in.", example = "rate")
-        String reason) {
+        String reason,
+        @Schema(description = "For too-large (413) from a time-series or region-statistics query only, when it would "
+                + "read more saved times than one request may: the most saved times one request may read, counted "
+                + "after the window's 'every'. Split the window into requests of at most this many saved times.",
+                example = "512")
+        Integer maxTimes) {
 
-    /** A problem without the {@code cursor} and {@code reason} extension members. */
+    /** A problem without the {@code cursor}, {@code reason} and {@code maxTimes} extension members. */
     public Problem(String type, String title, int status, String detail, String instance, String requestId,
                    List<FieldError> errors) {
-        this(type, title, status, detail, instance, requestId, errors, null, null);
+        this(type, title, status, detail, instance, requestId, errors, null, null, null);
     }
 
     /** A problem with the {@code cursor} extension member (cursor-expired) and without {@code reason}. */
     public Problem(String type, String title, int status, String detail, String instance, String requestId,
                    List<FieldError> errors, String cursor) {
-        this(type, title, status, detail, instance, requestId, errors, cursor, null);
+        this(type, title, status, detail, instance, requestId, errors, cursor, null, null);
+    }
+
+    /** A problem with the {@code cursor} and {@code reason} extension members and without {@code maxTimes}. */
+    public Problem(String type, String title, int status, String detail, String instance, String requestId,
+                   List<FieldError> errors, String cursor, String reason) {
+        this(type, title, status, detail, instance, requestId, errors, cursor, reason, null);
     }
 
     /** The {@code reason} of a {@code too-many-requests} problem: the per-address token bucket of short-term use. */

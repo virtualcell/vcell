@@ -173,6 +173,13 @@ public class SimulationDataV2FacadeTest {
         return new ApiException(status, "HTTP " + status, null, body);
     }
 
+    /** A {@code 413 too-large} of the server's saved-time cap, with its {@code maxTimes}. */
+    static ApiException tooManyTimes(int maxTimes) {
+        String body = "{\"type\":\"/api/problems/too-large\",\"title\":\"too-large\",\"status\":413,"
+                + "\"detail\":\"too many saved times\",\"maxTimes\":" + maxTimes + "}";
+        return new ApiException(413, "HTTP 413", null, body);
+    }
+
     static ApiException validation(String code) {
         String body = "{\"type\":\"/api/problems/validation-failed\",\"title\":\"The request failed validation\","
                 + "\"status\":400,\"errors\":[{\"field\":\"meshId\",\"code\":\"" + code + "\",\"message\":\"m\"}]}";
@@ -1273,9 +1280,11 @@ public class SimulationDataV2FacadeTest {
                 if (call.equals("mesh")) {
                     // the two element tables are asked for alongside the structure, and abandoned when it fails (so
                     // each may or may not have been sent): nothing is sent twice
-                    assertEquals(c.requests.size(), new java.util.HashSet<>(c.requests).size(), what + ": not retried " + c.requests);
+                    // one snapshot: an abandoned element-table request may still be added from another thread (#2615)
+                    List<String> sent = List.copyOf(c.requests);
+                    assertEquals(sent.size(), new java.util.HashSet<>(sent).size(), what + ": not retried " + sent);
                     assertEquals(List.of("info 123/2", "mesh 123/2/0"),
-                            c.requests.stream().filter(q -> q.startsWith("info") || q.startsWith("mesh")).toList(), what);
+                            sent.stream().filter(q -> q.startsWith("info") || q.startsWith("mesh")).toList(), what);
                 } else {
                     assertEquals(call.equals("info") ? 1 : 2, c.requests.size(), what + ": one request, not retried " + c.requests);
                 }
@@ -1724,10 +1733,11 @@ public class SimulationDataV2FacadeTest {
                     assertTrue(e.getMessage().contains("field data 77"), what + ": " + e.getMessage());
                 }
                 assertEquals(List.of(), r.calls, what + ": no RPC");
-                List<String> sent = c.requests.stream().filter(q -> !q.startsWith("fd-volume") && !q.startsWith("fd-membrane")).toList();
+                List<String> all = List.copyOf(c.requests);   // one snapshot, as above (#2615)
+                List<String> sent = all.stream().filter(q -> !q.startsWith("fd-volume") && !q.startsWith("fd-membrane")).toList();
                 assertEquals(call.equals("info") ? List.of("fd-info 77") : call.equals("field")
                         ? List.of("fd-info 77", "fd-field-values 77 C@1") : List.of("fd-info 77", "fd-mesh 77/0"), sent, what);
-                assertEquals(c.requests.size(), new java.util.HashSet<>(c.requests).size(), what + ": not retried");
+                assertEquals(all.size(), new java.util.HashSet<>(all).size(), what + ": not retried " + all);
             }
         }
     }
@@ -1792,6 +1802,11 @@ public class SimulationDataV2FacadeTest {
 
     /** What the fake server answers a time-series query: value 100 * element + time index, as Arrow. */
     void serveTimeSeries() {
+        serveTimeSeries(TIMES);
+    }
+
+    /** As {@link #serveTimeSeries()}, for results saved at {@code savedTimes}. */
+    void serveTimeSeries(List<Double> savedTimes) {
         v2.timeSeries = q -> {
             org.vcell.api.dto.data.TimeSeriesQuery query = (org.vcell.api.dto.data.TimeSeriesQuery) q;
             int[] ti = org.vcell.api.mapping.data.TimeSeriesMapper.timeIndexes(query.window());
@@ -1807,7 +1822,7 @@ public class SimulationDataV2FacadeTest {
                 series.add(new org.vcell.api.dto.data.TimeSeriesValues(r.variable(), VariableKind.VOLUME, idx.size(), values));
             }
             List<Integer> indexes = Arrays.stream(ti).boxed().toList();
-            List<Double> times = indexes.stream().map(TIMES::get).toList();
+            List<Double> times = indexes.stream().map(savedTimes::get).toList();
             try {
                 return Reply.ok(bytes(org.vcell.api.mapping.data.TimeSeriesMapper.toArrow(
                         new org.vcell.api.dto.data.TimeSeries("0", indexes, times, series), 3)), null);
@@ -2160,6 +2175,194 @@ public class SimulationDataV2FacadeTest {
         f.setTimeSeriesWorkForTesting(8, 24);
         f.getTimeSeriesValues(null, ID, points(new int[]{1}, BACKGROUND));
         assertEquals(3, v2.timeSeriesQueries.size(), "a window of 8 values read holds one time of one point");
+    }
+
+    /** A 100 x 100 mesh of one compartment, cyt: large enough that a page (1,024 values) is less than a field. */
+    static CartesianMesh largeMesh() throws Exception {
+        CompartmentSubdomainInfo cyt = new CompartmentSubdomainInfo("cyt", 0);
+        SubdomainInfo subdomains = new SubdomainInfo(new CompartmentSubdomainInfo[]{cyt}, new MembraneSubdomainInfo[0]);
+        return CartesianMeshFactory.create(new ISize(100, 100, 1), new Origin(0, 0, 0), new Extent(10, 10, 1),
+                List.of(new CartesianMeshFactory.VolumeRegion(0, 0, 100.0, "cyt")), List.of(), new int[10_000],
+                new MembraneElement[0], new int[0], subdomains);
+    }
+
+    /**
+     * Design §6.2 as amended 2026-12-17: a time plot of a few points is sized by the pages the server reads around
+     * them (its indexed path, TimeSeriesMapper.indexedValuesReadPerTime), not by whole fields: with a window of 10,000
+     * values read, three points of a 10,000-element variable over three times are one request (2 x 1,024 values a
+     * time). Negative control: before, each time counted the whole field, so the same plot was three requests.
+     */
+    @Test
+    public void aFewPointsOfALargeMeshAreOneWindow() throws Exception {
+        serveMesh(largeMesh(), "mv-large");
+        serveTimeSeries();
+        SimulationDataV2Facade f = timeSeriesFacade();
+        f.setTimeSeriesWorkForTesting(10_000, 1L << 30);
+        int[] indices = {1, 6, 1};
+        org.vcell.util.document.TSJobResultsNoStats r =
+                (org.vcell.util.document.TSJobResultsNoStats) f.getTimeSeriesValues(null, ID, points(indices, BACKGROUND));
+        assertEquals(1, v2.timeSeriesQueries.size(), "one window: 3 x 2,048 values read");
+        assertArrayEquals(new double[]{100, 101, 102}, r.getTimesAndValues(0)[1]);
+        // the control: more than 20 % of the elements is read by whole fields (the server's special path), a time a window
+        v2.timeSeriesQueries.clear();
+        int[] many = new int[2_001];
+        for (int i = 0; i < many.length; i++) {
+            many[i] = i;
+        }
+        f.setTimeSeriesWorkForTesting(10_000 + 2 * 1024, 1L << 30);
+        f.getTimeSeriesValues(null, ID, points(many, BACKGROUND));
+        assertEquals(3, v2.timeSeriesQueries.size(), "a window per time for 2,001 of 10,000 elements");
+        assertEquals(List.of(), rpc.calls);
+    }
+
+    /**
+     * Windows also hold at most {@code WINDOW_TIME_FILES} saved-time files (dev, 2026-12-17: a file not read before
+     * takes 25-35 ms, so a window of a few points over thousands of times would outlast the 30 s storage timeout
+     * cold). With two files a window, three times of one series are two requests.
+     */
+    @Test
+    public void aWindowHoldsAtMostItsFiles() throws Exception {
+        serveMesh(largeMesh(), "mv-large");
+        serveTimeSeries();
+        SimulationDataV2Facade f = timeSeriesFacade();
+        f.setTimeSeriesFilesForTesting(2);
+        org.vcell.util.document.TSJobResultsNoStats r =
+                (org.vcell.util.document.TSJobResultsNoStats) f.getTimeSeriesValues(null, ID, points(new int[]{7}, BACKGROUND));
+        assertEquals(2, v2.timeSeriesQueries.size(), "times 0-1, then time 2");
+        assertArrayEquals(new double[]{700, 701, 702}, r.getTimesAndValues(0)[1]);
+        assertEquals(512, SimulationDataV2Facade.WINDOW_TIME_FILES);
+    }
+
+    /**
+     * Where the facade counts pages but the server reads by whole fields (its path decided by its own predicate), the
+     * first window answers 413 too-large: the job is then sent again in windows sized by whole fields, and answered.
+     * The fake server refuses any window of more than one time.
+     */
+    @Test
+    public void aFirstWindowRefused413IsSentAgainByWholeFields() throws Exception {
+        serveMesh(largeMesh(), "mv-large");
+        serveTimeSeries();
+        java.util.function.Function<Object, Reply> serve = v2.timeSeries;
+        v2.timeSeries = q -> {
+            org.vcell.api.dto.data.TimeSeriesQuery query = (org.vcell.api.dto.data.TimeSeriesQuery) q;
+            return query.window().toTimeIndex() > query.window().fromTimeIndex()
+                    ? Reply.fail(problem(413, "too-large")) : serve.apply(q);
+        };
+        SimulationDataV2Facade f = timeSeriesFacade();
+        f.setTimeSeriesWorkForTesting(10_000, 1L << 30);
+        org.vcell.util.document.TSJobResultsNoStats r =
+                (org.vcell.util.document.TSJobResultsNoStats) f.getTimeSeriesValues(null, ID, points(new int[]{1, 6}, BACKGROUND));
+        assertEquals(4, v2.timeSeriesQueries.size(), "the refused window, then a window per time");
+        assertArrayEquals(new double[]{100, 101, 102}, r.getTimesAndValues(0)[1]);
+        assertArrayEquals(new double[]{600, 601, 602}, r.getTimesAndValues(0)[2]);
+        // a second 413 (a single time too large) is the failure it was
+        v2.timeSeries = q -> Reply.fail(problem(413, "too-large"));
+        v2.timeSeriesQueries.clear();
+        assertThrows(DataAccessException.class, () -> f.getTimeSeriesValues(null, ID, points(new int[]{1}, BACKGROUND)));
+        assertEquals(2, v2.timeSeriesQueries.size(), "the paged window, then the first whole-field window");
+    }
+
+    /** 1,501 saved times, at 0, 1, ..., 1,500 s, served by the fake server for a large mesh. */
+    static final List<Double> LONG_RUN = java.util.stream.IntStream.rangeClosed(0, 1_500).mapToObj(i -> (double) i)
+            .toList();
+
+    /**
+     * Serves {@link #LONG_RUN} as the server would under a saved-time cap of {@code maxTimes} (time-series design §5.2):
+     * a window of more saved times is {@code 413 too-large} with the cap as {@code maxTimes}.
+     */
+    private void serveLongRunCappedAt(int maxTimes) throws Exception {
+        serveMesh(largeMesh(), "mv-large");
+        v2.info = req -> Reply.ok(info(ResultsFormat.FINITE_VOLUME, LONG_RUN, MeshKind.CARTESIAN), INFO_TAG);
+        serveTimeSeries(LONG_RUN);
+        java.util.function.Function<Object, Reply> serve = v2.timeSeries;
+        v2.timeSeries = q -> org.vcell.api.mapping.data.TimeSeriesMapper.timeIndexes(
+                ((org.vcell.api.dto.data.TimeSeriesQuery) q).window()).length > maxTimes
+                ? Reply.fail(tooManyTimes(maxTimes)) : serve.apply(q);
+    }
+
+    private static int timesOf(Object query) {
+        return org.vcell.api.mapping.data.TimeSeriesMapper.timeIndexes(
+                ((org.vcell.api.dto.data.TimeSeriesQuery) query).window()).length;
+    }
+
+    /**
+     * The server's saved-time cap (512 by default; decided 2026-12-18) is never met by the facade's windows, which hold at
+     * most WINDOW_TIME_FILES (512) saved-time files: a point over 1,501 saved times is three windows (512, 512, 477),
+     * none refused; the same plot every 10th time is 151 saved times, one window.
+     */
+    @Test
+    public void windowsNeverHoldMoreSavedTimesThanTheServersCap() throws Exception {
+        serveLongRunCappedAt(512);
+        SimulationDataV2Facade f = timeSeriesFacade();
+        org.vcell.util.document.TSJobResultsNoStats r = (org.vcell.util.document.TSJobResultsNoStats)
+                f.getTimeSeriesValues(null, ID, new org.vcell.util.document.TimeSeriesJobSpec(new String[]{"C"},
+                        new int[][]{{7}}, null, 0.0, 1, 1_500.0, BACKGROUND));
+        assertEquals(List.of(512, 512, 477), v2.timeSeriesQueries.stream().map(q -> timesOf(q)).toList());
+        assertEquals(1_501, r.getTimesAndValues(0)[1].length);
+        assertEquals(700 + 1_500, r.getTimesAndValues(0)[1][1_500]);
+        v2.timeSeriesQueries.clear();
+        r = (org.vcell.util.document.TSJobResultsNoStats) f.getTimeSeriesValues(null, ID,
+                new org.vcell.util.document.TimeSeriesJobSpec(new String[]{"C"}, new int[][]{{7}}, null, 0.0, 10,
+                        1_500.0, BACKGROUND));
+        assertEquals(List.of(151), v2.timeSeriesQueries.stream().map(q -> timesOf(q)).toList(), "every 10th time");
+        assertEquals(700 + 1_500, r.getTimesAndValues(0)[1][150]);
+        assertEquals(List.of(), rpc.calls);
+    }
+
+    /**
+     * A server whose cap is below the facade's windows (a site's lower time-series.max-times) answers the first window
+     * 413 with its maxTimes: the job is sent again in windows of at most that many, not by whole fields and not to RPC.
+     * Negative control: a 413 that carries maxTimes but does not shrink the window is the failure it was, after that
+     * one request, not a loop.
+     */
+    @Test
+    public void aSavedTimeCap413IsSentAgainInWindowsOfItsMaxTimes() throws Exception {
+        serveLongRunCappedAt(100);
+        SimulationDataV2Facade f = timeSeriesFacade();
+        org.vcell.util.document.TSJobResultsNoStats r = (org.vcell.util.document.TSJobResultsNoStats)
+                f.getTimeSeriesValues(null, ID, new org.vcell.util.document.TimeSeriesJobSpec(new String[]{"C"},
+                        new int[][]{{7}}, null, 0.0, 1, 1_500.0, BACKGROUND));
+        List<Integer> sent = v2.timeSeriesQueries.stream().map(q -> timesOf(q)).toList();
+        assertEquals(512, sent.get(0), "the first window, refused");
+        assertEquals(1 + 16, sent.size(), "then 1,501 saved times in windows of at most 100: " + sent);
+        assertTrue(sent.subList(1, sent.size()).stream().allMatch(t -> t <= 100), sent.toString());
+        for (int t = 0; t <= 1_500; t++) {
+            assertEquals(700 + t, r.getTimesAndValues(0)[1][t], "time " + t);
+        }
+        assertEquals(List.of(), rpc.calls);
+        // the control: maxTimes no smaller than the window refused is not followed again
+        v2.timeSeries = q -> Reply.fail(tooManyTimes(512));
+        v2.timeSeriesQueries.clear();
+        assertThrows(DataAccessException.class, () -> f.getTimeSeriesValues(null, ID,
+                new org.vcell.util.document.TimeSeriesJobSpec(new String[]{"C"}, new int[][]{{7}}, null, 0.0, 1, 1_500.0,
+                        BACKGROUND)));
+        assertEquals(1, v2.timeSeriesQueries.size(), "the first window only: a saved-time 413 is not a whole-field one");
+        assertEquals(List.of(), rpc.calls);
+    }
+
+    /**
+     * Review of the saved-time cap, finding 3: while pods with different caps serve one job (a config roll), a later
+     * window can be the first refused. The job restarts in windows of the returned cap, every time once in the answer.
+     */
+    @Test
+    public void aSavedTimeCap413OnALaterWindowRestartsTheJob() throws Exception {
+        serveLongRunCappedAt(512);
+        java.util.function.Function<Object, Reply> serve = v2.timeSeries;
+        java.util.concurrent.atomic.AtomicInteger requests = new java.util.concurrent.atomic.AtomicInteger();
+        v2.timeSeries = q -> requests.incrementAndGet() > 1 && timesOf(q) > 100 ? Reply.fail(tooManyTimes(100))
+                : serve.apply(q);
+        SimulationDataV2Facade f = timeSeriesFacade();
+        org.vcell.util.document.TSJobResultsNoStats r = (org.vcell.util.document.TSJobResultsNoStats)
+                f.getTimeSeriesValues(null, ID, new org.vcell.util.document.TimeSeriesJobSpec(new String[]{"C"},
+                        new int[][]{{7}}, null, 0.0, 1, 1_500.0, BACKGROUND));
+        List<Integer> sent = v2.timeSeriesQueries.stream().map(q -> timesOf(q)).toList();
+        assertEquals(List.of(512, 512), sent.subList(0, 2), "the first window answered, the second refused");
+        assertEquals(2 + 16, sent.size(), sent.toString());
+        assertEquals(1_501, r.getTimesAndValues(0)[1].length);
+        for (int t = 0; t <= 1_500; t++) {
+            assertEquals(700 + t, r.getTimesAndValues(0)[1][t], "time " + t);
+        }
+        assertEquals(List.of(), rpc.calls);
     }
 
     /** Review finding 2: a cancel during a request (the thread interrupted) is a cancel, not a failure. */

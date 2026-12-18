@@ -52,5 +52,9 @@ export interface Problem {
      * For too-many-requests (429) only: which of the caller\'s anonymous limits was reached: \'rate\' (the short-term rate), \'hourly\' (the hourly allowance) or \'concurrency\' (too many requests in progress at once). Wait Retry-After seconds and retry, or sign in.
      */
     reason?: string;
+    /**
+     * For too-large (413) from a time-series or region-statistics query only, when it would read more saved times than one request may: the most saved times one request may read, counted after the window\'s \'every\'. Split the window into requests of at most this many saved times.
+     */
+    maxTimes?: number;
 }
 

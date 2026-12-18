@@ -14,6 +14,7 @@ Name | Type | Description | Notes
 **errors** | [**List[FieldError]**](FieldError.md) | For a failed validation: one entry per invalid field. | [optional] 
 **cursor** | **str** | For cursor-expired (410) only: a cursor at the head of the event log. Re-read the resources you follow, then poll again with this cursor as &#39;after&#39;. | [optional] 
 **reason** | **str** | For too-many-requests (429) only: which of the caller&#39;s anonymous limits was reached: &#39;rate&#39; (the short-term rate), &#39;hourly&#39; (the hourly allowance) or &#39;concurrency&#39; (too many requests in progress at once). Wait Retry-After seconds and retry, or sign in. | [optional] 
+**max_times** | **int** | For too-large (413) from a time-series or region-statistics query only, when it would read more saved times than one request may: the most saved times one request may read, counted after the window&#39;s &#39;every&#39;. Split the window into requests of at most this many saved times. | [optional] 
 
 ## Example
 
