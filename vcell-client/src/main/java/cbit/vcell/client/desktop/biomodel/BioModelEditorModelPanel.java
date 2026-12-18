@@ -25,6 +25,8 @@ import java.awt.Graphics;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
+import java.awt.Toolkit;
+import java.awt.datatransfer.StringSelection;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.KeyEvent;
@@ -41,6 +43,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.stream.Collectors;
 
 import javax.swing.Box;
 import javax.swing.DefaultComboBoxModel;
@@ -55,10 +58,12 @@ import javax.swing.JList;
 import javax.swing.JMenuItem;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
+import javax.swing.JSeparator;
 import javax.swing.BorderFactory;
 import javax.swing.JTabbedPane;
 import javax.swing.JToolBar;
 import javax.swing.JTable;
+import javax.swing.TransferHandler;
 import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingConstants;
@@ -82,6 +87,7 @@ import org.vcell.util.Displayable;
 import org.vcell.util.Pair;
 import org.vcell.util.UserCancelException;
 import org.vcell.util.document.Identifiable;
+import org.vcell.util.gui.DefaultScrollTableActionManager;
 import org.vcell.util.gui.DefaultScrollTableCellRenderer;
 import org.vcell.util.gui.DialogUtils;
 import org.vcell.util.gui.EditorScrollTable;
@@ -418,6 +424,70 @@ public class BioModelEditorModelPanel extends DocumentEditorSubPanel implements 
 		}
 	}
 	
+	/**
+	 * Right click menu of the Reactions, Species, Molecules and Observables tables, on top:
+	 * - "Copy Selection": same as Ctrl+C (JTable's own copy), the selected rows with their cells as tab separated text
+	 * - "Copy BioNetGen Definition": the plain BioNetGen Definition of each selected row, one per line, in table order;
+	 *   rows without a definition (e.g. a species without a pattern) are skipped
+	 * then the usual "Specify Column Value for Selected Row(s)" items of DefaultScrollTableActionManager.
+	 */
+	private static class BnglCopyScrollTableActionManager extends DefaultScrollTableActionManager {
+		private final BnglDefinitionProvider definitionProvider;
+		private final JMenuItem copySelectionMenuItem = new JMenuItem("Copy Selection");
+		private final JMenuItem copyMenuItem = new JMenuItem("Copy BioNetGen Definition");
+		private final JSeparator copySeparator = new JSeparator();
+
+		BnglCopyScrollTableActionManager(JTable table, BnglDefinitionProvider definitionProvider) {
+			super(table);
+			this.definitionProvider = definitionProvider;
+			// runs the table's own copy action, the one Ctrl+C runs
+			copySelectionMenuItem.addActionListener(e -> TransferHandler.getCopyAction().actionPerformed(
+					new ActionEvent(ownerTable, ActionEvent.ACTION_PERFORMED, "copy")));
+			copyMenuItem.addActionListener(e -> copySelectedDefinitions());
+		}
+
+		@Override
+		protected void constructPopupMenu() {
+			// super returns early, without clearing the menu, when no selected cell is editable;
+			// clear it first so we never show the items of a previous right click
+			if (popupMenu != null) {
+				popupMenu.removeAll();
+			}
+			super.constructPopupMenu();
+			if (popupMenu == null) {
+				popupMenu = new JPopupMenu();
+			}
+			// super puts its label first; the label alone (no column item after it) is useless, drop it
+			if (popupMenu.getComponentCount() == 1 && popupMenu.getComponent(0) == popupLabel) {
+				popupMenu.removeAll();
+			}
+			if (ownerTable.getSelectedRowCount() == 0) {
+				return;		// right click below the last row: nothing to copy, no Copy items
+			}
+			if (popupMenu.getComponentCount() > 0) {
+				popupMenu.insert(copySeparator, 0);
+			}
+			popupMenu.insert(copyMenuItem, 0);
+			popupMenu.insert(copySelectionMenuItem, 0);
+			copyMenuItem.setEnabled(!getSelectedDefinitions().isEmpty());
+		}
+
+		private String getSelectedDefinitions() {
+			return Arrays.stream(ownerTable.getSelectedRows())
+					.mapToObj(definitionProvider::getBnglDefinition)
+					.filter(definition -> definition != null && !definition.isEmpty())
+					.collect(Collectors.joining(System.lineSeparator()));
+		}
+
+		private void copySelectedDefinitions() {
+			popupMenu.setVisible(false);
+			String text = getSelectedDefinitions();
+			if (!text.isEmpty()) {
+				Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(text), null);
+			}
+		}
+	}
+
 	public BioModelEditorModelPanel() {
 		super();
 		addPropertyChangeListener(eventHandler);
@@ -655,6 +725,11 @@ public class BioModelEditorModelPanel extends DocumentEditorSubPanel implements 
 		speciesTable.setModel(speciesTableModel);
 		molecularTypeTable.setModel(molecularTypeTableModel);
 		observablesTable.setModel(observableTableModel);
+		// right click menu with "Copy BioNetGen Definition" (see BnglCopyScrollTableActionManager)
+		reactionsTable.setScrollTableActionManager(new BnglCopyScrollTableActionManager(reactionsTable, reactionTableModel));
+		speciesTable.setScrollTableActionManager(new BnglCopyScrollTableActionManager(speciesTable, speciesTableModel));
+		molecularTypeTable.setScrollTableActionManager(new BnglCopyScrollTableActionManager(molecularTypeTable, molecularTypeTableModel));
+		observablesTable.setScrollTableActionManager(new BnglCopyScrollTableActionManager(observablesTable, observableTableModel));
 		
 		reactionCartoonEditorPanel = new ReactionCartoonEditorPanel();
 		reactionCartoonEditorPanel.addPropertyChangeListener(eventHandler);
@@ -897,73 +972,10 @@ public class BioModelEditorModelPanel extends DocumentEditorSubPanel implements 
 						selectedObject = reactionTableModel.getValueAt(row);
 					}
 					if (selectedObject != null) {
-						if(selectedObject instanceof ReactionRule && value instanceof ModelProcessEquation) {
-							ReactionRule rr = (ReactionRule)selectedObject;
-							String text = "<html>";
-							for(int i=0; i< rr.getReactantPatterns().size(); i++) {
-								ReactantPattern rp = rr.getReactantPattern(i);
-								if(rp.getStructure() != null && !rp.getSpeciesPattern().getMolecularTypePatterns().isEmpty()) {
-									text += "@" + rp.getStructure().getName() + ":";
-								}
-								text += RbmUtils.toBnglString(rp.getSpeciesPattern(), null, CompartmentMode.hide, 0);
-								//text += RbmTableRenderer.toHtml(rp.getSpeciesPattern(), isSelected);
-								if(i<rr.getReactantPatterns().size()-1) {
-									text += "+";
-								}
-							}
-							if(rr.isReversible()) {
-								text += " &lt;-&gt; ";		// &lt;-&gt;  <->
-							} else {
-								text += " -&gt; ";
-							}
-							for(int i=0; i< rr.getProductPatterns().size(); i++) {
-								ProductPattern pp = rr.getProductPattern(i);
-								if(pp.getStructure() != null && !pp.getSpeciesPattern().getMolecularTypePatterns().isEmpty()) {
-									text += "@" + pp.getStructure().getName() + ":";
-								}
-								text += RbmUtils.toBnglString(pp.getSpeciesPattern(), null, CompartmentMode.hide, 0);
-								if(i<rr.getProductPatterns().size()-1) {
-									text += "+";
-								}
-							}
-							text += "</html>";
-							setText(text);
-						} else {					// plain reaction, check if reactants have species pattern
-							ReactionStep rs = (ReactionStep)selectedObject;
-							String text = "<html>";
-							for(int i = 0; i<rs.getNumReactants(); i++) {
-								Reactant p = rs.getReactant(i);
-								if(p.getSpeciesContext().hasSpeciesPattern()) {
-									text += p.getStoichiometry()>1 ? (p.getStoichiometry()+"") : "";
-									text += p.getName();
-								} else {
-									text += p.getStoichiometry()>1 ? (p.getStoichiometry()+"") : "";
-									text += p.getName();
-								}
-								if(i < rs.getNumReactants()-1) {
-									text += " + ";
-								}
-							}
-							if(rs.isReversible()) {
-								text += " &lt;-&gt; ";		// &lt;-&gt;  <->
-							} else {
-								text += " -&gt; ";
-							}
-							for(int i = 0; i<rs.getNumProducts(); i++) {
-								Product p = rs.getProduct(i);
-								if(p.getSpeciesContext().hasSpeciesPattern()) {
-									text += p.getStoichiometry()>1 ? (p.getStoichiometry()+"") : "";
-									text += p.getName();
-								} else {
-									text += p.getStoichiometry()>1 ? (p.getStoichiometry()+"") : "";
-									text += p.getName();
-								}
-								if(i < rs.getNumProducts()-1) {
-									text += " + ";
-								}
-							}								
-							text += "</html>";
-							setText(text);
+						// the text is built by the table model ("Copy BioNetGen Definition" uses it too), here it only becomes html
+						String text = reactionTableModel.getBnglDefinition(row);
+						if(text != null) {
+							setText("<html>" + text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") + "</html>");
 						}
 					}
 				}

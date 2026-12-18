@@ -3340,6 +3340,12 @@ public class Model implements Versionable, Matchable, Relatable, PropertyChangeL
                 fieldDiagrams[i].renameNode((String) evt.getOldValue(), (String) evt.getNewValue());
             }
         }
+        // rules too, otherwise the diagram keeps the old name and the rule shape loses its position on the next load
+        if(evt.getSource() instanceof ReactionRule && evt.getPropertyName().equals("name")){
+            for(int i = 0; i < fieldDiagrams.length; i++){
+                fieldDiagrams[i].renameNode((String) evt.getOldValue(), (String) evt.getNewValue());
+            }
+        }
 
         // if we rename a molecular type, we try to find rename the observable which was automatically created with the molecular type
         // if we can't find any candidate or we find too many candidates we wisely (and silently) do nothing

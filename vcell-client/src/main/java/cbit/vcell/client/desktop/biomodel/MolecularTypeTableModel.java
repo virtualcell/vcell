@@ -30,7 +30,7 @@ import cbit.vcell.parser.AutoCompleteSymbolFilter;
 import cbit.vcell.parser.SymbolTable;
 
 @SuppressWarnings("serial")
-class MolecularTypeTableModel extends BioModelEditorRightSideTableModel<MolecularType> {
+class MolecularTypeTableModel extends BioModelEditorRightSideTableModel<MolecularType> implements BnglDefinitionProvider {
 
 	public enum Column {
 		name("Name"),
@@ -82,6 +82,18 @@ class MolecularTypeTableModel extends BioModelEditorRightSideTableModel<Molecula
 		return null;
 	}
 	
+	/**
+	 * The molecule in BioNetGen syntax, e.g. "A(b,s~U~P)", same text as the BioNetGen Definition column.
+	 */
+	@Override
+	public String getBnglDefinition(int row) {
+		MolecularType molecularType = getValueAt(row);
+		if(molecularType == null) {
+			return null;
+		}
+		return pattern(molecularType);
+	}
+
 	private String pattern(MolecularType molecularType) {
 		String str = molecularType.getName() + "(";
 		List<MolecularComponent> mcl = molecularType.getComponentList();

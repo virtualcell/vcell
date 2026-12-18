@@ -315,10 +315,13 @@ public class ReactionRule implements RbmObject, Serializable, ModelProcess, Prop
 		for (ReactantPattern rp : reactantPatterns) {
 			++ cnt;
 			if (rp.getSpeciesPattern().getMolecularTypePatterns().size() == 0) {
+				if(hasEmptyReactantSide()) {
+					continue;		// creation rule: the empty reactant is legitimate, nothing to report
+				}
 				String msg = "Reactant " + cnt + " does not have any molecules.\n";
 //				warning.append(msg);
 				if(issueList != null) {
-					issueList.add(new Issue(this, issueContext, IssueCategory.Identifiers, msg, Issue.Severity.ERROR));
+					issueList.add(new Issue(this, issueContext, IssueCategory.Identifiers, msg, Issue.Severity.WARNING));
 				}
 			} else {
 				rp.getSpeciesPattern().checkSpeciesPattern(issueContext, issueList);
@@ -342,10 +345,13 @@ public class ReactionRule implements RbmObject, Serializable, ModelProcess, Prop
 			productCnt += pp.getSpeciesPattern().getMolecularTypePatterns().size();
 			++ cnt;
 			if (pp.getSpeciesPattern().getMolecularTypePatterns().size() == 0) {
+				if(hasEmptyProductSide()) {
+					continue;		// decay rule: the empty product is legitimate, nothing to report
+				}
 				String msg = "Product " + cnt + " does not have any molecules.\n";
 //				warning.append(msg);
 				if(issueList != null) {
-					issueList.add(new Issue(this, issueContext, IssueCategory.Identifiers, msg, Issue.Severity.ERROR));
+					issueList.add(new Issue(this, issueContext, IssueCategory.Identifiers, msg, Issue.Severity.WARNING));
 				}
 			} else {
 				pp.getSpeciesPattern().checkSpeciesPattern(issueContext, issueList);
@@ -497,6 +503,43 @@ public class ReactionRule implements RbmObject, Serializable, ModelProcess, Prop
 	}
 	public final ProductPattern getProductPattern(int i) {
 		return productPatterns.get(i);
+	}
+
+	/**
+	 * Creation rule: the reactant side is empty and the product side is not, e.g. "0 -> MT0(site~X)".
+	 * An empty side is ONE pattern whose species pattern has no molecules (an empty list, not null);
+	 * the rule editor and the diagrams need that pattern to draw an empty shape the user can click.
+	 * Nothing is stored, it is computed each time, like the SpringSaLaD reaction subtype.
+	 */
+	public boolean hasEmptyReactantSide() {
+		return isEmptySide(reactantPatterns) && countMolecules(productPatterns) > 0;
+	}
+	/**
+	 * Decay rule: the product side is empty and the reactant side is not, e.g. "MT1(site) -> 0".
+	 * Same meaning of "empty side" as in hasEmptyReactantSide().
+	 */
+	public boolean hasEmptyProductSide() {
+		return isEmptySide(productPatterns) && countMolecules(reactantPatterns) > 0;
+	}
+	// exactly one pattern, with a species pattern whose molecule list exists and is empty (null is not the legit form)
+	private static boolean isEmptySide(List<? extends ReactionRuleParticipant> patterns) {
+		if(patterns == null || patterns.size() != 1) {
+			return false;
+		}
+		SpeciesPattern sp = patterns.get(0).getSpeciesPattern();
+		return sp != null && sp.getMolecularTypePatterns() != null && sp.getMolecularTypePatterns().isEmpty();
+	}
+	// total number of molecules on one side of the rule
+	private static int countMolecules(List<? extends ReactionRuleParticipant> patterns) {
+		int count = 0;
+		if(patterns != null) {
+			for(ReactionRuleParticipant p : patterns) {
+				if(p.getSpeciesPattern() != null && p.getSpeciesPattern().getMolecularTypePatterns() != null) {
+					count += p.getSpeciesPattern().getMolecularTypePatterns().size();
+				}
+			}
+		}
+		return count;
 	}
 	
 	public final boolean isReversible() {
@@ -978,9 +1021,11 @@ public class ReactionRule implements RbmObject, Serializable, ModelProcess, Prop
 			issueList.add(new Issue(this, issueContext, IssueCategory.Identifiers, msg, Issue.Severity.ERROR));
 		} else {
 			checkReactantPatterns(issueContext, issueList);
-			for (ReactantPattern rp : reactantPatterns) {
-				issueContext = issueContext.newChildContext(ContextType.ReactionRule, this);
-				rp.getSpeciesPattern().gatherIssues(issueContext, issueList);				
+			if(!hasEmptyReactantSide()) {		// the empty pattern of a creation rule has nothing to check
+				for (ReactantPattern rp : reactantPatterns) {
+					issueContext = issueContext.newChildContext(ContextType.ReactionRule, this);
+					rp.getSpeciesPattern().gatherIssues(issueContext, issueList);
+				}
 			}
 		}
 		if(productPatterns == null) {
@@ -990,9 +1035,11 @@ public class ReactionRule implements RbmObject, Serializable, ModelProcess, Prop
 			issueList.add(new Issue(this, issueContext, IssueCategory.Identifiers, msg, Issue.Severity.ERROR));
 		} else {
 			checkProductPatterns(issueContext, issueList);
-			for (ProductPattern pp : productPatterns) {
-				issueContext = issueContext.newChildContext(ContextType.ReactionRule, this);
-				pp.getSpeciesPattern().gatherIssues(issueContext, issueList);				
+			if(!hasEmptyProductSide()) {		// the empty pattern of a decay rule has nothing to check
+				for (ProductPattern pp : productPatterns) {
+					issueContext = issueContext.newChildContext(ContextType.ReactionRule, this);
+					pp.getSpeciesPattern().gatherIssues(issueContext, issueList);
+				}
 			}
 		}
 		kineticLaw.gatherIssues(issueContext, issueList);

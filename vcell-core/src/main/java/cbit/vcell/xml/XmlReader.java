@@ -5270,6 +5270,12 @@ public RateRuleVariable[] getRateRuleVariables(Element rateRuleVarsElement, Mode
         } else {
             throw new XmlParseException("An unknown type was found " + tempname + ",when processing noderefence!");
         }
+        if((type == NodeReference.RULE_PARTICIPANT_SIGNATURE_FULL_NODE || type == NodeReference.RULE_PARTICIPANT_SIGNATURE_SHORT_NODE)
+                && (name == null || name.isEmpty())) {
+            // older files saved the empty participant shape (empty side of a creation / decay rule) with an empty name;
+            // convert it here, so that everything after loading (rebind, export, database) sees only the current name
+            name = RuleParticipantSignature.EmptyPatternName;
+        }
         String modeString = unMangle(param.getAttributeValue(XMLTags.NodeReferenceModeAttrTag));
         NodeReference.Mode mode = NodeReference.Mode.none;
         if(modeString != null){

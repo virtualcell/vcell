@@ -36,7 +36,7 @@ import cbit.vcell.model.common.VCellErrorMessages;
 import cbit.vcell.parser.AutoCompleteSymbolFilter;
 import cbit.vcell.parser.SymbolTable;
 
-public class ObservableTableModel  extends BioModelEditorRightSideTableModel<RbmObservable> {
+public class ObservableTableModel  extends BioModelEditorRightSideTableModel<RbmObservable> implements BnglDefinitionProvider {
 
 	private DefaultScrollTableComboBoxEditor defaultScrollTableComboBoxEditor = null;
 
@@ -151,6 +151,28 @@ public class ObservableTableModel  extends BioModelEditorRightSideTableModel<Rbm
 	public Set<String> getAutoCompletionWords(int row, int column) {
 		// TODO Auto-generated method stub
 		return null;
+	}
+
+	/**
+	 * The observable's species patterns in BioNetGen syntax, separated by a space, followed by the
+	 * polymer length condition if any (e.g. "A(b!+) B()" or "A(p!1).A(p!1)=3").
+	 * Same text the BioNetGen Definition column shows, without the colored bonds.
+	 */
+	@Override
+	public String getBnglDefinition(int row) {
+		RbmObservable observable = getValueAt(row);
+		if(observable == null || observable.getSpeciesPatternList().isEmpty()) {
+			return null;
+		}
+		String text = "";
+		for(int i=0; i<observable.getSpeciesPatternList().size(); i++) {
+			SpeciesPattern sp = observable.getSpeciesPattern(i);
+			text += RbmUtils.toBnglString(sp, null, CompartmentMode.hide, 0);
+			if(i<observable.getSpeciesPatternList().size()-1) {
+				text += " ";
+			}
+		}
+		return RbmUtils.appendSequence(text, observable);
 	}
 
 	public Object getValueAt(int rowIndex, int columnIndex) {
