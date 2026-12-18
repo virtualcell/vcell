@@ -980,6 +980,52 @@ nor the exports switch (G7) has met this gate.
   builder names 2-3 public results with a post-processing file (a small one and one with many times, e.g. a
   VirtualFRAP run), then 20 reps each way.
 
+**Measured 2026-12-18 on Alpha_Version_8.3.15_build_01 (8.3.15.01)**, signed in, through the desktop and the debug
+bridge.
+
+**Exports: miss on every format** (v2 1.5-3.3 × RPC; budget 1.2 ×). The fixture is the public FRAP2 (owner
+Education), sim APC_FRAP 84241070:0, with 40,053 elements, 26 times, variable APC_Cell, current slice, full time
+range. There were 3 reps per format and path (`vcell.desktop.dataV2.exports` off, then on), one at a time. Each was
+timed from the click on Start to a file on disk, in seconds.
+
+| Format | RPC | v2 | v2 / RPC (medians) | Files |
+|---|---|---|---|---|
+| CSV | 17.98 / 17.41 / 17.33 | 25.87 / 26.42 / 26.25 | 1.51 | data identical; header lines 5-6 differ (below) |
+| HDF5 | 4.52 / 2.33 / 2.70 | 8.12 / 8.94 / 8.80 | 3.26 | byte-identical |
+| NRRD | 4.04 / 2.68 / 2.70 | 8.37 / 8.72 / 8.75 | 3.23 | contents identical (zip timestamps differ) |
+| UCD | 7.25 / 7.59 / 5.71 | 11.60 / 11.80 / 11.79 | 1.63 | contents identical |
+| VTK image | 0.99 / 3.16 / 2.17 | 5.55 / 5.86 / 5.55 | 2.56 | contents identical |
+| VTU | 6.55 / 5.73 / 5.84 | 10.88 / 11.60 / 11.78 | 1.99 | contents identical |
+| PLY | 1.03 / 2.82 / 2.75 | 8.40 / 5.71 / 5.70 | 2.08 | contents identical |
+
+The gap is a near-constant 4-6 s on v2, so the ratio is worst on the small, fast formats. The cause is the path,
+not the work: the request queues to the export pod, and the desktop learns of completion from the v2 event feed, which
+it polls every ~3 s. One HDF5 run, for example, went X1 at 06:16:00.58Z, two event polls at :05.07 and :08.11, then
+X3 at :08.44 (225 ms). So the feed's poll interval and the queue hop set the floor, not the download. The miss goes to
+the lead architect: accept a fixed few-second overhead as the export's nature (exports are not interactive), or
+shorten the completion signal (poll faster while an export is outstanding).
+
+**CSV header difference.** In all 26 CSV files, lines 5-6 differ. RPC's header lists 10 variables, including the
+function `APCtot`; v2's lists 9. The data are identical; only the header's variable list differs. Whether v2 should
+list the function too is for the builder to settle against §7.2.
+
+**Found on the way (desktop, both paths):** switching the export format from CSV to HDF5 in the same results window
+leaves the variable list broken. `CheckBoxScrollList$CheckBoxRenderer` throws a `NullPointerException` (line 86,
+`checkBox` null) on every repaint, and the list can no longer be used. A fresh results window works.
+
+**Post-processing: pass, at a reduced sample** (P1 only, n=5 per path, not 20). The fixture is the public
+Tutorial_FRAP sim 233648463:0 (2,601 elements, 61 times, 4 statistics variables). Each rep opened the "Post
+Processing Stats Data" tab in a fresh results window, with `vcell.desktop.dataV2.postProcessing` off, then on. The
+panel reads only on the first visit, so re-visits in one window do not re-read.
+
+| Path | wall to plot shown, p50 / max (n=5) | server |
+|---|---|---|
+| RPC D18 `doDataOperation` | 370 / 461 ms | 12-14 ms (first: 138 ms) |
+| v2 P1 `post-processing` | 363 / 377 ms | 12-17 ms, 5,663 B |
+
+P2/P3 (the spatial post-processing image) were not exercised: this result has no spatial post-processing variables.
+They need a VirtualFRAP-style result: **pending**.
+
 ## 8. Build steps
 
 Each is one PR unless noted. Server first; the desktop after a dev soak.

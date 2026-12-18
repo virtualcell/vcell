@@ -463,6 +463,37 @@ owner's token: `VCELL_API_TOKEN=<Auth0 access token of the owner>` with the "To 
 results' storage) and re-check the MovingBoundary timing plateau. Until then step 9's budget is **not shown met** for
 B4 and the VTU endpoints.
 
+**Desktop opens, signed in (measured 2026-12-18 on Alpha_Version_8.3.15_build_01 (8.3.15.01)).** A soak client from
+master, signed in, opened each result in the browser viewer through the debug bridge ("View in 3D", or the results
+button for FEniCSx). It used the lead architect's sample sizes: **10 opens per dataset per path, not 20**, and
+**Chombo and MovingBoundary on v2 only** (no RPC D21/D22 VTU writes into shared storage). Time is the bridge click to
+the last data request the open made, from Loki (v2: `RequestLogLine` end; RPC: the data pod's receive time plus
+`rpcServiceTime`). The browser's own render is not included. No `429`/`503`, no errors, no pod restart.
+
+| Dataset | Path | Opens | click to last data, p50 / max | requests per open (server sum p50) | first open |
+|---|---|---|---|---|---|
+| 241783082:0 MB L | v2 | 10 | 656 / 738 ms | 4: `info` and `mesh` `304`, V1, V3 79 KB (~118 ms) | V2 `vtu/meshes` 1,404 ms server, 854 KB, once per session (the client caches it) |
+| 113755016:0 Chombo S | v2 | 10 | 583 / 1,026 ms | 4: `info` and `chombo-file` `304`, V1, V3 (~37 ms) | 1,026 ms with V2 |
+| 103522094:0 Chombo L | v2 | 10 | 585 / 1,379 ms | 4, same (~41 ms) | 1,379 ms with V2 (1.7 MB) |
+| 326350486:0 FEniCSx (substitute, below) | RPC D9 | 10 | 1,574 / 1,677 ms | 6 B1 reads (8 ms) | |
+| | v2 B1 | 10 | **852 / 882 ms** | 6 B1 reads (19 ms) | |
+
+- **MovingBoundary plateau: not seen signed in.** The large result's warm opens took 0.6-0.7 s end to end, with the
+  server at 70-154 ms. The 1-2 s plateau of the anonymous run did not recur.
+- **FEniCSx B1: pass** (v2 about 0.55 × RPC at p50 and max). One open reads `.zattrs` three times,
+  `mesh/Nucleus.vtu` (2.4 MB), a `.zarray` and one chunk. **Substitute dataset:** sim 326268289 could not be found
+  in the desktop's model lists in the time available. The key appears in dev's logs only as a `VCImage` key, so the
+  design's sim key should be checked. The run used the FEniCSx run "Copy of Simulation4" (326350486) in
+  "Tutorial_MultiApp_FEniCsx_test" (owner les, shared with the signed-in user). The 2026-12-09 baseline was on
+  326268289, so these numbers sit beside it and do not replace it.
+- **B4 (located samples, the 2026-12-09 miss): pending.** Opening the viewer does not call B2-B4; B4 runs only on a
+  probe or a time plot in the page. Per the lead architect (2026-12-18) it is to be done by a scripted browser test or
+  5 manual probes.
+- **VTU against RPC (miss 4): still not evaluable**, by the decision above (no RPC VTU writes). 165035137 (MB S) was
+  not found in the desktop's public lists, so it was not run.
+- The viewer opened in the default browser (Chrome), not Safari. Each tab was closed by URL
+  (`http://127.0.0.1:<viewer port>/`), only the soak's own.
+
 **To re-run** with the same harness, `LiveThinV2SoakMeasurementTest` (vcell-apiclient; how to run it, and its gate, are in the non-spatial design §7.3): items `chombo:113755016:0:DCResasco:14570623:S`, `chombo:103522094:0:DCResasco:14570623:L`, `mb:165035137:0:ZixiangLuo:160437509:S`, `mb:241783082:0:tutorial:2088465:L`. With `VCELL_API_TOKEN` it also calls RPC D23 and compares it with V1. **RPC D21 and D22 write VTU files into the results' storage directory** (§2), so the harness calls them, and compares them with V2 and V3, only when `VCELL_SOAK_RPC_VTU=1` is also set. Decide on that before running it against shared storage. The harness does not yet cover B1-B4 (FEniCSx); add them when a readable bundle is chosen.
 
 ## 10. The facade's other RPC edges

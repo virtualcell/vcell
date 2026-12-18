@@ -1513,6 +1513,21 @@ request, and sched carries it out. Built in step 2 (2c #2302 moved v1 and delete
   /api/v2/users/me/events`, `listMyEvents`, from a cursor taken before the scan, every event of the scan is the owner's), counted per minute
   by `type` and `subject`. Prod's *N* (running jobs) comes from a week of prod's running-job counts, read-only
   ([`sched-event-log-proposal.md`](sched-event-log-proposal.md) §6).
+  _Run 2026-12-18 on Alpha_Version_8.3.15_build_01 (8.3.15.01), default interval only (no site config change):_
+  sim **332752295** (`soak-2026-12-event-volume-MichaelisMenten`, owner schaff; Kf_reaction1 scanned 0.5-1.5 over
+  100 values, CVODE, end time 200,000 s, max step 0.001). The scan was submitted at **06:40:34Z**, all 100 jobs were
+  running by 06:41Z, the user stopped it at **07:04:16Z**, and every job was `STOPPED` by 07:05:55Z. So it ran about
+  23.7 minutes with 100 jobs running at about 3 % progress each. In sched's log for the window: 934 status updates
+  for the scan. That is 300 dispatch (accepted, dispatched, running), 100 starting, 372 progress, 62 data and 100
+  stopped, about 434 progress and data updates over ~23 min, roughly 19 per minute for 100 running jobs. These are
+  sched's updates, not `vc_eventlog` rows. The desktop shows no event count, and the row count needs the query below
+  (read-only, as `vcell_dev`). `insertDate` is the database clock (`current_timestamp`), so the bounds are given in
+  US Eastern; use the UTC bounds 06:40-07:07 if that clock is UTC:
+  `SELECT eventType, TO_CHAR(insertDate,'YYYY-MM-DD HH24:MI') AS minute, COUNT(*) AS n, COUNT(DISTINCT subject) AS jobs
+  FROM vc_eventlog WHERE serverID = 'ALPHA' AND insertDate BETWEEN TO_DATE('2026-12-18 01:40:00','YYYY-MM-DD HH24:MI:SS')
+  AND TO_DATE('2026-12-18 02:07:00','YYYY-MM-DD HH24:MI:SS') GROUP BY eventType, TO_CHAR(insertDate,'YYYY-MM-DD HH24:MI')
+  ORDER BY 2, 1`. A scan whose jobs advance faster sends more progress events per job. This one is a floor at the
+  default interval. The 5 s run (step 3) is not done: it needs the sched setting change.
 
 ### 5.5 Downstream
 
