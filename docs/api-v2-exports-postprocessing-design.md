@@ -865,6 +865,13 @@ is `ExportsV2Facade` (vcell-apiclient). Differences from the text above:
   error ("This export is not available: …"), not an RPC. So with the switch on, no export of a simulation's results
   goes to RPC, and none needs v0 `/events` or the legacy token.
 - An X1 that gets no answer (a transport failure) is sent once more **with the same key**; a refusal is not.
+- _2026-12-18 (signed-in soak):_ **an export carries every `OutputContext` function**, not only those its variables
+  use, when the server accepts them all (`SimulationDataV2Facade.exportFunctions`: `ClientFunctions`' validation and
+  resolution against the dataset's cached info, and a size well within the body limit). RPC's export receives the
+  whole `OutputContext`, and a CSV's header lists the dataset's variables with it: FRAP2's (simulation 84241070) v2 CSV
+  lacked the function `APCtot` in header lines 5-6, which RPC's listed; the exported values were the same (a function
+  the export used was always sent). When one function would be refused, the export still carries only what it uses
+  (the text above), so an unused bad function cannot fail it; only then can the header differ from RPC's.
 - The labels for the local history come from the `ExportSpecs` the session started with (kept per job id), not from
   X2's `labels`: an export the session did not start is not followed, so X2's copy is never the only one.
 - At most 10 X2 reads a poll; a `404` forgets the job; `V2EventSession` now de-duplicates a final `EXPORT_FAILURE`

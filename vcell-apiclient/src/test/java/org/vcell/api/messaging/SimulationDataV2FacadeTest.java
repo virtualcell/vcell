@@ -2037,6 +2037,43 @@ public class SimulationDataV2FacadeTest {
         assertEquals(List.of("g", "h"), q.functions().stream().map(FunctionDefinition::name).toList());
     }
 
+    /**
+     * Soak 2026-12-18 (FRAP2, simulation 84241070): a CSV exported over v2 listed one function fewer in its header than
+     * RPC's, because the export carried only the functions its variables use, where RPC's carries the whole
+     * {@code OutputContext} (and the header lists the dataset's variables with it). An export now carries every
+     * function, in the {@code OutputContext}'s order, when the server accepts them all. Negative control (master): an
+     * export of a stored variable carried none.
+     */
+    @Test
+    public void anExportCarriesEveryOutputFunctionAsRpcDoes() throws Exception {
+        OutputContext context = new OutputContext(new AnnotatedFunction[]{outputFunction("g", "C * 2"),
+                outputFunction("h", "g + 1"), outputFunction("APCtot", "C + 1")});
+        SimulationDataV2Facade f = facade();
+        for (String[] names : List.of(new String[]{"C"}, new String[]{"h"}, new String[]{"C", "APCtot"})) {
+            List<FunctionDefinition> sent = f.exportFunctions(ID, context, names);
+            assertEquals(List.of("g", "h", "APCtot"), sent == null ? null : sent.stream().map(FunctionDefinition::name).toList(),
+                    String.join(",", names));
+        }
+        assertEquals(List.of("info 123/2"), v2.requests, "the description, once");
+        assertEquals(List.of(), rpc.calls);
+        assertNull(f.exportFunctions(ID, new OutputContext(new AnnotatedFunction[0]), new String[]{"C"}), "no functions, none");
+    }
+
+    /**
+     * One function the server would refuse (an unknown symbol) is not sent when the export does not use it, so it
+     * cannot fail the export: the export then carries only what it uses, as before (the CSV header differs from RPC's
+     * only in that case).
+     */
+    @Test
+    public void anExportWithARefusedFunctionCarriesOnlyWhatItUses() throws Exception {
+        OutputContext context = new OutputContext(new AnnotatedFunction[]{outputFunction("g", "C * 2"),
+                outputFunction("h", "g + 1"), outputFunction("unrelated", "C / 0 + nosuch")});
+        SimulationDataV2Facade f = facade();
+        assertEquals(List.of("g", "h"), f.exportFunctions(ID, context, new String[]{"h"}).stream()
+                .map(FunctionDefinition::name).toList());
+        assertNull(f.exportFunctions(ID, context, new String[]{"C"}), "a stored variable uses none");
+    }
+
     /** D4: a volume selection is sampled on the dataset's mesh here; the samples go to line-scan/query. */
     @Test
     public void aLineScanSendsTheSelectionsSamples() throws Exception {

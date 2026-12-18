@@ -2532,8 +2532,12 @@ public final class SimulationDataV2Facade {
     }
 
     /**
-     * The {@code OutputContext} functions an export of {@code names} needs (each and those it uses; null for none), for
-     * {@link ExportsV2Facade}: as #8 sends them (exports design §6), the dataset's info read through this facade's cache.
+     * The {@code OutputContext} functions an export of {@code names} sends (null for none), for {@link ExportsV2Facade},
+     * the dataset's info read through this facade's cache: every function {@code SimulationData} appends, as RPC's
+     * export receives the whole {@code OutputContext} (a CSV's header lists them all as the dataset's variables), when
+     * the server accepts them all ({@link #acceptedByTheServer}); otherwise, as #8 sends them, only those the exported
+     * variables use and the functions they use (exports design §6), so one function the server refuses that the export
+     * does not use cannot fail it. A function the export uses that the server refuses fails it, as before.
      */
     List<org.vcell.api.dto.data.FunctionDefinition> exportFunctions(VCSimulationDataIdentifier id,
             OutputContext outputContext, String[] names) throws DataAccessException {
@@ -2543,10 +2547,37 @@ public final class SimulationDataV2Facade {
         }
         DatasetKey key = new DatasetKey(Kind.SIMULATION, id.getSimulationKey().toString(), id.getJobIndex());
         Trace trace = new Trace("exportFunctions", key);
-        List<org.vcell.api.dto.data.FunctionDefinition> functions =
-                functionsFor(info(key, Revalidate.IF_STALE, trace), outputContext, names, key);
-        trace.done((functions == null ? 0 : functions.size()) + " function(s)");
-        return functions;
+        DatasetInfo info = info(key, Revalidate.IF_STALE, trace);
+        List<org.vcell.api.dto.data.FunctionDefinition> needed = functionsFor(info, outputContext, names, key);
+        Appended appended = appendOutputFunctions(info, outputContext);
+        List<org.vcell.api.dto.data.FunctionDefinition> all = appended.failure() != null || appended.functions().isEmpty()
+                ? null : TimeSeriesMapper.functionsOf(new OutputContext(appended.functions().toArray(new AnnotatedFunction[0])));
+        if (all != null && acceptedByTheServer(info, all)) {
+            trace.done(all.size() + " function(s), all of the OutputContext's");
+            return all;
+        }
+        trace.done((needed == null ? 0 : needed.size()) + " function(s), those the export uses");
+        return needed;
+    }
+
+    /**
+     * Whether an export request carrying {@code functions} passes the server's checks of them: {@code ClientFunctions}'
+     * validation and resolution against the dataset (as {@code ExportJobsService} and {@code ExportV2Runner} make
+     * them), and, well within the request body's limit, at most {@code ClientFunctions.MAX_BODY_BYTES} of names and
+     * expressions.
+     */
+    static boolean acceptedByTheServer(DatasetInfo info, List<org.vcell.api.dto.data.FunctionDefinition> functions) {
+        long bytes = 0;
+        for (org.vcell.api.dto.data.FunctionDefinition f : functions) {
+            bytes += 64 + length(f.name()) + length(f.expression()) + length(f.domain());
+        }
+        return bytes <= org.vcell.api.mapping.data.ClientFunctions.MAX_BODY_BYTES
+                && org.vcell.api.mapping.data.ClientFunctions.validateFunctions(functions).isEmpty()
+                && org.vcell.api.mapping.data.ClientFunctions.resolve(info, functions).errors().isEmpty();
+    }
+
+    private static int length(String s) {
+        return s == null ? 0 : s.length();
     }
 
     /**
