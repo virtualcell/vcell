@@ -14,6 +14,16 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+## [8.3.16.01] - 2026-12-18
+
+**Highlights.** With every `/api/v2` switch on, the desktop's results data no longer calls RPC.
+- **Images and animations:** GIF, JPEG, animated GIF and QuickTime exports go over `/api/v2`, with the display masks computed by the server.
+- **Rare data cases:** the last ones are refused locally with a message, or served from `/api/v2`.
+- **Time plots of large results:** they need far fewer requests. The read's cost is now estimated from what it actually reads, the shared read skips instead of reading, and a request is capped at 512 saved times.
+- **Exports finish sooner over `/api/v2`:** the desktop reads an export's status while it runs, and the export pod keeps the datasets it has read.
+- **Events:** every site's installers, prod included, take the desktop's events from `/api/v2`.
+- **Retention:** a retention sweep for v2 export files, on for dev.
+
 ### Added
 - Export pod: a retention sweep for `/api/v2` export files (exports design §4.5, EX-9), **off by default**. When on
   (`VCELL_EXPORT_RETENTION_SWEEP_ENABLED=true`), every 6 hours it removes `<v2 export dir>/<id>/` of this site's
