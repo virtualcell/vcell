@@ -9,6 +9,11 @@
  */
 
 package cbit.vcell.modeldb;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
+import java.sql.Types;
+
+import org.vcell.db.DatabaseSyntax;
 import org.vcell.db.KeyFactory;
 import org.vcell.util.document.KeyValue;
 
@@ -26,9 +31,17 @@ public class SoftwareVersionTable extends cbit.sql.Table {
 
 	public final Field versionableRef		= new Field("versionableRef",	SQLDataType.integer,		"UNIQUE NOT NULL");
 	public final Field softwareVersion		= new Field("softwareVersion",	SQLDataType.varchar2_64,	"NOT NULL");
+	/**
+	 * The name a user gave this version (#2541): a named version has one, a record version (kept automatically) has
+	 * null. It can change after the save: renamed, or removed to make the version a record version again. Null for
+	 * every version saved before names, and for versionables other than BioModels and MathModels. Unicode on Oracle
+	 * (nvarchar2: the database character set is WE8MSWIN1252), so always bound with bindGivenName, never put into the
+	 * SQL; 255 UTF-16 units on Oracle, 255 characters on PostgreSQL.
+	 */
+	public final Field givenName			= new Field("givenName",	SQLDataType.nvarchar2_255,	"");
 
-	private final Field fields[] = {versionableRef,softwareVersion};
-	
+	private final Field fields[] = {versionableRef,softwareVersion,givenName};
+
 	public static final SoftwareVersionTable table = new SoftwareVersionTable();
 
 /**
@@ -43,16 +56,41 @@ protected SoftwareVersionTable() {
 
 
 /**
- * Insert the method's description here.
- * Creation date: (5/4/2005 6:51:42 AM)
+ * The VALUES list of a new version's row. givenName is left as a placeholder, bound with bindGivenName at index 1.
  */
-public String getSQLValueList(KeyValue newVersionKey,KeyFactory keyFactory) {
+public String getSQLValueList(KeyValue newVersionKey, KeyFactory keyFactory) {
+	String softwareVersionS = org.vcell.util.TokenMangler.getSQLEscapedString(
+		cbit.vcell.resource.PropertyLoader.getRequiredProperty(cbit.vcell.resource.PropertyLoader.vcellSoftwareVersion));
+	return "(" + keyFactory.nextSEQ() + "," + newVersionKey.toString() + ",'" + softwareVersionS + "',?)";
+}
 
-	String softwareVersionS =
-		cbit.vcell.resource.PropertyLoader.getRequiredProperty(cbit.vcell.resource.PropertyLoader.vcellSoftwareVersion);
 
-	softwareVersionS = org.vcell.util.TokenMangler.getSQLEscapedString(softwareVersionS);
-	
-	return "("+keyFactory.nextSEQ()+","+newVersionKey.toString()+",'"+softwareVersionS+"')";
+/**
+ * Names a saved version, renames it, or (null or blank) removes its name, making it a record version. givenName is
+ * bound with bindGivenName at index 1. Changes one row at most: none for a version saved before 2005, which has no row
+ * here (the caller decides what that means).
+ */
+public String getSQLGivenNameUpdate(KeyValue versionKey) {
+	return "UPDATE " + this.getTableName() + " SET " + this.givenName.getUnqualifiedColName() + " = ?"
+			+ " WHERE " + this.versionableRef.getUnqualifiedColName() + " = " + versionKey.toString();
+}
+
+
+/**
+ * Binds a version's name. Null or blank is null on both databases (Oracle would store '' as null, PostgreSQL would
+ * not). Oracle needs setNString for the nvarchar2 column: setString converts through the database character set and
+ * loses what Windows-1252 lacks. PostgreSQL's driver has no setNString, and its varchar is already Unicode.
+ */
+public static void bindGivenName(PreparedStatement statement, int index, String givenName, DatabaseSyntax dbSyntax) throws SQLException {
+	boolean isOracle = DatabaseSyntax.ORACLE == dbSyntax;
+	if (null == givenName || givenName.isBlank()) {
+		statement.setNull(index, isOracle ? Types.NVARCHAR : Types.VARCHAR);
+		return;
+	}
+	if (isOracle) {
+		statement.setNString(index, givenName);
+		return;
+	}
+	statement.setString(index, givenName);
 }
 }
