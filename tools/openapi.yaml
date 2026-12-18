@@ -7134,13 +7134,16 @@ paths:
             \ the answer would have more values than one response may carry (a line\
             \ scan: more samples than the server's JSON limit), the request would\
             \ read more values from storage than one request may (ask for fewer saved\
-            \ times per request), RPC's own job-size rule, the JSON form over its\
-            \ limit (ask for application/vnd.apache.arrow.stream), or a function that,\
-            \ with the functions it uses substituted, has more than 10,000 operations\
-            \ or is more than 250 levels deep (code too-many on functions[i].expression;\
-            \ simplify the function). Also when a caller who is not signed in (no\
-            \ token, or a login with no linked VCell account) asks for more than this\
-            \ server reads for such callers at once: sign in."
+            \ times per request), a time series or region statistics whose window\
+            \ has more than 512 saved times after every (the problem's maxTimes carries\
+            \ the most; split the window into requests of at most that many), RPC's\
+            \ own job-size rule, the JSON form over its limit (ask for application/vnd.apache.arrow.stream),\
+            \ or a function that, with the functions it uses substituted, has more\
+            \ than 10,000 operations or is more than 250 levels deep (code too-many\
+            \ on functions[i].expression; simplify the function). Also when a caller\
+            \ who is not signed in (no token, or a login with no linked VCell account)\
+            \ asks for more than this server reads for such callers at once: sign\
+            \ in."
           content:
             application/problem+json:
               schema:
@@ -7712,7 +7715,7 @@ paths:
       description: |-
         **Transitional (RPC-shaped).** Temporary port of RPC D16 `getTimeSeriesValues` (field data region statistics) for the 2027-01-05 RPC-free desktop cutover; not the final shape of this API. Do not copy this shape or add capabilities to it; see the style guide §0, "Transitional RPC-shaped operations".
 
-        Returns, for each region of the body (1 to 64, answered in order: a variable and element ranges [start, end] into its values, order and repeats kept), per saved time of the window: min, max, mean and sum, and, when the mesh's element sizes are known, weightedMean and integral (weighted by element volume or membrane area) with the region's size. Only the region's elements in its variable's own domain are used (count; the others are missingCount), and a non-finite value makes every statistic of that time non-finite (the statistics contract; these differ from the desktop's RPC answers where a region crosses compartments or holds NaN). As an Arrow IPC stream (one row per region and time, region-major: 'region' int32, 'min', 'max', 'mean', 'sum', nullable 'weightedMean' and 'integral'; metadata vcell.meshId, vcell.timeIndexes, vcell.times, vcell.regions and vcell.rowCount) or JSON. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset's info; not cached. Finite-volume, Chombo and moving-boundary results only. As for a job's results; Readable by the field data's owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. Format: with no Accept header, or JSON and the Arrow stream at equal quality, the answer is JSON. A client that reads Arrow should send Accept: application/vnd.apache.arrow.stream alone (or rank JSON lower, for example application/json;q=0.5).
+        Returns, for each region of the body (1 to 64, answered in order: a variable and element ranges [start, end] into its values, order and repeats kept), per saved time of the window: min, max, mean and sum, and, when the mesh's element sizes are known, weightedMean and integral (weighted by element volume or membrane area) with the region's size. Only the region's elements in its variable's own domain are used (count; the others are missingCount), and a non-finite value makes every statistic of that time non-finite (the statistics contract; these differ from the desktop's RPC answers where a region crosses compartments or holds NaN). As an Arrow IPC stream (one row per region and time, region-major: 'region' int32, 'min', 'max', 'mean', 'sum', nullable 'weightedMean' and 'integral'; metadata vcell.meshId, vcell.timeIndexes, vcell.times, vcell.regions and vcell.rowCount) or JSON. One request reads at most 512 saved times of the window (after every); a larger window is 413 too-large with the most as the problem's maxTimes. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset's info; not cached. Finite-volume, Chombo and moving-boundary results only. As for a job's results; Readable by the field data's owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. Format: with no Accept header, or JSON and the Arrow stream at equal quality, the answer is JSON. A client that reads Arrow should send Accept: application/vnd.apache.arrow.stream alone (or rank JSON lower, for example application/json;q=0.5).
       operationId: queryFieldDataRegionStatistics
       parameters:
       - name: fieldDataId
@@ -7814,13 +7817,16 @@ paths:
             \ the answer would have more values than one response may carry (a line\
             \ scan: more samples than the server's JSON limit), the request would\
             \ read more values from storage than one request may (ask for fewer saved\
-            \ times per request), RPC's own job-size rule, the JSON form over its\
-            \ limit (ask for application/vnd.apache.arrow.stream), or a function that,\
-            \ with the functions it uses substituted, has more than 10,000 operations\
-            \ or is more than 250 levels deep (code too-many on functions[i].expression;\
-            \ simplify the function). Also when a caller who is not signed in (no\
-            \ token, or a login with no linked VCell account) asks for more than this\
-            \ server reads for such callers at once: sign in."
+            \ times per request), a time series or region statistics whose window\
+            \ has more than 512 saved times after every (the problem's maxTimes carries\
+            \ the most; split the window into requests of at most that many), RPC's\
+            \ own job-size rule, the JSON form over its limit (ask for application/vnd.apache.arrow.stream),\
+            \ or a function that, with the functions it uses substituted, has more\
+            \ than 10,000 operations or is more than 250 levels deep (code too-many\
+            \ on functions[i].expression; simplify the function). Also when a caller\
+            \ who is not signed in (no token, or a login with no linked VCell account)\
+            \ asks for more than this server reads for such callers at once: sign\
+            \ in."
           content:
             application/problem+json:
               schema:
@@ -7890,7 +7896,7 @@ paths:
       description: |-
         **Transitional (RPC-shaped).** Temporary port of RPC D16 `getTimeSeriesValues` (field data) for the 2027-01-05 RPC-free desktop cutover; not the final shape of this API. Do not copy this shape or add capabilities to it; see the style guide §0, "Transitional RPC-shaped operations".
 
-        Returns, for each series of the body (1 to 64, answered in order: a variable, a stored function or one of the body's functions, and up to 65,536 element indexes into its values: volume elements, membrane elements, volume regions or membrane regions by its kind), its values at those elements at each saved time of the window (fromTimeIndex to toTimeIndex, every every-th), as the desktop's time plots and kymographs read them. A single series may give, per index, the membrane element crossed there (crossingMembraneIndices, -1 for none), whose adjacent value replaces the volume value as the desktop's line plots show it. Values are in [series][point][time] order. As an Arrow IPC stream (one float64 column 'value'; schema metadata vcell.meshId, vcell.timeIndexes, vcell.times, vcell.series and vcell.rowCount, which a reader must check) or JSON. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset's info; not cached. Finite-volume, Chombo and moving-boundary results only. As for a job's results; Readable by the field data's owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. Format: with no Accept header, or JSON and the Arrow stream at equal quality, the answer is JSON. A client that reads Arrow should send Accept: application/vnd.apache.arrow.stream alone (or rank JSON lower, for example application/json;q=0.5).
+        Returns, for each series of the body (1 to 64, answered in order: a variable, a stored function or one of the body's functions, and up to 65,536 element indexes into its values: volume elements, membrane elements, volume regions or membrane regions by its kind), its values at those elements at each saved time of the window (fromTimeIndex to toTimeIndex, every every-th), as the desktop's time plots and kymographs read them. A single series may give, per index, the membrane element crossed there (crossingMembraneIndices, -1 for none), whose adjacent value replaces the volume value as the desktop's line plots show it. Values are in [series][point][time] order. As an Arrow IPC stream (one float64 column 'value'; schema metadata vcell.meshId, vcell.timeIndexes, vcell.times, vcell.series and vcell.rowCount, which a reader must check) or JSON. One request reads at most 512 saved times of the window (after every); a larger window is 413 too-large with the most as the problem's maxTimes: split it into requests of at most that many. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset's info; not cached. Finite-volume, Chombo and moving-boundary results only. As for a job's results; Readable by the field data's owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. Format: with no Accept header, or JSON and the Arrow stream at equal quality, the answer is JSON. A client that reads Arrow should send Accept: application/vnd.apache.arrow.stream alone (or rank JSON lower, for example application/json;q=0.5).
       operationId: queryFieldDataTimeSeries
       parameters:
       - name: fieldDataId
@@ -7992,13 +7998,16 @@ paths:
             \ the answer would have more values than one response may carry (a line\
             \ scan: more samples than the server's JSON limit), the request would\
             \ read more values from storage than one request may (ask for fewer saved\
-            \ times per request), RPC's own job-size rule, the JSON form over its\
-            \ limit (ask for application/vnd.apache.arrow.stream), or a function that,\
-            \ with the functions it uses substituted, has more than 10,000 operations\
-            \ or is more than 250 levels deep (code too-many on functions[i].expression;\
-            \ simplify the function). Also when a caller who is not signed in (no\
-            \ token, or a login with no linked VCell account) asks for more than this\
-            \ server reads for such callers at once: sign in."
+            \ times per request), a time series or region statistics whose window\
+            \ has more than 512 saved times after every (the problem's maxTimes carries\
+            \ the most; split the window into requests of at most that many), RPC's\
+            \ own job-size rule, the JSON form over its limit (ask for application/vnd.apache.arrow.stream),\
+            \ or a function that, with the functions it uses substituted, has more\
+            \ than 10,000 operations or is more than 250 levels deep (code too-many\
+            \ on functions[i].expression; simplify the function). Also when a caller\
+            \ who is not signed in (no token, or a login with no linked VCell account)\
+            \ asks for more than this server reads for such callers at once: sign\
+            \ in."
           content:
             application/problem+json:
               schema:
@@ -9788,13 +9797,16 @@ paths:
             \ the answer would have more values than one response may carry (a line\
             \ scan: more samples than the server's JSON limit), the request would\
             \ read more values from storage than one request may (ask for fewer saved\
-            \ times per request), RPC's own job-size rule, the JSON form over its\
-            \ limit (ask for application/vnd.apache.arrow.stream), or a function that,\
-            \ with the functions it uses substituted, has more than 10,000 operations\
-            \ or is more than 250 levels deep (code too-many on functions[i].expression;\
-            \ simplify the function). Also when a caller who is not signed in (no\
-            \ token, or a login with no linked VCell account) asks for more than this\
-            \ server reads for such callers at once: sign in."
+            \ times per request), a time series or region statistics whose window\
+            \ has more than 512 saved times after every (the problem's maxTimes carries\
+            \ the most; split the window into requests of at most that many), RPC's\
+            \ own job-size rule, the JSON form over its limit (ask for application/vnd.apache.arrow.stream),\
+            \ or a function that, with the functions it uses substituted, has more\
+            \ than 10,000 operations or is more than 250 levels deep (code too-many\
+            \ on functions[i].expression; simplify the function). Also when a caller\
+            \ who is not signed in (no token, or a login with no linked VCell account)\
+            \ asks for more than this server reads for such callers at once: sign\
+            \ in."
           content:
             application/problem+json:
               schema:
@@ -11515,7 +11527,7 @@ paths:
       description: |-
         **Transitional (RPC-shaped).** Temporary port of RPC D16 `getTimeSeriesValues` (region statistics) for the 2027-01-05 RPC-free desktop cutover; not the final shape of this API. Do not copy this shape or add capabilities to it; see the style guide §0, "Transitional RPC-shaped operations".
 
-        Returns, for each region of the body (1 to 64, answered in order: a variable and element ranges [start, end] into its values, order and repeats kept), per saved time of the window: min, max, mean and sum, and, when the mesh's element sizes are known, weightedMean and integral (weighted by element volume or membrane area) with the region's size. Only the region's elements in its variable's own domain are used (count; the others are missingCount), and a non-finite value makes every statistic of that time non-finite (the statistics contract; these differ from the desktop's RPC answers where a region crosses compartments or holds NaN). As an Arrow IPC stream (one row per region and time, region-major: 'region' int32, 'min', 'max', 'mean', 'sum', nullable 'weightedMean' and 'integral'; metadata vcell.meshId, vcell.timeIndexes, vcell.times, vcell.regions and vcell.rowCount) or JSON. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset's info; not cached. Finite-volume, Chombo and moving-boundary results only. Format: with no Accept header, or JSON and the Arrow stream at equal quality, the answer is JSON. A client that reads Arrow should send Accept: application/vnd.apache.arrow.stream alone (or rank JSON lower, for example application/json;q=0.5).
+        Returns, for each region of the body (1 to 64, answered in order: a variable and element ranges [start, end] into its values, order and repeats kept), per saved time of the window: min, max, mean and sum, and, when the mesh's element sizes are known, weightedMean and integral (weighted by element volume or membrane area) with the region's size. Only the region's elements in its variable's own domain are used (count; the others are missingCount), and a non-finite value makes every statistic of that time non-finite (the statistics contract; these differ from the desktop's RPC answers where a region crosses compartments or holds NaN). As an Arrow IPC stream (one row per region and time, region-major: 'region' int32, 'min', 'max', 'mean', 'sum', nullable 'weightedMean' and 'integral'; metadata vcell.meshId, vcell.timeIndexes, vcell.times, vcell.regions and vcell.rowCount) or JSON. One request reads at most 512 saved times of the window (after every); a larger window is 413 too-large with the most as the problem's maxTimes. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset's info; not cached. Finite-volume, Chombo and moving-boundary results only. Format: with no Accept header, or JSON and the Arrow stream at equal quality, the answer is JSON. A client that reads Arrow should send Accept: application/vnd.apache.arrow.stream alone (or rank JSON lower, for example application/json;q=0.5).
       operationId: queryRegionStatistics
       parameters:
       - name: simulationId
@@ -11631,13 +11643,16 @@ paths:
             \ the answer would have more values than one response may carry (a line\
             \ scan: more samples than the server's JSON limit), the request would\
             \ read more values from storage than one request may (ask for fewer saved\
-            \ times per request), RPC's own job-size rule, the JSON form over its\
-            \ limit (ask for application/vnd.apache.arrow.stream), or a function that,\
-            \ with the functions it uses substituted, has more than 10,000 operations\
-            \ or is more than 250 levels deep (code too-many on functions[i].expression;\
-            \ simplify the function). Also when a caller who is not signed in (no\
-            \ token, or a login with no linked VCell account) asks for more than this\
-            \ server reads for such callers at once: sign in."
+            \ times per request), a time series or region statistics whose window\
+            \ has more than 512 saved times after every (the problem's maxTimes carries\
+            \ the most; split the window into requests of at most that many), RPC's\
+            \ own job-size rule, the JSON form over its limit (ask for application/vnd.apache.arrow.stream),\
+            \ or a function that, with the functions it uses substituted, has more\
+            \ than 10,000 operations or is more than 250 levels deep (code too-many\
+            \ on functions[i].expression; simplify the function). Also when a caller\
+            \ who is not signed in (no token, or a login with no linked VCell account)\
+            \ asks for more than this server reads for such callers at once: sign\
+            \ in."
           content:
             application/problem+json:
               schema:
@@ -11891,7 +11906,7 @@ paths:
       description: |-
         **Transitional (RPC-shaped).** Temporary port of RPC D16 `getTimeSeriesValues` for the 2027-01-05 RPC-free desktop cutover; not the final shape of this API. Do not copy this shape or add capabilities to it; see the style guide §0, "Transitional RPC-shaped operations".
 
-        Returns, for each series of the body (1 to 64, answered in order: a variable, a stored function or one of the body's functions, and up to 65,536 element indexes into its values: volume elements, membrane elements, volume regions or membrane regions by its kind), its values at those elements at each saved time of the window (fromTimeIndex to toTimeIndex, every every-th), as the desktop's time plots and kymographs read them. A single series may give, per index, the membrane element crossed there (crossingMembraneIndices, -1 for none), whose adjacent value replaces the volume value as the desktop's line plots show it. Values are in [series][point][time] order. As an Arrow IPC stream (one float64 column 'value'; schema metadata vcell.meshId, vcell.timeIndexes, vcell.times, vcell.series and vcell.rowCount, which a reader must check) or JSON. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset's info; not cached. Finite-volume, Chombo and moving-boundary results only. Format: with no Accept header, or JSON and the Arrow stream at equal quality, the answer is JSON. A client that reads Arrow should send Accept: application/vnd.apache.arrow.stream alone (or rank JSON lower, for example application/json;q=0.5).
+        Returns, for each series of the body (1 to 64, answered in order: a variable, a stored function or one of the body's functions, and up to 65,536 element indexes into its values: volume elements, membrane elements, volume regions or membrane regions by its kind), its values at those elements at each saved time of the window (fromTimeIndex to toTimeIndex, every every-th), as the desktop's time plots and kymographs read them. A single series may give, per index, the membrane element crossed there (crossingMembraneIndices, -1 for none), whose adjacent value replaces the volume value as the desktop's line plots show it. Values are in [series][point][time] order. As an Arrow IPC stream (one float64 column 'value'; schema metadata vcell.meshId, vcell.timeIndexes, vcell.times, vcell.series and vcell.rowCount, which a reader must check) or JSON. One request reads at most 512 saved times of the window (after every); a larger window is 413 too-large with the most as the problem's maxTimes: split it into requests of at most that many. A safe, side-effect-free query: POST only because its body may be long. Readable by whoever can read the dataset's info; not cached. Finite-volume, Chombo and moving-boundary results only. Format: with no Accept header, or JSON and the Arrow stream at equal quality, the answer is JSON. A client that reads Arrow should send Accept: application/vnd.apache.arrow.stream alone (or rank JSON lower, for example application/json;q=0.5).
       operationId: queryTimeSeries
       parameters:
       - name: simulationId
@@ -12007,13 +12022,16 @@ paths:
             \ the answer would have more values than one response may carry (a line\
             \ scan: more samples than the server's JSON limit), the request would\
             \ read more values from storage than one request may (ask for fewer saved\
-            \ times per request), RPC's own job-size rule, the JSON form over its\
-            \ limit (ask for application/vnd.apache.arrow.stream), or a function that,\
-            \ with the functions it uses substituted, has more than 10,000 operations\
-            \ or is more than 250 levels deep (code too-many on functions[i].expression;\
-            \ simplify the function). Also when a caller who is not signed in (no\
-            \ token, or a login with no linked VCell account) asks for more than this\
-            \ server reads for such callers at once: sign in."
+            \ times per request), a time series or region statistics whose window\
+            \ has more than 512 saved times after every (the problem's maxTimes carries\
+            \ the most; split the window into requests of at most that many), RPC's\
+            \ own job-size rule, the JSON form over its limit (ask for application/vnd.apache.arrow.stream),\
+            \ or a function that, with the functions it uses substituted, has more\
+            \ than 10,000 operations or is more than 250 levels deep (code too-many\
+            \ on functions[i].expression; simplify the function). Also when a caller\
+            \ who is not signed in (no token, or a login with no linked VCell account)\
+            \ asks for more than this server reads for such callers at once: sign\
+            \ in."
           content:
             application/problem+json:
               schema:
@@ -19643,6 +19661,14 @@ components:
             \ Wait Retry-After seconds and retry, or sign in."
           type: string
           example: rate
+        maxTimes:
+          format: int32
+          description: "For too-large (413) from a time-series or region-statistics\
+            \ query only, when it would read more saved times than one request may:\
+            \ the most saved times one request may read, counted after the window's\
+            \ 'every'. Split the window into requests of at most this many saved times."
+          type: integer
+          example: 512
     Publication:
       type: object
       properties:
