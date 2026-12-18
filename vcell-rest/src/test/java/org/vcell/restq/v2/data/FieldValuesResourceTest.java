@@ -538,8 +538,10 @@ public class FieldValuesResourceTest {
                 String address = newAddress();
                 as(caller).header("X-Real-IP", address).get(info).then().statusCode(200);   // the address is tracked
                 reservations.resetPeak();
-                double before = anonymousLimits.burstBalanceForTesting(address);
+                // the window opens before the first balance and closes after the second, so it covers all the refill
+                // between them: opened after it, a pause between the two clock reads came out as a charge (CI, Dec 18)
                 long start = System.nanoTime();
+                double before = anonymousLimits.burstBalanceForTesting(address);
                 as(caller, false).header("X-Real-IP", address).accept(ARROW).get(path).then().statusCode(200);
                 assertReservationsReleased();
                 double after = anonymousLimits.burstBalanceForTesting(address);
