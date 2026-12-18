@@ -36,7 +36,7 @@ needs **two** services, and both answer:
 | Service | Endpoint | State |
 |---|---|---|
 | Pathway Commons search | `https://www.pathwaycommons.org/pc2/search` | live, API v14, 343 hits for `"insulin"` |
-| Reactome BioPAX export | `https://reactome.org/ReactomeRESTfulAPI/RESTfulWS/biopaxExporter/Level2/<numeric id>` | live |
+| Reactome BioPAX export | `https://reactome.org/ReactomeRESTfulAPI/RESTfulWS/biopaxExporter/Level3/<numeric id>` | live (the `Level2` exporter used before answers 404 since December 2026) |
 
 The Reactome one is worth a note: that RESTful API is the *old* one, superseded by
 ContentService, and it answers **400** to a stable `R-HSA-` identifier. It works because
