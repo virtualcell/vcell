@@ -60,8 +60,8 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   export's status (`GET /api/v2/data/exports/{exportJobId}`) as the export runs (at each poll while it is young, at
   most once a second, then a tenth of its age apart, at least every 30 s) and offers the download as soon as either
   says it finished. And the export pod read results with no cache, rebuilding the dataset and re-reading its mesh
-  for each time of each variable (a 26-time CSV ran 1-4 s longer than RPC's); it now caches them as the data service
-  does for RPC (20 minutes, `vcell.export.cache-bytes`, default 10,000,000 bytes). Not yet re-measured on dev.
+  for each time of each variable (a 26-time CSV ran 1-4 s longer than RPC's); it now keeps up to 20 datasets read, with
+  their meshes, for 20 minutes after their last use (`vcell.export.cache-datasets`), as the data service does for RPC. Not yet re-measured on dev.
   (exports design §7.4)
 
 ### Fixed

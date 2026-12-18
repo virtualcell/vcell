@@ -887,7 +887,8 @@ is `ExportsV2Facade` (vcell-apiclient). Differences from the text above:
   `ExportsV2Facade.readInterval` has passed since its last read: a tenth of the export's age, at least 1 s and at most
   30 s. A young export is read at every poll, so its completion is seen at the first poll after it is recorded; a 4 h
   export costs a read every 30 s. Events from the feed no longer put the read off. Whichever brings the final state
-  first is delivered (`V2EventSession` de-duplicates).
+  first is delivered (`V2EventSession` de-duplicates). The 10-reads-a-poll cap still holds, oldest first: past ten
+  young exports at once, the newer ones wait for their read (the feed still delivers them).
 - At most 10 X2 reads a poll; a `404` forgets the job; `V2EventSession` now de-duplicates a final `EXPORT_FAILURE`
   as well as `EXPORT_COMPLETE`.
 - The download accepts only a location on the API's own scheme, host and port, under `/api/v2/data/exports/…/file/`,
@@ -1063,8 +1064,13 @@ the 5-8 s between the completion and the desktop seeing it. CSV's run was also 1
   reads its mesh again, for each time of each variable. Measured on the `fv3d_1003` fixture (3 times): 65-71 ms a
   block read without a cache, 0.3 ms with one; a CSV export 326 ms without, 48 ms with a new cache, 9 ms with a warm
   one. FRAP2's CSV reads 26 blocks, and its HDF5 export took 0.7 s to stream the same 26 blocks where RPC's whole
-  HDF5 export took 0.15-0.24 s. **Fix:** the export pod's reader has the data service's cache
-  (`vcell.export.cache-bytes`, default 10,000,000; 20 minutes).
+  HDF5 export took 0.15-0.24 s. **Fix:** the export pod's reader keeps its datasets (with their variables
+  and mesh) in a `Cachetable`, 20 minutes after their last use as the data service's, at most
+  `vcell.export.cache-datasets` (20) of them. Blocks are not cached: the `Cachetable` counts a dataset at 2,000 bytes
+  whatever its mesh holds, so its budget is an entry count (as the data area's, DM-19), and a block over a tenth of the
+  budget is refused with a WARN and a stack trace each time (the correctness review of this fix). The saving is in
+  the dataset and the mesh: on the fixture, a new cache that reads each block once already took the export from 326
+  to 48 ms.
 - **Not the cause:** the queue hop, the claim and the resolution together are under 50 ms. Nothing in the export
   waits on the database: events go to one writer thread (`ExportEventLogWriter`), progress is written at most every
   10 s per job and dropped before the row is touched, and the `client-status` send is asynchronous. The export does
