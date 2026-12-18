@@ -494,6 +494,22 @@ the last data request the open made, from Loki (v2: `RequestLogLine` end; RPC: t
 - The viewer opened in the default browser (Chrome), not Safari. Each tab was closed by URL
   (`http://127.0.0.1:<viewer port>/`), only the soak's own.
 
+**FEniCSx on the baseline sim, measured 2026-12-18 on 8.3.16.01.** Sim 326268289 is the simulation "bigger" in the
+lead architect's BioModel `movingboundary_cleavage_furrow`, app "Furrow 3D", whose math is "Copy of Furrow_generated".
+(In dev's save log the model's simulations are listed as `VCImage(...)`, which is why the key looked like an image
+before.) It was opened from the desktop's results button 10 times per path, in alternating blocks of 5, with
+`vcell.desktop.dataV2.viewerData` off (RPC D9) and on (v2 B1).
+
+| Path | opens | click to last data of the open, p50 / max | reads per open (server sum p50) |
+|---|---|---|---|
+| RPC D9 | 10 | 1,515 / 1,695 ms | 8 (7 ms) |
+| v2 B1 | 10 | **682 / 730 ms** | 8 (22 ms) |
+
+The 8 reads are `.zattrs` ×3, `mesh/Cyt.vtu` (1.4 MB), `Cyt/_coords` `.zarray` and chunk, `Cyt/Dex` `.zarray` and
+chunk. The open page re-reads `.zattrs` about every 11 s, which is excluded here. **B1 passes** (v2 about 0.45 × RPC),
+consistent with 2026-12-09's 74/92 ms against 357/416 ms for the mesh read. **B4 stays pending:** opening the viewer
+does not call it (scripted browser test or 5 manual probes).
+
 **To re-run** with the same harness, `LiveThinV2SoakMeasurementTest` (vcell-apiclient; how to run it, and its gate, are in the non-spatial design §7.3): items `chombo:113755016:0:DCResasco:14570623:S`, `chombo:103522094:0:DCResasco:14570623:L`, `mb:165035137:0:ZixiangLuo:160437509:S`, `mb:241783082:0:tutorial:2088465:L`. With `VCELL_API_TOKEN` it also calls RPC D23 and compares it with V1. **RPC D21 and D22 write VTU files into the results' storage directory** (§2), so the harness calls them, and compares them with V2 and V3, only when `VCELL_SOAK_RPC_VTU=1` is also set. Decide on that before running it against shared storage. The harness does not yet cover B1-B4 (FEniCSx); add them when a readable bundle is chosen.
 
 ## 10. The facade's other RPC edges

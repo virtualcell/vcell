@@ -1127,6 +1127,51 @@ panel reads only on the first visit, so re-visits in one window do not re-read.
 P2/P3 (the spatial post-processing image) were not exercised: this result has no spatial post-processing variables.
 They need a VirtualFRAP-style result: **pending**.
 
+**Re-measured 2026-12-18 on 8.3.16.01** (Alpha_Version_8.3.16_build_01: #2620, #2621 1 s export poll, #2623 X2 read
+during the run and the export pod's dataset cache, #2612 display masks). It used the same fixture (FRAP2 84241070:0,
+APC_Cell, current slice, all 26 times) and the same procedure: desktop through the debug bridge, signed in, all
+`vcell.desktop.dataV2.*` groups and `vcell.desktop.eventsV2` on, `vcell.desktop.dataV2.exports` off (RPC) then on (v2),
+3 reps each, one at a time. Time runs from the last settings dialog's OK to the file on disk, in seconds.
+
+| Format | RPC | v2 | medians RPC → v2 | budget v2 ≤ RPC + 5 s |
+|---|---|---|---|---|
+| CSV | 18.42 / 17.76 / 17.78 | 22.87 / 22.55 / 20.22 | 17.78 → 22.55 (+4.76) | **pass** (by 0.24 s) |
+| HDF5 | 1.89 / 2.61 / 2.63 | 1.98 / 1.95 / 1.95 | 2.61 → 1.95 (−0.66) | pass |
+| NRRD | 1.95 / 2.55 / 2.58 | 2.04 / 1.97 / 2.03 | 2.55 → 2.03 (−0.52) | pass |
+| UCD | 5.41 / 5.68 / 5.83 | 6.08 / 5.08 / 6.17 | 5.68 → 6.08 (+0.40) | pass |
+| VTK image | 1.60 / 2.77 / 2.82 | 1.54 / 1.54 / 1.57 | 2.77 → 1.54 (−1.23) | pass |
+| VTU | 4.46 / 5.73 / 5.23 | 5.06 / 3.70 / 3.82 | 5.23 → 3.82 (−1.40) | pass |
+| PLY | 1.81 / 2.83 / 2.60 | 1.50 / 1.66 / 1.59 | 2.60 → 1.59 (−1.01) | pass |
+| GIF (26 frames) | 2.99 / 1.70 / 2.06 | 2.39 / 1.73 / 1.75 | 2.06 → 1.75 (−0.32) | pass |
+| Animated GIF | 4.18 / 2.05 / 2.01 | 2.40 / 1.71 / 1.74 | 2.05 → 1.74 (−0.32) | pass |
+| JPEG (26 frames) | 4.16 / 2.09 / 1.77 | 2.69 / 2.84 / 2.92 | 2.09 → 2.84 (+0.74) | pass |
+| QuickTime | 3.82 / 2.05 / 1.78 | 2.48 / 1.74 / 1.76 | 2.05 → 1.76 (−0.29) | pass |
+
+**All 11 formats pass.** v2 is now at or below RPC on 8 of them. The fixed 4-6 s overhead of the 8.3.15.01 run is
+gone. CSV is still the slowest: its v2 median is 4.8 s over RPC, which passes the budget by 0.24 s.
+
+**Equality.**
+- **Data formats:** every file of rep 1 is identical between the paths: CSV (26), NRRD, UCD (26), VTK image (26), VTU
+  (26) and PLY (28) inside their zips, and HDF5 byte for byte.
+- **CSV header (#2620):** the header lines that differed on 8.3.15.01 are now identical.
+- **Images and animations, over v2 for the first time:**
+  - GIF and JPEG: all 26 frame files are byte-identical.
+  - Animated GIF: the file is byte-identical, with 26 frames of 472×336.
+  - QuickTime: 26 MJPEG frames of 472×336 on both paths; the decoded frames' `framemd5` is identical. The files differ
+    in 6 bytes, the movie header's creation and modification times.
+- **Display masks:** decoded frames are pixel-identical (RGBA, GIF frame 10 and every animated-GIF frame). So the export
+  pod's masks (#2612) produce the same images as the desktop's on this result.
+
+**Found (client, both paths, logged only):** every UCD, VTK image, VTU and PLY export logs `ClientRequestManager`
+"Failed Update Export Metadata: `RuntimeException: exportFormat is null`" when it completes (24 times in this run, 6
+per format). The completion `ExportEvent` for those formats carries no format, so the desktop's local export history
+(`updateExportMetaData`) is not written for them. The user sees no error, and the file is saved.
+
+**Retention sweep (§4.5), read-only from the export pod's log since the 8.3.16.01 rollout:** one run, at 15:00:11Z
+(5 minutes after the pod started; then every 6 h). It logged "removing, site ALPHA, /exportdir-v2: 0 expired export(s)
+(cap 500), ids [], 0 bytes; removed 0, already gone 0, left 0", and no warning or error. Nothing has reached the 30-day
+retention yet. The 8.3.15.01 pod logged no sweep line: the sweeper is not in that release.
+
 ## 8. Build steps
 
 Each is one PR unless noted. Server first; the desktop after a dev soak.

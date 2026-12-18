@@ -855,6 +855,33 @@ then hit `NullPointerException: Cannot read the array length because "plotDatas"
 `ClientTaskDispatcher` shows as an error dialog. A user reaches it by deselecting every variable. The panel sits above
 the facade, so the v2 path sends the same empty request. Fix: return early on an empty selection.
 
+**Re-measured 2026-12-18 on 8.3.16.01 (with #2617), through the desktop, signed in.** The plot is the same as above:
+3 points, all times, first one variable, then the Y-axis list set to two (wall time for each step). Requests come from
+the client's `vcell.desktop.dataV2.timing` lines (now WARN, #2620) and rest-data's request log.
+
+| Result | Path | Plot 1 variable | then 2 variables | `time-series/query` requests (1 var → 2 vars) | refusals |
+|---|---|---|---|---|---|
+| 148580126:0 (21 times) | v2 cold / warm / warm | 0.55 / 0.43 / 0.44 s | 0.33 / 0.34 / 0.33 s | 1 → 1 | none |
+| | RPC (n=1) | 0.66 s | 0.47 s | | |
+| 22402940:0 (3,001 times) | v2 cold | **109.8 s** (6 windows, each 16-19 s on the server) | 78.2 s (Buffer cold 75.9 s, then 2 vars 1.4 s) | 6 → **12** | none |
+| | v2 warm | 1.0 s | 2.7 s | 6 → 12 | none |
+| | RPC, warm storage (n=1) | 17.7 s | 27.9 s (server 12.5 + 14.1 s) | | |
+| 260475134:0 (301 times, 10⁷ elements) | v2 cold | 18.6 s | 11.2 s | 1 → **2** | none |
+| | v2 warm | 4.0 s (server ~0.7 s) | 1.7 s | 1 → 2 | none |
+| | RPC, warm storage (n=1) | 6.1 s | 3.4 s | | |
+
+- **Requests per plot are as predicted:** 12, 2 and 1 for the two-variable plot. There were no `413`, `429` or `503`
+  responses: all 65 `time-series/query` calls answered `200`.
+- **Cold storage still costs minutes on the large run, but no window failed.** A window of 512 saved-time files took
+  16-19 s cold, under the 30 s storage timeout. A cold two-variable plot of 22402940 is therefore about 3 minutes
+  (§7.3's "a few minutes"). Warm, it takes 1-3 s.
+- **RPC now finishes on both large results**, because it shares #2617's reader. Both RPC tries came right after v2 had
+  warmed storage, so each is a warm-storage figure. On 22402940, RPC's 17.7 s and 27.9 s steps are 6-18× v2 warm, and
+  are close to the client's 30 s read timeout. A cold RPC plot would still time out.
+- **Budget (§6.4: v2 ≤ RPC):** met on all three results where both were measured warm, with n=1 for RPC.
+- **The empty-request bug was not seen.** Changing the Y-axis list sent one single-variable and one two-variable query,
+  with no empty request.
+
 ---
 
 ## 8. Reconciliation with the time-series plan (P-1 to P-5, §3)
