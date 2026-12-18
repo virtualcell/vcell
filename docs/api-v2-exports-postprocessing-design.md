@@ -870,8 +870,11 @@ is `ExportsV2Facade` (vcell-apiclient). Differences from the text above:
   resolution against the dataset's cached info, and a size well within the body limit). RPC's export receives the
   whole `OutputContext`, and a CSV's header lists the dataset's variables with it: FRAP2's (simulation 84241070) v2 CSV
   lacked the function `APCtot` in header lines 5-6, which RPC's listed; the exported values were the same (a function
-  the export used was always sent). When one function would be refused, the export still carries only what it uses
-  (the text above), so an unused bad function cannot fail it; only then can the header differ from RPC's.
+  the export used was always sent). The export carries only what it uses (the text above) instead when one function
+  would be refused, when a function uses one defined after it (RPC's `SimulationData` binds in order and fails on it,
+  the server would accept it), or when the whole list would take the request over the server's body limit; only then
+  can the header differ from RPC's. The functions are checked against the dataset the server checks them against, the
+  request's first simulation and job (for a table export of other simulations or scans, not the one viewed).
 - The labels for the local history come from the `ExportSpecs` the session started with (kept per job id), not from
   X2's `labels`: an export the session did not start is not followed, so X2's copy is never the only one.
 - At most 10 X2 reads a poll; a `404` forgets the job; `V2EventSession` now de-duplicates a final `EXPORT_FAILURE`

@@ -2533,14 +2533,16 @@ public final class SimulationDataV2Facade {
 
     /**
      * The {@code OutputContext} functions an export of {@code names} sends (null for none), for {@link ExportsV2Facade},
-     * the dataset's info read through this facade's cache: every function {@code SimulationData} appends, as RPC's
-     * export receives the whole {@code OutputContext} (a CSV's header lists them all as the dataset's variables), when
-     * the server accepts them all ({@link #acceptedByTheServer}); otherwise, as #8 sends them, only those the exported
-     * variables use and the functions they use (exports design §6), so one function the server refuses that the export
-     * does not use cannot fail it. A function the export uses that the server refuses fails it, as before.
+     * against the dataset {@code id} (the one the server checks them against: the request's first simulation and job),
+     * its info read through this facade's cache. With {@code every}: every function {@code SimulationData} appends, as
+     * RPC's export receives the whole {@code OutputContext} (a CSV's header lists them all as the dataset's variables),
+     * when RPC binds them all in order ({@link #bindsInOrder}) and the server accepts them all
+     * ({@link #acceptedByTheServer}). Otherwise, as #8 sends them, only those the exported variables use and the
+     * functions they use (exports design §6), so one function the server refuses that the export does not use cannot
+     * fail it. A function the export uses that the server refuses fails it, as before.
      */
     List<org.vcell.api.dto.data.FunctionDefinition> exportFunctions(VCSimulationDataIdentifier id,
-            OutputContext outputContext, String[] names) throws DataAccessException {
+            OutputContext outputContext, String[] names, boolean every) throws DataAccessException {
         if (outputContext == null || outputContext.getOutputFunctions() == null
                 || outputContext.getOutputFunctions().length == 0) {
             return null;
@@ -2550,7 +2552,8 @@ public final class SimulationDataV2Facade {
         DatasetInfo info = info(key, Revalidate.IF_STALE, trace);
         List<org.vcell.api.dto.data.FunctionDefinition> needed = functionsFor(info, outputContext, names, key);
         Appended appended = appendOutputFunctions(info, outputContext);
-        List<org.vcell.api.dto.data.FunctionDefinition> all = appended.failure() != null || appended.functions().isEmpty()
+        List<org.vcell.api.dto.data.FunctionDefinition> all = !every || appended.failure() != null
+                || appended.functions().isEmpty() || !bindsInOrder(appended.functions())
                 ? null : TimeSeriesMapper.functionsOf(new OutputContext(appended.functions().toArray(new AnnotatedFunction[0])));
         if (all != null && acceptedByTheServer(info, all)) {
             trace.done(all.size() + " function(s), all of the OutputContext's");
@@ -2558,6 +2561,29 @@ public final class SimulationDataV2Facade {
         }
         trace.done((needed == null ? 0 : needed.size()) + " function(s), those the export uses");
         return needed;
+    }
+
+    /**
+     * Whether no function uses one defined after it: {@code SimulationData} binds each function against what precedes
+     * it, so RPC fails on such a list where the server (which orders them by use) would accept it.
+     */
+    static boolean bindsInOrder(List<AnnotatedFunction> functions) {
+        Set<String> later = new HashSet<>();
+        for (AnnotatedFunction f : functions) {
+            later.add(f.getName());
+        }
+        for (AnnotatedFunction f : functions) {
+            later.remove(f.getName());
+            String[] symbols = f.getExpression() == null ? null : f.getExpression().getSymbols();
+            if (symbols != null) {
+                for (String symbol : symbols) {
+                    if (later.contains(symbol)) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
     }
 
     /**

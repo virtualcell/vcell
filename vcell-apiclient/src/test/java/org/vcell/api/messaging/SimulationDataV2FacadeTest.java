@@ -2050,13 +2050,13 @@ public class SimulationDataV2FacadeTest {
                 outputFunction("h", "g + 1"), outputFunction("APCtot", "C + 1")});
         SimulationDataV2Facade f = facade();
         for (String[] names : List.of(new String[]{"C"}, new String[]{"h"}, new String[]{"C", "APCtot"})) {
-            List<FunctionDefinition> sent = f.exportFunctions(ID, context, names);
+            List<FunctionDefinition> sent = f.exportFunctions(ID, context, names, true);
             assertEquals(List.of("g", "h", "APCtot"), sent == null ? null : sent.stream().map(FunctionDefinition::name).toList(),
                     String.join(",", names));
         }
         assertEquals(List.of("info 123/2"), v2.requests, "the description, once");
         assertEquals(List.of(), rpc.calls);
-        assertNull(f.exportFunctions(ID, new OutputContext(new AnnotatedFunction[0]), new String[]{"C"}), "no functions, none");
+        assertNull(f.exportFunctions(ID, new OutputContext(new AnnotatedFunction[0]), new String[]{"C"}, true), "no functions, none");
     }
 
     /**
@@ -2069,9 +2069,29 @@ public class SimulationDataV2FacadeTest {
         OutputContext context = new OutputContext(new AnnotatedFunction[]{outputFunction("g", "C * 2"),
                 outputFunction("h", "g + 1"), outputFunction("unrelated", "C / 0 + nosuch")});
         SimulationDataV2Facade f = facade();
-        assertEquals(List.of("g", "h"), f.exportFunctions(ID, context, new String[]{"h"}).stream()
+        assertEquals(List.of("g", "h"), f.exportFunctions(ID, context, new String[]{"h"}, true).stream()
                 .map(FunctionDefinition::name).toList());
-        assertNull(f.exportFunctions(ID, context, new String[]{"C"}), "a stored variable uses none");
+        assertNull(f.exportFunctions(ID, context, new String[]{"C"}, true), "a stored variable uses none");
+    }
+
+    /**
+     * A function that uses one defined after it fails RPC ({@code SimulationData} binds in order) while the server would
+     * accept it, so such a list is not sent whole: only what the export uses. Without {@code every} too (the export
+     * facade's fallback for a body over the server's limit). Control: the same functions in order are sent whole.
+     */
+    @Test
+    public void anExportSendsTheWholeListOnlyWhenRpcBindsItInOrder() throws Exception {
+        SimulationDataV2Facade f = facade();
+        OutputContext forward = new OutputContext(new AnnotatedFunction[]{outputFunction("h", "g + 1"),
+                outputFunction("g", "C * 2"), outputFunction("u", "C + 1")});
+        assertNull(f.exportFunctions(ID, forward, new String[]{"C"}, true), "a stored variable uses none");
+        assertEquals(List.of("h", "g"), f.exportFunctions(ID, forward, new String[]{"h"}, true).stream()
+                .map(FunctionDefinition::name).toList());
+        OutputContext inOrder = new OutputContext(new AnnotatedFunction[]{outputFunction("g", "C * 2"),
+                outputFunction("h", "g + 1"), outputFunction("u", "C + 1")});
+        assertEquals(List.of("g", "h", "u"), f.exportFunctions(ID, inOrder, new String[]{"C"}, true).stream()
+                .map(FunctionDefinition::name).toList(), "control");
+        assertNull(f.exportFunctions(ID, inOrder, new String[]{"C"}, false), "without every: what the export uses");
     }
 
     /** D4: a volume selection is sampled on the dataset's mesh here; the samples go to line-scan/query. */

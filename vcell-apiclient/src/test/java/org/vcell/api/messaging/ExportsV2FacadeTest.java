@@ -112,7 +112,7 @@ public class ExportsV2FacadeTest {
     private final List<String[]> functionRequests = new ArrayList<>();
 
     private ExportsV2Facade facade(Fake fake, boolean on) {
-        return new ExportsV2Facade(fake.client(), (id, oc, names) -> {
+        return new ExportsV2Facade(fake.client(), (id, oc, names, every) -> {
             functionRequests.add(names);
             return oc == null || oc.getOutputFunctions().length == 0 ? null
                     : List.of(new FunctionDefinition("f", "Ca*2", null, null));
@@ -156,6 +156,52 @@ public class ExportsV2FacadeTest {
     }
 
     // ---- X1
+
+    /**
+     * The functions are checked against the dataset the server checks them against: a table export's first simulation
+     * and job, which need not be the one viewed; any other request's own (the viewed) dataset.
+     */
+    @Test
+    public void theFunctionsAreCheckedAgainstTheRequestsFirstDataset() {
+        org.vcell.api.dto.exports.TableExportRequest table = new org.vcell.api.dto.exports.TableExportRequest(
+                List.of(new org.vcell.api.dto.exports.TableSimulation("2002", List.of(3, 4), "other", null, null),
+                        new org.vcell.api.dto.exports.TableSimulation("1001", List.of(0), "viewed", null, null)),
+                List.of("Ca"), 0, 1, null, org.vcell.api.dto.exports.TableDataType.VARIABLES, null, false,
+                org.vcell.api.dto.exports.CsvLayout.VAR_TIME_VAL, null, null);
+        VCSimulationDataIdentifier checked = ExportsV2Facade.checkedDataset(table, SIM);
+        assertEquals("2002", checked.getSimulationKey().toString());
+        assertEquals(3, checked.getJobIndex());
+        assertSame(SIM, ExportsV2Facade.checkedDataset(new Object(), SIM), "control: another request, the viewed dataset");
+    }
+
+    /**
+     * Every function is sent only while the request stays within the server's body limit: otherwise the export carries
+     * only the functions it uses, as before. Control: a small list is sent whole.
+     */
+    @Test
+    public void functionsTheExportDoesNotUseNeverPushItOverTheBodyLimit() throws Exception {
+        Fake fake = new Fake();
+        List<Boolean> asked = new ArrayList<>();
+        String huge = "Ca" + " + Ca".repeat(60_000);   // about 300 KB
+        ExportsV2Facade facade = new ExportsV2Facade(fake.client(), (id, oc, names, every) -> {
+            asked.add(every);
+            return every ? List.of(new FunctionDefinition("f", "Ca*2", null, null), new FunctionDefinition("big", huge, null, null))
+                    : List.of(new FunctionDefinition("f", "Ca*2", null, null));
+        }, () -> true, clock::get);
+        facade.makeRemoteFile(new OutputContext(new AnnotatedFunction[0]), ucd(SIM, "Ca", "f"));
+        assertEquals(List.of(true, false), asked);
+        assertEquals(List.of("f"), ((VolumeExportRequest) fake.bodies.get(0)).functions().stream()
+                .map(FunctionDefinition::name).toList());
+
+        asked.clear();
+        ExportsV2Facade small = new ExportsV2Facade(fake.client(), (id, oc, names, every) -> {
+            asked.add(every);
+            return List.of(new FunctionDefinition("f", "Ca*2", null, null), new FunctionDefinition("g", "Ca*3", null, null));
+        }, () -> true, clock::get);
+        small.makeRemoteFile(new OutputContext(new AnnotatedFunction[0]), ucd(SIM, "Ca", "f"));
+        assertEquals(List.of(true), asked, "control");
+        assertEquals(2, ((VolumeExportRequest) fake.bodies.get(1)).functions().size());
+    }
 
     @Test
     public void anExportSendsItsRequestWithTheFunctionsItUsesAndAFreshKey() throws Exception {

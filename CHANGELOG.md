@@ -67,8 +67,9 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
     INFO, below the desktop's WARN root logger, so they never appeared).
   - Exports over `/api/v2` (`vcell.desktop.dataV2.exports`) carry every user function, as RPC's do, so a CSV's header
     lists the same variables and functions as RPC's (a function no exported variable used was missing; the exported
-    values were already the same). If the server would refuse one of them, the export still carries only the functions
-    it uses, as before. (exports design §6, "As built")
+    values were already the same). If the server would refuse one of them, if one uses a function defined after it, or
+    if all of them would take the request over the server's size limit, the export still carries only the functions it
+    uses, as before. (exports design §6, "As built")
 
 ### Notes for API consumers
 - `/api/v2` time series and region statistics (`.../time-series/query`, `.../region-statistics/query`, for simulation
