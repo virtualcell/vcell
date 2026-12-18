@@ -511,7 +511,8 @@ the dataset (names, sizes, mesh, window) before any block is read.
 | series / regions per request | 64 | D16 | as built: `413 request-too-large` (TS-6) |
 | points per series | 65,536 (FB's index limit) | time series | as built: `413 request-too-large` (TS-6) |
 | `vcell.api.data.field-max-values` (FM, reused) | 2²⁴ | result values (points × times, summed) | `413 too-large`, pointing to the ASCII export; checked from the request before reading |
-| `vcell.api.data.timeseries-max-work` (new) | 2²⁷ values read (1 GB of float64; ~10 s on dev storage at FM §7.4's rates, to be measured) | work: Σ over series of times × (points on the indexed path, elements of the kind on the special path) × (1 + function arguments) | `413 too-large` with "ask for fewer times or a smaller region": **checked before reading**, using DSI's own path predicate (made callable, step 2) |
+| `vcell.api.data.timeseries-max-work` (new) | 2²⁷ values read (1 GB of float64; ~10 s on dev storage at FM §7.4's rates, to be measured) | work: Σ over series of times × (points on the indexed path, elements of the kind on the special path) × (1 + function arguments). _As built from 2026-12-17 (§7.3):_ the indexed path is measured in the 8 KB pages it reads (1,024 values: the file's headers, a page per ~60 stored variables, and a page per point not in the previous page; a function's arguments at most two pages per point; crossings two passes more), never more than the whole-field measure; the special path, and field data (whose zips are compressed, so a point read inflates the file before it), are whole fields | `413 too-large` with "ask for fewer times or a smaller region": **checked before reading**, using DSI's own path predicate (made callable, step 2) |
+| `vcell.api.data.time-series.max-times` (new, 2026-12-18) | 512 saved times. _Decided 2026-12-18 (lead architect): 512 saved-time files per request_ | time series and region statistics, simulation results and field data (a line scan reads one time; post-processing reads one HDF5 file, so it has no per-time files and no such cap) | counted after the window's `every` (every 10th of 3,001 times is 301 and passes), for every caller; above it `413 too-large` with the extension member `maxTimes` (the cap), **checked before reading**. Each saved time is a file the indexed path opens; a file not read before took 25-35 ms on dev (§7.3), so 512 stay inside the 30 s storage timeout cold. Over this and another cap, this one answers, so a client learns how to split |
 | RPC's `MAX_MEM_USAGE` (20 MB rule) | unchanged, same code | indexed path | `413 too-large` with RPC's text |
 | `vcell.api.data.json-max-values` (FM-2) | 100,000 | JSON forms | `413` naming Arrow; line scan `400 too-many` |
 | `vcell.api.data.inflight-bytes` (FM §4.3) | as `rest-data` | reservation | 16 × result values (RPC's own estimate: result array and the per-time buffer) × (1 + function arguments), plus one block (8 × elements × (1 + arguments)) on the special path and for D4, plus one Arrow batch; `503` when none free |
@@ -534,7 +535,9 @@ the dataset (names, sizes, mesh, window) before any block is read.
   `VOLUME` selection with a membrane variable or the reverse), `not-spatial`, `unsupported-variable` (post-processing
   per VD-5, contour), `too-many`, `expression-rejected`, `duplicate` (FM §2.6 for functions).
 - `not-found` 404 (no such simulation or not readable, job index, `meshId`); `no-results` 404 (DM-7); `mesh-changed`
-  409 (P-2); `too-large` 413 (§5.2); `not-authenticated` 401 where anonymous reads are off; `too-many-requests` 429;
+  409 (P-2); `too-large` 413 (§5.2; for the saved-time cap with the extension member `maxTimes`, the most saved
+  times one request may read, so a client can size its windows; the problem's only time-series member, a documented
+  addition to these transitional operations approved by the lead architect 2026-12-18); `not-authenticated` 401 where anonymous reads are off; `too-many-requests` 429;
   `service-unavailable` 503 + `Retry-After`; `406`; `411` / `415` as #8.
 - `internal-error` 500: a stored block or function that fails to read or evaluate (FM-19's rule: a stored function's
   failure is the server's), logged with the dataset; never a partial body.
@@ -618,13 +621,23 @@ frame.
     differ from TS-7 (b)).
   - _No points:_ a series or a region-variable statistic of no index is answered here (RPC's empty answer); v2
     requires at least one index.
-- **Windows (TS-5):** about 2²⁵ values read per window and at most 2²² result values; a whole job above 2³⁰ values
+- **Windows (TS-5):** about 2²⁵ values read per window, at most 2²² result values and, from 2026-12-17, at most 512
+  saved-time files (a series reads each saved time's file once, a series with crossings three times; §7.3: a file not
+  read before took 25-35 ms on dev, so 512 stay inside the 30 s storage timeout cold); a whole job above 2³⁰ values
   read is refused before any request ("Job too large … Choose fewer datapoints or times", in values read, not RPC's
-  bytes). "Values read" is the server's measure (`TimeSeriesReader`): each series' whole array, and each function
-  argument's, per time, **even for a few points** (RPC's indexed read also inflates each file up to its last index).
-  So §1.4's "C1: points × times" understates the work; a one-point plot of a 500,000-element mesh over 3,001 times
-  (1.5·10⁹ values) is refused locally, where RPC would read the same 12 GB against its 120 s timeout. `DATA_PROGRESS` events go to `ClientServerManager`'s `AsynchMessageManager` for background jobs only;
-  cancelling (the task's thread interrupted) stops between windows with `UserCancelException`.
+  bytes). "Values read" is the server's measure (`TimeSeriesReader`, §5.2): pages around the points where the facade
+  can tell the server reads by its indexed path (finite-volume simulation results, not field data; each series at most 20 % of its kind's elements and
+  10,000 points; a function without `vc…` calls, at most 10,000 points × its symbols: the server's limits, applied
+  more strictly), otherwise each series' whole array and each function argument's per time. If the first window still
+  answers `413` (the server's path decided otherwise), the job is sent again in windows sized by whole fields. The
+  512 files a window also keep it within the server's saved-time cap (§5.2, 512 by default), which the facade's
+  windows therefore never meet; if a site lowers the cap and a window answers `413` with `maxTimes`, the job
+  is sent again in windows of at most that many saved times (not to RPC, not by whole fields).
+  _Before 2026-12-17_ every series counted its whole array per time even for a few points ("RPC's indexed read also
+  inflates each file up to its last index", which was true of the read and is fixed, §7.3), so a few-point plot of
+  a large mesh was split into many windows. `DATA_PROGRESS` events go to `ClientServerManager`'s
+  `AsynchMessageManager` for background jobs only; cancelling (the task's thread interrupted) stops between windows
+  with `UserCancelException`.
 - **Tests:** `SimulationDataV2FacadeTest` (fakes: the switch off, TS-2 refused before any request but the
   description, other formats on RPC, windows with local progress and equal to one window, cancel between windows,
   job too large before any query with its control, only the needed functions sent, a line scan's samples,
@@ -638,6 +651,10 @@ frame.
 
 As NS-6 / FM §7.4: the switch ships only after §7.3's dev measurement meets the budget (v2 p50 and p95 ≤ RPC, gzip
 bytes ≤ 1.1 × RPC, per size class) and a dev soak. Release timing is TS-9.
+
+_2026-12-17:_ the soak's three findings (§7.3) are fixed in #2617 (the read path, the measure, the windows); the gate
+still needs the re-measurement after the next dev release (§7.3's list) and the signed-in comparison with RPC. The
+read-path fix is in code RPC shares, so it makes RPC's time series cheaper too: the comparison is with that RPC.
 
 ---
 
@@ -718,6 +735,50 @@ whole time window.
    (1 s apart; each read about 2.7·10⁷ values by the estimate above, about 210 MB, so some 26 D-20 tokens per request by the "1 per 8 MB read" rule),
    13 of 14 requests were `429 too-many-requests`. A signed-out desktop splitting a large plot into 24 windows would
    be throttled the same way. The limiter worked as designed (D20-4, D20-6); the measurement stopped there.
+
+**Causes, from the code and 13 more anonymous requests on dev (2026-12-18 UTC, 8.3.15.01; fixed in #2617):**
+
+1. _The estimate (finding 1) was not the read._ `TimeSeriesReader.plan` charged every series its whole array per
+   saved time whatever path the controller took, but six points take the **indexed** path (far under 20 % of the
+   elements and 10,000), which reads only the requested elements. The read did, however, cost more than points:
+   commons-compress's stream over a stored zip entry has no `skip`, so `SimDataReader`'s skips to a block and to an
+   element **read every byte before it** (and `DataSet.getData`, the special path, read the file up to its block).
+   Measured cold, three points × three saved times of 260475134 (a 10-million-element mesh): `Bleach`, the file's
+   first block, 0.23 s; `G_actin`, behind 80 MB of `Bleach` per file, 2.1 s; warm 0.27 s. So the cost of a point
+   read grew with its variable's place in the file, not with the mesh or the points. RPC runs the same code, so it
+   paid the same.
+2. _The cold `503` (finding 2) was the walk, not the window._ For each series of each request the reader visited
+   **every saved time of the run**, not just the window: it opened every zip of the results on the way, and opening
+   a zip (commons-compress's default) reads the local header of every entry in it, one random read per saved time.
+   On 22402940 that is 2 × 3,001 random reads before the window's own data, which outlasted the 30 s storage worker
+   timeout (`DataStorageWorkers`, DM-9; not the queue wait, and not D-20) on cold storage; the abandoned read warmed
+   it, hence 15.7 s and then 0.2 s. Measured: the first request on 260475134 (301 saved times), three points × three
+   times, took 7.2 s; a new cold window right after, 0.23 s. A window of one saved time on 22402940 cost ~0.1 s more
+   than on a 21-time dataset, warm, every time.
+3. _The `429`s (finding 3) followed from finding 1._ The D-20 debit is 1 token and 1 per 8 MB **read**
+   (`countRead`), taken from the same estimate: each ~126-time window was charged as ~270 MB (~33 tokens) against a
+   burst of 120 and 3 a second. Windows are separate requests and each is charged; nothing is wrong with the
+   limiter.
+
+**Fix (no change to the API, the caps or D-20):** in `vcell-core`, shared with RPC: a stored entry's skip seeks
+(`SimDataZip`), zips open without reading every local header, and the reader stops at the window's last saved time
+and opens no zip for a time not asked for (nor copies a Chombo file out for one); the values are unchanged (bit for
+bit, `SimDataReadCostTest`, against the saved files read without the zip). In `vcell-rest`: the controller's path is
+decided first and the indexed path is measured in the pages it reads (§5.2's row), which is also what D-20 debits. In
+the facade: windows sized by the same measure, and by at most 512 saved-time files each (cold storage, above).
+
+| C1 (2 variables × 3 points, whole window) | estimate before → after (values read) | requests per plot before → after | tokens per window before → after |
+|---|---|---|---|
+| 22402940:0, 3,001 times | 796,171,302 → 12,292,096 (under the signed-out 33,554,432) | ~24 → 12 (512 files each) | ~33 → ~2 |
+| 260475134:0, 301 times | 6,058,826,592 → 1,232,896 | 301 → 2 | ~20 → ~1 |
+| 148580126:0, 21 times | (served) → 86,016 | 1 → 1 | 1 → 1 |
+
+**Not re-measured** (the fix needs a release): after the next dev release, on the same three datasets signed out,
+cold then warm, one plot each through the facade's windows: requests per plot (expected 12, 2, 1), server time per
+window cold (expected well under 30 s: 512 files at the 25-35 ms per cold file measured here) and warm, no `429`, and
+the `413` count (expected none). Cold storage still costs ~30 ms per saved-time file read: a cold plot of 3,001 times
+of two variables is about 6,000 files, a few minutes however it is windowed (RPC's 120 s timeout would not hold it
+either).
 
 **Still to measure** (needs a signed-in session, see the plan §5.1 (a)): RPC D16/D4 against v2 per §7.3, which needs
 a harness kind for D16 and D4 (to add to `LiveThinV2SoakMeasurementTest`: the facade's mapper on one side, RPC

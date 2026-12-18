@@ -16,6 +16,7 @@ public class ProblemException extends RuntimeException {
     private final String detail;
     private final List<FieldError> errors;
     private final String cursor;
+    private final Integer maxTimes;
 
     public ProblemException(ProblemType type, String detail) {
         this(type, detail, null, null);
@@ -30,11 +31,26 @@ public class ProblemException extends RuntimeException {
     }
 
     private ProblemException(ProblemType type, String detail, List<FieldError> errors, Throwable cause, String cursor) {
+        this(type, detail, errors, cause, cursor, null);
+    }
+
+    private ProblemException(ProblemType type, String detail, List<FieldError> errors, Throwable cause, String cursor,
+                             Integer maxTimes) {
         super(type.slug() + (detail == null ? "" : ": " + detail), cause);
         this.type = type;
         this.detail = detail;
         this.errors = errors == null ? List.of() : List.copyOf(errors);
         this.cursor = cursor;
+        this.maxTimes = maxTimes;
+    }
+
+    /**
+     * {@code 413 too-large} for a time-series or region-statistics query that would read more saved times than one
+     * request may, with that most as the problem's {@code maxTimes} extension member
+     * (docs/api-v2-time-series-design.md §5.2).
+     */
+    public static ProblemException tooManyTimes(String detail, int maxTimes) {
+        return new ProblemException(ProblemType.TOO_LARGE, detail, null, null, null, maxTimes);
     }
 
     /**
@@ -60,5 +76,10 @@ public class ProblemException extends RuntimeException {
     /** The {@code cursor} extension member, for {@code cursor-expired}; otherwise null. */
     public String cursor() {
         return cursor;
+    }
+
+    /** The {@code maxTimes} extension member, for {@link #tooManyTimes}; otherwise null. */
+    public Integer maxTimes() {
+        return maxTimes;
     }
 }

@@ -41,7 +41,8 @@ class Problem(BaseModel):
     errors: Optional[List[FieldError]] = Field(default=None, description="For a failed validation: one entry per invalid field.")
     cursor: Optional[StrictStr] = Field(default=None, description="For cursor-expired (410) only: a cursor at the head of the event log. Re-read the resources you follow, then poll again with this cursor as 'after'.")
     reason: Optional[StrictStr] = Field(default=None, description="For too-many-requests (429) only: which of the caller's anonymous limits was reached: 'rate' (the short-term rate), 'hourly' (the hourly allowance) or 'concurrency' (too many requests in progress at once). Wait Retry-After seconds and retry, or sign in.")
-    __properties: ClassVar[List[str]] = ["type", "title", "status", "detail", "instance", "requestId", "errors", "cursor", "reason"]
+    max_times: Optional[StrictInt] = Field(default=None, description="For too-large (413) from a time-series or region-statistics query only, when it would read more saved times than one request may: the most saved times one request may read, counted after the window's 'every'. Split the window into requests of at most this many saved times.", alias="maxTimes")
+    __properties: ClassVar[List[str]] = ["type", "title", "status", "detail", "instance", "requestId", "errors", "cursor", "reason", "maxTimes"]
 
     model_config = {
         "populate_by_name": True,
@@ -111,7 +112,8 @@ class Problem(BaseModel):
             "requestId": obj.get("requestId"),
             "errors": [FieldError.from_dict(_item) for _item in obj.get("errors")] if obj.get("errors") is not None else None,
             "cursor": obj.get("cursor"),
-            "reason": obj.get("reason")
+            "reason": obj.get("reason"),
+            "maxTimes": obj.get("maxTimes")
         })
         return _obj
 

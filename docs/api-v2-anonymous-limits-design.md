@@ -240,6 +240,7 @@ pod-wide permit:
 | secondary-storage workers | 4 | taken within the 4 above | — |
 | JSON values per response | 100,000 (FM-2) | unchanged | — |
 | field size | 2²⁴ values (`field-max-values`) | unchanged; an anonymous read larger than its byte share is `413 too-large` with "sign in to read fields this large" | — |
+| saved times per time-series or region-statistics request | 512 (`time-series.max-times`; _decided 2026-12-18 (lead architect): 512 saved-time files per request_; time-series design §5.2) | unchanged; above it `413 too-large` with `maxTimes` | — |
 
 - **What 96 MB admits, and the gap against 8.1 guests.** FM §4.3's reservation counts `8 × values` for the field
   **and** its masks, a 16 MB Arrow batch buffer per stream, and, while a function of k arguments is evaluated, k + 1

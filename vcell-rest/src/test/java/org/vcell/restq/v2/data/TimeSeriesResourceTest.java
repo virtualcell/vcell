@@ -603,8 +603,8 @@ public class TimeSeriesResourceTest {
         DatasetInfo info = info(sim);
         int n = info.times().size();
         TimeSeriesQuery q = pointsOf("0", all(info), "C_cyt", 0, 1, 2, 3);
-        // the read is n times x 10,201 elements (the whole variable each time)
-        long read = (long) n * 10_201;
+        // the indexed read: n times x (the headers' page and the page of the four points), not the whole variable
+        long read = (long) n * cbit.vcell.simdata.SimDataReader.valuesRead(new int[]{0, 1, 2, 3});
         storage.refuseTimeSeriesReads = true;
         store.setTimeSeriesLimitsForTesting(1L << 24, read - 1, 100_000L);
         FieldValuesResourceTest.assertProblem(post(Caller.BOB, sim, "time-series", JSON, q), 413, ProblemType.TOO_LARGE);
@@ -638,9 +638,11 @@ public class TimeSeriesResourceTest {
         KeyValue sim = simulation(DatasetInfoResourceTest.Reach.OTHER_PUBLIC);
         DatasetInfo info = info(sim);
         int n = info.times().size();
-        long one = (long) n * 10_201;   // one series of C_cyt: its whole field at every time
+        long one = (long) n * 10_201;   // one whole region of C_cyt: its whole field at every time
+        // one series of one point of C_cyt: its pages at every time (the indexed path)
+        long onePoint = (long) n * cbit.vcell.simdata.SimDataReader.valuesRead(new int[]{1});
         storage.refuseTimeSeriesReads = true;
-        store.setTimeSeriesLimitsForTesting(1L << 24, one, 100_000L);
+        store.setTimeSeriesLimitsForTesting(1L << 24, onePoint, 100_000L);
         TimeSeriesQuery twice = new TimeSeriesQuery("0", all(info), List.of(
                 new TimeSeriesRequest("C_cyt", new IndexPoints(IndexPoints.KIND, List.of(1), null)),
                 new TimeSeriesRequest("C_cyt", new IndexPoints(IndexPoints.KIND, List.of(2), null))), null);
@@ -658,6 +660,96 @@ public class TimeSeriesResourceTest {
         storage.refuseTimeSeriesReads = false;
         post(Caller.ANONYMOUS, sim, "region-statistics", JSON, new RegionStatisticsQuery("0", all(info), whole.subList(0, 1),
                 null)).then().statusCode(200);
+        assertReservationsReleased();
+    }
+
+    /**
+     * The work of a time series is measured by the path the controller reads it by (design §5.2, as amended
+     * 2026-12-17): a few points take the indexed path, which reads a page around them in each saved time's file, so
+     * a request of four points over every time is within a cap far below the variable's whole field at every time.
+     * Negative control: before 2026-12-17 the same request was measured as whole fields (n x 10,201) and refused at
+     * this cap. Control of the measure: 2,100 points (over 20 % of 10,201) take the special path and are measured, and
+     * refused, as whole fields; and the indexed read is still refused one value below its measure.
+     */
+    @Test
+    public void aFewPointsAreMeasuredByThePagesTheyRead() throws Exception {
+        KeyValue sim = simulation(DatasetInfoResourceTest.Reach.OTHER_PUBLIC);
+        DatasetInfo info = info(sim);
+        int n = info.times().size();
+        long pages = (long) n * cbit.vcell.simdata.SimDataReader.valuesRead(new int[]{0, 50, 5050, 10_200});
+        long whole = (long) n * 10_201;
+        assertTrue(pages < whole / 2, pages + " against " + whole);
+        TimeSeriesQuery few = pointsOf("0", all(info), "C_cyt", 0, 50, 5050, 10_200);
+        store.setTimeSeriesLimitsForTesting(1L << 24, pages, 100_000L);
+        TimeSeries ts = timeSeries(sim, JSON, few);
+        assertEquals(n, ts.timeIndexes().size());
+        // the special path: more than 20 % of the elements, measured as whole fields
+        Integer[] many = new Integer[2_100];
+        for (int i = 0; i < many.length; i++) {
+            many[i] = i;
+        }
+        int reads = storage.timeSeriesReads.get();
+        storage.refuseTimeSeriesReads = true;
+        store.setTimeSeriesLimitsForTesting(1L << 24, whole - 1, 100_000L);
+        FieldValuesResourceTest.assertProblem(post(Caller.BOB, sim, "time-series", ARROW, pointsOf("0", all(info), "C_cyt",
+                many)), 413, ProblemType.TOO_LARGE);
+        store.setTimeSeriesLimitsForTesting(1L << 24, pages - 1, 100_000L);
+        Response refused = post(Caller.BOB, sim, "time-series", JSON, few);
+        FieldValuesResourceTest.assertProblem(refused, 413, ProblemType.TOO_LARGE);
+        assertTrue(refused.asString().contains("reads about " + pages + " values"), refused.asString());
+        assertEquals(reads, storage.timeSeriesReads.get(), "nothing read past the work cap");
+        storage.refuseTimeSeriesReads = false;
+        assertReservationsReleased();
+    }
+
+    @ConfigProperty(name = "vcell.api.data.time-series.max-times")
+    int configuredMaxTimes;
+
+    /**
+     * The saved-time cap (design §5.2; decided 2026-12-18 by the lead architect: 512 saved-time files per request): a
+     * time series or region statistics reads at most that many saved times, counted after the window's {@code every}.
+     * A window of exactly the cap is answered; one more is {@code 413 too-large} with the cap as {@code maxTimes},
+     * before anything is read; the same window with a stride under the cap is answered. The fixture has a few saved
+     * times, so the cap is lowered to its count: the boundary is the setting's, whatever its value.
+     */
+    @Test
+    public void aWindowOverTheSavedTimeCapIs413WithTheCap() throws Exception {
+        assertEquals(512, configuredMaxTimes, "the decided default (2026-12-18)");
+        KeyValue sim = simulation(DatasetInfoResourceTest.Reach.OTHER_PUBLIC);
+        DatasetInfo info = info(sim);
+        int n = info.times().size();
+        assertTrue(n >= 3, n + " saved times: the fixture needs a window that a stride brings under the cap");
+        TimeSeriesQuery whole = pointsOf("0", all(info), "C_cyt", 0, 50);
+        RegionStatisticsQuery regions = regionOf("0", all(info), "C_cyt", 5000, 5100);
+        // at the cap: answered
+        store.setTimeSeriesLimitsForTesting(1L << 24, 1L << 27, 100_000L, n);
+        assertEquals(n, timeSeries(sim, JSON, whole).timeIndexes().size());
+        post(Caller.ANONYMOUS, sim, "region-statistics", JSON, regions).then().statusCode(200);
+        // one saved time over it: 413 too-large with the cap, nothing read, for signed-in and anonymous callers alike
+        int reads = storage.timeSeriesReads.get();
+        storage.refuseTimeSeriesReads = true;
+        store.setTimeSeriesLimitsForTesting(1L << 24, 1L << 27, 100_000L, n - 1);
+        for (Caller caller : List.of(Caller.BOB, Caller.ANONYMOUS)) {
+            Response refused = post(caller, sim, "time-series", ARROW, whole);
+            FieldValuesResourceTest.assertProblem(refused, 413, ProblemType.TOO_LARGE);
+            refused.then().body("maxTimes", org.hamcrest.Matchers.equalTo(n - 1));
+            assertTrue(refused.asString().contains("reads " + n + " saved times"), refused.asString());
+            Response statistics = post(caller, sim, "region-statistics", JSON, regions);
+            FieldValuesResourceTest.assertProblem(statistics, 413, ProblemType.TOO_LARGE);
+            statistics.then().body("maxTimes", org.hamcrest.Matchers.equalTo(n - 1));
+        }
+        assertEquals(reads, storage.timeSeriesReads.get(), "nothing read past the saved-time cap");
+        storage.refuseTimeSeriesReads = false;
+        // the same window read every 2nd time: ceil(n / 2) saved times, under the cap
+        TimeWindow strided = new TimeWindow(0, n - 1, 2);
+        assertEquals((n + 1) / 2, timeSeries(sim, JSON, pointsOf("0", strided, "C_cyt", 0, 50)).timeIndexes().size());
+        post(Caller.BOB, sim, "region-statistics", JSON, regionOf("0", strided, "C_cyt", 5000, 5100))
+                .then().statusCode(200);
+        // other caps' 413s carry no maxTimes: a client re-splits by it only for this cap
+        store.setTimeSeriesLimitsForTesting(1L << 24, 1L, 100_000L, n);
+        Response work = post(Caller.BOB, sim, "time-series", JSON, whole);
+        FieldValuesResourceTest.assertProblem(work, 413, ProblemType.TOO_LARGE);
+        work.then().body("$", org.hamcrest.Matchers.not(org.hamcrest.Matchers.hasKey("maxTimes")));
         assertReservationsReleased();
     }
 

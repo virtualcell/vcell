@@ -87,6 +87,11 @@ public class ProblemResponses {
             return Response.fromResponse(of(si.type(), si.detail(), si.errors(), si.getCause()))
                     .header("WWW-Authenticate", SignInRequiredException.CHALLENGE).build();
         }
+        if (e instanceof ProblemException pe && pe.maxTimes() != null) {
+            String requestId = requestId(routingContext);
+            log(pe.type().status(), pe.type().slug(), requestId, pe.getCause());
+            return build(ProblemMapper.tooManyTimes(pe.detail(), pe.maxTimes(), path(), requestId));
+        }
         if (e instanceof ProblemException pe) {
             return of(pe.type(), pe.detail(), pe.errors(), pe.getCause(), pe.cursor());
         }
