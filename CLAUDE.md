@@ -215,7 +215,7 @@ npm run build_prod # Production build
 
 GitHub Actions, split by concern:
 
-- **`ci.yml`** (fast lane, ~4 min) — every push to any branch (so it runs on PRs): `build` (compile + Docker image test + Python package tests), `CI-Test-group-Fast` (JUnit class-level parallel, sharded core/other), `CI-Test-group-Quarkus`, and `api-contract`.
+- **`ci.yml`** (fast lane, ~4 min) — every push to any branch (so it runs on PRs): `build` (compile + Docker image test + Python package tests), `CI-Test-group-Fast` (JUnit class-level parallel, sharded core/other), `CI-Test-group-Quarkus` (a gate over five shards: three of the default-profile classes and two of the `@TestProfile` classes, split by `tools/quarkus-test-shard.sh`), and `api-contract`.
 - **`regression.yml`** (~9 min) — heavy integration suites (MathGen/SBML/SEDML_*/BSTS), sharded, aggregated into `regression-gate`. Runs **nightly** on master, on manual **`workflow_dispatch`** (any ref; `include-slow` adds the slow cases), and as the **gate in `tools/release/release-and-deploy.sh`**, which runs it on the exact commit it is about to tag and refuses to tag unless it passes. It does **not** run on pull requests.
 - **`cd.yml`** — Docker push to `ghcr.io` on release.
 - **`codeql-analysis.yml`** — security scan on push/PR to `master`.
