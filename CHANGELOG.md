@@ -55,6 +55,21 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   it had one a person can read, and otherwise the server's words or RPC's wording for the same case. Meshes with
   contour elements or without regions, and contour variables, stay on RPC. (#2608; 3D viewer data design §10)
 
+### Fixed
+- Desktop (found in the signed-in soak, 2026-12-18):
+  - Time Plot window: deselecting every Y-axis variable sent a time series of no variables, which RPC failed with an
+    index out of bounds, and then the plot threw a `NullPointerException`. Nothing is sent now and the plot is empty.
+    Such a request is refused with one clear message: by the desktop before any request (over `/api/v2` or RPC), and
+    by the data server (`DataSetControllerImpl`).
+  - Export panel: switching the format (CSV to HDF5) with a variable selected made the variable list throw a
+    `NullPointerException` on every repaint; the list's check boxes are now rebuilt when it draws a row it has none for.
+  - `-Dvcell.desktop.dataV2.timing=true` now shows its per-call timing lines: they are logged at WARN (they were at
+    INFO, below the desktop's WARN root logger, so they never appeared).
+  - Exports over `/api/v2` (`vcell.desktop.dataV2.exports`) carry every user function, as RPC's do, so a CSV's header
+    lists the same variables and functions as RPC's (a function no exported variable used was missing; the exported
+    values were already the same). If the server would refuse one of them, the export still carries only the functions
+    it uses, as before. (exports design §6, "As built")
+
 ### Notes for API consumers
 - `/api/v2` time series and region statistics (`.../time-series/query`, `.../region-statistics/query`, for simulation
   results and field data): a window of more than 512 saved times (after `every`) is now `413 too-large`, and that
