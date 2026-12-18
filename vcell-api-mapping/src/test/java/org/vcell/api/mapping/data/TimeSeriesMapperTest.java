@@ -371,4 +371,28 @@ public class TimeSeriesMapperTest {
         assertEquals("cbit.vcell.simdata.SpatialSelection$SSHelper.initializeValues_VOLUMEREGION Unsupported VariableType="
                 + VariableType.VOLUME.getTypeName(), e.getMessage());
     }
+
+    /**
+     * The indexed path's measure per saved time (design §5.2, 2026-12-17): a stored variable's headers' page and its
+     * points' pages; a function's arguments at most two pages per point each; two passes more for crossings; never
+     * more than the whole-field measure.
+     */
+    @Test
+    public void indexedReadsAreMeasuredInPages() {
+        long page = cbit.vcell.simdata.SimDataReader.PAGE_VALUES;
+        assertEquals(2 * page, TimeSeriesMapper.indexedValuesReadPerTime(new int[]{0, 10, 50}, 132_651, new long[0], 0));
+        assertEquals(4 * page, TimeSeriesMapper.indexedValuesReadPerTime(new int[]{0, 50_000, 132_000}, 132_651,
+                new long[0], 0));
+        // a function of two arguments at three points: the headers' page and at most 2 x 3 pages of each argument
+        assertEquals(page + 2 * 6 * page, TimeSeriesMapper.indexedValuesReadPerTime(new int[]{0, 10, 50}, 132_651,
+                new long[]{132_651, 132_651}, 0));
+        // crossings: two passes more, each the headers' page and at most two pages per crossing of the variable
+        assertEquals(2 * page + 2 * (page + 2 * page), TimeSeriesMapper.indexedValuesReadPerTime(new int[]{5}, 132_651,
+                new long[0], 1));
+        // a small mesh: never more than the whole field (and its arguments')
+        assertEquals(8, TimeSeriesMapper.indexedValuesReadPerTime(new int[]{1}, 8, new long[0], 0));
+        assertEquals(24, TimeSeriesMapper.indexedValuesReadPerTime(new int[]{1}, 8, new long[]{8, 8}, 0));
+        assertEquals(0, TimeSeriesMapper.crossingCount(null));
+        assertEquals(2, TimeSeriesMapper.crossingCount(new int[]{-1, 4, -1, 0}));
+    }
 }

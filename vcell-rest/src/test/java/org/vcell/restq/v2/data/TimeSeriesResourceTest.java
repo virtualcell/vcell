@@ -603,8 +603,8 @@ public class TimeSeriesResourceTest {
         DatasetInfo info = info(sim);
         int n = info.times().size();
         TimeSeriesQuery q = pointsOf("0", all(info), "C_cyt", 0, 1, 2, 3);
-        // the read is n times x 10,201 elements (the whole variable each time)
-        long read = (long) n * 10_201;
+        // the indexed read: n times x (the headers' page and the page of the four points), not the whole variable
+        long read = (long) n * cbit.vcell.simdata.SimDataReader.valuesRead(new int[]{0, 1, 2, 3});
         storage.refuseTimeSeriesReads = true;
         store.setTimeSeriesLimitsForTesting(1L << 24, read - 1, 100_000L);
         FieldValuesResourceTest.assertProblem(post(Caller.BOB, sim, "time-series", JSON, q), 413, ProblemType.TOO_LARGE);
@@ -638,9 +638,11 @@ public class TimeSeriesResourceTest {
         KeyValue sim = simulation(DatasetInfoResourceTest.Reach.OTHER_PUBLIC);
         DatasetInfo info = info(sim);
         int n = info.times().size();
-        long one = (long) n * 10_201;   // one series of C_cyt: its whole field at every time
+        long one = (long) n * 10_201;   // one whole region of C_cyt: its whole field at every time
+        // one series of one point of C_cyt: its pages at every time (the indexed path)
+        long onePoint = (long) n * cbit.vcell.simdata.SimDataReader.valuesRead(new int[]{1});
         storage.refuseTimeSeriesReads = true;
-        store.setTimeSeriesLimitsForTesting(1L << 24, one, 100_000L);
+        store.setTimeSeriesLimitsForTesting(1L << 24, onePoint, 100_000L);
         TimeSeriesQuery twice = new TimeSeriesQuery("0", all(info), List.of(
                 new TimeSeriesRequest("C_cyt", new IndexPoints(IndexPoints.KIND, List.of(1), null)),
                 new TimeSeriesRequest("C_cyt", new IndexPoints(IndexPoints.KIND, List.of(2), null))), null);
@@ -658,6 +660,45 @@ public class TimeSeriesResourceTest {
         storage.refuseTimeSeriesReads = false;
         post(Caller.ANONYMOUS, sim, "region-statistics", JSON, new RegionStatisticsQuery("0", all(info), whole.subList(0, 1),
                 null)).then().statusCode(200);
+        assertReservationsReleased();
+    }
+
+    /**
+     * The work of a time series is measured by the path the controller reads it by (design §5.2, as amended
+     * 2026-12-17): a few points take the indexed path, which reads a page around them in each saved time's file, so
+     * a request of four points over every time is within a cap far below the variable's whole field at every time.
+     * Negative control: before 2026-12-17 the same request was measured as whole fields (n x 10,201) and refused at
+     * this cap. Control of the measure: 2,100 points (over 20 % of 10,201) take the special path and are measured, and
+     * refused, as whole fields; and the indexed read is still refused one value below its measure.
+     */
+    @Test
+    public void aFewPointsAreMeasuredByThePagesTheyRead() throws Exception {
+        KeyValue sim = simulation(DatasetInfoResourceTest.Reach.OTHER_PUBLIC);
+        DatasetInfo info = info(sim);
+        int n = info.times().size();
+        long pages = (long) n * cbit.vcell.simdata.SimDataReader.valuesRead(new int[]{0, 50, 5050, 10_200});
+        long whole = (long) n * 10_201;
+        assertTrue(pages < whole / 2, pages + " against " + whole);
+        TimeSeriesQuery few = pointsOf("0", all(info), "C_cyt", 0, 50, 5050, 10_200);
+        store.setTimeSeriesLimitsForTesting(1L << 24, pages, 100_000L);
+        TimeSeries ts = timeSeries(sim, JSON, few);
+        assertEquals(n, ts.timeIndexes().size());
+        // the special path: more than 20 % of the elements, measured as whole fields
+        Integer[] many = new Integer[2_100];
+        for (int i = 0; i < many.length; i++) {
+            many[i] = i;
+        }
+        int reads = storage.timeSeriesReads.get();
+        storage.refuseTimeSeriesReads = true;
+        store.setTimeSeriesLimitsForTesting(1L << 24, whole - 1, 100_000L);
+        FieldValuesResourceTest.assertProblem(post(Caller.BOB, sim, "time-series", ARROW, pointsOf("0", all(info), "C_cyt",
+                many)), 413, ProblemType.TOO_LARGE);
+        store.setTimeSeriesLimitsForTesting(1L << 24, pages - 1, 100_000L);
+        Response refused = post(Caller.BOB, sim, "time-series", JSON, few);
+        FieldValuesResourceTest.assertProblem(refused, 413, ProblemType.TOO_LARGE);
+        assertTrue(refused.asString().contains("reads about " + pages + " values"), refused.asString());
+        assertEquals(reads, storage.timeSeriesReads.get(), "nothing read past the work cap");
+        storage.refuseTimeSeriesReads = false;
         assertReservationsReleased();
     }
 

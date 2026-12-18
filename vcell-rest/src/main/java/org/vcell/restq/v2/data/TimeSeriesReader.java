@@ -399,20 +399,26 @@ public final class TimeSeriesReader {
      */
     private long plan(ResolvedDataset dataset, Prepared p, TimeSeriesJobSpec spec, List<String> variables, int times,
                       ByteReservations.Reservation reservation) throws DataAccessException {
-        // per series, not per distinct variable: the controller reads each series' variable itself (no block cache)
-        long perTime = 0;
-        for (String name : variables) {
-            perTime = saturatingAdd(perTime, valuesReadPerTime(p, FieldValuesMapper.variableOf(p.info, name)));
-        }
-        Set<String> distinct = new LinkedHashSet<>(variables);
-        long read = saturatingMultiply(perTime, times);
-        requireWorkWithin(read, dataset.share());
+        // the controller's path first (metadata only, nothing read): the work is measured by the path it takes
         DatasetStorage.TimeSeriesPlan plan;
         try {
             plan = storage.get().timeSeriesPlan(dataset.dataIdentifier(), spec, times, p.functions);
         } catch (DatasetStorage.ClientFunctionException e) {
             throw invalid(List.of(ClientFunctions.notEvaluable("functions", e.getMessage())));
         }
+        // per series, not per distinct variable: the controller reads each series' variable itself (no block cache).
+        // The special path reads whole fields; the indexed path pages around the requested elements (design §5.2)
+        long wholePerTime = 0;
+        long perTime = 0;
+        for (int i = 0; i < variables.size(); i++) {
+            DatasetVariable v = FieldValuesMapper.variableOf(p.info, variables.get(i));
+            long whole = valuesReadPerTime(p, v);
+            wholePerTime = saturatingAdd(wholePerTime, whole);
+            perTime = saturatingAdd(perTime, plan.special() ? whole : indexedValuesReadPerTime(p, v, spec, i));
+        }
+        Set<String> distinct = new LinkedHashSet<>(variables);
+        long read = saturatingMultiply(perTime, times);
+        requireWorkWithin(read, dataset.share());
         if (!plan.special() && plan.memory() > DataSetControllerImpl.MAX_TIME_SERIES_MEMORY) {
             boolean functions = false;
             for (String name : distinct) {
@@ -422,12 +428,11 @@ public final class TimeSeriesReader {
                     DataSetControllerImpl.timeSeriesTooLargeMessage(functions, plan.memory()));
         }
         // the special path holds a whole field per variable at a time besides the answer; the indexed path RPC's estimate
-        p.planMemory = plan.special() ? 8 * perTime : plan.memory();
+        p.planMemory = plan.special() ? saturatingMultiply(8, wholePerTime) : plan.memory();
         p.planMemory = saturatingAdd(p.planMemory, resamplingBytes(dataset, p, distinct));
         return read;
     }
 
-    /** The values one saved time of {@code v} reads: its whole block, and for a function each argument's block. */
     /**
      * FM-8: the elements of {@code v} with no value on Chombo results, at {@code time}: a stored variable's sentinel in
      * its stored values (read from storage, a new array), a function's NaN in its field values (D15, whose arguments'
@@ -474,6 +479,24 @@ public final class TimeSeriesReader {
         return saturatingMultiply(8, values);
     }
 
+    /**
+     * The values one saved time of series {@code i} ({@code v}) reads on the controller's indexed path: pages around its
+     * points (and a function's arguments' and the crossings'), {@link TimeSeriesMapper#indexedValuesReadPerTime}. On
+     * Chombo results the indexed read copies each saved time's whole HDF5 file and reads the variable's whole dataset
+     * ({@code ChomboSimDataReader}): counted, as before, as one whole field, which is less than that copy (design §7.3).
+     */
+    private static long indexedValuesReadPerTime(Prepared p, DatasetVariable v, TimeSeriesJobSpec spec, int i) {
+        if (p.info.format() != ResultsFormat.FINITE_VOLUME) {
+            return valuesReadPerTime(p, v);
+        }
+        int whole = Math.max(TimeSeriesMapper.arraySize(p.mesh, v.kind()), 0);
+        long[] arguments = v.function() ? FieldReader.argumentSizes(p.info, v, p.mesh, whole) : new long[0];
+        int[][] crossings = spec.getCrossingMembraneIndices();
+        int crossed = crossings == null || i >= crossings.length ? 0 : TimeSeriesMapper.crossingCount(crossings[i]);
+        return TimeSeriesMapper.indexedValuesReadPerTime(spec.getIndices()[i], whole, arguments, crossed);
+    }
+
+    /** The values one saved time of {@code v} reads: its whole block, and for a function each argument's block. */
     private static long valuesReadPerTime(Prepared p, DatasetVariable v) {
         int whole = Math.max(TimeSeriesMapper.arraySize(p.mesh, v.kind()), 0);
         long read = whole;

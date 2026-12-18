@@ -313,6 +313,76 @@ public final class TimeSeriesMapper {
     }
 
     /**
+     * The values one series reads from storage per saved time on the controller's <b>indexed</b> path
+     * ({@code SimulationData.getSimDataTimeSeries0}, which reads only the requested elements of each saved time's file),
+     * as pages of {@link cbit.vcell.simdata.SimDataReader#PAGE_VALUES} (design §5.2, as amended 2026-12-17):
+     * <ul>
+     * <li>a stored variable: one pass over the file, its headers' page and a page per index the previous page does not
+     * hold ({@link cbit.vcell.simdata.SimDataReader#valuesRead}), exact;</li>
+     * <li>a function: one pass reading every argument at each point (twice for a membrane function's volume arguments,
+     * near and far), at most two pages per point per argument and never more than the argument's array and a page;</li>
+     * <li>membrane crossings: two passes more (the inside and the outside values), each at most two pages per crossing
+     * per argument (the variable itself for a stored one).</li>
+     * </ul>
+     * Elements close together share a page, so a series of a few points reads a few pages per time whatever the mesh's
+     * size. The special path (whole fields) is {@code arraySize} and the arguments' sizes per time instead, and the
+     * indexed measure is never more than that (on a small mesh a page is more than the file holds).
+     *
+     * @param points        the series' element indices
+     * @param arraySize     the size of its variable's array
+     * @param argumentSizes for a function, the size of each array it reads (as the special path counts them); empty
+     *                      for a stored variable
+     * @param crossings     the series' membrane crossings (0 for none)
+     */
+    public static long indexedValuesReadPerTime(int[] points, long arraySize, long[] argumentSizes, int crossings) {
+        long page = cbit.vcell.simdata.SimDataReader.PAGE_VALUES;
+        long read;
+        long[] crossed;
+        if (argumentSizes.length == 0) {
+            read = cbit.vcell.simdata.SimDataReader.valuesRead(points);
+            crossed = new long[]{arraySize};
+        } else {
+            read = page + pagesAtMost(2L * points.length, argumentSizes);
+            crossed = argumentSizes;
+        }
+        if (crossings > 0) {
+            long pass = saturatingAdd(page, pagesAtMost(2L * crossings, crossed));
+            read = saturatingAdd(read, saturatingAdd(pass, pass));
+        }
+        // never more than the whole-field measure: on a small mesh a page holds more than the file has
+        long whole = Math.max(arraySize, 0);
+        for (long a : argumentSizes) {
+            whole = saturatingAdd(whole, Math.max(a, 0));
+        }
+        return Math.min(read, Math.max(whole, 1));
+    }
+
+    /** At most {@code indexes} pages of each array, and never more than the array and one page. */
+    private static long pagesAtMost(long indexes, long[] sizes) {
+        long page = cbit.vcell.simdata.SimDataReader.PAGE_VALUES;
+        long values = 0;
+        for (long size : sizes) {
+            values = saturatingAdd(values, Math.min(indexes > Long.MAX_VALUE / page ? Long.MAX_VALUE : indexes * page,
+                    Math.max(size, 0) + page));
+        }
+        return values;
+    }
+
+    private static long saturatingAdd(long a, long b) {
+        long r = a + b;
+        return r < 0 ? Long.MAX_VALUE : r;
+    }
+
+    /** The crossings of a series ({@code -1} marks a point without one), as the controller counts them. */
+    public static int crossingCount(int[] crossingMembraneIndices) {
+        int n = 0;
+        for (int i = 0; crossingMembraneIndices != null && i < crossingMembraneIndices.length; i++) {
+            n += crossingMembraneIndices[i] != -1 ? 1 : 0;
+        }
+        return n;
+    }
+
+    /**
      * The errors of one variable of a query against the dataset's view {@code info} (with the query's functions added):
      * {@code not-spatial}, {@code unsupported-variable} (a format or a kind without element values here: contour,
      * post-processing), {@code unknown-name}. Null when the variable is served.
