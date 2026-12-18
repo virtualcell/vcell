@@ -443,15 +443,18 @@ Open:
 
 ## 12. Phase 4 plan: named and record versions (2026-12-17; waits on #2542)
 
-**Not started. Nothing here is built until [#2542](https://github.com/virtualcell/vcell/pull/2542) is approved
-and merged, and its DDL and fill are applied.** Every step needs a version's name to be stored.
+**Not started. Nothing here is built until [#2542](https://github.com/virtualcell/vcell/pull/2542) is merged.**
+Every step needs a version's name to be stored. The column is applied (2026-12-18, `nvarchar2(255)`).
 
 ### 12.1 The model
 
 - **A version is named when it has a name, and a record version when it has none.** The name lives in
   `vc_softwareversion.givenName` and can change after the save: renamed, or removed (the version becomes a record
-  version). Existing versions get a generated label from a one-time fill (`Saved YYYY-MM-DD HH24:MI`); the desktop
-  chooses the name it suggests for new versions and need not match it.
+  version). The desktop chooses the name it suggests for a new version. Names are Unicode (`nvarchar2` on Oracle),
+  always bound, never escaped: up to 255 UTF-16 units, which is Java's `String.length()`.
+- **Versions saved before names are kept, by key** (decided 2026-12-18, instead of filling generated names): a
+  version whose key is below the first key the release with names issues is never pruned, and shows no name (Version
+  History shows its date, styled as not chosen). The cutoff is one number, recorded at that release.
 - **A save never changes a stored version.** Every save inserts a new version row with a new key
   (`DbDriver.updateVersionable`); what users saw as overwriting was the client deleting the previous version after a
   plain Save (`DeleteOldDocument`). What can change about a version is its name, its access and curation, and whether
@@ -471,12 +474,11 @@ and merged, and its DDL and fill are applied.** Every step needs a version's nam
 **A. Server: write, read and rename names** (vcell-server, vcell-rest)
 - v1 save (`saveBioModel`, `saveMathModel` and their Save As forms): an optional `givenName`, threaded through
   `ServerDocumentManager` and `DBTopLevel` to `DbDriver.insertSoftwareVersion`
-  (`SoftwareVersionTable.getSQLValueList(KeyValue, KeyFactory, String)`). Refuse a name over 255 bytes once escaped
-  (`400`); blank is no name.
+  (bound with `SoftwareVersionTable.bindGivenName`). Refuse a name over 255 UTF-16 units (`400`); blank is no name.
 - Read: the info queries already `LEFT OUTER JOIN` `vc_softwareversion`; add `givenName` to `BioModelInfo` and
   `MathModelInfo` and the v1 DTOs. Adding a field is safe on the RPC wire (`docs/rpc-wire-compatibility.md`, "Safe
   without a forced update"); accept it in `RpcWireCompatibilityTest` per that policy.
-- Rename (name, rename, remove a name): `SoftwareVersionTable.getSQLGivenNameUpdate`. Owner only; refused on Published
+- Rename (name, rename, remove a name): `SoftwareVersionTable.getSQLGivenNameUpdate`, bound the same way. Owner only; refused on Published
   and Archived versions; a version with no `vc_softwareversion` row (saved before 2005) can't be named. **Decide
   first:** a new `/api/v2` operation designed to [`docs/api-style-guide.md`](api-style-guide.md) (preferred: it is a
   new capability, and transitional operations must not be extended), or a v1 stopgap tracked by #2541.
@@ -484,7 +486,7 @@ and merged, and its DDL and fill are applied.** Every step needs a version's nam
 
 **B. Desktop: names on save**
 - **Save New Version** asks for a name (an `LWDialog`): pre-filled with the client's suggestion, selected and
-  focused; capped by escaped UTF-8 bytes as typed. Clearing it saves a record version.
+  focused; capped at 255 characters (`String.length()`) as typed. Clearing it saves a record version.
 - **Save As** asks for the version name beside the model name.
 - **Plain Save** saves a record version and **no longer deletes the previous version**; thinning (E) takes its place.
 
@@ -501,8 +503,9 @@ prompt in `CheckBeforeDelete`, on Save and on Run)
 - After each save, thin the branch's record versions by age: group neighbours closer than a window that grows with
   age (everything from the last day; one per hour for a week; one per day for a month; one per week for a year; one
   per month after) and keep the latest of each group. No maximum count.
-- Never deleted: named versions, Latest, Published and Archived versions, branch points, versions a test suite
-  references. A delete the server refuses is skipped and logged, not shown.
+- Never deleted: named versions, versions saved before names (key below the cutoff), Latest, Published and Archived
+  versions, branch points, versions a test suite references. **Its own PR and review** (the lead architect's ask): it
+  deletes versions on the shared database. A delete the server refuses is skipped and logged, not shown.
 - Pure function from (versions, now) to the versions to delete, unit-tested on its own.
 
 **F. Version History** (`VersionHistoryDialog`)
