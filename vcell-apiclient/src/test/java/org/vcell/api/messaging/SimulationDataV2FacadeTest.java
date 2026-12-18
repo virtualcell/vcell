@@ -2137,6 +2137,91 @@ public class SimulationDataV2FacadeTest {
         assertEquals(3, v2.timeSeriesQueries.size(), "a window of 8 values read holds one time of one point");
     }
 
+    /** A 100 x 100 mesh of one compartment, cyt: large enough that a page (1,024 values) is less than a field. */
+    static CartesianMesh largeMesh() throws Exception {
+        CompartmentSubdomainInfo cyt = new CompartmentSubdomainInfo("cyt", 0);
+        SubdomainInfo subdomains = new SubdomainInfo(new CompartmentSubdomainInfo[]{cyt}, new MembraneSubdomainInfo[0]);
+        return CartesianMeshFactory.create(new ISize(100, 100, 1), new Origin(0, 0, 0), new Extent(10, 10, 1),
+                List.of(new CartesianMeshFactory.VolumeRegion(0, 0, 100.0, "cyt")), List.of(), new int[10_000],
+                new MembraneElement[0], new int[0], subdomains);
+    }
+
+    /**
+     * Design §6.2 as amended 2026-12-17: a time plot of a few points is sized by the pages the server reads around
+     * them (its indexed path, TimeSeriesMapper.indexedValuesReadPerTime), not by whole fields: with a window of 10,000
+     * values read, three points of a 10,000-element variable over three times are one request (2 x 1,024 values a
+     * time). Negative control: before, each time counted the whole field, so the same plot was three requests.
+     */
+    @Test
+    public void aFewPointsOfALargeMeshAreOneWindow() throws Exception {
+        serveMesh(largeMesh(), "mv-large");
+        serveTimeSeries();
+        SimulationDataV2Facade f = timeSeriesFacade();
+        f.setTimeSeriesWorkForTesting(10_000, 1L << 30);
+        int[] indices = {1, 6, 1};
+        org.vcell.util.document.TSJobResultsNoStats r =
+                (org.vcell.util.document.TSJobResultsNoStats) f.getTimeSeriesValues(null, ID, points(indices, BACKGROUND));
+        assertEquals(1, v2.timeSeriesQueries.size(), "one window: 3 x 2,048 values read");
+        assertArrayEquals(new double[]{100, 101, 102}, r.getTimesAndValues(0)[1]);
+        // the control: more than 20 % of the elements is read by whole fields (the server's special path), a time a window
+        v2.timeSeriesQueries.clear();
+        int[] many = new int[2_001];
+        for (int i = 0; i < many.length; i++) {
+            many[i] = i;
+        }
+        f.setTimeSeriesWorkForTesting(10_000 + 2 * 1024, 1L << 30);
+        f.getTimeSeriesValues(null, ID, points(many, BACKGROUND));
+        assertEquals(3, v2.timeSeriesQueries.size(), "a window per time for 2,001 of 10,000 elements");
+        assertEquals(List.of(), rpc.calls);
+    }
+
+    /**
+     * Windows also hold at most {@code WINDOW_TIME_FILES} saved-time files (dev, 2026-12-17: a file not read before
+     * takes 25-35 ms, so a window of a few points over thousands of times would outlast the 30 s storage timeout
+     * cold). With two files a window, three times of one series are two requests.
+     */
+    @Test
+    public void aWindowHoldsAtMostItsFiles() throws Exception {
+        serveMesh(largeMesh(), "mv-large");
+        serveTimeSeries();
+        SimulationDataV2Facade f = timeSeriesFacade();
+        f.setTimeSeriesFilesForTesting(2);
+        org.vcell.util.document.TSJobResultsNoStats r =
+                (org.vcell.util.document.TSJobResultsNoStats) f.getTimeSeriesValues(null, ID, points(new int[]{7}, BACKGROUND));
+        assertEquals(2, v2.timeSeriesQueries.size(), "times 0-1, then time 2");
+        assertArrayEquals(new double[]{700, 701, 702}, r.getTimesAndValues(0)[1]);
+        assertEquals(512, SimulationDataV2Facade.WINDOW_TIME_FILES);
+    }
+
+    /**
+     * Where the facade counts pages but the server reads by whole fields (its path decided by its own predicate), the
+     * first window answers 413 too-large: the job is then sent again in windows sized by whole fields, and answered.
+     * The fake server refuses any window of more than one time.
+     */
+    @Test
+    public void aFirstWindowRefused413IsSentAgainByWholeFields() throws Exception {
+        serveMesh(largeMesh(), "mv-large");
+        serveTimeSeries();
+        java.util.function.Function<Object, Reply> serve = v2.timeSeries;
+        v2.timeSeries = q -> {
+            org.vcell.api.dto.data.TimeSeriesQuery query = (org.vcell.api.dto.data.TimeSeriesQuery) q;
+            return query.window().toTimeIndex() > query.window().fromTimeIndex()
+                    ? Reply.fail(problem(413, "too-large")) : serve.apply(q);
+        };
+        SimulationDataV2Facade f = timeSeriesFacade();
+        f.setTimeSeriesWorkForTesting(10_000, 1L << 30);
+        org.vcell.util.document.TSJobResultsNoStats r =
+                (org.vcell.util.document.TSJobResultsNoStats) f.getTimeSeriesValues(null, ID, points(new int[]{1, 6}, BACKGROUND));
+        assertEquals(4, v2.timeSeriesQueries.size(), "the refused window, then a window per time");
+        assertArrayEquals(new double[]{100, 101, 102}, r.getTimesAndValues(0)[1]);
+        assertArrayEquals(new double[]{600, 601, 602}, r.getTimesAndValues(0)[2]);
+        // a second 413 (a single time too large) is the failure it was
+        v2.timeSeries = q -> Reply.fail(problem(413, "too-large"));
+        v2.timeSeriesQueries.clear();
+        assertThrows(DataAccessException.class, () -> f.getTimeSeriesValues(null, ID, points(new int[]{1}, BACKGROUND)));
+        assertEquals(2, v2.timeSeriesQueries.size(), "the paged window, then the first whole-field window");
+    }
+
     /** Review finding 2: a cancel during a request (the thread interrupted) is a cancel, not a failure. */
     @Test
     public void aCancelDuringARequestIsACancel() throws Exception {

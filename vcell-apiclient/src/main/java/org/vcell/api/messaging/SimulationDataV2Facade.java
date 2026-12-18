@@ -1819,6 +1819,137 @@ public final class SimulationDataV2Facade {
      */
     public static final long JOB_MAX_WORK = 1L << 30;
 
+    /**
+     * The saved-time files one window reads at most (each series reads each saved time's file once, a crossing series
+     * three times): measured on dev (2026-12-17), a file not read before took 25-35 ms, so a window of 512 stays well
+     * inside the server's 30 s storage timeout on a cold result, and takes well under a second warm. A time series of
+     * a few points reads a few pages per file, so this, not {@link #WINDOW_WORK}, sizes its windows.
+     */
+    static final long WINDOW_TIME_FILES = 512;
+
+    /**
+     * A D16 job's measure, per saved time (design §6.2): the most values one query reads ({@code query}), the most result
+     * values one query answers ({@code result}), the values every query reads ({@code job}), the most saved-time files
+     * one query reads ({@code files}), and whether a function is read.
+     */
+    record Work(long query, long result, long job, long files, boolean functions) {
+    }
+
+    /**
+     * The work of {@code queries} per saved time, as the server measures it (TimeSeriesReader): a query the server reads
+     * by its indexed path ({@link #indexedPath}, and {@code pages}) by the pages around its points
+     * ({@link TimeSeriesMapper#indexedValuesReadPerTime}); otherwise each series' whole array and each function
+     * argument's (at most the largest) per time. A series split over several queries is read by each of them.
+     */
+    private static Work workOf(List<Query> queries, DatasetInfo info, OutputContext outputContext, String[] names,
+                               VariableKind[] kinds, int[][] indices, int[][] crossings, CartesianMesh mesh,
+                               boolean pages) {
+        long work = 0;
+        long result = 0;
+        long job = 0;
+        long files = 0;
+        boolean hasFunctions = false;
+        long largest = Math.max(1, Math.max(mesh.getNumVolumeElements(), mesh.getNumMembraneElements()));
+        for (Query q : queries) {
+            boolean indexed = pages && !q.regionStatistics()
+                    && indexedPath(info, outputContext, names, kinds, indices, mesh, q);
+            long queryWork = 0;
+            long queryResult = 0;
+            long queryFiles = 0;
+            for (Piece piece : q.pieces()) {
+                int v = piece.variable();
+                long size = Math.max(1, TimeSeriesMapper.arraySize(mesh, kinds[v]));
+                int arguments = arguments(info, outputContext, names[v]);
+                hasFunctions |= arguments > 0;
+                int crossed = q.regionStatistics() || crossings == null || crossings[v] == null ? 0
+                        : TimeSeriesMapper.crossingCount(crossings[v]);
+                if (indexed) {
+                    long[] argumentSizes = new long[functionOf(info, outputContext, names[v]) == null ? 0 : arguments];
+                    java.util.Arrays.fill(argumentSizes, largest);
+                    queryWork += TimeSeriesMapper.indexedValuesReadPerTime(
+                            java.util.Arrays.copyOfRange(indices[v], piece.from(), piece.to()), size, argumentSizes,
+                            crossed);
+                } else {
+                    queryWork += size + arguments * largest;
+                }
+                queryFiles += crossed > 0 ? 3 : 1;
+                queryResult += piece.regionStatistics() ? TimeSeriesMapper.STATISTIC_COLUMNS.size() : piece.to() - piece.from();
+            }
+            job += queryWork;
+            work = Math.max(work, queryWork);
+            result = Math.max(result, queryResult);
+            files = Math.max(files, queryFiles);
+        }
+        return new Work(work, result, job, files, hasFunctions);
+    }
+
+    /**
+     * {@code window}'s {@code total} saved times in windows within the values read ({@link #WINDOW_WORK}), the result
+     * values and the saved-time files ({@link #WINDOW_TIME_FILES}) a window aims at.
+     */
+    private List<TimeWindow> slicesOf(TimeWindow window, int total, Work work) {
+        long perWindow = Math.min(total, Math.min(windowWork / Math.max(1, work.query()),
+                WINDOW_RESULT_VALUES / Math.max(1, work.result())));
+        perWindow = Math.min(perWindow, windowFiles / Math.max(1, work.files()));
+        return TimeSeriesMapper.slices(window, (int) Math.max(1, perWindow));
+    }
+
+    /**
+     * Whether the server reads query {@code q} by the controller's indexed path, as far as the facade can tell; false
+     * when it cannot (the server's own predicate, {@code DataSetControllerImpl.isSpecialTimeSeriesPath}, decides). Only
+     * finite-volume results; a whole-field read is taken when any series has more points than 20 % of its kind's
+     * elements or 10,000, or is a function using a gradient, field data or another of VCell's {@code vc} functions, an
+     * expression not parsed, or more than 10,000 points times its symbols (the server's limits, applied here to every
+     * kind and every symbol, so stricter).
+     * A wrong answer costs a 413 on the first window, after which the job is sized by whole fields.
+     */
+    static boolean indexedPath(DatasetInfo info, OutputContext outputContext, String[] names, VariableKind[] kinds,
+                               int[][] indices, CartesianMesh mesh, Query q) {
+        if (info.format() != ResultsFormat.FINITE_VOLUME) {
+            return false;
+        }
+        for (Piece piece : q.pieces()) {
+            int v = piece.variable();
+            int points = piece.to() - piece.from();   // the controller decides on each series it is sent
+            long elements = TimeSeriesMapper.arraySize(mesh, kinds[v]);
+            if (elements < 0 || points > 0.2 * elements || points > 10_000) {
+                return false;
+            }
+            String expression = functionOf(info, outputContext, names[v]);
+            if (expression != null) {
+                try {
+                    cbit.vcell.parser.Expression e = new cbit.vcell.parser.Expression(expression);
+                    String[] symbols = e.getSymbols();
+                    int n = Math.max(1, symbols == null ? 0 : symbols.length);
+                    if ((long) n * points > 10_000) {
+                        return false;
+                    }
+                    for (cbit.vcell.parser.FunctionInvocation invocation : e.getFunctionInvocations(null)) {
+                        String name = invocation.getFunctionName();
+                        // vcGrad, vcField and VCell's other whole-field functions (vcConv, vcProject); field(...)
+                        String lower = name == null ? "" : name.toLowerCase(java.util.Locale.ROOT);
+                        if (lower.startsWith("vc") || lower.startsWith("field")) {
+                            return false;
+                        }
+                    }
+                } catch (ExpressionException | RuntimeException e) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /** The expression of {@code name} if it is a function (the dataset's or the caller's), else null. */
+    private static String functionOf(DatasetInfo info, OutputContext outputContext, String name) {
+        DatasetVariable v = FieldValuesMapper.variableOf(info, name);
+        if (v != null) {
+            return v.function() ? (v.expression() == null ? "" : v.expression()) : null;
+        }
+        AnnotatedFunction f = outputContext == null ? null : outputContext.getOutputFunction(name);
+        return f == null || f.getExpression() == null ? null : f.getExpression().infix();
+    }
+
     private volatile BooleanSupplier timeSeriesEnabled =
             () -> Boolean.parseBoolean(System.getProperty(TIME_SERIES_PROPERTY, "false"));
 
@@ -1833,6 +1964,12 @@ public final class SimulationDataV2Facade {
 
     private volatile long windowWork = WINDOW_WORK;
     private volatile long jobMaxWork = JOB_MAX_WORK;
+    private volatile long windowFiles = WINDOW_TIME_FILES;
+
+    /** For tests: another number of saved-time files per window. */
+    void setTimeSeriesFilesForTesting(long files) {
+        windowFiles = files;
+    }
 
     /** For tests: other window and job sizes (values read). */
     void setTimeSeriesWorkForTesting(long window, long job) {
@@ -1912,37 +2049,14 @@ public final class SimulationDataV2Facade {
             kinds[v] = kindOf(info, outputContext, names[v]);
         }
         List<Query> queries = queriesOf(spec, indices, kinds, functions);
-        long work = 0;
-        long result = 0;
-        boolean hasFunctions = false;
-        long jobWork = 0;
-        long largest = Math.max(1, Math.max(mesh.getNumVolumeElements(), mesh.getNumMembraneElements()));
-        for (Query q : queries) {
-            long queryWork = 0;
-            long queryResult = 0;
-            for (Piece piece : q.pieces()) {
-                int v = piece.variable();
-                long size = Math.max(1, TimeSeriesMapper.arraySize(mesh, kinds[v]));
-                int arguments = arguments(info, outputContext, names[v]);
-                hasFunctions |= arguments > 0;
-                // the server's measure (TimeSeriesReader): the whole array of each series and of each function
-                // argument (at most the largest) per time, whichever path it reads by; even an indexed read inflates
-                // the file up to its last index. A series split over several queries is read by each of them.
-                queryWork += size + arguments * largest;
-                queryResult += piece.regionStatistics() ? TimeSeriesMapper.STATISTIC_COLUMNS.size() : piece.to() - piece.from();
-            }
-            jobWork += queryWork;
-            work = Math.max(work, queryWork);
-            result = Math.max(result, queryResult);
-        }
+        int[][] crossings = spec.getCrossingMembraneIndices();
         int every = TimeSeriesMapper.every(window);
         int total = (window.toTimeIndex() - window.fromTimeIndex()) / every + 1;
-        if (jobWork * total > jobMaxWork) {
-            throw new DataAccessException(jobTooLargeMessage(hasFunctions, jobWork * total, jobMaxWork));
+        // the server's measure where the facade can tell its path; whole fields where it cannot, or after a 413 (below)
+        Work estimate = workOf(queries, info, outputContext, names, kinds, indices, crossings, mesh, true);
+        if (estimate.job() * total > jobMaxWork) {
+            throw new DataAccessException(jobTooLargeMessage(estimate.functions(), estimate.job() * total, jobMaxWork));
         }
-        int perWindow = (int) Math.max(1, Math.min(total, Math.min(windowWork / Math.max(1, work),
-                WINDOW_RESULT_VALUES / Math.max(1, result))));
-        List<TimeWindow> slices = TimeSeriesMapper.slices(window, perWindow);
         // per query, its answer in each window
         List<List<TimeSeries>> series = new ArrayList<>();
         List<List<RegionStatistics>> regions = new ArrayList<>();
@@ -1950,13 +2064,14 @@ public final class SimulationDataV2Facade {
             series.add(new ArrayList<>());
             regions.add(new ArrayList<>());
         }
+        List<TimeWindow> slices = slicesOf(window, total, estimate);
         int sent = 0;
-        int requests = slices.size() * queries.size();
+        boolean wholeFields = false;
         for (int i = 0; i < slices.size(); i++) {
             TimeWindow slice = slices.get(i);
             for (int q = 0; q < queries.size(); q++) {
                 if (Thread.currentThread().isInterrupted()) {
-                    trace.done("cancelled after " + sent + " of " + requests + " requests");
+                    trace.done("cancelled after " + sent + " of " + slices.size() * queries.size() + " requests");
                     throw org.vcell.util.UserCancelException.CANCEL_GENERIC;
                 }
                 Query query = queries.get(q);
@@ -1972,8 +2087,7 @@ public final class SimulationDataV2Facade {
                     } else {
                         SimulationDataClient.Answer<TimeSeries> answer = v2.query(key.fieldData(), key.id(),
                                 key.jobIndex(), SimulationDataClient.TIME_SERIES,
-                                query.timeSeriesQuery(names, indices, spec.getCrossingMembraneIndices(), slice, meshId,
-                                        functions),
+                                query.timeSeriesQuery(names, indices, crossings, slice, meshId, functions),
                                 ArrowStream.MEDIA_TYPE, TimeSeriesMapper::timeSeriesFromArrow);
                         trace.request(answer.wireBytes());
                         requireTimes(info, slice, answer.body().timeIndexes(), answer.body().times(), key);
@@ -1981,17 +2095,37 @@ public final class SimulationDataV2Facade {
                     }
                 } catch (ApiException e) {
                     if (Thread.currentThread().isInterrupted()) {
-                        trace.done("cancelled during request " + (sent + 1) + " of " + requests);
+                        trace.done("cancelled during request " + (sent + 1) + " of " + slices.size() * queries.size());
                         throw org.vcell.util.UserCancelException.CANCEL_GENERIC;
+                    }
+                    if (e.getCode() == 413 && i == 0 && !wholeFields) {
+                        // the server read a query by whole fields where the facade counted pages (its path decided
+                        // otherwise): the job again in windows sized by whole fields, as before 2026-12-17. Every window
+                        // is as large as the first, so only the first can find this out
+                        wholeFields = true;
+                        estimate = workOf(queries, info, outputContext, names, kinds, indices, crossings, mesh, false);
+                        if (estimate.job() * total > jobMaxWork) {
+                            trace.done("refused: too large by whole fields after a 413");
+                            throw new DataAccessException(jobTooLargeMessage(estimate.functions(),
+                                    estimate.job() * total, jobMaxWork));
+                        }
+                        slices = slicesOf(window, total, estimate);
+                        series.forEach(List::clear);
+                        regions.forEach(List::clear);
+                        i = -1;
+                        break;
                     }
                     throw failure("Reading the time series of " + String.join(", ", names) + " of " + describe(key)
                             + " failed", e);
                 }
                 sent++;
             }
-            progress(spec, id, 100.0 * (i + 1) / slices.size());
+            if (i >= 0) {
+                progress(spec, id, 100.0 * (i + 1) / slices.size());
+            }
         }
-        trace.done(slices.size() + " window(s) x " + queries.size() + " quer" + (queries.size() == 1 ? "y" : "ies"));
+        trace.done(slices.size() + " window(s) x " + queries.size() + " quer" + (queries.size() == 1 ? "y" : "ies")
+                + (wholeFields ? ", sized by whole fields after a 413" : ""));
         // each query's windows joined, then each variable's pieces joined in the request's order
         List<TimeSeriesPart> seriesParts = new ArrayList<>();
         List<org.vcell.api.dto.data.RegionStatisticsValues> statisticsOf =
