@@ -725,6 +725,32 @@ a harness kind for D16 and D4 (to add to `LiveThinV2SoakMeasurementTest`: the fa
 fixture with crossings; then the desktop through the debug bridge. Until then the §6.4 gate is **not met** for the
 time-series switch.
 
+**Signed-in desktop, RPC side (measured 2026-12-18 on Alpha_Version_8.3.15_build_01 (8.3.15.01)).** A soak client
+built from master, signed in, driven through the debug bridge with `vcell.desktop.dataV2.timeSeries` off; wall time is
+bridge click to plot shown, server time from Loki. The v2 side waits for #2617 (not on dev): **pending**.
+
+| Result | Plot | Reps | RPC wall | Server |
+|---|---|---|---|---|
+| 148580126:0 (64×20, 21 times) | Ca_cytosol at 3 points (indices 734, 941, 325), all times | 3 | 814 / 689 / 651 ms | `getTimeSeriesValues` 186 ms |
+| | then add Buffer_cytosol (2 variables × 3 points) | 3 | 591 / 588 / 609 ms | 16 + 117 ms |
+| 22402940:0 (3D, 3,001 times) | Ca at 3 points (indices 520, 1300, 2080), all times | **1** (not retried) | **timed out** at 30.0 s (`RuntimeException: Read timed out`) | the api's `/api/v0/rpc` ran 120,011 ms (its RPC timeout) |
+| 260475134:0 (3D, 301 times) | G_actin at 3 points, slice z=78, all times | **1** (not retried) | **timed out** at 30.5 s | the api's `/api/v0/rpc` ran 120,011 ms |
+
+So on RPC the desktop cannot plot 6 points over all times of either large result. The client gives up after about
+30 s, and the data pod keeps reading until the api's 120 s RPC timeout. The 30 s read timeout is set somewhere in the
+client's v0 HTTP stack, not in `VCellApiClient.sendRpcMessage`'s request config. On RPC, a large time plot is a
+failure, not a slow pass, so v2's facade split (#2553) has no working baseline to beat there.
+
+**Found: the desktop sends a time-series request with no variables** (a client bug, on both paths). In the Time Plot
+window, changing the Y-axis variable selection (`PdeTimePlotMultipleVariablesPanel`) passes through an empty
+selection with `getValueIsAdjusting()==false`. `showTimePlot` then builds a `TimeSeriesJobSpec` with 0 variables:
+there is no guard. On RPC, dev's data pod logged `ArrayIndexOutOfBoundsException: Index 0 out of bounds for length 0`
+in `DataSetControllerImpl.getTimeSeriesValues_private` (3 times, 06:26:17-39Z, one per selection change). The client
+then hit `NullPointerException: Cannot read the array length because "plotDatas" is null` at
+`Plot2D.initialize(Plot2D.java:423)`, from `PdeTimePlotMultipleVariablesPanel$2.run(:225)`, which
+`ClientTaskDispatcher` shows as an error dialog. A user reaches it by deselecting every variable. The panel sits above
+the facade, so the v2 path sends the same empty request. Fix: return early on an empty selection.
+
 ---
 
 ## 8. Reconciliation with the time-series plan (P-1 to P-5, §3)
