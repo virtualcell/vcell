@@ -82,16 +82,17 @@ double[] getData(String varName, File zipFile, Double time, SolverDataType solve
 					File pdeFile = new File(fileName);
 					InputStream is = null;
 					long length = 0;
-					org.apache.commons.compress.archivers.zip.ZipFile zipZipFile = null;
+					SimDataZip zipZipFile = null;
 		            
 					if (zipFile == null && !pdeFile.exists()) {
 						throw new FileNotFoundException("file "+fileName+" does not exist");
 					}
 					if (zipFile != null) {
-						zipZipFile = openZipFile(zipFile);
-						java.util.zip.ZipEntry dataEntry = zipZipFile.getEntry(pdeFile.getName());
+						// a stored entry's skip to the block seeks (SimDataZip): only the block is read
+						zipZipFile = SimDataZip.open(zipFile);
+						ZipArchiveEntry dataEntry = zipZipFile.getEntry(pdeFile.getName());
 						length = dataEntry.getSize();
-						is = zipZipFile.getInputStream((ZipArchiveEntry) dataEntry);
+						is = zipZipFile.getInputStream(dataEntry);
 					} else {
 						length = pdeFile.length();
 						is = new FileInputStream(pdeFile);
@@ -226,22 +227,29 @@ int[] getVariableTypeIntegers() {
  * @return java.util.zip.ZipFile
  */
 public static ZipFile openZipFile(File zipFile) throws IOException {
-	for (int i = 0; i < 20; i ++) {
+	for (int i = 1; ; i ++) {
 		try {
-			return new org.apache.commons.compress.archivers.zip.ZipFile(zipFile);
-		} catch (java.util.zip.ZipException ex) {			
-			if (i < 19) {
-				try {
-					System.out.println("<ALERT> Failed reading zip file " + zipFile + ", try again");
-					Thread.sleep(50);
-				} catch (InterruptedException iex) {
-				}
-			} else {
+			// without reading every entry's local header (SimDataZip): one random read per saved time otherwise
+			return SimDataZip.openZipFile(zipFile);
+		} catch (java.util.zip.ZipException ex) {
+			if (i >= ZIP_OPEN_ATTEMPTS) {
 				throw ex;
 			}
+			pauseBeforeZipRetry(zipFile);
 		}
 	}
-	throw new IOException("Opening zip file " + zipFile + " failed");
+}
+
+/** How often {@link #openZipFile} tries a zip that fails to open (one the solver is still writing). */
+static final int ZIP_OPEN_ATTEMPTS = 20;
+
+static void pauseBeforeZipRetry(File zipFile) {
+	try {
+		System.out.println("<ALERT> Failed reading zip file " + zipFile + ", try again");
+		Thread.sleep(50);
+	} catch (InterruptedException iex) {
+		Thread.currentThread().interrupt();
+	}
 }
 
 
@@ -255,7 +263,7 @@ public void read(File file, File zipFile) throws IOException, OutOfMemoryError {
 	
 void read(File file, File zipFile, SolverDataType solverDataType) throws IOException, OutOfMemoryError {
 	
-	ZipFile zipZipFile = null;
+	SimDataZip zipZipFile = null;
 	DataInputStream dataInputStream = null;
 	try{
 		this.fileName = file.getPath();	
@@ -275,9 +283,9 @@ void read(File file, File zipFile, SolverDataType solverDataType) throws IOExcep
 			
 			if (zipFile != null) {
 //				System.out.println("DataSet.read() open " + zipFile + " for " + file.getName());
-				zipZipFile = openZipFile(zipFile);
-				java.util.zip.ZipEntry dataEntry = zipZipFile.getEntry(file.getName());
-				is = zipZipFile.getInputStream((ZipArchiveEntry) dataEntry);
+				zipZipFile = SimDataZip.open(zipFile);
+				ZipArchiveEntry dataEntry = zipZipFile.getEntry(file.getName());
+				is = zipZipFile.getInputStream(dataEntry);
 				length = dataEntry.getSize();
 			} else {		
 				if (!file.exists()){
