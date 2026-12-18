@@ -83,6 +83,11 @@ public abstract class TopLevelWindowManager implements DataJobListenerHolder {
 	private static final LinkedList<WeakReference<TopLevelWindowManager>> allManagers = new LinkedList<>();
 	private static final Object PREFERENCES_WINDOW = "PREFERENCES_WINDOW";
 
+	/** @return whether a child window's context object is the Preferences window's */
+	static boolean isPreferencesWindow(Object childWindowContext) {
+		return PREFERENCES_WINDOW == childWindowContext;
+	}
+
 /**
  * Insert the method's description here.
  * Creation date: (5/24/2004 2:57:35 AM)

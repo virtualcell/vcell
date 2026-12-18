@@ -54,9 +54,6 @@ import org.jdom2.Element;
 import org.vcell.util.*;
 import org.vcell.util.document.*;
 
-import java.text.DateFormat;
-import java.text.ParseException;
-import java.text.SimpleDateFormat;
 import java.util.*;
 
 public class ClientDocumentManager implements DocumentManager{
@@ -2324,28 +2321,28 @@ public VCImage save(VCImage vcImage) throws DataAccessException {
 	}	
 }
 
-// the version time is assumed to be EDT (or whatever locale the user is at) but it really is UTC
-// hence, the apparent time we display in the biomodel nodes is 4 hours in advance
-// we use the converter below to get the current date; used only for display purposes (in the BioModelInfo)
-private static Version convertVersionToLocalTime(Version utcVersion) {
-	Date date = null;
-	if (utcVersion.getDate() != null) {
-		DateFormat dateFormat = new SimpleDateFormat("dd-MMM-yyyy HH:mm:ss");  
-		String strDate = dateFormat.format(utcVersion.getDate());
-		strDate = strDate + " UTC";
-		dateFormat = new SimpleDateFormat("dd-MMM-yyyy HH:mm:ss zzz");
-		try {
-			date = dateFormat.parse(strDate);
-		} catch (ParseException e) {
-			date = null;
-		}
-	} else {
-		date = null;
-	}
-	Version localVersion = new Version(	utcVersion.getVersionKey(), utcVersion.getName(), utcVersion.getOwner(),
-			utcVersion.getGroupAccess(), utcVersion.getBranchPointRefKey(),
-			utcVersion.getBranchID(), date, utcVersion.getFlag(), utcVersion.getAnnot() );
-	return localVersion;
+// VCell's servers all run in America/New_York (vcell-rest/src/main/docker/Dockerfile.jvm, docker/build/Dockerfile-*-dev)
+static final java.time.ZoneId SERVER_TIME_ZONE = java.time.ZoneId.of("America/New_York");
+
+// A saved document's version comes back in its VCML, whose dates are the server's wall time with no zone; reading it
+// took that wall time as this computer's. The cached infos the database lists carry true instants, so the info made
+// after a save must too, or it shows a different time from the same version listed later.
+private static Version convertVersionToLocalTime(Version serverVersion) {
+	Date date = ClientDocumentManager.serverWallTimeToInstant(serverVersion.getDate(), java.time.ZoneId.systemDefault());
+	return new Version(serverVersion.getVersionKey(), serverVersion.getName(), serverVersion.getOwner(),
+			serverVersion.getGroupAccess(), serverVersion.getBranchPointRefKey(),
+			serverVersion.getBranchID(), date, serverVersion.getFlag(), serverVersion.getAnnot());
+}
+
+/**
+ * @param readAsLocal a date read from VCML written by a server, as if its wall time were in <code>localZone</code>
+ * @param localZone   the zone it was read in
+ * @return the instant the server meant, or null for null
+ */
+static Date serverWallTimeToInstant(Date readAsLocal, java.time.ZoneId localZone) {
+	if (null == readAsLocal) return null;
+	java.time.LocalDateTime wallTime = java.time.LocalDateTime.ofInstant(readAsLocal.toInstant(), localZone);
+	return Date.from(wallTime.atZone(SERVER_TIME_ZONE).toInstant());
 }
 /**
  * Insert the method's description here.

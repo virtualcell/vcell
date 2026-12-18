@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
+import org.vcell.util.OperatingSystemInfo;
 
 import javax.swing.*;
 import java.awt.GraphicsEnvironment;
@@ -204,5 +205,49 @@ public class ShortcutsWizardTest {
 
 		Assertions.assertEquals(1, closingEvents.size(), "the panel's window was asked to close, as its close button would");
 		frame.dispose();
+	}
+
+	@Test
+	public void testUndoAndRedoKeyStrokes() {
+		KeyStroke undo = ShortcutsWizard.keyStrokeFor(ShortcutsWizard.Shortcut.UNDO);
+		KeyStroke redo = ShortcutsWizard.keyStrokeFor(ShortcutsWizard.Shortcut.REDO);
+		int menuModifier = ShortcutsWizardTest.heldKeys(ShortcutsWizard.keyStrokeFor(ShortcutsWizard.Shortcut.SAVE));
+
+		Assertions.assertEquals(KeyEvent.VK_Z, undo.getKeyCode());
+		Assertions.assertEquals(menuModifier, ShortcutsWizardTest.heldKeys(undo));
+		Assertions.assertEquals(KeyEvent.VK_Z, redo.getKeyCode());
+		Assertions.assertEquals(menuModifier | InputEvent.SHIFT_DOWN_MASK, ShortcutsWizardTest.heldKeys(redo), "Redo adds Shift");
+
+		List<KeyStroke> redoKeyStrokes = ShortcutsWizard.keyStrokesFor(ShortcutsWizard.Shortcut.REDO);
+		Assertions.assertEquals(redo, redoKeyStrokes.get(0), "the accelerator comes first");
+		if (OperatingSystemInfo.getInstance().isMac()) {
+			Assertions.assertEquals(1, redoKeyStrokes.size());
+		} else {
+			Assertions.assertEquals(KeyStroke.getKeyStroke(KeyEvent.VK_Y, menuModifier), redoKeyStrokes.get(1), "Ctrl+Y off macOS");
+		}
+		Assertions.assertEquals(List.of(undo), ShortcutsWizard.keyStrokesFor(ShortcutsWizard.Shortcut.UNDO));
+	}
+
+	@Test
+	public void testUndoRedoShortcutsKeepOtherBindings() {
+		JPanel panel = new JPanel();
+		KeyStroke textUndo = ShortcutsWizard.keyStrokeFor(ShortcutsWizard.Shortcut.UNDO);
+		panel.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(textUndo, "textUndo");
+		AbstractAction undoAction = new AbstractAction() {
+			@Override
+			public void actionPerformed(ActionEvent actionEvent) {}
+		};
+		AbstractAction redoAction = new AbstractAction() {
+			@Override
+			public void actionPerformed(ActionEvent actionEvent) {}
+		};
+
+		ShortcutsWizard.addUndoRedoShortcuts(panel, undoAction, redoAction);
+
+		InputMap inputMap = panel.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT);
+		Assertions.assertEquals("textUndo", inputMap.get(textUndo), "an existing binding wins");
+		for (KeyStroke redoKeyStroke : ShortcutsWizard.keyStrokesFor(ShortcutsWizard.Shortcut.REDO)) {
+			Assertions.assertSame(redoAction, panel.getActionMap().get(inputMap.get(redoKeyStroke)));
+		}
 	}
 }

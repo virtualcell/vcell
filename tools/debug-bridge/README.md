@@ -126,10 +126,24 @@ answer — `summary` reads `"12 stops, 0 issues"` when all is well. The issues i
 
 | kind | what it means | usual fix |
 |---|---|---|
-| `unreachable` | a showing, enabled control Tab never reaches (a radio button in a `ButtonGroup` counts as reached when Tab reaches another button of its group: Swing gives a group one Tab stop and moves between its buttons with the arrow keys) | `setFocusable(true)`, or it's inside a container that isn't |
+| `unreachable` | a showing, enabled control neither Tab nor Swing's own keys reach (listed below: a button group's arrow keys, a tool bar's, F8 for a split pane's arrows) | `setFocusable(true)`, or it's inside a container that isn't |
 | `out-of-order` | Tab jumps back up, or leftwards on the same line, judged by the two blocks the step moves between (the children of the stops' nearest common container, which is how Swing sorts): from the foot of one column to the head of the next is fine | Swing orders by **position**: line columns up (`GridBagConstraints.FIRST_LINE_START`), or give the container a focus traversal policy |
 | `hidden` | Tab stops on something not showing | hide the component rather than covering it |
 | `unnamed` | nothing for a screen reader to read | `setText`, `getAccessibleContext().setAccessibleName(...)`, or a `JLabel` with `setLabelFor(field)` |
+
+Some controls are reached by keys other than Tab, and `unreachable` counts them as reached, each
+only where the live component binds those keys:
+
+- **Radio buttons and toggle buttons in a `ButtonGroup`**: Swing (Java 11 and later) stops Tab only
+  on the group's selected button; the arrow keys move within a radio group.
+- **Tools in a `JToolBar`**: the tool bar binds the arrow keys to move between its tools.
+- **A split pane's one-touch arrows**: from inside the split pane, F8 gives its divider the focus,
+  then Home and End move it to either end and the arrow keys move it a few pixels. Unlike the
+  one-touch arrows, Home and End don't remember where the divider was: after Home, the arrows
+  have nowhere to restore to, so bring the side back with F8 and End or the arrow keys.
+
+These keys move real focus, so they can't be tried on a client in the background with `key`; the
+audit checks that the bindings are there instead.
 
 It works out the order from the window's `FocusTraversalPolicy`, so it needs no OS focus and
 works on a client behind other windows. Run it in **every state** a screen has (logged in and
