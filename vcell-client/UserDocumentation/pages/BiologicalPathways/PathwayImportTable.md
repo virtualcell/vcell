@@ -7,7 +7,7 @@ and the physical entities (i.e. proteins, small molecules, complexes, DNA, RNA) 
 ![](../../images/PathwayImportTable.png)
 
 The **Pathway Preview** shows all entities from a pathway that can be added to the pathway model. It
-has three columns: the first contains an entity name, the second the (BioPAx Level 2) type of
+has three columns: the first contains an entity name, the second the (BioPAX Level 3) type of
 entity, and the third shows whether this entity is already imported into the VCell. At the bottom,
 there is a search text field to filter results and an add button to add selected entities to the
 pathway model.
