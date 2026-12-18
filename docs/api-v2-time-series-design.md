@@ -631,7 +631,7 @@ frame.
   more strictly), otherwise each series' whole array and each function argument's per time. If the first window still
   answers `413` (the server's path decided otherwise), the job is sent again in windows sized by whole fields. The
   512 files a window also keep it within the server's saved-time cap (§5.2, 512 by default), which the facade's
-  windows therefore never meet; if a site lowers the cap and the first window answers `413` with `maxTimes`, the job
+  windows therefore never meet; if a site lowers the cap and a window answers `413` with `maxTimes`, the job
   is sent again in windows of at most that many saved times (not to RPC, not by whole fields).
   _Before 2026-12-17_ every series counted its whole array per time even for a few points ("RPC's indexed read also
   inflates each file up to its last index", which was true of the read and is fixed, §7.3), so a few-point plot of

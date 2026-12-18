@@ -1305,12 +1305,6 @@ public final class SimulationDataV2Facade {
     }
 
     /**
-     * Whether a bundle read's failure is what RPC answers {@code null} for, there being no bundle: {@code 400
-     * unsupported-format} (results without a bundle directory), or {@code 404 no-results} (no results written yet).
-     * {@code 404 not-found} is not one: it is an absent file or a simulation the caller cannot read, which only
-     * {@link #getFenicsBundleFile} tells apart.
-     */
-    /**
      * The {@code maxTimes} of a {@code 413 too-large} problem: the most saved times the server reads in one time-series
      * or region-statistics request (time-series design §5.2); null for any other problem, or one without it.
      */
@@ -1321,6 +1315,12 @@ public final class SimulationDataV2Facade {
                         != org.vcell.api.dto.problem.ProblemType.TOO_LARGE ? null : problem.maxTimes();
     }
 
+    /**
+     * Whether a bundle read's failure is what RPC answers {@code null} for, there being no bundle: {@code 400
+     * unsupported-format} (results without a bundle directory), or {@code 404 no-results} (no results written yet).
+     * {@code 404 not-found} is not one: it is an absent file or a simulation the caller cannot read, which only
+     * {@link #getFenicsBundleFile} tells apart.
+     */
     private static boolean noBundle(ApiException e) {
         Problem problem = SimulationControllerV2Facade.problemOf(e);
         if (e.getCode() == 400) {
@@ -2121,11 +2121,12 @@ public final class SimulationDataV2Facade {
                         throw org.vcell.util.UserCancelException.CANCEL_GENERIC;
                     }
                     Integer serverMaxTimes = e.getCode() == 413 ? maxTimesOf(e) : null;
-                    if (serverMaxTimes != null && i == 0
-                            && serverMaxTimes < TimeSeriesMapper.timeIndexes(slice).length) {
+                    if (serverMaxTimes != null && serverMaxTimes < TimeSeriesMapper.timeIndexes(slice).length) {
                         // the server reads fewer saved times a request than this window has (a site set its
                         // time-series.max-times below the facade's 512): the job again in windows of at most that many.
-                        // Each retry has fewer times a window than the last, so this ends
+                        // Usually the first window finds this out (it is the largest); a later one can while pods with
+                        // different caps serve the job (a config roll), so any window restarts the job. Each retry has
+                        // fewer times a window than the last, so this ends
                         maxTimes = serverMaxTimes;
                         slices = slicesOf(window, total, estimate, maxTimes);
                         series.forEach(List::clear);

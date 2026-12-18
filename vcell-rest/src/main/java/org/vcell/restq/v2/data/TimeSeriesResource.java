@@ -90,9 +90,9 @@ public class TimeSeriesResource {
             + "element crossed there (crossingMembraneIndices, -1 for none), whose adjacent value replaces the volume "
             + "value as the desktop's line plots show it. Values are in [series][point][time] order. As an Arrow IPC "
             + "stream (one float64 column 'value'; schema metadata vcell.meshId, vcell.timeIndexes, vcell.times, "
-            + "vcell.series and vcell.rowCount, which a reader must check) or JSON. One request reads at most "
-            + "512 saved times of the window (after every); a larger window is 413 too-large with the most as "
-            + "the problem's maxTimes: split it into requests of at most that many." + SAFE;
+            + "vcell.series and vcell.rowCount, which a reader must check) or JSON. One request reads at most the "
+            + "server's cap of saved times (512 by default), counted after every; a larger window is 413 too-large "
+            + "with the cap as the problem's maxTimes: split it into requests of at most that many." + SAFE;
 
     static final String REGION_STATISTICS_DESCRIPTION = "Returns, for each region of the body (1 to 64, answered in "
             + "order: a variable and element ranges [start, end] into its values, order and repeats kept), per saved "
@@ -103,8 +103,8 @@ public class TimeSeriesResource {
             + "desktop's RPC answers where a region crosses compartments or holds NaN). As an Arrow IPC stream (one "
             + "row per region and time, region-major: 'region' int32, 'min', 'max', 'mean', 'sum', nullable "
             + "'weightedMean' and 'integral'; metadata vcell.meshId, vcell.timeIndexes, vcell.times, vcell.regions and "
-            + "vcell.rowCount) or JSON. One request reads at most 512 saved times of the window (after every); "
-            + "a larger window is 413 too-large with the most as the problem's maxTimes." + SAFE;
+            + "vcell.rowCount) or JSON. One request reads at most the server's cap of saved times (512 by default), "
+            + "counted after every; a larger window is 413 too-large with the cap as the problem's maxTimes." + SAFE;
 
     static final String LINE_SCAN_DESCRIPTION = "Returns the values of a variable, a stored function or one of the "
             + "body's functions at one saved time at the elements the client sampled along a drawn curve, in order: "
@@ -136,9 +136,9 @@ public class TimeSeriesResource {
             + "Problem too-large: the answer would have more values than one response may carry (a line scan: more "
             + "samples than the server's JSON limit), the request would read more values from storage than one "
             + "request may (ask for fewer saved times per request), a time series or region statistics whose window "
-            + "has more than 512 saved times after every (the problem's maxTimes carries the most; split the "
-            + "window into requests of at most that many), RPC's own job-size rule, the JSON form over its "
-            + "limit (ask for application/vnd.apache.arrow.stream), or " + COMPLEXITY_TOO_LARGE + "."
+            + "has more saved times, counted after every, than the server's cap (512 by default; the problem's "
+            + "maxTimes carries it: split the window into requests of at most that many), RPC's own job-size rule, "
+            + "the JSON form over its limit (ask for application/vnd.apache.arrow.stream), or " + COMPLEXITY_TOO_LARGE + "."
             + DataShare.ANONYMOUS_TOO_LARGE_DESCRIPTION;
 
     static final String NOT_FOUND = VtuResource.NOT_FOUND + " Also no mesh of that meshId, and for a line scan no values "

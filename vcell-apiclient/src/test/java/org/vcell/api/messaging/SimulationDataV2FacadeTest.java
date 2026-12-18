@@ -2312,6 +2312,31 @@ public class SimulationDataV2FacadeTest {
         assertEquals(List.of(), rpc.calls);
     }
 
+    /**
+     * Review of the saved-time cap, finding 3: while pods with different caps serve one job (a config roll), a later
+     * window can be the first refused. The job restarts in windows of the returned cap, every time once in the answer.
+     */
+    @Test
+    public void aSavedTimeCap413OnALaterWindowRestartsTheJob() throws Exception {
+        serveLongRunCappedAt(512);
+        java.util.function.Function<Object, Reply> serve = v2.timeSeries;
+        java.util.concurrent.atomic.AtomicInteger requests = new java.util.concurrent.atomic.AtomicInteger();
+        v2.timeSeries = q -> requests.incrementAndGet() > 1 && timesOf(q) > 100 ? Reply.fail(tooManyTimes(100))
+                : serve.apply(q);
+        SimulationDataV2Facade f = timeSeriesFacade();
+        org.vcell.util.document.TSJobResultsNoStats r = (org.vcell.util.document.TSJobResultsNoStats)
+                f.getTimeSeriesValues(null, ID, new org.vcell.util.document.TimeSeriesJobSpec(new String[]{"C"},
+                        new int[][]{{7}}, null, 0.0, 1, 1_500.0, BACKGROUND));
+        List<Integer> sent = v2.timeSeriesQueries.stream().map(q -> timesOf(q)).toList();
+        assertEquals(List.of(512, 512), sent.subList(0, 2), "the first window answered, the second refused");
+        assertEquals(2 + 16, sent.size(), sent.toString());
+        assertEquals(1_501, r.getTimesAndValues(0)[1].length);
+        for (int t = 0; t <= 1_500; t++) {
+            assertEquals(700 + t, r.getTimesAndValues(0)[1][t], "time " + t);
+        }
+        assertEquals(List.of(), rpc.calls);
+    }
+
     /** Review finding 2: a cancel during a request (the thread interrupted) is a cancel, not a failure. */
     @Test
     public void aCancelDuringARequestIsACancel() throws Exception {
