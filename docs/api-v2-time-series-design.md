@@ -512,6 +512,7 @@ the dataset (names, sizes, mesh, window) before any block is read.
 | points per series | 65,536 (FB's index limit) | time series | as built: `413 request-too-large` (TS-6) |
 | `vcell.api.data.field-max-values` (FM, reused) | 2²⁴ | result values (points × times, summed) | `413 too-large`, pointing to the ASCII export; checked from the request before reading |
 | `vcell.api.data.timeseries-max-work` (new) | 2²⁷ values read (1 GB of float64; ~10 s on dev storage at FM §7.4's rates, to be measured) | work: Σ over series of times × (points on the indexed path, elements of the kind on the special path) × (1 + function arguments). _As built from 2026-12-17 (§7.3):_ the indexed path is measured in the 8 KB pages it reads (1,024 values: the file's headers, a page per ~60 stored variables, and a page per point not in the previous page; a function's arguments at most two pages per point; crossings two passes more), never more than the whole-field measure; the special path, and field data (whose zips are compressed, so a point read inflates the file before it), are whole fields | `413 too-large` with "ask for fewer times or a smaller region": **checked before reading**, using DSI's own path predicate (made callable, step 2) |
+| `vcell.api.data.time-series.max-times` (new, 2026-12-18) | 512 saved times. _Decided 2026-12-18 (lead architect): 512 saved-time files per request_ | time series and region statistics, simulation results and field data (a line scan reads one time; post-processing reads one HDF5 file, so it has no per-time files and no such cap) | counted after the window's `every` (every 10th of 3,001 times is 301 and passes), for every caller; above it `413 too-large` with the extension member `maxTimes` (the cap), **checked before reading**. Each saved time is a file the indexed path opens; a file not read before took 25-35 ms on dev (§7.3), so 512 stay inside the 30 s storage timeout cold. Over this and another cap, this one answers, so a client learns how to split |
 | RPC's `MAX_MEM_USAGE` (20 MB rule) | unchanged, same code | indexed path | `413 too-large` with RPC's text |
 | `vcell.api.data.json-max-values` (FM-2) | 100,000 | JSON forms | `413` naming Arrow; line scan `400 too-many` |
 | `vcell.api.data.inflight-bytes` (FM §4.3) | as `rest-data` | reservation | 16 × result values (RPC's own estimate: result array and the per-time buffer) × (1 + function arguments), plus one block (8 × elements × (1 + arguments)) on the special path and for D4, plus one Arrow batch; `503` when none free |
@@ -534,7 +535,9 @@ the dataset (names, sizes, mesh, window) before any block is read.
   `VOLUME` selection with a membrane variable or the reverse), `not-spatial`, `unsupported-variable` (post-processing
   per VD-5, contour), `too-many`, `expression-rejected`, `duplicate` (FM §2.6 for functions).
 - `not-found` 404 (no such simulation or not readable, job index, `meshId`); `no-results` 404 (DM-7); `mesh-changed`
-  409 (P-2); `too-large` 413 (§5.2); `not-authenticated` 401 where anonymous reads are off; `too-many-requests` 429;
+  409 (P-2); `too-large` 413 (§5.2; for the saved-time cap with the extension member `maxTimes`, the most saved
+  times one request may read, so a client can size its windows; the problem's only time-series member, a documented
+  addition to these transitional operations approved by the lead architect 2026-12-18); `not-authenticated` 401 where anonymous reads are off; `too-many-requests` 429;
   `service-unavailable` 503 + `Retry-After`; `406`; `411` / `415` as #8.
 - `internal-error` 500: a stored block or function that fails to read or evaluate (FM-19's rule: a stored function's
   failure is the server's), logged with the dataset; never a partial body.
@@ -626,7 +629,10 @@ frame.
   can tell the server reads by its indexed path (finite-volume simulation results, not field data; each series at most 20 % of its kind's elements and
   10,000 points; a function without `vc…` calls, at most 10,000 points × its symbols: the server's limits, applied
   more strictly), otherwise each series' whole array and each function argument's per time. If the first window still
-  answers `413` (the server's path decided otherwise), the job is sent again in windows sized by whole fields.
+  answers `413` (the server's path decided otherwise), the job is sent again in windows sized by whole fields. The
+  512 files a window also keep it within the server's saved-time cap (§5.2, 512 by default), which the facade's
+  windows therefore never meet; if a site lowers the cap and the first window answers `413` with `maxTimes`, the job
+  is sent again in windows of at most that many saved times (not to RPC, not by whole fields).
   _Before 2026-12-17_ every series counted its whole array per time even for a few points ("RPC's indexed read also
   inflates each file up to its last index", which was true of the read and is fixed, §7.3), so a few-point plot of
   a large mesh was split into many windows. `DATA_PROGRESS` events go to `ClientServerManager`'s

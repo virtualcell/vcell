@@ -33,7 +33,11 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   so such plots are no longer refused `413` (a 6-point plot of 22402940 was estimated at 796 million values, now 12
   million) and are debited by the anonymous limiter for what they read; the desktop sizes its windows by that measure
   and by at most 512 saved-time files a window (12 requests instead of ~24 for that plot, 2 instead of 301 on a
-  10-million-element mesh). The caps and the API are unchanged. (#2617; time-series design §7.3)
+  10-million-element mesh). One cap is new: a time-series or region-statistics request reads at most 512 saved times
+  (`vcell.api.data.time-series.max-times`, counted after the window's `every`; decided by the lead architect
+  2026-12-18), so a cold request stays inside the 30 s storage timeout; above it `413 too-large` with the cap. The
+  desktop's windows never reach it; if a site lowers it, the desktop splits by the returned cap. (#2617;
+  time-series design §5.2, §7.3)
 - Exports: GIF, JPEG, animated GIF and QuickTime exports go over `/api/v2` too when the desktop's exports switch
   (`vcell.desktop.dataV2.exports`) is on, so with it on no export of simulation results uses RPC (N5 stays on its v1
   call). The export pod now computes each image and animation variable's display mask (where the variable is outside
@@ -50,6 +54,13 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   mesh of non-spatial results is still none, as RPC answered), and particles of field data, with RPC's message where
   it had one a person can read, and otherwise the server's words or RPC's wording for the same case. Meshes with
   contour elements or without regions, and contour variables, stay on RPC. (#2608; 3D viewer data design §10)
+
+### Notes for API consumers
+- `/api/v2` time series and region statistics (`.../time-series/query`, `.../region-statistics/query`, for simulation
+  results and field data): a window of more than 512 saved times (after `every`) is now `413 too-large`, and that
+  problem carries a new extension member `maxTimes`, the most saved times one request may read (the `Problem` schema
+  gains the optional `maxTimes`; additive). Split the window into requests of at most `maxTimes` saved times. Other
+  `413`s carry no `maxTimes`. Post-processing time series and line scans are unchanged. (#2617)
 
 ## [8.3.15.01] - 2026-12-16
 
