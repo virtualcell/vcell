@@ -24,6 +24,9 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   (count, ids, bytes). It is turned on per site with the lead architect's OK.
 
 ### Changed
+- Desktop: the events switch (`vcell.desktop.eventsV2`, gate `VCELL_EVENTS_V2_ENABLED`) is on for every site's
+  installers, prod (REL) included (lead architect, 2026-12-18): desktops take their heartbeat and events from
+  `/api/v2` and read v0 `/events` only while an export or time series still goes to RPC.
 - Time series (desktop time plots, `/api/v2` `time-series/query`, and RPC, which shares the read): reading a few points
   over many saved times no longer reads far more than it returns. The reader opened every results zip of the run
   for any window, reading a header per saved time of the whole run (a cold window of a 3,001-time result answered

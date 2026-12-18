@@ -55,8 +55,9 @@ vcell_slurm_qos_pu=vcellpu
 # prod: prod is decided at the Dec 29 release candidate, after a soak on dev (lead architect, 2026-12-09).
 # Non-spatial results over /api/v2 (NS-6) likewise: on for dev and stage, OFF for prod until the release
 # candidate decides.
-# The events switch (EV-1, docs/api-v2-identity-events-design.md §5.3): on for dev and stage, OFF for prod until the
-# release candidate decides; off is the fallback (v0 /events polled every 3 s and the heartbeat, as before).
+# The events switch (EV-1, docs/api-v2-identity-events-design.md §5.3): on for every site, prod included (lead
+# architect, 2026-12-18), so desktops stop polling v0 /events; off is the fallback (v0 /events polled every 3 s
+# and the heartbeat, as before).
 # The identity switch (G8/G9, docs/api-v2-identity-events-design.md §6) likewise: on for dev and stage, OFF for prod
 # until the release candidate decides; off is the fallback (the legacy token at connect, getSpecialUsers over RPC).
 # Time series over /api/v2 is on for dev and stage (ALPHA, TEST; stage per the lead architect, 2026-12-10)
@@ -95,8 +96,9 @@ case $VCELL_SITE in
 		_client_datav2_nonspatial_enabled=false
 		# post-processing results over /api/v2: off for prod until Dec 22-26 decides (PP-7, 2026-12-10)
 		_client_datav2_postprocessing_enabled=false
-		# signed-in events from /api/v2 only (EV-1): off for prod until the Dec 29 release candidate decides (2026-12-10)
-		_client_events_v2_enabled=false
+		# signed-in events from /api/v2 only (EV-1): on for prod (lead architect, 2026-12-18); v0 /events is read
+		# only on demand, while an export or time series still goes to RPC. Set false to fall back.
+		_client_events_v2_enabled=true
 		# the user from /api/v2/users/me, the legacy token on demand (G8/G9): off for prod until the Dec 29 release candidate decides (2026-12-10)
 		_client_identity_v2_enabled=false
 		# exports over /api/v2 (exports design §6): off for prod until the prod decision, Dec 22-26 (Jim, 2026-12-11)
