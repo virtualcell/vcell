@@ -2,7 +2,7 @@ package cbit.vcell.client;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -159,8 +159,12 @@ public class WelcomeSignInTest {
 		assertEquals(WelcomePanel.SIGN_UP, signUp.getText());
 		assertTrue(isShowing(signIn) && signIn.isEnabled() && isShowing(signUp) && signUp.isEnabled());
 		assertFalse(isShowing(logOut));
-		assertSame(signIn, onEdt(root::getDefaultButton), "Enter signs in");
-		onEdt(() -> { signIn.doClick(); return null; });
+		assertNull(onEdt(root::getDefaultButton), "highlighted only once its window comes to the front");
+		onEdt(() -> { panel.highlightNextStep(); return null; });
+		assertSame(signIn, onEdt(root::getDefaultButton), "highlighted: drawn as the one to press, and pressed by Enter");
+		onEdt(() -> { panel.endHighlight(); return null; });
+		assertNull(onEdt(root::getDefaultButton), "after a while, no default button: Aqua repaints one 20 times a second");
+		assertTrue(onEdt(() -> pressEnter(panel)), "Enter still signs in");
 		onEdt(() -> { signUp.doClick(); return null; });
 		assertEquals(List.of("sign in", "sign up"), this.asked, "nothing is logged out first");
 
@@ -181,7 +185,9 @@ public class WelcomeSignInTest {
 		assertTrue(isShowing(logOut));
 		assertFalse(isShowing(find(panel, JButton.class, "WelcomeSignIn")));
 		assertFalse(isShowing(find(panel, JButton.class, "WelcomeSignUp")));
-		assertNotSame(logOut, onEdt(root::getDefaultButton));
+		onEdt(() -> { panel.highlightNextStep(); return null; });
+		assertNull(onEdt(root::getDefaultButton), "nothing suggested once signed in");
+		assertFalse(onEdt(() -> pressEnter(panel)), "and Enter presses nothing");
 		onEdt(() -> { logOut.doClick(); return null; });
 		assertEquals(List.of("log out"), this.asked);
 	}
@@ -254,6 +260,16 @@ public class WelcomeSignInTest {
 		onEdt(() -> { offline.doClick(); return null; });
 		onEdt(() -> { offline.doClick(); return null; });
 		assertEquals(List.of("work offline", "work online"), this.asked);
+	}
+
+	// Enter, as the panel's window binding takes it; false if nothing takes it
+	private static boolean pressEnter(WelcomePanel panel) {
+		javax.swing.KeyStroke enter = javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ENTER, 0);
+		Object key = panel.getInputMap(javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW).get(enter);
+		javax.swing.Action action = null == key ? null : panel.getActionMap().get(key);
+		if (null == action || !action.isEnabled()) return false;
+		action.actionPerformed(new java.awt.event.ActionEvent(panel, java.awt.event.ActionEvent.ACTION_PERFORMED, "enter"));
+		return true;
 	}
 
 	// a component shows if it and every parent up to the panel is visible
