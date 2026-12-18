@@ -646,7 +646,7 @@ frame.
 As NS-6 / FM §7.4: the switch ships only after §7.3's dev measurement meets the budget (v2 p50 and p95 ≤ RPC, gzip
 bytes ≤ 1.1 × RPC, per size class) and a dev soak. Release timing is TS-9.
 
-_2026-12-17:_ the soak's three findings (§7.3) are fixed in #PR (the read path, the measure, the windows); the gate
+_2026-12-17:_ the soak's three findings (§7.3) are fixed in #2617 (the read path, the measure, the windows); the gate
 still needs the re-measurement after the next dev release (§7.3's list) and the signed-in comparison with RPC. The
 read-path fix is in code RPC shares, so it makes RPC's time series cheaper too: the comparison is with that RPC.
 
@@ -730,7 +730,7 @@ whole time window.
    13 of 14 requests were `429 too-many-requests`. A signed-out desktop splitting a large plot into 24 windows would
    be throttled the same way. The limiter worked as designed (D20-4, D20-6); the measurement stopped there.
 
-**Causes, from the code and 13 more anonymous requests on dev (2026-12-18 UTC, 8.3.15.01; fixed in #PR):**
+**Causes, from the code and 13 more anonymous requests on dev (2026-12-18 UTC, 8.3.15.01; fixed in #2617):**
 
 1. _The estimate (finding 1) was not the read._ `TimeSeriesReader.plan` charged every series its whole array per
    saved time whatever path the controller took, but six points take the **indexed** path (far under 20 % of the

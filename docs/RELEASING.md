@@ -77,22 +77,22 @@ This paragraph is the user-facing story and is the source copy for the
 vcell.org accordion entry. Lead with the most impactful change.
 
 ### Added
-- New feature description. (#PR)
+- New feature description. (#2617)
 
 ### Changed
-- Behavior change description. (#PR)
+- Behavior change description. (#2617)
 
 ### Deprecated
-- Soon-to-be-removed feature description. (#PR)
+- Soon-to-be-removed feature description. (#2617)
 
 ### Removed
-- Removed feature or endpoint description. (#PR)
+- Removed feature or endpoint description. (#2617)
 
 ### Fixed
-- Bugfix description. (#PR)
+- Bugfix description. (#2617)
 
 ### Security
-- Security-relevant change description. (#PR)
+- Security-relevant change description. (#2617)
 
 ### Notes for API consumers
 - Schema/endpoint changes in `/api/v1/` or `/api/v2/`, legacy RPC methods refused or retired,
