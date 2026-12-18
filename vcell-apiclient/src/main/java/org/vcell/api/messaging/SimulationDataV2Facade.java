@@ -1310,6 +1310,17 @@ public final class SimulationDataV2Facade {
      * {@code 404 not-found} is not one: it is an absent file or a simulation the caller cannot read, which only
      * {@link #getFenicsBundleFile} tells apart.
      */
+    /**
+     * The {@code maxTimes} of a {@code 413 too-large} problem: the most saved times the server reads in one time-series
+     * or region-statistics request (time-series design §5.2); null for any other problem, or one without it.
+     */
+    static Integer maxTimesOf(ApiException e) {
+        Problem problem = SimulationControllerV2Facade.problemOf(e);
+        return problem == null || problem.maxTimes() == null || problem.maxTimes() < 1
+                || org.vcell.api.dto.problem.ProblemType.fromType(problem.type())
+                        != org.vcell.api.dto.problem.ProblemType.TOO_LARGE ? null : problem.maxTimes();
+    }
+
     private static boolean noBundle(ApiException e) {
         Problem problem = SimulationControllerV2Facade.problemOf(e);
         if (e.getCode() == 400) {
@@ -1890,12 +1901,16 @@ public final class SimulationDataV2Facade {
 
     /**
      * {@code window}'s {@code total} saved times in windows within the values read ({@link #WINDOW_WORK}), the result
-     * values and the saved-time files ({@link #WINDOW_TIME_FILES}) a window aims at.
+     * values and the saved-time files ({@link #WINDOW_TIME_FILES}) a window aims at, and at most {@code maxTimes} saved
+     * times (the server's own cap, once a {@code 413} has told it; {@link Integer#MAX_VALUE} before). A query reads each
+     * saved time's file at least once, so a window never has more than {@link #WINDOW_TIME_FILES} saved times: the
+     * server's default cap (512, time-series design §5.2) is never met.
      */
-    private List<TimeWindow> slicesOf(TimeWindow window, int total, Work work) {
+    private List<TimeWindow> slicesOf(TimeWindow window, int total, Work work, int maxTimes) {
         long perWindow = Math.min(total, Math.min(windowWork / Math.max(1, work.query()),
                 WINDOW_RESULT_VALUES / Math.max(1, work.result())));
         perWindow = Math.min(perWindow, windowFiles / Math.max(1, work.files()));
+        perWindow = Math.min(perWindow, maxTimes);
         return TimeSeriesMapper.slices(window, (int) Math.max(1, perWindow));
     }
 
@@ -2070,7 +2085,8 @@ public final class SimulationDataV2Facade {
             series.add(new ArrayList<>());
             regions.add(new ArrayList<>());
         }
-        List<TimeWindow> slices = slicesOf(window, total, estimate);
+        int maxTimes = Integer.MAX_VALUE;   // the server's saved-time cap, once a 413 has said it (below)
+        List<TimeWindow> slices = slicesOf(window, total, estimate, maxTimes);
         int sent = 0;
         boolean wholeFields = false;
         for (int i = 0; i < slices.size(); i++) {
@@ -2104,7 +2120,20 @@ public final class SimulationDataV2Facade {
                         trace.done("cancelled during request " + (sent + 1) + " of " + slices.size() * queries.size());
                         throw org.vcell.util.UserCancelException.CANCEL_GENERIC;
                     }
-                    if (e.getCode() == 413 && i == 0 && !wholeFields) {
+                    Integer serverMaxTimes = e.getCode() == 413 ? maxTimesOf(e) : null;
+                    if (serverMaxTimes != null && i == 0
+                            && serverMaxTimes < TimeSeriesMapper.timeIndexes(slice).length) {
+                        // the server reads fewer saved times a request than this window has (a site set its
+                        // time-series.max-times below the facade's 512): the job again in windows of at most that many.
+                        // Each retry has fewer times a window than the last, so this ends
+                        maxTimes = serverMaxTimes;
+                        slices = slicesOf(window, total, estimate, maxTimes);
+                        series.forEach(List::clear);
+                        regions.forEach(List::clear);
+                        i = -1;
+                        break;
+                    }
+                    if (e.getCode() == 413 && serverMaxTimes == null && i == 0 && !wholeFields) {
                         // a cap the server applies that the facade's paged estimate did not foresee: the server read a
                         // query by whole fields where the facade counted pages (its path decided otherwise), or RPC's
                         // 20 MB rule met by a larger paged window. The job again in windows sized by whole fields, as
@@ -2116,7 +2145,7 @@ public final class SimulationDataV2Facade {
                             throw new DataAccessException(jobTooLargeMessage(estimate.functions(),
                                     estimate.job() * total, jobMaxWork));
                         }
-                        slices = slicesOf(window, total, estimate);
+                        slices = slicesOf(window, total, estimate, maxTimes);
                         series.forEach(List::clear);
                         regions.forEach(List::clear);
                         i = -1;
@@ -2132,7 +2161,8 @@ public final class SimulationDataV2Facade {
             }
         }
         trace.done(slices.size() + " window(s) x " + queries.size() + " quer" + (queries.size() == 1 ? "y" : "ies")
-                + (wholeFields ? ", sized by whole fields after a 413" : ""));
+                + (wholeFields ? ", sized by whole fields after a 413" : "")
+                + (maxTimes < Integer.MAX_VALUE ? ", at most " + maxTimes + " saved times each after a 413" : ""));
         // each query's windows joined, then each variable's pieces joined in the request's order
         List<TimeSeriesPart> seriesParts = new ArrayList<>();
         List<org.vcell.api.dto.data.RegionStatisticsValues> statisticsOf =
