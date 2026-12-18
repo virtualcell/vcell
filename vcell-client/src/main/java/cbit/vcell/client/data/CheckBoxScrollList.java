@@ -131,8 +131,19 @@ public class CheckBoxScrollList extends JPanel {
 		}
 
 		public JCheckBox getEntryCheckBox(int index){
-			if (index >= 0 && index < this.model.getSize()) return this.entryToCheckBoxMap.get(this.model.getElementAt(index));
-			throw new IndexOutOfBoundsException(String.format("Index %d out of bounds for length %d", index, this.model.getSize()));
+			if (index < 0 || index >= this.model.getSize())
+				throw new IndexOutOfBoundsException(String.format("Index %d out of bounds for length %d", index, this.model.getSize()));
+			String elem = this.model.getElementAt(index);
+			JCheckBox checkBox = this.entryToCheckBoxMap.get(elem);
+			if (checkBox == null) {
+				// The model changed and our ListDataListener has not run yet: a model tells its listeners last-added
+				// first, so the list's own UI (which measures rows through the renderer) can hear of new rows before
+				// we do. Build the boxes for the model as it is now; the listener rebuilds them again later in the same
+				// notification, before anything can be ticked.
+				this.buildFromScratch();
+				checkBox = this.entryToCheckBoxMap.get(elem);
+			}
+			return checkBox;
 		}
 
 		public boolean hasItemsSelected(){
