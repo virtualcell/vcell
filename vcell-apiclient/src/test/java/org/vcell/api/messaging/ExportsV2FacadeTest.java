@@ -276,6 +276,45 @@ public class ExportsV2FacadeTest {
     // ---- following an export
 
     @Test
+    public void anExportWantsTheFastPollFromItsStartUntilItsFinalEventOrTheCeiling() throws Exception {
+        Fake fake = new Fake();
+        fake.next = job("42", ExportJobState.ASSEMBLING, null, null);   // X2 after a silence: still running
+        ExportsV2Facade facade = facade(fake, true);
+        List<String> told = new ArrayList<>();
+        facade.setOnStarted(() -> told.add("started"));
+        assertFalse(facade.wantsFastPoll(), "nothing outstanding");
+        facade.makeRemoteFile(null, ucd(SIM, "Ca"));
+        assertEquals(List.of("started"), told, "the poll is told when an export starts");
+        assertTrue(facade.wantsFastPoll());
+        ExportEvent done = new ExportEvent(this, 42L, OWNER, SIM.getID(), SIM.getDataKey(), ExportProgressType.EXPORT_FAILURE, "UCD", "no", null);
+        facade.polled(List.of(done), false, OWNER);
+        assertFalse(facade.wantsFastPoll(), "a final event ends it");
+
+        fake.createdId = "43";
+        facade.makeRemoteFile(null, ucd(SIM, "Ca"));
+        assertTrue(facade.wantsFastPoll());
+        clock.addAndGet(ExportsV2Facade.FAST_POLL_CEILING.toNanos() - 1);
+        facade.polled(List.of(), false, OWNER);   // reads X2 (silent): still running
+        assertTrue(facade.wantsFastPoll(), "just inside the ceiling");
+        clock.addAndGet(1);
+        assertFalse(facade.wantsFastPoll(), "30 minutes from its start, with no final event: no longer fast");
+        assertEquals(List.of(43L), facade.followed(), "though still followed (X2 at each silence), as before");
+        assertEquals(30, ExportsV2Facade.FAST_POLL_CEILING.toMinutes());
+    }
+
+    @Test
+    public void anExportThatIsNotAcceptedDoesNotTellThePoll() {
+        Fake fake = new Fake();
+        fake.createFailures.add(new ApiException(400, "bad"));
+        ExportsV2Facade facade = facade(fake, true);
+        List<String> told = new ArrayList<>();
+        facade.setOnStarted(() -> told.add("started"));
+        assertThrows(DataAccessException.class, () -> facade.makeRemoteFile(null, ucd(SIM, "Ca")));
+        assertTrue(told.isEmpty());
+        assertFalse(facade.wantsFastPoll());
+    }
+
+    @Test
     public void theFeedsEventsGetTheirLabelsAndAFinalOneEndsTheFollowing() throws Exception {
         Fake fake = new Fake();
         ExportsV2Facade facade = facade(fake, true);
@@ -310,7 +349,7 @@ public class ExportsV2FacadeTest {
         assertEquals("get 42", fake.calls.get(1), "read at the first poll, an event from the feed or not");
         clock.addAndGet(TimeUnit.MILLISECONDS.toNanos(500));
         assertTrue(facade.polled(List.of(), false, OWNER).isEmpty());
-        assertEquals(2, fake.calls.size(), "not again within a second (a poll at once, for hasMore)");
+        assertEquals(2, fake.calls.size(), "not again at an immediate re-poll (hasMore)");
 
         clock.addAndGet(TimeUnit.SECONDS.toNanos(3));
         // X2 gives the file's location as a path on the API, as ExportJobsService.fileLocation writes it
@@ -327,6 +366,29 @@ public class ExportsV2FacadeTest {
         clock.addAndGet(TimeUnit.SECONDS.toNanos(3));
         facade.polled(List.of(), false, OWNER);
         assertEquals(3, fake.calls.size(), "a finished export is not read again");
+    }
+
+    @Test
+    public void atTheFastPollsPaceAYoungExportGetsOneStatusReadATickNoMore() throws Exception {
+        // #2621's 1 s event poll: X2 rides on its tick (one read a tick), never adds a request between ticks, and a
+        // tick that comes a little early still reads
+        Fake fake = new Fake();
+        ExportsV2Facade facade = facade(fake, true);
+        facade.makeRemoteFile(null, ucd(SIM, "Ca"));
+        assertTrue(facade.wantsFastPoll());
+        fake.next = job("42", ExportJobState.PROGRESS, null, null);
+        java.util.function.LongSupplier reads = () -> fake.calls.stream().filter(c -> c.startsWith("get ")).count();
+        long[] ticksMillis = {1_000, 1_950, 2_950, 3_900, 4_000, 4_950};
+        long[] expected = {1, 2, 3, 4, 4, 5};   // 4_000 is an immediate re-poll (hasMore) 100 ms after a read
+        for (int i = 0; i < ticksMillis.length; i++) {
+            clock.set(TimeUnit.MILLISECONDS.toNanos(ticksMillis[i]));
+            facade.polled(List.of(), false, OWNER);
+            assertEquals(expected[i], reads.getAsLong(), "tick at " + ticksMillis[i] + " ms");
+        }
+        fake.next = job("42", ExportJobState.COMPLETED, "/api/v2/data/exports/42/file/f.zip", null);
+        clock.set(TimeUnit.MILLISECONDS.toNanos(5_950));
+        assertEquals(1, facade.polled(List.of(), false, OWNER).size());
+        assertFalse(facade.wantsFastPoll(), "a final X2 state ends the fast poll too");
     }
 
     @Test
@@ -359,10 +421,10 @@ public class ExportsV2FacadeTest {
     }
 
     @Test
-    public void theReadIntervalIsATenthOfTheAgeBetweenOneAndThirtySeconds() {
-        assertEquals(TimeUnit.SECONDS.toNanos(1), ExportsV2Facade.readInterval(0), "at most once a second");
-        assertEquals(TimeUnit.SECONDS.toNanos(1), ExportsV2Facade.readInterval(-5), "a clock that went back");
-        assertEquals(TimeUnit.SECONDS.toNanos(1), ExportsV2Facade.readInterval(TimeUnit.SECONDS.toNanos(3)));
+    public void theReadIntervalIsATenthOfTheAgeBetweenATickAndThirtySeconds() {
+        assertEquals(TimeUnit.MILLISECONDS.toNanos(900), ExportsV2Facade.readInterval(0), "once a 1 s tick, at most");
+        assertEquals(TimeUnit.MILLISECONDS.toNanos(900), ExportsV2Facade.readInterval(-5), "a clock that went back");
+        assertEquals(TimeUnit.MILLISECONDS.toNanos(900), ExportsV2Facade.readInterval(TimeUnit.SECONDS.toNanos(3)));
         assertEquals(TimeUnit.SECONDS.toNanos(2), ExportsV2Facade.readInterval(TimeUnit.SECONDS.toNanos(20)));
         assertEquals(TimeUnit.SECONDS.toNanos(30), ExportsV2Facade.readInterval(TimeUnit.SECONDS.toNanos(300)));
         assertEquals(TimeUnit.SECONDS.toNanos(30), ExportsV2Facade.readInterval(TimeUnit.HOURS.toNanos(4)));

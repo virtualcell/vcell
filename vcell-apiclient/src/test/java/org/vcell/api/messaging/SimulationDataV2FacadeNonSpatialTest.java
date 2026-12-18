@@ -230,13 +230,22 @@ public class SimulationDataV2FacadeNonSpatialTest {
         VCDataIdentifier oldStyle = cbit.vcell.solver.VCSimulationDataIdentifierOldStyle
                 .createVCSimulationDataIdentifierOldStyle(SimulationDataV2FacadeTest.ID);
         SimulationDataV2Facade f = facade();
-        for (VCDataIdentifier id : List.of(merged, oldStyle, SimulationDataV2FacadeTest.FD)) {
+        for (VCDataIdentifier id : List.of(merged, oldStyle)) {
             assertSame(rpc.ode, f.getODEData(id));
             assertSame(rpc.batch, f.getLangevinBatchResultSet(id));
             assertSame(rpc.species, f.getNFSimMolecularConfigurations(id));
             f.getLangevinTrajectory(id);
         }
-        assertEquals(12, rpc.nonSpatialCalls.size());
+        assertEquals(8, rpc.nonSpatialCalls.size());
+        // field data has no non-spatial results: refused with the group on, no RPC call (2026-12-16)
+        VCDataIdentifier fd = SimulationDataV2FacadeTest.FD;
+        for (org.junit.jupiter.api.function.Executable call : List.<org.junit.jupiter.api.function.Executable>of(
+                () -> f.getODEData(fd), () -> f.getLangevinBatchResultSet(fd), () -> f.getNFSimMolecularConfigurations(fd),
+                () -> f.getLangevinTrajectory(fd))) {
+            assertEquals(SimulationDataV2Facade.FIELD_DATA_NON_SPATIAL_REFUSED,
+                    org.junit.jupiter.api.Assertions.assertThrows(DataAccessException.class, call).getMessage());
+        }
+        assertEquals(8, rpc.nonSpatialCalls.size(), "field data: no RPC call");
         assertEquals(List.of(), v2.requests, "no info request either");
         assertEquals(List.of(), v2.nonSpatialRequests);
     }

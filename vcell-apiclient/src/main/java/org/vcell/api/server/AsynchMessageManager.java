@@ -65,6 +65,17 @@ import edu.uchc.connjur.wb.ExecutionTrace;
  * not use up that address's anonymous share (docs/api-v2-anonymous-limits-design.md D20-12, amended 2026-12-04).
  * After a failed poll, after (re)starting, and once signed in, the next poll is {@value #BASE_POLL_SECONDS} s away.
  * <p>
+ * <b>While an export is outstanding</b> (decided 2026-12-18, docs/api-v2-exports-postprocessing-design.md §7.4), a
+ * signed-in session's next poll after a successful one is {@value #EXPORT_POLL_PROPERTY} ms away (default
+ * {@value #DEFAULT_EXPORT_POLL_MILLIS}), not {@value #BASE_POLL_SECONDS} s, so the export's final event is seen sooner.
+ * An export is outstanding from its start ({@link org.vcell.api.messaging.ExportsV2Facade#setOnStarted}, which brings a
+ * poll further away forward) until its final event, and for at most
+ * {@link org.vcell.api.messaging.ExportsV2Facade#FAST_POLL_CEILING} ({@code ExportsV2Facade.wantsFastPoll}). It is the
+ * same single poll, only sooner: several exports outstanding do not add polls. A failed poll retries at the usual pace.
+ * Only with the events switch on: off, every poll reads v0 {@code /events} (the fallback), which stays at 3 s. On, v0 is
+ * read on a poll only while an RPC waits for its events, so v0 is read every second only while such an RPC (an RPC
+ * export, a background time series) overlaps a v2 export, for at most the ceiling.
+ * <p>
  * <b>The events switch</b> ({@value V0EventsOnDemand#PROPERTY}; docs/api-v2-identity-events-design.md §5.3, EV-1). On:
  * a signed-in session's heartbeat is its v2 event poll (three reads of {@code /users/me/events} in a row with no
  * answer or a {@code 5xx} reconnect; a {@code 4xx}, such as a lost sign-in, is an answer), and v0 {@code /events} is read only while an RPC waits for events only v0 carries
@@ -78,11 +89,16 @@ public class AsynchMessageManager implements AsyncMessageManagerInterface {
     static final long ATTEMPT_POLL_SECONDS = 3;
     /** The heartbeat of a session that is not signed in: its announcement poll (D20-12, amended 2026-12-04). */
     static final long SIGNED_OUT_POLL_SECONDS = 60;
+    /** The poll interval while an export is outstanding, in milliseconds (default {@value #DEFAULT_EXPORT_POLL_MILLIS}). */
+    public static final String EXPORT_POLL_PROPERTY = "vcell.desktop.events.exportPollMillis";
+    static final long DEFAULT_EXPORT_POLL_MILLIS = 1000;
+    /** The shortest fast interval taken from {@value #EXPORT_POLL_PROPERTY}: a typo must not flood the server. */
+    static final long MIN_EXPORT_POLL_MILLIS = 250;
 	private static Logger lg = LogManager.getLogger(AsynchMessageManager.class);
 
 	private EventListenerList listenerList = new EventListenerList();
     private ClientServerManager clientServerManager = null;
-    private int failureCount = 0;
+    private volatile int failureCount = 0;
     private ScheduledExecutorService executorService = null;
     private long counter = 0;
     private long pollTime = BASE_POLL_SECONDS;
@@ -96,10 +112,12 @@ public class AsynchMessageManager implements AsyncMessageManagerInterface {
 	private final AnnouncementPoll announcements = new AnnouncementPoll();
 	/** The events switch ({@value V0EventsOnDemand#PROPERTY}), read on every poll. */
 	private final BooleanSupplier eventsV2Only;
+	/** The poll interval while an export is outstanding (ms), read each time a poll is scheduled. */
+	private final java.util.function.LongSupplier exportPollMillis;
 	/** When a failed on-demand v0 read was last logged (monotonic ms); at most one warning a minute. */
 	private long lastV0FailureLogMillis = Long.MIN_VALUE;
 	/**
-	 * for {@link #schedule(long)} method
+	 * for {@link #schedule(long, boolean)} and {@link #exportStarted()}
 	 */
 	private final ReentrantLock scheduleLock = new ReentrantLock();
 
@@ -110,6 +128,7 @@ public class AsynchMessageManager implements AsyncMessageManagerInterface {
 public AsynchMessageManager(ClientServerManager csm) {
 	this.clientServerManager = csm;
 	this.eventsV2Only = V0EventsOnDemand::v2OnlyFromProperty;
+	this.exportPollMillis = AsynchMessageManager::exportPollMillisFromProperty;
 }
 
 /** Tests: polls are scheduled on this executor; the events switch off. */
@@ -119,9 +138,36 @@ AsynchMessageManager(ClientServerManager csm, ScheduledExecutorService executorS
 
 /** Tests: polls are scheduled on this executor, with this events switch (tests must not set a JVM-wide property). */
 AsynchMessageManager(ClientServerManager csm, ScheduledExecutorService executorService, BooleanSupplier eventsV2Only) {
+	this(csm, executorService, eventsV2Only, () -> DEFAULT_EXPORT_POLL_MILLIS);
+}
+
+/** Tests: also the fast interval (ms), without a JVM-wide property. */
+AsynchMessageManager(ClientServerManager csm, ScheduledExecutorService executorService, BooleanSupplier eventsV2Only,
+		java.util.function.LongSupplier exportPollMillis) {
 	this.clientServerManager = csm;
 	this.executorService = executorService;
 	this.eventsV2Only = eventsV2Only;
+	this.exportPollMillis = exportPollMillis;
+}
+
+/**
+ * {@value #EXPORT_POLL_PROPERTY}: default {@value #DEFAULT_EXPORT_POLL_MILLIS} ms; a value that is not a number or is
+ * not positive is the default, and one below {@value #MIN_EXPORT_POLL_MILLIS} ms is raised to it.
+ */
+static long exportPollMillisFromProperty() {
+	return exportPollMillisOf(System.getProperty(EXPORT_POLL_PROPERTY));
+}
+
+static long exportPollMillisOf(String value) {
+	if (value == null || value.isBlank()) {
+		return DEFAULT_EXPORT_POLL_MILLIS;
+	}
+	try {
+		long millis = Long.parseLong(value.trim());
+		return millis <= 0 ? DEFAULT_EXPORT_POLL_MILLIS : Math.max(millis, MIN_EXPORT_POLL_MILLIS);
+	} catch (NumberFormatException e) {
+		return DEFAULT_EXPORT_POLL_MILLIS;
+	}
 }
 /**
  * start polling for connection. Should be called after connect
@@ -136,7 +182,7 @@ public synchronized void startPolling() {
 		}
 		// soon, whatever the last session polled at: a sign-in must not wait out a signed-out session's 60 s
 		pollTime = BASE_POLL_SECONDS;
-		schedule(pollTime);
+		schedule(TimeUnit.SECONDS.toMillis(pollTime), false);
 	}
 }
 
@@ -150,7 +196,7 @@ public void created(DataAccessException dae) {
 //	if (lg.isTraceEnabled()) {
 //		lg.trace("scheduling now due to " + dae.getMessage());
 //	}
-	schedule(0);
+	schedule(0, false);
 }
 void poll( )  {
 	if (!bPoll.get()) {
@@ -167,6 +213,7 @@ void poll( )  {
 	long begin = 0;
 	long end = 0;
 	long nextPollSeconds = -1;
+	boolean exportPace = false;   // a signed-in poll that read its v2 events: may be fast while an export is outstanding
 	boolean resyncFirst = false;
 	Exception heartbeatFailure = null;
 	 //
@@ -209,6 +256,9 @@ void poll( )  {
 				V2EventSession.Result v2 = v2Events.poll(v2Session, clientServerManager.getUser());
 				queuedEvents = v2Events.merge(queuedEvents, withExports(v2));
 				resyncFirst = v2.resync();
+				// only with the events switch on: off, v0 /events is read on every poll (the fallback's heartbeat), and the
+				// legacy api must not be read every second
+				exportPace = v2Only && v2.failure() == null;
 				if (v2Only) {
 					// the heartbeat; the events read before it are still delivered
 					heartbeatFailure = isServerUnreachable(v2.failure()) ? v2.failure() : null;
@@ -259,6 +309,7 @@ void poll( )  {
     } catch (Exception exc) {
 	    lg.warn("Polling the server failed ({} in a row)", failureCount + 1, exc);
 	    pollTime = ATTEMPT_POLL_SECONDS;
+	    exportPace = false;   // a failed poll retries at the usual pace (three in a row reconnect)
 	    failureCount ++;
 	    // unless polling was stopped meanwhile (a logout, say), which wants no reconnecting
 	    if (failureCount % 3 == 0 && bPoll.getAndSet(false)) {
@@ -270,7 +321,7 @@ void poll( )  {
     		lg.debug(ExecutionTrace.justClassName(this) + " poll time " + pollTime + " seconds");
     	}
     	if (bPoll.get()){
-    		schedule(nextPollSeconds >= 0 ? nextPollSeconds : pollTime);
+    		schedule(TimeUnit.SECONDS.toMillis(nextPollSeconds >= 0 ? nextPollSeconds : pollTime), exportPace);
     	}
     }
 }
@@ -317,6 +368,12 @@ public void setExportsV2(org.vcell.api.messaging.ExportsV2Facade exportsV2) {
 	if (exportsV2 != null && previous != null && previous != exportsV2) {
 		exportsV2.adopt(previous);
 	}
+	if (previous != null && previous != exportsV2) {
+		previous.setOnStarted(null);
+	}
+	if (exportsV2 != null) {
+		exportsV2.setOnStarted(this::exportStarted);
+	}
 	this.exportsV2 = exportsV2;
 }
 
@@ -358,16 +415,49 @@ private SimulationControllerV2Facade v2EventSource() {
 }
 
 /**
- * schedule poll, replacing previously scheduled instance, if any
- * @param delay
+ * Schedules the next poll, replacing the one scheduled, if any. With {@code exportPace}, while an export is outstanding
+ * ({@code ExportsV2Facade.wantsFastPoll}) the delay is at most the fast interval. Decided under the schedule lock, so
+ * an export that starts while a poll runs is seen either here or by {@link #exportStarted}.
  */
-private void schedule(long delay) {
+private void schedule(long delayMillis, boolean exportPace) {
 	scheduleLock.lock();
 	try {
+		long delay = delayMillis;
+		if (exportPace && outstandingExport()) {
+			delay = Math.min(delay, exportPollMillis.getAsLong());
+		}
 		if (pollingHandle != null && !pollingHandle.isDone()) {
 			pollingHandle.cancel(true);
 		}
-		pollingHandle =  executorService.schedule(this::poll, delay,TimeUnit.SECONDS);
+		pollingHandle =  executorService.schedule(this::poll, delay, TimeUnit.MILLISECONDS);
+	}
+	finally {
+		scheduleLock.unlock();
+	}
+}
+
+/** Whether some v2 export of this session keeps the poll fast. */
+private boolean outstandingExport() {
+	org.vcell.api.messaging.ExportsV2Facade exports = exportsV2;
+	return exports != null && exports.wantsFastPoll();
+}
+
+/**
+ * An export started over v2: a poll scheduled further away than the fast interval is brought forward to it. A poll
+ * that is running now is left alone (its own scheduling sees the export); so are a stopped poll and a failed poll's
+ * retry, and so is every poll with the events switch off. (No sign-in check: an
+ * export starts only signed in, and the client server manager's lock must not be taken on the exporting thread.)
+ */
+void exportStarted() {
+	if (!bPoll.get() || failureCount > 0 || !eventsV2Only.getAsBoolean()) {
+		return;   // stopped, a failure's retry (kept at its usual pace), or the events switch off (no fast pace)
+	}
+	scheduleLock.lock();
+	try {
+		long fast = exportPollMillis.getAsLong();
+		if (pollingHandle != null && !pollingHandle.isDone() && pollingHandle.getDelay(TimeUnit.MILLISECONDS) > fast) {
+			schedule(fast, false);   // the lock is reentrant
+		}
 	}
 	finally {
 		scheduleLock.unlock();

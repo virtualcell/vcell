@@ -46,11 +46,14 @@ import java.util.function.LongSupplier;
  *   are older than the feed's settle window (5 s, {@code vcell.eventlog.settle}). So each poll's events go through
  *   {@link #polled}: this session's exports are given the labels they were sent with (the feed's events have none; the
  *   local history reads them), and X2 (the job's row, which the export pod moves just before it writes the event, and
- *   which no settle window holds back) is read for each export as it runs: at every poll while it is young (at most once
- *   a second), then at most every tenth of its age, and at least every {@value #MAX_READ_INTERVAL_SECONDS} s
+ *   which no settle window holds back) is read for each export as it runs, on the poll's tick: at every tick while it is young,
+ *   then at most every tenth of its age, and at least every {@value #MAX_READ_INTERVAL_SECONDS} s
  *   ({@link #readInterval}); and
  *   for all of them after the feed resynchronized. A final state there becomes the event the feed would have given;
  *   {@code V2EventSession} delivers each export's final event once, whichever comes first.</li>
+ *   <li><b>Fast poll.</b> While an export is outstanding ({@link #wantsFastPoll}), the event poll runs every second
+ *   rather than every 3 s ({@code AsynchMessageManager}), so a finished export is seen sooner (exports design §7.4,
+ *   decided 2026-12-18). An export counts for at most {@link #FAST_POLL_CEILING} from its start, final event or not.</li>
  *   <li><b>Download.</b> X3 through the session's client, streamed to a file ({@link #download}): no 2 GB limit.</li>
  * </ul>
  *
@@ -76,14 +79,26 @@ public final class ExportsV2Facade {
     /** Between two X2 reads of an export, at most this fraction of its age (1/10): a tenth of its run, at worst. */
     static final long AGE_FRACTION = 10;
 
-    /** Two X2 reads of an export are at least this far apart, however often the feed is polled. */
-    static final long MIN_READ_INTERVAL_MILLIS = 1_000;
+    /**
+     * Two X2 reads of an export are at least this far apart, however often the feed is polled. X2 is read only on the
+     * event poll's tick ({@link #polled}), never on a timer of its own: at the fast poll's 1 s pace a young export gets one
+     * X2 read a tick; this is just under the tick so a tick that comes a little early still reads, and an immediate
+     * re-poll (the feed's {@code hasMore}) does not read again.
+     */
+    static final long MIN_READ_INTERVAL_MILLIS = 900;
 
     /** At most this many X2 reads in one poll; the rest wait for the next. */
     static final int READS_PER_POLL = 10;
 
     /** At most this many exports followed; the oldest is forgotten first. */
     static final int FOLLOWED = 200;
+
+    /**
+     * The longest an export keeps the event poll fast ({@link #wantsFastPoll}), from its start, whether or not its final
+     * event arrives: the export's own timeout ({@code vcell.export.timeout}, 4 h by default, which the desktop does not
+     * know) or 30 minutes, whichever is less; so 30 minutes.
+     */
+    public static final java.time.Duration FAST_POLL_CEILING = java.time.Duration.ofMinutes(30);
 
     /**
      * The {@code OutputContext} functions an export of the named variables sends, checked against dataset {@code id};
@@ -103,7 +118,7 @@ public final class ExportsV2Facade {
     private static final class Started {
         final String format;
         final HumanReadableExportData labels;
-        /** When X1 accepted it (nanoseconds). */
+        /** When X1 accepted it (nanoClock); the fast poll's ceiling and the X2 read interval count from here. */
         final long startedAt;
         /** When X2 was last read for it; its start until then. */
         long readAt;
@@ -122,6 +137,8 @@ public final class ExportsV2Facade {
     private final LongSupplier nanoClock;
     /** By job id, oldest first; guarded by {@code this}. */
     private final Map<Long, Started> started = new LinkedHashMap<>();
+    /** Told after an export starts (the event poll, to poll sooner); never null. */
+    private volatile Runnable onStarted = () -> { };
 
     public static boolean enabledFromProperty() {
         return Boolean.parseBoolean(System.getProperty(PROPERTY, "false"))
@@ -204,6 +221,11 @@ public final class ExportsV2Facade {
                 oldest.remove();
             }
         }
+        try {
+            onStarted.run();   // outside this object's monitor: the poll's scheduler takes its own lock
+        } catch (RuntimeException e) {
+            lg.warn("export: telling the event poll that export {} started failed", jobId, e);
+        }
         ExportEvent event = new ExportEvent(this, jobId, null, specs.getVCDataIdentifier(), ExportProgressType.EXPORT_START,
                 label(specs.getFormat()), "", 0.0);
         event.setHumanReadableExportData(specs.getHumanReadableExportData());
@@ -263,7 +285,7 @@ public final class ExportsV2Facade {
     /**
      * The time between two X2 reads of an export {@code ageNanos} old: a tenth of its age, at least
      * {@value #MIN_READ_INTERVAL_MILLIS} ms and at most {@value #MAX_READ_INTERVAL_SECONDS} s. A young export is read at
-     * every poll (the poll is 1-3 s apart), so its completion is seen at the first poll after the export pod records it;
+     * every poll (the poll's tick is 1 s apart while an export is outstanding, 3 s otherwise), so its completion is seen at the first poll after the export pod records it;
      * a long one costs a read every 30 s.
      */
     static long readInterval(long ageNanos) {
@@ -378,6 +400,26 @@ public final class ExportsV2Facade {
             case N5 -> cbit.vcell.export.server.N5Specs.n5Suffix.toUpperCase();
             default -> null;
         };
+    }
+
+    /**
+     * Whether the event poll should run at its fast interval: some export this session started over v2 has had no final
+     * event (nor a final X2 state, nor a {@code 404}) and started less than {@link #FAST_POLL_CEILING} ago.
+     */
+    public synchronized boolean wantsFastPoll() {
+        long now = nanoClock.getAsLong();
+        long ceiling = FAST_POLL_CEILING.toNanos();
+        for (Started s : started.values()) {
+            if (now - s.startedAt < ceiling) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Who is told after an export starts ({@code AsynchMessageManager}, to poll sooner); null: no one. */
+    public void setOnStarted(Runnable onStarted) {
+        this.onStarted = onStarted == null ? () -> { } : onStarted;
     }
 
     /**
