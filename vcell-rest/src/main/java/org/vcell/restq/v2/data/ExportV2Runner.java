@@ -18,6 +18,7 @@ import cbit.vcell.modeldb.AdminDBTopLevel;
 import cbit.vcell.modeldb.ExportJobDBTopLevel;
 import cbit.vcell.modeldb.ExportJobRecord;
 import cbit.vcell.resource.PropertyLoader;
+import cbit.vcell.simdata.Cachetable;
 import cbit.vcell.simdata.DataServerImpl;
 import cbit.vcell.simdata.DataSetControllerImpl;
 import cbit.vcell.simdata.OutputContext;
@@ -136,18 +137,37 @@ public class ExportV2Runner {
         return db;
     }
 
-    private DataServerImpl dataServer() throws Exception {
+    /** Bytes of the exporter's {@code Cachetable} ({@value #CACHE_BYTES_SETTING}); see {@link #newDataServer}. */
+    public static final String CACHE_BYTES_SETTING = "vcell.export.cache-bytes";
+
+    /** The data service's expiry ({@code SimDataServer}: 20 minutes). */
+    static final long CACHE_EXPIRY_MS = 20 * Cachetable.minute;
+
+    @ConfigProperty(name = CACHE_BYTES_SETTING, defaultValue = "10000000")
+    long cacheBytes;
+
+    DataServerImpl dataServer() throws Exception {
         if (dataServer == null) {
             synchronized (this) {
                 if (dataServer == null) {
                     String primary = PropertyLoader.getRequiredProperty(PropertyLoader.primarySimDataDirInternalProperty);
                     String secondary = PropertyLoader.getRequiredProperty(PropertyLoader.secondarySimDataDirInternalProperty);
-                    dataServer = new DataServerImpl(new DataSetControllerImpl(null, new File(primary), new File(secondary)),
-                            new ExportServiceImpl());
+                    dataServer = newDataServer(new File(primary), new File(secondary), cacheBytes);
                 }
             }
         }
         return dataServer;
+    }
+
+    /**
+     * The results the exports read, as the data service reads them for RPC's ({@code SimDataServer}): through a
+     * {@link Cachetable} of {@code cacheBytes} with a 20-minute expiry, blocks cached. Without one every block read
+     * builds the dataset again (its log, its variables) and reads its mesh again, for each time of each variable: on the
+     * 2026-12-18 soak that made a 26-time CSV export seconds slower than RPC's (design §7.4).
+     */
+    static DataServerImpl newDataServer(File primary, File secondary, long cacheBytes) throws java.io.FileNotFoundException {
+        Cachetable cache = new Cachetable(CACHE_EXPIRY_MS, cacheBytes);
+        return new DataServerImpl(new DataSetControllerImpl(cache, primary, secondary), new ExportServiceImpl());
     }
 
     Path exportDir() {
