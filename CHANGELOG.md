@@ -24,6 +24,16 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   (count, ids, bytes). It is turned on per site with the lead architect's OK.
 
 ### Changed
+- Time series (desktop time plots, `/api/v2` `time-series/query`, and RPC, which shares the read): reading a few points
+  over many saved times no longer reads far more than it returns. The reader opened every results zip of the run
+  for any window, reading a header per saved time of the whole run (a cold window of a 3,001-time result answered
+  `503` after 30 s on dev), and a skip inside a saved file read every byte it passed, so a point cost the file up to
+  its variable. Now only the window's zips are opened, without reading every entry's header, and skips seek; values
+  are unchanged. The v2 server measures a few-point read by the 8 KB pages it actually reads instead of whole fields,
+  so such plots are no longer refused `413` (a 6-point plot of 22402940 was estimated at 796 million values, now 12
+  million) and are debited by the anonymous limiter for what they read; the desktop sizes its windows by that measure
+  and by at most 512 saved-time files a window (12 requests instead of ~24 for that plot, 2 instead of 301 on a
+  10-million-element mesh). The caps and the API are unchanged. (#PR; time-series design §7.3)
 - Exports: GIF, JPEG, animated GIF and QuickTime exports go over `/api/v2` too when the desktop's exports switch
   (`vcell.desktop.dataV2.exports`) is on, so with it on no export of simulation results uses RPC (N5 stays on its v1
   call). The export pod now computes each image and animation variable's display mask (where the variable is outside
