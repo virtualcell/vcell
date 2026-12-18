@@ -91,6 +91,7 @@ public final class TimeSeriesReader {
     private final long maxValues;
     private final long maxWork;
     private final long jsonMaxValues;
+    private final int maxTimes;
     private final int batchValues;
 
     /**
@@ -98,12 +99,14 @@ public final class TimeSeriesReader {
      * @param maxWork       {@code vcell.api.data.time-series-max-work}: the most values one request may read (a quarter
      *                      for anonymous readers)
      * @param jsonMaxValues {@code vcell.api.data.json-max-values}
+     * @param maxTimes      {@code vcell.api.data.time-series.max-times}: the most saved times one time-series or
+     *                      region-statistics request may read, counted after the window's {@code every}
      * @param batchValues   values per Arrow record batch
      */
     public TimeSeriesReader(Supplier<DatasetStorage> storage, Supplier<DataStorageWorkers> workers,
                             Supplier<ByteReservations> reservations, FieldReader.InfoSource infos, long maxValues,
-                            long maxWork, long jsonMaxValues, int batchValues) {
-        if (maxValues < 1 || maxWork < 1 || jsonMaxValues < 0 || batchValues < 1) {
+                            long maxWork, long jsonMaxValues, int maxTimes, int batchValues) {
+        if (maxValues < 1 || maxWork < 1 || jsonMaxValues < 0 || maxTimes < 1 || batchValues < 1) {
             throw new IllegalArgumentException("time-series limits must be positive");
         }
         this.storage = storage;
@@ -113,6 +116,7 @@ public final class TimeSeriesReader {
         this.maxValues = maxValues;
         this.maxWork = maxWork;
         this.jsonMaxValues = jsonMaxValues;
+        this.maxTimes = maxTimes;
         this.batchValues = batchValues;
     }
 
@@ -143,6 +147,7 @@ public final class TimeSeriesReader {
                     throw invalid(errors);
                 }
                 int[] timeIndexes = TimeSeriesMapper.timeIndexes(query.window());
+                requireTimesWithin(timeIndexes.length);
                 long values = 0;
                 List<String> variables = new ArrayList<>();
                 List<VariableKind> kinds = new ArrayList<>();
@@ -193,6 +198,7 @@ public final class TimeSeriesReader {
                     throw invalid(errors);
                 }
                 int[] timeIndexes = TimeSeriesMapper.timeIndexes(query.window());
+                requireTimesWithin(timeIndexes.length);
                 int n = query.regions().size();
                 String[] names = new String[n];
                 int[][] indices = new int[n][];
@@ -528,6 +534,20 @@ public final class TimeSeriesReader {
             throw new ProblemException(ProblemType.TOO_LARGE, "This request reads about " + read + " values from storage, "
                     + "more than the " + cap + " one request may read" + (share.anonymous() ? " for visitors who are not "
                     + "signed in" : "") + ". Ask for fewer saved times per request (the window) or fewer variables.");
+        }
+    }
+
+    /**
+     * The saved-time cap (design §5.2, decided 2026-12-18): a request reads at most {@link #maxTimes} saved times, one
+     * results file each, counted after the window's {@code every}; above it {@code 413 too-large} with the cap as
+     * {@code maxTimes}, so a client can size its windows. Checked before anything of the window is read: cold storage
+     * takes 25-35 ms a file (§7.3), so a request inside the cap stays inside the 30 s storage timeout.
+     */
+    private void requireTimesWithin(int times) {
+        if (times > maxTimes) {
+            throw ProblemException.tooManyTimes("This request reads " + times + " saved times, more than the " + maxTimes
+                    + " one request may read. Split the window into requests of at most " + maxTimes + " saved times, "
+                    + "or read every n-th time (the window's 'every').", maxTimes);
         }
     }
 
