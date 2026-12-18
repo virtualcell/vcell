@@ -18,6 +18,7 @@ import cbit.vcell.modeldb.AdminDBTopLevel;
 import cbit.vcell.modeldb.ExportJobDBTopLevel;
 import cbit.vcell.modeldb.ExportJobRecord;
 import cbit.vcell.resource.PropertyLoader;
+import cbit.vcell.simdata.Cachetable;
 import cbit.vcell.simdata.DataServerImpl;
 import cbit.vcell.simdata.DataSetControllerImpl;
 import cbit.vcell.simdata.OutputContext;
@@ -136,18 +137,42 @@ public class ExportV2Runner {
         return db;
     }
 
-    private DataServerImpl dataServer() throws Exception {
+    /** Datasets the exporter keeps read ({@value #CACHE_DATASETS_SETTING}); see {@link #newDataServer}. */
+    public static final String CACHE_DATASETS_SETTING = "vcell.export.cache-datasets";
+
+    /** The data service's expiry ({@code SimDataServer}: 20 minutes). */
+    static final long CACHE_EXPIRY_MS = 20 * Cachetable.minute;
+
+    @ConfigProperty(name = CACHE_DATASETS_SETTING, defaultValue = "20")
+    int cacheDatasets;
+
+    DataServerImpl dataServer() throws Exception {
         if (dataServer == null) {
             synchronized (this) {
                 if (dataServer == null) {
                     String primary = PropertyLoader.getRequiredProperty(PropertyLoader.primarySimDataDirInternalProperty);
                     String secondary = PropertyLoader.getRequiredProperty(PropertyLoader.secondarySimDataDirInternalProperty);
-                    dataServer = new DataServerImpl(new DataSetControllerImpl(null, new File(primary), new File(secondary)),
-                            new ExportServiceImpl());
+                    dataServer = newDataServer(new File(primary), new File(secondary));
                 }
             }
         }
         return dataServer;
+    }
+
+    /**
+     * The results the exports read: through a {@link Cachetable} of the datasets ({@code SimulationData}, with its
+     * variables and its mesh), at most {@link #cacheDatasets} of them, each kept 20 minutes after its last use (the data
+     * service's expiry). Without one every block read built the dataset again and read its mesh again, for each time of
+     * each variable: on the 2026-12-18 soak that made a 26-time CSV export seconds slower than RPC's (design §7.4).
+     *
+     * <p>Blocks are not cached (each is read from its file once per export, as it was): the {@code Cachetable} counts a
+     * dataset as {@value SimulationStorage#BYTES_PER_DATASET} bytes whatever its mesh holds, so its budget is an entry
+     * count here, as in the data area's ({@link SimulationStorage}); blocks in it would make the count meaningless, and
+     * one of more than a tenth of the budget is refused with a WARN and a stack trace, for each block of a large export.
+     */
+    DataServerImpl newDataServer(File primary, File secondary) throws java.io.FileNotFoundException {
+        Cachetable cache = new Cachetable(CACHE_EXPIRY_MS, Math.max(1, cacheDatasets) * SimulationStorage.BYTES_PER_DATASET);
+        return new DataServerImpl(new DataSetControllerImpl(cache, primary, secondary, false), new ExportServiceImpl());
     }
 
     Path exportDir() {

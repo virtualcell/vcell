@@ -605,7 +605,10 @@ desktop ◀─listMyEvents── export-job events      desktop ◀─GET X2─�
   `failed` with a problem text.
 - **Completion on the desktop**: `listMyEvents` (already wired, `V2EventSession`) → `AsynchMessageManager` →
   `CRM.exportMessage` → download through X3 (§6). For the known gap, the facade reads X2 for each export it started
-  that has had no event for 30 s, and for all of them after a `410` resync (§6).
+  that has had no event for 30 s, and for all of them after a `410` resync (§6). _2026-12-18 (§7.4, "Where the v2
+  time goes"):_ the facade reads X2 for each export it started as it runs, on the event poll's tick (every tick while it is
+  young; then a tenth of its age apart, at least every 30 s; never between ticks), because the feed holds every event back by its 5 s
+  settle window and X2's row does not; the feed still delivers, and the first final state of either is delivered.
 
 ### 4.4 Job record, ids, idempotency (EX-3, EX-4, EX-5)
 
@@ -877,6 +880,18 @@ is `ExportsV2Facade` (vcell-apiclient). Differences from the text above:
   request's first simulation and job (for a table export of other simulations or scans, not the one viewed).
 - The labels for the local history come from the `ExportSpecs` the session started with (kept per job id), not from
   X2's `labels`: an export the session did not start is not followed, so X2's copy is never the only one.
+- _2026-12-18 (§7.4, "Where the v2 time goes"):_ **X2 is read as the export runs, not after 30 s of silence.** The
+  feed returns an event only once it is 5 s old (its settle window, run-control §3.8, CD-78), so on the soak every v2
+  completion reached the desktop 5-8 s after the export pod recorded it. The job's row moves on the same writer thread
+  just before the event is written and X2 is not held back, so the facade reads X2 for each export it follows when
+  `ExportsV2Facade.readInterval` has passed since its last read: a tenth of the export's age, at least 900 ms and at
+  most 30 s. X2 is read only inside the event poll (`polled`), never on a timer of its own: at the 1 s poll while an
+  export is outstanding (#2621, above) a young export adds one X2 read to each tick, not a second per-second request
+  stream; 900 ms, just under the tick, so a tick that comes a little early still reads and the feed's immediate
+  `hasMore` re-poll does not. Its completion is seen at the first tick after it is recorded; a final X2 state also
+  ends the fast poll. A 4 h export costs a read every 30 s. Events from the feed no longer put the read off. Whichever brings the final state
+  first is delivered (`V2EventSession` de-duplicates). The 10-reads-a-poll cap still holds, oldest first: past ten
+  young exports at once, the newer ones wait for their read (the feed still delivers them).
 - At most 10 X2 reads a poll; a `404` forgets the job; `V2EventSession` now de-duplicates a final `EXPORT_FAILURE`
   as well as `EXPORT_COMPLETE`.
 - The download accepts only a location on the API's own scheme, host and port, under `/api/v2/data/exports/…/file/`,
@@ -1017,7 +1032,9 @@ bridge.
 budget (v2 ≤ RPC + 5 s, medians): pass on UCD, VTK image and PLY; miss on CSV, HDF5, NRRD and VTU** (the last column
 of the table). These runs used the 3 s event poll; **the 1 s poll while an export is outstanding needs a dev
 re-measure** before the gate is judged met. It should save about 1 s on average (up to 2 s), which would bring HDF5,
-NRRD and VTU to the margin but not CSV, whose gap (~9 s) is larger than the fixed overhead. The fixture is the public FRAP2 (owner
+NRRD and VTU to the margin but not CSV, whose gap (~9 s) is larger than the fixed overhead. _2026-12-18 (#2623, "Where
+the v2 time goes" below):_ the fixed overhead is mostly the feed's 5 s settle window, which a faster poll cannot
+remove; with X2 read on each tick and the export pod's dataset cache, every format is expected within the budget. The fixture is the public FRAP2 (owner
 Education), sim APC_FRAP 84241070:0, with 40,053 elements, 26 times, variable APC_Cell, current slice, full time
 range. There were 3 reps per format and path (`vcell.desktop.dataV2.exports` off, then on), one at a time. Each was
 timed from the click on Start to a file on disk, in seconds.
@@ -1048,6 +1065,54 @@ list the function too is for the builder to settle against §7.2.
 **Found on the way (desktop, both paths):** switching the export format from CSV to HDF5 in the same results window
 leaves the variable list broken. `CheckBoxScrollList$CheckBoxRenderer` throws a `NullPointerException` (line 86,
 `checkBox` null) on every repaint, and the list can no longer be used. A fresh results window works.
+
+**Where the v2 time goes (2026-12-18, from the soak's logs; fixes in the PR that added this paragraph).** The export
+pod logs nothing for a CSV run, so each stage is bounded from rest-data's and rest's request logs (Loki, namespace
+`dev`, user agent `vcell-desktop-soak2`) and the data pod's JMS log (`VCMongoDbDriver`: `makeRemoteFile` received,
+each `ExportEvent` sent, the reply). A feed event is returned only once it is 5 s old, so the completion was written
+between the last poll without it minus 5 s and the first poll with it minus 5 s.
+
+| Stage (CSV, 3 reps, times after X1 returned) | v2 | RPC (4 runs) |
+|---|---|---|
+| X1 (validate, access, row, publish) | 14-87 ms | n/a (the RPC request) |
+| Queue hop, claim, resolving the request again (read access, `SimulationDataStore.resolve`, `ClientFunctions.resolve`, info, no mesh or masks for a slice table) | under 50 ms (HDF5 rep 2: X1 returned 06:16:00.579, the exporter wrote at :00.606) | n/a |
+| Exporter run, to the completion recorded | 17.3-19.8 s | 15.7-16.5 s (`makeRemoteFile` received → reply) |
+| Completion recorded → seen by the desktop | 5-8 s (settle 5 s + the 3 s poll's phase) | 0 (the RPC reply carries it) |
+| Download | 26-106 ms (X3, 2.5 MB) | the web server fetch |
+
+The other formats' runs matched RPC's within the bounds (UCD 3.2-6.1 s vs 4.6-4.8 s; VTU 3.6-5.5 vs 3.9-4.1; PLY
+0.8-1.2 vs 0.8-1.2; VTK image under 1 s vs 0.6-1.0; NRRD and HDF5 under 2.5 s vs 0.15-0.3), so their whole gap was
+the 5-8 s between the completion and the desktop seeing it. CSV's run was also 1-4 s longer.
+
+- **Root cause 1, every format: the completion waited for the feed's settle window.** The desktop learned of
+  completion only from the event feed, which holds every event back 5 s (`vcell.eventlog.settle`, CD-78) and was
+  polled every ~3 s. The faster poll (#2621) removes at most the poll's phase, not the 5 s. **Fix:** the facade reads
+  X2, the job's row, as the export runs (§6 "As built"); the row moves with the event, on the same writer thread just
+  before it, and is not held back.
+- **Root cause 2, CSV (and any export of many times): the export pod read without a cache.** `ExportV2Runner` built its
+  `DataSetControllerImpl` with no `Cachetable`, where the data service's has one (20 minutes, `vcell.simdataCacheSize`
+  10,000,000). With none, each block read builds the dataset again (`SimulationData`: its log, its variables) and
+  reads its mesh again, for each time of each variable. Measured on the `fv3d_1003` fixture (3 times): 65-71 ms a
+  block read without a cache, 0.3 ms with one; a CSV export 326 ms without, 48 ms with a new cache, 9 ms with a warm
+  one. FRAP2's CSV reads 26 blocks, and its HDF5 export took 0.7 s to stream the same 26 blocks where RPC's whole
+  HDF5 export took 0.15-0.24 s. **Fix:** the export pod's reader keeps its datasets (with their variables
+  and mesh) in a `Cachetable`, 20 minutes after their last use as the data service's, at most
+  `vcell.export.cache-datasets` (20) of them. Blocks are not cached: the `Cachetable` counts a dataset at 2,000 bytes
+  whatever its mesh holds, so its budget is an entry count (as the data area's, DM-19), and a block over a tenth of the
+  budget is refused with a WARN and a stack trace each time (the correctness review of this fix). The saving is in
+  the dataset and the mesh: on the fixture, a new cache that reads each block once already took the export from 326
+  to 48 ms.
+- **Not the cause:** the queue hop, the claim and the resolution together are under 50 ms. Nothing in the export
+  waits on the database: events go to one writer thread (`ExportEventLogWriter`), progress is written at most every
+  10 s per job and dropped before the row is touched, and the `client-status` send is asynchronous. The export does
+  not read the dataset twice; masks are computed for images and animations only, and the mesh is read in `prepare`
+  for those and for tables of selections only. The pods' memory limits differ (export 4000 Mi, data 8000 Mi;
+  neither sets a CPU limit); that was not examined further, as the cache accounts for the CSV difference.
+- **Expected after both fixes:** each format's run as RPC's, and the completion seen at the first tick after it is
+  recorded: v2 ≈ RPC + 0-1 s with the 1 s poll while an export is outstanding (#2621, merged), RPC + 0-3 s if the
+  events switch is off and the poll stays at 3 s; every format within the budget (RPC + 5 s), CSV included. **Not yet measured on dev**: re-run the soak's 21 v2 exports after the release.
+- **The settle window stays** (lead architect's, CD-78). Shortening it would also bring the feed's own completion
+  sooner, but it guards every event type against late commits, and the X2 read makes it unnecessary for exports.
 
 **Post-processing: pass, at a reduced sample** (P1 only, n=5 per path, not 20). The fixture is the public
 Tutorial_FRAP sim 233648463:0 (2,601 elements, 61 times, 4 statistics variables). Each rep opened the "Post
@@ -1427,6 +1492,6 @@ _Coordinator's default, 2026-12-12; the lead architect may overturn it._
 
 **Defaults proposed without a question** (overturnable): the paths and operationIds; X3's file name in the path; no
 list endpoint; `assembling` as the initial state; the limits of §4.8 and §5.3; 4 h timeout; contour selections
-refused; the facade's 30 s status read; streaming downloads to a temporary file; `no-output` and `invalid-options`
+refused; the facade's 30 s status read (_2026-12-18:_ an X2 read as the export runs, §6 "As built"); streaming downloads to a temporary file; `no-output` and `invalid-options`
 codes; P3's column naming; every export format kept (step 1's counts may show some unused; dropping one is a
 separate decision).

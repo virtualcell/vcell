@@ -42,11 +42,15 @@ import java.util.function.LongSupplier;
  *   the user's functions the export uses and those they use; X1 is sent with a fresh {@code Idempotency-Key} (once
  *   more, same key, if no answer came); the {@code EXPORT_START} event is returned, as the v1 N5 call returns one.
  *   What v2 does not carry, or refuses, is a {@link DataAccessException} with the reason: no RPC fallback (D-25).</li>
- *   <li><b>Completion.</b> The export pod's {@code export-job} events arrive on the v2 event feed. Each poll's events
- *   go through {@link #polled}: this session's exports are given the labels they were sent with (the feed's events
- *   have none; the local history reads them), and X2 is read for an export with no event for
- *   {@value #SILENCE_SECONDS} s, and for all of them after the feed resynchronized. A final state there becomes the
- *   event the feed would have given; {@code V2EventSession} delivers each export's final event once.</li>
+ *   <li><b>Completion.</b> The export pod's {@code export-job} events arrive on the v2 event feed, but only once they
+ *   are older than the feed's settle window (5 s, {@code vcell.eventlog.settle}). So each poll's events go through
+ *   {@link #polled}: this session's exports are given the labels they were sent with (the feed's events have none; the
+ *   local history reads them), and X2 (the job's row, which the export pod moves just before it writes the event, and
+ *   which no settle window holds back) is read for each export as it runs, on the poll's tick: at every tick while it is young,
+ *   then at most every tenth of its age, and at least every {@value #MAX_READ_INTERVAL_SECONDS} s
+ *   ({@link #readInterval}); and
+ *   for all of them after the feed resynchronized. A final state there becomes the event the feed would have given;
+ *   {@code V2EventSession} delivers each export's final event once, whichever comes first.</li>
  *   <li><b>Fast poll.</b> While an export is outstanding ({@link #wantsFastPoll}), the event poll runs every second
  *   rather than every 3 s ({@code AsynchMessageManager}), so a finished export is seen sooner (exports design §7.4,
  *   decided 2026-12-18). An export counts for at most {@link #FAST_POLL_CEILING} from its start, final event or not.</li>
@@ -66,8 +70,22 @@ public final class ExportsV2Facade {
      */
     public static final String PROPERTY = "vcell.desktop.dataV2.exports";
 
-    /** An export with no event for this long is read with X2. */
-    static final long SILENCE_SECONDS = 30;
+    /**
+     * An export is read with X2 at least this often while it runs, and at most a tenth of its age apart
+     * ({@link #readInterval}).
+     */
+    static final long MAX_READ_INTERVAL_SECONDS = 30;
+
+    /** Between two X2 reads of an export, at most this fraction of its age (1/10): a tenth of its run, at worst. */
+    static final long AGE_FRACTION = 10;
+
+    /**
+     * Two X2 reads of an export are at least this far apart, however often the feed is polled. X2 is read only on the
+     * event poll's tick ({@link #polled}), never on a timer of its own: at the fast poll's 1 s pace a young export gets one
+     * X2 read a tick; this is just under the tick so a tick that comes a little early still reads, and an immediate
+     * re-poll (the feed's {@code hasMore}) does not read again.
+     */
+    static final long MIN_READ_INTERVAL_MILLIS = 900;
 
     /** At most this many X2 reads in one poll; the rest wait for the next. */
     static final int READS_PER_POLL = 10;
@@ -100,15 +118,16 @@ public final class ExportsV2Facade {
     private static final class Started {
         final String format;
         final HumanReadableExportData labels;
-        /** When X1 accepted it (nanoClock); the fast poll's ceiling counts from here. */
+        /** When X1 accepted it (nanoClock); the fast poll's ceiling and the X2 read interval count from here. */
         final long startedAt;
-        long heardAt;
+        /** When X2 was last read for it; its start until then. */
+        long readAt;
 
         Started(String format, HumanReadableExportData labels, long startedAt) {
             this.format = format;
             this.labels = labels;
             this.startedAt = startedAt;
-            this.heardAt = startedAt;
+            this.readAt = startedAt;
         }
     }
 
@@ -264,13 +283,26 @@ public final class ExportsV2Facade {
     }
 
     /**
-     * One event poll's v2 events, of {@code caller}: this session's exports among them are noted as heard and given
-     * their labels; returned, the events of exports X2 found finished after {@value #SILENCE_SECONDS} s with no event
-     * (or after {@code resync}, every followed export). A failed read is tried again at the next silence.
+     * The time between two X2 reads of an export {@code ageNanos} old: a tenth of its age, at least
+     * {@value #MIN_READ_INTERVAL_MILLIS} ms and at most {@value #MAX_READ_INTERVAL_SECONDS} s. A young export is read at
+     * every poll (the poll's tick is 1 s apart while an export is outstanding, 3 s otherwise), so its completion is seen at the first poll after the export pod records it;
+     * a long one costs a read every 30 s.
+     */
+    static long readInterval(long ageNanos) {
+        long tenth = Math.max(0, ageNanos) / AGE_FRACTION;
+        return Math.min(TimeUnit.SECONDS.toNanos(MAX_READ_INTERVAL_SECONDS),
+                Math.max(TimeUnit.MILLISECONDS.toNanos(MIN_READ_INTERVAL_MILLIS), tenth));
+    }
+
+    /**
+     * One event poll's v2 events, of {@code caller}: this session's exports among them are given their labels, and a
+     * final one ends the following; returned, the events of exports X2 found finished, each followed export read when
+     * its {@link #readInterval} has passed since its last read (or after {@code resync}, every followed export), at
+     * most {@value #READS_PER_POLL} a poll. A failed read is tried again at its next interval.
      */
     public List<MessageEvent> polled(List<MessageEvent> events, boolean resync, User caller) {
         long now = nanoClock.getAsLong();
-        List<Long> silent = new ArrayList<>();
+        List<Long> due = new ArrayList<>();
         synchronized (this) {
             if (started.isEmpty()) {
                 return List.of();
@@ -281,7 +313,6 @@ public final class ExportsV2Facade {
                     if (s == null) {
                         continue;
                     }
-                    s.heardAt = now;
                     if (export.getHumanReadableData() == null) {
                         export.setHumanReadableExportData(s.labels);
                     }
@@ -290,19 +321,19 @@ public final class ExportsV2Facade {
                     }
                 }
             }
-            long silence = TimeUnit.SECONDS.toNanos(SILENCE_SECONDS);
             for (Map.Entry<Long, Started> e : started.entrySet()) {
-                if (silent.size() >= READS_PER_POLL) {
+                if (due.size() >= READS_PER_POLL) {
                     break;
                 }
-                if (resync || now - e.getValue().heardAt >= silence) {
-                    silent.add(e.getKey());
-                    e.getValue().heardAt = now;   // not read again before the next silence, whatever the answer
+                Started s = e.getValue();
+                if (resync || now - s.readAt >= readInterval(now - s.startedAt)) {
+                    due.add(e.getKey());
+                    s.readAt = now;   // not read again before its next interval, whatever the answer
                 }
             }
         }
         List<MessageEvent> found = new ArrayList<>();
-        for (long jobId : silent) {
+        for (long jobId : due) {
             ExportJob job;
             try {
                 job = client.getExport(Long.toString(jobId));
@@ -312,8 +343,8 @@ public final class ExportsV2Facade {
                         started.remove(jobId);   // not this caller's, or gone: nothing to wait for
                     }
                 } else {
-                    lg.warn("export: reading export job {} failed (HTTP {}); tried again in {} s", jobId, e.getCode(),
-                            SILENCE_SECONDS);
+                    lg.warn("export: reading export job {} failed (HTTP {}); tried again at its next read", jobId,
+                            e.getCode());
                 }
                 continue;
             }

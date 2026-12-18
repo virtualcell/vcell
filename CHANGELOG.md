@@ -71,6 +71,16 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   variable. A kymograph or line scan of a well-mixed (region) variable across a membrane now shows the region values;
   over RPC it could fail on the rare lines where it detected a crossing. With a switch off these are read over RPC as
   before. (Lead architect, 2026-12-16, superseding CD-20; plan §5.1.1 G2, G5)
+- Exports over `/api/v2` (`vcell.desktop.dataV2.exports`) finish sooner. On the 2026-12-18 dev soak every v2 export
+  took 3-9 s longer than RPC's. The desktop learned of completion only from the event feed, which returns an event
+  once it is 5 s old, so every completion waited 5-8 s after the export pod recorded it; the 1 s poll while an
+  export is outstanding (above) shortens only the poll's share. The desktop now also reads the export's status
+  (`GET /api/v2/data/exports/{exportJobId}`) on the poll's tick as the export runs (every tick while it is young,
+  then a tenth of its age apart, at least every 30 s; no request between ticks) and offers the download as soon as
+  either says it finished. And the export pod read results with no cache, rebuilding the dataset and re-reading its mesh
+  for each time of each variable (a 26-time CSV ran 1-4 s longer than RPC's); it now keeps up to 20 datasets read, with
+  their meshes, for 20 minutes after their last use (`vcell.export.cache-datasets`), as the data service does for RPC. Not yet re-measured on dev.
+  (#2623; exports design §7.4)
 
 ### Fixed
 - Desktop (found in the signed-in soak, 2026-12-18):
