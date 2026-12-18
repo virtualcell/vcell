@@ -72,6 +72,9 @@ import edu.uchc.connjur.wb.ExecutionTrace;
  * poll further away forward) until its final event, and for at most
  * {@link org.vcell.api.messaging.ExportsV2Facade#FAST_POLL_CEILING} ({@code ExportsV2Facade.wantsFastPoll}). It is the
  * same single poll, only sooner: several exports outstanding do not add polls. A failed poll retries at the usual pace.
+ * Only with the events switch on: off, every poll reads v0 {@code /events} (the fallback), which stays at 3 s. On, v0 is
+ * read on a poll only while an RPC waits for its events, so v0 is read every second only while such an RPC (an RPC
+ * export, a background time series) overlaps a v2 export, for at most the ceiling.
  * <p>
  * <b>The events switch</b> ({@value V0EventsOnDemand#PROPERTY}; docs/api-v2-identity-events-design.md §5.3, EV-1). On:
  * a signed-in session's heartbeat is its v2 event poll (three reads of {@code /users/me/events} in a row with no
@@ -95,7 +98,7 @@ public class AsynchMessageManager implements AsyncMessageManagerInterface {
 
 	private EventListenerList listenerList = new EventListenerList();
     private ClientServerManager clientServerManager = null;
-    private int failureCount = 0;
+    private volatile int failureCount = 0;
     private ScheduledExecutorService executorService = null;
     private long counter = 0;
     private long pollTime = BASE_POLL_SECONDS;
@@ -253,7 +256,9 @@ void poll( )  {
 				V2EventSession.Result v2 = v2Events.poll(v2Session, clientServerManager.getUser());
 				queuedEvents = v2Events.merge(queuedEvents, withExports(v2));
 				resyncFirst = v2.resync();
-				exportPace = v2.failure() == null;
+				// only with the events switch on: off, v0 /events is read on every poll (the fallback's heartbeat), and the
+				// legacy api must not be read every second
+				exportPace = v2Only && v2.failure() == null;
 				if (v2Only) {
 					// the heartbeat; the events read before it are still delivered
 					heartbeatFailure = isServerUnreachable(v2.failure()) ? v2.failure() : null;
@@ -439,12 +444,13 @@ private boolean outstandingExport() {
 
 /**
  * An export started over v2: a poll scheduled further away than the fast interval is brought forward to it. A poll
- * that is running now is left alone (its own scheduling sees the export); so is a stopped poll. (No sign-in check: an
+ * that is running now is left alone (its own scheduling sees the export); so are a stopped poll and a failed poll's
+ * retry, and so is every poll with the events switch off. (No sign-in check: an
  * export starts only signed in, and the client server manager's lock must not be taken on the exporting thread.)
  */
 void exportStarted() {
-	if (!bPoll.get()) {
-		return;
+	if (!bPoll.get() || failureCount > 0 || !eventsV2Only.getAsBoolean()) {
+		return;   // stopped, a failure's retry (kept at its usual pace), or the events switch off (no fast pace)
 	}
 	scheduleLock.lock();
 	try {

@@ -78,19 +78,58 @@ public class AsynchMessageManagerV2PollTest {
     private long exportPollMillis = AsynchMessageManager.DEFAULT_EXPORT_POLL_MILLIS;
 
     /**
-     * Records each scheduled poll's delay and never runs it (the test calls poll() itself): a no-op is scheduled in its
-     * place, at the same delay, so the handle's remaining delay is the poll's.
+     * Records each scheduled poll's delay and never runs it (the test calls poll() itself): its handle is a no-op an
+     * hour away that reports the requested delay as its remaining delay, so no assertion depends on the wall clock.
      */
     private final ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1) {
         @Override
         public ScheduledFuture<?> schedule(Runnable command, long delay, TimeUnit unit) {
             scheduledDelays.add(unit.toSeconds(delay));
             scheduledMillis.add(unit.toMillis(delay));
-            ScheduledFuture<?> handle = super.schedule(() -> { }, delay, unit);
+            ScheduledFuture<?> handle = new ReportedDelay(super.schedule(() -> { }, 1, TimeUnit.HOURS), unit.toNanos(delay));
             scheduledHandles.add(handle);
             return handle;
         }
     };
+
+    /** A scheduled no-op whose remaining delay is fixed at the delay asked for. */
+    private record ReportedDelay(ScheduledFuture<?> delegate, long delayNanos) implements ScheduledFuture<Object> {
+        @Override
+        public long getDelay(TimeUnit unit) {
+            return unit.convert(delayNanos, TimeUnit.NANOSECONDS);
+        }
+
+        @Override
+        public int compareTo(java.util.concurrent.Delayed other) {
+            return Long.compare(delayNanos, other.getDelay(TimeUnit.NANOSECONDS));
+        }
+
+        @Override
+        public boolean cancel(boolean mayInterruptIfRunning) {
+            return delegate.cancel(mayInterruptIfRunning);
+        }
+
+        @Override
+        public boolean isCancelled() {
+            return delegate.isCancelled();
+        }
+
+        @Override
+        public boolean isDone() {
+            return delegate.isDone();
+        }
+
+        @Override
+        public Object get() throws InterruptedException, java.util.concurrent.ExecutionException {
+            return delegate.get();
+        }
+
+        @Override
+        public Object get(long timeout, TimeUnit unit)
+                throws InterruptedException, java.util.concurrent.ExecutionException, java.util.concurrent.TimeoutException {
+            return delegate.get(timeout, unit);
+        }
+    }
 
     @AfterEach
     public void stop() {
@@ -500,8 +539,12 @@ public class AsynchMessageManagerV2PollTest {
         return scheduledHandles.stream().filter(h -> !h.isCancelled() && !h.isDone()).count();
     }
 
-    /** A signed-in manager that has read the head of its events, following the fixture's exports. */
+    /**
+     * A signed-in manager with the events switch on (the fast pace is for the v2-only feed) that has read the head of
+     * its events, following the fixture's exports.
+     */
     private AsynchMessageManager followingExports(org.vcell.api.messaging.ExportsV2Fixture exports) {
+        eventsV2 = true;
         AsynchMessageManager amm = pollingManager();
         amm.setExportsV2(exports.facade);
         v2.pages.add(new EventPage(List.of(), "head", false));
@@ -586,8 +629,7 @@ public class AsynchMessageManagerV2PollTest {
     @Test
     public void aFailedPollWithAnExportOutstandingRetriesAtTheUsualPace() throws Exception {
         org.vcell.api.messaging.ExportsV2Fixture exports = new org.vcell.api.messaging.ExportsV2Fixture();
-        eventsV2 = true;   // the v2 poll is the heartbeat
-        AsynchMessageManager amm = followingExports(exports);
+        AsynchMessageManager amm = followingExports(exports);   // switch on: the v2 poll is the heartbeat
         exports.start(42);
         v2.pages.add(new ApiException(503, "HTTP 503"));
         amm.poll();
@@ -598,17 +640,37 @@ public class AsynchMessageManagerV2PollTest {
     }
 
     @Test
-    public void aFailedV2ReadWithTheEventsSwitchOffRetriesAtTheUsualPace() throws Exception {
+    public void anExportStartingDoesNotBringAFailedPollsRetryForward() throws Exception {
         org.vcell.api.messaging.ExportsV2Fixture exports = new org.vcell.api.messaging.ExportsV2Fixture();
-        AsynchMessageManager amm = followingExports(exports);   // switch off: v0 is the heartbeat, a v2 failure is logged
-        exports.start(42);
-        v2.pages.add(new EventPage(List.of(), "c1", false));
-        amm.poll();
-        assertEquals(1000L, lastMillis());
+        AsynchMessageManager amm = followingExports(exports);
         v2.pages.add(new ApiException(503, "HTTP 503"));
         amm.poll();
-        assertEquals(0, disconnects.size());
-        assertEquals(3000L, lastMillis(), "v2 did not answer: not every second at a failing server");
+        assertEquals(3000L, lastMillis());
+        int scheduled = scheduledMillis.size();
+        exports.start(42);
+        assertEquals(scheduled, scheduledMillis.size(), "the retry stays 3 s away (three failures in a row reconnect)");
+        v2.pages.add(new EventPage(List.of(), "c1", false));
+        amm.poll();
+        assertEquals(1000L, lastMillis(), "answered: fast");
+    }
+
+    @Test
+    public void withTheEventsSwitchOffThePollStaysAtThreeSeconds() throws Exception {
+        // off (the fallback): every poll reads v0 /events, the heartbeat, which must not be read every second
+        org.vcell.api.messaging.ExportsV2Fixture exports = new org.vcell.api.messaging.ExportsV2Fixture();
+        AsynchMessageManager amm = pollingManager();
+        amm.setExportsV2(exports.facade);
+        v2.pages.add(new EventPage(List.of(), "head", false));
+        amm.poll();
+        int scheduled = scheduledMillis.size();
+        exports.start(42);
+        assertEquals(scheduled, scheduledMillis.size(), "the start does not bring the poll forward");
+        int v0 = v0Requests;
+        v2.pages.add(new EventPage(List.of(), "c1", false));
+        amm.poll();
+        assertEquals(v0 + 1, v0Requests, "v0 read on this poll");
+        assertEquals(3000L, lastMillis(), "not every second");
+        assertTrue(exports.facade.wantsFastPoll(), "though the export is outstanding");
     }
 
     @Test

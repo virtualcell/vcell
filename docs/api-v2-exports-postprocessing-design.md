@@ -975,18 +975,24 @@ time to a downloaded file (request to file on disk); budget: ~~v2 end-to-end ≤
 goes to the lead architect with the numbers.
 
 _Decided 2026-12-18 (lead architect):_ the export budget becomes absolute, **v2 ≤ RPC + 5 s**, replacing ≤ 1.2 × RPC.
-The 2026-12-18 soak (below) showed the difference is a near-fixed 4-6 s (the queue hop to the export pod plus the
-desktop's event-feed poll), not a proportion of the work, so a ratio fails the small, fast exports for a cost that
+The 2026-12-18 soak (below) showed the difference is mostly a near-fixed 4-6 s (the queue hop to the export pod plus
+the desktop's event-feed poll; CSV's ~9 s is the exception), not a proportion of the work, so a ratio fails the small, fast exports for a cost that
 does not grow with them. With it, **while at least one export is outstanding the desktop polls the event feed every
 1 s**, and at its normal 3 s once none are (`AsynchMessageManager`, `ExportsV2Facade.wantsFastPoll`): one poller,
 however many exports; an export counts from its start until its final event, and for at most 30 minutes (the export's
-own timeout, `vcell.export.timeout`, is 4 h and the desktop does not know it); a failed poll retries at 3 s. The fast
+own timeout, `vcell.export.timeout`, is 4 h and the desktop does not know it); a failed poll retries at 3 s, and an
+export's start does not bring that retry forward. The fast pace applies only with the events switch on
+(`vcell.desktop.eventsV2`, EV-1; on for alpha and test): off, every poll reads v0 `/events` as the fallback heartbeat,
+and that poll stays at 3 s. The fast
 interval is the system property `vcell.desktop.events.exportPollMillis` (default 1000; at least 250). Rate limits: a
 signed-in, linked caller is not limited by the app limiter (D20-14), and `/api/v2/users/me/events` is on
 `vcell-ingress`, which has no per-address limit on that path (D-20's ingress guard is on `/api/v2/data/` only, 40 rps);
 1 request a second, plus the existing X2 reads after 30 s of silence, is well inside both. Exports that go over RPC
-(the switch off, merged datasets, DM-16) and are followed through v0 `/events` keep the 3 s poll: that path is
-matched by dataset in `V0EventsOnDemand` and is retiring (EV-2).
+(the exports switch off, merged datasets, DM-16) and are followed through v0 `/events` get no fast pace of their own:
+that path is matched by dataset in `V0EventsOnDemand`, out of the poll's reach, and is retiring (EV-2). With the events
+switch on, v0 is read on a poll only while such an RPC waits, so v0 `/events` is read every second only while one
+overlaps an outstanding v2 export, at most for the ceiling; v0's ingress has no per-address limit on `/events` (the
+only v0 zone is prod's SBML/OMEX export limit).
 
 **Status 2026-12-17 (dev 8.3.15.01): not measured yet, neither part.** So neither the post-processing switch (PP-7)
 nor the exports switch (G7) has met this gate.
