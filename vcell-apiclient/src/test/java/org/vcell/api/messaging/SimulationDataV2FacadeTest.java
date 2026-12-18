@@ -459,6 +459,57 @@ public class SimulationDataV2FacadeTest {
         assertEquals(List.of(), rpc.calls);
     }
 
+    /**
+     * Soak 2026-12-18: the desktop's root logger is WARN (log4j2-vcell-client.xml), so the timing switch's lines, at
+     * info, never appeared. With the switch on a v2 call's line passes a WARN logger; with it off (the control) it
+     * stays at debug and does not.
+     */
+    @Test
+    @ResourceLock("log4jConfiguration")
+    public void theTimingSwitchsLinePassesTheDesktopsWarnLogger() throws Exception {
+        org.apache.logging.log4j.core.LoggerContext context =
+                (org.apache.logging.log4j.core.LoggerContext) org.apache.logging.log4j.LogManager.getContext(false);
+        org.apache.logging.log4j.core.config.LoggerConfig root = context.getConfiguration().getRootLogger();
+        org.apache.logging.log4j.Level rootLevel = root.getLevel();
+        List<String> lines = java.util.Collections.synchronizedList(new ArrayList<>());
+        org.apache.logging.log4j.core.appender.AbstractAppender capture =
+                new org.apache.logging.log4j.core.appender.AbstractAppender("timingCapture", null, null, true,
+                        org.apache.logging.log4j.core.config.Property.EMPTY_ARRAY) {
+                    @Override
+                    public void append(org.apache.logging.log4j.core.LogEvent event) {
+                        if (event.getLoggerName().equals(SimulationDataV2Facade.class.getName())) {
+                            lines.add(event.getMessage().getFormattedMessage());
+                        }
+                    }
+                };
+        capture.start();
+        String before = System.getProperty(SimulationDataV2Facade.TIMING_PROPERTY);
+        try {
+            root.setLevel(org.apache.logging.log4j.Level.WARN);   // as the desktop configures it
+            root.addAppender(capture, null, null);
+            context.updateLoggers();
+
+            System.clearProperty(SimulationDataV2Facade.TIMING_PROPERTY);
+            facade().getDataSetTimes(ID);
+            assertEquals(List.of(), lines, "control: the switch off logs nothing at WARN");
+
+            System.setProperty(SimulationDataV2Facade.TIMING_PROPERTY, "true");
+            facade().getDataSetTimes(ID);
+            assertEquals(1, lines.size(), lines.toString());
+            assertTrue(lines.get(0).startsWith("data v2 getDataSetTimes "), lines.get(0));
+        } finally {
+            if (before == null) {
+                System.clearProperty(SimulationDataV2Facade.TIMING_PROPERTY);
+            } else {
+                System.setProperty(SimulationDataV2Facade.TIMING_PROPERTY, before);
+            }
+            root.removeAppender("timingCapture");
+            root.setLevel(rootLevel);
+            context.updateLoggers();
+            capture.stop();
+        }
+    }
+
     @Test
     public void aLaterTimesReadRevalidatesWithTheETag() throws Exception {
         SimulationDataV2Facade f = facade();

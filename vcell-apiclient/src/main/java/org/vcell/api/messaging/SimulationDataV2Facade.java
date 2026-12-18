@@ -202,8 +202,9 @@ import cbit.vcell.solvers.CartesianMeshChombo;
  * {@code false} sends these eight methods to RPC as before this step. It exists only for the A/B measurement of the
  * desktop path (FM §7.4 item 2), is read on each call, and is not a fallback: nothing switches it on a failure.
  *
- * <p><b>Timing.</b> Each v2 call logs one line (requests, bytes on the wire, milliseconds) at debug level, or at info
- * level when the JVM system property {@value #TIMING_PROPERTY} is {@code true} (§7.4).
+ * <p><b>Timing.</b> Each v2 call logs one line (requests, bytes on the wire, milliseconds) at debug level, or at warn
+ * level when the JVM system property {@value #TIMING_PROPERTY} is {@code true} (§7.4): the desktop's root logger is
+ * WARN ({@code log4j2-vcell-client.xml}), so a line at info would never appear.
  */
 public final class SimulationDataV2Facade {
 
@@ -231,7 +232,7 @@ public final class SimulationDataV2Facade {
     /** What V1 and V3 refuse: they take no {@code OutputContext} functions (design §4 notes). */
     static final String NO_OUTPUT_FUNCTIONS = "The 3D viewer's VTU data takes no OutputContext functions over /api/v2";
 
-    /** {@code true}: the per-call timing lines at info level instead of debug. */
+    /** {@code true}: the per-call timing lines at warn level (which the desktop's WARN root logger shows) instead of debug. */
     public static final String TIMING_PROPERTY = "vcell.desktop.dataV2.timing";
 
     /** How long a {@code DatasetInfo} answers the metadata calls before they revalidate it. */
@@ -2822,7 +2823,7 @@ public final class SimulationDataV2Facade {
         }
 
         void done(String detail) {
-            Level level = Boolean.getBoolean(TIMING_PROPERTY) ? Level.INFO : Level.DEBUG;
+            Level level = Boolean.getBoolean(TIMING_PROPERTY) ? Level.WARN : Level.DEBUG;
             if (lg.isEnabled(level)) {
                 lg.log(level, "data v2 {}: {} request(s), {} bytes, {} ms ({}{})", what, requests, bytes,
                         (System.nanoTime() - start) / 1_000_000, detail, note == null ? "" : "; " + note);
