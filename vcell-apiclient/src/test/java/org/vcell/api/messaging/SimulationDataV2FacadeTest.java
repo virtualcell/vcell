@@ -1251,9 +1251,11 @@ public class SimulationDataV2FacadeTest {
                 if (call.equals("mesh")) {
                     // the two element tables are asked for alongside the structure, and abandoned when it fails (so
                     // each may or may not have been sent): nothing is sent twice
-                    assertEquals(c.requests.size(), new java.util.HashSet<>(c.requests).size(), what + ": not retried " + c.requests);
+                    // one snapshot: an abandoned element-table request may still be added from another thread (#2615)
+                    List<String> sent = List.copyOf(c.requests);
+                    assertEquals(sent.size(), new java.util.HashSet<>(sent).size(), what + ": not retried " + sent);
                     assertEquals(List.of("info 123/2", "mesh 123/2/0"),
-                            c.requests.stream().filter(q -> q.startsWith("info") || q.startsWith("mesh")).toList(), what);
+                            sent.stream().filter(q -> q.startsWith("info") || q.startsWith("mesh")).toList(), what);
                 } else {
                     assertEquals(call.equals("info") ? 1 : 2, c.requests.size(), what + ": one request, not retried " + c.requests);
                 }
@@ -1702,10 +1704,11 @@ public class SimulationDataV2FacadeTest {
                     assertTrue(e.getMessage().contains("field data 77"), what + ": " + e.getMessage());
                 }
                 assertEquals(List.of(), r.calls, what + ": no RPC");
-                List<String> sent = c.requests.stream().filter(q -> !q.startsWith("fd-volume") && !q.startsWith("fd-membrane")).toList();
+                List<String> all = List.copyOf(c.requests);   // one snapshot, as above (#2615)
+                List<String> sent = all.stream().filter(q -> !q.startsWith("fd-volume") && !q.startsWith("fd-membrane")).toList();
                 assertEquals(call.equals("info") ? List.of("fd-info 77") : call.equals("field")
                         ? List.of("fd-info 77", "fd-field-values 77 C@1") : List.of("fd-info 77", "fd-mesh 77/0"), sent, what);
-                assertEquals(c.requests.size(), new java.util.HashSet<>(c.requests).size(), what + ": not retried");
+                assertEquals(all.size(), new java.util.HashSet<>(all).size(), what + ": not retried " + all);
             }
         }
     }
