@@ -161,12 +161,14 @@ public class WelcomeSignInTest {
 		assertFalse(isShowing(logOut));
 		assertNull(onEdt(root::getDefaultButton), "highlighted only once its window comes to the front");
 		onEdt(() -> { panel.highlightNextStep(); return null; });
-		assertSame(signIn, onEdt(root::getDefaultButton), "highlighted: drawn as the one to press, and pressed by Enter");
+		assertSame(signUp, onEdt(root::getDefaultButton), "Sign up highlighted: drawn as the one to press");
+		assertTrue(onEdt(() -> pressRootPaneEnter(root)), "Enter, while Sign up is highlighted");
+		assertEquals(List.of("sign in"), this.asked, "signs in, not up");
 		onEdt(() -> { panel.endHighlight(); return null; });
 		assertNull(onEdt(root::getDefaultButton), "after a while, no default button: Aqua repaints one 20 times a second");
-		assertTrue(onEdt(() -> pressEnter(panel)), "Enter still signs in");
+		assertTrue(onEdt(() -> pressEnter(panel)), "Enter once the highlight ends");
 		onEdt(() -> { signUp.doClick(); return null; });
-		assertEquals(List.of("sign in", "sign up"), this.asked, "nothing is logged out first");
+		assertEquals(List.of("sign in", "sign in", "sign up"), this.asked, "signs in again; nothing is logged out first");
 
 		// connecting: the buttons wait
 		onEdt(() -> { panel.updateConnectionStatus(status(ConnectionStatus.INITIALIZING, null), null); return null; });
@@ -269,6 +271,16 @@ public class WelcomeSignInTest {
 		javax.swing.Action action = null == key ? null : panel.getActionMap().get(key);
 		if (null == action || !action.isEnabled()) return false;
 		action.actionPerformed(new java.awt.event.ActionEvent(panel, java.awt.event.ActionEvent.ACTION_PERFORMED, "enter"));
+		return true;
+	}
+
+	// Enter, as the root pane's window binding takes it while it has a default button; false if nothing takes it
+	private static boolean pressRootPaneEnter(JRootPane root) {
+		javax.swing.KeyStroke enter = javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ENTER, 0);
+		Object key = root.getInputMap(javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW).get(enter);
+		javax.swing.Action action = null == key ? null : root.getActionMap().get(key);
+		if (null == action || !action.isEnabled()) return false;
+		action.actionPerformed(new java.awt.event.ActionEvent(root, java.awt.event.ActionEvent.ACTION_PERFORMED, "enter"));
 		return true;
 	}
 

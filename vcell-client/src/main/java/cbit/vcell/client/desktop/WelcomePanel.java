@@ -91,6 +91,7 @@ public class WelcomePanel extends JPanel {
 	};
 	private Window followedWindow = null; // whose activation is followed, while the panel is in it
 	private JButton lastSuggested = null; // the next step when last suggested
+	private JRootPane enterRootPane = null; // whose Enter signs in while the highlight lasts (see bindEnterToSignIn)
 	private final SearchOptionsPanel searchOptions = new SearchOptionsPanel(this.searchPause::restart); // the advanced search
 	private final JToggleButton filtersButton = new JToggleButton(); // shows the search options, in the header's place
 	private final JPanel headerArea = new JPanel(new BorderLayout()); // the header, or the search options while they show
@@ -321,7 +322,7 @@ public class WelcomePanel extends JPanel {
 	// to sign up (not signed in, or offline) or to log out (signed in), and a "?" on what signing in gives
 	private JComponent createAccount() {
 		this.signInButton.setName("WelcomeSignIn");
-		this.bindEnterToNextStep();
+		this.bindEnterToSignIn();
 		this.highlightEnd.setRepeats(false);
 		this.signInButton.setToolTipText("Signs in through your browser, to save models, run simulations on the VCell servers and see your own models");
 		this.signInButton.addActionListener(e -> {
@@ -406,11 +407,12 @@ public class WelcomePanel extends JPanel {
 		this.manager.rememberWorkingOffline(false);
 	}
 
-	// The button the user is most likely after: signing in, when not signed in or offline; none, when signed in or while
-	// signing in. Enter presses it. The theme draws it as the one to press for a while after the window comes to the front,
-	// or after it changes, and never while the window is behind another
+	// The button to draw attention to: signing up, when not signed in or offline (someone without an account yet is the one
+	// most likely to need pointing at it); none, when signed in or while signing in. The theme draws it as the one to press
+	// for a while after the window comes to the front, or after it changes, and never while the window is behind another.
+	// Enter signs in all the same (see bindEnterToSignIn)
 	private JButton nextStep() {
-		return (this.loggedOut || this.notSignedIn) && null == this.waitingSignIn ? this.signInButton : null;
+		return (this.loggedOut || this.notSignedIn) && null == this.waitingSignIn ? this.signUpButton : null;
 	}
 
 	// on every change of the connection (a reconnect counts down each second): highlighted again only for a new suggestion
@@ -432,35 +434,80 @@ public class WelcomePanel extends JPanel {
 		JButton nextStep = this.nextStep();
 		if (null == rootPane || null == nextStep) return;
 		if (rootPane.getDefaultButton() != nextStep) rootPane.setDefaultButton(nextStep);
+		this.takeOverRootPaneEnter(rootPane);
 		this.highlightEnd.restart();
 	}
 
 	/** No default button: drawn as any other, and no longer repainted 20 times a second. */
 	public void endHighlight() {
 		this.highlightEnd.stop();
+		this.giveBackRootPaneEnter();
 		JRootPane rootPane = SwingUtilities.getRootPane(this);
 		if (null == rootPane || null == rootPane.getDefaultButton()) return;
 		rootPane.setDefaultButton(null);
 	}
 
-	// Enter presses the next step whether or not it is highlighted; while it is, the root pane's own binding does it
-	private void bindEnterToNextStep() {
+	// Enter signs in whenever Sign in shows, whichever button is highlighted. With no default button, the panel's own
+	// binding takes it. While Sign up is highlighted as the default, the root pane's binding takes Enter first, so for as
+	// long as the highlight lasts its "press" action is one that signs in
+	private void bindEnterToSignIn() {
 		KeyStroke enter = KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ENTER, 0);
-		this.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(enter, "nextStep");
-		this.getActionMap().put("nextStep", new AbstractAction() {
+		this.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(enter, "signIn");
+		this.getActionMap().put("signIn", new AbstractAction() {
 			@Override
 			public boolean isEnabled() {
-				JButton nextStep = WelcomePanel.this.nextStep();
-				JRootPane rootPane = SwingUtilities.getRootPane(WelcomePanel.this);
-				if (null == nextStep || !nextStep.isEnabled() || !nextStep.isVisible()) return false;
-				return null != rootPane && null == rootPane.getDefaultButton();
+				return WelcomePanel.this.canSignIn();
 			}
 
 			@Override
 			public void actionPerformed(java.awt.event.ActionEvent e) {
-				WelcomePanel.this.nextStep().doClick();
+				WelcomePanel.this.signInButton.doClick();
 			}
 		});
+	}
+
+	private boolean canSignIn() {
+		return this.signInButton.isVisible() && this.signInButton.isEnabled();
+	}
+
+	// The root pane's Enter while it has a default button: signs in when Sign in shows; otherwise presses the default
+	// button as the theme's own action does
+	private final class EnterSignsIn extends AbstractAction {
+		private final Action themePress;
+
+		private EnterSignsIn(Action themePress) {
+			this.themePress = themePress;
+		}
+
+		@Override
+		public boolean isEnabled() {
+			if (WelcomePanel.this.canSignIn()) return true;
+			return null != this.themePress && this.themePress.isEnabled();
+		}
+
+		@Override
+		public void actionPerformed(java.awt.event.ActionEvent e) {
+			if (WelcomePanel.this.canSignIn()) {
+				WelcomePanel.this.signInButton.doClick();
+				return;
+			}
+			if (null != this.themePress) this.themePress.actionPerformed(e);
+		}
+	}
+
+	private void takeOverRootPaneEnter(JRootPane rootPane) {
+		if (rootPane == this.enterRootPane) return;
+		this.giveBackRootPaneEnter();
+		this.enterRootPane = rootPane;
+		ActionMap rootActions = rootPane.getActionMap();
+		Action themePress = null == rootActions.getParent() ? null : rootActions.getParent().get("press");
+		rootActions.put("press", new EnterSignsIn(themePress));
+	}
+
+	private void giveBackRootPaneEnter() {
+		if (null == this.enterRootPane) return;
+		this.enterRootPane.getActionMap().remove("press");
+		this.enterRootPane = null;
 	}
 
 	@Override
