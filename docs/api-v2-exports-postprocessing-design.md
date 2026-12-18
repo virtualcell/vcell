@@ -970,9 +970,29 @@ Spectral and oasdiff (additive).
 As FM §7.4: a gated live test from a workstation against dev. Post-processing: P1-P3 against RPC on public results
 from step 1's counts, 20 repetitions cold and warm, bytes and wall time to the usable object; **budget** v2 p50 and
 p95 ≤ RPC, gzip bytes ≤ 1.1 × RPC. Exports: one export per format both ways, the outputs compared as §7.2, and the
-time to a downloaded file (request to file on disk); budget: v2 end-to-end ≤ 1.2 × RPC (the queue hop and the
-streamed download replace the RPC reply and the web-server fetch). A miss goes to the lead architect with the
-numbers.
+time to a downloaded file (request to file on disk); budget: ~~v2 end-to-end ≤ 1.2 × RPC~~ **v2 end-to-end ≤ RPC + 5 s**
+(the queue hop and the streamed download replace the RPC reply and the web-server fetch), judged on the medians. A miss
+goes to the lead architect with the numbers.
+
+_Decided 2026-12-18 (lead architect):_ the export budget becomes absolute, **v2 ≤ RPC + 5 s**, replacing ≤ 1.2 × RPC.
+The 2026-12-18 soak (below) showed the difference is mostly a near-fixed 4-6 s (the queue hop to the export pod plus
+the desktop's event-feed poll; CSV's ~9 s is the exception), not a proportion of the work, so a ratio fails the small, fast exports for a cost that
+does not grow with them. With it, **while at least one export is outstanding the desktop polls the event feed every
+1 s**, and at its normal 3 s once none are (`AsynchMessageManager`, `ExportsV2Facade.wantsFastPoll`): one poller,
+however many exports; an export counts from its start until its final event, and for at most 30 minutes (the export's
+own timeout, `vcell.export.timeout`, is 4 h and the desktop does not know it); a failed poll retries at 3 s, and an
+export's start does not bring that retry forward. The fast pace applies only with the events switch on
+(`vcell.desktop.eventsV2`, EV-1; on for alpha and test): off, every poll reads v0 `/events` as the fallback heartbeat,
+and that poll stays at 3 s. The fast
+interval is the system property `vcell.desktop.events.exportPollMillis` (default 1000; at least 250). Rate limits: a
+signed-in, linked caller is not limited by the app limiter (D20-14), and `/api/v2/users/me/events` is on
+`vcell-ingress`, which has no per-address limit on that path (D-20's ingress guard is on `/api/v2/data/` only, 40 rps);
+1 request a second, plus the existing X2 reads after 30 s of silence, is well inside both. Exports that go over RPC
+(the exports switch off, merged datasets, DM-16) and are followed through v0 `/events` get no fast pace of their own:
+that path is matched by dataset in `V0EventsOnDemand`, out of the poll's reach, and is retiring (EV-2). With the events
+switch on, v0 is read on a poll only while such an RPC waits, so v0 `/events` is read every second only while one
+overlaps an outstanding v2 export, at most for the ceiling; v0's ingress has no per-address limit on `/events` (the
+only v0 zone is prod's SBML/OMEX export limit).
 
 **Status 2026-12-17 (dev 8.3.15.01): not measured yet, neither part.** So neither the post-processing switch (PP-7)
 nor the exports switch (G7) has met this gate.
@@ -993,27 +1013,33 @@ nor the exports switch (G7) has met this gate.
 **Measured 2026-12-18 on Alpha_Version_8.3.15_build_01 (8.3.15.01)**, signed in, through the desktop and the debug
 bridge.
 
-**Exports: miss on every format** (v2 1.5-3.3 × RPC; budget 1.2 ×). The fixture is the public FRAP2 (owner
+~~**Exports: miss on every format** (v2 1.5-3.3 × RPC; budget 1.2 ×).~~ **Exports, re-judged 2026-12-18 against the new
+budget (v2 ≤ RPC + 5 s, medians): pass on UCD, VTK image and PLY; miss on CSV, HDF5, NRRD and VTU** (the last column
+of the table). These runs used the 3 s event poll; **the 1 s poll while an export is outstanding needs a dev
+re-measure** before the gate is judged met. It should save about 1 s on average (up to 2 s), which would bring HDF5,
+NRRD and VTU to the margin but not CSV, whose gap (~9 s) is larger than the fixed overhead. The fixture is the public FRAP2 (owner
 Education), sim APC_FRAP 84241070:0, with 40,053 elements, 26 times, variable APC_Cell, current slice, full time
 range. There were 3 reps per format and path (`vcell.desktop.dataV2.exports` off, then on), one at a time. Each was
 timed from the click on Start to a file on disk, in seconds.
 
-| Format | RPC | v2 | v2 / RPC (medians) | Files |
-|---|---|---|---|---|
-| CSV | 17.98 / 17.41 / 17.33 | 25.87 / 26.42 / 26.25 | 1.51 | data identical; header lines 5-6 differ (below) |
-| HDF5 | 4.52 / 2.33 / 2.70 | 8.12 / 8.94 / 8.80 | 3.26 | byte-identical |
-| NRRD | 4.04 / 2.68 / 2.70 | 8.37 / 8.72 / 8.75 | 3.23 | contents identical (zip timestamps differ) |
-| UCD | 7.25 / 7.59 / 5.71 | 11.60 / 11.80 / 11.79 | 1.63 | contents identical |
-| VTK image | 0.99 / 3.16 / 2.17 | 5.55 / 5.86 / 5.55 | 2.56 | contents identical |
-| VTU | 6.55 / 5.73 / 5.84 | 10.88 / 11.60 / 11.78 | 1.99 | contents identical |
-| PLY | 1.03 / 2.82 / 2.75 | 8.40 / 5.71 / 5.70 | 2.08 | contents identical |
+| Format | RPC | v2 | v2 / RPC (medians) | Files | v2 − RPC (medians): ≤ 5 s? |
+|---|---|---|---|---|---|
+| CSV | 17.98 / 17.41 / 17.33 | 25.87 / 26.42 / 26.25 | 1.51 | data identical; header lines 5-6 differ (below) | +8.84 s: miss |
+| HDF5 | 4.52 / 2.33 / 2.70 | 8.12 / 8.94 / 8.80 | 3.26 | byte-identical | +6.10 s: miss |
+| NRRD | 4.04 / 2.68 / 2.70 | 8.37 / 8.72 / 8.75 | 3.23 | contents identical (zip timestamps differ) | +6.02 s: miss |
+| UCD | 7.25 / 7.59 / 5.71 | 11.60 / 11.80 / 11.79 | 1.63 | contents identical | +4.54 s: pass |
+| VTK image | 0.99 / 3.16 / 2.17 | 5.55 / 5.86 / 5.55 | 2.56 | contents identical | +3.38 s: pass |
+| VTU | 6.55 / 5.73 / 5.84 | 10.88 / 11.60 / 11.78 | 1.99 | contents identical | +5.76 s: miss |
+| PLY | 1.03 / 2.82 / 2.75 | 8.40 / 5.71 / 5.70 | 2.08 | contents identical | +2.96 s: pass |
 
 The gap is a near-constant 4-6 s on v2, so the ratio is worst on the small, fast formats. The cause is the path,
 not the work: the request queues to the export pod, and the desktop learns of completion from the v2 event feed, which
 it polls every ~3 s. One HDF5 run, for example, went X1 at 06:16:00.58Z, two event polls at :05.07 and :08.11, then
 X3 at :08.44 (225 ms). So the feed's poll interval and the queue hop set the floor, not the download. The miss goes to
 the lead architect: accept a fixed few-second overhead as the export's nature (exports are not interactive), or
-shorten the completion signal (poll faster while an export is outstanding).
+shorten the completion signal (poll faster while an export is outstanding). _Decided 2026-12-18 (lead architect):_
+both, in part: the budget becomes RPC + 5 s, and the desktop polls every 1 s while an export is outstanding (the
+budget paragraph above).
 
 **CSV header difference.** In all 26 CSV files, lines 5-6 differ. RPC's header lists 10 variables, including the
 function `APCtot`; v2's lists 9. The data are identical; only the header's variable list differs. Whether v2 should

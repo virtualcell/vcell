@@ -24,6 +24,12 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   (count, ids, bytes). It is turned on per site with the lead architect's OK.
 
 ### Changed
+- Desktop: while an export sent over `/api/v2` is outstanding, the desktop polls its event feed every second rather
+  than every 3 s (with the events switch `vcell.desktop.eventsV2` on; off, the v0 poll stays at 3 s), so it sees the export finish sooner (exports design §7.4, decided 2026-12-18). It is the same single
+  poll, however many exports run; it returns to 3 s when the last one completes or fails, and after 30 minutes from an
+  export's start even if no final event arrives. A failed poll still retries at 3 s, and an export's start does not bring that retry forward. The interval is the system
+  property `vcell.desktop.events.exportPollMillis` (default 1000, at least 250). The export latency budget becomes
+  absolute, v2 ≤ RPC + 5 s, replacing ≤ 1.2 × RPC; the faster poll still needs a dev re-measure.
 - Time series (desktop time plots, `/api/v2` `time-series/query`, and RPC, which shares the read): reading a few points
   over many saved times no longer reads far more than it returns. The reader opened every results zip of the run
   for any window, reading a header per saved time of the whole run (a cold window of a 3,001-time result answered
