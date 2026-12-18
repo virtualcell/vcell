@@ -47,6 +47,9 @@ import java.util.function.LongSupplier;
  *   have none; the local history reads them), and X2 is read for an export with no event for
  *   {@value #SILENCE_SECONDS} s, and for all of them after the feed resynchronized. A final state there becomes the
  *   event the feed would have given; {@code V2EventSession} delivers each export's final event once.</li>
+ *   <li><b>Fast poll.</b> While an export is outstanding ({@link #wantsFastPoll}), the event poll runs every second
+ *   rather than every 3 s ({@code AsynchMessageManager}), so a finished export is seen sooner (exports design §7.4,
+ *   decided 2026-12-18). An export counts for at most {@link #FAST_POLL_CEILING} from its start, final event or not.</li>
  *   <li><b>Download.</b> X3 through the session's client, streamed to a file ({@link #download}): no 2 GB limit.</li>
  * </ul>
  *
@@ -73,6 +76,13 @@ public final class ExportsV2Facade {
     static final int FOLLOWED = 200;
 
     /**
+     * The longest an export keeps the event poll fast ({@link #wantsFastPoll}), from its start, whether or not its final
+     * event arrives: the export's own timeout ({@code vcell.export.timeout}, 4 h by default, which the desktop does not
+     * know) or 30 minutes, whichever is less; so 30 minutes.
+     */
+    public static final java.time.Duration FAST_POLL_CEILING = java.time.Duration.ofMinutes(30);
+
+    /**
      * The {@code OutputContext} functions an export of the named variables sends, checked against dataset {@code id};
      * null for none. {@code every}: all of them when the server accepts them all (as RPC's export receives them),
      * otherwise, and without it, those the variables use ({@link SimulationDataV2Facade#exportFunctions}).
@@ -90,12 +100,15 @@ public final class ExportsV2Facade {
     private static final class Started {
         final String format;
         final HumanReadableExportData labels;
+        /** When X1 accepted it (nanoClock); the fast poll's ceiling counts from here. */
+        final long startedAt;
         long heardAt;
 
-        Started(String format, HumanReadableExportData labels, long heardAt) {
+        Started(String format, HumanReadableExportData labels, long startedAt) {
             this.format = format;
             this.labels = labels;
-            this.heardAt = heardAt;
+            this.startedAt = startedAt;
+            this.heardAt = startedAt;
         }
     }
 
@@ -105,6 +118,8 @@ public final class ExportsV2Facade {
     private final LongSupplier nanoClock;
     /** By job id, oldest first; guarded by {@code this}. */
     private final Map<Long, Started> started = new LinkedHashMap<>();
+    /** Told after an export starts (the event poll, to poll sooner); never null. */
+    private volatile Runnable onStarted = () -> { };
 
     public static boolean enabledFromProperty() {
         return Boolean.parseBoolean(System.getProperty(PROPERTY, "false"))
@@ -186,6 +201,11 @@ public final class ExportsV2Facade {
                 oldest.next();
                 oldest.remove();
             }
+        }
+        try {
+            onStarted.run();   // outside this object's monitor: the poll's scheduler takes its own lock
+        } catch (RuntimeException e) {
+            lg.warn("export: telling the event poll that export {} started failed", jobId, e);
         }
         ExportEvent event = new ExportEvent(this, jobId, null, specs.getVCDataIdentifier(), ExportProgressType.EXPORT_START,
                 label(specs.getFormat()), "", 0.0);
@@ -349,6 +369,26 @@ public final class ExportsV2Facade {
             case N5 -> cbit.vcell.export.server.N5Specs.n5Suffix.toUpperCase();
             default -> null;
         };
+    }
+
+    /**
+     * Whether the event poll should run at its fast interval: some export this session started over v2 has had no final
+     * event (nor a final X2 state, nor a {@code 404}) and started less than {@link #FAST_POLL_CEILING} ago.
+     */
+    public synchronized boolean wantsFastPoll() {
+        long now = nanoClock.getAsLong();
+        long ceiling = FAST_POLL_CEILING.toNanos();
+        for (Started s : started.values()) {
+            if (now - s.startedAt < ceiling) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Who is told after an export starts ({@code AsynchMessageManager}, to poll sooner); null: no one. */
+    public void setOnStarted(Runnable onStarted) {
+        this.onStarted = onStarted == null ? () -> { } : onStarted;
     }
 
     /**

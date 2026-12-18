@@ -27,6 +27,12 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 - Desktop: the events switch (`vcell.desktop.eventsV2`, gate `VCELL_EVENTS_V2_ENABLED`) is on for every site's
   installers, prod (REL) included (lead architect, 2026-12-18): desktops take their heartbeat and events from
   `/api/v2` and read v0 `/events` only while an export or time series still goes to RPC.
+- Desktop: while an export sent over `/api/v2` is outstanding, the desktop polls its event feed every second rather
+  than every 3 s (with the events switch `vcell.desktop.eventsV2` on; off, the v0 poll stays at 3 s), so it sees the export finish sooner (exports design §7.4, decided 2026-12-18). It is the same single
+  poll, however many exports run; it returns to 3 s when the last one completes or fails, and after 30 minutes from an
+  export's start even if no final event arrives. A failed poll still retries at 3 s, and an export's start does not bring that retry forward. The interval is the system
+  property `vcell.desktop.events.exportPollMillis` (default 1000, at least 250). The export latency budget becomes
+  absolute, v2 ≤ RPC + 5 s, replacing ≤ 1.2 × RPC; the faster poll still needs a dev re-measure.
 - Time series (desktop time plots, `/api/v2` `time-series/query`, and RPC, which shares the read): reading a few points
   over many saved times no longer reads far more than it returns. The reader opened every results zip of the run
   for any window, reading a header per saved time of the whole run (a cold window of a 3,001-time result answered
@@ -55,8 +61,16 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   outside its domain are missing (shown as 0) where RPC computed them. Results data that has none to give is now
   answered by the desktop without an RPC call: the mesh, fields and particles of non-spatial and COMSOL results (the
   mesh of non-spatial results is still none, as RPC answered), and particles of field data, with RPC's message where
-  it had one a person can read, and otherwise the server's words or RPC's wording for the same case. Meshes with
-  contour elements or without regions, and contour variables, stay on RPC. (#2608; 3D viewer data design §10)
+  it had one a person can read, and otherwise the server's words or RPC's wording for the same case. (#2608; 3D viewer
+  data design §10)
+- Desktop: with every data switch on, the desktop's results data makes no RPC call. The last rare cases are refused
+  with a message saying what is not available for this kind of data and why: a mesh with contour elements or without
+  regions, a mesh of an unknown kind, the mesh of field data made from Chombo results, contour variables, point
+  functions and other variables without field values, results stored in a format this version does not know, time
+  series and line scans of COMSOL or non-spatial results, contour line scans, and a line scan of a nonspatial
+  variable. A kymograph or line scan of a well-mixed (region) variable across a membrane now shows the region values;
+  over RPC it could fail on the rare lines where it detected a crossing. With a switch off these are read over RPC as
+  before. (Lead architect, 2026-12-16, superseding CD-20; plan §5.1.1 G2, G5)
 
 ### Fixed
 - Desktop (found in the signed-in soak, 2026-12-18):

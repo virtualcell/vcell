@@ -144,12 +144,13 @@ import cbit.vcell.solvers.CartesianMeshChombo;
  *       else {@code GET …/langevin-trajectory/site-ids} (when listed) and {@code GET …/langevin-trajectory}, parsed by
  *       the server's own parser (NS-3).</li>
  * </ul>
- * With the group switch off these four methods go to RPC. Merged datasets and other identifiers stay on RPC.
+ * With the group switch off these four methods go to RPC. Merged datasets and other identifiers stay on RPC (below).
  *
  * <p><b>Refused cleanly</b> (docs/api-v2-3d-viewer-data-design.md §10): a {@link DataAccessException} with no RPC call,
- * where v2 has no path and RPC has nothing to give:
+ * where v2 has no path, saying what is not available for this kind of data and why:
  * <ul>
- *   <li>D15 of a {@code nonspatial} or {@code undetermined} variable, {@link #refusedKind} (plan §5.1.1 G2, FM-21);</li>
+ *   <li>D15 and D16 of a {@code nonspatial} or {@code undetermined} variable, and D4 too, {@link #refusedKind} (plan
+ *       §5.1.1 G2, FM-21);</li>
  *   <li>D5, D15 and D13 of non-spatial and COMSOL results: D5 of non-spatial results is RPC's own answer,
  *       {@code null}; D5 of COMSOL results {@link #COMSOL_MESH_REFUSED}; D15 {@link #refusedFormat}; D13
  *       {@link #noParticles}, RPC's wording for missing particles (RPC's own answer for non-spatial results is a
@@ -160,15 +161,50 @@ import cbit.vcell.solvers.CartesianMeshChombo;
  * {@code NullPointerException}'s text, a failure that depends on the files) it is the server's own words for the same
  * refusal, or RPC's wording for the same case elsewhere (D13).
  *
- * <p><b>What stays on RPC</b>, its only path (no v2 endpoint serves it): every other identifier (merged datasets,
- * DM-16; old-style identifiers), a results format this client does not know, variables of kinds without field values
- * here other than those refused above (contour, and the rest outside {@link FieldValuesMapper#FIELD_KINDS} but
- * post-processing and a stored point variable, FM-20) and stored post-processing functions of another kind, the mesh
- * of Chombo-format field data, and a finite volume mesh the server answers {@code 400 unsupported-mesh} for (contour
- * elements, no regions: FM §2.6). The last two (contour variables, unsupported meshes) stay on RPC by decision: CD-20
- * (2026-12-10, FM §6.1) keeps them there until Chombo and contour meshes are on v2, superseding §10's refusal (RPC
- * reads them). The facade decides from the cached {@code DatasetInfo} (its {@code format}, a variable's {@code kind} and
- * {@code functionOrigin}, the mesh's {@code kind}).
+ * <p><b>The last rare edges, refused too</b> (lead architect, 2026-12-16: the desktop makes no RPC call with every switch
+ * on; this supersedes CD-20, which kept the first two on RPC):
+ * <ul>
+ *   <li>D5 of a finite volume mesh the server answers {@code 400 unsupported-mesh} for (contour elements, no regions:
+ *       FM §2.6), {@link #UNSUPPORTED_MESH_REFUSED};</li>
+ *   <li>D15 of a stored variable or function with no field values here: contour variables, point functions, kinds this
+ *       client does not know, post-processing functions of another kind, post-processing and point variables of field
+ *       data, {@link #refusedVariable};</li>
+ *   <li>D5 of a mesh of a kind other than {@code cartesian} and {@code moving-boundary}, {@link #refusedMeshKind}, and
+ *       of field data made from Chombo results, {@link #CHOMBO_FIELD_DATA_MESH_REFUSED};</li>
+ *   <li>D5, D15, D13, D16 and D4 of a results format this client does not know, {@link #refusedUnknownFormat}, and D16
+ *       and D4 of non-spatial and COMSOL results, {@link #refusedSeriesFormat};</li>
+ *   <li>D16 crossings on a membrane or other variable that is not a volume, volume-region or post-processing variable
+ *       (no desktop selection makes one),
+ *       {@link #refusedCrossings}; a D4 contour selection, {@link #CONTOUR_SELECTION_REFUSED};</li>
+ *   <li>field data asked for the 3D viewer's data or non-spatial results with their group on (no endpoints under
+ *       {@code {fd}}; no desktop caller asks), {@link #FIELD_DATA_VIEWER_DATA_REFUSED},
+ *       {@link #FIELD_DATA_NON_SPATIAL_REFUSED}.</li>
+ * </ul>
+ * Served, not refused (lead architect, 2026-12-16, option A): D16 and D4 crossings on a volume-region variable (a
+ * well-mixed species' kymograph or line scan across a membrane) are dropped, and the region values are read from v2
+ * unadjusted. RPC's adjustment there compares the membrane's volume indexes with the selection's region indexes: it
+ * fires only where the numbers happen to coincide, so on nearly every line RPC answered the same unadjusted values, and
+ * on the rest it adjusted them by mistake or threw (docs/api-v2-time-series-design.md §6.3a).
+ * The facade decides from the cached {@code DatasetInfo} (its {@code format}, a variable's {@code kind} and
+ * {@code functionOrigin}, the mesh's {@code kind}), and for an unsupported mesh from the server's {@code 400}.
+ *
+ * <p><b>What stays on RPC</b>: every method with its switch off (as before), and every identifier but a
+ * {@link VCSimulationDataIdentifier} and an {@link ExternalDataIdentifier} (with a key) of exactly those classes. None of
+ * the others reaches this facade from the desktop (checked 2026-12-16):
+ * <ul>
+ *   <li>{@code MergedDataInfo} (merged datasets, DM-16): the desktop builds one only in Virtual FRAP
+ *       ({@code FRAPStudyPanel}, {@code FRAPStudy}), over {@code LocalWorkspace.getVCDataManager()}, a
+ *       {@code LocalDataSetController} on a local {@code DataSetControllerImpl}; its movie export runs a local
+ *       {@code ExportServiceImpl} ({@code VirtualFrapWindowManager.startExportMovie}). The one remote path,
+ *       {@code ClientRequestManager.getMergedDatasetViewerController}, has no caller;</li>
+ *   <li>{@code VCSimulationDataIdentifierOldStyle}: built only by {@code SimulationData} (the data service's file
+ *       naming, inside the service) and the admin reclaim tools; no desktop code builds one: the viewers read the
+ *       {@code VCSimulationDataIdentifier} they build themselves ({@code ClientRequestManager.getDataViewerController},
+ *       {@code SimulationJob.getVCDataIdentifier}).</li>
+ *   <li>{@code ClientSimManager.LocalVCSimulationDataIdentifier} (a local run's results): read over a local
+ *       {@code DataSetControllerImpl} through {@code LocalDataSetControllerProvider}, never the remote one.</li>
+ * </ul>
+ * Each goes to RPC here, as before, should one ever arrive.
  *
  * <p><b>No RPC fallback and no capability check</b> (plan D-25). A v2 failure, a transport failure, a timeout, a
  * {@code 5xx}, a {@code 503}, a {@code 401} or a {@code 400}, is reported as a {@link DataAccessException} and never
@@ -698,8 +734,11 @@ public final class SimulationDataV2Facade {
      * D5: #4, and for a finite volume mesh #5 and #6 with every column; Chombo's M1 whatever the 3D viewer data group's
      * switch says (lead architect, 2026-12-09), except for field data. Without any RPC call (3D viewer data design §10):
      * non-spatial results are RPC's own {@code null} (they have no mesh), COMSOL results are refused
-     * ({@link #COMSOL_MESH_REFUSED}). A finite volume mesh the server answers {@code 400 unsupported-mesh} for goes to
-     * RPC (CD-20). Otherwise RPC.
+     * ({@link #COMSOL_MESH_REFUSED}). Refused too, with no RPC call (lead architect, 2026-12-16, superseding CD-20): a
+     * finite volume mesh the server answers {@code 400 unsupported-mesh} for ({@link #UNSUPPORTED_MESH_REFUSED}), a mesh
+     * of a kind other than {@code cartesian} and {@code moving-boundary} ({@link #refusedMeshKind}), the mesh of
+     * Chombo-format field data ({@link #CHOMBO_FIELD_DATA_MESH_REFUSED}) and of results of a format this client does
+     * not know ({@link #refusedUnknownFormat}).
      */
     public CartesianMesh getMesh(VCDataIdentifier id) throws DataAccessException {
         DatasetKey key = v2Dataset(id);
@@ -720,9 +759,14 @@ public final class SimulationDataV2Facade {
             trace.done("refused: comsol results");
             throw new DataAccessException(COMSOL_MESH_REFUSED);
         }
-        if (!DatasetInfoMapper.MESH_FORMATS.contains(info.format()) || info.format() == ResultsFormat.CHOMBO) {
-            trace.done("RPC: " + info.format().value() + " results");
-            return rpc.getMesh(id);
+        if (info.format() == ResultsFormat.CHOMBO) {
+            // M1 serves simulations only (no Chombo mesh under {fd})
+            trace.done("refused: chombo field data");
+            throw new DataAccessException(CHOMBO_FIELD_DATA_MESH_REFUSED);
+        }
+        if (!DatasetInfoMapper.MESH_FORMATS.contains(info.format())) {
+            trace.done("refused: " + info.format().value() + " results");
+            throw new DataAccessException(refusedUnknownFormat(MESH_OF_THESE_RESULTS));
         }
         if (info.meshes() == null || info.meshes().isEmpty()) {
             info = info(key, Revalidate.ALWAYS, trace);
@@ -732,8 +776,8 @@ public final class SimulationDataV2Facade {
         }
         MeshSummary summary = info.meshes().get(0);
         if (summary.kind() != MeshKind.CARTESIAN && summary.kind() != MeshKind.MOVING_BOUNDARY) {
-            trace.done("RPC: a " + summary.kind().value() + " mesh");
-            return rpc.getMesh(id);
+            trace.done("refused: a " + summary.kind().value() + " mesh");
+            throw new DataAccessException(refusedMeshKind(summary.kind()));
         }
         if (summary.kind() == MeshKind.CARTESIAN) {
             requireArrow();
@@ -752,9 +796,9 @@ public final class SimulationDataV2Facade {
             } catch (ApiException e) {
                 if (isUnsupportedMesh(e)) {
                     // the server serves no such mesh (a finite volume mesh with contour elements or without regions,
-                    // §2.6): RPC, which reads it (CD-20, a named exception to D-25)
-                    trace.done("RPC: unsupported-mesh");
-                    return rpc.getMesh(id);
+                    // FM §2.6): refused, no RPC call (lead architect, 2026-12-16, superseding CD-20)
+                    trace.done("refused: unsupported-mesh");
+                    throw new DataAccessException(UNSUPPORTED_MESH_REFUSED, e);
                 }
                 throw failure("Reading the mesh of " + describe(key) + " failed", e);
             }
@@ -910,7 +954,10 @@ public final class SimulationDataV2Facade {
      * functions added before it, so a stored name is read as stored, and a function after the clash is not found.
      * The time is matched exactly against {@code info.times}, as {@code SimulationData} does. Field data: the same, under
      * {@code {fd}} (#7, and #8 since the 3D viewer data design's E2). Refused without any RPC call (§10): non-spatial
-     * and COMSOL results ({@link #refusedFormat}). Contour variables stay on RPC (CD-20).
+     * and COMSOL results ({@link #refusedFormat}), results of a format this client does not know
+     * ({@link #refusedUnknownFormat}), and a stored variable or function with no field values here: contour, point
+     * functions, kinds this client does not know, post-processing functions of another kind, post-processing and point
+     * variables of field data ({@link #refusedVariable}; lead architect, 2026-12-16, superseding CD-20).
      */
     public SimDataBlock getSimDataBlock(OutputContext outputContext, VCDataIdentifier id, String variable, double time)
             throws DataAccessException {
@@ -925,8 +972,8 @@ public final class SimulationDataV2Facade {
             throw new DataAccessException(refusedFormat(info.format()));
         }
         if (!FieldValuesMapper.FIELD_FORMATS.contains(info.format())) {
-            trace.done("RPC: " + info.format().value() + " results");
-            return rpc.getSimDataBlock(outputContext, id, variable, time);
+            trace.done("refused: " + info.format().value() + " results");
+            throw new DataAccessException(refusedUnknownFormat(FIELD_VALUES_OF_THESE_RESULTS));
         }
         DatasetVariable stored = FieldValuesMapper.variableOf(info, variable);
         boolean named = outputContext != null && outputContext.getOutputFunction(variable) != null;
@@ -935,14 +982,15 @@ public final class SimulationDataV2Facade {
             info = info(key, Revalidate.ALWAYS, trace);
             stored = FieldValuesMapper.variableOf(info, variable);
         }
-        if (stored != null && REFUSED_KINDS.contains(stored.kind())) {
+        if (fieldValuesRefusal(variable, stored, key) != null) {
             // the description may predate a re-run that writes the variable with a served kind: refuse on a fresh one
             info = info(key, Revalidate.ALWAYS, trace);
             stored = FieldValuesMapper.variableOf(info, variable);
         }
-        if (stored != null && REFUSED_KINDS.contains(stored.kind())) {
+        String refusal = fieldValuesRefusal(variable, stored, key);
+        if (refusal != null) {
             trace.done("refused: a " + stored.kind().value() + " variable");
-            throw new DataAccessException(refusedKind(variable, stored.kind()));
+            throw new DataAccessException(refusal);
         }
         // as SimulationData.getFunction: the OutputContext functions added before the first refused one (logged, not
         // thrown); a stored variable or function of the name is read as stored, whatever the OutputContext defines
@@ -963,14 +1011,6 @@ public final class SimulationDataV2Facade {
         }
         if (appended.failure() != null) {
             lg.error(appended.failure());
-        }
-        boolean postProcessing = stored != null && stored.kind() == VariableKind.POST_PROCESSING && !key.fieldData();
-        // a moving boundary point object's position: its one value over #7 (FM-20)
-        boolean point = FieldValuesMapper.isStoredPoint(stored) && !key.fieldData();
-        if (stored != null && !postProcessing && !point && (!FieldValuesMapper.FIELD_KINDS.contains(stored.kind())
-                || stored.functionOrigin() == FunctionOrigin.POST_PROCESSING)) {
-            trace.done("RPC: a " + stored.kind().value() + " variable");
-            return rpc.getSimDataBlock(outputContext, id, variable, time);
         }
         requireArrow();
         double fill = FieldValuesMapper.fillFor(info.format());
@@ -999,6 +1039,32 @@ public final class SimulationDataV2Facade {
             // the results changed (a re-run): the index named another time; read the description again
             info = info(key, Revalidate.ALWAYS, trace);
         }
+    }
+
+    /**
+     * Why D15 of {@code stored} is refused here, or null when it is read over v2 (or {@code stored} is null: not a stored
+     * variable or function). Served: a kind in {@link FieldValuesMapper#FIELD_KINDS} not of post-processing origin, a
+     * post-processing image variable (VD-5) and a stored point variable (FM-20), both of a simulation's results.
+     * Refused: {@link #REFUSED_KINDS} ({@link #refusedKind}, G2 item 1), and every other stored name
+     * ({@link #refusedVariable}; lead architect, 2026-12-16, superseding CD-20, which kept them on RPC).
+     */
+    private static String fieldValuesRefusal(String variable, DatasetVariable stored, DatasetKey key) {
+        if (stored == null) {
+            return null;
+        }
+        if (REFUSED_KINDS.contains(stored.kind())) {
+            return refusedKind(variable, stored.kind());
+        }
+        if (stored.kind() == VariableKind.POST_PROCESSING && !key.fieldData()) {
+            return null;   // VD-5: #7, as stored on its own grid
+        }
+        if (FieldValuesMapper.isStoredPoint(stored) && !key.fieldData()) {
+            return null;   // a moving boundary point object's position: its one value over #7 (FM-20)
+        }
+        if (FieldValuesMapper.FIELD_KINDS.contains(stored.kind()) && stored.functionOrigin() != FunctionOrigin.POST_PROCESSING) {
+            return null;
+        }
+        return refusedVariable(variable, stored, key.fieldData());
     }
 
     /** #7 through the field cache; null when the answer is of another time than {@code time}. */
@@ -1132,7 +1198,8 @@ public final class SimulationDataV2Facade {
     /**
      * D13: #9 at the time's index. Field data, non-spatial and COMSOL results have no particles: refused with
      * {@link #noParticles} without any RPC call (3D viewer data design §10), field data without reading {@code info}
-     * (and so before any access check: a field data set the caller cannot read gets the same message).
+     * (and so before any access check: a field data set the caller cannot read gets the same message). Results of a
+     * format this client does not know are refused too ({@link #refusedUnknownFormat}, 2026-12-16).
      */
     public ParticleDataBlock getParticleDataBlock(VCDataIdentifier id, double time) throws DataAccessException {
         DatasetKey key = v2Dataset(id);
@@ -1151,8 +1218,8 @@ public final class SimulationDataV2Facade {
             throw new DataAccessException(noParticles(time));
         }
         if (!DatasetInfoMapper.MESH_FORMATS.contains(info.format())) {
-            trace.done("RPC: " + info.format().value() + " results");
-            return rpc.getParticleDataBlock(id, time);
+            trace.done("refused: " + info.format().value() + " results");
+            throw new DataAccessException(refusedUnknownFormat(PARTICLES_OF_THESE_RESULTS));
         }
         requireArrow();
         for (int attempt = 0; ; attempt++) {
@@ -1192,12 +1259,16 @@ public final class SimulationDataV2Facade {
     // ------------------------------------------------------------------ the 3D viewer's data (V1-V3, B1-B4, M1)
 
     /** The dataset over v2 for the 3D viewer data group: a simulation's, with both switches on; else null (RPC). */
-    private DatasetKey viewerDataset(VCDataIdentifier id) {
+    private DatasetKey viewerDataset(VCDataIdentifier id) throws DataAccessException {
         if (!viewerData.getAsBoolean()) {
             return null;
         }
         DatasetKey key = v2Dataset(id);
-        return key == null || key.fieldData() ? null : key;   // no VTU or bundle endpoints under {fd}
+        if (key != null && key.fieldData()) {
+            // no VTU or bundle endpoints under {fd}: refused, no RPC call (2026-12-16; no desktop caller asks)
+            throw new DataAccessException(FIELD_DATA_VIEWER_DATA_REFUSED);
+        }
+        return key;
     }
 
     private static void refuseOutputFunctions(OutputContext outputContext) throws DataAccessException {
@@ -1545,12 +1616,16 @@ public final class SimulationDataV2Facade {
     // ------------------------------------------------------------------ non-spatial results (D6, D7, D8, D25)
 
     /** The dataset over v2 for the non-spatial group: a simulation's, with both switches on; else null (RPC). */
-    private DatasetKey nonSpatialDataset(VCDataIdentifier id) {
+    private DatasetKey nonSpatialDataset(VCDataIdentifier id) throws DataAccessException {
         if (!nonSpatial.getAsBoolean()) {
             return null;
         }
         DatasetKey key = v2Dataset(id);
-        return key == null || key.fieldData() ? null : key;   // no tables, trajectory or species under {fd}
+        if (key != null && key.fieldData()) {
+            // no tables, trajectory or species under {fd}: refused, no RPC call (2026-12-16; no desktop caller asks)
+            throw new DataAccessException(FIELD_DATA_NON_SPATIAL_REFUSED);
+        }
+        return key;
     }
 
     /** {@code info.outputs}, or none: an older server's {@code info} may lack it. */
@@ -1766,7 +1841,8 @@ public final class SimulationDataV2Facade {
      * DataJobEvents and a cancel between windows (TS-5); a job RPC could not finish in its 120 s refused with RPC's
      * text. Finite-volume, Chombo and moving-boundary results ({@link #TIME_SERIES_FORMATS}). A request over one query's
      * caps is split into several queries, and region-variable statistics are computed here from v2 values (G5,
-     * {@link #queriesOf}). Other formats, contour selections and crossings on a region variable stay on RPC.
+     * {@link #queriesOf}). Other formats and contour selections are refused here with no RPC call, and crossings on a
+     * volume-region variable are dropped, its region values read unadjusted (lead architect, 2026-12-16).
      */
 
     /**
@@ -1813,6 +1889,118 @@ public final class SimulationDataV2Facade {
 
     /** D5 of COMSOL results, in the server's words ({@code unsupported-mesh}); RPC's failure depends on the files. */
     static final String COMSOL_MESH_REFUSED = "A comsol mesh is not available here.";
+
+    // ------------------------------------------------------------------ the last rare edges, refused (2026-12-16)
+    //
+    // Lead architect, 2026-12-16: with every switch on, the desktop makes no RPC call for these; each is refused here
+    // with a message saying what is not available for this kind of data, and why (superseding CD-20, which kept
+    // unsupported meshes and contour variables on RPC). With a switch off they are RPC's, as before.
+
+    /** D5 of a finite volume mesh the server answers {@code 400 unsupported-mesh} for (FM §2.6). */
+    static final String UNSUPPORTED_MESH_REFUSED = "The mesh of these results is not available for this kind of data: "
+            + "VCell no longer shows a finite volume mesh with contour elements or without regions.";
+
+    /** D5 of field data made from Chombo results: M1 serves a simulation's Chombo mesh only, none under {@code {fd}}. */
+    static final String CHOMBO_FIELD_DATA_MESH_REFUSED = "The mesh of this field data is not available for this kind "
+            + "of data: VCell does not show the mesh of field data made from Chombo (embedded boundary) results.";
+
+    /**
+     * The 3D viewer's VTU and FEniCSx bundle data (D9-D12, D21-D23) of field data, with the group on: v2 has no such
+     * endpoints under {@code {fd}}, and the desktop's 3D viewer opens simulations only ({@code FieldViewerServer}).
+     */
+    static final String FIELD_DATA_VIEWER_DATA_REFUSED = "The 3D viewer's data is not available for this kind of data: "
+            + "field data has no VTU or FEniCSx results.";
+
+    /**
+     * D6-D8 and D25 of field data, with the group on: field data is spatial; it has no ODE, Langevin or NFSim results.
+     */
+    static final String FIELD_DATA_NON_SPATIAL_REFUSED = "Non-spatial results are not available for this kind of "
+            + "data: field data is spatial, and has no ODE, Langevin or NFSim results.";
+
+    /** D4 of a contour selection: no desktop code builds one, and contour elements are no longer read (FM §3). */
+    static final String CONTOUR_SELECTION_REFUSED = "A line scan along a contour is not available for this kind of "
+            + "data: VCell no longer reads contour elements, which no current solver writes.";
+
+    static final String MESH_OF_THESE_RESULTS = "The mesh of these results is";
+    static final String FIELD_VALUES_OF_THESE_RESULTS = "Values of these results are";
+    static final String PARTICLES_OF_THESE_RESULTS = "Particles of these results are";
+    static final String TIME_SERIES_OF_THESE_RESULTS = "Time series of these results are";
+    static final String LINE_SCANS_OF_THESE_RESULTS = "Line scans of these results are";
+    static final String KYMOGRAPH = "A kymograph";
+
+    /**
+     * D5, D15, D13, D16 and D4 of results whose {@code format} this client does not know ({@code unknown}: a value a
+     * newer server sends); {@code what} is one of the {@code …_OF_THESE_RESULTS} phrases.
+     */
+    static String refusedUnknownFormat(String what) {
+        return what + " not available for this kind of data: these results are stored in a format this version of "
+                + "VCell does not know. A newer version of VCell may read them.";
+    }
+
+    /** D16 and D4 of results of a format v2 has no time series or line scans of (non-spatial, COMSOL, unknown). */
+    static String refusedSeriesFormat(ResultsFormat format, String what) {
+        if (format == ResultsFormat.NONSPATIAL) {
+            return what + " not available for this kind of data: these results are not spatial.";
+        }
+        if (format == ResultsFormat.COMSOL) {
+            return what + " not available for this kind of data: VCell does not read time series or line scans of "
+                    + "comsol results.";
+        }
+        return refusedUnknownFormat(what);
+    }
+
+    /** D5 of a mesh of a kind other than {@code cartesian} and {@code moving-boundary}. */
+    static String refusedMeshKind(MeshKind kind) {
+        if (kind == MeshKind.UNKNOWN) {
+            return MESH_OF_THESE_RESULTS + " not available for this kind of data: it is a kind of mesh this version of "
+                    + "VCell does not know. A newer version of VCell may read it.";
+        }
+        return MESH_OF_THESE_RESULTS + " not available for this kind of data: VCell does not show a " + kind.value()
+                + " mesh of these results.";
+    }
+
+    /**
+     * D15 of a stored variable or function with no field values here (other than {@link #REFUSED_KINDS}, which
+     * {@link #refusedKind} words): contour variables, point functions, kinds this client does not know, a
+     * post-processing function of another kind, and post-processing or point variables of field data.
+     */
+    static String refusedVariable(String variable, DatasetVariable stored, boolean fieldData) {
+        String values = "Values of '" + variable + "'";
+        VariableKind kind = stored.kind();
+        if (kind == VariableKind.CONTOUR || kind == VariableKind.CONTOUR_REGION) {
+            return values + ", a " + kind.value() + " variable, are not available for this kind of data: VCell no "
+                    + "longer reads contour elements, which no current solver writes.";
+        }
+        if (kind == VariableKind.UNKNOWN) {
+            return values + " are not available for this kind of data: it is a kind of variable this version of VCell "
+                    + "does not know. A newer version of VCell may read it.";
+        }
+        if (fieldData && (kind == VariableKind.POST_PROCESSING || kind == VariableKind.POINT)) {
+            return values + ", a " + kind.value() + " variable, are not available for this kind of data: field data "
+                    + "has volume and membrane values only.";
+        }
+        if (kind == VariableKind.POINT && stored.function()) {
+            return values + ", a point function, are not available for this kind of data: VCell reads a point "
+                    + "variable's stored values, not functions of them.";
+        }
+        if (stored.functionOrigin() == FunctionOrigin.POST_PROCESSING) {
+            return values + ", a post-processing function of kind " + kind.value() + ", are not available for this "
+                    + "kind of data: VCell reads post-processing functions only as post-processing images.";
+        }
+        return values + ", a " + kind.value() + " variable, are not available for this kind of data.";
+    }
+
+    /**
+     * D16 (a kymograph) along a line that crosses a membrane, of a membrane, membrane-region or other variable that is
+     * not a volume, volume-region or post-processing variable (no desktop selection makes one: membrane selections carry
+     * no crossings): v2 adjusts the values beside a membrane for volume variables only. A volume-region or
+     * post-processing variable's crossings are dropped instead (RPC never adjusts post-processing).
+     */
+    static String refusedCrossings(String what, String variable, VariableKind kind) {
+        return what + " of '" + variable + "', a " + kind.value() + " variable, across a membrane is not available "
+                + "for this kind of data: values beside a membrane are read only for volume variables. Draw the line "
+                + "inside one compartment.";
+    }
 
     /**
      * D13 where there are no particles at {@code time}: RPC's wording ({@code SimulationData}), which is RPC's exact
@@ -1981,7 +2169,7 @@ public final class SimulationDataV2Facade {
     private volatile BooleanSupplier timeSeriesEnabled =
             () -> Boolean.parseBoolean(System.getProperty(TIME_SERIES_PROPERTY, "false"));
 
-    /** The formats whose time series and line scans v2 serves (time-series design §0.1 (a)); others stay on RPC. */
+    /** The formats whose time series and line scans v2 serves (time-series design §0.1 (a)); others are refused. */
     static final java.util.Set<ResultsFormat> TIME_SERIES_FORMATS =
             java.util.EnumSet.of(ResultsFormat.FINITE_VOLUME, ResultsFormat.CHOMBO, ResultsFormat.MOVING_BOUNDARY);
 
@@ -2035,8 +2223,8 @@ public final class SimulationDataV2Facade {
         Trace trace = new Trace("getTimeSeriesValues", key);
         DatasetInfo info = info(key, Revalidate.IF_STALE, trace);
         if (!TIME_SERIES_FORMATS.contains(info.format())) {
-            trace.done("RPC: " + info.format().value() + " results");
-            return rpc.getTimeSeriesValues(outputContext, id, spec);
+            trace.done("refused: " + info.format().value() + " results");
+            throw new DataAccessException(refusedSeriesFormat(info.format(), TIME_SERIES_OF_THESE_RESULTS));
         }
         for (String name : spec.getVariableNames()) {
             DatasetVariable stored = FieldValuesMapper.variableOf(info, name);
@@ -2048,16 +2236,27 @@ public final class SimulationDataV2Facade {
         if (spec.isCalcTimeStats()) {
             throw new DataAccessException(TIME_STATISTICS_REFUSED);
         }
-        if (spec.getCrossingMembraneIndices() != null) {
-            for (int v = 0; v < spec.getVariableNames().length; v++) {
-                int[] crossings = spec.getCrossingMembraneIndices()[v];
-                if (crossings != null && java.util.Arrays.stream(crossings).anyMatch(c -> c >= 0)
-                        && kindOf(info, outputContext, spec.getVariableNames()[v]) != VariableKind.VOLUME) {
-                    // v2 refuses crossings on a region variable (as getLineScan): RPC's answer (a kymograph across a membrane)
-                    trace.done("RPC: crossings on a " + kindOf(info, outputContext, spec.getVariableNames()[v]).value()
-                            + " variable");
-                    return rpc.getTimeSeriesValues(outputContext, id, spec);
-                }
+        int[][] crossings = spec.getCrossingMembraneIndices() == null ? null : spec.getCrossingMembraneIndices().clone();
+        for (int v = 0; crossings != null && v < crossings.length; v++) {
+            if (crossings[v] == null) {
+                continue;
+            }
+            VariableKind kind = kindOf(info, outputContext, spec.getVariableNames()[v]);
+            if (kind == VariableKind.VOLUME) {
+                continue;
+            }
+            if (kind == VariableKind.VOLUME_REGION || kind == VariableKind.POST_PROCESSING
+                    || java.util.Arrays.stream(crossings[v]).noneMatch(c -> c >= 0)) {
+                // v2 refuses crossings, even all -1, on any kind but a volume variable, so these are not sent. A
+                // post-processing variable: RPC never adjusts it (DataSetControllerImpl skips post-processing). A
+                // volume-region variable (a well-mixed kymograph across a membrane): its region values, unadjusted
+                // (lead architect, 2026-12-16, option A); RPC's adjustment there is an index-confusion artefact, the
+                // selection's region indexes compared with the membrane's volume indexes (time-series design §6.3a)
+                crossings[v] = null;
+            } else {
+                // no desktop selection gives crossings to another kind (membrane selections carry none)
+                trace.done("refused: crossings on a " + kind.value() + " variable");
+                throw new DataAccessException(refusedCrossings(KYMOGRAPH, spec.getVariableNames()[v], kind));
             }
         }
         requireArrow();
@@ -2079,8 +2278,7 @@ public final class SimulationDataV2Facade {
         for (int v = 0; v < names.length; v++) {
             kinds[v] = kindOf(info, outputContext, names[v]);
         }
-        List<Query> queries = queriesOf(spec, indices, kinds, functions);
-        int[][] crossings = spec.getCrossingMembraneIndices();
+        List<Query> queries = queriesOf(spec, crossings, indices, kinds, functions);
         int every = TimeSeriesMapper.every(window);
         int total = (window.toTimeIndex() - window.fromTimeIndex()) / every + 1;
         // the server's measure where the facade can tell its path; whole fields where it cannot, or after a 413 (below)
@@ -2293,9 +2491,8 @@ public final class SimulationDataV2Facade {
      * statistics v2 does not compute: its values are read as a time series and its statistics computed here, as RPC
      * computes them ({@link #spaceStatistics}).
      */
-    static List<Query> queriesOf(org.vcell.util.document.TimeSeriesJobSpec spec, int[][] indices, VariableKind[] kinds,
-                                 List<org.vcell.api.dto.data.FunctionDefinition> functions) {
-        int[][] crossings = spec.getCrossingMembraneIndices();
+    static List<Query> queriesOf(org.vcell.util.document.TimeSeriesJobSpec spec, int[][] crossings, int[][] indices,
+                                 VariableKind[] kinds, List<org.vcell.api.dto.data.FunctionDefinition> functions) {
         long budget = QUERY_BODY_BUDGET;
         List<Piece> seriesPieces = new ArrayList<>();
         List<Long> seriesBytes = new ArrayList<>();
@@ -2683,14 +2880,22 @@ public final class SimulationDataV2Facade {
 
     /**
      * D4 {@code getLineScan}: the selection sampled on the dataset's mesh here (a copy: the caller's keeps its own), the
-     * samples sent to {@code line-scan/query}, and {@code PlotData(distances, values)} back (TS-4). A contour
-     * selection stays on RPC.
+     * samples sent to {@code line-scan/query}, and {@code PlotData(distances, values)} back (TS-4). Refused with no RPC
+     * call (lead architect, 2026-12-16): a contour selection ({@link #CONTOUR_SELECTION_REFUSED}), results of another
+     * format ({@link #refusedSeriesFormat}), a {@code nonspatial} or {@code undetermined} variable ({@link #refusedKind},
+     * as D15 and D16). Crossings on a volume-region variable are not sent: its region values, unadjusted (option A,
+     * 2026-12-16; RPC's adjustment there is an index-confusion artefact).
      */
     public cbit.plot.PlotData getLineScan(OutputContext outputContext, VCDataIdentifier id, String variable, double time,
                                           cbit.vcell.simdata.SpatialSelection selection) throws DataAccessException {
         DatasetKey key = timeSeriesDataset(id);
-        if (key == null || selection instanceof cbit.vcell.simdata.SpatialSelectionContour) {
+        if (key == null) {
             return rpc.getLineScan(outputContext, id, variable, time, selection);
+        }
+        if (selection instanceof cbit.vcell.simdata.SpatialSelectionContour) {
+            // no desktop code builds one (time-series design §6.3a); the server has no contour selection (§2)
+            new Trace("getLineScan " + variable + " t=" + time, key).done("refused: a contour selection");
+            throw new DataAccessException(CONTOUR_SELECTION_REFUSED);
         }
         if (selection == null) {
             throw new IllegalArgumentException("null spatialSelection");
@@ -2701,8 +2906,19 @@ public final class SimulationDataV2Facade {
         Trace trace = new Trace("getLineScan " + variable + " t=" + time, key);
         DatasetInfo info = info(key, Revalidate.NEVER, trace);
         if (!TIME_SERIES_FORMATS.contains(info.format())) {
-            trace.done("RPC: " + info.format().value() + " results");
-            return rpc.getLineScan(outputContext, id, variable, time, selection);
+            trace.done("refused: " + info.format().value() + " results");
+            throw new DataAccessException(refusedSeriesFormat(info.format(), LINE_SCANS_OF_THESE_RESULTS));
+        }
+        DatasetVariable stored = FieldValuesMapper.variableOf(info, variable);
+        if (stored != null && REFUSED_KINDS.contains(stored.kind())) {
+            // the description may predate a re-run that writes the variable with a served kind: refuse on a fresh one
+            info = info(key, Revalidate.ALWAYS, trace);
+            stored = FieldValuesMapper.variableOf(info, variable);
+        }
+        if (stored != null && REFUSED_KINDS.contains(stored.kind())) {
+            // as D15 and D16 (G2 item 1): no line scan of a nonspatial or undetermined variable
+            trace.done("refused: a " + stored.kind().value() + " variable");
+            throw new DataAccessException(refusedKind(variable, stored.kind()));
         }
         if (info.times() == null || info.times().isEmpty()) {
             return null;
@@ -2730,11 +2946,14 @@ public final class SimulationDataV2Facade {
                     + " does not support variableType=" + type);
         }
         LineScanMapper.checkSelection(type, helper.getVariableType());
-        if (volume && kind != VariableKind.VOLUME && helper.getMembraneIndexesInOut() != null
-                && java.util.Arrays.stream(helper.getMembraneIndexesInOut()).anyMatch(c -> c >= 0)) {
-            // v2 refuses crossings on a volume-region variable (the adjustment compares element indexes): RPC's answer
-            trace.done("RPC: crossings on a " + kind.value() + " variable");
-            return rpc.getLineScan(outputContext, id, variable, time, selection);
+        if (volume && kind != VariableKind.VOLUME && helper.getMembraneIndexesInOut() != null) {
+            // v2 refuses crossings, even all -1, on any kind but a volume variable. A volume-region variable (the
+            // only other field kind a volume selection takes here): its region values, unadjusted
+            // (lead architect, 2026-12-16, option A). RPC's adjustment compares the membrane's volume indexes with the
+            // selection's region indexes, an artefact (time-series design §6.3a); v2 refuses these crossings
+            trace.note("crossings on a " + kind.value() + " variable not sent: region values unadjusted");
+            helper = new cbit.vcell.simdata.SpatialSelection.SSHelper(helper.getSampleCoordinates(),
+                    helper.getSampledIndexes(), helper.getVariableType(), null);
         }
         String meshId = info.meshes().get(0).meshId();
         for (int attempt = 0; ; attempt++) {
