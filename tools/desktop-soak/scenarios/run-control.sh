@@ -22,7 +22,8 @@ wait_until 30000 "the Results column to say yes" sh -c "[ \"\$('$B' readcell '$S
 check ui.results-column true yes
 
 step "open its results"
-# whether the table kept the selection through the run (8.3.19.01: it did not) is recorded, not required
+# whether the table kept the selection through the run is recorded, not required (lost once on dev, 8.3.19.01, in the
+# run that had just saved the model with Save As; kept in the next)
 sel=$($Q table "$DOC_WIN" SimulationsTable | $Q get selectedRow)
 note ui.selection-kept-through-run "$([ "$sel" = "$SIM_ROW" ] && echo true || echo false)" "selected row after the run: ${sel:-none}"
 select_simulation "$DOC_WIN" "$SIM_TABLE" "$SOAK_RUN_SIM"
