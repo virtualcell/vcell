@@ -339,9 +339,10 @@ repo unless otherwise noted.
 _Updated 2026-12-16:_ stage now gets each release by CD-sites, as dev does. On 2026-12-16 it answered
 `Test_Version_8.3.14_build_01` (`curl -s https://vcell-stage.cam.uchc.edu/api/v2/version`), and `webstart/Test`
 offered 8.3.14.01; 8.3.15.01 follows with today's release. **The Dec 30 rehearsal does not exercise v2 exports**
-unless the exports gate (`_client_datav2_exports_enabled` in the `TEST` case) and stage's export endpoints and
-`exportdir-v2` mount are turned on first (lead architect, 2026-12-11: they stay off for stage until the prod default
-is decided). The 2026-12-09 notes follow.
+unless stage's export endpoints and `exportdir-v2` mount are turned on first (lead architect, 2026-12-11: they stay
+off for stage until the prod default is decided). _Update 2026-12-18 (D-26):_ the installers' exports gate
+(`_client_datav2_exports_enabled`) is gone and every desktop exports over `/api/v2`, so a stage desktop built after
+D-26 cannot export until those are on. The 2026-12-09 notes follow.
 
 **As of 2026-12-09 stage runs 8.3.9.01 in prod's post-cutover shape, and Flux is resumed.** vcell-fluxcd #86
 (`d228a83`) gave stage what draft #75 gives prod: the `rest-data` deployment, the `vcell-api-v2-data-ingress` and
@@ -440,6 +441,9 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
     before the RC (NS-6; D-25 point 8; it said "at the Dec 29 release candidate" until 2026-12-16). Before turning prod on: the signed-in D7/D8 measurement on a private SpringSaLaD run and
     the re-measurement of the large ODE re-reads after NS-7 (design §7.3); then flip the `REL` line and, if parity is
     claimed, drop the 8.3 known issue.
+    _Update 2026-12-18 (D-26):_ the desktop's `/api/v2` switches (`vcell.desktop.dataV2` and its groups, events,
+    identity, error reports, dictionary) and their installer gates are removed; the desktop speaks only `/api/v1` and
+    `/api/v2`, so non-spatial and 3D viewer reads go over v2 on every site, prod included.
     D-20 is decided in [`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md) (2026-12-03). Two of its decisions belong
     to this release:
     - **The dev trial is done; its gate is closed** (D20-12, closed by the lead architect 2026-12-05; the master-line release no longer waits on the trial; results in the D-20 design §4.1.3). Per-address anonymous concurrency is now 64 (was 16). The trial, as run: with field values step 9 deployed on
@@ -539,6 +543,8 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
   Chombo and moving-boundary results working); the lead architect gets a report first. Turning it on is one line,
   `_client_datav2_viewerdata_enabled=true` in the `REL` case, merged before the candidate is cut. With it on, the
   8.3 release notes' known issue about signed-out 3D viewing should be reworded to say it is fixed.
+  _Update 2026-12-18 (D-26):_ this gate and the other `/api/v2` desktop gates are removed; the 3D viewer's data goes
+  over `/api/v2` in every installer. Only the field viewer and FEniCSx gates remain.
 
 ## Moving prod to the master line: retiring 8.1 desktops
 

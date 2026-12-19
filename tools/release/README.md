@@ -28,8 +28,8 @@ Two paths reach desktops, and until 8.1 is gone a notice has to go both ways:
 
 | path | sent by | read by |
 |---|---|---|
-| legacy broadcast (JMS → vcell-api → v0 `/api/v0/events`) | `--to legacy` (the default): `kubectl exec` into the site's `activemqint` pod | 8.1 desktops, and master-line desktops with the events switch off (prod until the release candidate decides); signed in only |
-| v2 announcement (`PUT`/`DELETE /api/v2/admin/announcement`) | `--to v2`: an HTTPS request as a VCell administrator | master-line desktops (8.3), signed in or not; **the only notice a desktop with `vcell.desktop.eventsV2` on sees** (dev and stage now, the Jan 5, 2027 desktop) |
+| legacy broadcast (JMS → vcell-api → v0 `/api/v0/events`) | `--to legacy` (the default): `kubectl exec` into the site's `activemqint` pod | 8.1 desktops, and master-line desktops built before D-26 with the events switch off; signed in only |
+| v2 announcement (`PUT`/`DELETE /api/v2/admin/announcement`) | `--to v2`: an HTTPS request as a VCell administrator | master-line desktops (8.3), signed in or not; **the only notice a master-line desktop built since D-26 sees** (it no longer reads v0 `/events`; the Jan 5, 2027 desktop) |
 
 ```bash
 export VCELL_API_TOKEN="$(cat ~/.vcell/admin-token-dev)"   # or pass --token-file ~/.vcell/admin-token-dev
@@ -56,9 +56,9 @@ tools/release/send-broadcast.sh --to both --confirm-prod --token-file ~/.vcell/a
   that reads both paths shows the same text once (it de-duplicates by text within 2 minutes).
 - `show` reads only v2; the legacy broadcast has no read path.
 - **Prod has no v2 announcement until the master-line release** (the script reports the 404 as such): on prod the
-  notice before the Jan 5 cutover goes `--to legacy`. After the cutover use `--to both`: whether a prod desktop reads
-  the v2 announcement or the v0 broadcast depends on prod's `vcell.desktop.eventsV2` default, decided at the release
-  candidate, and a desktop reading both shows the text once. On dev and stage, which already run the master line,
+  notice before the Jan 5 cutover goes `--to legacy`. After the cutover use `--to both`: a desktop built since D-26 reads only
+  the v2 announcement (the events switch is gone), an older one may read either, and a desktop reading both shows the
+  text once. On dev and stage, which already run the master line,
   use `--to both` now.
 - Exit codes: 0 sent, 1 the server refused or was unreachable (the Problem's type, title and detail are printed,
   with a hint for 401/403/404), 2 bad arguments, a message v2 would refuse, or prod without `--confirm-prod`.

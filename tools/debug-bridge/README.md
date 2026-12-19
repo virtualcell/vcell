@@ -76,7 +76,7 @@ and the dialog in `blockedBy`. Answer it by dialog, not by label:
 bridge.sh setcell name=SpeciesTable 0 0 "1 bad name"    # -> pending, blockedBy c12 "Error" + message
 bridge.sh dialogs --compact                             # every open dialog: id, title, message, buttons
 bridge.sh answer c12 OK                                 # that dialog's OK, even if another has one too
-bridge.sh sysprop vcell.desktop.dataV2.nonSpatial false # flip a switch in place (negative control)
+bridge.sh sysprop vcell.fieldViewer.enabled false       # flip a switch in place (negative control)
 ```
 
 ## Addressing things

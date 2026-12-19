@@ -99,7 +99,6 @@ Requirements:  IntelliJ, Java 17, Python 3.10 and poetry
            ```
            -Dvcell.installDir=${INSTALL_DIR}
            -Dvcell.softwareVersion=Dev_Version_8.3_build_00
-           -Dvcell.serverPrefix.v0=/api/v0
            -Dvcell.serverPrefix.v1=/api/v1
            -Dvcell.onlineResourcesURL=http://vcell.org
            ```

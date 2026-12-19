@@ -67,13 +67,13 @@ inside the table model) returns at once with `"pending":true`, plus the dialog i
 hangs on a dialog any more; if the event thread is truly stuck, a request returns 503 within
 30 s naming where it is stuck.
 
-**Switch negative controls without a relaunch.** `sysprop vcell.desktop.dataV2.nonSpatial false`
+**Switch negative controls without a relaunch.** `sysprop vcell.fieldViewer.enabled false`
 flips a feature switch in the running client and reports the old value. A relaunch would lose
-Jim's sign-in. Only `vcell.desktop.*`, `vcell.fieldViewer.enabled` and `vcell.fenics.enabled`
-are allowed. It only bites where the client reads the switch per use (the v2 data groups do);
-a switch read once at connect needs a reconnect. Put it back afterwards. Example: on a
-signed-out dev client, a published ODE result opens with the switch on and fails with "Sign
-in to view these results" with it off.
+Jim's sign-in. Only `vcell.desktop.*` (now just tuning: `vcell.desktop.dataV2.timing`,
+`vcell.desktop.events.exportPollMillis`), `vcell.fieldViewer.enabled` and `vcell.fenics.enabled`
+are allowed. It only bites where the client reads the property per use; one read once at
+connect needs a reconnect. Put it back afterwards. The desktop's old `/api/v2` on/off switches
+are gone (plan D-26): there is no RPC position to flip to.
 
 Already there, and underused: `choosefile <chooser> <path>` answers Open **and** Save dialogs (an
 export ends in one); `tab <pane> "Title"` rather than an index; `click text=OK` resolves in the

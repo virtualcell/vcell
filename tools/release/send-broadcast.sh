@@ -7,9 +7,9 @@
 #   tools/release/send-broadcast.sh --to v2 <site> show          # print the current v2 announcement
 #
 #   --to legacy|v2|both  which path (default legacy, as before). During the transition use both: 8.1 desktops and
-#                        master-line desktops with the events switch off read only the legacy broadcast; master-line
-#                        desktops with vcell.desktop.eventsV2 on (dev and stage now; the Jan 5, 2027 desktop) read only
-#                        the v2 announcement.
+#                        master-line desktops built before D-26 with the events switch off read only the legacy
+#                        broadcast; master-line desktops built since D-26 (the Jan 5, 2027 desktop) read only the v2
+#                        announcement.
 #   --token-file FILE    v2 only: file holding a VCell administrator's access token (else $VCELL_API_TOKEN).
 #                        tools/release/README.md, "Getting an admin token", says how to get one.
 #   --base-url URL       v2 only: send to URL instead of the site's own (a local server, a test stub). A URL on a
