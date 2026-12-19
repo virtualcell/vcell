@@ -90,7 +90,7 @@ public class SimulationDataClientHttpTest {
             exchange.close();
         });
         server.start();
-        VCellApiClient apiClient = new VCellApiClient("localhost", server.getAddress().getPort(), "/api/v0", true, true, true);
+        VCellApiClient apiClient = new VCellApiClient("localhost", server.getAddress().getPort(), true, true, true);
         apiClient.createDefaultQuarkusClient(true);
         return SimulationDataClient.over(apiClient::getApiClient, gzip);
     }
@@ -264,12 +264,10 @@ public class SimulationDataClientHttpTest {
         ApiException e = assertThrows(ApiException.class, () -> c.getDatasetInfo("123", 2, null));
         assertEquals(404, e.getCode());
         assertTrue(e.getResponseBody().contains("no such simulation"), "the gzip problem body is decoded: " + e.getResponseBody());
-        SimulationDataV2FacadeTest.FakeRpc rpc = new SimulationDataV2FacadeTest.FakeRpc();
-        SimulationDataV2Facade f = new SimulationDataV2Facade(rpc, c, () -> true, () -> true, System::currentTimeMillis);
+        SimulationDataV2Facade f = new SimulationDataV2Facade(c, () -> true, System::currentTimeMillis);
         DataAccessException failure = assertThrows(DataAccessException.class, () -> f.getDataSetTimes(SimulationDataV2FacadeTest.ID));
         assertTrue(failure instanceof ObjectNotFoundException);
         assertTrue(failure.getMessage().contains("no such simulation"), failure.getMessage());
-        assertEquals(List.of(), rpc.calls);
     }
 
     @Test
@@ -279,11 +277,9 @@ public class SimulationDataClientHttpTest {
                 "GET " + JOB + "/field-values?variable=C&timeIndex=0", new Stub(503, "application/problem+json",
                         "{\"type\":\"/api/problems/service-unavailable\",\"title\":\"busy\",\"status\":503}".getBytes(StandardCharsets.UTF_8),
                         null, false)), true);
-        SimulationDataV2FacadeTest.FakeRpc rpc = new SimulationDataV2FacadeTest.FakeRpc();
-        SimulationDataV2Facade f = new SimulationDataV2Facade(rpc, c, () -> true, () -> true, System::currentTimeMillis);
+        SimulationDataV2Facade f = new SimulationDataV2Facade(c, () -> true, System::currentTimeMillis);
         assertThrows(DataAccessException.class, () -> f.getSimDataBlock(null, SimulationDataV2FacadeTest.ID, "C", 0.0));
         assertEquals(2, requests.size(), "info and one field read: " + requests);
-        assertEquals(List.of(), rpc.calls);
     }
 
     @Test
@@ -338,7 +334,7 @@ public class SimulationDataClientHttpTest {
             exchange.close();
         });
         server.start();
-        VCellApiClient apiClient = new VCellApiClient("localhost", server.getAddress().getPort(), "/api/v0", true, true, true);
+        VCellApiClient apiClient = new VCellApiClient("localhost", server.getAddress().getPort(), true, true, true);
         apiClient.createDefaultQuarkusClient(true);
         SimulationDataClient c = SimulationDataClient.over(apiClient::getApiClient, false, java.time.Duration.ofMillis(500));
         try {
@@ -419,7 +415,7 @@ public class SimulationDataClientHttpTest {
             exchange.close();
         });
         server.start();
-        VCellApiClient apiClient = new VCellApiClient("localhost", server.getAddress().getPort(), "/api/v0", true, true, true);
+        VCellApiClient apiClient = new VCellApiClient("localhost", server.getAddress().getPort(), true, true, true);
         apiClient.createDefaultQuarkusClient(true);
         SimulationDataClient c = SimulationDataClient.over(apiClient::getApiClient, true);
 
@@ -434,12 +430,10 @@ public class SimulationDataClientHttpTest {
         // still refused after the one retry: the facade's "server is busy", not RPC
         at.clear();
         refusals.set(2);
-        SimulationDataV2FacadeTest.FakeRpc rpc = new SimulationDataV2FacadeTest.FakeRpc();
-        SimulationDataV2Facade f = new SimulationDataV2Facade(rpc, c, () -> true, () -> true, System::currentTimeMillis);
+        SimulationDataV2Facade f = new SimulationDataV2Facade(c, () -> true, System::currentTimeMillis);
         DataAccessException e = assertThrows(DataAccessException.class, () -> f.getDataSetTimes(SimulationDataV2FacadeTest.ID));
         assertEquals(org.vcell.api.mapping.problem.ProblemMapper.SERVER_BUSY, e.getMessage());
         assertEquals(2, at.size(), "asked once more, not again");
-        assertEquals(List.of(), rpc.calls);
     }
 
     @Test

@@ -89,13 +89,13 @@ public class ReconnectRaceTest {
             }
             return connection(OWNER);
         };
-        VCellApiClient api = new VCellApiClient("localhost", 1, "/api/v0") {
+        VCellApiClient api = new VCellApiClient("localhost", 1) {
             @Override
             public String getVCellUserNameFromAuth0Mapping() {
                 return OWNER.getName();
             }
         };
-        ClientServerManager session = new ClientServerManager(factory, ClientServerInfo.createRemoteServerInfo("localhost", 1, "/api/v0", null),
+        ClientServerManager session = new ClientServerManager(factory, ClientServerInfo.createRemoteServerInfo("localhost", 1, null),
                 () -> QUIET, new Auth0ConnectionUtils(api));
         session.getAsynchMessageManager();
         session.setVersionCheck("Alpha_Version_devel_build_x", () -> new VersionInfo(null, null, null, null));
@@ -108,7 +108,7 @@ public class ReconnectRaceTest {
     public void aSignInThatConnectsStopsTheReconnector() throws Exception {
         csm = anonymousSession(false);
         csm.getConnectionStatus().getReconnector().start();   // reconnecting, as after a dropped poll
-        csm.connectNewServer(QUIET, ClientServerInfo.createRemoteServerInfo("localhost", 1, "/api/v0", OWNER.getName()));
+        csm.connectNewServer(QUIET, ClientServerInfo.createRemoteServerInfo("localhost", 1, OWNER.getName()));
         assertTrue(csm.isSignedIn());
         assertFalse(csm.getConnectionStatus().getReconnector().isActive(), "connected: nothing left to retry");
     }
@@ -116,7 +116,7 @@ public class ReconnectRaceTest {
     @Test
     public void aSignInThatFailsKeepsReconnecting() throws Exception {
         csm = anonymousSession(true);
-        csm.connectNewServer(QUIET, ClientServerInfo.createRemoteServerInfo("localhost", 1, "/api/v0", OWNER.getName()));
+        csm.connectNewServer(QUIET, ClientServerInfo.createRemoteServerInfo("localhost", 1, OWNER.getName()));
         assertEquals(ConnectionStatus.DISCONNECTED, csm.getConnectionStatus().getStatus());
         assertTrue(csm.getConnectionStatus().getReconnector().isActive(), "the failed sign-in is retried, as any lost connection");
     }
@@ -138,13 +138,13 @@ public class ReconnectRaceTest {
             }
             return connection(OWNER);
         };
-        VCellApiClient api = new VCellApiClient("localhost", 1, "/api/v0") {
+        VCellApiClient api = new VCellApiClient("localhost", 1) {
             @Override
             public String getVCellUserNameFromAuth0Mapping() {
                 return OWNER.getName();
             }
         };
-        csm = new ClientServerManager(factory, ClientServerInfo.createRemoteServerInfo("localhost", 1, "/api/v0", null),
+        csm = new ClientServerManager(factory, ClientServerInfo.createRemoteServerInfo("localhost", 1, null),
                 () -> QUIET, new Auth0ConnectionUtils(api));
         csm.getAsynchMessageManager();
         csm.setVersionCheck("Alpha_Version_devel_build_x", () -> new VersionInfo(null, null, null, null));
@@ -153,7 +153,7 @@ public class ReconnectRaceTest {
         reconnect.start();
         assertTrue(reconnectBuilding.await(10, TimeUnit.SECONDS), "the automatic reconnect is building its connection");
 
-        csm.connectNewServer(QUIET, ClientServerInfo.createRemoteServerInfo("localhost", 1, "/api/v0", OWNER.getName()));
+        csm.connectNewServer(QUIET, ClientServerInfo.createRemoteServerInfo("localhost", 1, OWNER.getName()));
         assertTrue(csm.isSignedIn(), "signed in");
 
         release.countDown();   // the stale reconnect finishes now

@@ -14,12 +14,10 @@ import org.vcell.util.document.User;
 
 /**
  * The desktop's identity facade over {@code GET /api/v2/users/me} (docs/api-v2-identity-events-design.md §6, build
- * step 3; plan §5.1.1 rows G8 and G9), behind the switch {@value #PROPERTY} (default off: RPC B1 and the legacy token,
- * as before).
+ * step 3; plan §5.1.1 rows G8 and G9).
  * <ul>
- *   <li><b>The connection's user</b> (name and key) comes from {@code users/me} (ID-6), not from the legacy token. The
- *   legacy token is then requested only when an RPC or a v0 {@code /events} read needs it, so a session whose groups
- *   are all on {@code /api/v2} never asks for it.</li>
+ *   <li><b>The connection's user</b> (name and key) comes from {@code users/me} (ID-6). The desktop no longer requests
+ *   the legacy token (G9, D-26).</li>
  *   <li><b>{@code getSpecialUsers}</b> (RPC B1) answers from {@code users/me}'s roles: a map holding <em>only the
  *   caller</em>, under each claim the caller holds, with a {@code null} detail. Both callers only test the caller's
  *   membership, so they behave as before. Read on each call (as the RPC was), with a {@value #READ_TIMEOUT_SECONDS} s
@@ -30,17 +28,9 @@ import org.vcell.util.document.User;
  */
 public final class IdentityV2 {
 
-    /** The identity switch: true, the user key and the roles come from {@code users/me}; false (default), from RPC. */
-    public static final String PROPERTY = "vcell.desktop.identityV2";
-
     static final long READ_TIMEOUT_SECONDS = 15;
 
     private IdentityV2() {
-    }
-
-    /** The identity switch, read on every call (the installer's vmoptions set it). */
-    public static boolean fromProperty() {
-        return Boolean.parseBoolean(System.getProperty(PROPERTY, "false"));
     }
 
     /** {@code GET /api/v2/users/me}. */

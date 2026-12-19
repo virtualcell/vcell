@@ -796,8 +796,7 @@ public void connectAs(InteractiveClientServerContext requester, String user) {
 		}
 		case SERVER_REMOTE: {
 			clientServerInfo = ClientServerInfo.createRemoteServerInfo(
-					getClientServerInfo().getApihost(), getClientServerInfo().getApiport(), getClientServerInfo().getPathPrefix_v0(),
-					user);
+					getClientServerInfo().getApihost(), getClientServerInfo().getApiport(), user);
 			break;
 		}
 	}

@@ -309,7 +309,7 @@ public static ClientServerInfo createClientServerInfo(ClientServerInfo clientSer
 			return ClientServerInfo.createLocalServerInfo(userid);
 		}
 		case SERVER_REMOTE: {
-			return ClientServerInfo.createRemoteServerInfo(clientServerInfo.getApihost(), clientServerInfo.getApiport(), clientServerInfo.getPathPrefix_v0(),userid);
+			return ClientServerInfo.createRemoteServerInfo(clientServerInfo.getApihost(), clientServerInfo.getApiport(), userid);
 		}
 	};
 	return null;

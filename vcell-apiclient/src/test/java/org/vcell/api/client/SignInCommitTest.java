@@ -72,7 +72,7 @@ public class SignInCommitTest {
 
     /** A session that is not signed in, which has marked one read sign-in-only. */
     private VCellApiClient notSignedIn() throws Exception {
-        VCellApiClient api = new VCellApiClient("localhost", server.getAddress().getPort(), "/api/v0", true, true, true);
+        VCellApiClient api = new VCellApiClient("localhost", server.getAddress().getPort(), true, true, true);
         api.createNotSignedInClient(true);
         SimulationsApi simulations = api.getSimulationsApi(java.time.Duration.ofSeconds(5));
         assertThrows(ApiException.class, () -> simulations.getSimulationRunStatus("1001"));   // 401: marked

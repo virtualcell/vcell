@@ -43,7 +43,7 @@ public class SignInLostTest {
                 warnings.add("connect: " + message);
             }
         };
-        ClientServerManager csm = new ClientServerManager(null, ClientServerInfo.createRemoteServerInfo("localhost", 1, "/api/v0", "owner"), null, null);
+        ClientServerManager csm = new ClientServerManager(null, ClientServerInfo.createRemoteServerInfo("localhost", 1, "owner"), null, null);
         SignInWatch watch = new SignInWatch();
         csm.watchSignIn(watch, () -> csm.signInLost(requester));
 

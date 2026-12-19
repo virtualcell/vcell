@@ -32,13 +32,10 @@ import org.vcell.api.messaging.SimulationRunsClient;
 import org.vcell.restclient.ApiException;
 import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.User;
-import org.vcell.util.document.VCDataJobID;
 
-import cbit.rmi.event.DataJobEvent;
 import cbit.rmi.event.ExportEvent;
 import cbit.rmi.event.MessageData;
 import cbit.rmi.event.MessageEvent;
-import cbit.rmi.event.SimulationJobStatusEvent;
 import cbit.rmi.event.VCellMessageEvent;
 import cbit.vcell.export.server.ExportEnums.ExportProgressType;
 import cbit.vcell.server.SimpleJobStatus;
@@ -159,7 +156,7 @@ public class V2EventSessionTest {
     };
 
     private final FakeEvents v2 = new FakeEvents();
-    private final SimulationControllerV2Facade facade = new SimulationControllerV2Facade(NO_RPC, v2, 0);
+    private final SimulationControllerV2Facade facade = new SimulationControllerV2Facade(v2, 0);
     private final V2EventSession session = new V2EventSession();
 
     @Test
@@ -190,14 +187,14 @@ public class V2EventSessionTest {
                 ExportProgressType.EXPORT_FAILURE, "CSV", "The export failed.", null);
         MessageEvent failedAgain = new ExportEvent(V2EventSessionTest.class, 8L, OWNER, "SimID_1001_0_", new KeyValue("1001"),
                 ExportProgressType.EXPORT_FAILURE, "CSV", "The export failed.", null);
-        assertEquals(1, session.merge(null, List.of(failed)).length);
-        assertEquals(0, session.merge(null, List.of(failedAgain)).length, "the second failure of job 8 is not shown again");
+        assertEquals(1, session.merge(List.of(failed)).length);
+        assertEquals(0, session.merge(List.of(failedAgain)).length, "the second failure of job 8 is not shown again");
         MessageEvent progress = new ExportEvent(V2EventSessionTest.class, 9L, OWNER, "SimID_1001_0_", new KeyValue("1001"),
                 ExportProgressType.EXPORT_PROGRESS, "CSV", null, 0.5);
-        assertEquals(2, session.merge(null, List.of(progress, progress)).length);
+        assertEquals(2, session.merge(List.of(progress, progress)).length);
         MessageEvent lateProgress = new ExportEvent(V2EventSessionTest.class, 8L, OWNER, "SimID_1001_0_", new KeyValue("1001"),
                 ExportProgressType.EXPORT_PROGRESS, "CSV", null, 0.5);
-        assertEquals(0, session.merge(null, List.of(lateProgress)).length, "nothing after job 8's final event");
+        assertEquals(0, session.merge(List.of(lateProgress)).length, "nothing after job 8's final event");
     }
 
     static SimulationJobEvent v2JobEvent(String eventId) {
@@ -206,70 +203,51 @@ public class V2EventSessionTest {
                 0.5, null, t, t, t, null, false, "REL", null, null));
     }
 
-    /**
-     * Decision of 2026-12-02: v0 {@code /events} is read only for what v2 does not carry (data-job and legacy export
-     * events, broadcasts), not as a fallback, so v0's job events are dropped; v2's carry them (and where sched writes
-     * none, the facade polls v2).
-     */
+    /** Review of #2365, risk 5: one broadcast text brought twice shows once; another text shows. */
     @Test
-    public void v0IsKeptOnlyForTheEventsV2DoesNotCarry() {
-        MessageEvent job = new SimulationJobStatusEvent(this, "SimID_1001", null, null, null, OWNER.getName());
-        MessageEvent dataJob = new DataJobEvent(new VCDataJobID(9L, OWNER, true), 0, new KeyValue("1001"), "SimID_1001_0_", 0.5);
-        MessageEvent legacyExport = exportDone(5L);
-        MessageEvent oldBroadcast = broadcast("maintenance at noon");
-        MessageEvent v2Job = new SimulationJobStatusEvent(this, "SimID_1001", null, null, null, OWNER.getName());
-        MessageEvent[] merged = session.merge(new MessageEvent[]{job, dataJob, legacyExport, oldBroadcast}, List.of(v2Job));
-        assertEquals(List.of(dataJob, legacyExport, oldBroadcast, v2Job), List.of(merged), "v0's job event dropped, v0's others then v2's");
-        assertEquals(0, session.merge(null, List.of()).length);
-    }
-
-    /** Review of #2365, risk 5: v0 broadcasts still show in a v2 session, but one text sent both ways shows once. */
-    @Test
-    public void aBroadcastSentBothWaysIsShownOnce() {
-        MessageEvent[] first = session.merge(new MessageEvent[]{broadcast("maintenance at noon")}, List.of(broadcast("maintenance at noon")));
+    public void aBroadcastBroughtTwiceIsShownOnce() {
+        MessageEvent[] first = session.merge(List.of(broadcast("maintenance at noon"), broadcast("maintenance at noon")));
         assertEquals(1, first.length);
-        assertEquals(0, session.merge(new MessageEvent[]{broadcast("maintenance at noon")}, List.of()).length,
-                "the v0 copy arriving a poll later");
-        assertEquals(1, session.merge(new MessageEvent[]{broadcast("maintenance moved to 2pm")}, List.of()).length,
-                "a v0-only broadcast is shown");
+        assertEquals(0, session.merge(List.of(broadcast("maintenance at noon"))).length, "a copy arriving a poll later");
+        assertEquals(1, session.merge(List.of(broadcast("maintenance moved to 2pm"))).length, "another text is shown");
     }
 
     /**
      * Second-pass review of #2365, 5: broadcast texts are remembered for a short window, not only the last one. One text
-     * sent both ways with another in between shows once; a deliberate repeat after the window shows.
+     * brought again with another in between shows once; a deliberate repeat after the window shows.
      */
     @Test
     public void broadcastsAreDeDuplicatedWithinAWindow() {
         java.util.concurrent.atomic.AtomicLong nanos = new java.util.concurrent.atomic.AtomicLong(0);
         session.setNanoClock(nanos::get);
-        assertEquals(2, session.merge(new MessageEvent[]{broadcast("A"), broadcast("B")}, List.of()).length);
-        assertEquals(0, session.merge(new MessageEvent[0], List.of(broadcast("A"), broadcast("B"))).length,
-                "the same two by the other feed, interleaved");
+        assertEquals(2, session.merge(List.of(broadcast("A"), broadcast("B"))).length);
+        assertEquals(0, session.merge(List.of(broadcast("A"), broadcast("B"))).length,
+                "the same two again");
         nanos.addAndGet(java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(V2EventSession.BROADCAST_WINDOW_MILLIS) + 1);
-        assertEquals(1, session.merge(new MessageEvent[]{broadcast("A")}, List.of()).length, "a deliberate repeat later shows");
+        assertEquals(1, session.merge(List.of(broadcast("A"))).length, "a deliberate repeat later shows");
     }
 
     @Test
     public void onlyTheLastFewBroadcastsAreRemembered() {
         for (int i = 0; i <= V2EventSession.REMEMBERED_BROADCASTS; i++) {
-            session.merge(new MessageEvent[]{broadcast("text " + i)}, List.of());
+            session.merge(List.of(broadcast("text " + i)));
         }
-        assertEquals(1, session.merge(new MessageEvent[]{broadcast("text 0")}, List.of()).length, "the oldest was forgotten");
+        assertEquals(1, session.merge(List.of(broadcast("text 0"))).length, "the oldest was forgotten");
     }
 
     /** Second-pass review of #2365, 5: an announcement cleared and set again with the same text is shown again. */
     @Test
     public void theSameTextAfterAClearIsShownAgain() {
-        assertEquals(1, session.merge(new MessageEvent[0], List.of(broadcast("maintenance"))).length);
-        assertEquals(1, session.merge(new MessageEvent[0],
+        assertEquals(1, session.merge(List.of(broadcast("maintenance"))).length);
+        assertEquals(1, session.merge(
                 List.of(V2EventSession.ANNOUNCEMENT_CLEARED, broadcast("maintenance"))).length, "the marker itself is not delivered");
     }
 
     /** Review of #2365, risk 4: an export's completion prompts one download, however often a feed brings it. */
     @Test
     public void anExportCompletionIsDeliveredOncePerExportJob() {
-        assertEquals(2, session.merge(new MessageEvent[]{exportDone(7L)}, List.of(exportDone(8L))).length);
-        assertEquals(0, session.merge(new MessageEvent[0], List.of(exportDone(7L), exportDone(8L))).length, "replayed");
+        assertEquals(2, session.merge(List.of(exportDone(7L), exportDone(8L))).length);
+        assertEquals(0, session.merge(List.of(exportDone(7L), exportDone(8L))).length, "replayed");
     }
 
     /** Review of #2365, risk 2: a successful poll without job events proves nothing; received job events count. */
@@ -290,7 +268,7 @@ public class V2EventSessionTest {
     @Test
     public void theFacadeIsToldWhichSimulationsHadJobEvents() {
         List<List<KeyValue>> heard = new ArrayList<>();
-        SimulationControllerV2Facade recording = new SimulationControllerV2Facade(NO_RPC, v2, 0) {
+        SimulationControllerV2Facade recording = new SimulationControllerV2Facade(v2, 0) {
             @Override
             public void jobEventsReceived(java.util.Collection<KeyValue> simulationKeys) {
                 heard.add(List.copyOf(simulationKeys));
@@ -339,7 +317,7 @@ public class V2EventSessionTest {
         v2.pages.add(new EventPage(List.of(), "head", false));
         session.poll(facade, OWNER);
         // a reconnect: a new connection, so a new facade, same user
-        SimulationControllerV2Facade reconnected = new SimulationControllerV2Facade(NO_RPC, v2, () -> null, 0);
+        SimulationControllerV2Facade reconnected = new SimulationControllerV2Facade(v2, () -> null, 0);
         v2.pages.add(new EventPage(List.of(), "c2", false));
         session.poll(reconnected, OWNER);
         assertEquals("events after=head", v2.calls.get(1));

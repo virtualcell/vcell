@@ -180,8 +180,8 @@ public class ErrorReportResourceTest {
     }
 
     /**
-     * The desktop's request (CD-118, {@code ErrorUtils.v2Json}, what it posts with {@code vcell.desktop.errorReportsV2}
-     * on), against this endpoint and the mock mailbox (no mail is sent): accepted, and mailed as {@code /contactus} mails
+     * The desktop's request (CD-118, {@code ErrorUtils.v2Json}, what every desktop posts since D-26),
+     * against this endpoint and the mock mailbox (no mail is sent): accepted, and mailed as {@code /contactus} mails
      * the v0 JSON of the same report. Both layouts, signed out (no user name) and with one.
      */
     @Test

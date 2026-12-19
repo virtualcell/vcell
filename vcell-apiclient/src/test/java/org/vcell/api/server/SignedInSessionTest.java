@@ -60,7 +60,7 @@ public class SignedInSessionTest {
     };
 
     private static ClientServerManager session(String userName) {
-        return new ClientServerManager(null, ClientServerInfo.createRemoteServerInfo("localhost", 1, "/api/v0", userName), null, null);
+        return new ClientServerManager(null, ClientServerInfo.createRemoteServerInfo("localhost", 1, userName), null, null);
     }
 
     @Test
