@@ -198,8 +198,9 @@ public class PropertyLoader {
 	public static final String vcellapiPublicKey		= record("vcellapi.publicKey.file",ValueType.FILE);
 	public static final String vcellapiPrivateKey		= record("vcellapi.privateKey.file",ValueType.FILE);
 	/**
-	 * vcell-api (v0): when set and not blank, the message a legacy (8.1-line) desktop is shown instead of logging in
-	 * (org.vcell.rest.rpc.LegacyClientRefusal); unset or blank, nothing is refused. VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE.
+	 * vcell-rest, {@code POST /api/v0/rpc}: when set and not blank, the message a legacy (8.1-line) desktop is shown
+	 * instead of logging in (org.vcell.restq.legacy.LegacyClientRefusal); unset or blank, nothing is refused and the
+	 * route answers 404. VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE, in rest's config.
 	 */
 	public static final String legacyClientRefusalMessage = record("vcell.legacy.client.refusal.message",ValueType.GEN);
 
@@ -245,9 +246,6 @@ public class PropertyLoader {
 	public static final String COMSOL_URL					= record("vcell.COMSOL_URL",ValueType.URL);
 
 	//
-	public static final String databaseThreadsProperty		= record("vcell.databaseThreads",ValueType.GEN);
-	public static final String exportdataThreadsProperty	= record("vcell.exportdataThreads",ValueType.GEN);
-	public static final String simdataThreadsProperty		= record("vcell.simdataThreads",ValueType.GEN);
 	public static final String htcworkerThreadsProperty		= record("vcell.htcworkerThreads",ValueType.GEN);
 
 	public static final String databaseCacheSizeProperty	= record("vcell.databaseCacheSize",ValueType.GEN);
@@ -258,23 +256,6 @@ public class PropertyLoader {
 	public static final String exportBaseDirInternalProperty		= record("vcell.export.baseDir.internal",ValueType.DIR);
 	//public static final String exportBaseDirExternalProperty		= record("vcell.export.baseDir.external",ValueType.GEN);
 	public static final String exportMaxInMemoryLimit		= record("vcell.export.maxInMemoryLimit",ValueType.INT);
-
-	/**
-	 * Retention of the files in the legacy export directory ({@link #exportBaseDirInternalProperty}): whether the
-	 * data service ({@code SimDataServer}) runs a daily sweep that removes legacy export files older than
-	 * {@link #exportLegacyRetentionDays}. Off unless exactly {@code true}.
-	 * <p>
-	 * <b>At most one site sharing an export volume may set this.</b> The sweep is not site-scoped: every file in the
-	 * directory is judged by age alone. See {@code LegacyExportRetention}.
-	 */
-	public static final String exportLegacyRetentionEnabled	= record("vcell.export.legacy.retention.enabled",ValueType.GEN);
-	/** Age, in whole days by file modification time, past which a legacy export file is removed. Default 30. */
-	public static final String exportLegacyRetentionDays	= record("vcell.export.legacy.retention.days",ValueType.GEN);
-	/**
-	 * Whether the sweep only reports what it would remove. Dry run unless exactly {@code false}, so a sweep that is
-	 * switched on for the first time deletes nothing.
-	 */
-	public static final String exportLegacyRetentionDryRun	= record("vcell.export.legacy.retention.dryRun",ValueType.GEN);
 
 	public static final String dbDriverName					= record("vcell.server.dbDriverName",ValueType.GEN);
 	public static final String dbConnectURL					= record("vcell.server.dbConnectURL",ValueType.GEN);
@@ -313,9 +294,6 @@ public class PropertyLoader {
 	public static final String jmsUser						= record("vcell.jms.user",ValueType.GEN);
 	public static final String jmsPasswordValue				= record("vcell.jms.password",ValueType.GEN);
 	public static final String jmsPasswordFile				= record("vcell.jms.pswdfile",ValueType.FILE);
-	public static final String jmsSimReqQueue			= record("vcell.jms.queue.simReq",ValueType.GEN);
-	public static final String jmsDataRequestQueue		= record("vcell.jms.queue.dataReq",ValueType.GEN);
-	public static final String jmsDbRequestQueue		= record("vcell.jms.queue.dbReq",ValueType.GEN);
 	public static final String jmsSimJobQueue			= record("vcell.jms.queue.simJob",ValueType.GEN);
 	public static final String jmsWorkerEventQueue		= record("vcell.jms.queue.workerEvent",ValueType.GEN);
 	public static final String jmsServiceControlTopic	= record("vcell.jms.topic.serviceControl",ValueType.GEN);

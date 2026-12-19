@@ -13,8 +13,6 @@ public class VCMessageBSON implements VCMessage {
 	private final String textContent;
 	private final Object objectContent;
 	private BasicBSONObject bsonObject = new BasicBSONObject();
-	private VCDestination replyTo = null;
-	private String correlationID = null;
 	private final String messageID;
 	private final long timestampMS;
 
@@ -139,23 +137,8 @@ public class VCMessageBSON implements VCMessage {
 	}
 
 	@Override
-	public VCDestination getReplyTo() {
-		return replyTo;
-	}
-
-	@Override
-	public String getCorrelationID() {
-		return correlationID;
-	}
-
-	@Override
 	public String getMessageID() {
 		return this.messageID;
-	}
-
-	@Override
-	public void setCorrelationID(String correlationID) {
-		this.correlationID = correlationID;
 	}
 
 	@Override

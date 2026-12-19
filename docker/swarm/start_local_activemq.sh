@@ -6,7 +6,7 @@ docker run -d \
   --name activemqint \
   -p 61616:61616 \
   -p 8161:8161 \
-  -e ACTIVEMQ_STATIC_QUEUES="simReq;dataReq;dbReq;simJob" \
+  -e ACTIVEMQ_STATIC_QUEUES="simJob" \
   -e ACTIVEMQ_STATIC_TOPICS=clientStatus \
   -e ACTIVEMQ_MIN_MEMORY=512 \
   -e ACTIVEMQ_MAX_MEMORY=2048 \

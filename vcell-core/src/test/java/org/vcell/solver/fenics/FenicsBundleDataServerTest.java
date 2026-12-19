@@ -96,34 +96,6 @@ public class FenicsBundleDataServerTest {
 	}
 
 	@Test
-	public void theRpcDispatchFindsTheMethod() throws Exception {
-		// the data server resolves an RPC by method name and argument count, by reflection, on DataServerImpl;
-		// the request and the reply both cross JMS as Java-serialized objects
-		File bundle = installBundle(primary);
-		cbit.vcell.simdata.DataServerImpl server = new cbit.vcell.simdata.DataServerImpl(dataServer(), null);
-		cbit.vcell.message.VCRpcRequest request = new cbit.vcell.message.VCRpcRequest(OWNER,
-				cbit.vcell.message.VCRpcRequest.RpcServiceType.DATA, "getFenicsBundleFile", new Object[] { OWNER, SIM, ".zattrs" });
-		cbit.vcell.message.VCRpcRequest overTheWire = roundTrip(request);
-		Object reply = roundTrip(overTheWire.rpc(server));
-		assertArrayEquals(Files.readAllBytes(new File(bundle, ".zattrs").toPath()), (byte[]) reply);
-
-		cbit.vcell.message.VCRpcRequest traversal = new cbit.vcell.message.VCRpcRequest(OWNER,
-				cbit.vcell.message.VCRpcRequest.RpcServiceType.DATA, "getFenicsBundleFile", new Object[] { OWNER, SIM, "../secret" });
-		assertThrows(DataAccessException.class, () -> traversal.rpc(server), "refused paths reach the client as a data-access error");
-	}
-
-	@SuppressWarnings("unchecked")
-	private static <T> T roundTrip(T object) throws Exception {
-		java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
-		try (java.io.ObjectOutputStream out = new java.io.ObjectOutputStream(bytes)) {
-			out.writeObject(object);
-		}
-		try (java.io.ObjectInputStream in = new java.io.ObjectInputStream(new java.io.ByteArrayInputStream(bytes.toByteArray()))) {
-			return (T) in.readObject();
-		}
-	}
-
-	@Test
 	public void theBundleReadsTheSameThroughTheDataServer() throws Exception {
 		installBundle(primary);
 		DataSetControllerImpl ds = dataServer();
@@ -175,15 +147,6 @@ public class FenicsBundleDataServerTest {
 		assertThrows(IllegalArgumentException.class, () -> ds.getFenicsBundleFiles(SIM, new String[] { ".zattrs", "../secret" }));
 		assertThrows(DataAccessException.class, () -> ds.getFenicsBundleFiles(SIM,
 				new String[DataSetControllerImpl.MAX_FENICS_BUNDLE_BATCH_PATHS + 1]));
-
-		// over the wire, by reflection, as the data server answers it
-		cbit.vcell.simdata.DataServerImpl server = new cbit.vcell.simdata.DataServerImpl(ds, null);
-		cbit.vcell.message.VCRpcRequest request = roundTrip(new cbit.vcell.message.VCRpcRequest(OWNER,
-				cbit.vcell.message.VCRpcRequest.RpcServiceType.DATA, "getFenicsBundleFiles", new Object[] { OWNER, SIM, paths }));
-		byte[][] reply = (byte[][]) roundTrip(request.rpc(server));
-		for (int i = 0; i < paths.length; i++) {
-			assertArrayEquals(files[i], reply[i]);
-		}
 	}
 
 	@Test

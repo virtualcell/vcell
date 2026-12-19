@@ -44,7 +44,7 @@ Every image is `linux/amd64`. The recipe per image is the `docker-build` matrix 
 
 | Image | Maven before the image | Dockerfile | Context |
 |---|---|---|---|
-| `vcell-service` (api, data, db, sched, submit) | full reactor (§1) | `docker/build/Dockerfile-service-dev` | `.` |
+| `vcell-service` (api, db, sched, submit) | full reactor (§1) | `docker/build/Dockerfile-service-dev` | `.` |
 | `vcell-rest` | full reactor **with `-Dvcell.exporter=false`** | `vcell-rest/src/main/docker/Dockerfile.jvm` | `vcell-rest` |
 | `vcell-exporter` | full reactor **with `-Dvcell.exporter=true`** | `vcell-rest/src/main/docker/Dockerfile.jvm` | `vcell-rest` |
 | `vcell-batch` | full reactor | `docker/build/Dockerfile-batch-dev` | `.` |

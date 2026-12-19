@@ -37,7 +37,6 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jdom2.Element;
 import org.vcell.access.AccessPolicy;
-import org.vcell.access.RpcDataReadAccess;
 import org.vcell.access.RpcDictionaryReadAccess;
 import org.vcell.db.ConnectionFactory;
 import org.vcell.db.KeyFactory;
@@ -63,7 +62,6 @@ public class DatabaseServerImpl {
 	private AdminDBTopLevel adminDbTop = null;
 	private final ConnectionFactory conFactory;
 	private AccessPolicy accessPolicy = null;   // created on first use: few instances ever need it
-	private RpcDataReadAccess rpcDataReadAccess = null;   // likewise
 	private RpcDictionaryReadAccess rpcDictionaryReadAccess = null;   // likewise
 	private ServerDocumentManager serverDocumentManager = new ServerDocumentManager(this);
 
@@ -111,16 +109,6 @@ private synchronized AccessPolicy getAccessPolicy() {
 		accessPolicy = new AccessPolicy(conFactory);
 	}
 	return accessPolicy;
-}
-
-/**
- * Read access for the data service's RPC methods, decided with this instance's {@link AccessPolicy} (and its cache).
- */
-public synchronized RpcDataReadAccess getRpcDataReadAccess() {
-	if (rpcDataReadAccess == null) {
-		rpcDataReadAccess = new RpcDataReadAccess(getAccessPolicy(), conFactory);
-	}
-	return rpcDataReadAccess;
 }
 
 /**
@@ -788,7 +776,7 @@ public String getReactionStepAsModel(User user, KeyValue reactionStepKey) throws
 
 /**
  * {@link #getReactionStepAsModel} for an in-process caller that has decided read access itself (the {@code /api/v2}
- * dictionary, by the same rule). Not an RPC method ({@code RpcMethodAllowlist}).
+ * dictionary, by the same rule).
  */
 public String getReactionStepAsModelAccessDecided(User loadAs, KeyValue reactionStepKey) throws DataAccessException {
 	return reactionStepModelXml(loadAs, reactionStepKey, true);
@@ -956,7 +944,7 @@ static void requireSimulationXmlAccess(AccessPolicy accessPolicy, User caller, K
 
 /**
  * The VCML of a simulation, for in-process services (the simulation dispatcher), which decide access themselves.
- * Not an RPC method ({@code RpcMethodAllowlist}) and no access check: remote callers use {@link #getSimulationXML}.
+ * No access check: other callers use {@link #getSimulationXML}.
  */
 public BigString loadSimulationXML(User user, KeyValue key) throws DataAccessException, ObjectNotFoundException {
 	try {

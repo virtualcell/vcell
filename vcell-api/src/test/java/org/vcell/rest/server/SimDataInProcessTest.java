@@ -129,9 +129,9 @@ public class SimDataInProcessTest {
 		previousPrefix = System.getProperty(PropertyLoader.vcellServerPrefixV0);
 		System.setProperty(PropertyLoader.vcellServerPrefixV0, "/api/v0");
 		File scripts = Files.createTempDirectory(tmp, "v0-scripts").toFile();
-		// no RPC service and no messaging: these paths must not need them
+		// no messaging: these paths must not need it
 		VCellApiApplication app = new VCellApiApplication(new FakeRestDatabaseService(new SimResultsReader(primary, secondary, 100_000)),
-				new FakeUserService(), null, null, null, null, null, scripts);
+				new FakeUserService(), null, null, null, scripts);
 		app.setContext(new Context());
 		root = app.createInboundRoot();
 		previousApplication = Application.getCurrent();

@@ -66,7 +66,7 @@ public class BiomodelSimulationStopServerResource extends AbstractServerResource
 
 	/**
 	 * Gone (410): v0 no longer stops simulations (plan §5.1.2 item 2, D-26). It sent the stop to sched over RPC
-	 * ({@code simReq}), which is being removed; stop a simulation with {@code /api/v2} run control, which records a
+	 * ({@code simReq}), which was removed; stop a simulation with {@code /api/v2} run control, which records a
 	 * run request in the database for sched. The guest is still refused first (401, {@code GuestReadOnlyFilter}).
 	 */
 	static final String GONE_MESSAGE = "v0 stopSimulation has been removed; stop simulations with /api/v2 run control: POST /api/v2/simulations/{simulationId}/runs/{runId}/stop";

@@ -7,6 +7,13 @@ Written 2026-08-08. Everything marked **(measured)** was verified against a runn
 rather than inferred; the distinction matters, because several long-held beliefs about this
 subsystem turned out to be wrong when tested.
 
+**RPC is gone (2026-12-19, plan §5.1.2 item 3, D-26).** No request/reply traffic runs over JMS any more:
+vcell-api's `/rpc`, the data and db services' consumers, sched's `simReq` consumer, the `dataReq`, `dbReq` and
+`simReq` queues, `sendRpcMessage`, `VCRpcMessageHandler`, the temporary reply queues and the RPC wire gate are
+removed. What remains is one-way messaging: `simJob`, `workerEvent`, the client-status and service-control topics,
+exports and the optimization bridge. The temporary-queue and correlation-id material below (§5, §6, §7) is kept as
+history; none of it is exercised now.
+
 ---
 
 ## 1. The short version
@@ -15,7 +22,7 @@ There are **three brokers** and **two client stacks**, and they overlap:
 
 | broker | image / kind | port | protocol(s) | carries |
 |---|---|---|---|---|
-| `activemqint` | ActiveMQ **Classic** | 61616 | OpenWire | `simReq`, `dataReq`, `dbReq`, `simJob`, topic `clientStatus` |
+| `activemqint` | ActiveMQ **Classic** | 61616 | OpenWire | `simJob`, topic `clientStatus` (`simReq`, `dataReq`, `dbReq` until RPC was removed) |
 | `activemqsim` | ActiveMQ **Classic** | 61616 (NodePort 31617 external) | OpenWire | `workerEvent`, topic `serviceControl` |
 | `artemismq` | **Artemis** `apache/activemq-artemis:2.42.0` | 61616 | **all protocols on one acceptor** | `opt-request`, `opt-status`, `export.request.queue`, `client.status.topic`; `export.request.v2` (auto-created, not in `broker.xml`) |
 
@@ -47,10 +54,9 @@ A thin inversion-of-control layer over JMS 1.1, so callers never touch `javax.jm
 | type | role |
 |---|---|
 | `VCMessagingService` | entry point; `createProducerSession()`, `addMessageConsumer()`, `removeMessageConsumer()` |
-| `VCMessageSession` | send side: `sendQueueMessage`, `sendTopicMessage`, `sendRpcMessage`, `createObjectMessage` |
+| `VCMessageSession` | send side: `sendQueueMessage`, `sendTopicMessage`, `createObjectMessage` |
 | `VCQueueConsumer` / `VCTopicConsumer` | a destination + a listener + a thread name + a prefetch limit |
 | `VCPooledQueueConsumer` | wraps a listener in a fixed thread pool |
-| `VCRpcMessageHandler` | request/reply: invokes a service impl by reflection and replies to `JMSReplyTo` |
 | `VCMessagingDelegate` | observability hook (`onMessageSent`, `onException`, …) |
 | `VCellQueue` / `VCellTopic` | destination constants, names overridable by property |
 
@@ -61,14 +67,14 @@ A thin inversion-of-control layer over JMS 1.1, so callers never touch `javax.jm
 | `VCMessagingServiceJms` | abstract base: consumer registry, producer-session registry, blob GC timer |
 | `VCMessagingServiceActiveMQ` | Classic impl — builds `failover:(tcp://host:port)`, `setTrustAllPackages(true)` |
 | `VCMessagingServiceArtemis` | Artemis impl — same OpenWire client and failover policy; prefetch on the connection rather than in the destination name (see §4) |
-| `MessageProducerSessionJms` | the send side; owns a connection, a session, and a temporary reply queue |
+| `MessageProducerSessionJms` | the send side; owns a connection and a session (and a temporary reply queue until RPC was removed) |
 | `ConsumerContextJms` | one polling thread per consumer: `receive(2000)` in a loop |
 | `VCMessageJms` | `VCMessage` over a `javax.jms.Message`, including BLOB offload |
 | `JmsFailoverWatchdog` | `TransportListener` that can exit the JVM when failover gives up |
 
 **Destinations** (`VCellQueue` / `VCellTopic`, names overridable via `vcell.jms.queue.*` /
-`vcell.jms.topic.*`): `simReq`, `dataReq`, `dbReq`, `simJob`, `workerEvent`, `clientStatus`,
-`serviceControl`.
+`vcell.jms.topic.*`): `simJob`, `workerEvent`, `clientStatus`, `serviceControl`. (`simReq`, `dataReq` and
+`dbReq` went with RPC.)
 
 ### Who owns which session
 
@@ -76,8 +82,8 @@ This is the part that has caused real bugs, so it is worth stating plainly:
 
 | holder | session | lifetime |
 |---|---|---|
-| `RpcService` (vcell-api) | **one, shared by every HTTP request thread** | process lifetime, never closed |
-| `SimDataServer`, `DatabaseServer`, `HtcSimulationWorker` | one shared, handed to a `VCPooledQueueConsumer` | process lifetime |
+| `RpcService` (vcell-api) | removed with RPC; it held **one session shared by every HTTP request thread** | — |
+| `HtcSimulationWorker` (and `SimDataServer`, `DatabaseServer` until RPC was removed) | one shared, handed to a `VCPooledQueueConsumer` | process lifetime |
 | `SimulationDispatcher` | several long-lived (dispatcher queue, client-status topic, sim monitor) | process lifetime |
 | `RestDatabaseService` | none since plan §5.1.2 (D-26): job status from the database, results in-process, v0 start/stop `410`. Before, **a fresh session per request** | — |
 | `ConsumerContextJms` | one per received message, handed to the listener | one message |
@@ -295,12 +301,12 @@ The 2026-08-06 export-progress incident exposed a chain of messaging defects, al
 
 Ordered roughly by risk.
 
-1. **Temporary-queue reply routing.** The RPC pattern round-trips a temporary queue through a
+1. **Temporary-queue reply routing.** *Moot since RPC was removed (2026-12-19); kept as history.* The RPC pattern round-trips a temporary queue through a
    *string*: `getReplyTo()` returns its name, and `sendQueueMessage()` turns that name back into
    a destination — which only works because the ActiveMQ Classic client special-cases names
    beginning with `ID:`. That behaviour belongs to the **client library and broker pairing**, not
    to JMS. **Measured: it survives an OpenWire client pointed at Artemis** — Artemis emulates
-   OpenWire temp destinations, and `VCMessagingServiceArtemisTest` drives a full round trip
+   OpenWire temp destinations, and `VCMessagingServiceArtemisTest` drove a full round trip
    through `VCRpcMessageHandler` to prove it. That removes the risk from a broker migration
    (Classic → Artemis, same client). It does **not** clear a *client-stack* change to AMQP or
    Artemis core, where the reply address is modelled differently — that remains untested and is
@@ -316,7 +322,8 @@ Ordered roughly by risk.
    temp-destination tracking described in §5 — and the spurious "deleted Destination" errors it
    can produce — is a property of the Classic *client*, so it goes away with the migration
    instead of needing to be carried across.
-4. **Selectors and correlation IDs.** RPC replies are matched with
+4. **Selectors and correlation IDs.** *Correlation IDs are moot since RPC was removed; the submit service's job
+   selector still needs selectors (`VCMessagingServiceArtemisTest.selectorsFilterOnArtemis`).* RPC replies were matched with
    `JMSCorrelationID='<id>'` selectors on a shared reply queue. Artemis supports selectors, but
    this is worth an explicit test rather than an assumption, given it is how every RPC completes.
 5. **Address semantics.** Classic distinguishes queue vs topic by object type; Artemis models
@@ -337,10 +344,9 @@ Ordered roughly by risk.
 
 1. Point one low-risk Classic destination at Artemis by constructing `VCMessagingServiceArtemis`
    instead of `VCMessagingServiceActiveMQ`, and confirm send/receive.
-2. Then an RPC destination, to flush out item 1 above.
-3. Then `clientStatus`, to flush out item 5 (multiple subscribers).
-4. Leave `workerEvent` until last, because of the external NodePort and out-of-cluster solvers.
-5. Only after all destinations move, retire `VCMessagingServiceActiveMQ` / the OpenWire client.
+2. Then `clientStatus`, to flush out item 5 (multiple subscribers). (An RPC destination was step 2; RPC is gone.)
+3. Leave `workerEvent` until last, because of the external NodePort and out-of-cluster solvers.
+4. Only after all destinations move, retire `VCMessagingServiceActiveMQ` / the OpenWire client.
 
 Because Artemis is the destination, **do not invest further in Classic-side machinery** —
 redelivery policies, advisory watchdogs, DLQ tooling. Effort there has a shelf life.

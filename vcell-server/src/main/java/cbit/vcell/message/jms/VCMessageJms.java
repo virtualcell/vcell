@@ -7,13 +7,10 @@ import java.io.ObjectInputStream;
 import java.io.Serializable;
 import java.util.Enumeration;
 
-import javax.jms.Destination;
 import javax.jms.JMSException;
 import javax.jms.Message;
 import javax.jms.ObjectMessage;
-import javax.jms.Queue;
 import javax.jms.TextMessage;
-import javax.jms.Topic;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -21,11 +18,8 @@ import org.bson.types.ObjectId;
 import org.fusesource.hawtbuf.ByteArrayInputStream;
 
 import cbit.vcell.message.MessagePropertyNotFoundException;
-import cbit.vcell.message.VCDestination;
 import cbit.vcell.message.VCMessage;
 import cbit.vcell.message.VCMessagingDelegate;
-import cbit.vcell.message.VCellQueue;
-import cbit.vcell.message.VCellTopic;
 import cbit.vcell.mongodb.VCMongoDbDriver;
 import cbit.vcell.resource.PropertyLoader;
 
@@ -347,46 +341,9 @@ public class VCMessageJms implements VCMessage {
 		lg.error(e);
 	}
 
-	public VCDestination getReplyTo() {
-		try {
-			Destination destination = jmsMessage.getJMSReplyTo();
-			if (destination == null){
-				return null;
-			}
-			if (destination instanceof Queue){
-				return new VCellQueue(((Queue) destination).getQueueName());
-			}else if (destination instanceof Topic){
-				return new VCellTopic(((Topic) destination).getTopicName());
-			}else{
-				throw new RuntimeException("unexpected destination: "+destination);
-			}
-		}catch (JMSException e){
-			handleJMSException(e);
-			throw new RuntimeException(e.getMessage(),e);
-		}
-	}
-
-	public String getCorrelationID() {
-		try {
-			return jmsMessage.getJMSCorrelationID();
-		} catch (JMSException e) {
-			handleJMSException(e);
-			throw new RuntimeException(e.getMessage(),e);
-		}
-	}
-
 	public String getMessageID() {
 		try {
 			return jmsMessage.getJMSMessageID();
-		} catch (JMSException e) {
-			handleJMSException(e);
-			throw new RuntimeException(e.getMessage(),e);
-		}
-	}
-
-	public void setCorrelationID(String correlationID) {
-		try {
-			jmsMessage.setJMSCorrelationID(correlationID);
 		} catch (JMSException e) {
 			handleJMSException(e);
 			throw new RuntimeException(e.getMessage(),e);

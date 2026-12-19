@@ -1,7 +1,5 @@
 package org.vcell.rest;
 
-import cbit.vcell.message.*;
-import cbit.vcell.message.jms.activeMQ.VCMessagingServiceActiveMQ;
 import cbit.vcell.modeldb.AdminDBTopLevel;
 import cbit.vcell.modeldb.DatabaseServerImpl;
 import cbit.vcell.modeldb.LocalAdminDbServer;
@@ -27,14 +25,11 @@ import org.vcell.db.DatabaseService;
 import org.vcell.db.KeyFactory;
 import org.vcell.dependency.server.VCellServerModule;
 import org.vcell.rest.admin.AdminService;
-import org.vcell.rest.events.RestEventService;
 import org.vcell.rest.health.HealthService;
-import org.vcell.rest.rpc.RpcService;
 import org.vcell.rest.server.RestDatabaseService;
 import org.vcell.rest.server.SimResultsReader;
 import org.vcell.util.document.User;
 import org.vcell.util.document.UserInfo;
-import org.vcell.util.document.UserLoginInfo;
 
 import java.io.File;
 
@@ -73,53 +68,12 @@ public class VCellApiMain {
 		lg.trace("admin db server (next)");
 		AdminDBTopLevel adminDbTopLevel = new AdminDBTopLevel(conFactory);
 
-		lg.trace("messaging service (next)");
-		VCMessagingService vcMessagingService_int = new VCMessagingServiceActiveMQ();
-		VCMessagingDelegate delegate = new VCMessagingDelegate() {
-
-			@Override
-			public void onTraceEvent(String string) {
-				if (lg.isTraceEnabled()) lg.trace("onTraceEvent(): "+string);
-			}
-
-			@Override
-			public void onRpcRequestSent(VCRpcRequest vcRpcRequest, UserLoginInfo userLoginInfo, VCMessage vcRpcRequestMessage) {
-				if (lg.isTraceEnabled()) lg.trace("onRpcRequestSent(): "+vcRpcRequest.getMethodName());
-			}
-
-			@Override
-			public void onRpcRequestProcessed(VCRpcRequest vcRpcRequest, VCMessage rpcVCMessage) {
-				if (lg.isTraceEnabled()) lg.trace("onRpcRequestProcessed(): "+vcRpcRequest.getMethodName());
-			}
-
-			@Override
-			public void onMessageSent(VCMessage message, VCDestination desintation) {
-				if (lg.isTraceEnabled()) lg.trace("onMessageSent(): "+message);
-			}
-
-			@Override
-			public void onMessageReceived(VCMessage vcMessage, VCDestination vcDestination) {
-				if (lg.isTraceEnabled()) lg.trace("onMessageReceived(): "+vcMessage);
-			}
-
-			@Override
-			public void onException(Exception e) {
-				lg.error(e.getMessage(), e);
-			}
-		};
-		String jmshost_int = PropertyLoader.getRequiredProperty(PropertyLoader.jmsIntHostInternal);
-		int jmsport_int = Integer.parseInt(PropertyLoader.getRequiredProperty(PropertyLoader.jmsIntPortInternal));
-		vcMessagingService_int.setConfiguration(delegate, jmshost_int, jmsport_int);
-
 		// simulation results are read in-process, as rest-data reads them (plan §5.1.2 item 2, D-26)
 		lg.trace("simulation results reader (next)");
 		SimResultsReader simResultsReader = SimResultsReader.fromProperties();
 
 		lg.trace("rest database service (next)");
 		RestDatabaseService restDatabaseService = new RestDatabaseService(databaseServerImpl, localAdminDbServer, simResultsReader);
-
-		lg.trace("rest event service (next)");
-		RestEventService restEventService = new RestEventService(vcMessagingService_int);
 
 		lg.trace("use verifier (next)");
 		UserService userService = new UserService(adminDbTopLevel);
@@ -171,8 +125,7 @@ public class VCellApiMain {
 				bIgnoreCertProblemsForHealthService, bIgnoreHostMismatchForHealthService,
 				testUserInfo);
 		AdminService adminService = new AdminService(adminDbTopLevel, databaseServerImpl);
-		RpcService rpcService = new RpcService(vcMessagingService_int);
-		WadlApplication app = new VCellApiApplication(restDatabaseService, userService, rpcService, restEventService, adminService, templateConfiguration, healthService, javascriptDir);
+		WadlApplication app = new VCellApiApplication(restDatabaseService, userService, adminService, templateConfiguration, healthService, javascriptDir);
 		lg.trace("attach app");
 		component.getDefaultHost().attach(app);
 
@@ -221,14 +174,9 @@ public class VCellApiMain {
 			PropertyLoader.mongodbHostInternal,
 			PropertyLoader.mongodbPortInternal,
 			PropertyLoader.mongodbDatabase,
-			PropertyLoader.jmsIntHostInternal,
-			PropertyLoader.jmsIntPortInternal,
 			PropertyLoader.simdataCacheSizeProperty,
 			PropertyLoader.primarySimDataDirInternalProperty,
 			PropertyLoader.n5DataDir,
-//			PropertyLoader.jmsUser,
-//			PropertyLoader.jmsPasswordFile,
-			PropertyLoader.jmsBlobMessageUseMongo,
 			PropertyLoader.vcellSMTPHostName,
 			PropertyLoader.vcellSMTPPort,
 			PropertyLoader.vcellSMTPEmailAddress,

@@ -83,37 +83,6 @@ public class RestDatabaseService {
 		this.simResultsReader = simResultsReader;
 	}
 
-	private record CachedRpcCaller(SpecialUser user, long expiresAtMS) {}
-	private static final long RPC_CALLER_CACHE_MS = 60_000;
-	private final ConcurrentHashMap<KeyValue, CachedRpcCaller> rpcCallerCache = new ConcurrentHashMap<>();
-
-	/**
-	 * The user an RPC acts as, read from the database (with its real special claims) rather than taken from
-	 * the client's serialized arguments, which could carry forged claims. Cached briefly per user.
-	 */
-	public SpecialUser getRpcCaller(User authenticatedUser) throws DataAccessException {
-		long nowMS = System.currentTimeMillis();
-		CachedRpcCaller cachedCaller = this.rpcCallerCache.get(authenticatedUser.getID());
-		if (cachedCaller != null && cachedCaller.expiresAtMS() > nowMS) return cachedCaller.user();
-
-		SpecialUser databaseUser = this.localAdminDbServer.getUser(authenticatedUser.getName());
-		if (databaseUser == null || !authenticatedUser.getID().equals(databaseUser.getID())) {
-			throw new PermissionException("authenticated user '" + authenticatedUser.getName() + "' not found");
-		}
-		this.rpcCallerCache.put(authenticatedUser.getID(), new CachedRpcCaller(databaseUser, nowMS + RestDatabaseService.RPC_CALLER_CACHE_MS));
-		return databaseUser;
-	}
-
-	/**
-	 * Refuses an RPC call to the data service unless {@code rpcCaller} may read every data set it names
-	 * ({@link org.vcell.access.RpcDataReadAccess}).
-	 *
-	 * @param rpcCaller the user the call acts as, from {@link #getRpcCaller}
-	 */
-	public void requireRpcDataReadable(User rpcCaller, String method, Object[] args) throws DataAccessException {
-		this.databaseServerImpl.getRpcDataReadAccess().requireReadable(rpcCaller, method, args);
-	}
-
 	public SpecialUser.SPECIAL_CLAIM[] getSpecialClaims(User user) throws DataAccessException {
 		SpecialUser userWithClaims = localAdminDbServer.getUser(user.getName());
 		return userWithClaims.getMySpecials();
@@ -137,10 +106,6 @@ public class RestDatabaseService {
 		return databaseServerImpl.getBioModelXML(vcellUser, bmKey);
 	}
 
-	public BigString getMathModelXML(KeyValue mmKey,User vcellUser) throws DataAccessException{
-		return databaseServerImpl.getMathModelXML(vcellUser, mmKey);
-	}
-
 	public SimulationStatus[] getSimulationStatus(KeyValue[] simulationKeys,User vcellUser) throws DataAccessException{
 		return simulationDatabaseDirect.getSimulationStatus(simulationKeys);
 	}
@@ -151,27 +116,6 @@ public class RestDatabaseService {
 
 	public String getBasicStatistics() throws SQLException, DataAccessException{
 		return databaseServerImpl.getAdminDBTopLevel().getBasicStatistics();
-	}
-
-	/**
-	 * RPC B1 {@code getSpecialUsers}, as {@code RpcRestlet} answers it for the signed-in caller: the caller's own
-	 * entries only, for each claim they hold a map holding them and the row's detail text
-	 * (docs/api-v2-identity-events-design.md ID-3). The same type as before, so released desktops read it unchanged;
-	 * their two callers only ask whether the signed-in user holds {@code powerUsers}. In-process readers of the whole
-	 * table (sched, vcell-admin) call {@code DatabaseServerImpl} directly and are not affected.
-	 *
-	 * @param user the signed-in caller; null answers an empty map
-	 */
-	public TreeMap<SpecialUser.SPECIAL_CLAIM,TreeMap<User,String>> getSpecialUsers(User user) throws DataAccessException{
-		if (user == null) {
-			return new TreeMap<>();
-		}
-		return DbDriver.onlyEntriesOf(allSpecialUsers(user), user);
-	}
-
-	/** The whole special-users table; a seam for tests. */
-	protected TreeMap<SpecialUser.SPECIAL_CLAIM,TreeMap<User,String>> allSpecialUsers(User user) throws DataAccessException{
-		return databaseServerImpl.getSpecialUsers(user);
 	}
 
 	public SimulationSaveResponse saveSimulation(BiomodelSimulationSaveServerResource resource, User vcellUser, List<OverrideRepresentation> overrideRepresentations) throws PermissionException, ObjectNotFoundException, DataAccessException, SQLException, XmlParseException, PropertyVetoException, MappingException, ExpressionException{

@@ -95,8 +95,6 @@ public class SimulationDispatcher {
 
 	private final SimulationDatabase simulationDatabase;
 	private final VCQueueConsumer workerEventConsumer_sim;
-	private final VCQueueConsumer simRequestConsumer_int;
-	private final VCRpcMessageHandler rpcMessageHandler_int;
 
 	protected final SimulationDispatcherEngine simDispatcherEngine = new SimulationDispatcherEngine();
 
@@ -850,17 +848,9 @@ public class SimulationDispatcher {
 		workerEventConsumer_sim = new VCQueueConsumer(VCellQueue.WorkerEventQueue, workerEventListener, workerEventSelector, threadName, MessageConstants.PREFETCH_LIMIT_WORKER_EVENT);
 		this.vcMessagingService_sim.addMessageConsumer(workerEventConsumer_sim);
 
-		//
-		// set up consumer for Simulation Request (non-blocking RPC) messages
-		//
+		// No consumer on simReq: RPC was removed (plan §5.1.2 item 3, D-26). Runs are started and stopped through run
+		// requests in the database (RunRequestProcessor). SimulationServiceImpl stays as the tests' entry point.
 		simServiceImpl = new SimulationServiceImpl();
-
-		VCMessageSelector simRequestSelector = null;
-		threadName = "Sim Request Consumer";
-		this.rpcMessageHandler_int = new VCRpcMessageHandler(simServiceImpl, VCellQueue.SimReqQueue);
-
-		simRequestConsumer_int = new VCQueueConsumer(VCellQueue.SimReqQueue, rpcMessageHandler_int, simRequestSelector, threadName, MessageConstants.PREFETCH_LIMIT_SIM_REQUEST);
-		this.vcMessagingService_int.addMessageConsumer(simRequestConsumer_int);
 
 		this.dispatcherQueueSession_int = this.vcMessagingService_int.createProducerSession();
 		this.clientStatusTopicSession_int = this.vcMessagingService_int.createProducerSession();

@@ -13,25 +13,20 @@ import javax.jms.Destination;
 import javax.jms.ExceptionListener;
 import javax.jms.JMSException;
 import javax.jms.Message;
-import javax.jms.MessageConsumer;
 import javax.jms.MessageProducer;
 import javax.jms.ObjectMessage;
 import javax.jms.Session;
-import javax.jms.TemporaryQueue;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.bson.types.ObjectId;
 import org.vcell.util.CompressionUtils;
-import org.vcell.util.document.UserLoginInfo;
 
 import cbit.vcell.message.VCMessage;
 import cbit.vcell.message.VCMessageSession;
 import cbit.vcell.message.VCMessagingConstants;
 import cbit.vcell.message.VCMessagingDelegate;
 import cbit.vcell.message.VCMessagingException;
-import cbit.vcell.message.VCMessagingInvocationTargetException;
-import cbit.vcell.message.VCRpcRequest;
 import cbit.vcell.message.VCellQueue;
 import cbit.vcell.message.VCellTopic;
 import cbit.vcell.mongodb.VCMongoDbDriver;
@@ -39,7 +34,6 @@ import cbit.vcell.resource.PropertyLoader;
 
 public class MessageProducerSessionJms implements VCMessageSession {
     private VCMessagingServiceJms vcMessagingServiceJms = null;
-    private TemporaryQueue commonTemporaryQueue = null;
     private Connection connection = null;
     private Session session = null;
     protected boolean bIndependent;
@@ -55,12 +49,12 @@ public class MessageProducerSessionJms implements VCMessageSession {
      *
      * ConsumerContextJms builds one of these for every message it receives and hands it to
      * the listener, but most listeners never send anything through it: the pooled consumers
-     * (SimDataServer, DatabaseServer, HtcSimulationWorker) substitute their own shared
+     * (HtcSimulationWorker; SimDataServer and DatabaseServer before RPC was removed) substitute their own shared
      * session, and the client-status topic listener ignores the argument altogether. Opening
      * eagerly therefore cost a connection per message for consumers that had no use for one,
      * which is what turned a redelivery loop in production into ~3,300 connections a minute.
      * Deferring means those paths pay nothing, while the paths that do send (the dispatcher's
-     * worker-event and sim-request handlers) behave exactly as before.
+     * worker-event handler) behave exactly as before.
      */
     private synchronized Session getSession() throws JMSException{
         if(session == null){
@@ -127,10 +121,10 @@ public class MessageProducerSessionJms implements VCMessageSession {
      */
     private Session openSessionForSend() throws VCMessagingException{
         try {
-            // A session of this call's own, for the same reason sendRpcMessage uses one:
-            // javax.jms.Session is not thread-safe, and a producer session is routinely shared
-            // across threads -- VCPooledQueueConsumer hands one to every worker thread in
-            // SimDataServer, DatabaseServer and HtcSimulationWorker. createProducer/send/commit
+            // A session of this call's own: javax.jms.Session is not thread-safe, and a producer
+            // session is routinely shared across threads -- VCPooledQueueConsumer hands one to every
+            // worker thread in HtcSimulationWorker (and did in the data and db services' RPC
+            // consumers, removed with RPC, plan §5.1.2 item 3). createProducer/send/commit
             // on one shared session is the race that produced "Transaction TX:<id> has not been
             // started" (#1845). Connection is thread-safe, so this costs no new connection.
             //
@@ -155,127 +149,6 @@ public class MessageProducerSessionJms implements VCMessageSession {
             sendSession.close();
         } catch(JMSException e){
             lg.error("failed to close per-send JMS session: " + e.getMessage(), e);
-        }
-    }
-
-    /**
-     * The temporary queue is a reply destination for sendRpcMessage and nothing else, so it is
-     * created with the first RPC rather than alongside the session.
-     *
-     * It is created on a session of its own so that sendRpcMessage never touches the shared
-     * session: a temporary destination belongs to the connection and outlives the session that
-     * created it (ActiveMQ's createTemporaryQueue delegates to the connection).
-     */
-    private synchronized TemporaryQueue getReplyQueue() throws JMSException{
-        if(commonTemporaryQueue == null){
-            Session replyQueueSession = getConnection().createSession(false, Session.AUTO_ACKNOWLEDGE);
-            try {
-                commonTemporaryQueue = replyQueueSession.createTemporaryQueue();
-            } finally {
-                replyQueueSession.close();
-            }
-        }
-        return commonTemporaryQueue;
-    }
-
-    /**
-     * Everything one RPC does -- building the request, the producer, the commit, and the
-     * consumer it then blocks on -- happens on a JMS session created for that call alone.
-     *
-     * RpcService creates a single producer session at startup and RpcRestlet hands it to every
-     * request thread, so doing this work on the shared session meant concurrent createProducer,
-     * send, commit, createConsumer and receive on a javax.jms.Session, which is not thread-safe;
-     * one caller's commit() also committed another caller's in-flight send. Marking the method
-     * synchronized is not the answer -- it would serialise every RPC behind a receive() that
-     * blocks for up to the client timeout, which is presumably why the `synchronized` that used
-     * to be here was commented out rather than kept. Connection is thread-safe, so a session per
-     * call is both correct and cheap: it costs no new connection.
-     */
-    public Object sendRpcMessage(VCellQueue queue, VCRpcRequest vcRpcRequest, boolean returnRequired, long timeoutMS, String[] specialProperties, Object[] specialValues, UserLoginInfo userLoginInfo) throws VCMessagingException, VCMessagingInvocationTargetException{
-        Session rpcSession = null;
-        MessageProducer messageProducer = null;
-        MessageConsumer replyConsumer = null;
-        try {
-            if(!bIndependent){
-                throw new VCMessagingException("cannot invoke RpcMessage from within another transaction, create an independent message producer");
-            }
-            boolean bTransacted = true;
-            rpcSession = getConnection().createSession(bTransacted, Session.AUTO_ACKNOWLEDGE);
-            Destination destination = rpcSession.createQueue(queue.getName());
-            messageProducer = rpcSession.createProducer(destination);
-
-            // built on this call's own session, so forming a large request (serialize, maybe
-            // write a BLOB) cannot interfere with another thread's RPC
-            VCMessageJms vcRpcRequestMessage = (VCMessageJms) createObjectMessage(rpcSession, vcRpcRequest);
-            Message rpcMessage = vcRpcRequestMessage.getJmsMessage();
-
-            rpcMessage.setStringProperty(VCMessagingConstants.MESSAGE_TYPE_PROPERTY, VCMessagingConstants.MESSAGE_TYPE_RPC_SERVICE_VALUE);
-            rpcMessage.setStringProperty(VCMessagingConstants.SERVICE_TYPE_PROPERTY, vcRpcRequest.getRequestedServiceType().getName());
-            if(specialValues != null){
-                for(int i = 0; i < specialValues.length; i++){
-                    rpcMessage.setObjectProperty(specialProperties[i], specialValues[i]);
-                }
-            }
-
-            rpcMessage.setJMSReplyTo(getReplyQueue());
-            messageProducer.setTimeToLive(timeoutMS);
-            messageProducer.send(rpcMessage);
-            rpcSession.commit();
-            vcMessagingServiceJms.getDelegate().onRpcRequestSent(vcRpcRequest, userLoginInfo, vcRpcRequestMessage);
-
-            if(!returnRequired){
-                return null;
-            }
-
-            if(lg.isTraceEnabled())
-                lg.trace("MessageProducerSessionJms.sendRpcMessage(): looking for reply message with correlationID = " + rpcMessage.getJMSMessageID());
-            // the reply queue is shared by every RPC on this producer session, so each caller
-            // takes only its own reply -- selected by the correlation id of the request it sent
-            String filter = VCMessagingConstants.JMSCORRELATIONID_PROPERTY + "='" + rpcMessage.getJMSMessageID() + "'";
-            replyConsumer = rpcSession.createConsumer(getReplyQueue(), filter);
-            Message replyMessage = replyConsumer.receive(timeoutMS);
-            // The session is transacted, so the receive is only provisional until committed: closing
-            // the session without this commit rolls it back and puts the reply back on the shared
-            // reply queue, where no consumer will ever select it again. Those orphans live out the
-            // reply's whole time to live (the data server's client timeout), and once a page of the
-            // queue (ActiveMQ maxPageSize, 200) is full of them a selector consumer only reaches a
-            // new reply at the broker's 30 s expiry sweep -- every RPC then took 30 s.
-            rpcSession.commit();
-            if(replyMessage == null){
-                lg.info("Request timed out");
-            }
-
-            if(replyMessage == null || !(replyMessage instanceof ObjectMessage)){
-                throw new JMSException("Server is temporarily not responding, please try again. If problem persists, contact VCell_Support@uchc.edu." +
-                        " (server " + vcRpcRequest.getRequestedServiceType().getName() + ", method " + vcRpcRequest.getMethodName() + ")");
-            } else {
-                VCMessageJms vcReplyMessage = new VCMessageJms(replyMessage, vcMessagingServiceJms.getDelegate());
-                vcReplyMessage.loadBlobFile();
-                Object returnValue = vcReplyMessage.getObjectContent();
-                vcReplyMessage.removeBlobFile();
-                if(returnValue instanceof Exception){
-                    throw new VCMessagingInvocationTargetException((Exception) returnValue);
-                } else {
-                    return returnValue;
-                }
-            }
-        } catch(JMSException e){
-            onException(e);
-            throw new VCMessagingException(e.getMessage(), e);
-        } finally {
-            try {
-                if(replyConsumer != null){
-                    replyConsumer.close();
-                }
-                if(messageProducer != null){
-                    messageProducer.close();
-                }
-                if(rpcSession != null){
-                    rpcSession.close();
-                }
-            } catch(JMSException e){
-                onException(e);
-            }
         }
     }
 
@@ -396,10 +269,7 @@ public class MessageProducerSessionJms implements VCMessageSession {
         }
     }
 
-    /**
-     * Builds the message on the given session rather than this one, so that sendRpcMessage can
-     * keep message construction off a session that other request threads may be using.
-     */
+    /** Builds the message on the given session. */
     private VCMessage createObjectMessage(Session jmsSession, Serializable object){
         try {
             // if the serialized object is very large, send it as a BlobMessage (ActiveMQ specific).
@@ -490,9 +360,6 @@ public class MessageProducerSessionJms implements VCMessageSession {
         try {
             if(session != null){
                 session.close();
-            }
-            if(commonTemporaryQueue != null){
-                commonTemporaryQueue.delete();
             }
             if(connection != null){
                 connection.stop();

@@ -66,7 +66,7 @@ public class BiomodelSimulationStartServerResource extends AbstractServerResourc
 
 	/**
 	 * Gone (410): v0 no longer starts simulations (plan §5.1.2 item 2, D-26). It sent the start to sched over RPC
-	 * ({@code simReq}), which is being removed; start a simulation with {@code /api/v2} run control, which records a
+	 * ({@code simReq}), which was removed; start a simulation with {@code /api/v2} run control, which records a
 	 * run request in the database for sched. The guest is still refused first (401, {@code GuestReadOnlyFilter}).
 	 */
 	static final String GONE_MESSAGE = "v0 startSimulation has been removed; start simulations with /api/v2 run control: POST /api/v2/simulations/{simulationId}/runs";

@@ -18,7 +18,7 @@ import org.apache.activemq.ActiveMQConnectionFactory;
  */
 public class SiteMonitor  {
 
-    private static final String QNAMES[] = { "dbReq","simDataReq","simJob","simReq","workerEvent"};
+    private static final String QNAMES[] = { "simJob","workerEvent"};
 
     private final String connectionUri;  
     private ActiveMQConnectionFactory connectionFactory;
