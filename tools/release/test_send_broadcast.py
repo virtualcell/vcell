@@ -192,19 +192,19 @@ class SendBroadcastTest(unittest.TestCase):
         self.assertIn("none", r.stdout)
 
     def test_show_needs_v2(self):
-        r = self.run_script("dev", "show")
+        r = self.run_script("--to", "legacy", "dev", "show")
         self.assertEqual(r.returncode, 2)
         self.assertEqual(self.server.requests, [])
 
     def test_v2_without_token_refuses_before_any_request(self):
-        r = self.run_script("--to", "both", "--base-url", self.url, "dev", "hello")
+        r = self.run_script("--to", "both", "--confirm-prod", "--base-url", self.url, "prod", "hello")
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("VCELL_API_TOKEN", r.stderr)
         self.assertEqual(self.server.requests, [])
         self.assertEqual(self.kubectl_calls(), [])
 
     def test_v2_refused_token_reports_problem_and_skips_legacy(self):
-        r = self.run_script("--to", "both", "--base-url", self.url, "dev", "hello", token="not-an-admin")
+        r = self.run_script("--to", "both", "--confirm-prod", "--base-url", self.url, "prod", "hello", token="not-an-admin")
         self.assertEqual(r.returncode, 1)
         self.assertIn("HTTP 403 forbidden", r.stderr)
         self.assertIn("hint:", r.stderr)
@@ -215,7 +215,7 @@ class SendBroadcastTest(unittest.TestCase):
         # "→" * 700 is within 1,000 characters but 4,200 bytes as stored (ASCII-escaped on the Windows-1252 database)
         for text in ["   ", "x" * 1001, "bell\x07", "\U0001F600" * 501, "\u2192" * 700]:
             with self.subTest(text=text[:10]):
-                r = self.run_script("--to", "both", "--base-url", self.url, "dev", text, token=TOKEN)
+                r = self.run_script("--to", "both", "--confirm-prod", "--base-url", self.url, "prod", text, token=TOKEN)
                 self.assertEqual(r.returncode, 2, r.stderr)
                 self.assertIn("would refuse", r.stderr)
         self.assertEqual(self.server.requests, [])
@@ -242,31 +242,50 @@ class SendBroadcastTest(unittest.TestCase):
     # --- both paths ---------------------------------------------------------------------------------------------
 
     def test_both_sends_v2_then_legacy(self):
-        r = self.run_script("--to", "both", "--base-url", self.url, "dev", "hello all", token=TOKEN)
+        r = self.run_script("--to", "both", "--confirm-prod", "--base-url", self.url, "prod", "hello all", token=TOKEN)
         self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("WARNING", r.stderr, "prod's legacy leg warns that it stops reaching anyone at the cutover")
         self.assertEqual([q["method"] for q in self.server.requests], ["PUT"])
         calls = self.kubectl_calls()
-        self.assertEqual(calls[0], "ARGS -n dev get pods -o name")
-        self.assertTrue(calls[1].startswith("ARGS -n dev exec -i activemqint-abc-1 -- python - "), calls[1])
+        self.assertEqual(calls[0], "ARGS -n prod get pods -o name")
+        self.assertTrue(calls[1].startswith("ARGS -n prod exec -i activemqint-abc-1 -- python - "), calls[1])
         self.assertIn("hello\\ all", calls[1])
         self.assertLess(r.stdout.index("v2 announcement"), r.stdout.index("legacy broadcast"))
 
     def test_both_clear(self):
-        r = self.run_script("--to", "both", "--base-url", self.url, "stage", "clear", token=TOKEN)
+        r = self.run_script("--to", "both", "--confirm-prod", "--base-url", self.url, "prod", "clear", token=TOKEN)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual([q["method"] for q in self.server.requests], ["DELETE"])
         self.assertIn(" clear", self.kubectl_calls()[1])
 
-    def test_legacy_default_unchanged(self):
-        r = self.run_script("dev", "hello")
+    def test_default_is_v2(self):
+        r = self.run_script("--base-url", self.url, "dev", "hello", token=TOKEN)
         self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual([q["method"] for q in self.server.requests], ["PUT"])
+        self.assertEqual(self.kubectl_calls(), [], "the default must not touch the legacy path")
+
+    def test_legacy_is_refused_on_master_line_sites(self):
+        for to in ["legacy", "both"]:
+            for site in ["dev", "stage"]:
+                for extra in [(), ("--dry-run",)]:
+                    with self.subTest(to=to, site=site, extra=extra):
+                        r = self.run_script("--to", to, *extra, "--base-url", self.url, site, "hello", token=TOKEN)
+                        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                        self.assertIn("master line", r.stderr)
+        self.assertEqual(self.server.requests, [], "refused before the v2 leg too")
+        self.assertEqual(self.kubectl_calls(), [])
+
+    def test_legacy_alone_on_prod_warns_and_sends(self):
+        r = self.run_script("--to", "legacy", "--confirm-prod", "prod", "hello", token=TOKEN)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("WARNING", r.stderr)
         self.assertEqual(self.server.requests, [])
         self.assertEqual(len(self.kubectl_calls()), 2)
 
     # --- dry run, prod guard, arguments -------------------------------------------------------------------------
 
     def test_dry_run_redacts_token_and_sends_nothing(self):
-        r = self.run_script("--to", "both", "--dry-run", "--base-url", self.url, "dev", "hello", token=TOKEN)
+        r = self.run_script("--to", "both", "--dry-run", "--base-url", self.url, "prod", "hello", token=TOKEN)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("Authorization: Bearer <redacted>", r.stdout)
         self.assertIn('{"message": "hello"}', r.stdout)
