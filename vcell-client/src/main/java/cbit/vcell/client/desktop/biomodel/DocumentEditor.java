@@ -115,6 +115,10 @@ public abstract class DocumentEditor extends JPanel {
 	private final JPanel treeFooter = new JPanel(new BorderLayout()); // under the tree, across its width
 	protected SelectionManager selectionManager = new SelectionManager();
 	protected IssueManager issueManager = new IssueManager();
+	private final AWTEventListener inputListener = event -> {
+		if (KeyEvent.KEY_RELEASED != event.getID() && MouseEvent.MOUSE_RELEASED != event.getID()) return;
+		this.documentEditor_eventDispatched(event);
+	};
 
 	protected JPanel emptyPanel = new JPanel();
 	private JPopupMenu popupMenu = null;
@@ -373,6 +377,23 @@ public DocumentEditor() {
 	initialize();
 }
 
+// The model is checked for problems, after any key or click in its window, while the editor is in a window: closing the
+// window (disposing it) removes the editor, and the toolkit must not keep it (and the model) afterwards
+@Override
+public void addNotify() {
+	super.addNotify();
+	this.getToolkit().removeAWTEventListener(this.inputListener); // never twice
+	this.getToolkit().addAWTEventListener(this.inputListener, AWTEvent.KEY_EVENT_MASK | AWTEvent.MOUSE_EVENT_MASK);
+	this.issueManager.startChecking();
+}
+
+@Override
+public void removeNotify() {
+	this.issueManager.stopChecking();
+	this.getToolkit().removeAWTEventListener(this.inputListener);
+	super.removeNotify();
+}
+
 protected abstract void popupMenuActionPerformed(DocumentEditorPopupMenuAction action, String actionCommand);
 
 public void onSelectedObjectsChange() {
@@ -478,26 +499,6 @@ public void setTreeFooter(javax.swing.JComponent footer) {
 private void initialize() {
 	try {
 		setLayout(new BorderLayout());
-		getToolkit().addAWTEventListener(new AWTEventListener() {
-			
-			public void eventDispatched(AWTEvent event) {
-				try {
-					switch (event.getID()) {		
-					case KeyEvent.KEY_RELEASED:	
-						documentEditor_eventDispatched(event);
-						break;
-					case MouseEvent.MOUSE_RELEASED:
-						documentEditor_eventDispatched(event);
-						break;
-					}
-				}catch (Exception e){
-					e.printStackTrace();
-					// consume any exception ... don't screw up the swing event queue.
-				}
-				
-			}
-		}, AWTEvent.KEY_EVENT_MASK | AWTEvent.MOUSE_EVENT_MASK);
-				
 		documentEditorTree = new javax.swing.JTree() {
 
 			@Override
