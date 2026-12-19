@@ -14,6 +14,13 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+## [8.3.18.01] - 2026-12-19
+
+**Highlights.** The desktop no longer uses RPC or `/api/v0` at all: every feature goes through `/api/v1` and
+`/api/v2`, on every site, with no switches left to turn it back (plan D-26, the RPC-free release candidate). The
+legacy `/api/v0` server reads its public results and job status without RPC too. SLURM jobs gain one more setting so the
+Test site can run on the new cluster.
+
 ### Changed
 - Servers: the `MODULEPATH` a SLURM job exports is a setting too, and **required**: `VCELL_SLURM_MODULEPATH` (today's
   value: `/isg/shared/modulefiles:/tgcapps/modulefiles`). Empty, the job exports none and keeps the path the cluster's
