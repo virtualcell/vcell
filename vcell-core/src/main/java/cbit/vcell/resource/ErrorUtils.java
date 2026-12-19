@@ -286,24 +286,14 @@ public class ErrorUtils {
     }
 
     /**
-     * The desktop sends error reports to {@code POST /api/v2/support/error-reports} when this is {@code true}, and to
-     * v0's {@code /contactus} otherwise (the default). Set per site by the installers' launcher vmoptions (the
-     * {@code _client_errorreports_v2_enabled} gate in docker/swarm/serverconfig-uch.sh; contract-defaults sheet CD-118).
-     * Reports from a desktop signed in or not go the same way.
+     * The destination of error reports, from a desktop signed in or not: {@code POST /api/v2/support/error-reports}.
+     * The desktop speaks only {@code /api/v1} and {@code /api/v2} (D-26); v0's {@code /contactus} is no longer used.
      */
-    public static final String V2_PROPERTY = "vcell.desktop.errorReportsV2";
-
-    /** The v2 destination of error reports. */
     public static final String V2_PATH = "/api/v2/support/error-reports";
 
-    /** Whether reports go to {@link #V2_PATH} ({@value #V2_PROPERTY}). */
-    static boolean useV2(){
-        return Boolean.parseBoolean(System.getProperty(V2_PROPERTY, "false"));
-    }
-
-    /** Where a report goes: the v2 endpoint, or v0's {@code /contactus} under the v0 prefix. */
-    static String reportUrl(String serverHost, String serverPrefixV0, boolean v2){
-        return "https://" + serverHost + (v2 ? V2_PATH : serverPrefixV0 + "/contactus");
+    /** Where a report goes: the v2 endpoint on the server's host. */
+    static String reportUrl(String serverHost){
+        return "https://" + serverHost + V2_PATH;
     }
 
     /**
@@ -328,7 +318,6 @@ public class ErrorUtils {
     /** Posts the report; true when the server accepted it (2xx), false when it answered otherwise (logged). */
     private static boolean postErrorReport(ErrorReport errorReport) throws RuntimeException{
         String serverHost = PropertyLoader.getProperty(PropertyLoader.vcellServerHost, null);
-        String serverPrefixV0 = PropertyLoader.getProperty(PropertyLoader.vcellServerPrefixV0, null);
         if(clientServerInfo != null && clientServerInfo.getApihost() != null){
             serverHost = clientServerInfo.getApihost();
         }
@@ -344,23 +333,19 @@ public class ErrorUtils {
             lg.error(e.getMessage(), e);
             throw new RuntimeException(e.getMessage(), e);
         }
-        boolean v2 = useV2();
-        String url = reportUrl(serverHost, serverPrefixV0, v2);
+        String url = reportUrl(serverHost);
         try (CloseableHttpClient httpClient = HttpClients.custom().setSSLSocketFactory(sslsf)
                 .setDefaultHeaders(ClientIdentification.apacheHeaders()).build()) {
             HttpPost httpPost = new HttpPost(url);
-            String json = v2 ? v2Json(errorReport) : new Gson().toJson(errorReport);
-            // JSON is UTF-8 on v2; v0's request stays exactly as it was (the client's default entity charset)
-            httpPost.setEntity(v2 ? new StringEntity(json, StandardCharsets.UTF_8) : new StringEntity(json));
+            httpPost.setEntity(new StringEntity(v2Json(errorReport), StandardCharsets.UTF_8));
             httpPost.setHeader("Content-type", "application/json");
             try (CloseableHttpResponse response = httpClient.execute(httpPost)) {
                 int status = response.getStatusLine().getStatusCode();
-                // v0 answers 202 too (SUCCESS_ACCEPTED), which the earlier check of == 200 logged as a failure
                 if(status >= 200 && status < 300){
-                    lg.info("sent error message to " + (v2 ? V2_PATH : "/contactus"));
+                    lg.info("sent error message to " + V2_PATH);
                     return true;
                 }
-                lg.error("failed to send error message to " + (v2 ? V2_PATH : "/contactus") + ": HTTP " + status);
+                lg.error("failed to send error message to " + V2_PATH + ": HTTP " + status);
                 return false;
             }
         } catch(IOException e){
