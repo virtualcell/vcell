@@ -14,6 +14,22 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+### Removed
+- **Server RPC** (plan §5.1.2 item 3, D-26). Nothing sends RPC since 8.3.18.01; the servers no longer answer it:
+  - vcell-api: `/api/v0/rpc`, `/api/v0/events` and `/api/v0/contactus` (now `404`), and its JMS connection. The api
+    pod no longer needs the `VCELL_JMS_*` settings.
+  - The **data** service (`SimDataServer`) and its `data` entry in the service image, with its `dataReq` queue and
+    the legacy export retention sweep (`VCELL_EXPORT_LEGACY_RETENTION_*`, enabled nowhere).
+  - The **db** service's RPC consumer on `dbReq`. The db service stays, only for the periodic database cleanup
+    (`VCELL_DB_CLEANUP_ENABLED`, on for prod); it no longer needs `VCELL_JMS_*`.
+  - sched's `simReq` consumer. Runs start and stop through run requests in the database, as before.
+  - The RPC framework: `VCRpcRequest`, `VCRpcMessageHandler`, `RpcMethodAllowlist`, the RPC proxies, temporary reply
+    queues, and the RPC wire-compatibility gate (`RpcWireCompatibilityTest`, `docs/rpc-wire-compatibility.md`).
+  - `POST /api/v1/users/bearerToken` (`getLegacyApiToken`, #1979), the signed-in legacy token, removed from the
+    generated clients. The guest token (`/users/guestBearerToken`) stays until Phase 8.
+  - **Deployment:** the `data` deployment and service, and `simReq`/`dataReq`/`dbReq` in `ACTIVEMQ_STATIC_QUEUES`,
+    can go on every site; the `db` deployment can go wherever the cleanup is off (dev, stage).
+
 ## [8.3.18.01] - 2026-12-19
 
 **Highlights.** The desktop no longer uses RPC or `/api/v0` at all: every feature goes through `/api/v1` and

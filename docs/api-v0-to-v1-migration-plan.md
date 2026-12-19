@@ -1124,10 +1124,18 @@ the cutover; master does not need RPC for it.
    - Model pages, downloads and publications already read the database in-process; unchanged.
 3. **Server RPC removed:** `RpcRestlet`, `EventsRestlet`, `ContactUsRestlet` and the RPC proxies in vcell-api; the
    data and db services (`SimDataServer`, `DatabaseServer`) and their `dataReq`/`dbReq` queues; sched's `simReq`
-   consumer; `RpcMethodAllowlist`, the wire-compatibility gate and [`rpc-wire-compatibility.md`](rpc-wire-compatibility.md);
+   consumer; `RpcMethodAllowlist`, the wire-compatibility gate and `rpc-wire-compatibility.md`;
    the legacy-token machinery (#1979), with its v1 endpoint and the regenerated clients.
+   _Built 2026-12-19 (branch `server-norpc`), awaiting the lead architect's review on three points:_
+   - _The db service is **kept, cleanup-only**: prod's `db.env` sets `VCELL_DB_CLEANUP_ENABLED=true`, and
+     `DatabaseServer` is what runs that cleanup, so dropping prod's db deployment (item 4) would silently stop it.
+     dev and stage (cleanup off) can drop it. Moving the cleanup elsewhere is a separate decision._
+   - _The **guest** legacy token (`/users/guestBearerToken`, `GuestTokenService`) is **kept**: D-18 and AA-5 retire it
+     in Phase 8; it now serves only 8.1 desktops' guest v0 reads until vcell-api goes in January._
+   - _sched: only the `simReq` consumer and its handler wiring went; `SimulationServiceImpl` stays (the dispatcher
+     tests drive it); no other sched change._
 4. **vcell-fluxcd:** dev and stage drop the data and db deployments with the release that removes them; prod's
-   cutover branch (#75) drops them too.
+   cutover branch (#75) drops them too. _As built, prod keeps the db deployment for the database cleanup (item 3)._
 
 **After the RC (January):** vcell-api's remaining public paths are ported to vcell-rest, redirected, or answered
 `410` (model pages: port as-is or move to new webapp pages, decided then); then vcell-api, its deployment and ingress

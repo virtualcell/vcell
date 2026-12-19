@@ -465,12 +465,15 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
       above roughly 3.5–5M elements need sign-in.** Every stored variable, and every function without field arguments,
       of the 98 public spatial results measured on dev reads signed out (a stored field of 10.06M elements reserves
       99.8 MB); only such functions on the two largest need sign-in (D-20 design §3.3, measured 2026-12-10).
-14. **Move the RPC wire-compatibility baseline to the release tag**, once the release is tagged
-    ([`rpc-wire-compatibility.md`](rpc-wire-compatibility.md), "Moving the baseline at a release"): set
+14. _Obsolete since 2026-12-19: the RPC wire-compatibility gate was removed with RPC (plan §5.1.2 item 3)._
+    **Move the RPC wire-compatibility baseline to the release tag**, once the release is tagged
+    (`rpc-wire-compatibility.md`, "Moving the baseline at a release"): set
     `vcell-server/src/test/resources/rpc-wire/baseline-ref` to the tag, rewrite the golden samples from a checkout of
     the tag with `-Drpc.wire.rebaseline=true`, and commit both to master. Until then the reverse check compares against
     master, not against the desktops prod users will run. No prod access needed.
-15. **Decide and announce export retention; enable a dry run on one site first.** Files in the legacy export directory
+15. _Overtaken 2026-12-19: the sweep went with the data service (plan §5.1.2 item 3), unused on every site, and
+    nothing writes RPC exports any more. The files already there stay until someone decides how to clear them._
+    **Decide and announce export retention; enable a dry run on one site first.** Files in the legacy export directory
     (`VCELL_EXPORT_BASEDIR_INTERNAL`, `/exportdir`: what RPC exports write, `<id>.zip`, `<id>.hdf5`, ...) have never
     been removed. The data service (`SimDataServer`, the `data` deployment) has a daily retention sweep for them, **off
     by default** (`LegacyExportRetention` in vcell-server):

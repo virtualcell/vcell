@@ -6,6 +6,13 @@ Status: analysis, 2026-11-27, against `master` at `1c336da65f` (prod runs the 8.
 This document describes what exists. It does not propose endpoint designs; those are deferred to
 the design-agreement step in the plan.
 
+**RPC is gone (2026-12-19, plan §5.1.2 item 3, D-26).** `/api/v0/rpc`, `/api/v0/events` and `/api/v0/contactus` are
+removed from vcell-api (they answer `404`), with the data and db services' RPC consumers, sched's `simReq` consumer,
+the `dataReq`/`dbReq`/`simReq` queues, `RpcMethodAllowlist`, the client proxies and the signed-in legacy token
+(`POST /api/v1/users/bearerToken`, #1979). The db service stays only for the periodic database cleanup. This
+inventory is kept as the record of what RPC carried; read it as history. The other v0 resources (§§ below:
+public pages and downloads, health, admin, `/swversion`, login forms) remain until vcell-api is retired.
+
 Line numbers are for `master` at the commit above. "Desktop" means the Java client in client/server
 mode (`vcell-client` + `vcell-apiclient`); standalone mode runs everything in-process and does not
 touch `/api/v0`.
