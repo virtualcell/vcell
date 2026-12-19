@@ -1581,7 +1581,7 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
         String host = VCellClientMain.injector.getInstance(Key.get(String.class, Names.named(DependencyConstants.VCELL_API_HOST)));
         String port;
         try {
-            port = VCellClientMain.injector.getInstance(Key.get(String.class, Names.named(DependencyConstants.VCELL_API_PORT)));
+            port = String.valueOf(VCellClientMain.injector.getInstance(Key.get(Integer.class, Names.named(DependencyConstants.VCELL_API_PORT))));  // bound as an Integer (VCellClientModule)
         } catch (ConfigurationException e) {
             port = "443";
         }
