@@ -122,7 +122,7 @@ public class ClientTooOldWatchTest {
     @Test
     public void theVersionIsReadWithoutASignInAsTheDesktop() throws Exception {
         int port = server.getAddress().getPort();
-        try (VCellApiClient api = new VCellApiClient("localhost", port, "/api/v0", "localhost", port, true, false, false)) {
+        try (VCellApiClient api = new VCellApiClient("localhost", port, true, false, false)) {
             VersionInfo info = api.getVersionInfo(Duration.ofSeconds(5));
             assertEquals("Rel_Version_8.3.7_build_07", info.serverVersion());
             assertNull(info.minimumClientVersion());

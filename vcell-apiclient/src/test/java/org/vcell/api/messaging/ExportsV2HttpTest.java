@@ -26,7 +26,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.api.io.TempDir;
 import org.vcell.api.client.VCellApiClient;
-import org.vcell.api.types.utils.DTOModelTransformerV0;
 import org.vcell.restclient.ApiClient;
 import org.vcell.util.DataAccessException;
 import org.vcell.util.document.UserLoginInfo;
@@ -78,14 +77,8 @@ public class ExportsV2HttpTest {
             int status = 200;
             String contentType = "application/json";
             byte[] body;
-            if (path.equals("/api/v1/users/bearerToken")) {
-                body = ("{\"token\":\"legacy-token\",\"creationDateSeconds\":1,\"expireDateSeconds\":2,"
-                        + "\"userId\":\"owner\",\"userKey\":\"17\"}").getBytes(StandardCharsets.UTF_8);
-            } else if (path.equals("/api/v0/events")) {
-                body = "[]".getBytes(StandardCharsets.UTF_8);
-            } else if (path.equals("/api/v0/rpc")) {
-                contentType = "application/octet-stream";
-                body = DTOModelTransformerV0.toCompressedSerialized("accepted");
+            if (path.equals("/api/v2/users/me")) {
+                body = ("{\"linked\":true,\"userId\":\"17\",\"userName\":\"owner\",\"roles\":[]}").getBytes(StandardCharsets.UTF_8);
             } else if (path.matches("/api/v2/data/exports/(ucd|gif|jpeg|animated-gif|quicktime)")) {
                 status = 202;
                 body = ("{\"exportJobId\":\"42\",\"simulationId\":\"1001\",\"jobIndex\":0,\"format\":\""
@@ -129,8 +122,7 @@ public class ExportsV2HttpTest {
 
     private VCellConnection signedIn() throws Exception {
         int port = server.getAddress().getPort();
-        RemoteProxyVCellConnectionFactory factory = new RemoteProxyVCellConnectionFactory("localhost", port, "/api/v0", "localhost", port);
-        factory.setV0DemandForTests(new V0EventsOnDemand(() -> true, System::nanoTime));   // the events switch on
+        RemoteProxyVCellConnectionFactory factory = new RemoteProxyVCellConnectionFactory("localhost", port);
         factory.getAuth0ConnectionUtils().auth0SignIn(true);
         Field field = VCellApiClient.class.getDeclaredField("apiClient");
         field.setAccessible(true);

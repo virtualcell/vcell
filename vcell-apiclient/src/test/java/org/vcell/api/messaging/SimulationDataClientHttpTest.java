@@ -90,7 +90,7 @@ public class SimulationDataClientHttpTest {
             exchange.close();
         });
         server.start();
-        VCellApiClient apiClient = new VCellApiClient("localhost", server.getAddress().getPort(), "/api/v0", true, true, true);
+        VCellApiClient apiClient = new VCellApiClient("localhost", server.getAddress().getPort(), true, true, true);
         apiClient.createDefaultQuarkusClient(true);
         return SimulationDataClient.over(apiClient::getApiClient, gzip);
     }
@@ -334,7 +334,7 @@ public class SimulationDataClientHttpTest {
             exchange.close();
         });
         server.start();
-        VCellApiClient apiClient = new VCellApiClient("localhost", server.getAddress().getPort(), "/api/v0", true, true, true);
+        VCellApiClient apiClient = new VCellApiClient("localhost", server.getAddress().getPort(), true, true, true);
         apiClient.createDefaultQuarkusClient(true);
         SimulationDataClient c = SimulationDataClient.over(apiClient::getApiClient, false, java.time.Duration.ofMillis(500));
         try {
@@ -415,7 +415,7 @@ public class SimulationDataClientHttpTest {
             exchange.close();
         });
         server.start();
-        VCellApiClient apiClient = new VCellApiClient("localhost", server.getAddress().getPort(), "/api/v0", true, true, true);
+        VCellApiClient apiClient = new VCellApiClient("localhost", server.getAddress().getPort(), true, true, true);
         apiClient.createDefaultQuarkusClient(true);
         SimulationDataClient c = SimulationDataClient.over(apiClient::getApiClient, true);
 

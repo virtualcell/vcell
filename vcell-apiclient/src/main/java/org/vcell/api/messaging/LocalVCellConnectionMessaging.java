@@ -11,8 +11,6 @@
 package org.vcell.api.messaging;
 
 import cbit.rmi.event.MessageEvent;
-import cbit.vcell.message.server.bootstrap.client.RemoteProxyException;
-import cbit.vcell.message.server.bootstrap.client.RpcSender;
 import cbit.vcell.mongodb.VCMongoMessage;
 import cbit.vcell.resource.ErrorUtils;
 import cbit.vcell.server.DataSetController;
@@ -24,8 +22,6 @@ import org.apache.logging.log4j.Logger;
 import org.vcell.api.client.VCellApiClient;
 import org.vcell.util.DataAccessException;
 import org.vcell.util.document.UserLoginInfo;
-
-import java.io.IOException;
 
 /**
  * The user's connection to the Virtual Cell.  It is obtained from the VCellServer
@@ -41,12 +37,10 @@ public class LocalVCellConnectionMessaging implements VCellConnection {
 	
 	private UserLoginInfo userLoginInfo;
 	
-	private RpcSender rpcSender;
 	private final VCellApiClient vCellApiClient;
 	
-	public LocalVCellConnectionMessaging(UserLoginInfo userLoginInfo, RpcSender rpcSender, VCellApiClient vCellApiClient) {
+	public LocalVCellConnectionMessaging(UserLoginInfo userLoginInfo, VCellApiClient vCellApiClient) {
 		this.userLoginInfo = userLoginInfo;
-		this.rpcSender = rpcSender;
 		this.vCellApiClient = vCellApiClient;
 	}	
 
@@ -98,9 +92,13 @@ public void sendErrorReport(Throwable exception, ExtraContext extra) {
 	
 }
 
+/**
+ * None: the desktop reads its events from the v2 event log ({@code AsynchMessageManager}), not through the connection
+ * (D-26). Kept for the {@link VCellConnection} interface, which the server also implements.
+ */
 @Override
-public MessageEvent[] getMessageEvents() throws RemoteProxyException, IOException {
-	return rpcSender.getMessageEvents();
+public MessageEvent[] getMessageEvents() {
+	return new MessageEvent[0];
 }
 
 }

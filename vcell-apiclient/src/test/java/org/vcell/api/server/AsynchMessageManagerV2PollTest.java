@@ -135,7 +135,7 @@ public class AsynchMessageManagerV2PollTest {
                 order.add("resync");
             }
         };
-        ClientServerManager csm = new ClientServerManager(null, ClientServerInfo.createRemoteServerInfo("localhost", 1, "/api/v0", userName), null, null) {
+        ClientServerManager csm = new ClientServerManager(null, ClientServerInfo.createRemoteServerInfo("localhost", 1, userName), null, null) {
             @Override
             public boolean isLocalConnection() {
                 return false;

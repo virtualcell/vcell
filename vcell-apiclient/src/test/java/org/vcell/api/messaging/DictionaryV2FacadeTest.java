@@ -214,7 +214,7 @@ public class DictionaryV2FacadeTest {
             exchange.close();
         });
         server.start();
-        VCellApiClient apiClient = new VCellApiClient("localhost", server.getAddress().getPort(), "/api/v0", true, true, true);
+        VCellApiClient apiClient = new VCellApiClient("localhost", server.getAddress().getPort(), true, true, true);
         apiClient.createDefaultQuarkusClient(true);
         UserLoginInfo login = new UserLoginInfo("tester");
         login.setUser(new org.vcell.util.document.User("tester", new KeyValue("17")));

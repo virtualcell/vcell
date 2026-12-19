@@ -84,8 +84,8 @@ public class BackgroundSignInTest {
 		hash.put("login", true);
 		hash.put(ClientLogin.NOT_SIGNED_IN, notSignedIn);
 		// no server is asked: the sign-in and connection steps after the background sign-in do nothing
-		Auth0ConnectionUtils auth0 = new Auth0ConnectionUtils(new VCellApiClient("localhost", 1, "/api/v0", true, false, false));
-		ClientServerInfo clientServerInfo = ClientServerInfo.createRemoteServerInfo("localhost", 1, "/api/v0", null);
+		Auth0ConnectionUtils auth0 = new Auth0ConnectionUtils(new VCellApiClient("localhost", 1, true, false, false));
+		ClientServerInfo clientServerInfo = ClientServerInfo.createRemoteServerInfo("localhost", 1, null);
 		ClientTaskDispatcher.dispatch(null, hash, new AsynchClientTask[] { signInInBackground,
 				ClientLogin.loginWithAuth0(auth0), ClientLogin.connectToServer(auth0, clientServerInfo) });
 		return hash;

@@ -55,7 +55,7 @@ public class SimulationControllerV2FacadeHttpTest {
             exchange.close();
         });
         server.start();
-        VCellApiClient apiClient = new VCellApiClient("localhost", server.getAddress().getPort(), "/api/v0", true, true, true);
+        VCellApiClient apiClient = new VCellApiClient("localhost", server.getAddress().getPort(), true, true, true);
         apiClient.createDefaultQuarkusClient(true);
         return new SimulationControllerV2Facade(SimulationRunsClient.of(apiClient), () -> OWNER, 0);
     }
@@ -116,7 +116,7 @@ public class SimulationControllerV2FacadeHttpTest {
             exchange.close();
         });
         server.start();
-        VCellApiClient apiClient = new VCellApiClient("localhost", server.getAddress().getPort(), "/api/v0", true, true, true);
+        VCellApiClient apiClient = new VCellApiClient("localhost", server.getAddress().getPort(), true, true, true);
         apiClient.createDefaultQuarkusClient(true);
         long start = System.currentTimeMillis();
         org.vcell.restclient.ApiException e = assertThrows(org.vcell.restclient.ApiException.class,
@@ -166,7 +166,7 @@ public class SimulationControllerV2FacadeHttpTest {
         int port = server.getAddress().getPort();
         stop();
         server = null;
-        VCellApiClient apiClient = new VCellApiClient("localhost", port, "/api/v0", true, true, true);
+        VCellApiClient apiClient = new VCellApiClient("localhost", port, true, true, true);
         apiClient.createDefaultQuarkusClient(true);
         everyCall(new SimulationControllerV2Facade(SimulationRunsClient.of(apiClient), () -> OWNER, 0));
     }

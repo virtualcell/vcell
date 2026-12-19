@@ -66,7 +66,7 @@ public class LocalUserMetaDbServerMessagingPreferencesTest {
         });
         server.start();
         int port = server.getAddress().getPort();
-        VCellApiClient apiClient = new VCellApiClient("localhost", port, "/api/v0", true, true, true);
+        VCellApiClient apiClient = new VCellApiClient("localhost", port, true, true, true);
         apiClient.createDefaultQuarkusClient(true);
         UserLoginInfo login = new UserLoginInfo(userName);
         if (userName != null) {

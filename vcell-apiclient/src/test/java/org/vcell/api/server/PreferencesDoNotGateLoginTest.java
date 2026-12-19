@@ -89,7 +89,7 @@ public class PreferencesDoNotGateLoginTest {
                 new DataAccessException("the preferences answer could not be read"))) {
             User user = new User("owner", new KeyValue("17"));
             ClientServerManager csm = new ClientServerManager(null,
-                    ClientServerInfo.createRemoteServerInfo("localhost", 1, "/api/v0", "owner"), null, null);
+                    ClientServerInfo.createRemoteServerInfo("localhost", 1, "owner"), null, null);
             Requester requester = new Requester();
 
             csm.changeConnection(requester, connection(user, failure));

@@ -85,7 +85,7 @@ public class StaleSignInDroppedOnConnectTest {
     @Test
     public void theNextConnectDropsASignInNeverCommitted() throws Exception {
         int port = server.getAddress().getPort();
-        RemoteProxyVCellConnectionFactory factory = new RemoteProxyVCellConnectionFactory("localhost", port, "/api/v0", "localhost", port);
+        RemoteProxyVCellConnectionFactory factory = new RemoteProxyVCellConnectionFactory("localhost", port);
         factory.getAuth0ConnectionUtils().auth0SignIn(true);
         VCellApiClient api = factory.getVCellApiClient();
         Method begin = VCellApiClient.class.getDeclaredMethod("beginSignIn", ApiClient.class);
@@ -93,7 +93,7 @@ public class StaleSignInDroppedOnConnectTest {
         begin.invoke(api, new ApiClient());   // a browser sign-in whose dispatch was then cancelled
         assertNotNull(pending(api));
 
-        csm = new ClientServerManager(factory, ClientServerInfo.createRemoteServerInfo("localhost", port, "/api/v0", null),
+        csm = new ClientServerManager(factory, ClientServerInfo.createRemoteServerInfo("localhost", port, null),
                 () -> QUIET, factory.getAuth0ConnectionUtils());
         csm.getAsynchMessageManager();
         csm.setVersionCheck("Alpha_Version_devel_build_x", () -> new VersionInfo(null, null, null, null));
