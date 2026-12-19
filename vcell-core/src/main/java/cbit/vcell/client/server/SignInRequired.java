@@ -16,6 +16,9 @@ public final class SignInRequired {
 	/** Results the server does not serve to a session that is not signed in. */
 	public static final String VIEW_RESULTS = "Sign in to view these results.";
 
+	/** Exporting simulation results (the export endpoints need a login, whoever owns the results). */
+	public static final String EXPORT = "Sign in to export simulation results.";
+
 	/** Any other feature of the VCell server that needs a login. */
 	public static final String USE_FEATURE = "Sign in to use this feature of the VCell server.";
 

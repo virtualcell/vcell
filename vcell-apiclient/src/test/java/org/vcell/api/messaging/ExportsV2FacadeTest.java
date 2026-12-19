@@ -253,7 +253,8 @@ public class ExportsV2FacadeTest {
         Fake fake = new Fake();
         fake.createFailures.add(new ApiException(401, "unauthorized"));
         DataAccessException e = assertThrows(DataAccessException.class, () -> facade(fake, true).makeRemoteFile(null, ucd(SIM, "Ca")));
-        assertEquals("Sign in to export.", e.getMessage());
+        assertEquals(cbit.vcell.client.server.SignInRequired.EXPORT, e.getMessage());
+        assertTrue(e.getCause() instanceof cbit.vcell.client.server.SignInRequiredException, "the Sign in button");
     }
 
     @Test
