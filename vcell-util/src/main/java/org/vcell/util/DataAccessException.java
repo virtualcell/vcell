@@ -10,9 +10,8 @@
 
 package org.vcell.util;
 
-import java.util.Collections;
-import java.util.IdentityHashMap;
-import java.util.Set;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * This type was created in VisualAge.
@@ -54,30 +53,28 @@ public interface Listener {
 }
 
 /**
- * listeners
+ * listeners, each at most once (by identity). Copy-on-write: every constructor iterates them, on any thread, while
+ * listeners come and go; the set it held before raised ConcurrentModificationException then.
  */
-private static Set<Listener>  listeners;
+private static final List<Listener> listeners = new CopyOnWriteArrayList<>();
 
 /**
  * add listener
  * @param lstnr
  */
-public static void addListener(Listener lstnr) {
-	if (listeners == null) {
-		listeners = Collections.newSetFromMap(new IdentityHashMap<Listener,Boolean>());
+public static synchronized void addListener(Listener lstnr) {
+	if (listeners.stream().noneMatch(l -> l == lstnr)) {
+		listeners.add(lstnr);
 	}
-	listeners.add(lstnr);
 }
 
-public static void removeListener(Listener lstnr) {
-	if (listeners != null) {
-		listeners.remove(lstnr);
-	}
+public static synchronized void removeListener(Listener lstnr) {
+	listeners.removeIf(l -> l == lstnr);
 }
 
 private void createNotify( )  {
-	if (listeners != null) {
-		listeners.stream().forEach((lstnr) -> lstnr.created(this));
+	for (Listener lstnr : listeners) {
+		lstnr.created(this);
 	}
 }
 
