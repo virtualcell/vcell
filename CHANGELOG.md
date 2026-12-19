@@ -14,6 +14,12 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+### Changed
+- Servers: the `MODULEPATH` a SLURM job exports is a setting too, and **required**: `VCELL_SLURM_MODULEPATH` (today's
+  value: `/isg/shared/modulefiles:/tgcapps/modulefiles`). Empty, the job exports none and keeps the path the cluster's
+  module init gives it. On slurm26 the fixed path hid the `apptainer` module, which lives on the init's default spack
+  path, so every job still exited 127 (`singularity: command not found`) after 8.3.17.01.
+
 ## [8.3.17.01] - 2026-12-19
 
 **Highlights.** A Test-site (stage) release so that site can move to the new SLURM cluster. The job scripts' module
