@@ -14,6 +14,16 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+## [8.3.17.01] - 2026-12-19
+
+**Highlights.** A Test-site (stage) release so that site can move to the new SLURM cluster. The job scripts' module
+setup is now a setting, which is what that move needs. Rule-based models gain creation and decay rules without false
+warnings, and the model tables can copy a selection or its BioNetGen definition.
+
+### Added
+- Desktop: right-click **Copy Selection** and **Copy BioNetGen Definition** in the Reactions, Species, Molecules and
+  Observables tables. (#2609)
+
 ### Changed
 - Servers: the environment-modules setup in SLURM job scripts is configurable, and **required**:
   `VCELL_SLURM_MODULES_INIT` names the init script a job sources before `module load
@@ -21,6 +31,12 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   it). Empty, the job sets no `MODULEPATH` and sources nothing; an empty module name skips `module load`. The new SLURM
   cluster (slurm26) keeps its modules under `/usr/share/modules` and has no system `singularity`, so its jobs exited 127
   with the fixed path. Langevin batch jobs now load the module before their singularity check.
+
+### Fixed
+- Rule-based models: a creation rule (nothing on the reactant side) or a decay rule (nothing on the product side) is
+  legitimate. It no longer raises an issue for its empty side, and its empty pattern is saved as `0`. An empty
+  pattern anywhere else is now reported as a warning rather than an error. Renaming a reaction rule renames its shape
+  in the diagrams too. (#2609)
 
 ## [8.3.16.01] - 2026-12-18
 
