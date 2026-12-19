@@ -41,6 +41,7 @@ public class Field {
 		varchar2_512("varchar2(512)","varchar(512)",BasicDataType.VARCHAR),
 		varchar2_256("varchar2(256)","varchar(256)",BasicDataType.VARCHAR),
 		varchar2_255("varchar2(255)","varchar(255)",BasicDataType.VARCHAR),
+		nvarchar2_255("nvarchar2(255)","varchar(255)",BasicDataType.VARCHAR),
 		varchar2_128("varchar2(128)","varchar(128)",BasicDataType.VARCHAR),
 		varchar2_64("varchar2(64)","varchar(64)",BasicDataType.VARCHAR),
 		varchar2_40("varchar2(40)","varchar(40)",BasicDataType.VARCHAR),
