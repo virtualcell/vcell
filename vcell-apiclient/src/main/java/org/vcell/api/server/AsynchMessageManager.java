@@ -14,7 +14,6 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
-import java.util.function.BooleanSupplier;
 
 import javax.swing.SwingUtilities;
 import javax.swing.event.EventListenerList;
@@ -26,7 +25,6 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.vcell.api.messaging.AnnouncementPoll;
 import org.vcell.api.messaging.SimulationControllerV2Facade;
-import org.vcell.api.messaging.V0EventsOnDemand;
 import org.vcell.util.DataAccessException;
 
 import cbit.rmi.event.DataJobEvent;
@@ -55,12 +53,12 @@ import edu.uchc.connjur.wb.ExecutionTrace;
  * to update the status.
  * <p>
  * A signed-in session reads the v2 event log, with no capability check (decision of 2026-12-02); it replaces v1
- * {@code /export/status}, which is no longer read, and carries the job events. v0 {@code /events} keeps running only
- * for what has no v2 writer yet: the heartbeat, data-job events, legacy JMS export events and the old broadcasts
- * ({@link V2EventSession}; docs/api-v2-run-control-design.md §4.1 point 4). A session that is not signed in has no
- * token, so it reads neither v0 {@code /events} nor {@code /users/me}: it polls the current announcement alone
- * ({@link AnnouncementPoll}), and that poll is its heartbeat, its failures counting toward a reconnect as the v0
- * poll's do (docs/api-v2-anonymous-access-design.md §4.2). It polls every {@value #SIGNED_OUT_POLL_SECONDS} s, not
+ * {@code /export/status} and v0 {@code /events}, which are no longer read (D-26), and carries the job events
+ * ({@link V2EventSession}; docs/api-v2-run-control-design.md §4.1 point 4). It is the heartbeat: three reads of
+ * {@code /users/me/events} in a row with no answer or a {@code 5xx} reconnect; a {@code 4xx}, such as a lost sign-in,
+ * is an answer (docs/api-v2-identity-events-design.md §5.3, EV-1). A session that is not signed in has no token, so it
+ * does not read {@code /users/me}: it polls the current announcement alone ({@link AnnouncementPoll}), and that poll is
+ * its heartbeat, its failures counting toward a reconnect (docs/api-v2-anonymous-access-design.md §4.2). It polls every {@value #SIGNED_OUT_POLL_SECONDS} s, not
  * every {@value #BASE_POLL_SECONDS} s: a classroom of signed-out desktops shares one address, and its heartbeats must
  * not use up that address's anonymous share (docs/api-v2-anonymous-limits-design.md D20-12, amended 2026-12-04).
  * After a failed poll, after (re)starting, and once signed in, the next poll is {@value #BASE_POLL_SECONDS} s away.
@@ -72,18 +70,9 @@ import edu.uchc.connjur.wb.ExecutionTrace;
  * poll further away forward) until its final event, and for at most
  * {@link org.vcell.api.messaging.ExportsV2Facade#FAST_POLL_CEILING} ({@code ExportsV2Facade.wantsFastPoll}). It is the
  * same single poll, only sooner: several exports outstanding do not add polls. A failed poll retries at the usual pace.
- * Only with the events switch on: off, every poll reads v0 {@code /events} (the fallback), which stays at 3 s. On, v0 is
- * read on a poll only while an RPC waits for its events, so v0 is read every second only while such an RPC (an RPC
- * export, a background time series) overlaps a v2 export, for at most the ceiling.
- * <p>
- * <b>The events switch</b> ({@value V0EventsOnDemand#PROPERTY}; docs/api-v2-identity-events-design.md §5.3, EV-1). On:
- * a signed-in session's heartbeat is its v2 event poll (three reads of {@code /users/me/events} in a row with no
- * answer or a {@code 5xx} reconnect; a {@code 4xx}, such as a lost sign-in, is an answer), and v0 {@code /events} is read only while an RPC waits for events only v0 carries
- * ({@link V0EventsOnDemand}); a v0 failure is then logged, at most once a minute, and never counted. Off (the default,
- * the fallback): v0 is read on every poll and is the heartbeat, and a v2 failure is only logged, as before.
  */
 public class AsynchMessageManager implements AsyncMessageManagerInterface {
-    /** A signed-in session's poll of its events (v0 and v2), and the first poll after polling (re)starts. */
+    /** A signed-in session's poll of its v2 events, and the first poll after polling (re)starts. */
     static final long BASE_POLL_SECONDS = 3;
     /** The next poll after a failed one (three in a row reconnect), signed in or not. */
     static final long ATTEMPT_POLL_SECONDS = 3;
@@ -110,12 +99,8 @@ public class AsynchMessageManager implements AsyncMessageManagerInterface {
 	private volatile org.vcell.api.messaging.ExportsV2Facade exportsV2;
 	/** The announcement poll of a session that is not signed in: its heartbeat. */
 	private final AnnouncementPoll announcements = new AnnouncementPoll();
-	/** The events switch ({@value V0EventsOnDemand#PROPERTY}), read on every poll. */
-	private final BooleanSupplier eventsV2Only;
 	/** The poll interval while an export is outstanding (ms), read each time a poll is scheduled. */
 	private final java.util.function.LongSupplier exportPollMillis;
-	/** When a failed on-demand v0 read was last logged (monotonic ms); at most one warning a minute. */
-	private long lastV0FailureLogMillis = Long.MIN_VALUE;
 	/**
 	 * for {@link #schedule(long, boolean)} and {@link #exportStarted()}
 	 */
@@ -127,26 +112,19 @@ public class AsynchMessageManager implements AsyncMessageManagerInterface {
  */
 public AsynchMessageManager(ClientServerManager csm) {
 	this.clientServerManager = csm;
-	this.eventsV2Only = V0EventsOnDemand::v2OnlyFromProperty;
 	this.exportPollMillis = AsynchMessageManager::exportPollMillisFromProperty;
 }
 
-/** Tests: polls are scheduled on this executor; the events switch off. */
+/** Tests: polls are scheduled on this executor. */
 AsynchMessageManager(ClientServerManager csm, ScheduledExecutorService executorService) {
-	this(csm, executorService, () -> false);
-}
-
-/** Tests: polls are scheduled on this executor, with this events switch (tests must not set a JVM-wide property). */
-AsynchMessageManager(ClientServerManager csm, ScheduledExecutorService executorService, BooleanSupplier eventsV2Only) {
-	this(csm, executorService, eventsV2Only, () -> DEFAULT_EXPORT_POLL_MILLIS);
+	this(csm, executorService, () -> DEFAULT_EXPORT_POLL_MILLIS);
 }
 
 /** Tests: also the fast interval (ms), without a JVM-wide property. */
-AsynchMessageManager(ClientServerManager csm, ScheduledExecutorService executorService, BooleanSupplier eventsV2Only,
+AsynchMessageManager(ClientServerManager csm, ScheduledExecutorService executorService,
 		java.util.function.LongSupplier exportPollMillis) {
 	this.clientServerManager = csm;
 	this.executorService = executorService;
-	this.eventsV2Only = eventsV2Only;
 	this.exportPollMillis = exportPollMillis;
 }
 
@@ -235,7 +213,7 @@ void poll( )  {
 		    pollTime = BASE_POLL_SECONDS;
 			SimulationControllerV2Facade v2Session;
 			if (!clientServerManager.isSignedIn()) {
-				// not signed in: no token, so no v0 /events and no /users/me events (nor exports); the announcement
+				// not signed in: no token, so no /users/me events (nor exports); the announcement
 				// alone, and a failure to read it is a failed heartbeat (thrown, counted below)
 				v2Events.reset();
 				SimulationControllerV2Facade source = v2EventSource();
@@ -247,32 +225,19 @@ void poll( )  {
 				pollTime = SIGNED_OUT_POLL_SECONDS;   // read: the next heartbeat in a minute (a failure retries sooner)
 			} else if ((v2Session = v2EventSource()) != null) {
 				announcements.reset();
-				boolean v2Only = eventsV2Only.getAsBoolean();
-				// switch on: v0 is a side channel, read only while an RPC waits for its events (no request otherwise),
-				// and its failures are not the heartbeat's; off: v0 every poll, the heartbeat (a failure throws)
-				queuedEvents = v2Only ? v0SideChannel() : clientServerManager.getMessageEvents();
-				// v2 events, whatever the server's capabilities say; v0's are kept only for what v2 does not carry
-				// (data-job, legacy export and broadcast events), merged without repeats (V2EventSession)
+				// v2 events, whatever the server's capabilities say, without repeats (V2EventSession)
 				V2EventSession.Result v2 = v2Events.poll(v2Session, clientServerManager.getUser());
-				queuedEvents = v2Events.merge(queuedEvents, withExports(v2));
+				queuedEvents = v2Events.merge(withExports(v2));
 				resyncFirst = v2.resync();
-				// only with the events switch on: off, v0 /events is read on every poll (the fallback's heartbeat), and the
-				// legacy api must not be read every second
-				exportPace = v2Only && v2.failure() == null;
-				if (v2Only) {
-					// the heartbeat; the events read before it are still delivered
-					heartbeatFailure = isServerUnreachable(v2.failure()) ? v2.failure() : null;
-				}
+				exportPace = v2.failure() == null;
+				// the heartbeat; the events read before it are still delivered
+				heartbeatFailure = isServerUnreachable(v2.failure()) ? v2.failure() : null;
 				if (v2.more()) {
 					nextPollSeconds = 0;   // hasMore: ask again at once
 				}
-			} else if (eventsV2Only.getAsBoolean()) {
-				// no v2 feed this poll (no connection's controller): the connection check could not run, a failed
-				// heartbeat; v0 still only for an outstanding RPC
-				queuedEvents = v0SideChannel();
-				heartbeatFailure = new IllegalStateException("no connection to read v2 events through");
 			} else {
-				queuedEvents = clientServerManager.getMessageEvents();
+				// no v2 feed this poll (no connection's controller): the connection check could not run, a failed heartbeat
+				heartbeatFailure = new IllegalStateException("no connection to read v2 events through");
 			}
 		}
     	if (report) {
@@ -339,24 +304,6 @@ static boolean isServerUnreachable(Exception failure) {
 		return apiException.getCode() == 0 || apiException.getCode() >= 500;
 	}
 	return true;
-}
-
-/**
- * v0 {@code /events} as a side channel (the events switch on): the events an RPC waits for, if any is outstanding (else
- * no request is made, {@link V0EventsOnDemand}); a failure is logged at most once a minute and gives no events, never a
- * failed heartbeat.
- */
-private MessageEvent[] v0SideChannel() {
-	try {
-		return clientServerManager.getMessageEvents();
-	} catch (Exception e) {
-		long now = System.nanoTime() / 1_000_000;
-		if (lastV0FailureLogMillis == Long.MIN_VALUE || now - lastV0FailureLogMillis >= 60_000) {
-			lastV0FailureLogMillis = now;
-			lg.warn("events: reading v0 /events for an outstanding RPC failed; not counted against the connection", e);
-		}
-		return null;
-	}
 }
 
 /**
@@ -445,12 +392,12 @@ private boolean outstandingExport() {
 /**
  * An export started over v2: a poll scheduled further away than the fast interval is brought forward to it. A poll
  * that is running now is left alone (its own scheduling sees the export); so are a stopped poll and a failed poll's
- * retry, and so is every poll with the events switch off. (No sign-in check: an
+ * retry. (No sign-in check: an
  * export starts only signed in, and the client server manager's lock must not be taken on the exporting thread.)
  */
 void exportStarted() {
-	if (!bPoll.get() || failureCount > 0 || !eventsV2Only.getAsBoolean()) {
-		return;   // stopped, a failure's retry (kept at its usual pace), or the events switch off (no fast pace)
+	if (!bPoll.get() || failureCount > 0) {
+		return;   // stopped, or a failure's retry (kept at its usual pace)
 	}
 	scheduleLock.lock();
 	try {
