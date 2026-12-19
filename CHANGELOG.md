@@ -17,7 +17,7 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 ### Fixed
 - The reaction search (`GET /api/v2/dictionary/reactions`) no longer fails with a server error when a matching
   public model has a reaction with a reactant or product of stoichiometry below 1. That reaction is left out of the
-  results instead. Prod's search on 8.1 has the same fault.
+  results instead.
 - Desktop: a reaction search started while not signed in says it is the search that needs a sign-in, and offers
   Sign in.
 
