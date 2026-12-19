@@ -6,8 +6,6 @@ import cbit.vcell.mapping.MappingException;
 import cbit.vcell.mapping.SimulationContext;
 import cbit.vcell.math.MathException;
 import cbit.vcell.matrix.MatrixException;
-import cbit.vcell.message.VCMessageSession;
-import cbit.vcell.message.VCMessagingService;
 import cbit.vcell.message.server.dispatcher.SimulationDatabaseDirect;
 import cbit.vcell.model.ModelException;
 import cbit.vcell.modeldb.*;
@@ -35,8 +33,6 @@ import org.vcell.rest.common.BiomodelOMEXResource;
 import org.vcell.rest.common.OverrideRepresentation;
 import org.vcell.rest.common.SimulationRepresentation;
 import org.vcell.rest.common.SimulationStatusRepresentation;
-import org.vcell.rest.rpc.RpcDataServerProxy;
-import org.vcell.rest.rpc.RpcSimServerProxy;
 import org.vcell.sbml.OmexPythonUtils;
 import org.vcell.sedml.ModelFormat;
 import org.vcell.sedml.PublicationMetadata;
@@ -62,19 +58,29 @@ public class RestDatabaseService {
 	private LocalAdminDbServer localAdminDbServer = null;
 	ConcurrentHashMap<KeyValue, SimContextRep> scMap = new ConcurrentHashMap<KeyValue, SimContextRep>();
 	ConcurrentHashMap<KeyValue, SimulationRep> simMap = new ConcurrentHashMap<KeyValue, SimulationRep>();
-	VCMessagingService vcMessagingService = null;
 	SimulationDatabaseDirect simulationDatabaseDirect;
+	/** Simulation results, read in-process (plan §5.1.2 item 2, D-26); no data service, no {@code dataReq}. */
+	private SimResultsReader simResultsReader = null;
 
-	public RestDatabaseService(DatabaseServerImpl databaseServerImpl, LocalAdminDbServer localAdminDbServer, VCMessagingService vcMessagingService) {
+	/**
+	 * Nothing here sends RPC (plan §5.1.2 item 2, D-26): job and simulation status are read from the database, results
+	 * from storage in-process, and v0 start and stop are gone (410).
+	 */
+	public RestDatabaseService(DatabaseServerImpl databaseServerImpl, LocalAdminDbServer localAdminDbServer, SimResultsReader simResultsReader) {
 		this.databaseServerImpl = databaseServerImpl;
 		this.localAdminDbServer = localAdminDbServer;
-		this.vcMessagingService = vcMessagingService;
+		this.simResultsReader = simResultsReader;
 		this.simulationDatabaseDirect = new SimulationDatabaseDirect(databaseServerImpl.getAdminDBTopLevel(), databaseServerImpl, false);
 
 	}
 
-	/** A service with no database or messaging behind it, for a test double that overrides what a test calls. */
+	/** A service with no database behind it, for a test double that overrides what a test calls. */
 	protected RestDatabaseService() {
+	}
+
+	/** A service with no database behind it that reads results with {@code simResultsReader}, for a test double. */
+	protected RestDatabaseService(SimResultsReader simResultsReader) {
+		this.simResultsReader = simResultsReader;
 	}
 
 	private record CachedRpcCaller(SpecialUser user, long expiresAtMS) {}
@@ -224,69 +230,6 @@ public class RestDatabaseService {
 		return new SimulationSaveResponse(savedBioModel, savedSimulation);
 	}
 
-	public SimulationRep startSimulation(BiomodelSimulationStartServerResource resource, User vcellUser) throws PermissionException, ObjectNotFoundException, DataAccessException, SQLException{
-		String simId = resource.getAttribute(VCellApiApplication.SIMULATIONID);  // resource.getRequestAttributes().get(VCellApiApplication.SIMDATAID);
-		KeyValue simKey = new KeyValue(simId);
-		SimulationRep simRep = getSimulationRep(simKey);
-		if (simRep == null){
-			throw new ObjectNotFoundException("Simulation with key "+simKey+" not found");
-		}
-		User owner = simRep.getOwner();
-		if (!owner.compareEqual(vcellUser)){
-			throw new PermissionException("not authorized to start simulation");
-		}
-		int scanCount = simRep.getScanCount();
-
-		callStartSimulation(vcMessagingService, vcellUser, simKey, owner, scanCount);
-		return simRep;
-	}
-
-	public static void callStartSimulation(VCMessagingService vcMessagingService, User vcellUser, KeyValue simKey, User owner, int scanCount) throws DataAccessException {
-		try (VCMessageSession rpcSession = vcMessagingService.createProducerSession()) {
-			UserLoginInfo userLoginInfo = new UserLoginInfo(vcellUser.getName());
-			try {
-				userLoginInfo.setUser(vcellUser);
-			} catch (Exception e) {
-				lg.error(e.getMessage(), e);
-				throw new DataAccessException(e.getMessage());
-			}
-			RpcSimServerProxy rpcSimServerProxy = new RpcSimServerProxy(userLoginInfo, rpcSession);
-			VCSimulationIdentifier vcSimID = new VCSimulationIdentifier(simKey, owner);
-			rpcSimServerProxy.startSimulation(vcellUser, vcSimID, scanCount);
-		}
-	}
-
-	public SimulationRep stopSimulation(BiomodelSimulationStopServerResource resource, User vcellUser) throws PermissionException, ObjectNotFoundException, DataAccessException, SQLException{
-		String simId = resource.getAttribute(VCellApiApplication.SIMULATIONID);  // resource.getRequestAttributes().get(VCellApiApplication.SIMDATAID);
-		KeyValue simKey = new KeyValue(simId);
-		SimulationRep simRep = getSimulationRep(simKey);
-		if (simRep == null){
-			throw new ObjectNotFoundException("Simulation with key "+simKey+" not found");
-		}
-		User owner = simRep.getOwner();
-		if (!owner.compareEqual(vcellUser)){
-			throw new PermissionException("not authorized to stop simulation");
-		}
-
-		callStopSimulation(vcMessagingService, vcellUser, simKey, owner);
-		return simRep;
-	}
-
-	public static void callStopSimulation(VCMessagingService vcMessagingService, User vcellUser, KeyValue simKey, User owner) throws DataAccessException {
-		try (VCMessageSession rpcSession = vcMessagingService.createProducerSession()) {
-			UserLoginInfo userLoginInfo = new UserLoginInfo(vcellUser.getName());
-			try {
-				userLoginInfo.setUser(vcellUser);
-			} catch (Exception e) {
-				lg.error(e.getMessage(), e);
-				throw new DataAccessException(e.getMessage());
-			}
-			RpcSimServerProxy rpcSimServerProxy = new RpcSimServerProxy(userLoginInfo, rpcSession);
-			VCSimulationIdentifier vcSimID = new VCSimulationIdentifier(simKey, owner);
-			rpcSimServerProxy.stopSimulation(vcellUser, vcSimID);
-		}
-	}
-
 	/**
 	 * May {@code caller} read the results of simulation {@code simKey}? {@link org.vcell.access.AccessPolicy#canReadResults},
 	 * the rule the RPC data reads and {@code /api/v2} use: the owner, a reader of a document that links the simulation
@@ -316,17 +259,16 @@ public class RestDatabaseService {
 		return new ObjectNotFoundException("Simulation with key "+simKey+" not found");
 	}
 
-	/** The data service's metadata for a data set (an RPC); separate so a test can stand in for the data service. */
+	/** The metadata of a data set, read in-process ({@link SimResultsReader}); separate so a test can stand in for storage. */
 	protected DataSetMetadata fetchDataSetMetadata(UserLoginInfo userLoginInfo, VCDataIdentifier vcdID) throws DataAccessException {
-		try (VCMessageSession rpcSession = vcMessagingService.createProducerSession()) {
-			RpcDataServerProxy rpcDataServerProxy = new RpcDataServerProxy(userLoginInfo, rpcSession);
-			return rpcDataServerProxy.getDataSetMetadata(vcdID);
-		}
+		return simResultsReader.getDataSetMetadata(vcdID);
 	}
 
-	/** The data service's time series for a data set (an RPC); separate so a test can stand in for the data service. */
+	/** The time series of a data set, read in-process ({@link SimResultsReader}); separate so a test can stand in for storage. */
 	protected DataSetTimeSeries fetchDataSetTimeSeries(UserLoginInfo userLoginInfo, KeyValue simKey, User owner, int jobIndex, String[] variableNames) throws DataAccessException {
-		return callGetDataSetTimeSeries(vcMessagingService, userLoginInfo, simKey, owner, jobIndex, variableNames);
+		VCSimulationIdentifier vcSimID = new VCSimulationIdentifier(simKey, owner);
+		VCDataIdentifier vcdID = new VCSimulationDataIdentifier(vcSimID, jobIndex);
+		return simResultsReader.getDataSetTimeSeries(vcdID, variableNames);
 	}
 
 	/**
@@ -350,8 +292,9 @@ public class RestDatabaseService {
 		// public and crawlers walk it for every simulation of every published BioModel. Measured over
 		// 30 days on production, 907 distinct simulations were requested this way and 904 of them had
 		// no data to return - 878 with no vc_simulationjob row at all, 26 with rows where hasData was
-		// not set. Each one cost a JMS session, a temporary queue and an RPC to the data service, and
-		// came back as a DataAccessException reported as a 500 (see issue #1967).
+		// not set. Each one cost a JMS session, a temporary queue and an RPC to the data service (results
+		// are read in-process since plan §5.1.2), and came back as a DataAccessException reported as a
+		// 500 (see issue #1967).
 		//
 		// This is "not found", not a server error, and it is answerable from a row the database
 		// already has.
@@ -392,17 +335,6 @@ public class RestDatabaseService {
 		String variableNames[] = null; // TODO: pass in variables names from the query parameters.
 		User owner = simRep.getOwner();
 		return fetchDataSetTimeSeries(userLoginInfo, simKey, owner, jobIndex, variableNames);
-	}
-
-	public static DataSetTimeSeries callGetDataSetTimeSeries(
-			VCMessagingService vcMessagingService, UserLoginInfo userLoginInfo,
-			KeyValue simKey, User owner, int jobIndex, String[] variableNames) throws DataAccessException {
-		try (VCMessageSession rpcSession = vcMessagingService.createProducerSession()) {
-			RpcDataServerProxy rpcDataServerProxy = new RpcDataServerProxy(userLoginInfo, rpcSession);
-			VCSimulationIdentifier vcSimID = new VCSimulationIdentifier(simKey, owner);
-			VCDataIdentifier vcdID = new VCSimulationDataIdentifier(vcSimID, jobIndex);
-			return rpcDataServerProxy.getDataSetTimeSeries(vcdID, variableNames);
-		}
 	}
 
 	public BioModelRep[] query(BiomodelsServerResource resource, User vcellUser) throws SQLException, DataAccessException, ParseException {
@@ -890,22 +822,18 @@ public class RestDatabaseService {
 		if (maxRowsParam!=null){
 			simQuerySpec.maxRows = maxRowsParam.intValue();
 		}
-		VCMessageSession rpcSession = vcMessagingService.createProducerSession();
-		try {
-			UserLoginInfo userLoginInfo = new UserLoginInfo(vcellUser.getName());
-			try {
-				userLoginInfo.setUser(vcellUser);
-			} catch (Exception e) {
-				lg.error(e.getMessage(), e);
-				throw new DataAccessException(e.getMessage());
-			}
-			RpcSimServerProxy rpcSimServerProxy = new RpcSimServerProxy(userLoginInfo, rpcSession);
-			SimpleJobStatus[] simpleJobStatusArray = rpcSimServerProxy.getSimpleJobStatus(vcellUser, simQuerySpec);
-			return simpleJobStatusArray;
-		}finally{
-			rpcSession.close();
-		}
+		// from the database, as sched answered it (the query is limited to the caller's own jobs by simQuerySpec.userid)
+		return getSimpleJobStatus(vcellUser, simQuerySpec);
     }
+
+	/**
+	 * The jobs {@code simQuerySpec} selects, read from the database (plan §5.1.2 item 2, D-26). Sched answered this RPC
+	 * with the same database query ({@code SimulationDatabaseDirect.getSimpleJobStatus}) and filtered nothing; it only
+	 * preferred a job status it held in memory, which the database row matches once sched has written it.
+	 */
+	protected SimpleJobStatus[] getSimpleJobStatus(User vcellUser, SimpleJobStatusQuerySpec simQuerySpec) throws DataAccessException {
+		return simulationDatabaseDirect.getSimpleJobStatus(vcellUser, simQuerySpec);
+	}
 
     public SimulationStatusRepresentation[] query(SimulationStatusServerResource resource, User vcellUser) throws SQLException, DataAccessException {
 		if (vcellUser==null){
@@ -951,33 +879,20 @@ public class RestDatabaseService {
 		HashMap<KeyValue,SimulationDocumentLink> simDocLinks = new HashMap<KeyValue,SimulationDocumentLink>();
 
 		//
-		// ask server for simJobStatuses with above query spec.
+		// read the simJobStatuses with above query spec from the database.
 		// find set of simulation IDs from the result set of simJobStatus
-		// ask server for simulationStatuses from list of sim IDs.
+		// read the simulationStatuses of those sim IDs from the database.
 		//
-		VCMessageSession rpcSession = vcMessagingService.createProducerSession();
-		try {
-			UserLoginInfo userLoginInfo = new UserLoginInfo(vcellUser.getName());
-			try {
-				userLoginInfo.setUser(vcellUser);
-			} catch (Exception e) {
-				lg.error(e.getMessage(), e);
-				throw new DataAccessException(e.getMessage());
-			}
-			RpcSimServerProxy rpcSimServerProxy = new RpcSimServerProxy(userLoginInfo, rpcSession);
-			SimpleJobStatus[] simpleJobStatusArray = rpcSimServerProxy.getSimpleJobStatus(vcellUser, simQuerySpec);
-			// gather unique simIDs and go back and ask server for SimulationStatuses
-			for (SimpleJobStatus simpleJobStatus : simpleJobStatusArray){
-				KeyValue simulationKey = simpleJobStatus.jobStatus.getVCSimulationIdentifier().getSimulationKey();
-				SimulationDocumentLink simulationDocumentLink = simpleJobStatus.simulationDocumentLink;
-				simDocLinks.put(simulationKey,simulationDocumentLink);
-			}
-			KeyValue[] simKeys = simDocLinks.keySet().toArray(new KeyValue[0]);
-			if (simKeys.length>0){
-				simStatuses = rpcSimServerProxy.getSimulationStatus(vcellUser, simKeys);
-			}
-		}finally{
-			rpcSession.close();
+		SimpleJobStatus[] simpleJobStatusArray = getSimpleJobStatus(vcellUser, simQuerySpec);
+		// gather unique simIDs and read their SimulationStatuses
+		for (SimpleJobStatus simpleJobStatus : simpleJobStatusArray){
+			KeyValue simulationKey = simpleJobStatus.jobStatus.getVCSimulationIdentifier().getSimulationKey();
+			SimulationDocumentLink simulationDocumentLink = simpleJobStatus.simulationDocumentLink;
+			simDocLinks.put(simulationKey,simulationDocumentLink);
+		}
+		KeyValue[] simKeys = simDocLinks.keySet().toArray(new KeyValue[0]);
+		if (simKeys.length>0){
+			simStatuses = getSimulationStatus(simKeys, vcellUser);
 		}
 
 		ArrayList<SimulationStatusRepresentation> simStatusReps = new ArrayList<SimulationStatusRepresentation>();
