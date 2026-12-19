@@ -118,7 +118,7 @@ public class GuestReadOnlyTest {
 		previousPrefix = System.getProperty(PropertyLoader.vcellServerPrefixV0);
 		System.setProperty(PropertyLoader.vcellServerPrefixV0, "/api/v0");
 		File scripts = Files.createTempDirectory("v0-scripts").toFile();
-		app = new VCellApiApplication(new FakeRestDatabaseService(), new FakeUserService(), null, null, null, null, null, scripts);
+		app = new VCellApiApplication(new FakeRestDatabaseService(), new FakeUserService(), null, null, null, scripts);
 		app.setContext(new Context());
 		root = app.createInboundRoot();
 		previousApplication = Application.getCurrent();

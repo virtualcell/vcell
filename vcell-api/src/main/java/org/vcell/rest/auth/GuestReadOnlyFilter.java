@@ -22,8 +22,8 @@ import cbit.vcell.modeldb.ApiAccessToken;
  * API. One check for every route, so a new endpoint is covered without doing anything:
  * <ul>
  * <li>{@link Mode#REFUSE_GUEST_WRITES}, in front of the whole router: a guest's request with any method other than
- * GET, HEAD or OPTIONS is refused, except on the routes named as handling the guest themselves (the RPC endpoint,
- * whose per-method allowlist is in {@code RpcRestlet}).</li>
+ * GET, HEAD or OPTIONS is refused, except on the routes named as handling the guest themselves (none since the RPC
+ * endpoint was removed, plan §5.1.2 item 3, D-26).</li>
  * <li>{@link Mode#REFUSE_GUEST}, attached in front of a single route whose GET changes something (an export): the
  * guest is refused whatever the method.</li>
  * </ul>

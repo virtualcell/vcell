@@ -63,6 +63,8 @@
 #                                         (what the cell editor calls on Enter)
 #   answer <dialog> <button>    press a button in ONE dialog: dialog = id (c23) or its title;
 #                                 two open dialogs with an OK each are told apart
+#   errordialog [message]       open VCell's error dialog that offers to send an error report (a test
+#                                 exception); NOTHING is sent unless its Yes is then pressed (answer)
 # An act that opens a modal dialog and waits in it (a vetoed edit's error) returns at once
 # with "pending":true and the dialog in "blockedBy"; answer it, and the act finishes.
 #   tab <selector> <index>      row <selector> <row>     rrow <selector> <row>
@@ -142,7 +144,7 @@ shift || true
 ACT_ARGS=()
 case "$cmd" in
   click|rclick|clickat|moveto|settext|key|combo|slider|list|check|choosefile|trows|popupitem|\
-  pixelrange|setcell|tab|row|expand|drow|trow|dtrow|rtrow|rrow|menu|rbclick|iconify|wbounds)
+  pixelrange|setcell|tab|row|expand|drow|trow|dtrow|rtrow|rrow|menu|rbclick|iconify|wbounds|errordialog)
     rest=()
     while [ $# -gt 0 ]; do
       case "$1" in
@@ -162,6 +164,7 @@ case "$cmd" in
   dialogs)
     if [ "${1:-}" = "--compact" ]; then get dialogs --data-urlencode "compact=1"; else get dialogs | pretty; fi ;;
   answer)    get answer --data-urlencode "dialog=$1" --data-urlencode "button=$2" | pretty ;;
+  errordialog) get errorReportDialog ${1:+--data-urlencode "message=$1"} | pretty ;;
   sysprop)
     if [ $# -eq 0 ]; then get sysprop | pretty
     elif [ "${2:-}" = "--clear" ]; then get sysprop --data-urlencode "key=$1" --data-urlencode "clear=true" | pretty

@@ -14,6 +14,40 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+### Changed
+- The 8.1 refusal (`VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE`) is served by **vcell-rest** at the same path,
+  `POST /api/v0/rpc`, byte for byte as vcell-api answered it (500, the serialized exception that 8.1 shows as one
+  line). Unset, and for every other call, the route answers `404`. It reads no request body and authenticates
+  nobody (the 8.1 legacy token is not checked). **Deployment:** the setting moves from `api.env` to `rest.env`, and
+  each site's Ingress must send `/api/v0/rpc` to `rest`, ahead of `/api/v0/` to `api`. The refusal log line
+  ("refused legacy desktop login") is now in the rest pods' log.
+- `tools/release/send-broadcast.sh`: `--to v2` is the default; `--to legacy` and `--to both` are refused for dev and
+  stage (the master line has no `/api/v0/events`, so the legacy broadcast reached nobody) and warn on prod.
+
+### Removed
+- **Server RPC** (plan §5.1.2 item 3, D-26). Nothing sends RPC since 8.3.18.01; the servers no longer answer it:
+  - vcell-api: `/api/v0/rpc` (now vcell-rest's refusal, above), `/api/v0/events` and `/api/v0/contactus` (now `404`),
+    and its JMS connection. The api pod no longer needs the `VCELL_JMS_*` settings.
+  - The **data** service (`SimDataServer`) and its `data` entry in the service image, with its `dataReq` queue and
+    the legacy export retention sweep (`VCELL_EXPORT_LEGACY_RETENTION_*`, enabled nowhere).
+  - The **db** service's RPC consumer on `dbReq`. The db service stays, only for the periodic database cleanup
+    (`VCELL_DB_CLEANUP_ENABLED`, on for prod); it no longer needs `VCELL_JMS_*`.
+  - sched's `simReq` consumer. Runs start and stop through run requests in the database, as before.
+  - The RPC framework: `VCRpcRequest`, `VCRpcMessageHandler`, `RpcMethodAllowlist`, the RPC proxies, temporary reply
+    queues, and the RPC wire-compatibility gate (`RpcWireCompatibilityTest`, `docs/rpc-wire-compatibility.md`).
+  - vcell-api's `PollLogAggregator` (`vcell.api.v0.events.logWindowSeconds`), which windowed the `/events` log lines.
+  - `POST /api/v1/users/bearerToken` (`getLegacyApiToken`, #1979) **stays** until vcell-api is deleted in January:
+    a signed-in 8.1 login fetches it before reaching the refusal, and VCell-AI still calls it.
+  - **Deployment:**
+    - **Remove the `data` Deployment in the same vcell-fluxcd change as the image bump, or before it.** The new
+      image's entrypoint exits 64 for `data`, so a `data` pod on the new image crash-loops and fails the release
+      verification.
+    - `simReq`/`dataReq`/`dbReq` can go from `ACTIVEMQ_STATIC_QUEUES` on every site; the `db` Deployment can go
+      wherever the cleanup is off (dev, stage).
+    - **sched without a `simReq` consumer must not reach prod while prod's 8.1 vcell-api still sends RPC**: an 8.1
+      start or stop would wait for a reply that never comes. The all-at-once cutover on Jan 5 (master-line api, sched
+      and desktops together) covers this; never move prod's sched alone.
+
 ### Fixed
 - Desktop: exporting while not signed in shows "Sign in to export simulation results." with a Sign in button. Before,
   the first attempt showed nothing at all (the refusal was only logged), and later ones said "Sign in to view these

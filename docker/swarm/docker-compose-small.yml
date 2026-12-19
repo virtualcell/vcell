@@ -94,62 +94,13 @@ services:
       resources:
         limits:
           memory: 256M
-  data:
-    image: "${VCELL_REPO_NAMESPACE}/vcell-data:${VCELL_TAG}"
-    environment:
-      - softwareVersion=${VCELL_VERSION}
-      - serverid=${VCELL_SITE}
-      - export_baseurl=${VCELL_EXPORT_BASEURL}
-
-      - simdataCacheSize=${VCELL_SIMDATA_CACHE_SIZE:-50000000}
-
-      - dburl=${VCELL_DB_URL}
-      - dbdriver=${VCELL_DB_DRIVER}
-      - dbuser=${VCELL_DB_USER}
-
-      - jmsuser=clientUser
-      - jmshost_int_internal=activemqint
-      - jmsport_int_internal=61616
-      - mongodb_host_internal=mongodb
-      - mongodb_port_internal=27017
-      - mongodb_database=test
-      - s3export_baseURL=${VCELL_S3_EXPORT_BASEURL}
-
-      - servertype=CombinedData
-    ports:
-      - "127.0.0.1:${VCELL_DEBUG_PORT_VCELL_DATA}:8000" # java remote debugging
-    volumes:
-      - "${VCELL_SIMDATADIR_HOST}:/simdata"
-      - "${VCELL_N5_DATADIR_HOST}:/n5DataDir"
-      - "${VCELL_SIMDATADIR_ARCHIVE_HOST}:${VCELL_SIMDATADIR_ARCHIVE_INTERNAL}"
-      - "${VCELL_SIMDATADIR_SECONDARY_HOST}:/simdata_secondary:z"
-      - "${VCELL_EXPORTDIR_HOST}:/exportdir"
-    secrets:
-      - dbpswd
-      - jmspswd
-      - keystorefile
-      - keystorepswd
-    networks:
-      - vcellnet
-    depends_on:
-      - activemqint
-      - mongodb
-    deploy:
-      mode: replicated
-      replicas: 1
-      resources:
-        limits:
-          memory: 512M
-      placement:
-        constraints:
-          - node.labels.zone == INTERNAL
   activemqint:
     image: webcenter/activemq:5.14.3
     ports:
       - "127.0.0.1:3270:61616"
       - "8161"
     environment:
-      - ACTIVEMQ_STATIC_QUEUES=simReq;dataReq;dbReq;simJob
+      - ACTIVEMQ_STATIC_QUEUES=simJob
       - ACTIVEMQ_STATIC_TOPICS=clientStatus
       - ACTIVEMQ_MIN_MEMORY=256
       - ACTIVEMQ_MAX_MEMORY=256

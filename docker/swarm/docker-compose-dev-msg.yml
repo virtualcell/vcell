@@ -6,7 +6,7 @@ services:
       - "61619:61616"
       - "8169:8161"
     environment:
-      - ACTIVEMQ_STATIC_QUEUES=simReq;dataReq;dbReq;simJob;workerEvent
+      - ACTIVEMQ_STATIC_QUEUES=simJob;workerEvent
       - ACTIVEMQ_STATIC_TOPICS=clientStatus;serviceControl
       - ACTIVEMQ_MIN_MEMORY=512
       - ACTIVEMQ_MAX_MEMORY=2048

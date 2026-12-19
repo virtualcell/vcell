@@ -51,10 +51,11 @@ public class ServiceEntrypointTest {
 
 	/** The image is only useful if it can launch every service the deployment asks it for. */
 	@Test
-	public void theEntrypointDispatchesToAllFiveServices() throws IOException {
-		assertEquals(List.of("api", "data", "db", "sched", "submit"),
+	public void theEntrypointDispatchesToAllFourServices() throws IOException {
+		// the data service went with RPC (plan §5.1.2 item 3, D-26)
+		assertEquals(List.of("api", "db", "sched", "submit"),
 				new ArrayList<>(mainClassByService().keySet()),
-				"these are the five services the Kubernetes Deployments pass as args");
+				"these are the four services the Kubernetes Deployments pass as args");
 	}
 
 	/**

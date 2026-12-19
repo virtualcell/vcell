@@ -11,8 +11,6 @@ import java.util.Collections;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
-import java.util.Map;
-import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -26,14 +24,10 @@ import javax.jms.Destination;
 import javax.jms.JMSException;
 import javax.jms.Message;
 import javax.jms.MessageConsumer;
-import javax.jms.MessageListener;
 import javax.jms.MessageProducer;
 import javax.jms.Session;
 
 import org.apache.activemq.ActiveMQConnectionFactory;
-import org.apache.activemq.advisory.AdvisorySupport;
-import org.apache.activemq.command.ActiveMQMessage;
-import org.apache.activemq.command.DestinationInfo;
 import org.apache.activemq.broker.BrokerService;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -46,16 +40,10 @@ import cbit.vcell.message.VCMessage;
 import cbit.vcell.message.VCMessageSelector;
 import cbit.vcell.message.VCMessageSession;
 import cbit.vcell.message.VCMessagingException;
-import cbit.vcell.message.VCMessagingInvocationTargetException;
 import cbit.vcell.message.VCQueueConsumer;
-import cbit.vcell.message.VCRpcMessageHandler;
-import cbit.vcell.message.VCRpcRequest;
 import cbit.vcell.message.VCellQueue;
 import cbit.vcell.message.VCellTopic;
-import cbit.vcell.resource.PropertyLoader;
 
-import org.vcell.util.document.KeyValue;
-import org.vcell.util.document.User;
 
 /**
  * Pins the cost of a {@link MessageProducerSessionJms}: it opens a JMS connection when it is
@@ -72,20 +60,15 @@ public class MessageProducerSessionJmsTest {
 	private static final VCellQueue TEST_QUEUE = new VCellQueue("MessageProducerSessionJmsTestQueue");
 
 	private static CountingMessagingService service;
-	private static TempQueueAdvisoryWatcher advisories;
 
 	@BeforeAll
 	public static void startBroker() throws Exception {
 		service = new CountingMessagingService();
 		service.startBroker();
-		advisories = new TempQueueAdvisoryWatcher(service.createConnectionFactory());
 	}
 
 	@AfterAll
 	public static void stopBroker() throws Exception {
-		if (advisories != null) {
-			advisories.close();
-		}
 		if (service != null) {
 			try {
 				service.close();
@@ -206,223 +189,14 @@ public class MessageProducerSessionJmsTest {
 		}
 
 		// The actual regression from #1855: simulating the outage must leave the shared service
-		// untouched. An RPC is the sharp check, because it needs both a live connection and a live
-		// temporary reply queue -- dead reply destinations were what made a later test wait out its
-		// whole timeout. Asserting it here pins it deterministically instead of relying on a later
-		// test happening to run afterwards.
-		String previous = setBlobProperty();
-		VCellQueue afterOutageQueue = new VCellQueue("MessageProducerSessionJmsTestRpcQueue-afterOutage");
-		VCQueueConsumer responder = startEchoResponder(afterOutageQueue);
+		// untouched. A send through it needs a live connection; asserting it here pins it
+		// deterministically instead of relying on a later test happening to run afterwards.
 		VCMessageSession sharedSession = service.createProducerSession();
 		try {
-			assertEquals("still alive",
-					sharedSession.sendRpcMessage(afterOutageQueue, echoRequest("still alive"),
-							true, 30000L, null, null, null),
-					"the shared service must still complete an RPC after the simulated outage");
+			sharedSession.sendQueueMessage(new VCellQueue("MessageProducerSessionJmsTestQueue-afterOutage"),
+					sharedSession.createTextMessage("still alive"), Boolean.FALSE, 60000L);
 		} finally {
 			sharedSession.close();
-			service.removeMessageConsumer(responder);
-			restoreBlobProperty(previous);
-		}
-	}
-
-	/**
-	 * sendRpcMessage builds its request message on a session of its own, so that forming a large
-	 * request does not touch the session the RPC is sent on (RpcService shares one producer
-	 * session across request threads). That session used to be a whole second
-	 * MessageProducerSessionJms -- a connection, session and temporary queue per RPC.
-	 */
-	@Test
-	public void anRpcOpensNoConnectionToBuildItsMessage() throws Exception {
-		String previous = System.getProperty(PropertyLoader.jmsBlobMessageUseMongo);
-		System.setProperty(PropertyLoader.jmsBlobMessageUseMongo, "false");
-		VCMessageSession producerSession = service.createProducerSession();
-		try {
-			int afterSessionOpened = service.connectionsOpened.get();
-
-			VCRpcRequest request = new VCRpcRequest(new User("testuser", new KeyValue("1")),
-					VCRpcRequest.RpcServiceType.TESTING_SERVICE, "aMethod", new Object[0]);
-			producerSession.sendRpcMessage(TEST_QUEUE, request, false, 60000L, null, null, null);
-
-			assertEquals(afterSessionOpened, service.connectionsOpened.get(),
-					"an RPC must not open a connection just to build its request message");
-		} finally {
-			producerSession.close();
-			if (previous == null) {
-				System.clearProperty(PropertyLoader.jmsBlobMessageUseMongo);
-			} else {
-				System.setProperty(PropertyLoader.jmsBlobMessageUseMongo, previous);
-			}
-		}
-	}
-
-	/** An RPC round trip still works: request out, reply back through the temporary queue. */
-	/**
-	 * The handler invokes only allowlisted methods. A public method of the same service that is not on the
-	 * list must be refused, and the refusal must reach the caller as the RPC's exception.
-	 */
-	@Test
-	public void anRpcForAMethodOutsideTheAllowlistIsRefused() throws Exception {
-		String previous = setBlobProperty();
-		VCellQueue rpcQueue = new VCellQueue("MessageProducerSessionJmsTest.allowlist");
-		VCQueueConsumer responder = startEchoResponder(rpcQueue);
-		VCMessageSession producerSession = service.createProducerSession();
-		try {
-			VCRpcRequest request = new VCRpcRequest(new User("testuser", new KeyValue("1")),
-					VCRpcRequest.RpcServiceType.TESTING_SERVICE, "notRemote", new Object[] { "x" });
-			VCMessagingInvocationTargetException refused = assertThrows(VCMessagingInvocationTargetException.class,
-					() -> producerSession.sendRpcMessage(rpcQueue, request, true, 30000L, null, null, null));
-			assertTrue(refused.getCause() instanceof org.vcell.util.PermissionException,
-					"expected a PermissionException, got " + refused.getCause());
-			assertEquals("hello", producerSession.sendRpcMessage(rpcQueue, echoRequest("hello"), true, 30000L, null, null, null),
-					"an allowlisted method on the same handler still works");
-		} finally {
-			producerSession.close();
-			service.removeMessageConsumer(responder);
-			restoreBlobProperty(previous);
-		}
-	}
-
-	@Test
-	public void rpcRoundTripReturnsTheAnswer() throws Exception {
-		String previous = setBlobProperty();
-		VCellQueue rpcQueue = new VCellQueue("MessageProducerSessionJmsTestRpcQueue-roundtrip");
-		VCQueueConsumer responder = startEchoResponder(rpcQueue);
-		VCMessageSession producerSession = service.createProducerSession();
-		try {
-			System.out.println("TEMPQ-ADVISORY " + java.time.Instant.now() + " RPC-SEND  roundtrip");
-			Object answer = producerSession.sendRpcMessage(rpcQueue, echoRequest("hello"),
-					true, 30000L, null, null, null);
-			System.out.println("TEMPQ-ADVISORY " + java.time.Instant.now() + " RPC-DONE  roundtrip");
-			assertEquals("hello", answer, "the RPC should return what the responder echoed");
-		} finally {
-			producerSession.close();
-			service.removeMessageConsumer(responder);
-			restoreBlobProperty(previous);
-		}
-	}
-
-	/**
-	 * The concurrency fix: every RPC gets its own JMS session, so concurrent callers on one
-	 * producer session cannot corrupt each other's producer, transaction or reply consumer.
-	 */
-	@Test
-	public void concurrentRpcsEachGetTheirOwnAnswer() throws Exception {
-		String previous = setBlobProperty();
-		// its own queue: removeMessageConsumer stops the polling thread without closing the
-		// consumer, so a responder from another test would sit on prefetched messages forever
-		VCellQueue rpcQueue = new VCellQueue("MessageProducerSessionJmsTestRpcQueue-concurrent");
-		VCQueueConsumer responder = startEchoResponder(rpcQueue);
-		VCMessageSession producerSession = service.createProducerSession();
-		ExecutorService pool = Executors.newFixedThreadPool(6);
-		try {
-			CountDownLatch startTogether = new CountDownLatch(1);
-			List<Future<Object>> answers = new ArrayList<>();
-			for (int i = 0; i < 6; i++) {
-				final String payload = "request-" + i;
-				answers.add(pool.submit((Callable<Object>) () -> {
-					startTogether.await();
-					return producerSession.sendRpcMessage(rpcQueue, echoRequest(payload),
-							true, 60000L, null, null, null);
-				}));
-			}
-			startTogether.countDown();
-
-			for (int i = 0; i < answers.size(); i++) {
-				Object answer;
-				try {
-					answer = answers.get(i).get(90, TimeUnit.SECONDS);
-				} catch (Exception e) {
-					// issue #1863: a caller times out because the shared reply queue was deleted
-					// mid-test. The advisory record names the connection that removed it, which
-					// inference across three rounds of this flake never managed to pin down.
-					throw new AssertionError("concurrent caller " + i + " did not get an answer.\n"
-							+ advisories.report(), e);
-				}
-				assertEquals("request-" + i, answer,
-						"each concurrent caller must get back its own reply, not another caller's");
-			}
-		} finally {
-			pool.shutdownNow();
-			producerSession.close();
-			service.removeMessageConsumer(responder);
-			restoreBlobProperty(previous);
-		}
-	}
-
-	/**
-	 * An RPC must take its reply off the shared reply queue for good. Each RPC receives on a
-	 * transacted session of its own; closing that session without a commit rolled the receive back,
-	 * so every reply went back onto the reply queue, where no consumer would ever select it again,
-	 * and stayed there for its whole time to live (the data server's client timeout, 20 minutes).
-	 * Once the broker's page of the queue (maxPageSize, 200) was full of these orphans, a new
-	 * reply was reached only by the 30 s expiry sweep: on the dev site a FEniCSx kymograph's
-	 * 201 sequential bundle reads ran at ~100 ms each for ~170 rows and then one per 30 s.
-	 */
-	@Test
-	public void sequentialRpcsLeaveNoRepliesBehind() throws Exception {
-		String previous = setBlobProperty();
-		VCellQueue rpcQueue = new VCellQueue("MessageProducerSessionJmsTestRpcQueue-sequential");
-		VCQueueConsumer responder = startEchoResponder(rpcQueue);
-		VCMessageSession producerSession = service.createProducerSession();
-		try {
-			long slowest = 0;
-			for (int i = 0; i < 260; i++) {
-				long start = System.nanoTime();
-				assertEquals("r" + i, producerSession.sendRpcMessage(rpcQueue, echoRequest("r" + i),
-						true, 20000L, null, null, null));
-				slowest = Math.max(slowest, (System.nanoTime() - start) / 1_000_000);
-				if (i == 0) {
-					assertEquals(0, service.messagesOnTemporaryQueues(),
-							"the first RPC's reply must not go back onto the reply queue");
-				}
-			}
-			assertEquals(0, service.messagesOnTemporaryQueues(),
-					"every reply an RPC received must be gone from the reply queue");
-			assertTrue(slowest < 5000, "no RPC should wait for the broker's expiry sweep; the slowest took "
-					+ slowest + " ms");
-		} finally {
-			producerSession.close();
-			service.removeMessageConsumer(responder);
-			restoreBlobProperty(previous);
-		}
-	}
-
-	private static VCRpcRequest echoRequest(String payload) {
-		return new VCRpcRequest(new User("testuser", new KeyValue("1")),
-				VCRpcRequest.RpcServiceType.TESTING_SERVICE, "echo", new Object[] { payload });
-	}
-
-	/** Answers RPCs on RPC_QUEUE by echoing the argument back. */
-	private static VCQueueConsumer startEchoResponder(VCellQueue rpcQueue) {
-		VCRpcMessageHandler handler = new VCRpcMessageHandler(new EchoService(), rpcQueue, java.util.Set.of("echo"));
-		VCQueueConsumer responder = new VCQueueConsumer(rpcQueue, handler, null, "echo responder", 1);
-		service.addMessageConsumer(responder);
-		return responder;
-	}
-
-	public static class EchoService {
-		public String echo(String value) {
-			return value;
-		}
-
-		/** Public, but not in the handler's allowlist. */
-		public String notRemote(String value) {
-			throw new AssertionError("a method outside the allowlist was invoked");
-		}
-	}
-
-	private static String setBlobProperty() {
-		String previous = System.getProperty(PropertyLoader.jmsBlobMessageUseMongo);
-		System.setProperty(PropertyLoader.jmsBlobMessageUseMongo, "false");
-		return previous;
-	}
-
-	private static void restoreBlobProperty(String previous) {
-		if (previous == null) {
-			System.clearProperty(PropertyLoader.jmsBlobMessageUseMongo);
-		} else {
-			System.setProperty(PropertyLoader.jmsBlobMessageUseMongo, previous);
 		}
 	}
 
@@ -539,77 +313,8 @@ public class MessageProducerSessionJmsTest {
 	}
 
 	/**
-	 * Subscribes to ActiveMQ's temp-queue advisory topic and records every create/destroy, with
-	 * the id of the connection that asked for it.
-	 *
-	 * Added for issue #1863, the fourth appearance of a reply queue being deleted while RPCs
-	 * still referenced it. Three plausible mechanisms were probed and disproved (the creating
-	 * session closing, consumer churn, a publishing connection closing), so the next occurrence
-	 * should name its cause rather than be inferred: an advisory REMOVE carries the requesting
-	 * connection id, which says whether the owner tore its own queue down or something else did.
-	 */
-	private static final class TempQueueAdvisoryWatcher implements MessageListener, AutoCloseable {
-		private final List<String> events = Collections.synchronizedList(new ArrayList<>());
-		private final Connection connection;
-
-		TempQueueAdvisoryWatcher(ConnectionFactory factory) throws JMSException {
-			connection = factory.createConnection();
-			connection.start();
-			Session session = connection.createSession(false, Session.AUTO_ACKNOWLEDGE);
-			session.createConsumer(AdvisorySupport.TEMP_QUEUE_ADVISORY_TOPIC).setMessageListener(this);
-		}
-
-		@Override
-		public void onMessage(Message message) {
-			if (!(message instanceof ActiveMQMessage)) {
-				return;
-			}
-			Object data = ((ActiveMQMessage) message).getDataStructure();
-			if (!(data instanceof DestinationInfo)) {
-				return;
-			}
-			DestinationInfo info = (DestinationInfo) data;
-			boolean removed = info.getOperationType() == DestinationInfo.REMOVE_OPERATION_TYPE;
-			String line = String.format("TEMPQ-ADVISORY %s %-6s %s  requested-by-connection=%s",
-					java.time.Instant.now(), removed ? "REMOVE" : "ADD",
-					info.getDestination(), info.getConnectionId());
-			events.add(line);
-			System.out.println(line);
-			if (removed) {
-				// what was running when it went away
-				for (Map.Entry<Thread, StackTraceElement[]> e : Thread.getAllStackTraces().entrySet()) {
-					for (StackTraceElement frame : e.getValue()) {
-						if (frame.getClassName().startsWith("cbit.vcell.message")) {
-							String at = "TEMPQ-ADVISORY   thread " + e.getKey().getName() + " at " + frame;
-							events.add(at);
-							System.out.println(at);
-							break;
-						}
-					}
-				}
-			}
-		}
-
-		String report() {
-			synchronized (events) {
-				return events.isEmpty()
-						? "temp-queue advisories: (none recorded)"
-						: "temp-queue advisories:\n  " + String.join("\n  ", events);
-			}
-		}
-
-		@Override
-		public void close() {
-			try {
-				connection.close();
-			} catch (JMSException ignored) {
-			}
-		}
-	}
-
-	/**
-	 * The property SimDataServer now depends on: a producer session reused for many sends costs
-	 * ONE connection, however many messages go through it.
+	 * A producer session reused for many sends costs ONE connection, however many messages go
+	 * through it (the data service relied on this until it was removed with RPC).
 	 *
 	 * It used to build a producer session per data event instead, and the contrast measured here
 	 * is why that mattered -- createProducerSession() opens eagerly, so each event cost a whole
@@ -721,17 +426,6 @@ public class MessageProducerSessionJmsTest {
 			broker.waitUntilStarted();
 		}
 
-		/** messages waiting on the broker's temporary queues (the RPC reply queues) */
-		long messagesOnTemporaryQueues() throws Exception {
-			long count = 0;
-			org.apache.activemq.broker.region.RegionBroker region =
-					(org.apache.activemq.broker.region.RegionBroker) broker.getRegionBroker();
-			for (org.apache.activemq.broker.region.Destination d : region.getTempQueueRegion().getDestinationMap().values()) {
-				count += d.getDestinationStatistics().getMessages().getCount();
-			}
-			return count;
-		}
-
 		void stopBroker() throws Exception {
 			if (broker != null) {
 				broker.stop();
@@ -751,7 +445,7 @@ public class MessageProducerSessionJmsTest {
 					return super.createConnection();
 				}
 			};
-			// VCRpcRequest travels as an ObjectMessage, and ActiveMQ refuses to deserialize
+			// Object messages are Java-serialized, and ActiveMQ refuses to deserialize
 			// classes outside its allowlist. Only the packages this test actually puts on the
 			// wire are listed -- trusting everything is what production does, and it is what
 			// the standing java/unsafe-deserialization alert on VCMessageJms is about.

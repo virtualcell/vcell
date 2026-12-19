@@ -10,10 +10,6 @@
 
 package cbit.vcell.message.server.db;
 
-import cbit.vcell.message.*;
-import cbit.vcell.message.jms.activeMQ.VCMessagingServiceActiveMQ;
-import cbit.vcell.message.messages.MessageConstants;
-import cbit.vcell.message.server.ServerMessagingDelegate;
 import cbit.vcell.modeldb.DatabaseServerImpl;
 import org.vcell.util.OperatingSystemInfo;
 import cbit.vcell.resource.EnvironmentConfigProvider;
@@ -29,21 +25,19 @@ import org.vcell.dependency.server.VCellServerModule;
 import org.vcell.util.DataAccessException;
 
 import java.sql.SQLException;
+import java.util.concurrent.CountDownLatch;
 
 /**
- * Insert the type's description here.
+ * The {@code db} service. It answered the database RPCs on {@code dbReq} until RPC was removed (plan §5.1.2 item 3,
+ * D-26); what is left is the periodic database cleanup, which one site per database runs
+ * ({@link PropertyLoader#dbCleanupEnabled}, prod).
  * Creation date: (10/18/2001 4:31:11 PM)
  * @author: Jim Schaff
  */
 public class DatabaseServer {
 	public static final Logger lg = LogManager.getLogger(DatabaseServer.class);
 
-	private final VCMessagingService vcMessagingService_int;
 	private final DatabaseServerImpl databaseServerImpl;
-	private VCQueueConsumer rpcConsumer = null;	
-	private VCRpcMessageHandler rpcMessageHandler = null;
-	private VCPooledQueueConsumer pooledQueueConsumer = null;
-	private VCMessageSession sharedProducerSession = null;
 	
 	private DatabaseCleanupThread databaseCleanupThread = null;
 
@@ -89,23 +83,9 @@ public DatabaseServer() throws SQLException, DataAccessException {
 	ConnectionFactory conFactory = DatabaseService.getInstance().createConnectionFactory();
 	KeyFactory keyFactory = conFactory.getKeyFactory();
 	this.databaseServerImpl = new DatabaseServerImpl(conFactory, keyFactory);
-
-	this.vcMessagingService_int = VCMessagingServiceActiveMQ.createForLongLivedConsumerService();
-	String jmshost = PropertyLoader.getRequiredProperty(PropertyLoader.jmsIntHostInternal);
-	int jmsport = Integer.parseInt(PropertyLoader.getRequiredProperty(PropertyLoader.jmsIntPortInternal));
-	this.vcMessagingService_int.setConfiguration(new ServerMessagingDelegate(), jmshost, jmsport);
 }
 
 public void init() throws Exception {
-	int numDatabaseThreads = Integer.parseInt(PropertyLoader.getProperty(PropertyLoader.databaseThreadsProperty, "5"));
-	this.sharedProducerSession = vcMessagingService_int.createProducerSession();
-	rpcMessageHandler = new VCRpcMessageHandler(databaseServerImpl, VCellQueue.DbRequestQueue);
-	this.pooledQueueConsumer = new VCPooledQueueConsumer(rpcMessageHandler, numDatabaseThreads, sharedProducerSession);
-	this.pooledQueueConsumer.initThreadPool();
-	rpcConsumer = new VCQueueConsumer(VCellQueue.DbRequestQueue, this.pooledQueueConsumer, null, "Database RPC Server Thread", MessageConstants.PREFETCH_LIMIT_DB_REQUEST);
-
-	vcMessagingService_int.addMessageConsumer(rpcConsumer);
-	
 	//
 	// Only one site per database should run the cleanup, and it should be prod.
 	//
@@ -156,6 +136,10 @@ public static void main(java.lang.String[] args) {
 
 		DatabaseServer databaseServer = injector.getInstance(DatabaseServer.class);
         databaseServer.init();
+
+		// The RPC consumer's threads used to keep the JVM alive; the cleanup thread is a daemon, and a site that does
+		// not clean still runs the service. It runs until the container is stopped.
+		new CountDownLatch(1).await();
     } catch (Throwable e) {
 	    lg.error("DatabaseService failed", e);
 		System.exit(1);
@@ -175,11 +159,6 @@ private static final String REQUIRED_SERVICE_PROPERTIES[] = {
 		PropertyLoader.mongodbHostInternal,
 		PropertyLoader.mongodbPortInternal,
 		PropertyLoader.mongodbDatabase,
-		PropertyLoader.jmsIntHostInternal,
-		PropertyLoader.jmsIntPortInternal,
-		PropertyLoader.jmsUser,
-		PropertyLoader.jmsPasswordFile,
-		PropertyLoader.jmsBlobMessageUseMongo,
 	};
 
 

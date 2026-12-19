@@ -69,8 +69,8 @@ Status:
 | `tools/devdb/documents-measurements.sql` | evidence | authoritative | read-only measurements for the documents design (§12) |
 | `tools/devdb/run-documents-measurements.sh` | evidence | authoritative | runs the documents measurements read-only |
 | `tools/public-data-storage-tier` | evidence | authoritative | the public-data storage tier probe cited by the non-spatial results design |
-| `tools/rpc-wire-reverse-check.sh` | contract | authoritative | the reverse check of the RPC wire gate (`docs/rpc-wire-compatibility.md`) |
-| `docs/rpc-wire-compatibility.md` | rules | authoritative | what a server release may change in the classes the remaining RPC carries without forcing a desktop update, and how `RpcWireCompatibilityTest` gates it (approved 2026-12-06; interim until Phase 6 moves those paths to v2); since 2026-12-10 it matters only for groups on their fallback, and protects desktops from the Jan 5 baseline on, not 8.1 |
+| `tools/rpc-wire-reverse-check.sh` | contract | removed | removed 2026-12-19 with RPC (plan §5.1.2 item 3) |
+| `docs/rpc-wire-compatibility.md` | rules | removed | removed 2026-12-19 with RPC (plan §5.1.2 item 3); the policy for classes the RPC carried no longer applies |
 | `docs/MESSAGING.md` | context | authoritative | brokers and RPC transport; Artemis is the destination |
 | `release-notes/major/8.3.md` | context | authoritative | the user-facing narrative of VCell 8.3, the master-line release of 2027-01-05 (#2479); `RELEASING.md` names it |
 | `docker/build/installers/README.md` | rules | authoritative | how each site's installers are built and their eleven per-site gates set (`vcell.fieldViewer.enabled`, `vcell.fenics.enabled` and the `vcell.desktop.*` switches of plan §5.1.1); cited by `RELEASING.md` |
