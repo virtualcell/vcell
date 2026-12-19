@@ -15,6 +15,10 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 ## [Unreleased]
 
 ### Changed
+- Servers: the `MODULEPATH` a SLURM job exports is a setting too, and **required**: `VCELL_SLURM_MODULEPATH` (today's
+  value: `/isg/shared/modulefiles:/tgcapps/modulefiles`). Empty, the job exports none and keeps the path the cluster's
+  module init gives it. On slurm26 the fixed path hid the `apptainer` module, which lives on the init's default spack
+  path, so every job still exited 127 (`singularity: command not found`) after 8.3.17.01.
 - vcell-api (`/api/v0`) no longer sends RPC on its public paths (plan §5.1.2 item 2, D-26), so the data and db
   services and sched's `simReq` consumer can be removed later:
   - `/health`: the canary starts (and, if it does not finish, stops) its simulation with a run request in the database,
