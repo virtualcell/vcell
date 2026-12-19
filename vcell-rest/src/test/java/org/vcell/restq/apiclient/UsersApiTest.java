@@ -137,51 +137,14 @@ public class UsersApiTest {
     }
 
     //    https://quarkus.io/guides/security-oidc-bearer-token-authentication#integration-testing-wiremock
-//    https://quarkus.io/guides/security-testing
-    @Test
-    public void testOldAPITokenGeneration() throws ApiException {
-
-        UsersResourceApi usersResourceApi1 = new UsersResourceApi(aliceAPIClient);
-        usersResourceApi1.mapUser(TestEndpointUtils.vcellNagiosUserLoginInfo);
-
-        UsersResourceApi aliceUserApi = new UsersResourceApi(aliceAPIClient);
-        UsersResourceApi bobUserApi = new UsersResourceApi(bobAPIClient);
-        UsersResourceApi usersResourceApi = new UsersResourceApi(aliceAPIClient);
-        usersResourceApi.mapUser(TestEndpointUtils.vcellNagiosUserLoginInfo);
-
-        AccesTokenRepresentationRecord token = aliceUserApi.getLegacyApiToken();
-        Assertions.assertNotNull(token);
-        Assertions.assertFalse(token.getToken().isEmpty());
-        Assertions.assertEquals ("vcellNagios", token.getUserId());
-
-        // Bob requests
-        try{
-            bobUserApi.getLegacyApiToken();
-            Assertions.fail("Should throw 401 since only users mapped to VCell Users can authenticate to this endpoint.");
-        } catch (ApiException e){
-            Assertions.assertEquals(401, e.getCode());
-        }
-
-        UsersResourceApi usersResourceApi2 = new UsersResourceApi(bobAPIClient);
-        usersResourceApi2.mapUser(TestEndpointUtils.administratorUserLoginInfo);
-        token = bobUserApi.getLegacyApiToken();
-        Assertions.assertNotNull(token);
-        Assertions.assertFalse(token.getToken().isEmpty());
-        Assertions.assertEquals("Administrator", token.getUserId());
-    }
-
     /**
-     * If there is no user mapping for the client or the user does not have a JWT token in the Authorization header for HTTP,
-     * throw 401.
-     * If the user is anonymous to Auth0 they must ask for a Guest token.
-     * A token with the user id "vcellguest" and the user key "140220477".
+     * A caller not signed in gets the guest token: user id "vcellguest", user key "140220477". (The signed-in legacy
+     * token, getLegacyApiToken, was removed with RPC, #1979.)
      */
     @Test
     public void testOldAPITokenGenerationForGuest() throws ApiException {
         ApiClient anonymous = TestEndpointUtils.createUnAuthenticatedAPIClient(testPort);
         UsersResourceApi usersResourceApi = new UsersResourceApi(anonymous);
-
-        Assertions.assertThrowsExactly(ApiException.class, () -> usersResourceApi.getLegacyApiToken(), "Should throw 401 since only clients with role user can call it.");
 
         AccesTokenRepresentationRecord guestApiToken = usersResourceApi.getGuestLegacyApiToken();
         Assertions.assertNotNull(guestApiToken);

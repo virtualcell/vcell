@@ -2924,37 +2924,6 @@ paths:
       - Solver Resource
       x-content-type: multipart/form-data
       x-accepts: application/json
-  /api/v1/users/bearerToken:
-    post:
-      operationId: getLegacyApiToken
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AccesTokenRepresentationRecord'
-          description: OK
-        "401":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/VCellHTTPError'
-          description: Not Authenticated
-        "403":
-          description: Not Allowed
-        "500":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/VCellHTTPError'
-          description: Data Access Exception
-      security:
-      - openId:
-        - user
-      summary: Get token for legacy API
-      tags:
-      - Users Resource
-      x-accepts: application/json
   /api/v1/users/forgotLegacyPassword:
     post:
       operationId: forgotLegacyPassword

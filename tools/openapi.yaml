@@ -2790,36 +2790,6 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
-  /api/v1/users/bearerToken:
-    post:
-      tags:
-      - Users Resource
-      summary: Get token for legacy API
-      operationId: getLegacyApiToken
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AccesTokenRepresentationRecord'
-        "401":
-          description: Not Authenticated
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/VCellHTTPError'
-        "403":
-          description: Not Allowed
-        "500":
-          description: Data Access Exception
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/VCellHTTPError'
-      security:
-      - openId:
-        - user
   /api/v1/users/forgotLegacyPassword:
     post:
       tags:
