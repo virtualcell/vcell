@@ -47,10 +47,8 @@ import cbit.vcell.solver.ode.ODESolverResultSet;
 
 /**
  * The non-spatial results group of the desktop's results facade (docs/api-v2-nonspatial-results-design.md §6, build
- * step 6): against fakes of the v2 client and of RPC, D6, D7, D8 and D25 go to RPC with the group switch off (the
- * default) and to their v2 endpoints with it on, each deciding from {@code info.outputs} which requests to make (an
- * ODE open is {@code info} and one table), with RPC's answers rebuilt from the wire. Failures are reported and never go
- * to RPC (D-25). The equality with {@code DataServerImpl} on the repository's fixtures is vcell-rest's
+ * step 6): against a fake of the v2 client, D6, D7, D8 and D25 go to their v2 endpoints, each deciding from {@code info.outputs} which requests to make (an
+ * ODE open is {@code info} and one table), with RPC's answers rebuilt from the wire. Failures are reported (D-25). The equality with {@code DataServerImpl} on the repository's fixtures is vcell-rest's
  * {@code DesktopNonSpatialFacadeEquivalenceTest}.
  */
 @Tag("Fast")
@@ -60,39 +58,6 @@ public class SimulationDataV2FacadeNonSpatialTest {
     static final VCDataIdentifier ID = SimulationDataV2FacadeTest.ID;   // simulation 123, job 2
     static final Path TRAJECTORY = Path.of("../vcell-core/src/test/resources/springsalad/sim_VIEW_Run0.txt");
     static final Path SITE_IDS = Path.of("../vcell-core/src/test/resources/springsalad/SiteIDs.csv");
-
-    /** RPC, recording each call, answering fixed objects. */
-    static final class Rpc extends SimulationDataV2FacadeTest.FakeRpc {
-        final List<String> nonSpatialCalls = new ArrayList<>();
-        final ODESimData ode = new ODESimData(ID, new ODESolverResultSet());
-        final LangevinBatchResultSet batch = new LangevinBatchResultSet(null);
-        final SpringSaladTrajectory trajectory = null;
-        final NFSimMolecularConfigurations species = new NFSimMolecularConfigurations();
-
-        @Override
-        public ODESimData getODEData(VCDataIdentifier id) {
-            nonSpatialCalls.add("getODEData");
-            return ode;
-        }
-
-        @Override
-        public LangevinBatchResultSet getLangevinBatchResultSet(VCDataIdentifier id) {
-            nonSpatialCalls.add("getLangevinBatchResultSet");
-            return batch;
-        }
-
-        @Override
-        public SpringSaladTrajectory getLangevinTrajectory(VCDataIdentifier id) {
-            nonSpatialCalls.add("getLangevinTrajectory");
-            return trajectory;
-        }
-
-        @Override
-        public NFSimMolecularConfigurations getNFSimMolecularConfigurations(VCDataIdentifier id) {
-            nonSpatialCalls.add("getNFSimMolecularConfigurations");
-            return species;
-        }
-    }
 
     /** The v2 client: info and the non-spatial endpoints, each request recorded, each answered by its function. */
     static final class V2 extends SimulationDataV2FacadeTest.FakeV2 {
@@ -144,15 +109,12 @@ public class SimulationDataV2FacadeNonSpatialTest {
         }
     }
 
-    final Rpc rpc = new Rpc();
     final V2 v2 = new V2();
     final AtomicLong now = new AtomicLong(1_000_000);
     boolean arrow = true;
-    boolean enabled = true;
-    boolean nonSpatial = true;
 
     SimulationDataV2Facade facade() {
-        return new SimulationDataV2Facade(rpc, v2, () -> arrow, () -> enabled, () -> false, () -> nonSpatial, now::get);
+        return new SimulationDataV2Facade(v2, () -> arrow, now::get);
     }
 
     /** A non-spatial dataset's info with these outputs. */
@@ -189,55 +151,24 @@ public class SimulationDataV2FacadeNonSpatialTest {
         };
     }
 
-    // ------------------------------------------------------------------ the switch
+    // ------------------------------------------------------------------ other identifiers
 
     @Test
-    public void theGroupSwitchIsOffByDefaultAndReadOnEachCall() throws Exception {
-        String previous = System.getProperty(SimulationDataV2Facade.NON_SPATIAL_PROPERTY);
-        try {
-            System.clearProperty(SimulationDataV2Facade.NON_SPATIAL_PROPERTY);
-            SimulationDataV2Facade f = new SimulationDataV2Facade(rpc, v2);
-            assertDoesNotReachV2(f);
-            System.setProperty(SimulationDataV2Facade.NON_SPATIAL_PROPERTY, "true");
-            serve(ODE_INFO);
-            f.getODEData(ID);
-            assertEquals(List.of("tables/values 123/2"), v2.nonSpatialRequests, "read on each call: on once the property is");
-        } finally {
-            if (previous == null) {
-                System.clearProperty(SimulationDataV2Facade.NON_SPATIAL_PROPERTY);
-            } else {
-                System.setProperty(SimulationDataV2Facade.NON_SPATIAL_PROPERTY, previous);
-            }
-        }
-    }
-
-    @Test
-    public void withTheGroupSwitchOffEveryMethodIsRpc() {
-        nonSpatial = false;
-        assertDoesNotReachV2(facade());
-    }
-
-    @Test
-    public void theMeasurementSwitchOffTurnsTheGroupOffToo() {
-        enabled = false;   // vcell.desktop.dataV2=false
-        assertDoesNotReachV2(facade());
-    }
-
-    @Test
-    public void otherIdentifiersStayOnRpc() throws Exception {
+    public void otherIdentifiersAndFieldDataAreRefusedWithoutARequest() throws Exception {
         VCDataIdentifier merged = new cbit.vcell.simdata.MergedDataInfo(SimulationDataV2FacadeTest.OWNER,
                 new VCDataIdentifier[]{ID}, new String[]{"a"});
         VCDataIdentifier oldStyle = cbit.vcell.solver.VCSimulationDataIdentifierOldStyle
                 .createVCSimulationDataIdentifierOldStyle(SimulationDataV2FacadeTest.ID);
         SimulationDataV2Facade f = facade();
         for (VCDataIdentifier id : List.of(merged, oldStyle)) {
-            assertSame(rpc.ode, f.getODEData(id));
-            assertSame(rpc.batch, f.getLangevinBatchResultSet(id));
-            assertSame(rpc.species, f.getNFSimMolecularConfigurations(id));
-            f.getLangevinTrajectory(id);
+            for (org.junit.jupiter.api.function.Executable call : List.<org.junit.jupiter.api.function.Executable>of(
+                    () -> f.getODEData(id), () -> f.getLangevinBatchResultSet(id), () -> f.getNFSimMolecularConfigurations(id),
+                    () -> f.getLangevinTrajectory(id))) {
+                assertEquals(SimulationDataV2Facade.refusedIdentifier(id),
+                        org.junit.jupiter.api.Assertions.assertThrows(DataAccessException.class, call).getMessage());
+            }
         }
-        assertEquals(8, rpc.nonSpatialCalls.size());
-        // field data has no non-spatial results: refused with the group on, no RPC call (2026-12-16)
+        // field data has no non-spatial results: refused (2026-12-16)
         VCDataIdentifier fd = SimulationDataV2FacadeTest.FD;
         for (org.junit.jupiter.api.function.Executable call : List.<org.junit.jupiter.api.function.Executable>of(
                 () -> f.getODEData(fd), () -> f.getLangevinBatchResultSet(fd), () -> f.getNFSimMolecularConfigurations(fd),
@@ -245,24 +176,8 @@ public class SimulationDataV2FacadeNonSpatialTest {
             assertEquals(SimulationDataV2Facade.FIELD_DATA_NON_SPATIAL_REFUSED,
                     org.junit.jupiter.api.Assertions.assertThrows(DataAccessException.class, call).getMessage());
         }
-        assertEquals(8, rpc.nonSpatialCalls.size(), "field data: no RPC call");
         assertEquals(List.of(), v2.requests, "no info request either");
         assertEquals(List.of(), v2.nonSpatialRequests);
-    }
-
-    private void assertDoesNotReachV2(SimulationDataV2Facade f) {
-        try {
-            assertSame(rpc.ode, f.getODEData(ID));
-            assertSame(rpc.batch, f.getLangevinBatchResultSet(ID));
-            assertSame(rpc.species, f.getNFSimMolecularConfigurations(ID));
-            assertNull(f.getLangevinTrajectory(ID));
-        } catch (DataAccessException e) {
-            throw new AssertionError(e);
-        }
-        assertEquals(List.of("getODEData", "getLangevinBatchResultSet", "getNFSimMolecularConfigurations",
-                "getLangevinTrajectory"), rpc.nonSpatialCalls);
-        assertEquals(List.of(), v2.requests, "no info request");
-        assertEquals(List.of(), v2.nonSpatialRequests, "no non-spatial request");
     }
 
     // ------------------------------------------------------------------ an ODE open (ODEDataManager.connect's order)
@@ -277,7 +192,6 @@ public class SimulationDataV2FacadeNonSpatialTest {
         assertNull(f.getLangevinTrajectory(ID), "no trajectory listed");
         assertEquals(List.of("info 123/2"), v2.requests, "one info for the four calls");
         assertEquals(List.of("tables/values 123/2"), v2.nonSpatialRequests);
-        assertEquals(List.of(), rpc.nonSpatialCalls, "nothing over RPC");
 
         assertEquals(3, data.getRowCount());
         assertEquals(List.of("t", "A", "twiceA"), names(data));
@@ -310,7 +224,6 @@ public class SimulationDataV2FacadeNonSpatialTest {
         DataAccessException e = assertThrows(DataAccessException.class, () -> facade().getODEData(ID));
         assertEquals(SimulationDataV2Facade.ARROW_MISSING, e.getMessage());
         assertEquals(List.of(), v2.nonSpatialRequests);
-        assertEquals(List.of(), rpc.nonSpatialCalls, "not RPC either (D-25)");
     }
 
     // ------------------------------------------------------------------ D7, the batch
@@ -337,7 +250,6 @@ public class SimulationDataV2FacadeNonSpatialTest {
         assertEquals(4242L, batch.getOdeDataInfo().getTimeStamp(), "RPC's ODEDataInfo: the data file's time");
         assertEquals(ID.getOwner(), batch.getOdeDataInfo().getUser());
         assertEquals(ID.getID(), batch.getOdeDataInfo().getSimID());
-        assertEquals(List.of(), rpc.nonSpatialCalls);
     }
 
     @Test
@@ -359,7 +271,6 @@ public class SimulationDataV2FacadeNonSpatialTest {
                 : SimulationDataV2FacadeTest.Reply.ok(uncheckedTable(NonSpatialTableId.MEAN), null);
         DataAccessException e = assertThrows(DataAccessException.class, () -> facade().getLangevinBatchResultSet(ID));
         assertTrue(e.getMessage().contains("max"), e.getMessage());
-        assertEquals(List.of(), rpc.nonSpatialCalls, "no RPC fallback (D-25)");
     }
 
     @Test
@@ -435,7 +346,6 @@ public class SimulationDataV2FacadeNonSpatialTest {
                 ? SimulationDataV2FacadeTest.Reply.fail(SimulationDataV2FacadeTest.problem(500, "internal-error"))
                 : SimulationDataV2FacadeTest.Reply.ok(trajectory, null);
         assertThrows(DataAccessException.class, () -> facade().getLangevinTrajectory(ID));
-        assertEquals(List.of(), rpc.nonSpatialCalls);
     }
 
     // ------------------------------------------------------------------ failures (D-25: never RPC)
@@ -463,8 +373,6 @@ public class SimulationDataV2FacadeNonSpatialTest {
         serve(info(List.of(NonSpatialTableId.VALUES), true, false, false));
         v2.species = r -> SimulationDataV2FacadeTest.Reply.fail(SimulationDataV2FacadeTest.problem(500, "internal-error"));
         assertThrows(DataAccessException.class, () -> facade().getNFSimMolecularConfigurations(ID));
-
-        assertEquals(List.of(), rpc.nonSpatialCalls, "no RPC fallback (D-25)");
     }
 
     static List<String> names(ODESimData data) {

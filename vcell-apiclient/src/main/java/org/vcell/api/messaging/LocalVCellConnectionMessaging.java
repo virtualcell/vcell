@@ -56,7 +56,7 @@ public class LocalVCellConnectionMessaging implements VCellConnection {
 public DataSetController getDataSetController() throws DataAccessException {
 	if (lg.isTraceEnabled()) lg.trace("LocalVCellConnectionMessaging.getDataSetController()");
 	if (dataSetControllerMessaging == null) {
-		dataSetControllerMessaging = new LocalDataSetControllerMessaging(getUserLoginInfo(), rpcSender, vCellApiClient);
+		dataSetControllerMessaging = new LocalDataSetControllerMessaging(vCellApiClient);
 	}
 	return dataSetControllerMessaging;
 }

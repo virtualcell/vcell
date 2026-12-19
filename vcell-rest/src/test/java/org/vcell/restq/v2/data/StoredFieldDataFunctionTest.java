@@ -366,8 +366,7 @@ public class StoredFieldDataFunctionTest {
         org.vcell.restclient.ApiClient bob = TestEndpointUtils.createAuthenticatedAPIClient(keycloakClient, testPort, TestOIDCUsers.bob);
         TestEndpointUtils.mapApiClientToNagios(bob);
         DataServerImpl rpc = rpc();
-        DesktopDataFacadeEquivalenceTest.RecordingRpc legacy = new DesktopDataFacadeEquivalenceTest.RecordingRpc(rpc, storage.fixtureId);
-        org.vcell.api.messaging.SimulationDataV2Facade facade = new org.vcell.api.messaging.SimulationDataV2Facade(legacy,
+        org.vcell.api.messaging.SimulationDataV2Facade facade = new org.vcell.api.messaging.SimulationDataV2Facade(
                 org.vcell.api.messaging.SimulationDataClient.over(timeout -> bob, true));
         cbit.vcell.solver.VCSimulationDataIdentifier id = new cbit.vcell.solver.VCSimulationDataIdentifier(
                 new cbit.vcell.solver.VCSimulationIdentifier(sim, NAGIOS), 0);
@@ -406,7 +405,6 @@ public class StoredFieldDataFunctionTest {
         org.vcell.util.DataAccessException refused = org.junit.jupiter.api.Assertions.assertThrows(
                 org.vcell.util.DataAccessException.class, () -> facade.getSimDataBlock(direct, id, "direct", times[1]));
         assertTrue(refused.getMessage().contains("expression-rejected"), refused.getMessage());
-        assertEquals(List.of(), legacy.calls, "no RPC call");
         assertReservationsReleased();
     }
 

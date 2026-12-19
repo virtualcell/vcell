@@ -154,7 +154,7 @@ public class DesktopFieldDataFacadeEquivalenceTest {
     // ------------------------------------------------------------------ the facade, wired to this server and to RPC
 
     /** RPC as the facade calls it: the data service over the field data's files, as the owner, every call recorded. */
-    static final class RecordingRpc implements SimulationDataV2Facade.Legacy {
+    static final class RecordingRpc {
         final DataServerImpl rpc;
         final List<String> calls = new CopyOnWriteArrayList<>();
 
@@ -162,50 +162,42 @@ public class DesktopFieldDataFacadeEquivalenceTest {
             this.rpc = rpc;
         }
 
-        @Override
         public DataIdentifier[] getDataIdentifiers(OutputContext oc, VCDataIdentifier id) throws DataAccessException {
             calls.add("getDataIdentifiers");
             return rpc.getDataIdentifiers(oc, NAGIOS, id);
         }
 
-        @Override
         public double[] getDataSetTimes(VCDataIdentifier id) throws DataAccessException {
             calls.add("getDataSetTimes");
             return rpc.getDataSetTimes(NAGIOS, id);
         }
 
-        @Override
         public AnnotatedFunction[] getFunctions(OutputContext oc, VCDataIdentifier id) throws DataAccessException {
             calls.add("getFunctions");
             return rpc.getFunctions(oc, NAGIOS, id);
         }
 
-        @Override
         public boolean getParticleDataExists(VCDataIdentifier id) throws DataAccessException {
             calls.add("getParticleDataExists");
             return rpc.getParticleDataExists(NAGIOS, id);
         }
 
-        @Override
         public double[] getVtuTimes(VCDataIdentifier id) throws DataAccessException {
             calls.add("getVtuTimes");
             return rpc.getVtuTimes(NAGIOS, id);
         }
 
-        @Override
         public CartesianMesh getMesh(VCDataIdentifier id) throws DataAccessException {
             calls.add("getMesh");
             return rpc.getMesh(NAGIOS, id);
         }
 
-        @Override
         public SimDataBlock getSimDataBlock(OutputContext oc, VCDataIdentifier id, String variable, double time)
                 throws DataAccessException {
             calls.add("getSimDataBlock " + variable);
             return rpc.getSimDataBlock(oc, NAGIOS, id, variable, time);
         }
 
-        @Override
         public ParticleDataBlock getParticleDataBlock(VCDataIdentifier id, double time) throws DataAccessException {
             calls.add("getParticleDataBlock");
             return rpc.getParticleDataBlock(NAGIOS, id, time);
@@ -221,7 +213,7 @@ public class DesktopFieldDataFacadeEquivalenceTest {
         RecordingRpc rpc = new RecordingRpc(fixtures.rpc());
         DesktopDataFacadeEquivalenceTest.Recording v2 =
                 new DesktopDataFacadeEquivalenceTest.Recording(SimulationDataClient.over(timeout -> bob, true));
-        return new Wired(new SimulationDataV2Facade(rpc, v2), rpc, v2);
+        return new Wired(new SimulationDataV2Facade(v2), rpc, v2);
     }
 
     static Stream<String> fixtures() {

@@ -48,9 +48,9 @@ import cbit.vcell.server.VCellConnection;
 import cbit.vcell.simdata.OutputContext;
 
 /**
- * Exports over v2 through a signed-in connection, as the desktop makes them (exports design §6), the events switch on
- * (EV-1): with the exports switch on an export is X1, with no RPC and no {@code /api/v0} request at all; off, it is
- * RPC D17 (and v0 is read for its events). The download streams X3 through the session's client.
+ * Exports over v2 through a signed-in connection, as the desktop makes them (exports design §6): an export is X1, with
+ * no RPC and no {@code /api/v0} request at all; an export X1 does not take is refused with no request. The download
+ * streams X3 through the session's client.
  */
 @Tag("Fast")
 public class ExportsV2HttpTest {
@@ -143,10 +143,8 @@ public class ExportsV2HttpTest {
         return factory.createVCellConnection(new UserLoginInfo("owner"));
     }
 
-    private static ExportsV2Facade exports(VCellConnection connection, boolean on) throws Exception {
-        ExportsV2Facade exports = ((LocalDataSetControllerMessaging) connection.getDataSetController()).exportsV2();
-        exports.enabledForTests(() -> on);
-        return exports;
+    private static ExportsV2Facade exports(VCellConnection connection) throws Exception {
+        return ((LocalDataSetControllerMessaging) connection.getDataSetController()).exportsV2();
     }
 
     private List<String> v0() {
@@ -154,9 +152,9 @@ public class ExportsV2HttpTest {
     }
 
     @Test
-    public void switchOnAnExportIsX1WithNoRpcAndNoV0Request() throws Exception {
+    public void anExportIsX1WithNoRpcAndNoV0Request() throws Exception {
         VCellConnection connection = signedIn();
-        exports(connection, true);
+        exports(connection);
         ExportEvent started = connection.getDataSetController().makeRemoteFile(new OutputContext(new cbit.vcell.solver.AnnotatedFunction[0]),
                 ExportsV2FacadeTest.ucd(ExportsV2FacadeTest.SIM, "Ca"));
         assertEquals(42L, started.getJobID());
@@ -195,14 +193,14 @@ public class ExportsV2HttpTest {
     }
 
     /**
-     * Images and animations go to X1 with the switch on, with no RPC and no {@code /api/v0} request; the request carries
+     * Images and animations go to X1, with no RPC and no {@code /api/v0} request; the request carries
      * no display mask (the export pod computes it, design §4.2).
      */
     @ParameterizedTest
     @EnumSource(value = ExportFormat.class, names = {"GIF", "FORMAT_JPEG", "ANIMATED_GIF", "QUICKTIME"})
-    public void switchOnAnImageOrAnimationIsX1WithNoRpc(ExportFormat format) throws Exception {
+    public void anImageOrAnimationIsX1WithNoRpc(ExportFormat format) throws Exception {
         VCellConnection connection = signedIn();
-        exports(connection, true);
+        exports(connection);
         String path = org.vcell.api.mapping.exports.ExportFormats.path(format);
         ExportEvent started = connection.getDataSetController().makeRemoteFile(
                 new OutputContext(new cbit.vcell.solver.AnnotatedFunction[0]), image(format));
@@ -217,32 +215,28 @@ public class ExportsV2HttpTest {
         assertFalse(body.toLowerCase().contains("domain"), "no mask on the wire: " + body);
     }
 
-    /** The negative control: the switch off, an image export is RPC D17. */
-    @ParameterizedTest
-    @EnumSource(value = ExportFormat.class, names = {"GIF", "FORMAT_JPEG", "ANIMATED_GIF", "QUICKTIME"})
-    public void switchOffAnImageOrAnimationIsRpc(ExportFormat format) throws Exception {
-        VCellConnection connection = signedIn();
-        exports(connection, false);
-        connection.getDataSetController().makeRemoteFile(new OutputContext(new cbit.vcell.solver.AnnotatedFunction[0]), image(format));
-        assertTrue(v0().contains("POST /api/v0/rpc"), requests.toString());
-        assertTrue(requests.stream().noneMatch(r -> r.startsWith("POST /api/v2/data/exports/")), requests.toString());
-    }
-
-    /** The negative control: the switch off, the same export is RPC D17, and v0 is read for its events. */
+    /**
+     * An export of data that is not a simulation's results (here a subclass of its identifier, which the facade does not
+     * map; merged datasets in the desktop) is refused, with no request at all: it was RPC D17 before D-26.
+     */
     @Test
-    public void switchOffTheExportIsRpc() throws Exception {
+    public void anExportOfOtherDataIsRefusedWithNoRequest() throws Exception {
         VCellConnection connection = signedIn();
-        exports(connection, false);
-        connection.getDataSetController().makeRemoteFile(new OutputContext(new cbit.vcell.solver.AnnotatedFunction[0]),
-                ExportsV2FacadeTest.ucd(ExportsV2FacadeTest.SIM, "Ca"));
-        assertTrue(v0().contains("POST /api/v0/rpc"), requests.toString());
-        assertFalse(requests.contains("POST /api/v2/data/exports/ucd"));
+        int before = requests.size();
+        cbit.vcell.solver.VCSimulationDataIdentifier other =
+                new cbit.vcell.solver.VCSimulationDataIdentifier(ExportsV2FacadeTest.SIM.getVcSimID(), 0) {
+                };
+        ExportSpecs specs = ExportsV2FacadeTest.ucd(other, "Ca");
+        DataAccessException e = assertThrows(DataAccessException.class, () -> connection.getDataSetController()
+                .makeRemoteFile(new OutputContext(new cbit.vcell.solver.AnnotatedFunction[0]), specs));
+        assertTrue(e.getMessage().startsWith("This export is not available"), e.getMessage());
+        assertEquals(before, requests.size(), "no request: " + requests);
     }
 
     @Test
     public void theDownloadStreamsThroughTheSessionToItsOwnOriginOnly() throws Exception {
         VCellConnection connection = signedIn();
-        ExportsV2Facade exports = exports(connection, true);
+        ExportsV2Facade exports = exports(connection);
         int port = server.getAddress().getPort();
         String location = "http://localhost:" + port + "/api/v2/data/exports/42/file/SimID_1001_0_.zip";
         assertTrue(exports.downloads(location));
@@ -269,7 +263,7 @@ public class ExportsV2HttpTest {
     @Test
     public void aCompletionReadFromX2IsDownloadable() throws Exception {
         VCellConnection connection = signedIn();
-        ExportsV2Facade exports = exports(connection, true);
+        ExportsV2Facade exports = exports(connection);
         connection.getDataSetController().makeRemoteFile(new OutputContext(new cbit.vcell.solver.AnnotatedFunction[0]),
                 ExportsV2FacadeTest.ucd(ExportsV2FacadeTest.SIM, "Ca"));
         List<cbit.rmi.event.MessageEvent> found = exports.polled(List.of(), true, ExportsV2FacadeTest.OWNER);
@@ -285,7 +279,7 @@ public class ExportsV2HttpTest {
     @Test
     public void aCancelledDownloadLeavesNoFile() throws Exception {
         VCellConnection connection = signedIn();
-        ExportsV2Facade exports = exports(connection, true);
+        ExportsV2Facade exports = exports(connection);
         String location = "http://localhost:" + server.getAddress().getPort() + "/api/v2/data/exports/42/file/SimID_1001_0_.zip";
         Path target = tmp.resolve("cancelled");
         DataAccessException e = assertThrows(DataAccessException.class, () -> exports.download(location, target, () -> true));

@@ -53,13 +53,6 @@ public class PostProcessingV2FacadeTest {
     static final PostProcessingInfo INFO = new PostProcessingInfo("v1", TIMES, List.of(),
             List.of(new PostProcessingImage("fluor", 2, 2, 1, 0, 0, 0, 1, 1, 1)));
 
-    final List<String> rpcCalls = new CopyOnWriteArrayList<>();
-    final DataOperationResults rpcAnswer = new DataOperationResults.DataProcessingOutputTimeSeriesValues(ID,
-            new TSJobResultsNoStats(new String[0], new int[0][], new double[0], new double[0][][]));
-    final PostProcessingV2Facade.Legacy rpc = op -> {
-        rpcCalls.add(op.getClass().getSimpleName());
-        return rpcAnswer;
-    };
     final Fake v2 = new Fake();
 
     static class Fake extends SimulationDataV2FacadeTest.FakeV2 {
@@ -154,7 +147,7 @@ public class PostProcessingV2FacadeTest {
     }
 
     PostProcessingV2Facade facade(boolean on) {
-        return new PostProcessingV2Facade(rpc, v2, () -> true, () -> on);
+        return new PostProcessingV2Facade(v2, () -> true);
     }
 
     static DataOperation.DataProcessingOutputTimeSeriesOP series(double start, int step, double end, VCDataJobID job) {
@@ -163,15 +156,19 @@ public class PostProcessingV2FacadeTest {
                 new double[0]);
     }
 
+    /**
+     * Another identifier (field data, merged results; here a subclass, which the facade does not map) has no
+     * post-processing file: answered as RPC answered it, without a request: the info null, the rest refused.
+     */
     @Test
-    public void switchedOffOrAnotherIdentifierIsRpcs() throws Exception {
-        DataOperation op = new DataOperation.DataProcessingOutputInfoOP(ID, false, null);
-        assertSame(rpcAnswer, facade(false).doDataOperation(op));
-        DataOperation merged = new DataOperation.DataProcessingOutputInfoOP(
-                new VCSimulationDataIdentifier(new VCSimulationIdentifier(new KeyValue("42"), OWNER), 0) {
-                }, false, null);
-        assertSame(rpcAnswer, facade(true).doDataOperation(merged));
-        assertEquals(List.of("DataProcessingOutputInfoOP", "DataProcessingOutputInfoOP"), rpcCalls);
+    public void anotherIdentifierIsAnsweredWithoutARequest() throws Exception {
+        VCSimulationDataIdentifier other = new VCSimulationDataIdentifier(new VCSimulationIdentifier(new KeyValue("42"), OWNER), 0) {
+        };
+        assertNull(facade(true).doDataOperation(new DataOperation.DataProcessingOutputInfoOP(other, false, null)));
+        DataAccessException e = assertThrows(DataAccessException.class, () -> facade(true).doDataOperation(
+                new DataOperation.DataProcessingOutputTimeSeriesOP(other, new TimeSeriesJobSpec(new String[] {"fluor"},
+                        new int[][] {{0}}, null, 0, 1, 1, null), null, new double[0])));
+        assertTrue(e.getMessage().contains("has no post-processing output"), e.getMessage());
         assertTrue(v2.pp.isEmpty());
     }
 
@@ -183,7 +180,6 @@ public class PostProcessingV2FacadeTest {
         assertEquals(List.of("P1 42/0"), v2.pp);
         v2.ppInfo = req -> noOutput();
         assertNull(facade(true).doDataOperation(new DataOperation.DataProcessingOutputInfoOP(ID, true, null)));
-        assertTrue(rpcCalls.isEmpty());
     }
 
     @Test
@@ -284,10 +280,9 @@ public class PostProcessingV2FacadeTest {
 
     @Test
     public void withoutArrowTheBulkReadsFail() {
-        PostProcessingV2Facade f = new PostProcessingV2Facade(rpc, v2, () -> false, () -> true);
+        PostProcessingV2Facade f = new PostProcessingV2Facade(v2, () -> false);
         DataAccessException e = assertThrows(DataAccessException.class, () -> f.doDataOperation(series(0, 1, 2, null)));
         assertEquals(SimulationDataV2Facade.ARROW_MISSING, e.getMessage());
-        assertTrue(rpcCalls.isEmpty());
     }
 
     /**
@@ -297,7 +292,7 @@ public class PostProcessingV2FacadeTest {
      */
     @Test
     public void aQueryOverP3sCapsIsSplitIntoCallsWithinThem() throws Exception {
-        PostProcessingV2Facade facade = new PostProcessingV2Facade(op -> null, new Fake(), () -> true, () -> true);
+        PostProcessingV2Facade facade = new PostProcessingV2Facade(new Fake(), () -> true);
         com.fasterxml.jackson.databind.ObjectMapper json = new com.fasterxml.jackson.databind.ObjectMapper();
         java.util.Random random = new java.util.Random(7);
         for (int[] caps : new int[][] {{16, 65_536, PostProcessingV2Facade.MAX_BODY_BYTES}, {2, 5, 400}, {1, 3, 10_000}}) {

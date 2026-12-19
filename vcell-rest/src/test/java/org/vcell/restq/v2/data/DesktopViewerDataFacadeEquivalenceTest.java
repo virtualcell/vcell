@@ -78,7 +78,7 @@ import org.vcell.vis.io.VtuFileContainer;
 import org.vcell.vis.io.VtuVarInfo;
 
 /**
- * The desktop's results facade with the 3D viewer data group switched on ({@link SimulationDataV2Facade}, design
+ * The desktop's results facade on 3D viewer data ({@link SimulationDataV2Facade}, design
  * docs/api-v2-3d-viewer-data-design.md §8 items 2 and 4, build step 10) against this server, on the repository's
  * fixtures: every answer {@code FieldViewerServer} and {@code DataServerBundleStore} get equals what
  * {@link DataServerImpl} answers for the same files over RPC (serialized and read back, as the desktop holds it):
@@ -92,9 +92,7 @@ import org.vcell.vis.io.VtuVarInfo;
  *       {@code moving_translate} as a prefix, and each answered row what RPC answers for it;</li>
  *   <li>failures: Chombo results saved only in VCell's format fail on both (v2's {@code 400 unsupported-format} is the
  *       {@link DataAccessException} RPC throws), and a non-empty {@code OutputContext} is refused;</li>
- *   <li>a signed-out caller reads a public dataset; with the group switch off (negative control) nothing reaches the
- *       3D viewer endpoints and every call is RPC's, except the Chombo mesh, which is M1 whatever the group switch says
- *       (lead architect, 2026-12-09).</li>
+ *   <li>a signed-out caller reads a public dataset.</li>
  * </ul>
  */
 @QuarkusTest
@@ -229,7 +227,7 @@ public class DesktopViewerDataFacadeEquivalenceTest {
     }
 
     /** RPC as the facade calls it: {@code DataServerImpl} over the fixture, its answers serialized; every call recorded. */
-    static final class Rpc implements SimulationDataV2Facade.Legacy {
+    static final class Rpc {
         final DataServerImpl rpc;
         final VCSimulationDataIdentifier fixtureId;
         final List<String> calls = new CopyOnWriteArrayList<>();
@@ -254,80 +252,65 @@ public class DesktopViewerDataFacadeEquivalenceTest {
             T get() throws Exception;
         }
 
-        @Override
         public DataIdentifier[] getDataIdentifiers(OutputContext oc, VCDataIdentifier id) throws DataAccessException {
             return over("getDataIdentifiers", () -> rpc.getDataIdentifiers(oc, FIXTURE_OWNER, fixtureId));
         }
 
-        @Override
         public double[] getDataSetTimes(VCDataIdentifier id) throws DataAccessException {
             return over("getDataSetTimes", () -> rpc.getDataSetTimes(FIXTURE_OWNER, fixtureId));
         }
 
-        @Override
         public AnnotatedFunction[] getFunctions(OutputContext oc, VCDataIdentifier id) throws DataAccessException {
             return over("getFunctions", () -> rpc.getFunctions(oc, FIXTURE_OWNER, fixtureId));
         }
 
-        @Override
         public boolean getParticleDataExists(VCDataIdentifier id) throws DataAccessException {
             return over("getParticleDataExists", () -> rpc.getParticleDataExists(FIXTURE_OWNER, fixtureId));
         }
 
-        @Override
         public double[] getVtuTimes(VCDataIdentifier id) throws DataAccessException {
             return over("getVtuTimes", () -> rpc.getVtuTimes(FIXTURE_OWNER, fixtureId));
         }
 
-        @Override
         public CartesianMesh getMesh(VCDataIdentifier id) throws DataAccessException {
             return over("getMesh", () -> rpc.getMesh(FIXTURE_OWNER, fixtureId));
         }
 
-        @Override
         public SimDataBlock getSimDataBlock(OutputContext oc, VCDataIdentifier id, String variable, double time)
                 throws DataAccessException {
             return over("getSimDataBlock", () -> rpc.getSimDataBlock(oc, FIXTURE_OWNER, fixtureId, variable, time));
         }
 
-        @Override
         public ParticleDataBlock getParticleDataBlock(VCDataIdentifier id, double time) throws DataAccessException {
             return over("getParticleDataBlock", () -> rpc.getParticleDataBlock(FIXTURE_OWNER, fixtureId, time));
         }
 
-        @Override
         public VtuVarInfo[] getVtuVarInfos(OutputContext oc, VCDataIdentifier id) throws DataAccessException {
             return over("getVtuVarInfos", () -> rpc.getVtuVarInfos(FIXTURE_OWNER, oc, fixtureId));
         }
 
-        @Override
         public VtuFileContainer getEmptyVtuMeshFiles(VCDataIdentifier id, int timeIndex) throws DataAccessException {
             return over("getEmptyVtuMeshFiles", () -> rpc.getEmptyVtuMeshFiles(FIXTURE_OWNER, fixtureId, timeIndex));
         }
 
-        @Override
         public double[] getVtuMeshData(OutputContext oc, VCDataIdentifier id, VtuVarInfo variable, double time)
                 throws DataAccessException {
             return over("getVtuMeshData", () -> rpc.getVtuMeshData(FIXTURE_OWNER, oc, fixtureId, variable, time));
         }
 
-        @Override
         public byte[] getFenicsBundleFile(VCDataIdentifier id, String relativePath) throws DataAccessException {
             return over("getFenicsBundleFile", () -> rpc.getFenicsBundleFile(FIXTURE_OWNER, fixtureId, relativePath));
         }
 
-        @Override
         public byte[][] getFenicsBundleFiles(VCDataIdentifier id, String[] relativePaths) throws DataAccessException {
             return over("getFenicsBundleFiles", () -> rpc.getFenicsBundleFiles(FIXTURE_OWNER, fixtureId, relativePaths));
         }
 
-        @Override
         public FenicsSamples getFenicsBundleSamples(VCDataIdentifier id, String[] arrayPaths, int[] indices, int[] rows)
                 throws DataAccessException {
             return over("getFenicsBundleSamples", () -> rpc.getFenicsBundleSamples(FIXTURE_OWNER, fixtureId, arrayPaths, indices, rows));
         }
 
-        @Override
         public FenicsLocatedSamples getFenicsBundleLocatedSamples(VCDataIdentifier id, String meshPath, String coordsPath,
                                                                   String[] arrayPaths, double[] points, boolean snap, int[] rows)
                 throws DataAccessException {
@@ -395,7 +378,7 @@ public class DesktopViewerDataFacadeEquivalenceTest {
     }
 
     /** The facade as bob (linked to vcellNagios) on a simulation of vcellNagios, or signed out on a public one. */
-    private Wired wire(boolean signedIn, boolean viewerData, DataServerImpl rpc) throws Exception {
+    private Wired wire(boolean signedIn, DataServerImpl rpc) throws Exception {
         ApiClient client;
         KeyValue sim;
         User owner;
@@ -411,7 +394,7 @@ public class DesktopViewerDataFacadeEquivalenceTest {
         }
         Rpc r = new Rpc(rpc, storage.fixtureId);
         Recording v2 = new Recording(SimulationDataClient.over(timeout -> client, true));
-        return new Wired(new SimulationDataV2Facade(r, v2, () -> viewerData), r, v2,
+        return new Wired(new SimulationDataV2Facade(v2), r, v2,
                 new VCSimulationDataIdentifier(new VCSimulationIdentifier(sim, owner), 0));
     }
 
@@ -442,7 +425,7 @@ public class DesktopViewerDataFacadeEquivalenceTest {
         use(install(chombo ? ViewerDataResourceTest.CHOMBO : ViewerDataResourceTest.MOVING_BOUNDARY, false));
         DataServerImpl rpc = storage.rpc();
         try {
-            Wired w = wire(!name.endsWith("signed out"), true, rpc);
+            Wired w = wire(!name.endsWith("signed out"), rpc);
             SimulationDataV2Facade facade = w.facade();
             VCSimulationDataIdentifier fid = storage.fixtureId;
 
@@ -540,7 +523,7 @@ public class DesktopViewerDataFacadeEquivalenceTest {
         use(install(ViewerDataResourceTest.CHOMBO, true));
         DataServerImpl rpc = storage.rpc();
         try {
-            Wired w = wire(true, true, rpc);
+            Wired w = wire(true, rpc);
             DataAccessException onRpc = assertThrows(DataAccessException.class,
                     () -> w.rpc().getVtuVarInfos(NONE, w.id()));
             DataAccessException onV2 = assertThrows(DataAccessException.class, () -> w.facade().getVtuVarInfos(NONE, w.id()));
@@ -551,28 +534,6 @@ public class DesktopViewerDataFacadeEquivalenceTest {
             assertArrayEquals(serialized(ViewerDataStorageTest.overRpc(rpc.getMesh(FIXTURE_OWNER, storage.fixtureId))),
                     serialized(w.facade().getMesh(w.id())));
             assertEquals(List.of("getVtuVarInfos"), w.rpc().calls, "only the test's own RPC call");
-        } finally {
-            storage.restoreRpcPrimary();
-        }
-    }
-
-    /** Negative control: with the group switch off, every 3D viewer call is RPC's; only the Chombo mesh is still M1. */
-    @Test
-    public void withTheGroupSwitchOffEveryCallIsRpc() throws Exception {
-        use(install(ViewerDataResourceTest.CHOMBO, false));
-        DataServerImpl rpc = storage.rpc();
-        try {
-            Wired w = wire(true, false, rpc);
-            double[] times = w.facade().getDataSetTimes(w.id());
-            assertTrue(w.facade().getMesh(w.id()) instanceof CartesianMeshChombo);
-            VtuVarInfo[] vars = w.facade().getVtuVarInfos(NONE, w.id());
-            w.facade().getEmptyVtuMeshFiles(w.id(), 0);
-            w.facade().getVtuMeshData(NONE, w.id(), vars[0], times[0]);
-            assertNull(w.facade().getFenicsBundleFile(w.id(), ".zattrs"), "no bundle: RPC's null");
-            // the Chombo mesh is not in the group (lead architect, 2026-12-09): M1 with the group switch off too
-            assertEquals(List.of("chombo-file 200"), w.v2().viewer, "no 3D viewer data request, only M1");
-            assertEquals(List.of("getVtuVarInfos", "getEmptyVtuMeshFiles", "getVtuMeshData", "getFenicsBundleFile"),
-                    w.rpc().calls);
         } finally {
             storage.restoreRpcPrimary();
         }
@@ -590,7 +551,7 @@ public class DesktopViewerDataFacadeEquivalenceTest {
         assertTrue(ArrowStream.available(), "the test JVM has --add-opens for Arrow");
         use(installBundle(fixture));
         DataServerImpl rpc = bundleRpc();
-        Wired w = wire(true, true, rpc);
+        Wired w = wire(true, rpc);
         SimulationDataV2Facade facade = w.facade();
         VCSimulationDataIdentifier fid = storage.fixtureId;
         Path bundle = bundleDir();
@@ -667,7 +628,7 @@ public class DesktopViewerDataFacadeEquivalenceTest {
     public void locatedSamplesOfTheMovingMeshAreWhatRpcAnswers() throws Exception {
         use(installBundle("moving_translate"));
         DataServerImpl rpc = bundleRpc();
-        Wired w = wire(true, true, rpc);
+        Wired w = wire(true, rpc);
         VCSimulationDataIdentifier fid = storage.fixtureId;
         double[] pts = new double[3 * 41];
         for (int i = 0; i <= 40; i++) {
@@ -709,7 +670,7 @@ public class DesktopViewerDataFacadeEquivalenceTest {
         KeyValue sim = simulation(OTHER_OWNER, false);
         ApiClient anonymous = TestEndpointUtils.createUnAuthenticatedAPIClient(testPort);
         Rpc rpc = new Rpc(bundleRpc(), storage.fixtureId);
-        SimulationDataV2Facade facade = new SimulationDataV2Facade(rpc, SimulationDataClient.over(timeout -> anonymous, true), () -> true);
+        SimulationDataV2Facade facade = new SimulationDataV2Facade(SimulationDataClient.over(timeout -> anonymous, true));
         VCSimulationDataIdentifier id = new VCSimulationDataIdentifier(new VCSimulationIdentifier(sim, OTHER_OWNER), 0);
         assertThrows(org.vcell.util.ObjectNotFoundException.class, () -> facade.getFenicsBundleFile(id, ".zattrs"));
         assertThrows(org.vcell.util.ObjectNotFoundException.class, () -> facade.getFenicsBundleFile(id, "no/such/0.0"));
@@ -723,7 +684,7 @@ public class DesktopViewerDataFacadeEquivalenceTest {
         use(install(ViewerDataResourceTest.MOVING_BOUNDARY, false));
         DataServerImpl rpc = storage.rpc();
         try {
-            Wired w = wire(false, true, rpc);
+            Wired w = wire(false, rpc);
             assertNull(rpc.getFenicsBundleFile(FIXTURE_OWNER, storage.fixtureId, ".zattrs"));
             assertNull(w.facade().getFenicsBundleFile(w.id(), ".zattrs"));
             byte[][] rpcFiles = rpc.getFenicsBundleFiles(FIXTURE_OWNER, storage.fixtureId, new String[]{".zattrs", "a/0"});

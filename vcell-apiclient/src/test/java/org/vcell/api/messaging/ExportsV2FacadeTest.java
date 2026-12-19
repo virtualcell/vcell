@@ -116,17 +116,16 @@ public class ExportsV2FacadeTest {
             functionRequests.add(names);
             return oc == null || oc.getOutputFunctions().length == 0 ? null
                     : List.of(new FunctionDefinition("f", "Ca*2", null, null));
-        }, () -> on, clock::get);
+        }, clock::get);
     }
 
     // ---- which exports go over v2
 
     @Test
-    public void onlyAnExactSimulationDatasetOtherThanN5WithTheSwitchOn() {
+    public void onlyAnExactSimulationDatasetOtherThanN5() {
         Fake fake = new Fake();
         ExportsV2Facade on = facade(fake, true);
         assertTrue(on.handles(ucd(SIM, "Ca")));
-        assertFalse(facade(fake, false).handles(ucd(SIM, "Ca")), "the switch off: RPC");
         ExportSpecs n5 = new ExportSpecs(SIM, ExportFormat.N5, new VariableSpecs(new String[] {"Ca"}, ExportEnums.VariableMode.VARIABLE_MULTI),
                 new TimeSpecs(0, 1, new double[] {0.0, 1.0}, ExportEnums.TimeMode.TIME_RANGE), null,
                 new N5Specs(ExportEnums.ExportableDataType.PDE_VARIABLE_DATA, ExportFormat.N5, N5Specs.CompressionLevel.RAW, "d"), "s", "a");
@@ -187,7 +186,7 @@ public class ExportsV2FacadeTest {
             asked.add(every);
             return every ? List.of(new FunctionDefinition("f", "Ca*2", null, null), new FunctionDefinition("big", huge, null, null))
                     : List.of(new FunctionDefinition("f", "Ca*2", null, null));
-        }, () -> true, clock::get);
+        }, clock::get);
         facade.makeRemoteFile(new OutputContext(new AnnotatedFunction[0]), ucd(SIM, "Ca", "f"));
         assertEquals(List.of(true, false), asked);
         assertEquals(List.of("f"), ((VolumeExportRequest) fake.bodies.get(0)).functions().stream()
@@ -197,7 +196,7 @@ public class ExportsV2FacadeTest {
         ExportsV2Facade small = new ExportsV2Facade(fake.client(), (id, oc, names, every) -> {
             asked.add(every);
             return List.of(new FunctionDefinition("f", "Ca*2", null, null), new FunctionDefinition("g", "Ca*3", null, null));
-        }, () -> true, clock::get);
+        }, clock::get);
         small.makeRemoteFile(new OutputContext(new AnnotatedFunction[0]), ucd(SIM, "Ca", "f"));
         assertEquals(List.of(true), asked, "control");
         assertEquals(2, ((VolumeExportRequest) fake.bodies.get(1)).functions().size());

@@ -26,7 +26,6 @@ import org.vcell.api.dto.data.MeshSummary;
 import org.vcell.api.dto.data.ResultsFormat;
 import org.vcell.api.dto.data.VariableKind;
 import org.vcell.api.mapping.data.MeshMapper;
-import org.vcell.api.messaging.SimulationDataV2FacadeTest.FakeRpc;
 import org.vcell.api.messaging.SimulationDataV2FacadeTest.FakeV2;
 import org.vcell.api.messaging.SimulationDataV2FacadeTest.Reply;
 import org.vcell.util.Coordinate;
@@ -41,11 +40,10 @@ import cbit.vcell.simdata.SpatialSelectionVolume;
 import cbit.vcell.solvers.CartesianMesh;
 
 /**
- * The last rare data edges, refused locally (lead architect, 2026-12-16; supersedes CD-20): with every switch on, each
- * case below is a {@link DataAccessException} with its own message and no RPC call; with its switch off, it is RPC's, as
- * before. One sweep drives the facade through every case with every switch on and finds the RPC fake never called.
- * Each case's test fails on master, where the case went to RPC (or, for the D4 line scan of a nonspatial variable, failed
- * with a {@code RuntimeException} or a server {@code 400} instead of the D15/D16 refusal).
+ * The last rare data edges, refused locally (lead architect, 2026-12-16; supersedes CD-20): each case below is a
+ * {@link DataAccessException} with its own message, where it went to RPC before (or, for the D4 line scan of a
+ * nonspatial variable, failed with a {@code RuntimeException} or a server {@code 400} instead of the D15/D16 refusal).
+ * One sweep drives the facade through every case.
  */
 @Tag("Fast")
 @ResourceLock("arrowAllocator")
@@ -134,14 +132,8 @@ public class SimulationDataV2FacadeRareEdgesTest {
         Object on(SimulationDataV2Facade facade) throws Exception;
     }
 
-    /** The switch whose being off sends a case to RPC: the master switch (D5/D15/D13), or the case's group switch. */
-    enum Switch { MASTER, TIME_SERIES, VIEWER_DATA, NON_SPATIAL }
-
-    /**
-     * One rare edge: what v2 answers, the call, the message it is refused with, the RPC call it was before (and is with
-     * {@code off} off).
-     */
-    record Case(String name, Consumer<FakeV2> serve, Call call, String message, String rpcCall, Switch off) {
+    /** One rare edge: what v2 answers, the call, the message it is refused with. */
+    record Case(String name, Consumer<FakeV2> serve, Call call, String message) {
         @Override
         public String toString() {
             return name;
@@ -158,233 +150,113 @@ public class SimulationDataV2FacadeRareEdgesTest {
         cases.add(new Case("D5 unsupported-mesh", v2 -> {
             finiteVolume(v2);
             v2.mesh = req -> Reply.fail(SimulationDataV2FacadeTest.validation(MeshMapper.UNSUPPORTED_MESH));
-        }, f -> f.getMesh(SimulationDataV2FacadeTest.ID), SimulationDataV2Facade.UNSUPPORTED_MESH_REFUSED, "getMesh",
-                Switch.MASTER));
+        }, f -> f.getMesh(SimulationDataV2FacadeTest.ID), SimulationDataV2Facade.UNSUPPORTED_MESH_REFUSED));
         for (String v : List.of("contourV", "contourR")) {
             cases.add(new Case("D15 " + stored(v).kind().value(), SimulationDataV2FacadeRareEdgesTest::finiteVolume,
                     f -> f.getSimDataBlock(null, SimulationDataV2FacadeTest.ID, v, 0.5),
-                    SimulationDataV2Facade.refusedVariable(v, stored(v), false), "getSimDataBlock " + v, Switch.MASTER));
+                    SimulationDataV2Facade.refusedVariable(v, stored(v), false)));
         }
         // the rest of D15's RPC residuals (kinds outside FIELD_KINDS, post-processing functions of another kind)
         for (String v : List.of("newKind", "ppFn")) {
             cases.add(new Case("D15 " + v, SimulationDataV2FacadeRareEdgesTest::finiteVolume,
                     f -> f.getSimDataBlock(null, SimulationDataV2FacadeTest.ID, v, 0.5),
-                    SimulationDataV2Facade.refusedVariable(v, stored(v), false), "getSimDataBlock " + v, Switch.MASTER));
+                    SimulationDataV2Facade.refusedVariable(v, stored(v), false)));
         }
         DatasetVariable fdPostProcessing = SimulationDataV2FacadeTest.variable("pp", VariableKind.POST_PROCESSING, null);
         cases.add(new Case("D15 field data post-processing variable",
                 v2 -> v2.fdInfo = req -> Reply.ok(fieldDataInfo(ResultsFormat.FINITE_VOLUME, MeshKind.CARTESIAN,
                         List.of(fdPostProcessing)), TAG),
                 f -> f.getSimDataBlock(null, SimulationDataV2FacadeTest.FD, "pp", 0.5),
-                SimulationDataV2Facade.refusedVariable("pp", fdPostProcessing, true), "getSimDataBlock pp", Switch.MASTER));
+                SimulationDataV2Facade.refusedVariable("pp", fdPostProcessing, true)));
         // 2. D5 of a mesh kind other than cartesian or moving-boundary, and of field data made from Chombo results
         for (MeshKind kind : List.of(MeshKind.UNKNOWN)) {
             cases.add(new Case("D5 a mesh of a kind this client does not know",
                     v2 -> v2.info = req -> Reply.ok(info(ResultsFormat.FINITE_VOLUME, kind, VARIABLES), TAG),
-                    f -> f.getMesh(SimulationDataV2FacadeTest.ID), SimulationDataV2Facade.refusedMeshKind(kind), "getMesh",
-                    Switch.MASTER));
+                    f -> f.getMesh(SimulationDataV2FacadeTest.ID), SimulationDataV2Facade.refusedMeshKind(kind)));
         }
         cases.add(new Case("D5 Chombo field data",
                 v2 -> v2.fdInfo = req -> Reply.ok(fieldDataInfo(ResultsFormat.CHOMBO, MeshKind.CHOMBO, List.of()), TAG),
-                f -> f.getMesh(SimulationDataV2FacadeTest.FD), SimulationDataV2Facade.CHOMBO_FIELD_DATA_MESH_REFUSED,
-                "getMesh", Switch.MASTER));
+                f -> f.getMesh(SimulationDataV2FacadeTest.FD), SimulationDataV2Facade.CHOMBO_FIELD_DATA_MESH_REFUSED));
         // 3. a results format this client does not know: D5, D15, D13, D16, D4
         cases.add(new Case("D5 unknown format", v2 -> format(v2, ResultsFormat.UNKNOWN),
                 f -> f.getMesh(SimulationDataV2FacadeTest.ID),
-                SimulationDataV2Facade.refusedUnknownFormat(SimulationDataV2Facade.MESH_OF_THESE_RESULTS), "getMesh",
-                Switch.MASTER));
+                SimulationDataV2Facade.refusedUnknownFormat(SimulationDataV2Facade.MESH_OF_THESE_RESULTS)));
         cases.add(new Case("D15 unknown format", v2 -> format(v2, ResultsFormat.UNKNOWN),
                 f -> f.getSimDataBlock(null, SimulationDataV2FacadeTest.ID, "C", 0.5),
-                SimulationDataV2Facade.refusedUnknownFormat(SimulationDataV2Facade.FIELD_VALUES_OF_THESE_RESULTS),
-                "getSimDataBlock C", Switch.MASTER));
+                SimulationDataV2Facade.refusedUnknownFormat(SimulationDataV2Facade.FIELD_VALUES_OF_THESE_RESULTS)));
         cases.add(new Case("D13 unknown format", v2 -> format(v2, ResultsFormat.UNKNOWN),
                 f -> f.getParticleDataBlock(SimulationDataV2FacadeTest.ID, 0.5),
-                SimulationDataV2Facade.refusedUnknownFormat(SimulationDataV2Facade.PARTICLES_OF_THESE_RESULTS),
-                "getParticleDataBlock", Switch.MASTER));
+                SimulationDataV2Facade.refusedUnknownFormat(SimulationDataV2Facade.PARTICLES_OF_THESE_RESULTS)));
         // D16 and D4 of every format v2 has no time series of: unknown, and COMSOL and non-spatial (G5 "other formats")
         for (ResultsFormat format : List.of(ResultsFormat.UNKNOWN, ResultsFormat.COMSOL, ResultsFormat.NONSPATIAL)) {
             cases.add(new Case("D16 " + format.value() + " format", v2 -> format(v2, format),
                     f -> f.getTimeSeriesValues(null, SimulationDataV2FacadeTest.ID, series("C", null)),
-                    SimulationDataV2Facade.refusedSeriesFormat(format, SimulationDataV2Facade.TIME_SERIES_OF_THESE_RESULTS),
-                    "getTimeSeriesValues", Switch.TIME_SERIES));
+                    SimulationDataV2Facade.refusedSeriesFormat(format, SimulationDataV2Facade.TIME_SERIES_OF_THESE_RESULTS)));
             cases.add(new Case("D4 " + format.value() + " format", v2 -> format(v2, format),
                     f -> f.getLineScan(null, SimulationDataV2FacadeTest.ID, "C", 0.5, crossingLine(VariableType.VOLUME)),
-                    SimulationDataV2Facade.refusedSeriesFormat(format, SimulationDataV2Facade.LINE_SCANS_OF_THESE_RESULTS),
-                    "getLineScan C", Switch.TIME_SERIES));
+                    SimulationDataV2Facade.refusedSeriesFormat(format, SimulationDataV2Facade.LINE_SCANS_OF_THESE_RESULTS)));
         }
         // 4. crossings on a volume-region variable: served from v2, unadjusted (option A; tests below)
         cases.add(new Case("D4 a contour selection", SimulationDataV2FacadeRareEdgesTest::finiteVolume,
                 f -> f.getLineScan(null, SimulationDataV2FacadeTest.ID, "C", 0.5, contour()),
-                SimulationDataV2Facade.CONTOUR_SELECTION_REFUSED, "getLineScan C", Switch.TIME_SERIES));
+                SimulationDataV2Facade.CONTOUR_SELECTION_REFUSED));
         // 5. point functions (D15), and D4 line scans of a nonspatial (or undetermined) variable
         cases.add(new Case("D15 a point function", SimulationDataV2FacadeRareEdgesTest::finiteVolume,
                 f -> f.getSimDataBlock(null, SimulationDataV2FacadeTest.ID, "posFn", 0.5),
-                SimulationDataV2Facade.refusedVariable("posFn", stored("posFn"), false), "getSimDataBlock posFn",
-                Switch.MASTER));
+                SimulationDataV2Facade.refusedVariable("posFn", stored("posFn"), false)));
         for (String v : List.of("nsV", "undV")) {
             cases.add(new Case("D4 a " + stored(v).kind().value() + " variable", SimulationDataV2FacadeRareEdgesTest::finiteVolume,
                     f -> f.getLineScan(null, SimulationDataV2FacadeTest.ID, v, 0.5, crossingLine(VariableType.VOLUME)),
-                    SimulationDataV2Facade.refusedKind(v, stored(v).kind()), "getLineScan " + v, Switch.TIME_SERIES));
+                    SimulationDataV2Facade.refusedKind(v, stored(v).kind())));
         }
         // field data with the 3D viewer data or non-spatial group on (no endpoints under {fd}; review of this change)
         org.vcell.util.document.ExternalDataIdentifier fd = SimulationDataV2FacadeTest.FD;
         String viewer = SimulationDataV2Facade.FIELD_DATA_VIEWER_DATA_REFUSED;
-        cases.add(new Case("D23 field data", v2 -> { }, f -> f.getVtuVarInfos(null, fd), viewer, "getVtuVarInfos",
-                Switch.VIEWER_DATA));
-        cases.add(new Case("D21 field data", v2 -> { }, f -> f.getEmptyVtuMeshFiles(fd, 0), viewer,
-                "getEmptyVtuMeshFiles", Switch.VIEWER_DATA));
-        cases.add(new Case("D22 field data", v2 -> { }, f -> f.getVtuMeshData(null, fd, null, 0.5), viewer,
-                "getVtuMeshData", Switch.VIEWER_DATA));
-        cases.add(new Case("D9 field data", v2 -> { }, f -> f.getFenicsBundleFile(fd, "a"), viewer,
-                "getFenicsBundleFile", Switch.VIEWER_DATA));
-        cases.add(new Case("D12 field data", v2 -> { }, f -> f.getFenicsBundleFiles(fd, new String[]{"a"}), viewer,
-                "getFenicsBundleFiles", Switch.VIEWER_DATA));
+        cases.add(new Case("D23 field data", v2 -> { }, f -> f.getVtuVarInfos(null, fd), viewer));
+        cases.add(new Case("D21 field data", v2 -> { }, f -> f.getEmptyVtuMeshFiles(fd, 0), viewer));
+        cases.add(new Case("D22 field data", v2 -> { }, f -> f.getVtuMeshData(null, fd, null, 0.5), viewer));
+        cases.add(new Case("D9 field data", v2 -> { }, f -> f.getFenicsBundleFile(fd, "a"), viewer));
+        cases.add(new Case("D12 field data", v2 -> { }, f -> f.getFenicsBundleFiles(fd, new String[]{"a"}), viewer));
         cases.add(new Case("D11 field data", v2 -> { },
-                f -> f.getFenicsBundleSamples(fd, new String[]{"a"}, new int[]{0}, new int[]{0}), viewer,
-                "getFenicsBundleSamples", Switch.VIEWER_DATA));
+                f -> f.getFenicsBundleSamples(fd, new String[]{"a"}, new int[]{0}, new int[]{0}), viewer));
         cases.add(new Case("D10 field data", v2 -> { },
                 f -> f.getFenicsBundleLocatedSamples(fd, "m", "c", new String[0], new double[3], false, new int[]{0}),
-                viewer, "getFenicsBundleLocatedSamples", Switch.VIEWER_DATA));
+                viewer));
         String nonSpatial = SimulationDataV2Facade.FIELD_DATA_NON_SPATIAL_REFUSED;
-        cases.add(new Case("D6 field data", v2 -> { }, f -> f.getODEData(fd), nonSpatial, "getODEData", Switch.NON_SPATIAL));
-        cases.add(new Case("D7 field data", v2 -> { }, f -> f.getLangevinBatchResultSet(fd), nonSpatial,
-                "getLangevinBatchResultSet", Switch.NON_SPATIAL));
-        cases.add(new Case("D25 field data", v2 -> { }, f -> f.getNFSimMolecularConfigurations(fd), nonSpatial,
-                "getNFSimMolecularConfigurations", Switch.NON_SPATIAL));
-        cases.add(new Case("D8 field data", v2 -> { }, f -> f.getLangevinTrajectory(fd), nonSpatial,
-                "getLangevinTrajectory", Switch.NON_SPATIAL));
+        cases.add(new Case("D6 field data", v2 -> { }, f -> f.getODEData(fd), nonSpatial));
+        cases.add(new Case("D7 field data", v2 -> { }, f -> f.getLangevinBatchResultSet(fd), nonSpatial));
+        cases.add(new Case("D25 field data", v2 -> { }, f -> f.getNFSimMolecularConfigurations(fd), nonSpatial));
+        cases.add(new Case("D8 field data", v2 -> { }, f -> f.getLangevinTrajectory(fd), nonSpatial));
         return cases.stream();
-    }
-
-    /** {@link FakeRpc}, recording the 3D viewer data and non-spatial calls too (its defaults throw). */
-    static class Rpc extends FakeRpc {
-        private Object record(String call) {
-            calls.add(call);
-            return null;
-        }
-
-        @Override
-        public org.vcell.vis.io.VtuVarInfo[] getVtuVarInfos(cbit.vcell.simdata.OutputContext oc,
-                org.vcell.util.document.VCDataIdentifier id) {
-            return (org.vcell.vis.io.VtuVarInfo[]) record("getVtuVarInfos");
-        }
-
-        @Override
-        public org.vcell.vis.io.VtuFileContainer getEmptyVtuMeshFiles(org.vcell.util.document.VCDataIdentifier id, int t) {
-            return (org.vcell.vis.io.VtuFileContainer) record("getEmptyVtuMeshFiles");
-        }
-
-        @Override
-        public double[] getVtuMeshData(cbit.vcell.simdata.OutputContext oc, org.vcell.util.document.VCDataIdentifier id,
-                org.vcell.vis.io.VtuVarInfo v, double time) {
-            return (double[]) record("getVtuMeshData");
-        }
-
-        @Override
-        public byte[] getFenicsBundleFile(org.vcell.util.document.VCDataIdentifier id, String path) {
-            return (byte[]) record("getFenicsBundleFile");
-        }
-
-        @Override
-        public byte[][] getFenicsBundleFiles(org.vcell.util.document.VCDataIdentifier id, String[] paths) {
-            return (byte[][]) record("getFenicsBundleFiles");
-        }
-
-        @Override
-        public org.vcell.solver.fenics.FenicsSamples getFenicsBundleSamples(org.vcell.util.document.VCDataIdentifier id,
-                String[] arrayPaths, int[] indices, int[] rows) {
-            return (org.vcell.solver.fenics.FenicsSamples) record("getFenicsBundleSamples");
-        }
-
-        @Override
-        public org.vcell.solver.fenics.FenicsLocatedSamples getFenicsBundleLocatedSamples(
-                org.vcell.util.document.VCDataIdentifier id, String meshPath, String coordsPath, String[] arrayPaths,
-                double[] points, boolean snap, int[] rows) {
-            return (org.vcell.solver.fenics.FenicsLocatedSamples) record("getFenicsBundleLocatedSamples");
-        }
-
-        @Override
-        public cbit.vcell.solver.ode.ODESimData getODEData(org.vcell.util.document.VCDataIdentifier id) {
-            return (cbit.vcell.solver.ode.ODESimData) record("getODEData");
-        }
-
-        @Override
-        public cbit.vcell.simdata.LangevinBatchResultSet getLangevinBatchResultSet(org.vcell.util.document.VCDataIdentifier id) {
-            return (cbit.vcell.simdata.LangevinBatchResultSet) record("getLangevinBatchResultSet");
-        }
-
-        @Override
-        public org.vcell.solver.nfsim.NFSimMolecularConfigurations getNFSimMolecularConfigurations(
-                org.vcell.util.document.VCDataIdentifier id) {
-            return (org.vcell.solver.nfsim.NFSimMolecularConfigurations) record("getNFSimMolecularConfigurations");
-        }
-
-        @Override
-        public cbit.vcell.simdata.SpringSaladTrajectory getLangevinTrajectory(org.vcell.util.document.VCDataIdentifier id) {
-            return (cbit.vcell.simdata.SpringSaladTrajectory) record("getLangevinTrajectory");
-        }
     }
 
     final AtomicLong now = new AtomicLong(1_000_000);
 
-    /** The facade with every switch on (master, 3D viewer data, non-spatial, time series), Arrow available. */
-    SimulationDataV2Facade everySwitchOn(FakeRpc rpc, FakeV2 v2) {
-        SimulationDataV2Facade f = new SimulationDataV2Facade(rpc, v2, () -> true, () -> true, () -> true, () -> true, now::get);
-        f.setTimeSeriesEnabledForTesting(() -> true);
-        return f;
+    /** The facade, Arrow available. */
+    SimulationDataV2Facade facade(FakeV2 v2) {
+        return new SimulationDataV2Facade(v2, () -> true, now::get);
     }
 
     // ------------------------------------------------------------------ tests
 
-    /** Each case: refused with its message, no RPC call. */
+    /** Each case: refused with its message. */
     @ParameterizedTest(name = "{0}")
     @MethodSource("cases")
-    public void refusedWithItsMessageAndNoRpcCall(Case c) {
-        Rpc rpc = new Rpc();
+    public void refusedWithItsMessage(Case c) {
         FakeV2 v2 = new FakeV2();
         c.serve().accept(v2);
-        SimulationDataV2Facade f = everySwitchOn(rpc, v2);
+        SimulationDataV2Facade f = facade(v2);
         DataAccessException e = assertThrows(DataAccessException.class, () -> c.call().on(f), c.name());
         assertEquals(c.message(), e.getMessage(), c.name());
-        assertEquals(List.of(), rpc.calls, c.name() + ": no RPC call");
     }
 
-    /** Each case with its switch off: the RPC call, as on master, and no v2 request. */
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("cases")
-    public void withItsSwitchOffItIsRpcAsBefore(Case c) throws Exception {
-        Rpc rpc = new Rpc();
-        FakeV2 v2 = new FakeV2();
-        c.serve().accept(v2);
-        boolean master = c.off() != Switch.MASTER;
-        boolean viewer = c.off() != Switch.VIEWER_DATA;
-        boolean nonSpatial = c.off() != Switch.NON_SPATIAL;
-        SimulationDataV2Facade f = new SimulationDataV2Facade(rpc, v2, () -> true, () -> master, () -> viewer,
-                () -> nonSpatial, now::get);
-        f.setTimeSeriesEnabledForTesting(() -> c.off() != Switch.TIME_SERIES);
-        c.call().on(f);
-        assertEquals(List.of(c.rpcCall()), rpc.calls, c.name());
-        assertEquals(List.of(), v2.requests, c.name() + ": no v2 request");
-        if (c.off() != Switch.MASTER) {
-            // and with the master switch off too
-            Rpc rpc2 = new Rpc();
-            FakeV2 v22 = new FakeV2();
-            c.serve().accept(v22);
-            SimulationDataV2Facade g = new SimulationDataV2Facade(rpc2, v22, () -> true, () -> false, () -> true,
-                    () -> true, now::get);
-            g.setTimeSeriesEnabledForTesting(() -> true);
-            c.call().on(g);
-            assertEquals(List.of(c.rpcCall()), rpc2.calls, c.name() + ", master switch off");
-        }
-    }
-
-    /** The finite volume result with every switch on, its v2 time series answering 100 * index + time index. */
-    SimulationDataV2Facade servedRegion(Rpc rpc, FakeV2 v2) {
+    /** The finite volume result, its v2 time series answering 100 * index + time index. */
+    SimulationDataV2Facade servedRegion(FakeV2 v2) {
         finiteVolume(v2);
         SimulationDataV2FacadeTest t = new SimulationDataV2FacadeTest();
         t.serveTimeSeries();
         v2.timeSeries = t.v2.timeSeries;
-        return everySwitchOn(rpc, v2);
+        return facade(v2);
     }
 
     /**
@@ -394,9 +266,8 @@ public class SimulationDataV2FacadeRareEdgesTest {
      */
     @Test
     public void aKymographOfAVolumeRegionVariableAcrossAMembraneIsItsRegionValues() throws Exception {
-        Rpc rpc = new Rpc();
         FakeV2 v2 = new FakeV2();
-        SimulationDataV2Facade f = servedRegion(rpc, v2);
+        SimulationDataV2Facade f = servedRegion(v2);
         org.vcell.util.document.TSJobResultsNoStats r = (org.vcell.util.document.TSJobResultsNoStats)
                 f.getTimeSeriesValues(null, SimulationDataV2FacadeTest.ID, series("R", new int[][]{{-1, 0}}));
         org.junit.jupiter.api.Assertions.assertArrayEquals(
@@ -404,7 +275,6 @@ public class SimulationDataV2FacadeRareEdgesTest {
         org.vcell.api.dto.data.TimeSeriesQuery q = (org.vcell.api.dto.data.TimeSeriesQuery) v2.timeSeriesQueries.get(0);
         org.junit.jupiter.api.Assertions.assertNull(
                 ((org.vcell.api.dto.data.IndexPoints) q.series().get(0).points()).crossingMembraneIndices());
-        assertEquals(List.of(), rpc.calls);
     }
 
     /**
@@ -413,7 +283,6 @@ public class SimulationDataV2FacadeRareEdgesTest {
      */
     @Test
     public void aLineScanOfAVolumeRegionVariableAcrossAMembraneIsItsRegionValues() throws Exception {
-        Rpc rpc = new Rpc();
         FakeV2 v2 = new FakeV2();
         finiteVolume(v2);
         v2.timeSeries = q -> {
@@ -425,7 +294,7 @@ public class SimulationDataV2FacadeRareEdgesTest {
         SpatialSelectionVolume line = crossingLine(VariableType.VOLUME_REGION);
         line.setMesh(SimulationDataV2FacadeTest.mesh());
         SpatialSelection.SSHelper h = line.getIndexSamples(0.0, 1.0);
-        cbit.plot.PlotData plot = everySwitchOn(rpc, v2).getLineScan(null, SimulationDataV2FacadeTest.ID, "R", 0.5,
+        cbit.plot.PlotData plot = facade(v2).getLineScan(null, SimulationDataV2FacadeTest.ID, "R", 0.5,
                 crossingLine(VariableType.VOLUME_REGION));
         org.vcell.api.dto.data.LineScanQuery q = (org.vcell.api.dto.data.LineScanQuery) v2.timeSeriesQueries.get(0);
         assertEquals(Arrays.stream(h.getSampledIndexes()).boxed().toList(), q.samples().indices(), "region indexes");
@@ -433,7 +302,6 @@ public class SimulationDataV2FacadeRareEdgesTest {
         org.junit.jupiter.api.Assertions.assertArrayEquals(Arrays.stream(h.getSampledIndexes()).mapToDouble(i -> 10.0 * i)
                 .toArray(), plot.getDependent());
         org.junit.jupiter.api.Assertions.assertArrayEquals(h.getWorldCoordinateLengths(), plot.getIndependent());
-        assertEquals(List.of(), rpc.calls);
     }
 
     /** The precondition of the crossing cases: the line does cross a membrane of the mesh. */
@@ -444,33 +312,18 @@ public class SimulationDataV2FacadeRareEdgesTest {
                 Arrays.toString(h.getMembraneIndexesInOut()));
     }
 
-    /**
-     * The sweep: one facade per dataset with every switch on, driven through every case above, never calls RPC; each
-     * call is a refusal. Negative control: the same facade with the master switch off makes the RPC calls.
-     */
+    /** The sweep: one facade per dataset, driven through every case above; each call is a refusal. */
     @Test
-    public void withEverySwitchOnNoCaseReachesRpc() throws Exception {
-        Rpc rpc = new Rpc();
+    public void everyCaseIsRefused() throws Exception {
         List<String> refused = new ArrayList<>();
         for (Case c : cases().toList()) {
             FakeV2 v2 = new FakeV2();
             c.serve().accept(v2);
-            SimulationDataV2Facade f = everySwitchOn(rpc, v2);
+            SimulationDataV2Facade f = facade(v2);
             DataAccessException e = assertThrows(DataAccessException.class, () -> c.call().on(f), c.name());
             assertFalse(e.getMessage().contains("RPC") || e.getMessage().contains("/api/"), c.name() + ": " + e.getMessage());
             refused.add(c.name());
         }
-        assertEquals(List.of(), rpc.calls, "with every switch on, no case reaches RPC");
         assertEquals(cases().count(), refused.size());
-
-        Rpc control = new Rpc();
-        for (Case c : cases().toList()) {
-            FakeV2 v2 = new FakeV2();
-            c.serve().accept(v2);
-            SimulationDataV2Facade f = new SimulationDataV2Facade(control, v2, () -> true, () -> false, () -> true,
-                    () -> true, now::get);
-            c.call().on(f);
-        }
-        assertEquals(cases().map(Case::rpcCall).toList(), control.calls, "control: the master switch off is RPC's");
     }
 }
