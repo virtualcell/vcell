@@ -21,7 +21,14 @@ public class URIUtil {
 	}
 	
 	public static String unRelativizeURI(String uri, String baseURI) {
-		return !isAbsoluteURI(uri) ? (baseURI + uri) : uri;				
+		if(URIUtil.isAbsoluteURI(uri)) {
+			return uri;
+		}
+		// a fragment reference ("#X") replaces the base's own fragment (RFC 3986 section 5.2.2)
+		if(uri.startsWith("#")) {
+			return URIUtil.stripFragment(baseURI) + uri;
+		}
+		return baseURI + uri;
 	}
 	
 	public static String abbreviateURI(String uri, String baseURI) {
@@ -29,7 +36,14 @@ public class URIUtil {
 	}
 	
 	public static String unAbbreviateURI(String uri, String baseURI) {
-		return !isAbsoluteURI(uri) ? (baseURI + "#" + uri) : uri;		
+		// rdf:ID="X" names the base without its fragment, plus "#X" (RDF/XML syntax, section 2.14).
+		// Reactome's xml:base ends in "#", so appending to it whole made IDs like "...5683177##Protein1".
+		return !URIUtil.isAbsoluteURI(uri) ? (URIUtil.stripFragment(baseURI) + "#" + uri) : uri;
+	}
+
+	public static String stripFragment(String uri) {
+		int iSharp = uri.indexOf('#');
+		return 0 <= iSharp ? uri.substring(0, iSharp) : uri;
 	}
 
 	// the algorithm is taken from OpenRDF Sesame

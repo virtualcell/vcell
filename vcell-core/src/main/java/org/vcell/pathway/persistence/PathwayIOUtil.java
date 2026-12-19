@@ -10,8 +10,6 @@
 
 package org.vcell.pathway.persistence;
 
-import java.util.List;
-
 import org.jdom2.Document;
 import org.jdom2.Element;
 import org.jdom2.Namespace;
@@ -22,30 +20,41 @@ import org.vcell.util.ClientTaskStatusSupport;
 
 public class PathwayIOUtil {
 
+	public static final String BIOPAX_LEVEL2_NAMESPACE_URI = "http://www.biopax.org/release/biopax-level2.owl#";
+
+	/**
+	 * Reads a BioPAX document. Level 3 is the default; the Level 2 reader is used only when the document
+	 * declares the Level 2 namespace, as files saved from older databases do (no source VCell downloads
+	 * from still serves Level 2: Reactome's Level 2 exporter answers 404 since late 2026).
+	 */
 	public static PathwayModel extractPathwayFromJDOM(Document jdomDocument, RDFXMLContext context, 
 			ClientTaskStatusSupport statusSupport) {
-		PathwayModel pathwayModel = null;
+		PathwayModel pathwayModel;
 		Element rootElement = jdomDocument.getRootElement();
-		@SuppressWarnings("unchecked")
-		List<Namespace> namespaces = rootElement.getAdditionalNamespaces();
-		boolean itIsLevel3 = false;
-		for(Namespace namespace : namespaces) {
-			if(namespace != null && namespace.getURI() != null && namespace.getURI().equals(BioPAX3.ns.uri)) {
-				itIsLevel3 = true;
-				break;
-			}
-		}
-		if(itIsLevel3) {
-			PathwayReaderBiopax3 pathwayReader = new PathwayReaderBiopax3(context);
-			pathwayModel = pathwayReader.parse(rootElement,true);
-		} else {		// if it's not level3 we assume it to be level2
-		// TODO: once biopax version3 becomes dominant change the code to use that as the default
+		if(PathwayIOUtil.isBiopaxLevel2(rootElement)) {
 			PathwayReader pathwayReader = new PathwayReader(context);
 			pathwayModel = pathwayReader.parse(rootElement, statusSupport);
+		} else {
+			PathwayReaderBiopax3 pathwayReader = new PathwayReaderBiopax3(context);
+			pathwayModel = pathwayReader.parse(rootElement, true);
 		}
 		pathwayModel.reconcileReferences(statusSupport);
 		pathwayModel.refreshParentMap();
 		return pathwayModel;
+	}
+
+	/** True when the root declares the BioPAX Level 2 namespace and not the Level 3 one. */
+	public static boolean isBiopaxLevel2(Element rootElement) {
+		boolean declaresLevel2 = false;
+		for(Namespace namespace : rootElement.getNamespacesInScope()) {
+			if(BioPAX3.ns.uri.equals(namespace.getURI())) {
+				return false;
+			}
+			if(PathwayIOUtil.BIOPAX_LEVEL2_NAMESPACE_URI.equals(namespace.getURI())) {
+				declaresLevel2 = true;
+			}
+		}
+		return declaresLevel2;
 	}
 	
 }
