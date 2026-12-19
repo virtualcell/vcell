@@ -179,6 +179,10 @@ PATH, so the **intended pinned singularity version is NOT being loaded**. Latent
 config breakage; not the latency cause, but should be fixed (it means an
 unmanaged singularity build is running the workload).
 
+_2026-12-18:_ the init script is now a setting, `VCELL_SLURM_MODULES_INIT` (`SlurmProxy.writeModuleSetup`). The
+new cluster (slurm26, which mantis-040 joined) has no system `singularity`, so there the broken path made every job
+exit 127.
+
 ## Conclusion
 
 The monitor warning is a **symptom of per-job Singularity container-launch

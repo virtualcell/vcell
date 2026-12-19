@@ -268,6 +268,45 @@ public class SlurmProxyTest {
 		Assertions.assertEquals(expectedSlurmScript.trim(), slurmScript.trim());
 	}
 
+	/** The CVODE fixture's script, with the module settings the caller has set. */
+	private String cvodeScript() throws IOException, XmlParseException, ExpressionException {
+		String[] command = new String[] { "/usr/local/app/localsolvers/linux64/SundialsSolverStandalone_x64",
+				"/share/apps/vcell3/users/schaff/SimID_274630682_0_.cvodeInput",
+				"/share/apps/vcell3/users/schaff/SimID_274630682_0_.ida", "-tid", "0" };
+		return createScriptForNativeSolvers("slurm_fixtures/cvode/SimID_274630682_0__0.simtask.xml", command, "V_REL_274630682_0_0");
+	}
+
+	@Test
+	public void testModulesInitConfigured() throws IOException, XmlParseException, ExpressionException {
+		// the new cluster's nodes keep environment modules under /usr/share/modules, not /usr/share/Modules
+		setProperty(PropertyLoader.slurm_modules_init, "/usr/share/modules/init/bash");
+		setProperty(PropertyLoader.slurm_singularity_module_name, "apptainer/1.4.4-gcc-11.4.0-znzbvwm");
+		String script = cvodeScript();
+		Assertions.assertTrue(script.contains("export MODULEPATH=/isg/shared/modulefiles:/tgcapps/modulefiles\n"
+				+ "source /usr/share/modules/init/bash\n"
+				+ "module load apptainer/1.4.4-gcc-11.4.0-znzbvwm\n"), script);
+		Assertions.assertFalse(script.contains("/usr/share/Modules/init/bash"), script);
+	}
+
+	@Test
+	public void testModulesInitEmptySkipsModules() throws IOException, XmlParseException, ExpressionException {
+		// a cluster with singularity already on the PATH: no MODULEPATH, no init script, no module load
+		setProperty(PropertyLoader.slurm_modules_init, "");
+		setProperty(PropertyLoader.slurm_singularity_module_name, "");
+		String script = cvodeScript();
+		Assertions.assertFalse(script.contains("MODULEPATH"), script);
+		Assertions.assertFalse(script.contains("init/bash"), script);
+		Assertions.assertFalse(script.contains("module load"), script);
+		Assertions.assertTrue(script.contains("singularity run --containall"), script);
+	}
+
+	@Test
+	public void testModulesInitUnsetKeepsTodaysScript() throws IOException, XmlParseException, ExpressionException {
+		// unset: today's path, so the dev and prod scripts do not change (every fixture above relies on it too)
+		Assertions.assertNull(System.getProperty(PropertyLoader.slurm_modules_init));
+		Assertions.assertTrue(cvodeScript().contains("source " + SlurmProxy.DEFAULT_MODULES_INIT + "\n"));
+	}
+
 	@Test
 	public void testSimJobScriptLangevin() throws IOException, XmlParseException, ExpressionException {
 		String simTaskResourcePath = "slurm_fixtures/langevin/SimID_274672135_0__0.simtask.xml";
@@ -354,6 +393,29 @@ public class SlurmProxyTest {
 		expectedSlurmScript = toUnixStyleText(expectedSlurmScript);
 
 		Assertions.assertEquals(expectedSlurmScript.trim(), actualSlurmScript.trim(), "Strings should be equal");
+	}
+
+	@Test
+	public void testLangevinBatchLoadsModulesBeforeTheSingularityCheck() throws IOException, XmlParseException, ExpressionException {
+		// the batch script stops when singularity is missing, so the module that provides it must come first
+		setProperty(PropertyLoader.slurm_modules_init, "/usr/share/modules/init/bash");
+		setProperty(PropertyLoader.slurm_singularity_module_name, "apptainer/1.4.4-gcc-11.4.0-znzbvwm");
+		setProperty(PropertyLoader.htc_vcellopt_apptainer_image, "oras://ghcr.io/virtualcell/vcell-opt_singularity:8.0.5.01");
+		setProperty(PropertyLoader.vcellSoftwareVersion, "Rel_Version_8.0.5_build_01");
+		setProperty(PropertyLoader.vcellServerIDProperty,"TEST2");
+		setProperty(PropertyLoader.jmsSimHostExternal, "k8s-wn-01.cam.uchc.edu");
+		setProperty(PropertyLoader.htc_vcellbatch_apptainer_image, "oras://ghcr.io/virtualcell/vcell-batch_singularity:8.0.5.01");
+		setProperty(PropertyLoader.slurm_langevin_maxNumConcurrentTasks, "4");
+		String[] command = new String[] { "/usr/local/app/localsolvers/linux64/langevin_x64", "simulate",
+				"--output-log=/share/apps/vcell3/users/danv/SimID_999999999_0_.log",
+				"--vc-send-status-config=/share/apps/vcell3/users/danv/SimID_999999999_0_.langevinMessagingConfig",
+				"/share/apps/vcell3/users/danv/SimID_999999999_0_.langevinInput", "0", "-tid", "0" };
+		String script = toUnixStyleText(createScriptForNativeSolvers("slurm_fixtures/langevin/SimID_999999999_0__0.simtask.xml",
+				command, "V_TEST2_999999999_0_0"));
+		int load = script.indexOf("module load apptainer/1.4.4-gcc-11.4.0-znzbvwm");
+		int check = script.indexOf("=== Singularity check ===");
+		Assertions.assertTrue(script.contains("source /usr/share/modules/init/bash\n"), script);
+		Assertions.assertTrue(load >= 0 && check > load, script);
 	}
 
 	@Test
