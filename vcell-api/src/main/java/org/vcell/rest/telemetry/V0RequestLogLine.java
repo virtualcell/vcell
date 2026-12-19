@@ -11,10 +11,9 @@ import org.apache.logging.log4j.Logger;
 import cbit.vcell.resource.ClientIdentification;
 
 /**
- * One structured log line per request to a non-RPC route of the legacy {@code /api/v0} service
+ * One structured log line per request to the legacy {@code /api/v0} service
  * (docs/api-v0-to-v1-migration-plan.md Phase 0 item 1): which route template, which method, for which
- * kind of caller and client version, the status and how long it took. RPC calls keep their own line
- * ({@code org.vcell.rest.rpc.RpcCallTelemetry}).
+ * kind of caller and client version, the status and how long it took.
  * <p>
  * The message and field names are those of vcell-rest's request line (docs/api-style-guide.md §7.1), so
  * one LogQL query counts both services. Only the route <em>template</em> is logged, never the raw path or

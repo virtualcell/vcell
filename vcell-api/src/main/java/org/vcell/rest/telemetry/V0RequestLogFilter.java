@@ -20,8 +20,8 @@ import cbit.vcell.resource.ClientIdentification;
 /**
  * Wraps the whole {@code /api/v0} service and writes one {@link V0RequestLogLine} per request, after the
  * request is handled. The route template comes from {@link RouteRecordingRouter}; the user comes from the
- * token verifiers ({@link #recordUser}), so logging costs no database call. Routes that log their own line
- * (the RPC endpoint) are left out.
+ * token verifiers ({@link #recordUser}), so logging costs no database call. Routes named as logging their own
+ * line are left out (none since the RPC endpoint was removed, plan §5.1.2 item 3, D-26).
  */
 public class V0RequestLogFilter extends Filter {
 

@@ -271,7 +271,7 @@ public class TestRestServerBlinov extends Restlet{
 		};
 	}
 	public static VCellApiApplication getVCellApiApplication() throws DataAccessException {
-		return new VCellApiApplication(getRestDatabaseService(), null, null, null, null, new Configuration(), null, null) {
+		return new VCellApiApplication(getRestDatabaseService(), null, null, new Configuration(), null, null) {
 			@Override
 			public Restlet createInboundRoot() {
 				// TODO Auto-generated method stub

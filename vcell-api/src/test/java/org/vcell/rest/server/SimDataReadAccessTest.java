@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
-import java.lang.reflect.Proxy;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.util.ArrayList;
@@ -31,14 +30,12 @@ import org.restlet.data.Preference;
 import org.restlet.data.Status;
 import org.vcell.rest.UserService;
 import org.vcell.rest.VCellApiApplication;
-import org.vcell.rest.rpc.RpcService;
 import org.vcell.util.DataAccessException;
 import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.User;
 import org.vcell.util.document.UserLoginInfo;
 import org.vcell.util.document.VCDataIdentifier;
 
-import cbit.vcell.message.VCMessagingService;
 import cbit.vcell.modeldb.ApiAccessToken;
 import cbit.vcell.modeldb.SimulationRep;
 import cbit.vcell.resource.PropertyLoader;
@@ -149,10 +146,8 @@ public class SimDataReadAccessTest {
 		previousPrefix = System.getProperty(PropertyLoader.vcellServerPrefixV0);
 		System.setProperty(PropertyLoader.vcellServerPrefixV0, "/api/v0");
 		File scripts = Files.createTempDirectory("v0-scripts").toFile();
-		RpcService noRpc = new RpcService((VCMessagingService) Proxy.newProxyInstance(VCMessagingService.class.getClassLoader(),
-				new Class<?>[]{VCMessagingService.class}, (proxy, m, args) -> null));   // no messaging in this test
 		VCellApiApplication app = new VCellApiApplication(new FakeRestDatabaseService(), new FakeUserService(),
-				noRpc, null, null, null, null, scripts);
+				null, null, null, scripts);
 		app.setContext(new Context());
 		root = app.createInboundRoot();
 		previousApplication = Application.getCurrent();

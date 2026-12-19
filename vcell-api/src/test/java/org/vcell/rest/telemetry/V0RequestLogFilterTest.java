@@ -248,14 +248,17 @@ public class V0RequestLogFilterTest {
 		assertEquals("503", onlyLine().get("http.response.status_code"));
 	}
 
-	/** The real v0 application is wired: a non-RPC route logs a line, the RPC route does not, /events is aggregated. */
+	/**
+	 * The real v0 application is wired: a route logs a line. The RPC, events and contact-us routes are gone (plan §5.1.2
+	 * item 3, D-26), so a request to one of them is answered 404 and logged like any other request.
+	 */
 	@Test
-	public void theV0ApplicationLogsNonRpcRoutes() throws Exception {
+	public void theV0ApplicationLogsEveryRoute() throws Exception {
 		String previous = System.getProperty(PropertyLoader.vcellServerPrefixV0);
 		System.setProperty(PropertyLoader.vcellServerPrefixV0, "/api/v0");
 		File scripts = Files.createTempDirectory("v0-scripts").toFile();
 		try {
-			VCellApiApplication app = new VCellApiApplication(null, null, null, null, null, null, null, scripts);
+			VCellApiApplication app = new VCellApiApplication(null, null, null, null, null, scripts);
 			app.setContext(new Context());
 			Restlet root = app.createInboundRoot();
 
@@ -265,19 +268,17 @@ public class V0RequestLogFilterTest {
 			} catch (RuntimeException expected) {
 				// no health service in this test; the line is still written
 			}
-			Request rpc = request(Method.POST, "/api/v0/rpc");
-			try {
-				root.handle(rpc, new Response(rpc));
-			} catch (RuntimeException expected) {
-				// no RPC service in this test
-			}
+			assertEquals("/api/v0/health", onlyLine().get("http.route"));
 
-			for (int i = 0; i < 2; i++) {
-				Request events = request(Method.GET, "/api/v0/events?beginTimestamp=0");
-				root.handle(events, new Response(events)); // answers 500 here (no event service), without throwing
+			for (String[] gone : new String[][]{{"POST", "/api/v0/rpc"}, {"GET", "/api/v0/events?beginTimestamp=0"},
+					{"POST", "/api/v0/contactus"}}) {
+				appender.events.clear();
+				Request request = request(Method.valueOf(gone[0]), gone[1]);
+				Response response = new Response(request);
+				root.handle(request, response);
+				assertEquals(404, response.getStatus().getCode(), gone[1]);
+				assertEquals("404", onlyLine().get("http.response.status_code"), gone[1]);
 			}
-
-			assertEquals("/api/v0/health", onlyLine().get("http.route"), "/events polls wait for their window");
 		} finally {
 			if (previous == null) {
 				System.clearProperty(PropertyLoader.vcellServerPrefixV0);
