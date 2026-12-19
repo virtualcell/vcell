@@ -11,7 +11,6 @@
 package org.vcell.api.messaging;
 
 import cbit.rmi.event.MessageEvent;
-import cbit.vcell.message.server.bootstrap.client.LocalSimulationControllerMessaging;
 import cbit.vcell.message.server.bootstrap.client.RemoteProxyException;
 import cbit.vcell.message.server.bootstrap.client.RpcSender;
 import cbit.vcell.mongodb.VCMongoMessage;
@@ -67,7 +66,6 @@ public SimulationController getSimulationController() {
 		// /api/v2 run control, status and job queries, with no capability check and no RPC fallback (run-control
 		// design §4.1, steps 8a and 8b; decision of 2026-12-02); the caller owns the jobs a v2 job query answers
 		simulationControllerMessaging = new SimulationControllerV2Facade(
-				new LocalSimulationControllerMessaging(getUserLoginInfo(), rpcSender),
 				SimulationRunsClient.of(vCellApiClient), () -> getUserLoginInfo().getUser());
 	}
 	return simulationControllerMessaging;

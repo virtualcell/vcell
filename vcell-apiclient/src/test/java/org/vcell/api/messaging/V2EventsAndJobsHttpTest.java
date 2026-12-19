@@ -183,8 +183,7 @@ public class V2EventsAndJobsHttpTest {
                 + "\"site\":\"REL\",\"document\":{\"bioModelId\":\"5\",\"bioModelName\":\"model\",\"applicationName\":\"app\"}}],"
                 + "\"nextCursor\":\"k2\"}");
         answer("GET /api/v2/users/me/simulation-jobs", 200, "{\"items\":[]}");
-        SimulationControllerV2Facade facade = new SimulationControllerV2Facade(new SimulationControllerV2FacadeTest.FakeRpc(),
-                client(), () -> OWNER, 0);
+        SimulationControllerV2Facade facade = new SimulationControllerV2Facade(client(), () -> OWNER, 0);
         SimpleJobStatusQuerySpec spec = SimulationControllerV2FacadeTest.dialogQuery(200);
         spec.submitLowMS = null;
         spec.submitHighMS = null;

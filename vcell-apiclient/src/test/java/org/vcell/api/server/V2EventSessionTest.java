@@ -159,7 +159,7 @@ public class V2EventSessionTest {
     };
 
     private final FakeEvents v2 = new FakeEvents();
-    private final SimulationControllerV2Facade facade = new SimulationControllerV2Facade(NO_RPC, v2, 0);
+    private final SimulationControllerV2Facade facade = new SimulationControllerV2Facade(v2, 0);
     private final V2EventSession session = new V2EventSession();
 
     @Test
@@ -290,7 +290,7 @@ public class V2EventSessionTest {
     @Test
     public void theFacadeIsToldWhichSimulationsHadJobEvents() {
         List<List<KeyValue>> heard = new ArrayList<>();
-        SimulationControllerV2Facade recording = new SimulationControllerV2Facade(NO_RPC, v2, 0) {
+        SimulationControllerV2Facade recording = new SimulationControllerV2Facade(v2, 0) {
             @Override
             public void jobEventsReceived(java.util.Collection<KeyValue> simulationKeys) {
                 heard.add(List.copyOf(simulationKeys));
@@ -339,7 +339,7 @@ public class V2EventSessionTest {
         v2.pages.add(new EventPage(List.of(), "head", false));
         session.poll(facade, OWNER);
         // a reconnect: a new connection, so a new facade, same user
-        SimulationControllerV2Facade reconnected = new SimulationControllerV2Facade(NO_RPC, v2, () -> null, 0);
+        SimulationControllerV2Facade reconnected = new SimulationControllerV2Facade(v2, () -> null, 0);
         v2.pages.add(new EventPage(List.of(), "c2", false));
         session.poll(reconnected, OWNER);
         assertEquals("events after=head", v2.calls.get(1));

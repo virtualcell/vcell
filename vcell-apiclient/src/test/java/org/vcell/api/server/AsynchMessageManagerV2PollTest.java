@@ -142,7 +142,7 @@ public class AsynchMessageManagerV2PollTest {
 
     private AsynchMessageManager pollingManager(String userName) {
         signedInAs = userName == null ? null : OWNER;
-        SimulationControllerV2Facade facade = new SimulationControllerV2Facade(V2EventSessionTest.NO_RPC, v2, 0);
+        SimulationControllerV2Facade facade = new SimulationControllerV2Facade(v2, 0);
         ClientJobManager jobManager = new ClientJobManager(null, () -> 0L) {
             @Override
             public void resyncSimulationStatuses() {
