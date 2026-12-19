@@ -17,6 +17,8 @@ import org.vcell.api.mapping.exports.ExportFormats;
 import org.vcell.api.mapping.exports.ExportRequestMapper;
 import org.vcell.restclient.ApiException;
 import org.vcell.util.DataAccessException;
+import cbit.vcell.client.server.SignInRequired;
+import cbit.vcell.client.server.SignInRequiredException;
 import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.User;
 
@@ -434,10 +436,15 @@ public final class ExportsV2Facade {
         return new ArrayList<>(started.keySet());
     }
 
-    /** A v2 failure as the export dialog shows it: {@code 401} asks to sign in; the rest as the data facade's. */
+    /**
+     * A v2 failure as the export dialog shows it: {@code 401} asks to sign in, with a {@link SignInRequiredException}
+     * among its causes so the dialog offers the Sign in button; the rest as the data facade's.
+     */
     static DataAccessException failure(ApiException e) {
         if (e.getCode() == 401) {
-            return new DataAccessException("Sign in to export.", e);
+            SignInRequiredException signIn = new SignInRequiredException(SignInRequired.EXPORT);
+            signIn.initCause(e);
+            return new DataAccessException(SignInRequired.EXPORT, signIn);
         }
         return SimulationDataV2Facade.failure("Export", e);
     }

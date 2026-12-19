@@ -15,6 +15,8 @@ import org.vcell.api.mapping.dictionary.ReactionSearchMapper;
 import org.vcell.api.mapping.dictionary.ReactionSourceMapper;
 import org.vcell.api.mapping.dictionary.SpeciesNameMatchesMapper;
 import org.vcell.restclient.ApiException;
+import cbit.vcell.client.server.SignInRequired;
+import cbit.vcell.client.server.SignInRequiredException;
 import org.vcell.util.DataAccessException;
 import org.vcell.util.document.KeyValue;
 
@@ -84,7 +86,7 @@ public final class DictionaryV2Facade {
         } catch (IllegalArgumentException e) {
             throw new DataAccessException("The dictionary search cannot be sent over API v2: " + e.getMessage(), e);
         } catch (ApiException e) {
-            throw DocumentFamiliesV2Facade.refused("the dictionary search", e);
+            throw refused("the dictionary search", e);
         }
     }
 
@@ -99,7 +101,7 @@ public final class DictionaryV2Facade {
         } catch (IllegalArgumentException e) {
             throw new DataAccessException("The reaction search cannot be read over API v2: " + e.getMessage(), e);
         } catch (ApiException e) {
-            throw DocumentFamiliesV2Facade.refused("the reaction search", e);
+            throw refused("the reaction search", e);
         }
     }
 
@@ -119,7 +121,7 @@ public final class DictionaryV2Facade {
                 }
             }
         } catch (ApiException e) {
-            throw DocumentFamiliesV2Facade.refused("the reactions' BioModels", e);
+            throw refused("the reactions' BioModels", e);
         }
         return all.isEmpty() ? null : all.toArray(new ReactionStepInfo[0]);
     }
@@ -129,7 +131,21 @@ public final class DictionaryV2Facade {
         try {
             return v2.getReactionModelVcml(reactionStepKey.toString());
         } catch (ApiException e) {
-            throw DocumentFamiliesV2Facade.refused("the reaction " + reactionStepKey, e);
+            throw refused("the reaction " + reactionStepKey, e);
         }
+    }
+
+    /**
+     * A refusal as the dictionary shows it: a {@code 401} (a session that is not signed in) asks to sign in, with a
+     * {@link SignInRequiredException} among its causes so the dialog offers the Sign in button; the rest as the
+     * documents facade's.
+     */
+    static DataAccessException refused(String what, ApiException e) {
+        if (e.getCode() == 401) {
+            SignInRequiredException signIn = new SignInRequiredException(SignInRequired.USE_FEATURE);
+            signIn.initCause(e);
+            return new DataAccessException(SignInRequired.USE_FEATURE, signIn);
+        }
+        return DocumentFamiliesV2Facade.refused(what, e);
     }
 }

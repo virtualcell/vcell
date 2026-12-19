@@ -103,6 +103,9 @@ public class DictionaryV2FacadeTest {
         @Override
         public String getReactionModelVcml(String reactionId) throws ApiException {
             v2Calls.add("model " + reactionId);
+            if (reactionId.equals("401")) {
+                throw new ApiException(401, "unauthorized");
+            }
             if (reactionId.equals("404")) {
                 throw new ApiException(404, "no", null, "{\"type\":\"/api/problems/not-found\",\"title\":\"Not found\","
                         + "\"status\":404,\"detail\":\"No reaction 404 that you can read.\"}");
@@ -177,6 +180,14 @@ public class DictionaryV2FacadeTest {
         DataAccessException e = assertThrows(DataAccessException.class,
                 () -> facade().getReactionStepAsModel(new KeyValue("404")));
         assertInstanceOf(ObjectNotFoundException.class, e);
+    }
+
+    @Test
+    public void signedOutAsksToSignInWithTheButton() {
+        DataAccessException e = assertThrows(DataAccessException.class,
+                () -> facade().getReactionStepAsModel(new KeyValue("401")));
+        assertEquals(cbit.vcell.client.server.SignInRequired.USE_FEATURE, e.getMessage());
+        assertInstanceOf(cbit.vcell.client.server.SignInRequiredException.class, e.getCause(), "the Sign in button");
     }
 
     @Test

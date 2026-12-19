@@ -14,6 +14,13 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+### Fixed
+- Desktop: exporting while not signed in shows "Sign in to export simulation results." with a Sign in button. Before,
+  the first attempt showed nothing at all (the refusal was only logged), and later ones said "Sign in to view these
+  results.". A dictionary search while not signed in asks to sign in, with the button, instead of showing a bare
+  "Authentication required". Any other export start failure is shown too, where it used to be only logged. Found by
+  the scripted desktop soak (#2638).
+
 ## [8.3.18.01] - 2026-12-19
 
 **Highlights.** The desktop no longer uses RPC or `/api/v0` at all: every feature goes through `/api/v1` and
