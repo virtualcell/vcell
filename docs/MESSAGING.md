@@ -79,7 +79,7 @@ This is the part that has caused real bugs, so it is worth stating plainly:
 | `RpcService` (vcell-api) | **one, shared by every HTTP request thread** | process lifetime, never closed |
 | `SimDataServer`, `DatabaseServer`, `HtcSimulationWorker` | one shared, handed to a `VCPooledQueueConsumer` | process lifetime |
 | `SimulationDispatcher` | several long-lived (dispatcher queue, client-status topic, sim monitor) | process lifetime |
-| `RestDatabaseService` | **a fresh session per request**, closed in `finally` / try-with-resources | one request |
+| `RestDatabaseService` | none since plan §5.1.2 (D-26): job status from the database, results in-process, v0 start/stop `410`. Before, **a fresh session per request** | — |
 | `ConsumerContextJms` | one per received message, handed to the listener | one message |
 
 Two rules follow, and violating either has produced an incident:
