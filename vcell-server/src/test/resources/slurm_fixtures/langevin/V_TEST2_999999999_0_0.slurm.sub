@@ -40,6 +40,9 @@ rm -f /share/apps/vcell3/users/${SIM_OWNER_NAME}/SimID_${SIM_KEY}_0_.functions
 rm -f /share/apps/vcell3/users/${SIM_OWNER_NAME}/SimID_${SIM_KEY}_0_.langevinInput
 rm -f /share/apps/vcell3/users/${SIM_OWNER_NAME}/SimID_${SIM_KEY}_0_.langevinMessagingConfig
 
+export MODULEPATH=/isg/shared/modulefiles:/tgcapps/modulefiles
+source /usr/share/Modules/init/bash
+module load singularity/vcell-3.10.0
 echo "=== Singularity check ==="
 if command -v singularity >/dev/null 2>&1; then
     echo "Singularity found at: $(command -v singularity)"
@@ -52,7 +55,6 @@ fi
 TMPDIR=/scratch/vcell
 if [ ! -e $TMPDIR ]; then mkdir -p $TMPDIR ; fi
 echo `hostname`
-export MODULEPATH=/isg/shared/modulefiles:/tgcapps/modulefiles
 export SINGULARITY_CACHEDIR=/share/apps/vcell3/singularity/cachdir
 export SINGULARITY_PULLFOLDER=/share/apps/vcell3/singularity/pullfolder
 

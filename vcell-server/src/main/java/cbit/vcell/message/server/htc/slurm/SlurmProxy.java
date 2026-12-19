@@ -719,6 +719,7 @@ public class SlurmProxy extends HtcProxy {
 		String singularityPullfolder = PropertyLoader.getRequiredProperty(PropertyLoader.slurm_singularity_pullfolder);
 		String singularityModuleName = PropertyLoader.getRequiredProperty(PropertyLoader.slurm_singularity_module_name);
 
+		writeModuleSetup(lsb, PropertyLoader.getRequiredProperty(PropertyLoader.slurm_modules_init), singularityModuleName);
 		lsb.write("echo \"=== Singularity check ===\"");
 		lsb.write("if command -v singularity >/dev/null 2>&1; then");
 		lsb.write("    echo \"Singularity found at: $(command -v singularity)\"");
@@ -733,7 +734,6 @@ public class SlurmProxy extends HtcProxy {
 		lsb.write("TMPDIR=" + slurmTmpDir);
 		lsb.write("if [ ! -e $TMPDIR ]; then mkdir -p $TMPDIR ; fi");
 		lsb.write("echo `hostname`");
-		lsb.write("export MODULEPATH=/isg/shared/modulefiles:/tgcapps/modulefiles");
 		lsb.write("export SINGULARITY_CACHEDIR=" + singularityCachedir);
 		lsb.write("export SINGULARITY_PULLFOLDER=" + singularityPullfolder);
 		lsb.write("");
@@ -1095,6 +1095,21 @@ public class SlurmProxy extends HtcProxy {
 	}
 
 
+	/**
+	 * The lines that put {@code singularity} on a job's PATH through the cluster's environment modules: the
+	 * {@code MODULEPATH} and the init script when {@code modulesInit} is not empty, then {@code module load} when
+	 * {@code moduleName} is not empty. Both empty write nothing, for a node with {@code singularity} already on the PATH.
+	 */
+	static void writeModuleSetup(LineStringBuilder lsb, String modulesInit, String moduleName) {
+		if (!modulesInit.isEmpty()) {
+			lsb.write("export MODULEPATH=/isg/shared/modulefiles:/tgcapps/modulefiles");
+			lsb.write("source " + modulesInit);
+		}
+		if (!moduleName.isEmpty()) {
+			lsb.write("module load " + moduleName);
+		}
+	}
+
 	private void slurmInitSingularity(LineStringBuilder lsb,
 				  String solverSifPath, Optional<String> batchSifPath, List<SingularityBinding> bindings,
 				  String slurm_tmpdir, String slurm_singularity_cachedir, String slurm_singularity_pullfolder,
@@ -1106,9 +1121,7 @@ public class SlurmProxy extends HtcProxy {
 		// Initialize Singularity
 		//
 		lsb.write("echo `hostname`");
-		lsb.write("export MODULEPATH=/isg/shared/modulefiles:/tgcapps/modulefiles");
-		lsb.write("source /usr/share/Modules/init/bash");
-		lsb.write("module load "+singularity_module_name);
+		writeModuleSetup(lsb, PropertyLoader.getRequiredProperty(PropertyLoader.slurm_modules_init), singularity_module_name);
 		lsb.write("export SINGULARITY_CACHEDIR="+slurm_singularity_cachedir);
 		lsb.write("export SINGULARITY_PULLFOLDER="+slurm_singularity_pullfolder);
 //		lsb.write("TEMP_DIRNAME=$(mktemp --directory --tmpdir=/local)");

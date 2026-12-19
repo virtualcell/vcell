@@ -179,6 +179,7 @@ services:
       - slurm_local_singularity_dir=${VCELL_SLURM_LOCAL_SINGULARITY_DIR}
       - slurm_central_singularity_dir=${VCELL_SLURM_CENTRAL_SINGULARITY_DIR}
       - slurm_singularity_module_name=${VCELL_SLURM_SINGULARITY_MODULE_NAME}
+      - VCELL_SLURM_MODULES_INIT=${VCELL_SLURM_MODULES_INIT}
       - simdatadir_archive_internal=${VCELL_SIMDATADIR_ARCHIVE_INTERNAL}
       - simdatadir_archive_external=${VCELL_SIMDATADIR_ARCHIVE_EXTERNAL}
 

@@ -144,6 +144,12 @@ public class PropertyLoader {
 	public static final String slurm_singularity_cachedir	= record("vcell.slurm.singularity.cachedir",ValueType.GEN);
 	public static final String slurm_singularity_pullfolder= record("vcell.slurm.singularity.pullfolder",ValueType.GEN);
 	public static final String slurm_singularity_module_name= record("vcell.slurm.singularity.module.name",ValueType.GEN);
+	/**
+	 * The environment-modules init script a SLURM job sources before {@link #slurm_singularity_module_name} is loaded
+	 * (env {@code VCELL_SLURM_MODULES_INIT}), e.g. {@code /usr/share/Modules/init/bash}. Required, like the module name;
+	 * empty: the job sets no {@code MODULEPATH} and sources nothing.
+	 */
+	public static final String slurm_modules_init			= record("vcell.slurm.modules.init",ValueType.GEN);
 	public static final String sgeModulePath				= record("vcell.htc.sge.module",ValueType.GEN);
 	public static final String pbsModulePath				= record("vcell.htc.pbs.module",ValueType.GEN);
 	public static final String MPI_HOME_INTERNAL		        = record("vcell.htc.mpi.home",ValueType.DIR);

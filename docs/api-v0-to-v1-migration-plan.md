@@ -126,6 +126,7 @@ v1 endpoints do (inv §5.1). The intent is that the agreed answers become a shor
 | D-23 | decided | style §3 |
 | D-24 | decided 2026-11-28 | §3.6 below |
 | D-25 | decided 2026-12-02 (lead architect): **the desktop has no RPC fallback.** No per-call fallback (transport errors, `5xx`, `401`; every session, signed in or not), and no capability check per feature group: the desktop uses v2 for every feature that has a v2 endpoint. Supersedes the RPC-fallback part of D-24 and of §5.1 rule 3, §6 and §9. pyvcell keeps its own capability check; the capabilities endpoint (D-16) stays on the server. Point 2 clarified 2026-12-03 (per-group desktop switches); point 8 added 2026-12-10 (RPC only as a group's fallback; the RPC-free Jan 5 goal, §5.1.1) | D-25 below the table |
+| D-26 | **decided 2026-12-19 (lead architect): the RC has no RPC, client or server.** Supersedes the per-group fallback and its switches (§5.1.1 fallback rule, D-25 point 8), and the Dec 22–26 prod-switch decision, which becomes moot. Nothing reachable only through RPC ships in the RC: there is no functional untested code beyond the RC. Sched's `simReq` consumer is deleted too (lead architect's explicit ruling, 2026-12-19, as sched requires) | §5.1.2 |
 
 **Contract-defaults rulings (2026-12-10, lead architect).** The ruling sheet
 `api-v2-contract-defaults.md` ([PR #2537](https://github.com/virtualcell/vcell/pull/2537), open; not on master) listed 119 values picked by builders and
@@ -1100,6 +1101,40 @@ publications (v1), the BioModels database browser (an external service), and the
   display masks, PR #2612, 2026-12-16);~~ the G2 and G5 rulings are decided and built (#2611, 2026-12-17: refused
   locally, crossings on a volume-region variable served from v2), and G7's was resolved by building display masks
   (#2612): with every switch on, the data groups send no RPC. **Still open:** the dev measurements (§5.1, group (a)).
+
+### 5.1.2 RPC-free RC (D-26)
+
+_Decided 2026-12-19 (lead architect)._ The release candidate (about Dec 29) holds the whole removal, so the build
+rehearsed on stage (about Dec 30) is the build that deploys on Jan 5. Prod keeps its 8.1 images, RPC included, until
+the cutover; master does not need RPC for it.
+
+**In the RC:**
+
+1. **Desktop: `/api/v1` and `/api/v2` only.** The RPC and v0 client code goes: the facades' RPC branches,
+   `RemoteProxyRpcSender` and the RPC proxies the desktop loads, `AsynchMessageManager`'s v0 `/events` poll,
+   `ErrorUtils`' `/contactus`, and the legacy-token fetch at connect (G9). The desktop switches of §5.1.1 go with
+   their off positions, and so do the installer gates in `serverconfig-uch.sh`.
+2. **vcell-api keeps only public reads, served in-process.**
+   - `/health`: its canary starts its simulation through a run request in the database, as v2 run control does,
+     not over `simReq`.
+   - `/simstatus`, `/simtask`: read from the database only.
+   - `/simdata/{id}` and `/simdata/{id}/jobindex/{n}`: read in-process with `DataSetControllerImpl`, as rest-data
+     reads (lead architect, 2026-12-19).
+   - v0 `startSimulation` / `stopSimulation`: `410 Gone`.
+   - Model pages, downloads and publications already read the database in-process; unchanged.
+3. **Server RPC removed:** `RpcRestlet`, `EventsRestlet`, `ContactUsRestlet` and the RPC proxies in vcell-api; the
+   data and db services (`SimDataServer`, `DatabaseServer`) and their `dataReq`/`dbReq` queues; sched's `simReq`
+   consumer; `RpcMethodAllowlist`, the wire-compatibility gate and [`rpc-wire-compatibility.md`](rpc-wire-compatibility.md);
+   the legacy-token machinery (#1979), with its v1 endpoint and the regenerated clients.
+4. **vcell-fluxcd:** dev and stage drop the data and db deployments with the release that removes them; prod's
+   cutover branch (#75) drops them too.
+
+**After the RC (January):** vcell-api's remaining public paths are ported to vcell-rest, redirected, or answered
+`410` (model pages: port as-is or move to new webapp pages, decided then); then vcell-api, its deployment and ingress
+route, Restlet and its vendored jars (#2261) are deleted.
+
+**Order:** the vcell-api public paths come off RPC first (item 2), then the desktop (item 1); the server removal
+(item 3) merges once nothing sends RPC. A dev release and soak, then a `refactor-review` round, come before the RC.
 
 ### 5.2 Independent reviews
 

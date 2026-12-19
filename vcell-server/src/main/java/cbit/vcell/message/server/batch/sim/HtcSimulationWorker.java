@@ -500,6 +500,7 @@ private static final String REQUIRED_SERVICE_PROPERTIES[] = {
 		// SolverImageFamily skips a family that is not configured.
 		PropertyLoader.htc_vcellopt_apptainer_image,
 		PropertyLoader.slurm_singularity_module_name,
+		PropertyLoader.slurm_modules_init,
 		PropertyLoader.slurm_reservation,
 		PropertyLoader.slurm_qos,
 		PropertyLoader.slurm_partition_pu,
