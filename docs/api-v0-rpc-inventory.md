@@ -148,8 +148,9 @@ Rpc{Data,Db,Sim}ServerProxy.rpc()      RpcRestlet.handle()  POST /api/v0/rpc    
 ### 2.4 Dead code in the transport
 
 - _Removed (plan Phase 6, D-21):_ `vcell-api/.../rest/rpc/RpcDbServerProxy.java` (no callers). `vcell-api`'s own
-  `RpcDataServerProxy` and `RpcSimServerProxy` stay: `RestDatabaseService` uses them for the non-RPC
-  `/simdata`, `/simstatus`, `/simtask` and start/stop resources (`RestDatabaseService.java:222,253,295,329,809,874`).
+  `RpcDataServerProxy` and `RpcSimServerProxy` stay only for `RpcRestlet` and its tests: since plan §5.1.2 (D-26)
+  `RestDatabaseService` no longer sends RPC (`/simstatus`, `/simtask` read the database, `/simdata` reads storage
+  in-process, v0 start/stop answer `410`), and neither does `HealthService`.
 - _Removed (plan Phase 6, D-21):_ from `RpcDbServerProxy` (vcell-core) the stubs `deleteGeometry`,
   `deleteResultSetExport`, `getAllReferences`, `saveSimulation` and the `getSimulationStatus(KeyValue[])`
   overload; from `LocalUserMetaDbServerMessaging` the wrappers `deleteResultSetExport`, `getAllReferences`,
@@ -302,11 +303,11 @@ Routed in `vcell-api/.../rest/VCellApiApplication.java:280-331`, under prefix `/
 | `/biomodel/{id}/diagram` | `BiomodelDiagramServerResource` | optional | ~850 external links | **none** (v1 `diagram_download` is a 501 stub, `:154-160`) |
 | `/modelbrick` | `BiomodelVCMLModelInfoResource` | none | ModelBricks | none |
 | `/biomodel/{id}/simulation/{simid}` | `BiomodelSimulationServerResource` | optional | public web; crawlers (parses the full model; the 62 MP geometry OOM, 2026-11) | none |
-| `/biomodel/{id}/simulation/{simid}/save`, `/startSimulation`, `/stopSimulation` | `BiomodelSimulation{Save,Start,Stop}ServerResource` | required | old v0 web UI / scripts (no in-repo caller found) | start/stop: yes; save-with-overrides: none |
-| `/simstatus`, `/simtask`, `/simtask/{id}` | `SimulationStatusServerResource`, `SimulationTasks…` | optional / required | old AngularJS pages in `vcell-api/webapp/`, scripts | none |
-| `/simdata/{simid}`, `/simdata/{simid}/jobindex/{n}` | `SimDataServerResource`, `SimDataValuesServerResource` (`RestDatabaseService.getDataSetMetadata`, `getDataSetTimeSeries`) | optional; results only to a reader (`AccessPolicy.canReadResults`; anonymous: public results) | public; crawlers (issue #1967: 904 of 907 requested sims had no data); a distributed scraper recently hammered `jobindex` | none |
+| `/biomodel/{id}/simulation/{simid}/save`, `/startSimulation`, `/stopSimulation` | `BiomodelSimulation{Save,Start,Stop}ServerResource` | required | old v0 web UI / scripts (no in-repo caller found) | start/stop: yes (`/api/v2` run control); v0 start/stop answer `410 Gone` since plan §5.1.2 (D-26); save-with-overrides: none |
+| `/simstatus`, `/simtask`, `/simtask/{id}` | `SimulationStatusServerResource`, `SimulationTasks…` (from the database, not sched, since plan §5.1.2) | optional / required | old AngularJS pages in `vcell-api/webapp/`, scripts | none |
+| `/simdata/{simid}`, `/simdata/{simid}/jobindex/{n}` | `SimDataServerResource`, `SimDataValuesServerResource` (`RestDatabaseService.getDataSetMetadata`, `getDataSetTimeSeries`; read in-process with `SimResultsReader` since plan §5.1.2) | optional; results only to a reader (`AccessPolicy.canReadResults`; anonymous: public results) | public; crawlers (issue #1967: 904 of 907 requested sims had no data); a distributed scraper recently hammered `jobindex` | none |
 | `/publication`, `/publication/{id}` | `Publication(s)ServerResource` | optional | public web, vcell.org links | `GET /api/v1/publications`, `/publications/{id}` |
-| `/health?check=sim\|all` | `HealthRestlet`, `HealthService` | none | Nagios / Better Stack canary (`docs/sim-monitor-warning-2026-06-01.md`); `HealthService` saves and runs a canary model through `DatabaseServerImpl` and the dispatcher | none |
+| `/health?check=sim\|all` | `HealthRestlet`, `HealthService` | none | Nagios / Better Stack canary (`docs/sim-monitor-warning-2026-06-01.md`); `HealthService` saves and runs a canary model through `DatabaseServerImpl` and the dispatcher; since plan §5.1.2 it starts the run with a START run request in the database (`SimRunRequestWriter`), not over `simReq` | none |
 | `/admin/stats` | `AdminStatsRestlet` | required, admin claim | admins | `GET /api/v1/admin/usage` (PDF, different report; `@RolesAllowed("user")`) |
 | `/admin/jobs` | `AdminJobsRestlet` | — | `docker/README.md:98` (the `docker/swarm/vcell-admin` CLI's `showjobs` moved to v2 in run-control step 9) | `GET /api/v2/admin/simulation-jobs` (`listSimulationJobs`, #2317) |
 | `/n5data/{simid}/export`, `/n5data/{simid}/info` | `N5ExportRestlet`, `N5GetInfoRestlet` | optional | none found; `N5Service.exportToN5` body is commented out | `POST /api/v1/export/N5` |

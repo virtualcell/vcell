@@ -19,7 +19,7 @@ import org.vcell.api.dto.simulations.SimulationRunRequest;
 import org.vcell.api.mapping.simulations.RunRequestMapper;
 import org.vcell.api.mapping.simulations.SimulationIds;
 import org.vcell.api.mapping.simulations.SimulationStatusMapper;
-import org.vcell.restq.services.RunRequestRefusedException;
+import cbit.vcell.modeldb.RunRequestRefusedException;
 import org.vcell.restq.services.SimulationRestService;
 import org.vcell.restq.v2.ApiV2;
 import org.vcell.restq.v2.auth.Callers;

@@ -1,4 +1,4 @@
-package org.vcell.restq.services;
+package cbit.vcell.modeldb;
 
 /**
  * A start or stop that the writer refuses before recording a request (docs/sched-run-request-proposal.md §3.8): a
