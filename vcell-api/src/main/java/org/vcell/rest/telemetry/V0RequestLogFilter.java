@@ -31,26 +31,11 @@ public class V0RequestLogFilter extends Filter {
 	static final String USER_ATTRIBUTE = "org.vcell.rest.telemetry.user";
 
 	private final Set<String> excludedRoutes;
-	private final Set<String> polledRoutes;
-	private final PollLogAggregator pollAggregator;
 
 	/** @param excludedRoutes route templates that are not logged here (they log their own line) */
 	public V0RequestLogFilter(Context context, Restlet next, Set<String> excludedRoutes) {
-		this(context, next, excludedRoutes, Set.of(), null);
-	}
-
-	/**
-	 * @param excludedRoutes route templates that are not logged here (they log their own line)
-	 * @param polledRoutes route templates polled so often that their lines go through {@code pollAggregator}
-	 *                     (at most one line per caller and client version per window); every other route
-	 *                     gets one line per request
-	 */
-	public V0RequestLogFilter(Context context, Restlet next, Set<String> excludedRoutes,
-							  Set<String> polledRoutes, PollLogAggregator pollAggregator) {
 		super(context, next);
 		this.excludedRoutes = Set.copyOf(excludedRoutes);
-		this.polledRoutes = pollAggregator == null ? Set.of() : Set.copyOf(polledRoutes);
-		this.pollAggregator = pollAggregator;
 	}
 
 	/**
@@ -124,11 +109,7 @@ public class V0RequestLogFilter extends Filter {
 				long bytes = entity == null ? 0 : entity.getSize(); // -1 (unknown) for a streamed entity
 				line.finish(status == null ? -1 : status.getCode(), bytes);
 			}
-			if (route != null && polledRoutes.contains(route.toString())) {
-				pollAggregator.record(line);
-			} else {
-				line.log();
-			}
+			line.log();
 		} catch (RuntimeException e) {
 			V0RequestLogLine.lg.debug("v0 request telemetry failed: " + e.getMessage());
 		}
