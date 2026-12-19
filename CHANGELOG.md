@@ -14,6 +14,13 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+## [8.3.19.01] - 2026-12-19
+
+**Highlights.** The servers no longer use RPC at all (plan D-26): the data service and the RPC queues are gone, and an
+8.1 desktop that connects to a site on this release is told to update, with the site's message. With 8.3.18.01's
+desktop, nothing in VCell's own clients or servers speaks RPC any more. A desktop that is not signed in now says
+clearly when an export or a dictionary search needs a sign-in, with a Sign in button.
+
 ### Changed
 - The 8.1 refusal (`VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE`) is served by **vcell-rest** at the same path,
   `POST /api/v0/rpc`, byte for byte as vcell-api answered it (500, the serialized exception that 8.1 shows as one
