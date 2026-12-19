@@ -14,7 +14,25 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+### Changed
+- vcell-api (`/api/v0`) no longer sends RPC on its public paths (plan §5.1.2 item 2, D-26), so the data and db
+  services and sched's `simReq` consumer can be removed later:
+  - `/health`: the canary starts (and, if it does not finish, stops) its simulation with a run request in the database,
+    as `/api/v2` run control does, and reads its results in-process. Its check also waits for sched's next dispatch pass
+    (at most 5 s) to pick the request up.
+  - `/simstatus`, `/simtask`: read from the database only.
+  - `/simdata/{id}`, `/simdata/{id}/jobindex/{n}`: read in-process with `DataSetControllerImpl`, as rest-data reads.
+    **Deployment:** the api pod now needs `VCELL_PRIMARYSIMDATADIR_INTERNAL` (required; it does not start without it)
+    and `VCELL_SECONDARYSIMDATADIR_INTERNAL` in its config, the same values as rest's (`/simdata`,
+    `/simdata_secondary`, already mounted in the api pod).
+    Its results cache holds 250 datasets, as rest-data's, not the 5,000 `VCELL_SIMDATACACHESIZE` gives the data
+    service.
+- vcell-rest: the start and stop request checks and inserts moved to `vcell-server` (`SimRunRequestWriter`), shared
+  with vcell-api; behaviour unchanged.
+
 ### Removed
+- v0 `POST /api/v0/biomodel/{id}/simulation/{simid}/startSimulation` and `/stopSimulation` answer `410 Gone`; start
+  and stop simulations with `/api/v2` run control.
 - Desktop: the desktop speaks only `/api/v1` and `/api/v2` (plan D-26). It sends no RPC, makes no `/api/v0` request
   and asks for no legacy token, signed in or not; the connection's user comes from `GET /api/v2/users/me`.
   - Gone: the RPC branches of the data, export, post-processing, time-series, viewer-data, non-spatial, field-data,
