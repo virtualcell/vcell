@@ -14,6 +14,23 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+### Removed
+- Desktop: the desktop speaks only `/api/v1` and `/api/v2` (plan D-26). It sends no RPC, makes no `/api/v0` request
+  and asks for no legacy token, signed in or not; the connection's user comes from `GET /api/v2/users/me`.
+  - Gone: the RPC branches of the data, export, post-processing, time-series, viewer-data, non-spatial, field-data,
+    dictionary, document and run-control facades; the client's RPC transport (`VCellApiClient.sendRpcMessage`, the RPC
+    senders); the v0 `/events` poll (`V0EventsOnDemand`); error reports to v0 `/contactus` (they go to
+    `POST /api/v2/support/error-reports`); the `--api-prefix-v0` option and `vcell.serverPrefix.v0`.
+  - Gone: every `vcell.desktop.*` on/off switch (`dataV2` and its groups, `eventsV2`, `identityV2`, `errorReportsV2`,
+    `dictionaryV2`) and their installer gates (`_client_*_enabled` in `serverconfig-uch.sh`, `VCELL_*_ENABLED`, the
+    install4j variables). Kept: the field viewer and FEniCSx gates, and the tuning properties
+    `vcell.desktop.dataV2.timing` and `vcell.desktop.events.exportPollMillis`.
+  - Refused locally with a message, where `/api/v2` has no path: merged and old-style datasets, exports of anything
+    but a simulation's results, D19/D20 (`getDataSetMetadata`, `getDataSetTimeSeries`; no desktop caller), the test-suite operations other than
+    geometry, and user-database methods the desktop does not call.
+  - The installers of every site, prod included, now use `/api/v2` for all of these; there is no RPC position to fall
+    back to. The server's RPC and `/api/v0` endpoints, and the legacy-token endpoint, stay for older clients.
+
 ## [8.3.16.01] - 2026-12-18
 
 **Highlights.** With every `/api/v2` switch on, the desktop's results data no longer calls RPC.
