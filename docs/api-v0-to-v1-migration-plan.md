@@ -345,7 +345,8 @@ manifest on 2026-12-02 (#2396); moved here.
 - **A desktop refuses to connect to a server older than itself** (decision B), using the same endpoint.
 - **8.1 desktops** are forced to update when prod moves to the master line: notice in advance, then the refusal
   switch `VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE` (#2396, #2397; [`RELEASING.md`](RELEASING.md), "Moving prod to the
-  master line").
+  master line"). Since RPC was removed (§5.1.2 item 3) vcell-rest serves it at the same path, `POST /api/v0/rpc`
+  (lead architect, 2026-12-19).
 - **Build item:** `/api/v2/version`, the desktop's forced-update and older-server checks, and the `426` filter. It is
   a Phase 6 item and a prerequisite of the master-line release (§5.1).
 
@@ -1126,7 +1127,10 @@ the cutover; master does not need RPC for it.
    data and db services (`SimDataServer`, `DatabaseServer`) and their `dataReq`/`dbReq` queues; sched's `simReq`
    consumer; `RpcMethodAllowlist`, the wire-compatibility gate and `rpc-wire-compatibility.md`;
    the legacy-token machinery (#1979), with its v1 endpoint and the regenerated clients.
-   _Built 2026-12-19 (branch `server-norpc`), awaiting the lead architect's review on three points:_
+   _Built 2026-12-19 (#2639). Amended the same day (lead architect): the 8.1 refusal stays, served by vcell-rest at
+   `POST /api/v0/rpc` (vcell-api's `/rpc` is gone), and `POST /api/v1/users/bearerToken` stays unchanged until
+   vcell-api is deleted in January, so a signed-in 8.1 login still reaches the refusal; VCell-AI keeps working.
+   Review points:_
    - _The db service is **kept, cleanup-only**: prod's `db.env` sets `VCELL_DB_CLEANUP_ENABLED=true`, and
      `DatabaseServer` is what runs that cleanup, so dropping prod's db deployment (item 4) would silently stop it.
      dev and stage (cleanup off) can drop it. Moving the cleanup elsewhere is a separate decision._
@@ -1134,8 +1138,9 @@ the cutover; master does not need RPC for it.
      in Phase 8; it now serves only 8.1 desktops' guest v0 reads until vcell-api goes in January._
    - _sched: only the `simReq` consumer and its handler wiring went; `SimulationServiceImpl` stays (the dispatcher
      tests drive it); no other sched change._
-4. **vcell-fluxcd:** dev and stage drop the data and db deployments with the release that removes them; prod's
-   cutover branch (#75) drops them too. _As built, prod keeps the db deployment for the database cleanup (item 3)._
+4. **vcell-fluxcd:** every site drops the data deployment, in the same change as the image bump or before it; dev
+   and stage drop db too. Prod keeps db, cleanup-only (`VCELL_DB_CLEANUP_ENABLED=true`, item 3). `/api/v0/rpc` goes
+   to rest on every site (the refusal, item 3).
 
 **After the RC (January):** vcell-api's remaining public paths are ported to vcell-rest, redirected, or answered
 `410` (model pages: port as-is or move to new webapp pages, decided then); then vcell-api, its deployment and ingress

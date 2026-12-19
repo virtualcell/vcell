@@ -198,8 +198,9 @@ public class PropertyLoader {
 	public static final String vcellapiPublicKey		= record("vcellapi.publicKey.file",ValueType.FILE);
 	public static final String vcellapiPrivateKey		= record("vcellapi.privateKey.file",ValueType.FILE);
 	/**
-	 * vcell-api (v0): when set and not blank, the message a legacy (8.1-line) desktop is shown instead of logging in
-	 * (org.vcell.rest.rpc.LegacyClientRefusal); unset or blank, nothing is refused. VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE.
+	 * vcell-rest, {@code POST /api/v0/rpc}: when set and not blank, the message a legacy (8.1-line) desktop is shown
+	 * instead of logging in (org.vcell.restq.legacy.LegacyClientRefusal); unset or blank, nothing is refused and the
+	 * route answers 404. VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE, in rest's config.
 	 */
 	public static final String legacyClientRefusalMessage = record("vcell.legacy.client.refusal.message",ValueType.GEN);
 

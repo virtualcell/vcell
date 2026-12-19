@@ -553,15 +553,20 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
 
 When prod moves from the 8.1 line to the master line, installed 8.1 desktops must update at once (decision C,
 2026-12-02, recorded in plan D-16 of [`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md)). An 8.1 login against a master-line
-server must end in one short message, not a wall of exception text. The mechanism is a vcell-api (v0) site setting:
+server must end in one short message, not a wall of exception text. The mechanism is a site setting of vcell-rest,
+which answers `POST /api/v0/rpc` since RPC was removed (plan §5.1.2 item 3; it was vcell-api's until then):
 
 - **`VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE`** (property `vcell.legacy.client.refusal.message`). When set and not
-  blank, vcell-api answers the v0 RPC `getPreferences` with that message, which every 8.1 login calls right after
-  connecting. Every other RPC is unchanged. Current master-line desktops do not call this one; master-line builds before 8.3.5.02 still do and are refused like 8.1 (dev and stage installs only), while builds from 8.3.5.02 send `VCell-Client-Version` and are exempt. A desktop that sends
+  blank, vcell-rest answers the v0 RPC `getPreferences` with that message, which every 8.1 login calls right after
+  connecting, byte for byte as vcell-api did (500, a serialized exception). Every other call to `/api/v0/rpc`, and
+  every call while the setting is unset, gets `404` (there is no RPC behind it). Current master-line desktops do not call this one; master-line builds before 8.3.5.02 still do and are refused like 8.1 (dev and stage installs only), while builds from 8.3.5.02 send `VCell-Client-Version` and are exempt. A desktop that sends
   `VCell-Client-Version` 8.3 or later is never refused. Unset or blank means off. The text is cut to 500 characters
-  and control characters other than line breaks are dropped. Code: `org.vcell.rest.rpc.LegacyClientRefusal`.
-- **Where:** vcell-fluxcd `kustomize/config/<site>/api.env` (the `api-config` ConfigMap of the `api` deployment),
-  one line, no quotes:
+  and control characters other than line breaks are dropped. Code: `org.vcell.restq.legacy.LegacyClientRefusal` and
+  `LegacyRpcRefusalResource`. The call is not authenticated (the 8.1 legacy token is not checked) and its body is
+  never read.
+- **Where:** vcell-fluxcd `kustomize/config/<site>/rest.env` (the `rest-config` ConfigMap of the `rest` deployment),
+  one line, no quotes. The site's Ingress must send `/api/v0/rpc` to `rest`, ahead of the `/api/v0/` route to
+  `api`:
 
   ```
   VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE=This version of VCell is no longer supported. Please download the current version from https://vcell.org.
@@ -571,8 +576,10 @@ server must end in one short message, not a wall of exception text. The mechanis
   them; master-line desktops read `GET /api/v2/version` instead),
   then an error dialog reading "Server connection failed:" followed by the message, with no stack trace. The
   desktop stays disconnected. The link in that dialog can't be clicked, so keep the URL short enough to type.
-- **Each refusal** writes one INFO line from `LegacyClientRefusal` ("refused legacy desktop login", with a running
-  count) and the RPC call's telemetry line with `error.type=LegacyClientRefused`.
+- **Each refusal** writes one INFO line from `org.vcell.restq.legacy.LegacyClientRefusal` in the rest pod's log
+  ("refused legacy desktop login", the `username` header the desktop sent, marked "not checked", its client
+  version, and a running count). There is no separate telemetry line any more (vcell-api's had
+  `error.type=LegacyClientRefused`).
 
 **Notice plan** (adopted by the lead architect, 2026-12-03, **replaced 2026-12-06**: VCell users routinely update when
 the server changes, so this is treated as a minor release. One short announcement email, and no reminder email and no
@@ -583,8 +590,8 @@ kept for further rehearsals with 8.1 or older desktops):
 | When | Channel | Reaches | How it shows on 8.1 |
 |---|---|---|---|
 | 1–2 weeks before (decided 2026-12-06): one email, no reminder, sent by the lead architect | Email | users active in the last 6 months (logged in or ran simulations) | — |
-| Notice period | Broadcast (`tools/release/send-broadcast.sh <ns> "<text>"`, `clear` to remove; `--to both` sends the announcement below in the same command) | signed-in desktops | a modal info dialog, at once and at every fresh login while set (not on Reconnect); no title on macOS; the URL cannot be clicked. Guests miss it (their `/events` polling fails against master) |
-| Notice period | Announcement (`tools/release/send-broadcast.sh --to v2 <ns> "<text>"`, i.e. `PUT /api/v2/admin/announcement` as an admin, `clear` to remove; EV-3. The admin token and usage: `tools/release/README.md`, "Notices to desktops") | master-line desktops (8.3), signed in or not. **The only notice a master-line desktop sees** (from D-26 it reads no v0 broadcasts) | not shown (8.1 reads v0 only); send both when both lines must hear it: `send-broadcast.sh --to both <ns> "<text>"` (prod adds `--confirm-prod`) |
+| Notice period | Broadcast (`tools/release/send-broadcast.sh --to legacy <ns> "<text>"`, `clear` to remove; prod only before the cutover: the script refuses it on dev and stage, where no desktop reads it) | signed-in desktops | a modal info dialog, at once and at every fresh login while set (not on Reconnect); no title on macOS; the URL cannot be clicked. Guests miss it (their `/events` polling fails against master) |
+| Notice period | Announcement (`tools/release/send-broadcast.sh <ns> "<text>"`, `--to v2` being the default, i.e. `PUT /api/v2/admin/announcement` as an admin, `clear` to remove; EV-3. The admin token and usage: `tools/release/README.md`, "Notices to desktops") | master-line desktops (8.3), signed in or not. **The only notice a master-line desktop sees** (from D-26 it reads no v0 broadcasts) | not shown (8.1 reads v0 only); send both when both lines must hear it: `send-broadcast.sh --to both <ns> "<text>"` (prod adds `--confirm-prod`) |
 | Notice period | Alert page `https://vcell.org/webstart/VCell_alert/VCell_Alert.html` | every desktop on every site, guests included | its `<title>` blinks as a red "Administrator Notification" line on the bottom row for about 45 s; clicking it opens the page, which carries the full explanation and the download links. A 404 hides it, so publishing the page reaches prod too: it is an announcement step |
 | Cutover | Updater offer: the new installers published to `webstart/Rel` | everyone who starts the desktop | the standard "New version available" wizard at startup, before login; the user can decline |
 | Cutover | `VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE` | every 8.1 login, guests included | the version-mismatch warning, then "Server connection failed:" and the message |
@@ -598,15 +605,15 @@ desktops built since, and the refusal keeps 8.1 from reaching those calls.
 Steps, each for prod with the lead architect's permission (plan §5.1 rule 1):
 
 1. **Advance notice.** The one announcement email (1–2 weeks before; VCell 8.3 on Jan 5, the update is required this
-   time, from now on many server updates will not require a desktop update per
-   [`rpc-wire-compatibility.md`](rpc-wire-compatibility.md), the guest account is gone), the broadcast, and the alert
+   time, from now on many server updates will not require a desktop update, the guest account is gone), the broadcast, and the alert
    page, as in the table above. Clear the broadcast and take the alert page down after the cutover. Prod runs 8.1
    until the cutover, so it has no v2 announcement yet: the prod notice goes the legacy way
-   (`send-broadcast.sh --confirm-prod prod "<text>"`); notices after the cutover use `--to both` (which path a prod
-   desktop reads depends on prod's events switch, decided Dec 22–26, before the RC). Dev and stage, which already run the master
-   line, take `--to both` now.
+   (`send-broadcast.sh --to legacy --confirm-prod prod "<text>"`); notices after the cutover use `--to v2`, the
+   default (the master line has no `/api/v0/events`, so the legacy path reaches nobody). Dev and stage, which
+   already run the master line, take `--to v2` only.
 2. **At the cutover**, with the master-line release: set `VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE` in prod's
-   `api.env` in the same change, with the recommended text above. Leave `VCELL_CLIENT_MINIMUM_VERSION` out of this
+   `rest.env` in the same change, with the recommended text above, and route `/api/v0/rpc` to `rest` in prod's
+   Ingress (vcell-rest answers it since RPC was removed; vcell-api no longer has the route). Leave `VCELL_CLIENT_MINIMUM_VERSION` out of this
    change. Merging vcell-fluxcd #75 has two traps, the `/api/v0/` Ingress and the merge order: follow
    "Merging vcell-fluxcd #75 at the cutover" below.
 3. **Publish the master-line installers** to `webstart/Rel` after the rollout is verified (decision B; "How the order
@@ -614,7 +621,9 @@ Steps, each for prod with the lead architect's permission (plan §5.1 rule 1):
 4. **Then set `VCELL_CLIENT_MINIMUM_VERSION`** in prod's `rest.env` to the Jan 5 release's exact version
    (`Rel_Version_X.Y.Z_build_BB`), in its own vcell-fluxcd change, once the installer links download (see "Raising the
    minimum" above). Check `GET /api/v2/version` on prod afterwards: `minimumClientVersion` shows it.
-5. **Afterwards**, count the refusals in the logs to see how many 8.1 installs are still trying to log in.
+5. **Afterwards**, count the refusals in the logs to see how many 8.1 installs are still trying to log in: the
+   "refused legacy desktop login" lines in the **rest** pods' logs (the `loki-query` skill), no longer api's. Each line
+   carries a running count per pod, and the user name the desktop sent (not checked).
 
 ### Merging vcell-fluxcd #75 at the cutover
 
