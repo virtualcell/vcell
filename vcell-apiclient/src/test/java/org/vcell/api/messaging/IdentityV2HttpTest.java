@@ -133,7 +133,7 @@ public class IdentityV2HttpTest {
 
     private VCellConnection connect(RemoteProxyVCellConnectionFactory factory, boolean identityV2) throws Exception {
         VCellConnection connection = factory.createVCellConnection(new UserLoginInfo("owner"));
-        ((LocalUserMetaDbServerMessaging) connection.getUserMetaDbServer()).setIdentityV2ForTests(() -> identityV2,
+        ((LocalUserMetaDbServerMessaging) connection.getUserMetaDbServer()).setMyAccountForTests(
                 IdentityV2.MyAccountSource.of(factory.getVCellApiClient()));
         return connection;
     }

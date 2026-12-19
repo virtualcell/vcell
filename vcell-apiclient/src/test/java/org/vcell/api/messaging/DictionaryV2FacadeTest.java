@@ -35,8 +35,6 @@ import org.vcell.util.ObjectNotFoundException;
 import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.UserLoginInfo;
 
-import cbit.rmi.event.MessageEvent;
-import cbit.vcell.message.server.bootstrap.client.RpcSender;
 import cbit.vcell.model.DBFormalSpecies;
 import cbit.vcell.model.FormalSpeciesType;
 import cbit.vcell.model.ReactionDescription;
@@ -45,45 +43,17 @@ import cbit.vcell.resource.ClientIdentification;
 import cbit.vcell.model.ReactionStepInfo;
 
 /**
- * The dictionary's switch (docs/api-v2-database-families-design.md §2.9; plan §5.1.1 G10): off, every call goes to
- * RPC and none to v2; on, every call goes to v2 and none to RPC, and returns what RPC returned. The first half uses a
- * fake client; the second drives {@link LocalUserMetaDbServerMessaging} against a stub HTTP server and a stub RPC
- * sender, so the wiring and the raw VCML read are covered too.
+ * The dictionary over v2 (docs/api-v2-database-families-design.md §2.9; plan §5.1.1 G10): every call goes to v2 and
+ * returns what RPC returned. The first half uses a fake client; the second drives
+ * {@link LocalUserMetaDbServerMessaging} against a stub HTTP server, so the wiring and the raw VCML read are covered
+ * too.
  */
 @Tag("Fast")
 public class DictionaryV2FacadeTest {
 
     // ------------------------------------------------------------------ the facade, with fakes
 
-    private final List<String> rpcCalls = new ArrayList<>();
     private final List<String> v2Calls = new ArrayList<>();
-
-    private final DictionaryV2Facade.Legacy rpc = new DictionaryV2Facade.Legacy() {
-        @Override
-        public DBFormalSpecies[] getDatabaseSpecies(String likeString, boolean isBound, FormalSpeciesType type,
-                                                    int restrictSearch, int rowLimit, boolean bOnlyUser) {
-            rpcCalls.add("getDatabaseSpecies");
-            return null;
-        }
-
-        @Override
-        public ReactionDescription[] getUserReactionDescriptions(ReactionQuerySpec spec) {
-            rpcCalls.add("getUserReactionDescriptions");
-            return null;
-        }
-
-        @Override
-        public ReactionStepInfo[] getReactionStepInfos(KeyValue[] keys) {
-            rpcCalls.add("getReactionStepInfos");
-            return null;
-        }
-
-        @Override
-        public String getReactionStepAsModel(KeyValue key) {
-            rpcCalls.add("getReactionStepAsModel");
-            return "<rpc/>";
-        }
-    };
 
     /** Records each call as "method args"; answers with one item where it can. */
     private final DictionaryClient v2 = new DictionaryClient() {
@@ -141,45 +111,32 @@ public class DictionaryV2FacadeTest {
         }
     };
 
-    private DictionaryV2Facade facade(boolean on) {
-        return new DictionaryV2Facade(rpc, v2, () -> on);
+    private DictionaryV2Facade facade() {
+        return new DictionaryV2Facade(v2);
     }
 
     private static final int ALL_COMPOUND_FIELDS = FormalSpeciesType.COMPOUND_ALIAS | FormalSpeciesType.COMPOUND_CASID
             | FormalSpeciesType.COMPOUND_FORMULA | FormalSpeciesType.COMPOUND_KEGGID;
 
     @Test
-    public void offEveryCallGoesToRpcAndNoneToV2() throws Exception {
-        DictionaryV2Facade f = facade(false);
-        f.getDatabaseSpecies("%ATP%", false, FormalSpeciesType.compound, ALL_COMPOUND_FIELDS, 200, false);
-        f.getUserReactionDescriptions(new ReactionQuerySpec("%a%", null));
-        f.getReactionStepInfos(new KeyValue[]{new KeyValue("1")});
-        assertEquals("<rpc/>", f.getReactionStepAsModel(new KeyValue("1")));
-        assertEquals(List.of("getDatabaseSpecies", "getUserReactionDescriptions", "getReactionStepInfos",
-                "getReactionStepAsModel"), rpcCalls);
-        assertEquals(List.of(), v2Calls);
-    }
-
-    @Test
-    public void onEveryCallGoesToV2AndNoneToRpc() throws Exception {
-        DictionaryV2Facade f = facade(true);
+    public void everyCallGoesToV2() throws Exception {
+        DictionaryV2Facade f = facade();
         f.getDatabaseSpecies("%ATP%", false, FormalSpeciesType.compound, ALL_COMPOUND_FIELDS, 200, false);
         f.getUserReactionDescriptions(new ReactionQuerySpec("%a%", null));
         f.getReactionStepInfos(new KeyValue[]{new KeyValue("1")});
         assertEquals("<Model/>", f.getReactionStepAsModel(new KeyValue("1")));
-        assertEquals(List.of(), rpcCalls);
         assertEquals(4, v2Calls.size());
     }
 
     @Test
     public void aSpeciesSearchSendsTheDesktopsFieldsScopeAndLimit() throws Exception {
-        DBFormalSpecies[] found = facade(true).getDatabaseSpecies("%ATP%", true, FormalSpeciesType.compound,
+        DBFormalSpecies[] found = facade().getDatabaseSpecies("%ATP%", true, FormalSpeciesType.compound,
                 ALL_COMPOUND_FIELDS, 200, true);
         assertEquals("compounds %ATP% [name, kegg-id, cas-id, formula] mine 200", v2Calls.get(0));
         assertEquals(1, found.length);
-        facade(true).getDatabaseSpecies("%K%", false, FormalSpeciesType.enzyme, FormalSpeciesType.ENZYME_ECNUMBER, -1, false);
+        facade().getDatabaseSpecies("%K%", false, FormalSpeciesType.enzyme, FormalSpeciesType.ENZYME_ECNUMBER, -1, false);
         assertEquals("enzymes %K% [ec-number] all 1000", v2Calls.get(1));
-        assertNull(facade(true).getDatabaseSpecies("%K%", true, FormalSpeciesType.protein,
+        assertNull(facade().getDatabaseSpecies("%K%", true, FormalSpeciesType.protein,
                 FormalSpeciesType.PROTEIN_ALIAS, 5000, false), "nothing found is null, as from RPC");
         assertEquals("proteins %K% [name] bound 1000", v2Calls.get(2));
     }
@@ -188,7 +145,7 @@ public class DictionaryV2FacadeTest {
     public void theBioModelSpeciesSearchSendsTheDesktopsPatterns() throws Exception {
         FormalSpeciesType.MatchSearchFormalSpeciesType match = new FormalSpeciesType.MatchSearchFormalSpeciesType();
         match.setSQLMatchCriteria(new String[]{"%RAN%", "%GTP%"});
-        DBFormalSpecies[] found = facade(true).getDatabaseSpecies(null, false, match, 0, -1, true);
+        DBFormalSpecies[] found = facade().getDatabaseSpecies(null, false, match, 0, -1, true);
         assertEquals("matches [%RAN%, %GTP%] 10000", v2Calls.get(0));
         DBFormalSpecies.MatchedVCDocumentsFromSearch docs = (DBFormalSpecies.MatchedVCDocumentsFromSearch) found[0];
         assertEquals(List.of("301", "300"), docs.getMatchedVCDocumentInfos().stream()
@@ -198,7 +155,7 @@ public class DictionaryV2FacadeTest {
     @Test
     public void aSearchByRoleKeepsItsRoles() throws Exception {
         ReactionQuerySpec spec = new ReactionQuerySpec("%ATP%", null, null, null, "%ADP%", null);
-        facade(true).getUserReactionDescriptions(spec);
+        facade().getUserReactionDescriptions(spec);
         assertTrue(v2Calls.get(0).contains("reactantName=%ATP%") && v2Calls.get(0).contains("productName=%ADP%")
                 && v2Calls.get(0).endsWith(" 5000"), v2Calls.get(0));
     }
@@ -209,26 +166,24 @@ public class DictionaryV2FacadeTest {
         for (int i = 0; i < keys.length; i++) {
             keys[i] = new KeyValue(String.valueOf(1000 + i));
         }
-        ReactionStepInfo[] infos = facade(true).getReactionStepInfos(keys);
+        ReactionStepInfo[] infos = facade().getReactionStepInfos(keys);
         assertEquals(List.of("sources 200", "sources 200", "sources 50"), v2Calls);
         assertEquals(450 - 45, infos.length); // the 45 ids ending in 7 are in no readable version
-        assertNull(facade(true).getReactionStepInfos(new KeyValue[]{new KeyValue("7")}), "none is null, as from RPC");
+        assertNull(facade().getReactionStepInfos(new KeyValue[]{new KeyValue("7")}), "none is null, as from RPC");
     }
 
     @Test
     public void anUnreadableReactionIsNotFoundAsTheDialogsExpect() {
         DataAccessException e = assertThrows(DataAccessException.class,
-                () -> facade(true).getReactionStepAsModel(new KeyValue("404")));
+                () -> facade().getReactionStepAsModel(new KeyValue("404")));
         assertInstanceOf(ObjectNotFoundException.class, e);
-        assertEquals(List.of(), rpcCalls);
     }
 
     @Test
     public void aSearchTheServerCannotTakeIsRefusedLocally() {
-        assertThrows(DataAccessException.class, () -> facade(true).getDatabaseSpecies("%a%", false,
+        assertThrows(DataAccessException.class, () -> facade().getDatabaseSpecies("%a%", false,
                 FormalSpeciesType.compound, FormalSpeciesType.ENZYME_ECNUMBER, 200, false));
         assertEquals(List.of(), v2Calls);
-        assertEquals(List.of(), rpcCalls);
     }
 
     // ------------------------------------------------------------------ the wiring, over HTTP
@@ -239,7 +194,6 @@ public class DictionaryV2FacadeTest {
 
     @AfterEach
     public void stop() {
-        System.clearProperty(DictionaryV2Facade.SWITCH_PROPERTY);
         if (server != null) {
             server.stop(0);
         }
@@ -262,28 +216,13 @@ public class DictionaryV2FacadeTest {
         server.start();
         VCellApiClient apiClient = new VCellApiClient("localhost", server.getAddress().getPort(), "/api/v0", true, true, true);
         apiClient.createDefaultQuarkusClient(true);
-        RpcSender sender = new RpcSender() {
-            @Override
-            public Object sendRpcMessage(cbit.vcell.message.VCellQueue queue, cbit.vcell.message.VCRpcRequest request,
-                                         boolean returnRequired, int timeoutMS, String[] specialProperties,
-                                         Object[] specialValues, UserLoginInfo userLoginInfo) {
-                rpcCalls.add(request.getMethodName());
-                return request.getMethodName().equals("getReactionStepAsModel") ? "<rpc/>" : null;
-            }
-
-            @Override
-            public MessageEvent[] getMessageEvents() throws IOException {
-                return new MessageEvent[0];
-            }
-        };
         UserLoginInfo login = new UserLoginInfo("tester");
         login.setUser(new org.vcell.util.document.User("tester", new KeyValue("17")));
-        return new LocalUserMetaDbServerMessaging(login, sender, apiClient);
+        return new LocalUserMetaDbServerMessaging(login, apiClient);
     }
 
     @Test
-    public void theDesktopsConnectionUsesV2WhenTheSwitchIsOn() throws Exception {
-        System.setProperty(DictionaryV2Facade.SWITCH_PROPERTY, "true");
+    public void theDesktopsConnectionUsesV2() throws Exception {
         LocalUserMetaDbServerMessaging m = messaging();
         assertNull(m.getDatabaseSpecies("%ATP%", false, FormalSpeciesType.compound, ALL_COMPOUND_FIELDS, 200, false));
         assertNull(m.getUserReactionDescriptions(new ReactionQuerySpec("%A%", null, null, null, "%B%", null)));
@@ -299,15 +238,5 @@ public class DictionaryV2FacadeTest {
         assertTrue(httpPaths.stream().allMatch(p -> p.endsWith(" " + ClientIdentification.DESKTOP_CLIENT_NAME)), httpPaths.toString());
         assertEquals(List.of("/api/v2/dictionary/compounds", "/api/v2/dictionary/reactions",
                 "/api/v2/dictionary/reactions/91/model"), httpPaths.stream().map(p -> p.split(" ")[0]).toList());
-        assertEquals(List.of(), rpcCalls);
-    }
-
-    @Test
-    public void theDesktopsConnectionUsesRpcWhenTheSwitchIsOff() throws Exception {
-        LocalUserMetaDbServerMessaging m = messaging();
-        assertEquals("<rpc/>", m.getReactionStepAsModel(new KeyValue("91")));
-        m.getUserReactionDescriptions(new ReactionQuerySpec("%a%", null));
-        assertEquals(List.of("getReactionStepAsModel", "getUserReactionDescriptions"), rpcCalls);
-        assertEquals(List.of(), httpPaths);
     }
 }
