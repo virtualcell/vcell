@@ -719,7 +719,7 @@ public class SlurmProxy extends HtcProxy {
 		String singularityPullfolder = PropertyLoader.getRequiredProperty(PropertyLoader.slurm_singularity_pullfolder);
 		String singularityModuleName = PropertyLoader.getRequiredProperty(PropertyLoader.slurm_singularity_module_name);
 
-		writeModuleSetup(lsb, modulesInit(), singularityModuleName);
+		writeModuleSetup(lsb, PropertyLoader.getRequiredProperty(PropertyLoader.slurm_modules_init), singularityModuleName);
 		lsb.write("echo \"=== Singularity check ===\"");
 		lsb.write("if command -v singularity >/dev/null 2>&1; then");
 		lsb.write("    echo \"Singularity found at: $(command -v singularity)\"");
@@ -1095,14 +1095,6 @@ public class SlurmProxy extends HtcProxy {
 	}
 
 
-	/** Today's environment-modules init script, used when {@link PropertyLoader#slurm_modules_init} is unset. */
-	static final String DEFAULT_MODULES_INIT = "/usr/share/Modules/init/bash";
-
-	/** The configured modules init script: unset gives {@link #DEFAULT_MODULES_INIT}, empty means none. */
-	static String modulesInit() {
-		return PropertyLoader.getProperty(PropertyLoader.slurm_modules_init, DEFAULT_MODULES_INIT);
-	}
-
 	/**
 	 * The lines that put {@code singularity} on a job's PATH through the cluster's environment modules: the
 	 * {@code MODULEPATH} and the init script when {@code modulesInit} is not empty, then {@code module load} when
@@ -1129,7 +1121,7 @@ public class SlurmProxy extends HtcProxy {
 		// Initialize Singularity
 		//
 		lsb.write("echo `hostname`");
-		writeModuleSetup(lsb, modulesInit(), singularity_module_name);
+		writeModuleSetup(lsb, PropertyLoader.getRequiredProperty(PropertyLoader.slurm_modules_init), singularity_module_name);
 		lsb.write("export SINGULARITY_CACHEDIR="+slurm_singularity_cachedir);
 		lsb.write("export SINGULARITY_PULLFOLDER="+slurm_singularity_pullfolder);
 //		lsb.write("TEMP_DIRNAME=$(mktemp --directory --tmpdir=/local)");

@@ -15,13 +15,12 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 ## [Unreleased]
 
 ### Changed
-- Servers: the environment-modules setup in SLURM job scripts is configurable. `VCELL_SLURM_MODULES_INIT` names the
-  init script a job sources before `module load $VCELL_SLURM_SINGULARITY_MODULE_NAME`. Unset, it is
-  `/usr/share/Modules/init/bash` as before, so no site's scripts change. Empty, the job sets no `MODULEPATH` and sources
-  nothing; an empty module name skips `module load`. The new SLURM cluster (slurm26) keeps its modules under
-  `/usr/share/modules`, and has no system `singularity`, so its jobs exited 127 with the fixed path. Langevin batch
-  jobs now load the module before their singularity check.
-
+- Servers: the environment-modules setup in SLURM job scripts is configurable, and **required**:
+  `VCELL_SLURM_MODULES_INIT` names the init script a job sources before `module load
+  $VCELL_SLURM_SINGULARITY_MODULE_NAME` (today's value: `/usr/share/Modules/init/bash`; submit refuses to start without
+  it). Empty, the job sets no `MODULEPATH` and sources nothing; an empty module name skips `module load`. The new SLURM
+  cluster (slurm26) keeps its modules under `/usr/share/modules` and has no system `singularity`, so its jobs exited 127
+  with the fixed path. Langevin batch jobs now load the module before their singularity check.
 ## [8.3.16.01] - 2026-12-18
 
 **Highlights.** With every `/api/v2` switch on, the desktop's results data no longer calls RPC.

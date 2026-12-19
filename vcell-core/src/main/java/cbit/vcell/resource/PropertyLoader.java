@@ -146,9 +146,8 @@ public class PropertyLoader {
 	public static final String slurm_singularity_module_name= record("vcell.slurm.singularity.module.name",ValueType.GEN);
 	/**
 	 * The environment-modules init script a SLURM job sources before {@link #slurm_singularity_module_name} is loaded
-	 * (env {@code VCELL_SLURM_MODULES_INIT}). Unset: {@code /usr/share/Modules/init/bash}, the path the job scripts always
-	 * used. Empty: the job sources nothing and sets no {@code MODULEPATH}, for a cluster whose module system lives
-	 * elsewhere or where {@code singularity} is already on the PATH.
+	 * (env {@code VCELL_SLURM_MODULES_INIT}), e.g. {@code /usr/share/Modules/init/bash}. Required, like the module name;
+	 * empty: the job sets no {@code MODULEPATH} and sources nothing.
 	 */
 	public static final String slurm_modules_init			= record("vcell.slurm.modules.init",ValueType.GEN);
 	public static final String sgeModulePath				= record("vcell.htc.sge.module",ValueType.GEN);

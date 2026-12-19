@@ -71,6 +71,7 @@ public class SlurmProxyTest {
 		setProperty(PropertyLoader.slurm_singularity_cachedir, "/share/apps/vcell3/singularity/cachdir");
 		setProperty(PropertyLoader.slurm_singularity_pullfolder, "/share/apps/vcell3/singularity/pullfolder");
 		setProperty(PropertyLoader.slurm_singularity_module_name, "singularity/vcell-3.10.0");
+		setProperty(PropertyLoader.slurm_modules_init, "/usr/share/Modules/init/bash");
 		setProperty(PropertyLoader.simDataDirArchiveExternal, "/share/apps/vcell12/users");
 		setProperty(PropertyLoader.simDataDirArchiveInternal, "/share/apps/vcell12/users");
 		setProperty(PropertyLoader.nativeSolverDir_External, "/share/apps/vcell3/nativesolvers");
@@ -298,13 +299,6 @@ public class SlurmProxyTest {
 		Assertions.assertFalse(script.contains("init/bash"), script);
 		Assertions.assertFalse(script.contains("module load"), script);
 		Assertions.assertTrue(script.contains("singularity run --containall"), script);
-	}
-
-	@Test
-	public void testModulesInitUnsetKeepsTodaysScript() throws IOException, XmlParseException, ExpressionException {
-		// unset: today's path, so the dev and prod scripts do not change (every fixture above relies on it too)
-		Assertions.assertNull(System.getProperty(PropertyLoader.slurm_modules_init));
-		Assertions.assertTrue(cvodeScript().contains("source " + SlurmProxy.DEFAULT_MODULES_INIT + "\n"));
 	}
 
 	@Test
