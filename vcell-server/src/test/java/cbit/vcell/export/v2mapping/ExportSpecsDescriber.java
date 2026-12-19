@@ -1,4 +1,4 @@
-package cbit.vcell.message.rpcwire;
+package cbit.vcell.export.v2mapping;
 
 import java.lang.reflect.Array;
 import java.lang.reflect.Field;
@@ -21,13 +21,10 @@ import java.util.Set;
 import java.util.TreeMap;
 
 /**
- * Turns a deserialized object graph into a canonical, line-per-value description ({@code path<TAB>value}), so
- * that what one side of the RPC wire reads can be compared with what the other side reads. Strong tier of the
- * RPC wire-compatibility policy (docs/rpc-wire-compatibility.md).
- * <p>
- * <b>This class uses the JDK only, on purpose.</b> The reverse check ({@link RpcWireReverseCheck}) compiles it
- * against the RELEASED baseline jars and runs it in a JVM that has nothing else on its classpath, so it must not
- * import any VCell class; it reaches VCell objects by reflection, by class and method name.
+ * Turns an object graph into a canonical, line-per-value description ({@code path<TAB>value}), so that an export
+ * specification the desktop builds can be compared with the one the export pod rebuilds from the v2 request
+ * ({@link ExportSpecsV2MappingTest}). It was the strong tier of the RPC wire-compatibility gate, removed with RPC
+ * (plan §5.1.2 item 3, D-26); it reaches VCell objects by reflection, by class and method name.
  * <p>
  * The description of a VCell object is its class name, then the values its {@link #SPECS probes} return (zero-arg
  * getters, run first because they inflate the custom stream formats), then its fields, walking the superclass
@@ -35,9 +32,9 @@ import java.util.TreeMap;
  * rendered by value; maps and sets are sorted, so hash order does not matter; a repeated reference is written as
  * {@code @<path of first visit>}.
  */
-public final class RpcWireDescriber {
+public final class ExportSpecsDescriber {
 
-	private RpcWireDescriber() { }
+	private ExportSpecsDescriber() { }
 
 	/**
 	 * How to describe a class whose serialized fields do not say what a reader sees.
@@ -270,7 +267,7 @@ public final class RpcWireDescriber {
 		}
 		if (m == null) {
 			throw new IllegalStateException("probe method " + name + "(" + (args.length == 0 ? "" : "int") + ") not found on "
-					+ target.getClass().getName() + " (renamed or removed? update RpcWireDescriber.SPECS)");
+					+ target.getClass().getName() + " (renamed or removed? update ExportSpecsDescriber.SPECS)");
 		}
 		try {
 			m.setAccessible(true);

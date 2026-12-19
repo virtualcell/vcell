@@ -34,7 +34,7 @@ public final class JmsFailoverWatchdog {
 	/**
 	 * Exit the JVM with status 1 so K8s recycles the pod. Use this only at
 	 * server entry points where pod recycling is the desired response to a
-	 * sustained JMS outage (e.g. SimDataServer).
+	 * sustained JMS outage (e.g. HtcSimulationWorker).
 	 */
 	public static JmsFailoverWatchdog jvmExitOnTerminal() {
 		return new JmsFailoverWatchdog(() -> System.exit(1));

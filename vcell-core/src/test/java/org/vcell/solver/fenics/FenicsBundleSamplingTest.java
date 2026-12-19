@@ -171,30 +171,6 @@ public class FenicsBundleSamplingTest {
 		assertEquals(Double.doubleToRawLongBits(filled[5]), Double.doubleToRawLongBits(gap.values[0][1][1]));
 	}
 
-	@Test
-	public void theRpcDispatchFindsTheMethod() throws Exception {
-		installBundle("membrane_efflux");
-		cbit.vcell.simdata.DataServerImpl server = new cbit.vcell.simdata.DataServerImpl(dataServer(), null);
-		cbit.vcell.message.VCRpcRequest request = roundTrip(new cbit.vcell.message.VCRpcRequest(OWNER,
-				cbit.vcell.message.VCRpcRequest.RpcServiceType.DATA, "getFenicsBundleSamples",
-				new Object[] { OWNER, SIM, new String[] { "cytosol_dom/u" }, new int[] { 1, 2 }, new int[] { 0, 2 } }));
-		FenicsSamples reply = (FenicsSamples) roundTrip(request.rpc(server));
-		FenicsBundle local = FenicsBundle.open(FenicsBundleTest.fixture("membrane_efflux"));
-		assertArrayEquals(new int[] { 0, 2 }, reply.rows);
-		assertEquals(local.field("cytosol_dom", "u", 2)[2], reply.values[0][1][1], 0.0);
-	}
-
-	@SuppressWarnings("unchecked")
-	private static <T> T roundTrip(T object) throws Exception {
-		java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
-		try (java.io.ObjectOutputStream out = new java.io.ObjectOutputStream(bytes)) {
-			out.writeObject(object);
-		}
-		try (java.io.ObjectInputStream in = new java.io.ObjectInputStream(new java.io.ByteArrayInputStream(bytes.toByteArray()))) {
-			return (T) in.readObject();
-		}
-	}
-
 	/** a data server that samples, one that answers in parts, one that predates the call, and one that fails */
 	@Test
 	public void theClientStoreSamplesSplitsAndFallsBack() throws Exception {

@@ -19,7 +19,6 @@ import cbit.rmi.event.WorkerEvent;
 import cbit.vcell.message.VCDestination;
 import cbit.vcell.message.VCMessage;
 import cbit.vcell.message.VCMessagingConstants;
-import cbit.vcell.message.VCRpcRequest;
 import cbit.vcell.message.messages.MessageConstants;
 import cbit.vcell.message.messages.WorkerEventMessage;
 import cbit.vcell.message.server.cmd.CommandService.CommandOutput;
@@ -76,8 +75,6 @@ public final class VCMongoMessage {
 	public final static String MongoMessage_msgtype_simJobStatusInsert_AlreadyInserted	= "simJobStatusInsert_AlreadyInserted";
 	public final static String MongoMessage_msgtype_solverStatus						= "solverStatus";
 	public final static String MongoMessage_msgtype_workerEventMessage					= "workerEventMessage";
-	public final static String MongoMessage_msgtype_rpcRequestSent						= "rpcRequestSent";
-	public final static String MongoMessage_msgtype_rpcRequestReceived					= "rpcRequestReceived";
 	public final static String MongoMessage_msgtype_clientSimStatusQueued				= "clientSimStatusQueued";
 	public final static String MongoMessage_msgtype_clientSimStatusDelivered			= "clientSimStatusDelivered";
 	public final static String MongoMessage_msgtype_serviceStartup						= "serviceStartup";
@@ -131,11 +128,6 @@ public final class VCMongoMessage {
 	public final static String MongoMessage_simEstMemory		= "simEstMemory";
 	public final static String MongoMessage_htcJobID			= "htcJobID";
 	public final static String MongoMessage_htcWorkerMsg		= "htcWorkerMsg";
-	public final static String MongoMessage_rpcRequestMethod	= "rpcMethod";
-	public final static String MongoMessage_rpcRequestArgs		= "rpcArgs";
-	public final static String MongoMessage_rpcRequestService	= "rpcService";
-	public final static String MongoMessage_rpcRequestDelay		= "rpcDelay";
-	public final static String MongoMessage_rpcServiceTime		= "rpcServiceTime";
 	public final static String MongoMessage_userName			= "user";
 	public final static String MongoMessage_host				= "host";
 	public final static String MongoMessage_serviceName			= "serviceName";
@@ -635,49 +627,6 @@ public final class VCMongoMessage {
 		}
 	}
 
-	public static void sendRpcRequestProcessed(VCRpcRequest rpcRequest, VCMessage vcMessage) {
-		if (!enabled){
-			return;
-		}
-		try {
-			Document dbObject = new Document();
-
-			addHeader(dbObject,MongoMessage_msgtype_rpcRequestReceived);
-			
-			addObject(dbObject,vcMessage);
-
-			addObject(dbObject,rpcRequest);
-			
-			VCMongoDbDriver.getInstance().addMessage(Level.INFO, new VCMongoMessage(dbObject), "RpcRequestProcessed: "+rpcRequest+" "+vcMessage);
-		} catch (Exception e){
-			lg.error(e.getMessage(),e);
-		}
-	}
-
-	public static void sendRpcRequestSent(VCRpcRequest rpcRequest, UserLoginInfo userLoginInfo, VCMessage vcMessage) {
-		if (!enabled){
-			return;
-		}
-		try {
-			
-			Document dbObject = new Document();
-
-			addHeader(dbObject,MongoMessage_msgtype_rpcRequestSent);
-			
-			addObject(dbObject,vcMessage);
-
-			addObject(dbObject,rpcRequest);
-			
-			if (userLoginInfo!=null){
-				addObject(dbObject,userLoginInfo);
-			}
-			
-			VCMongoDbDriver.getInstance().addMessage(Level.INFO, new VCMongoMessage(dbObject), "RpcRequestSent: "+rpcRequest);
-		} catch (Exception e){
-			lg.error(e.getMessage(),e);
-		}
-	}
-
 	public static void sendClientMessageEventQueued(MessageEvent messageEvent) {
 		if (!enabled || !(messageEvent instanceof SimulationJobStatusEvent)){
 			return;
@@ -789,31 +738,6 @@ public final class VCMongoMessage {
 		}			
 	}
 	
-	private static void addObject(Document dbObject, VCRpcRequest rpcRequest){
-		dbObject.put(MongoMessage_rpcRequestArgs,Arrays.asList(rpcRequest.getArguments()).toString());
-		for (Object arg : rpcRequest.getArguments()){
-			//
-			// look for simulation IDs in rpcRequest arguments ... add to field.
-			//
-			if (arg instanceof VCSimulationIdentifier){
-				dbObject.put(MongoMessage_simId, ((VCSimulationIdentifier)arg).getSimulationKey().toString());
-			}else if (arg instanceof VCSimulationDataIdentifier){
-				dbObject.put(MongoMessage_simId, ((VCSimulationDataIdentifier)arg).getSimulationKey().toString());
-			}else if (arg instanceof VCSimulationDataIdentifierOldStyle){
-				dbObject.put(MongoMessage_simId, ((VCSimulationDataIdentifierOldStyle)arg).getSimulationKey().toString());
-			}
-		}
-		dbObject.put(MongoMessage_rpcRequestMethod,rpcRequest.getMethodName());
-		dbObject.put(MongoMessage_rpcRequestService,rpcRequest.getRequestedServiceType().getName());
-		dbObject.put(MongoMessage_userName,rpcRequest.getUserName());
-		if (rpcRequest.getRequestTimestampMS()!=null && rpcRequest.getBeginProcessingTimestampMS()!=null){
-			dbObject.put(MongoMessage_rpcRequestDelay,rpcRequest.getBeginProcessingTimestampMS().longValue() - rpcRequest.getRequestTimestampMS().longValue());
-		}
-		if (rpcRequest.getBeginProcessingTimestampMS()!=null && rpcRequest.getEndProcessingTimestampMS()!=null){
-			dbObject.put(MongoMessage_rpcServiceTime,rpcRequest.getEndProcessingTimestampMS().longValue() - rpcRequest.getBeginProcessingTimestampMS().longValue());
-		}
-	}
-		
 	private static void addObject(Document dbObject, SimulationTask simulationTask){
 		dbObject.put(MongoMessage_simId,simulationTask.getSimulationJob().getVCDataIdentifier().getSimulationKey().toString());
 		dbObject.put(MongoMessage_jobIndex, simulationTask.getSimulationJob().getJobIndex());

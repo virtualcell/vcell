@@ -1,4 +1,4 @@
-package cbit.vcell.message.rpcwire;
+package cbit.vcell.export.v2mapping;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -48,9 +48,10 @@ import org.vcell.api.mapping.exports.ExportSelectionMapper;
 import org.vcell.util.Coordinate;
 
 /**
- * API v2 exports (docs/api-v2-exports-postprocessing-design.md §4.2, "Mapper equality"): each rpc-wire
- * {@code ExportSpecs} sample, and a specification built for each format without a sample, goes desktop → v2 request
- * → JSON → export pod → {@code ExportSpecs}, and reads the same through {@link RpcWireDescriber} except for the
+ * API v2 exports (docs/api-v2-exports-postprocessing-design.md §4.2, "Mapper equality"): each sample
+ * {@code ExportSpecs} ({@link ExportSpecsSamples}, once the RPC wire gate's samples), and a specification built for
+ * each format without a sample, goes desktop → v2 request → JSON → export pod → {@code ExportSpecs}, and reads the
+ * same through {@link ExportSpecsDescriber} except for the
  * fields §4.2's table drops, each listed here with the value the mapper sets. Some samples are synthetic in ways the
  * desktop never is (one display for two variables): the validator's refusal is asserted, and the mapping still checked.
  */
@@ -59,11 +60,11 @@ public class ExportSpecsV2MappingTest {
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
-    // ---- the six rpc-wire samples
+    // ---- the six samples
 
     @Test
     public void asciiSample() throws Exception {
-        roundTrip(sample("ExportSpecs-ascii"), 2, List.of(), List.of(
+        roundTrip(ExportSpecsSamples.exportAscii(), 2, List.of(), List.of(
                 // the export's own simulation name is not on the wire (no exporter reads it); the labels are null
                 "$.simulatioName: expected \"sim one\" but read \"\"",
                 // the sample's line is a Line; v2 carries the points, and rebuilds the PolyLine the desktop sends
@@ -73,29 +74,29 @@ public class ExportSpecsV2MappingTest {
     @Test
     public void imageSample() throws Exception {
         // the sample has one display for two variables (§4.8 refuses that); its context name is table header text only
-        roundTrip(sample("ExportSpecs-image"), 1, List.of("rendering.displays"), List.of("$.contextName: expected \"app one\" but read \"\"", "$.simulatioName: expected \"sim one\" but read \"\""));
+        roundTrip(ExportSpecsSamples.exportImage(), 1, List.of("rendering.displays"), List.of("$.contextName: expected \"app one\" but read \"\"", "$.simulatioName: expected \"sim one\" but read \"\""));
     }
 
     @Test
     public void movieSample() throws Exception {
-        roundTrip(sample("ExportSpecs-movie"), 1, List.of("rendering.displays"), List.of("$.contextName: expected \"app one\" but read \"\"", "$.simulatioName: expected \"sim one\" but read \"\"",
+        roundTrip(ExportSpecsSamples.exportMovie(), 1, List.of("rendering.displays"), List.of("$.contextName: expected \"app one\" but read \"\"", "$.simulatioName: expected \"sim one\" but read \"\"",
                 "$.formatSpecificSpecs.encodingFormat: expected enum cbit.vcell.export.server.ExportFormat.QUICKTIME but read enum cbit.vcell.export.server.ExportFormat.FORMAT_JPEG",
                 "$.formatSpecificSpecs.compressionType: expected Integer 0 but read Integer 1"));
     }
 
     @Test
     public void rasterSample() throws Exception {
-        roundTrip(sample("ExportSpecs-raster"), 1, List.of(), List.of("$.contextName: expected \"app one\" but read \"\"", "$.simulatioName: expected \"sim one\" but read \"\""));
+        roundTrip(ExportSpecsSamples.exportRaster(), 1, List.of(), List.of("$.contextName: expected \"app one\" but read \"\"", "$.simulatioName: expected \"sim one\" but read \"\""));
     }
 
     @Test
     public void plySample() throws Exception {
-        roundTrip(sample("ExportSpecs-ply"), 1, List.of("displays"), List.of("$.contextName: expected \"app one\" but read \"\"", "$.simulatioName: expected \"sim one\" but read \"\""));
+        roundTrip(ExportSpecsSamples.exportPly(), 1, List.of("displays"), List.of("$.contextName: expected \"app one\" but read \"\"", "$.simulatioName: expected \"sim one\" but read \"\""));
     }
 
     @Test
     public void n5Sample() throws Exception {
-        roundTrip(sample("ExportSpecs-n5"), 1, List.of(), List.of("$.contextName: expected \"app one\" but read \"\"",
+        roundTrip(ExportSpecsSamples.exportN5(), 1, List.of(), List.of("$.contextName: expected \"app one\" but read \"\"",
                 // v1's listener copies the labels' sub-volume map into the N5 specs; the mapper sets both
                 "$.formatSpecificSpecs.subVolumeMapping: expected null but read java.util.TreeMap size 2",
                 "$.formatSpecificSpecs.subVolumeMapping{Integer 0}: MISSING-IN-EXPECTED",
@@ -106,10 +107,10 @@ public class ExportSpecsV2MappingTest {
 
     @Test
     public void hdf5Built() throws Exception {
-        CartesianMesh mesh = RpcWireSamples.mesh2d();
+        CartesianMesh mesh = ExportSpecsSamples.mesh2d();
         SpatialSelection point = new SpatialSelectionVolume(new CurveSelectionInfo(named(new SinglePoint(new Coordinate(1.0, 2.0, 0.0)), "p1")), VariableType.VOLUME, mesh);
-        SimNameSimDataID id = new SimNameSimDataID("sim one", RpcWireSamples.VCDATA_ID.getVcSimID(), null);
-        ExportSpecs specs = RpcWireSamples.export(ExportFormat.HDF5,
+        SimNameSimDataID id = new SimNameSimDataID("sim one", ExportSpecsSamples.VCDATA_ID.getVcSimID(), null);
+        ExportSpecs specs = ExportSpecsSamples.export(ExportFormat.HDF5,
                 new ASCIISpecs(new SimNameSimDataID[] {id}, ExportEnums.ExportableDataType.PDE_VARIABLE_DATA, ExportFormat.CSV, null,
                         ASCIISpecs.CsvRoiLayout.var_time_val, true, true),
                 new GeometrySpecs(new SpatialSelection[] {point}, 2, 0, ExportEnums.GeometryMode.GEOMETRY_SELECTIONS), labels(null));
@@ -118,14 +119,14 @@ public class ExportSpecsV2MappingTest {
 
     @Test
     public void jpegBuilt() throws Exception {
-        roundTrip(RpcWireSamples.export(ExportFormat.FORMAT_JPEG, new ImageSpecs(new DisplayPreferences[] {RpcWireSamples.prefs(), RpcWireSamples.prefs()}, ExportFormat.FORMAT_JPEG,
+        roundTrip(ExportSpecsSamples.export(ExportFormat.FORMAT_JPEG, new ImageSpecs(new DisplayPreferences[] {ExportSpecsSamples.prefs(), ExportSpecsSamples.prefs()}, ExportFormat.FORMAT_JPEG,
                         ExportEnums.CompressionFormats.COMPRESSED_JPEG_DEFAULT, ExportEnums.MirroringMethod.MIRROR_BOTTOM, 0.0, 0, 2, 3, 2, 1, 0.6f, true, 2),
                 new GeometrySpecs(null, 0, 4, ExportEnums.GeometryMode.GEOMETRY_SLICE), labels(null)), 1, List.of(), List.of("$.contextName: expected \"app one\" but read \"\""));
     }
 
     @Test
     public void animatedGifBuilt() throws Exception {
-        roundTrip(RpcWireSamples.export(ExportFormat.ANIMATED_GIF, new ImageSpecs(new DisplayPreferences[] {RpcWireSamples.prefs(), RpcWireSamples.prefs()}, ExportFormat.ANIMATED_GIF,
+        roundTrip(ExportSpecsSamples.export(ExportFormat.ANIMATED_GIF, new ImageSpecs(new DisplayPreferences[] {ExportSpecsSamples.prefs(), ExportSpecsSamples.prefs()}, ExportFormat.ANIMATED_GIF,
                         ExportEnums.CompressionFormats.COMPRESSED_GIF_DEFAULT, ExportEnums.MirroringMethod.MIRROR_TOP, 250.0, 3, 1, 1, 1, 0, 1.0f, false, 0),
                 new GeometrySpecs(null, 1, 0, ExportEnums.GeometryMode.GEOMETRY_FULL), null), 1, List.of(), List.of("$.contextName: expected \"app one\" but read \"\"", "$.simulatioName: expected \"sim one\" but read \"\""));
     }
@@ -133,7 +134,7 @@ public class ExportSpecsV2MappingTest {
     @Test
     public void ucdAndVtkBuilt() throws Exception {
         for (ExportFormat f : List.of(ExportFormat.UCD, ExportFormat.VTK_IMAGE, ExportFormat.VTK_UNSTRUCT)) {
-            roundTrip(RpcWireSamples.export(f, null, new GeometrySpecs(null, 2, 0, ExportEnums.GeometryMode.GEOMETRY_FULL), labels(null)), 1, List.of(), List.of("$.contextName: expected \"app one\" but read \"\""));
+            roundTrip(ExportSpecsSamples.export(f, null, new GeometrySpecs(null, 2, 0, ExportEnums.GeometryMode.GEOMETRY_FULL), labels(null)), 1, List.of(), List.of("$.contextName: expected \"app one\" but read \"\""));
         }
     }
 
@@ -141,7 +142,7 @@ public class ExportSpecsV2MappingTest {
 
     @Test
     public void membraneSelections() throws Exception {
-        CartesianMesh mesh = RpcWireSamples.mesh2d();
+        CartesianMesh mesh = ExportSpecsSamples.mesh2d();
         Map<SampledCurve, int[]> curves = new MeshDisplayAdapter(mesh).getCurvesAndMembraneIndexes(2, 0);
         assertFalse(curves.isEmpty(), "mesh2d has a membrane");
         Map.Entry<SampledCurve, int[]> membrane = curves.entrySet().iterator().next();
@@ -158,8 +159,8 @@ public class ExportSpecsV2MappingTest {
             drawn.setDescription("membrane line");
             selections.add(new SpatialSelectionMembrane(new CurveSelectionInfo(curve, 1, 3, true), vt, mesh, mi, drawn));
         }
-        SimNameSimDataID id = new SimNameSimDataID("sim one", RpcWireSamples.VCDATA_ID.getVcSimID(), null);
-        ExportSpecs specs = RpcWireSamples.export(ExportFormat.CSV,
+        SimNameSimDataID id = new SimNameSimDataID("sim one", ExportSpecsSamples.VCDATA_ID.getVcSimID(), null);
+        ExportSpecs specs = ExportSpecsSamples.export(ExportFormat.CSV,
                 new ASCIISpecs(new SimNameSimDataID[] {id}, ExportEnums.ExportableDataType.PDE_VARIABLE_DATA, ExportFormat.CSV, null,
                         ASCIISpecs.CsvRoiLayout.var_time_val, false, false),
                 new GeometrySpecs(selections.toArray(new SpatialSelection[0]), 2, 0, ExportEnums.GeometryMode.GEOMETRY_SELECTIONS), labels(null));
@@ -190,7 +191,7 @@ public class ExportSpecsV2MappingTest {
     public void membraneRegionIndexesAreHeldAsSent() throws Exception {
         // mesh2d has one membrane region, so its region indexes are all 0 and converting them again changes nothing;
         // indexes that are not region indexes show whether the mapper converts (it must not: they arrive as held)
-        CartesianMesh mesh = RpcWireSamples.mesh2d();
+        CartesianMesh mesh = ExportSpecsSamples.mesh2d();
         Map.Entry<SampledCurve, int[]> membrane = new MeshDisplayAdapter(mesh).getCurvesAndMembraneIndexes(2, 0).entrySet().iterator().next();
         SampledCurve curve = membrane.getKey();
         List<org.vcell.api.dto.exports.ExportPoint> points = new ArrayList<>();
@@ -250,13 +251,13 @@ public class ExportSpecsV2MappingTest {
     public void particleTableReadsTheViewedJob() throws Exception {
         // the desktop picked another simulation in "Select Simulations"; the particle exporter reads the viewed one
         SimNameSimDataID other = new SimNameSimDataID("other", new cbit.vcell.solver.VCSimulationIdentifier(
-                new org.vcell.util.document.KeyValue("999"), RpcWireSamples.USER), null);
-        ExportSpecs specs = RpcWireSamples.export(ExportFormat.CSV,
+                new org.vcell.util.document.KeyValue("999"), ExportSpecsSamples.USER), null);
+        ExportSpecs specs = ExportSpecsSamples.export(ExportFormat.CSV,
                 new ASCIISpecs(new SimNameSimDataID[] {other}, ExportEnums.ExportableDataType.PDE_PARTICLE_DATA, ExportFormat.CSV, null,
                         ASCIISpecs.CsvRoiLayout.var_time_val, false, false),
                 new GeometrySpecs(null, 2, 0, ExportEnums.GeometryMode.GEOMETRY_FULL), labels(null));
         TableExportRequest r = (TableExportRequest) ExportRequestMapper.toRequest(specs).body();
-        assertEquals(List.of(RpcWireSamples.VCDATA_ID.getVcSimID().getSimulationKey().toString()),
+        assertEquals(List.of(ExportSpecsSamples.VCDATA_ID.getVcSimID().getSimulationKey().toString()),
                 r.simulations().stream().map(org.vcell.api.dto.exports.TableSimulation::simulationId).toList());
         assertEquals(List.of(0), r.simulations().get(0).jobIndexes());
         assertEquals(List.of(), ExportRequestValidator.validate("csv", r));
@@ -264,7 +265,7 @@ public class ExportSpecsV2MappingTest {
 
     @Test
     public void volumeOnlyImageWithMembraneScaleZero() throws Exception {
-        roundTrip(RpcWireSamples.export(ExportFormat.GIF, new ImageSpecs(new DisplayPreferences[] {RpcWireSamples.prefs(), RpcWireSamples.prefs()}, ExportFormat.GIF,
+        roundTrip(ExportSpecsSamples.export(ExportFormat.GIF, new ImageSpecs(new DisplayPreferences[] {ExportSpecsSamples.prefs(), ExportSpecsSamples.prefs()}, ExportFormat.GIF,
                         ExportEnums.CompressionFormats.COMPRESSED_GIF_DEFAULT, ExportEnums.MirroringMethod.NO_MIRRORING, 0.0, 0, 1, 2, 0, 0, 1.0f, false, 0),
                 new GeometrySpecs(null, 2, 0, ExportEnums.GeometryMode.GEOMETRY_SLICE), labels(null)), 1, List.of(),
                 List.of("$.contextName: expected \"app one\" but read \"\""));
@@ -272,17 +273,13 @@ public class ExportSpecsV2MappingTest {
 
     @Test
     public void unsupportedSelectionIsRefusedOnTheDesktop() throws Exception {
-        CartesianMesh mesh = RpcWireSamples.mesh2d();
+        CartesianMesh mesh = ExportSpecsSamples.mesh2d();
         SpatialSelection spline = new SpatialSelectionVolume(new CurveSelectionInfo(new cbit.vcell.geometry.Spline(
                 new Coordinate[] {new Coordinate(0, 0, 0), new Coordinate(1, 1, 0), new Coordinate(2, 0, 0), new Coordinate(3, 1, 0)})), VariableType.VOLUME, mesh);
         assertThrows(ExportSelectionMapper.UnsupportedSelectionException.class, () -> ExportSelectionMapper.fromSpatialSelection(spline));
     }
 
     // ---- helpers
-
-    private static ExportSpecs sample(String name) throws Exception {
-        return (ExportSpecs) RpcWireSamplesTest.deserialize(RpcWireSamplesTest.resource(name + ".ser"));
-    }
 
     private static <T extends cbit.vcell.geometry.Curve> T named(T curve, String name) {
         curve.setDescription(name);
@@ -307,14 +304,14 @@ public class ExportSpecsV2MappingTest {
         assertEquals(refusedFields, errors.stream().map(FieldError::field).toList(), json);
         ExportSpecs back = ExportRequestMapper.toExportSpecs(call.format(), body,
                 id -> {
-                    assertEquals(RpcWireSamples.VCDATA_ID.getVcSimID().getSimulationKey().toString(), id);
-                    return new SimulationRef(RpcWireSamples.VCDATA_ID.getVcSimID(), jobCount);
+                    assertEquals(ExportSpecsSamples.VCDATA_ID.getVcSimID().getSimulationKey().toString(), id);
+                    return new SimulationRef(ExportSpecsSamples.VCDATA_ID.getVcSimID(), jobCount);
                 },
-                original.getTimeSpecs().getAllTimes(), RpcWireSamples.mesh2d());
-        List<String> before = RpcWireDescriber.describe(original);
-        List<String> after = RpcWireDescriber.describe(back);
-        TreeSet<String> diff = new TreeSet<>(RpcWireDescriber.compare(before, after));
-        for (String p : RpcWireDescriber.compare(after, before)) {
+                original.getTimeSpecs().getAllTimes(), ExportSpecsSamples.mesh2d());
+        List<String> before = ExportSpecsDescriber.describe(original);
+        List<String> after = ExportSpecsDescriber.describe(back);
+        TreeSet<String> diff = new TreeSet<>(ExportSpecsDescriber.compare(before, after));
+        for (String p : ExportSpecsDescriber.compare(after, before)) {
             if (p.endsWith(": MISSING (expected " + p.substring(p.indexOf("(expected ") + 10))) {
                 diff.add(p.substring(0, p.indexOf(':')) + ": MISSING-IN-EXPECTED");
             }

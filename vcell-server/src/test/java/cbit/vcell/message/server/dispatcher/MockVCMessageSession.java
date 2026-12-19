@@ -5,7 +5,6 @@ import cbit.vcell.message.jms.VCMessageJms;
 import org.apache.activemq.command.ActiveMQMessage;
 import org.apache.activemq.command.ActiveMQObjectMessage;
 import org.apache.activemq.command.ActiveMQTextMessage;
-import org.vcell.util.document.UserLoginInfo;
 
 import javax.jms.JMSException;
 import javax.jms.ObjectMessage;
@@ -26,16 +25,8 @@ public class MockVCMessageSession implements VCMessageSession {
     }};
     private final HashMap<VCellQueue, Queue<VCMessage>> queues = new HashMap<>(){{
         put(VCellQueue.WorkerEventQueue, new LinkedList<>());
-        put(VCellQueue.DbRequestQueue, new LinkedList<>());
-        put(VCellQueue.DataRequestQueue, new LinkedList<>());
-        put(VCellQueue.SimReqQueue, new LinkedList<>());
         put(VCellQueue.SimJobQueue, new LinkedList<>());
     }};
-
-    @Override
-    public Object sendRpcMessage(VCellQueue queue, VCRpcRequest vcRpcRequest, boolean returnRequired, long timeoutMS, String[] specialProperties, Object[] specialValues, UserLoginInfo userLoginInfo) throws VCMessagingException, VCMessagingInvocationTargetException {
-        return null;
-    }
 
     @Override
     public void sendQueueMessage(VCellQueue queue, VCMessage message, Boolean persistent, Long clientTimeoutMS) throws VCMessagingException {

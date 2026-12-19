@@ -100,7 +100,7 @@ services:
       - "127.0.0.1:3270:61616"
       - "8161"
     environment:
-      - ACTIVEMQ_STATIC_QUEUES=simReq;dataReq;dbReq;simJob
+      - ACTIVEMQ_STATIC_QUEUES=simJob
       - ACTIVEMQ_STATIC_TOPICS=clientStatus
       - ACTIVEMQ_MIN_MEMORY=256
       - ACTIVEMQ_MAX_MEMORY=256

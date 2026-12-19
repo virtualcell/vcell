@@ -255,31 +255,6 @@ public class FenicsBundleLocateTest {
 		assertEquals(0, nowhere.vertices[0].length);
 	}
 
-	@Test
-	public void theRpcDispatchFindsTheMethod() throws Exception {
-		installBundle("moving_translate");
-		cbit.vcell.simdata.DataServerImpl server = new cbit.vcell.simdata.DataServerImpl(dataServer(), null);
-		double[] points = points();
-		cbit.vcell.message.VCRpcRequest request = roundTrip(new cbit.vcell.message.VCRpcRequest(OWNER,
-				cbit.vcell.message.VCRpcRequest.RpcServiceType.DATA, "getFenicsBundleLocatedSamples",
-				new Object[] { OWNER, SIM, "mesh/cell.vtu", "cell/_coords", VARS, points, true, new int[] { 0, 4 } }));
-		FenicsLocatedSamples reply = (FenicsLocatedSamples) roundTrip(request.rpc(server));
-		assertArrayEquals(new int[] { 0, 4 }, reply.rows);
-		FenicsBundle local = FenicsBundle.open(FenicsBundleTest.fixture("moving_translate"));
-		assertAsTheDesktopFindsIt(local, "cell", new String[] { "RanC_cyt", "C_cyt" }, 4, points, true, reply, 1);
-	}
-
-	@SuppressWarnings("unchecked")
-	private static <T> T roundTrip(T object) throws Exception {
-		java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
-		try (java.io.ObjectOutputStream out = new java.io.ObjectOutputStream(bytes)) {
-			out.writeObject(object);
-		}
-		try (java.io.ObjectInputStream in = new java.io.ObjectInputStream(new java.io.ByteArrayInputStream(bytes.toByteArray()))) {
-			return (T) in.readObject();
-		}
-	}
-
 	/** a data server that locates, one that answers in parts, one that predates the call, and one that fails */
 	@Test
 	public void theClientStoreLocatesSplitsAndFallsBack() throws Exception {
