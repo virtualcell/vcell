@@ -47,7 +47,6 @@ import org.vcell.util.document.User;
 import cbit.vcell.server.DocumentSimulationStatus;
 import cbit.vcell.server.SimpleJobStatus;
 import cbit.vcell.server.SimpleJobStatusQuerySpec;
-import cbit.vcell.server.SimulationController;
 import cbit.vcell.server.SimulationStatus;
 import cbit.vcell.solver.VCSimulationIdentifier;
 
@@ -169,42 +168,6 @@ public class SimulationControllerV2FacadeTest {
         }
     }
 
-    /** The RPC controller: records each call and answers fixed values. */
-    static final class FakeRpc implements SimulationController {
-        final List<String> calls = new ArrayList<>();
-        final SimulationStatus status = SimulationStatus.newNeverRan(1);
-
-        @Override
-        public SimulationStatus startSimulation(VCSimulationIdentifier id, int jobs) {
-            calls.add("start " + id.getSimulationKey());
-            return status;
-        }
-
-        @Override
-        public SimulationStatus stopSimulation(VCSimulationIdentifier id) {
-            calls.add("stop " + id.getSimulationKey());
-            return status;
-        }
-
-        @Override
-        public SimulationStatus[] getSimulationStatus(KeyValue[] simKeys) {
-            calls.add("status[] " + simKeys.length);
-            return new SimulationStatus[]{status};
-        }
-
-        @Override
-        public SimulationStatus getSimulationStatus(KeyValue simulationKey) {
-            calls.add("status " + simulationKey);
-            return status;
-        }
-
-        @Override
-        public SimpleJobStatus[] getSimpleJobStatus(SimpleJobStatusQuerySpec spec) {
-            calls.add("jobs");
-            return new SimpleJobStatus[0];
-        }
-    }
-
     /** What the job manager would receive. */
     static final class Polled implements PolledSimulationStatusListener {
         record Notice(KeyValue key, SimulationStatus status, boolean newData, boolean newFailure, int jobIndex) {
@@ -220,11 +183,10 @@ public class SimulationControllerV2FacadeTest {
     }
 
     private final FakeV2 v2 = new FakeV2();
-    private final FakeRpc rpc = new FakeRpc();
     private final Polled polled = new Polled();
 
     private SimulationControllerV2Facade facade() {
-        SimulationControllerV2Facade f = new SimulationControllerV2Facade(rpc, v2, 0);
+        SimulationControllerV2Facade f = new SimulationControllerV2Facade(v2, 0);
         f.setPolledStatusListener(polled);
         return f;
     }
@@ -285,7 +247,6 @@ public class SimulationControllerV2FacadeTest {
         assertEquals(List.of("start 1001", "status 1001", "stop 1001 run 2", "status 1001", "status 1001", "biomodel 5", "mathmodel 6",
                 "jobs cursor=null limit=200 states=[WAITING, QUEUED, DISPATCHED, RUNNING] sim=null hasData=null from=true to=true"),
                 v2.calls, "no capabilities request, nothing else first");
-        assertEquals(List.of(), rpc.calls);
     }
 
     /** The failures the facade used to answer over RPC: no answer, a server error, a refused token. */
@@ -305,7 +266,6 @@ public class SimulationControllerV2FacadeTest {
             assertTrue(batch[0].isStatusUnavailable(), failure.getMessage());
             assertTrue(f.watched().containsKey(new KeyValue(SIM)), "followed, to be read again over v2");
         }
-        assertEquals(0, rpc.calls.size(), "zero RPC calls: " + rpc.calls);
     }
 
     @Test
@@ -315,7 +275,6 @@ public class SimulationControllerV2FacadeTest {
             assertThrows(DataAccessException.class, () -> facade().getBioModelSimulationStatuses(new KeyValue("5")), failure.getMessage());
             assertThrows(DataAccessException.class, () -> facade().getMathModelSimulationStatuses(new KeyValue("6")), failure.getMessage());
         }
-        assertEquals(0, rpc.calls.size(), "zero RPC calls: " + rpc.calls);
     }
 
     @Test
@@ -328,7 +287,6 @@ public class SimulationControllerV2FacadeTest {
             v2.jobPages.add(failure);
             assertThrows(DataAccessException.class, () -> facadeWithCaller().getSimpleJobStatus(dialogQuery(200)), failure.getMessage());
         }
-        assertEquals(0, rpc.calls.size(), "zero RPC calls: " + rpc.calls);
     }
 
     @Test
@@ -339,7 +297,6 @@ public class SimulationControllerV2FacadeTest {
             v2.status(SIM, failure);
             assertThrows(DataAccessException.class, () -> facade().stopSimulation(SIM_ID), failure.getMessage());
         }
-        assertEquals(0, rpc.calls.size(), "zero RPC calls: " + rpc.calls);
     }
 
     @Test
@@ -347,13 +304,12 @@ public class SimulationControllerV2FacadeTest {
         v2.status(SIM, problem(401, "not-authenticated", "sign in again"));
         DataAccessException e = assertThrows(DataAccessException.class, () -> facade().getSimulationStatus(new KeyValue(SIM)));
         assertTrue(e.getMessage().contains("sign in again"), e.getMessage());
-        assertEquals(List.of(), rpc.calls);
     }
 
     // ------------------------------------------------------------------ the jobs dialog (#7, step 8b)
 
     private SimulationControllerV2Facade facadeWithCaller() {
-        SimulationControllerV2Facade f = new SimulationControllerV2Facade(rpc, v2, () -> OWNER, 0);
+        SimulationControllerV2Facade f = new SimulationControllerV2Facade(v2, () -> OWNER, 0);
         f.setPolledStatusListener(polled);
         return f;
     }
@@ -387,7 +343,6 @@ public class SimulationControllerV2FacadeTest {
                 "jobs cursor=null limit=200 states=[WAITING, QUEUED, DISPATCHED, RUNNING] sim=null hasData=null from=true to=true",
                 "jobs cursor=c2 limit=198 states=[WAITING, QUEUED, DISPATCHED, RUNNING] sim=null hasData=null from=true to=true"),
                 v2.v2Calls());
-        assertEquals(List.of(), rpc.calls);
         SimpleJobStatus first = rows[0];
         assertEquals(new KeyValue(SIM), first.simulationMetadata.vcSimID.getSimulationKey());
         assertEquals(OWNER, first.simulationMetadata.vcSimID.getOwner(), "the caller owns the jobs");
@@ -435,7 +390,6 @@ public class SimulationControllerV2FacadeTest {
         }
         assertThrows(DataAccessException.class, () -> f.getSimpleJobStatus(null));
         assertEquals(List.of(), v2.v2Calls());
-        assertEquals(List.of(), rpc.calls, "nothing over RPC");
     }
 
     /** Signed out, the jobs dialog's query is refused locally with a sign-in message, never sent over RPC (G12). */
@@ -444,7 +398,6 @@ public class SimulationControllerV2FacadeTest {
         DataAccessException e = assertThrows(DataAccessException.class, () -> facade().getSimpleJobStatus(dialogQuery(200)));
         assertTrue(e.getMessage().contains("Sign in"), e.getMessage());
         assertEquals(List.of(), v2.v2Calls());
-        assertEquals(List.of(), rpc.calls, "nothing over RPC");
     }
 
     /**
@@ -462,7 +415,6 @@ public class SimulationControllerV2FacadeTest {
         List<String> cursors = v2.v2Calls().stream().map(c -> c.substring(0, c.indexOf(" limit="))).toList();
         assertEquals(List.of("jobs cursor=null", "jobs cursor=c2", "jobs cursor=null", "jobs cursor=d2"), cursors);
         assertTrue(v2.v2Calls().get(2).contains("limit=200"), "the restart asks for the full limit");
-        assertEquals(List.of(), rpc.calls);
     }
 
     @Test
@@ -473,7 +425,6 @@ public class SimulationControllerV2FacadeTest {
         v2.jobPages.add(V2EventFeedTest.invalidCursor());
         assertThrows(DataAccessException.class, () -> facadeWithCaller().getSimpleJobStatus(dialogQuery(200)));
         assertEquals(4, v2.v2Calls().size(), "one restart, not a loop");
-        assertEquals(List.of(), rpc.calls, "not repeated over RPC");
     }
 
     @Test
@@ -482,7 +433,6 @@ public class SimulationControllerV2FacadeTest {
         DataAccessException e = assertThrows(DataAccessException.class,
                 () -> facadeWithCaller().getSimpleJobStatus(dialogQuery(200)));
         assertTrue(e.getMessage().contains("bad submittedFrom"), e.getMessage());
-        assertEquals(List.of(), rpc.calls);
     }
 
     @Test
@@ -648,7 +598,6 @@ public class SimulationControllerV2FacadeTest {
         DataAccessException e = assertThrows(DataAccessException.class, () -> facade().startSimulation(SIM_ID, 1));
         assertTrue(e.getMessage().startsWith("Can't start, simulation[" + SIM_ID + "] is running already"), e.getMessage());
         assertTrue(e.getMessage().contains("run 3 is running"), e.getMessage());
-        assertEquals(List.of(), rpc.calls);
         assertTrue(polled.notices.isEmpty());
     }
 
@@ -683,11 +632,9 @@ public class SimulationControllerV2FacadeTest {
         DataAccessException e = assertThrows(DataAccessException.class, () -> facade().startSimulation(SIM_ID, 1));
         assertTrue(e.getMessage().startsWith("Start simulation '" + SIM_ID + "' failed"), e.getMessage());
         assertEquals(List.of("start 1001"), v2.v2Calls(), "one POST");
-        assertEquals(List.of(), rpc.calls, "no RPC start after a start that may have been recorded");
 
         v2.startAnswers.add(problem(503, "service-unavailable", null));
         assertThrows(DataAccessException.class, () -> facade().startSimulation(SIM_ID, 1));
-        assertEquals(List.of(), rpc.calls);
     }
 
     @Test
@@ -750,7 +697,6 @@ public class SimulationControllerV2FacadeTest {
         assertEquals(1, polled.notices.size());
         assertTrue(polled.notices.get(0).status().isStopped());
         assertTrue(f.watched().isEmpty());
-        assertEquals(List.of(), rpc.calls);
     }
 
     @Test
@@ -789,7 +735,6 @@ public class SimulationControllerV2FacadeTest {
         v2.stopAnswers.add(transportFailure());
         DataAccessException e = assertThrows(DataAccessException.class, () -> facade().stopSimulation(SIM_ID));
         assertTrue(e.getMessage().startsWith("Stop simulation '" + SIM_ID + "' failed"), e.getMessage());
-        assertEquals(List.of(), rpc.calls);
     }
 
     @Test
@@ -825,7 +770,6 @@ public class SimulationControllerV2FacadeTest {
     @Test
     public void statusOfASimulationTheCallerCannotSeeIsNull() throws Exception {
         assertNull(facade().getSimulationStatus(new KeyValue(SIM)));
-        assertEquals(List.of(), rpc.calls);
     }
 
     @Test
@@ -833,7 +777,6 @@ public class SimulationControllerV2FacadeTest {
         v2.status(SIM, problem(403, "forbidden", "linked to more than one VCell user"));
         DataAccessException e = assertThrows(DataAccessException.class, () -> facade().getSimulationStatus(new KeyValue(SIM)));
         assertTrue(e.getMessage().contains("linked to more than one VCell user"), e.getMessage());
-        assertEquals(List.of(), rpc.calls);
     }
 
     @Test
@@ -878,7 +821,6 @@ public class SimulationControllerV2FacadeTest {
         v2.documentAnswer = problem(404, "not-found", null);
         assertInstanceOf(DataAccessException.class,
                 assertThrows(DataAccessException.class, () -> facade().getBioModelSimulationStatuses(new KeyValue("5"))));
-        assertEquals(List.of(), rpc.calls);
     }
 
     // ------------------------------------------------------------------ the poller's lifetime and failures
@@ -893,7 +835,7 @@ public class SimulationControllerV2FacadeTest {
                 return runStatus(SIM, SIM, 2, SimulationState.RUNNING, false, job(SIM, 2, 0, JobState.RUNNING, false));
             }
         };
-        SimulationControllerV2Facade f = new SimulationControllerV2Facade(rpc, counting, 20);
+        SimulationControllerV2Facade f = new SimulationControllerV2Facade(counting, 20);
         f.getSimulationStatus(new KeyValue(SIM));   // active: followed, which starts the poll thread
         long deadline = System.currentTimeMillis() + 5000;
         while (polls.get() < 3 && System.currentTimeMillis() < deadline) {
@@ -979,7 +921,6 @@ public class SimulationControllerV2FacadeTest {
         f.pollOnce();
         assertTrue(polled.notices.get(2).status().isCompleted(), "polled at the usual interval again");
         assertTrue(f.watched().isEmpty());
-        assertEquals(List.of(), rpc.calls);
     }
 
     /**
@@ -1026,7 +967,6 @@ public class SimulationControllerV2FacadeTest {
         assertFalse(f.leftToEvents().containsKey(new KeyValue(SIM)));
         assertTrue(f.watched().isEmpty());
         assertTrue(f.leftToEvents().containsKey(other), "the other run is still left to its events");
-        assertEquals(List.of(), rpc.calls);
     }
 
     /**
@@ -1061,7 +1001,6 @@ public class SimulationControllerV2FacadeTest {
         assertEquals(1, polled.notices.size());
         assertTrue(polled.notices.get(0).status().isCompleted(), "the read status replaces the unavailable one");
         assertTrue(f.watched().isEmpty());
-        assertEquals(List.of(), rpc.calls);
     }
 
     /**
@@ -1089,7 +1028,6 @@ public class SimulationControllerV2FacadeTest {
         nanos.addAndGet(TimeUnit.SECONDS.toNanos(5));
         f.pollOnce();
         assertEquals(List.of("status 1001"), v2.calls, "only the key refused for its own reason is asked at the usual pace");
-        assertEquals(List.of(), rpc.calls);
     }
 
     /**
@@ -1111,7 +1049,6 @@ public class SimulationControllerV2FacadeTest {
         assertTrue(statuses[0].isStatusUnavailable());
         assertTrue(statuses[1].isStatusUnavailable(), "the rest are not asked");
         assertEquals(List.of("status 1001"), v2.calls);
-        assertEquals(List.of(), rpc.calls);
     }
 
     /** Round 4, nit: a quiet run left to events is read after its silence, and nothing is delivered if it did not change. */
@@ -1171,7 +1108,6 @@ public class SimulationControllerV2FacadeTest {
         }
         assertEquals(3, polled.notices.size(), "second outage: shown unavailable again");
         assertTrue(polled.notices.get(2).status().isStatusUnavailable());
-        assertEquals(List.of(), rpc.calls);
     }
 
     /**
@@ -1188,7 +1124,6 @@ public class SimulationControllerV2FacadeTest {
         assertTrue(statuses[1].isCompleted(), "the next key is still read");
         assertNull(statuses[2], "never ran (404)");
         assertEquals(List.of("status 1001", "status 1002", "status 1003"), v2.calls);
-        assertEquals(List.of(), rpc.calls);
     }
 
     @Test
@@ -1249,7 +1184,7 @@ public class SimulationControllerV2FacadeTest {
                 return runStatus(SIM, SIM, 2, SimulationState.RUNNING, false, job(SIM, 2, 0, JobState.RUNNING, false));
             }
         };
-        SimulationControllerV2Facade f = new SimulationControllerV2Facade(rpc, throwing, 0);
+        SimulationControllerV2Facade f = new SimulationControllerV2Facade(throwing, 0);
         f.getSimulationStatus(new KeyValue(SIM));
         f.pollOnce();   // the Error is caught and counted
         f.pollOnce();

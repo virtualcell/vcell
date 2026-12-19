@@ -35,7 +35,6 @@ public class SimulationControllerV2FacadeHttpTest {
 
     private HttpServer server;
     private final List<String> requests = new CopyOnWriteArrayList<>();
-    private final SimulationControllerV2FacadeTest.FakeRpc rpc = new SimulationControllerV2FacadeTest.FakeRpc();
 
     /** Answers each "METHOD path" with {status, body}; anything else is 404. */
     private SimulationControllerV2Facade facade(Map<String, Object[]> answers) throws Exception {
@@ -56,9 +55,9 @@ public class SimulationControllerV2FacadeHttpTest {
             exchange.close();
         });
         server.start();
-        VCellApiClient apiClient = new VCellApiClient("localhost", server.getAddress().getPort(), "/api/v0", true, true, true);
+        VCellApiClient apiClient = new VCellApiClient("localhost", server.getAddress().getPort(), true, true, true);
         apiClient.createDefaultQuarkusClient(true);
-        return new SimulationControllerV2Facade(rpc, SimulationRunsClient.of(apiClient), () -> OWNER, 0);
+        return new SimulationControllerV2Facade(SimulationRunsClient.of(apiClient), () -> OWNER, 0);
     }
 
     @AfterEach
@@ -79,7 +78,6 @@ public class SimulationControllerV2FacadeHttpTest {
         SimulationStatus status = f.startSimulation(SIM, 1);
         assertTrue(status.isStartRequested());
         assertEquals(List.of("POST /api/v2/simulations/1001/runs"), requests);
-        assertEquals(List.of(), rpc.calls);
     }
 
     @Test
@@ -118,7 +116,7 @@ public class SimulationControllerV2FacadeHttpTest {
             exchange.close();
         });
         server.start();
-        VCellApiClient apiClient = new VCellApiClient("localhost", server.getAddress().getPort(), "/api/v0", true, true, true);
+        VCellApiClient apiClient = new VCellApiClient("localhost", server.getAddress().getPort(), true, true, true);
         apiClient.createDefaultQuarkusClient(true);
         long start = System.currentTimeMillis();
         org.vcell.restclient.ApiException e = assertThrows(org.vcell.restclient.ApiException.class,
@@ -159,7 +157,6 @@ public class SimulationControllerV2FacadeHttpTest {
             assertEquals(7, requests.size(), "each call once, none repeated: " + requests);
             assertTrue(requests.stream().noneMatch(r -> r.contains("capabilities")), "no capabilities request: " + requests);
         }
-        assertEquals(0, rpc.calls.size(), "zero RPC calls: " + rpc.calls);
     }
 
     @Test
@@ -169,9 +166,8 @@ public class SimulationControllerV2FacadeHttpTest {
         int port = server.getAddress().getPort();
         stop();
         server = null;
-        VCellApiClient apiClient = new VCellApiClient("localhost", port, "/api/v0", true, true, true);
+        VCellApiClient apiClient = new VCellApiClient("localhost", port, true, true, true);
         apiClient.createDefaultQuarkusClient(true);
-        everyCall(new SimulationControllerV2Facade(rpc, SimulationRunsClient.of(apiClient), () -> OWNER, 0));
-        assertEquals(0, rpc.calls.size(), "zero RPC calls: " + rpc.calls);
+        everyCall(new SimulationControllerV2Facade(SimulationRunsClient.of(apiClient), () -> OWNER, 0));
     }
 }

@@ -468,7 +468,9 @@ than the list above:
 `org.vcell.restq.v2.simulations` (`SimulationRunsResource`, `SimulationRunsService`, `RunTasks`); mappers
 `RunRequestMapper` and `SimulationIds` in `vcell-api-mapping`. Starts and stops are recorded through v1's writer
 (`SimulationRestService.recordStartRequest`, `cancelPendingStarts`, `recordStopRequest`), so v1 and v2 share one write
-path and its checks. Where it differs from §2.1–§2.5, or settles what they leave open:
+path and its checks. _Since plan §5.1.2 (D-26):_ the checks and inserts live in `vcell-server`
+(`cbit.vcell.modeldb.SimRunRequestWriter`), which `SimulationRestService` delegates to unchanged, and which vcell-api's
+`/health` canary uses to start and stop its simulation. Where it differs from §2.1–§2.5, or settles what they leave open:
 
 - **Callers who may not act: `403` if they can reach the simulation, else `404`**, as §2.4 says. 5a first answered
   `404` to both, until `AccessPolicy.canReadResults` (style §10.4, #2315) existed; #2319 tells them apart. Order on

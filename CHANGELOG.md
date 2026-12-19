@@ -19,6 +19,39 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   value: `/isg/shared/modulefiles:/tgcapps/modulefiles`). Empty, the job exports none and keeps the path the cluster's
   module init gives it. On slurm26 the fixed path hid the `apptainer` module, which lives on the init's default spack
   path, so every job still exited 127 (`singularity: command not found`) after 8.3.17.01.
+- vcell-api (`/api/v0`) no longer sends RPC on its public paths (plan §5.1.2 item 2, D-26), so the data and db
+  services and sched's `simReq` consumer can be removed later:
+  - `/health`: the canary starts (and, if it does not finish, stops) its simulation with a run request in the database,
+    as `/api/v2` run control does, and reads its results in-process. Its check also waits for sched's next dispatch pass
+    (at most 5 s) to pick the request up.
+  - `/simstatus`, `/simtask`: read from the database only.
+  - `/simdata/{id}`, `/simdata/{id}/jobindex/{n}`: read in-process with `DataSetControllerImpl`, as rest-data reads.
+    **Deployment:** the api pod now needs `VCELL_PRIMARYSIMDATADIR_INTERNAL` (required; it does not start without it)
+    and `VCELL_SECONDARYSIMDATADIR_INTERNAL` in its config, the same values as rest's (`/simdata`,
+    `/simdata_secondary`, already mounted in the api pod).
+    Its results cache holds 250 datasets, as rest-data's, not the 5,000 `VCELL_SIMDATACACHESIZE` gives the data
+    service.
+- vcell-rest: the start and stop request checks and inserts moved to `vcell-server` (`SimRunRequestWriter`), shared
+  with vcell-api; behaviour unchanged.
+
+### Removed
+- v0 `POST /api/v0/biomodel/{id}/simulation/{simid}/startSimulation` and `/stopSimulation` answer `410 Gone`; start
+  and stop simulations with `/api/v2` run control.
+- Desktop: the desktop speaks only `/api/v1` and `/api/v2` (plan D-26). It sends no RPC, makes no `/api/v0` request
+  and asks for no legacy token, signed in or not; the connection's user comes from `GET /api/v2/users/me`.
+  - Gone: the RPC branches of the data, export, post-processing, time-series, viewer-data, non-spatial, field-data,
+    dictionary, document and run-control facades; the client's RPC transport (`VCellApiClient.sendRpcMessage`, the RPC
+    senders); the v0 `/events` poll (`V0EventsOnDemand`); error reports to v0 `/contactus` (they go to
+    `POST /api/v2/support/error-reports`); the `--api-prefix-v0` option and `vcell.serverPrefix.v0`.
+  - Gone: every `vcell.desktop.*` on/off switch (`dataV2` and its groups, `eventsV2`, `identityV2`, `errorReportsV2`,
+    `dictionaryV2`) and their installer gates (`_client_*_enabled` in `serverconfig-uch.sh`, `VCELL_*_ENABLED`, the
+    install4j variables). Kept: the field viewer and FEniCSx gates, and the tuning properties
+    `vcell.desktop.dataV2.timing` and `vcell.desktop.events.exportPollMillis`.
+  - Refused locally with a message, where `/api/v2` has no path: merged and old-style datasets, exports of anything
+    but a simulation's results, D19/D20 (`getDataSetMetadata`, `getDataSetTimeSeries`; no desktop caller), the test-suite operations other than
+    geometry, and user-database methods the desktop does not call.
+  - The installers of every site, prod included, now use `/api/v2` for all of these; there is no RPC position to fall
+    back to. The server's RPC and `/api/v0` endpoints, and the legacy-token endpoint, stay for older clients.
 
 ## [8.3.17.01] - 2026-12-19
 

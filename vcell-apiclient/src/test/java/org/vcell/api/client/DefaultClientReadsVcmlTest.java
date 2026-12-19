@@ -51,7 +51,7 @@ public class DefaultClientReadsVcmlTest {
 
     @Test
     public void theClientWithNoCredentialsReadsVcml() throws Exception {
-        VCellApiClient api = new VCellApiClient("localhost", server.getAddress().getPort(), "/api/v0", true, true, true);
+        VCellApiClient api = new VCellApiClient("localhost", server.getAddress().getPort(), true, true, true);
         api.createDefaultQuarkusClient(true);
         assertEquals(VCML, api.getBioModelApi().getBioModelVCML("42"));
     }

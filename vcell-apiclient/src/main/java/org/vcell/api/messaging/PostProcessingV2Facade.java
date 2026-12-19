@@ -40,9 +40,10 @@ import cbit.vcell.solver.VCSimulationDataIdentifier;
 
 /**
  * RPC D18 {@code doDataOperation} over API v2 (docs/api-v2-exports-postprocessing-design.md §6; PP-7): the three
- * post-processing operations as P1, P2 and P3, answered as the classes RPC answers, behind their own switch
- * {@value #PROPERTY} (default off: RPC). Only an exact {@link VCSimulationDataIdentifier} goes over v2; any other
- * identifier (merged results, field data, none) stays on RPC, which answers those without the post-processing file.
+ * post-processing operations as P1, P2 and P3, answered as the classes RPC answers. Only an exact
+ * {@link VCSimulationDataIdentifier} goes over v2. Any other identifier (field data, merged results) has no
+ * post-processing file, and is answered here as RPC answered it, without a request ({@link #withoutFile}): the info
+ * {@code null}, data values and time series a {@link DataAccessException}.
  *
  * <ul>
  *   <li><b>Info</b> ({@code DataProcessingOutputInfoOP}): P1, rebuilt with the request's {@code OutputContext}
@@ -68,9 +69,6 @@ public final class PostProcessingV2Facade {
 
     private static final Logger lg = LogManager.getLogger(PostProcessingV2Facade.class);
 
-    /** The post-processing group's switch: {@code true} sends D18 over v2; anything else (the default) keeps it on RPC. */
-    public static final String PROPERTY = "vcell.desktop.dataV2.postProcessing";
-
     /** P2 requests in flight for one data-values call. */
     static final int PARALLEL_IMAGES = 4;
 
@@ -80,12 +78,6 @@ public final class PostProcessingV2Facade {
         t.setDaemon(true);
         return t;
     });
-
-    /** RPC's {@code doDataOperation}. */
-    @FunctionalInterface
-    public interface Legacy {
-        DataOperationResults doDataOperation(DataOperation operation) throws DataAccessException;
-    }
 
     /** P3's caps on one call (its body validation and the body filter): what a call is split within. */
     public static final int MAX_VARIABLES = PostProcessingMapper.MAX_VARIABLES;
@@ -110,26 +102,19 @@ public final class PostProcessingV2Facade {
         windowValues = values;
     }
 
-    private final Legacy rpc;
     private final SimulationDataClient v2;
     private final BooleanSupplier arrowAvailable;
-    private final BooleanSupplier enabled;
     private volatile Consumer<DataJobEvent> dataJobEvents;
 
-    /** The facade of a connection: on with {@value #PROPERTY} {@code true} and the measurement switch not off. */
-    public PostProcessingV2Facade(Legacy rpc, SimulationDataClient v2) {
-        this(rpc, v2, ArrowStream::available,
-                () -> Boolean.parseBoolean(System.getProperty(SimulationDataV2Facade.SWITCH_PROPERTY, "true"))
-                        && Boolean.parseBoolean(System.getProperty(PROPERTY, "false")));
+    /** The facade of a connection. */
+    public PostProcessingV2Facade(SimulationDataClient v2) {
+        this(v2, ArrowStream::available);
     }
 
-    /** For tests: Arrow's availability and the switch as given (tests must not set a JVM-wide property). */
-    public PostProcessingV2Facade(Legacy rpc, SimulationDataClient v2, BooleanSupplier arrowAvailable,
-                                  BooleanSupplier enabled) {
-        this.rpc = rpc;
+    /** For tests: Arrow's availability as given. */
+    public PostProcessingV2Facade(SimulationDataClient v2, BooleanSupplier arrowAvailable) {
         this.v2 = v2;
         this.arrowAvailable = arrowAvailable;
-        this.enabled = enabled;
     }
 
     /** Where a background time-series job's completion goes (the session's AsynchMessageManager). */
@@ -142,8 +127,11 @@ public final class PostProcessingV2Facade {
         boolean postProcessing = operation instanceof DataOperation.DataProcessingOutputInfoOP
                 || operation instanceof DataOperation.DataProcessingOutputDataValuesOP
                 || operation instanceof DataOperation.DataProcessingOutputTimeSeriesOP;
-        if (!postProcessing || !enabled.getAsBoolean() || id == null || id.getClass() != VCSimulationDataIdentifier.class) {
-            return rpc.doDataOperation(operation);
+        if (!postProcessing) {
+            throw new DataAccessException("unexpected data operation type " + operation);
+        }
+        if (id == null || id.getClass() != VCSimulationDataIdentifier.class) {
+            return withoutFile(operation);
         }
         VCSimulationDataIdentifier sim = (VCSimulationDataIdentifier) id;
         long started = System.nanoTime();
@@ -617,6 +605,18 @@ public final class PostProcessingV2Facade {
     static DataAccessException changed(VCSimulationDataIdentifier id) {
         return new DataAccessException("Reading the post-processing results of " + describe(id) + " failed: they "
                 + "changed while being read (the simulation was run again); try again");
+    }
+
+    /**
+     * The answer for data that is not a simulation's results (field data, merged results), which has no post-processing
+     * file, as RPC answered it: the info {@code null}; data values and a time series a {@link DataAccessException}.
+     */
+    static DataOperationResults withoutFile(DataOperation operation) throws DataAccessException {
+        if (operation instanceof DataOperation.DataProcessingOutputInfoOP) {
+            return null;
+        }
+        VCDataIdentifier id = operation.getVCDataIdentifier();
+        throw new DataAccessException("'" + (id == null ? "no data" : id.getID()) + "' has no post-processing output");
     }
 
     /** RPC's answer for data values or a time series of results without a post-processing file. */

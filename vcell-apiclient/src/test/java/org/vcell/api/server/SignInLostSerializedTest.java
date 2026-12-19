@@ -85,7 +85,7 @@ public class SignInLostSerializedTest {
     }
 
     private static ClientServerManager manager() {
-        return new ClientServerManager(null, ClientServerInfo.createRemoteServerInfo("localhost", 1, "/api/v0", "owner"), null, null);
+        return new ClientServerManager(null, ClientServerInfo.createRemoteServerInfo("localhost", 1, "owner"), null, null);
     }
 
     @Test

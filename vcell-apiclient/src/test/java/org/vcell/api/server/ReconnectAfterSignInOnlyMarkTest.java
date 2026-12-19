@@ -99,14 +99,14 @@ public class ReconnectAfterSignInOnlyMarkTest {
     @Test
     public void anAutomaticReconnectAsksAMarkedReadAgain() throws Exception {
         int port = server.getAddress().getPort();
-        RemoteProxyVCellConnectionFactory factory = new RemoteProxyVCellConnectionFactory("localhost", port, "/api/v0", "localhost", port);
+        RemoteProxyVCellConnectionFactory factory = new RemoteProxyVCellConnectionFactory("localhost", port);
         factory.getAuth0ConnectionUtils().auth0SignIn(true);   // the client without credentials
         // during an outage the model lists answered 401: marked sign-in-only
         assertThrows(ApiException.class, () -> factory.getVCellApiClient().getVcInfoContainerApi().getVCInfoContainer());
         assertThrows(SignInRequiredException.class, () -> factory.getVCellApiClient().getVcInfoContainerApi().getVCInfoContainer());
 
         listsStatus = 200;   // the server is back
-        csm = new ClientServerManager(factory, ClientServerInfo.createRemoteServerInfo("localhost", port, "/api/v0", null),
+        csm = new ClientServerManager(factory, ClientServerInfo.createRemoteServerInfo("localhost", port, null),
                 () -> requester, factory.getAuth0ConnectionUtils());
         csm.getAsynchMessageManager();
         csm.setVersionCheck("Alpha_Version_devel_build_x", () -> new VersionInfo(null, null, null, null));
@@ -119,7 +119,7 @@ public class ReconnectAfterSignInOnlyMarkTest {
     public void aRefusalOnTheConnectPathIsAFailedConnectAndTheReconnectorGoesOn() {
         // the model lists refused for want of a sign-in, whatever the marks: the attempt fails like any other
         VCellConnectionFactory factory = userLoginInfo -> connectionWhoseListsAreRefused();
-        csm = new ClientServerManager(factory, ClientServerInfo.createRemoteServerInfo("localhost", 1, "/api/v0", null),
+        csm = new ClientServerManager(factory, ClientServerInfo.createRemoteServerInfo("localhost", 1, null),
                 () -> requester, null);
         csm.getAsynchMessageManager();
         csm.setVersionCheck("Alpha_Version_devel_build_x", () -> new VersionInfo(null, null, null, null));

@@ -20,8 +20,6 @@ import cbit.vcell.modeldb.DatabaseServerImpl;
 import cbit.vcell.mongodb.VCMongoMessage;
 import cbit.vcell.numericstest.ModelGeometryOP;
 import cbit.vcell.numericstest.ModelGeometryOPResults;
-import cbit.vcell.numericstest.TestSuiteOP;
-import cbit.vcell.numericstest.TestSuiteOPResults;
 import cbit.vcell.resource.PropertyLoader;
 import cbit.vcell.server.AccessChangeRefusedException;
 import cbit.vcell.server.DocumentAccessSetting;
@@ -144,21 +142,15 @@ public class DocumentFamiliesDesktopClientTest {
     // ------------------------------------------------------------------ the desktop's facade, wired to this server
 
     /**
-     * The facade's non-v2 side: the RPC test-suite operations as the db handler runs them for bob (vcellNagios), and the
-     * summaries read over v1, as the desktop does. Every RPC call is recorded: the v2 paths must make none.
+     * The facade's non-v2 side: the summaries read over v1, as the desktop does; and the db handler for bob
+     * (vcellNagios), as RPC ran it, the reference the v2 answers are compared with.
      */
-    final class Rpc implements DocumentFamiliesV2Facade.Legacy {
+    final class Rpc implements DocumentFamiliesV2Facade.Summaries {
         final List<String> calls = new ArrayList<>();
         final DatabaseServerImpl db;
 
         Rpc() throws DataAccessException {
             db = new DatabaseServerImpl(agroalConnectionFactory, agroalConnectionFactory.getKeyFactory());
-        }
-
-        @Override
-        public TestSuiteOPResults doTestSuiteOP(TestSuiteOP op) throws DataAccessException {
-            calls.add("doTestSuiteOP");
-            return db.doTestSuiteOP(NAGIOS, op);
         }
 
         @Override

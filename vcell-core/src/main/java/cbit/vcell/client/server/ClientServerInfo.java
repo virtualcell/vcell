@@ -27,33 +27,30 @@ public class ClientServerInfo {
 	}
 
 	public static final String apiHost = "vcell-dev.cam.uchc.edu";
-	public static final String v0PathPrefix = "/api/v0";
 	public static final boolean isHTTP = false;
 
 
 	private ServerType serverType = null;
 	private String apihost = null;
 	private Integer apiport = null;
-	private String pathPrefix_v0 = null;
 	private UserLoginInfo userLoginInfo = null;
 
-private ClientServerInfo(ServerType serverType, String apihost, Integer apiport, String pathPrefix_v0, UserLoginInfo userLoginInfo) {
+private ClientServerInfo(ServerType serverType, String apihost, Integer apiport, UserLoginInfo userLoginInfo) {
 	this.apihost = apihost;
 	this.apiport = apiport;
-	this.pathPrefix_v0 = pathPrefix_v0;
 	this.serverType = serverType;
 	this.userLoginInfo = userLoginInfo;
 }
 
 public static ClientServerInfo createFileBasedServerInfo() {
-	ClientServerInfo csi = new ClientServerInfo(ServerType.SERVER_FILE,null,null, null,null);
+	ClientServerInfo csi = new ClientServerInfo(ServerType.SERVER_FILE,null,null,null);
 	return csi;
 }
 
 
 public static ClientServerInfo createLocalServerInfo(String userName) {
 	ClientServerInfo csi = new ClientServerInfo(ServerType.SERVER_LOCAL, ClientServerInfo.apiHost, ClientServerInfo.isHTTP ? 80 : 443,
-			ClientServerInfo.v0PathPrefix, new UserLoginInfo(userName));
+			new UserLoginInfo(userName));
 	return csi;
 }
 
@@ -63,8 +60,8 @@ public UserLoginInfo getUserLoginInfo(){
 	return userLoginInfo;
 }
 
-public static ClientServerInfo createRemoteServerInfo(String apihost, Integer apiport, String pathPrefix_v0, String userName) {
-	ClientServerInfo csi = new ClientServerInfo(ServerType.SERVER_REMOTE,apihost,apiport,pathPrefix_v0,new UserLoginInfo(userName));
+public static ClientServerInfo createRemoteServerInfo(String apihost, Integer apiport, String userName) {
+	ClientServerInfo csi = new ClientServerInfo(ServerType.SERVER_REMOTE,apihost,apiport,new UserLoginInfo(userName));
 	return csi;
 }
 
@@ -115,12 +112,6 @@ public ServerType getServerType() {
 public java.lang.String getUsername() {
 	return userLoginInfo.getUserName();
 }
-
-
-public String getPathPrefix_v0() {
-	return pathPrefix_v0;
-}
-
 
 
 /**

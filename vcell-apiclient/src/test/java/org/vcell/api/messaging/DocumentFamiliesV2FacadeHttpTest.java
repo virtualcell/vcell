@@ -37,7 +37,7 @@ public class DocumentFamiliesV2FacadeHttpTest {
     private HttpServer server;
     /** "METHOD path?query [If-Match]" per request. */
     private final List<String> requests = new CopyOnWriteArrayList<>();
-    private final DocumentFamiliesV2FacadeTest.FakeLegacy rpc = new DocumentFamiliesV2FacadeTest.FakeLegacy();
+    private final DocumentFamiliesV2FacadeTest.FakeSummaries summaries = new DocumentFamiliesV2FacadeTest.FakeSummaries();
 
     private static final String TAG = "\"0123456789abcdef0123456789abcdef\"";
 
@@ -65,9 +65,9 @@ public class DocumentFamiliesV2FacadeHttpTest {
             exchange.close();
         });
         server.start();
-        VCellApiClient apiClient = new VCellApiClient("localhost", server.getAddress().getPort(), "/api/v0", true, true, true);
+        VCellApiClient apiClient = new VCellApiClient("localhost", server.getAddress().getPort(), true, true, true);
         apiClient.createDefaultQuarkusClient(true);
-        return new DocumentFamiliesV2Facade(rpc, DocumentsClient.of(apiClient));
+        return new DocumentFamiliesV2Facade(summaries, DocumentsClient.of(apiClient));
     }
 
     @AfterEach
@@ -89,7 +89,7 @@ public class DocumentFamiliesV2FacadeHttpTest {
         f.replaceDocumentAccess(VersionableType.BioModelMetaData, new KeyValue("201"), DocumentAccessSetting.publicAccess().withETag(read.eTag()));
         assertEquals(List.of("GET /api/v2/biomodels/201/access",
                 "PUT /api/v2/biomodels/201/access If-Match=" + TAG), requests);
-        assertEquals(List.of("readSummary 201"), rpc.calls);
+        assertEquals(List.of("readSummary 201"), summaries.calls);
     }
 
     @Test
@@ -116,7 +116,7 @@ public class DocumentFamiliesV2FacadeHttpTest {
         assertEquals(List.of("300", "210"), refs.rows().stream().map(r -> r.documentKey().toString()).toList());
         assertEquals(3, refs.unreadableCount());
         assertEquals(java.time.Instant.parse("2026-04-01T08:30:00Z"), refs.rows().get(0).savedAt().toInstant());
-        assertEquals(List.of(), rpc.calls);
+        assertEquals(List.of(), summaries.calls);
     }
 
     @Test
@@ -157,6 +157,6 @@ public class DocumentFamiliesV2FacadeHttpTest {
             assertEquals(4, requests.size(), "each call once, none repeated: " + requests);
             assertTrue(requests.stream().noneMatch(r -> r.contains("capabilities")), "no capabilities request: " + requests);
         }
-        assertEquals(0, rpc.calls.size(), "zero RPC calls: " + rpc.calls);
+        assertEquals(0, summaries.calls.size(), "zero RPC calls: " + summaries.calls);
     }
 }

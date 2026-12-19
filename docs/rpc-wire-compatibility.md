@@ -45,7 +45,8 @@ that group's RPC code (EX-10, PP-5, VD-6). Two exceptions left `LIVE_METHODS` wh
 _Corrected 2026-12-16:_ the dictionary is not an exception. Its RPC calls (`getDatabaseSpecies`,
 `getReactionStepAsModel`, `getReactionStepInfos`, `getUserReactionDescriptions`) are the off position of
 `vcell.desktop.dictionaryV2` (#2556; plan §5.1.1, fallback rule 4), so they stay in `LIVE_METHODS` like any other
-group's.
+group's. _Update 2026-12-18 (D-26):_ the master-line desktop no longer has that switch or any RPC position; the methods
+stay listed while the server still serves RPC to older clients.
 
 ## What is on the wire
 

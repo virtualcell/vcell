@@ -188,75 +188,6 @@ public class SimulationDataV2FacadeTest {
 
     // ------------------------------------------------------------------ fakes
 
-    /** RPC, recording each call; answers fixed values. */
-    static class FakeRpc implements SimulationDataV2Facade.Legacy {
-        final List<String> calls = new ArrayList<>();
-        final SimDataBlock block = new SimDataBlock(new cbit.vcell.simdata.PDEDataInfo(OWNER, "rpc", "x", 0, 0),
-                new double[]{42}, VariableType.VOLUME);
-
-        @Override
-        public DataIdentifier[] getDataIdentifiers(OutputContext oc, VCDataIdentifier id) {
-            calls.add("getDataIdentifiers");
-            return new DataIdentifier[0];
-        }
-
-        @Override
-        public double[] getDataSetTimes(VCDataIdentifier id) {
-            calls.add("getDataSetTimes");
-            return new double[]{9};
-        }
-
-        @Override
-        public AnnotatedFunction[] getFunctions(OutputContext oc, VCDataIdentifier id) {
-            calls.add("getFunctions");
-            return new AnnotatedFunction[0];
-        }
-
-        @Override
-        public boolean getParticleDataExists(VCDataIdentifier id) {
-            calls.add("getParticleDataExists");
-            return false;
-        }
-
-        @Override
-        public double[] getVtuTimes(VCDataIdentifier id) {
-            calls.add("getVtuTimes");
-            return new double[]{9};
-        }
-
-        @Override
-        public CartesianMesh getMesh(VCDataIdentifier id) {
-            calls.add("getMesh");
-            return null;
-        }
-
-        @Override
-        public SimDataBlock getSimDataBlock(OutputContext oc, VCDataIdentifier id, String variable, double time) {
-            calls.add("getSimDataBlock " + variable);
-            return block;
-        }
-
-        @Override
-        public ParticleDataBlock getParticleDataBlock(VCDataIdentifier id, double time) {
-            calls.add("getParticleDataBlock");
-            return null;
-        }
-
-        @Override
-        public org.vcell.util.document.TimeSeriesJobResults getTimeSeriesValues(OutputContext oc, VCDataIdentifier id,
-                org.vcell.util.document.TimeSeriesJobSpec spec) {
-            calls.add("getTimeSeriesValues");
-            return null;
-        }
-
-        @Override
-        public cbit.plot.PlotData getLineScan(OutputContext oc, VCDataIdentifier id, String variable, double time,
-                                              cbit.vcell.simdata.SpatialSelection selection) {
-            calls.add("getLineScan " + variable);
-            return null;
-        }
-    }
-
     /** What one fake request answers: a body (Arrow bytes or a DTO), a 304, or an exception. */
     record Reply(Object body, String eTag, ApiException error) {
         static Reply ok(Object body, String eTag) {
@@ -429,14 +360,12 @@ public class SimulationDataV2FacadeTest {
         }
     }
 
-    final FakeRpc rpc = new FakeRpc();
     final FakeV2 v2 = new FakeV2();
     final AtomicLong now = new AtomicLong(1_000_000);
     boolean arrow = true;
-    boolean enabled = true;
 
     SimulationDataV2Facade facade() {
-        return new SimulationDataV2Facade(rpc, v2, () -> arrow, () -> enabled, now::get);
+        return new SimulationDataV2Facade(v2, () -> arrow, now::get);
     }
 
     static AnnotatedFunction outputFunction(String name, String expression) throws Exception {
@@ -456,7 +385,6 @@ public class SimulationDataV2FacadeTest {
         assertTrue(f.getParticleDataExists(ID));
         assertArrayEquals(new double[]{0, 0.5, 1}, f.getVtuTimes(ID));
         assertEquals(List.of("info 123/2"), v2.requests, "one GET …/info for the five calls");
-        assertEquals(List.of(), rpc.calls);
     }
 
     /**
@@ -563,7 +491,6 @@ public class SimulationDataV2FacadeTest {
         OutputContext self = new OutputContext(new AnnotatedFunction[]{outputFunction("s", "s + 1")});
         assertTrue(assertThrows(DataAccessException.class, () -> f.getDataIdentifiers(self, ID)).getMessage()
                 .contains("cannot refer to self"));
-        assertEquals(List.of(), rpc.calls);
     }
 
     // ------------------------------------------------------------------ mesh
@@ -606,7 +533,6 @@ public class SimulationDataV2FacadeTest {
         v2.mesh = req -> Reply.notModified(MESH_TAG);
         assertSame(mesh, f.getMesh(ID));
         assertEquals(List.of("mesh 123/2/0 If-None-Match=" + MESH_TAG), v2.requests);
-        assertEquals(List.of(), rpc.calls);
     }
 
     /**
@@ -639,7 +565,6 @@ public class SimulationDataV2FacadeTest {
         f.getMesh(ID);
         assertEquals("mesh 123/2/0 If-None-Match=" + MESH_TAG, v2.requests.get(0));
         assertEquals(3, v2.requests.size());
-        assertEquals(List.of(), rpc.calls);
     }
 
     private static Reply together(java.util.concurrent.CountDownLatch latch, Function<String, Reply> answer, String req) {
@@ -661,7 +586,6 @@ public class SimulationDataV2FacadeTest {
         v2.membrane = req -> Reply.fail(new ApiException(503, "busy"));
         DataAccessException e = assertThrows(DataAccessException.class, () -> facade().getMesh(ID));
         assertTrue(e.getMessage().startsWith("Reading the mesh of simulation 123 job 2 failed"), e.getMessage());
-        assertEquals(List.of(), rpc.calls);
     }
 
     @Test
@@ -687,9 +611,9 @@ public class SimulationDataV2FacadeTest {
     }
 
     /** The facade over a fake RPC and a fake v2 whose description is of {@code format}, with no mesh. */
-    private SimulationDataV2Facade over(FakeRpc r, FakeV2 c, ResultsFormat format) {
+    private SimulationDataV2Facade over(FakeV2 c, ResultsFormat format) {
         c.info = req -> Reply.ok(info(format, TIMES, null), INFO_TAG);
-        return new SimulationDataV2Facade(r, c, () -> true, () -> true, now::get);
+        return new SimulationDataV2Facade(c, () -> true, now::get);
     }
 
     /**
@@ -699,25 +623,19 @@ public class SimulationDataV2FacadeTest {
      */
     @Test
     public void resultsWithoutAMeshAreAnsweredWithoutRpc() throws Exception {
-        FakeRpc r = new FakeRpc();
         FakeV2 c = new FakeV2();
-        assertNull(over(r, c, ResultsFormat.NONSPATIAL).getMesh(ID), "non-spatial: RPC's null");
-        assertEquals(List.of(), r.calls, "non-spatial: no RPC call");
+        assertNull(over(c, ResultsFormat.NONSPATIAL).getMesh(ID), "non-spatial: RPC's null");
         assertEquals(List.of("info 123/2"), c.requests, "non-spatial: only the description, no mesh request");
 
-        FakeRpc r2 = new FakeRpc();
         FakeV2 c2 = new FakeV2();
-        DataAccessException e = assertThrows(DataAccessException.class, () -> over(r2, c2, ResultsFormat.COMSOL).getMesh(ID));
+        DataAccessException e = assertThrows(DataAccessException.class, () -> over(c2, ResultsFormat.COMSOL).getMesh(ID));
         assertEquals(SimulationDataV2Facade.COMSOL_MESH_REFUSED, e.getMessage());
         assertEquals("A comsol mesh is not available here.", SimulationDataV2Facade.COMSOL_MESH_REFUSED);
-        assertEquals(List.of(), r2.calls, "comsol: no RPC call");
         assertEquals(List.of("info 123/2"), c2.requests, "comsol: only the description, no mesh request");
 
-        FakeRpc r3 = new FakeRpc();
         assertEquals(SimulationDataV2Facade.refusedUnknownFormat(SimulationDataV2Facade.MESH_OF_THESE_RESULTS),
-                assertThrows(DataAccessException.class, () -> over(r3, new FakeV2(), ResultsFormat.UNKNOWN).getMesh(ID))
+                assertThrows(DataAccessException.class, () -> over(new FakeV2(), ResultsFormat.UNKNOWN).getMesh(ID))
                         .getMessage());
-        assertEquals(List.of(), r3.calls, "a format this client does not know: refused, no RPC call (2026-12-16)");
     }
 
     /**
@@ -729,9 +647,8 @@ public class SimulationDataV2FacadeTest {
     @Test
     public void fieldsAndParticlesOfResultsWithoutAMeshAreRefusedWithoutRpc() throws Exception {
         for (ResultsFormat format : List.of(ResultsFormat.NONSPATIAL, ResultsFormat.COMSOL)) {
-            FakeRpc r = new FakeRpc();
             FakeV2 c = new FakeV2();
-            SimulationDataV2Facade f = over(r, c, format);
+            SimulationDataV2Facade f = over(c, format);
             OutputContext oc = new OutputContext(new AnnotatedFunction[]{outputFunction("mine", "C + 1")});
             for (String variable : List.of("C", "mine", "unknown")) {
                 DataAccessException e = assertThrows(DataAccessException.class, () -> f.getSimDataBlock(oc, ID, variable, 0.5),
@@ -740,7 +657,6 @@ public class SimulationDataV2FacadeTest {
             }
             DataAccessException p = assertThrows(DataAccessException.class, () -> f.getParticleDataBlock(ID, 0.5));
             assertEquals("particle data doesn't exist for time = 0.5", p.getMessage(), format.value() + ": RPC's message");
-            assertEquals(List.of(), r.calls, format.value() + ": no RPC call");
             assertEquals(List.of("info 123/2"), c.requests, format.value() + ": only the description");
             assertEquals(List.of(), c.queries);
         }
@@ -749,13 +665,11 @@ public class SimulationDataV2FacadeTest {
         assertEquals("Field values of comsol results are not available.",
                 SimulationDataV2Facade.refusedFormat(ResultsFormat.COMSOL));
 
-        FakeRpc r = new FakeRpc();
-        SimulationDataV2Facade f = over(r, new FakeV2(), ResultsFormat.UNKNOWN);
+        SimulationDataV2Facade f = over(new FakeV2(), ResultsFormat.UNKNOWN);
         assertEquals(SimulationDataV2Facade.refusedUnknownFormat(SimulationDataV2Facade.FIELD_VALUES_OF_THESE_RESULTS),
                 assertThrows(DataAccessException.class, () -> f.getSimDataBlock(null, ID, "C", 0.5)).getMessage());
         assertEquals(SimulationDataV2Facade.refusedUnknownFormat(SimulationDataV2Facade.PARTICLES_OF_THESE_RESULTS),
                 assertThrows(DataAccessException.class, () -> f.getParticleDataBlock(ID, 0.5)).getMessage());
-        assertEquals(List.of(), r.calls, "an unknown format: refused, no RPC call (2026-12-16)");
     }
 
     /**
@@ -765,13 +679,11 @@ public class SimulationDataV2FacadeTest {
     @Test
     public void aChomboFieldDataMeshIsRefusedWithoutRpc() throws Exception {
         for (boolean group : new boolean[]{true, false}) {
-            FakeRpc r = new FakeRpc();
             FakeV2 c = new FakeV2();
             c.fdInfo = req -> Reply.ok(info(ResultsFormat.CHOMBO, TIMES, MeshKind.CHOMBO), INFO_TAG);
             DataAccessException e = assertThrows(DataAccessException.class,
-                    () -> new SimulationDataV2Facade(r, c, () -> true, () -> true, () -> group, now::get).getMesh(FD));
+                    () -> new SimulationDataV2Facade(c, () -> true, now::get).getMesh(FD));
             assertEquals(SimulationDataV2Facade.CHOMBO_FIELD_DATA_MESH_REFUSED, e.getMessage());
-            assertEquals(List.of(), r.calls, "group switch " + group);
             assertEquals(List.of("fd-info 77"), c.requests, "only the description; getChomboMeshFile is not called");
         }
     }
@@ -785,13 +697,10 @@ public class SimulationDataV2FacadeTest {
         v2.mesh = req -> Reply.fail(validation(MeshMapper.UNSUPPORTED_MESH));
         DataAccessException e = assertThrows(DataAccessException.class, () -> facade().getMesh(ID));
         assertEquals(SimulationDataV2Facade.UNSUPPORTED_MESH_REFUSED, e.getMessage());
-        assertEquals(List.of(), rpc.calls);
         // negative control: another 400 is reported, not sent to RPC
-        FakeRpc r = new FakeRpc();
         FakeV2 c = new FakeV2();
         c.mesh = req -> Reply.fail(validation("unknown-name"));
-        assertThrows(DataAccessException.class, () -> new SimulationDataV2Facade(r, c, () -> true, () -> true, now::get).getMesh(ID));
-        assertEquals(List.of(), r.calls);
+        assertThrows(DataAccessException.class, () -> new SimulationDataV2Facade(c, () -> true, now::get).getMesh(ID));
     }
 
     // ------------------------------------------------------------------ field values
@@ -815,7 +724,6 @@ public class SimulationDataV2FacadeTest {
         assertNotSame(again.getData(), f.getSimDataBlock(null, ID, "C", 0.5).getData());
         assertEquals(List.of("info 123/2", "field-values 123/2 C@1", "field-values 123/2 C@1 If-None-Match=\"fv-1\"",
                 "field-values 123/2 C@1 If-None-Match=\"fv-1\""), v2.requests);
-        assertEquals(List.of(), rpc.calls);
     }
 
     @Test
@@ -867,7 +775,6 @@ public class SimulationDataV2FacadeTest {
         // #8 has no ETag: not cached, a repeat is another query
         f.getSimDataBlock(oc, ID, "asked", 1.0);
         assertEquals(2, v2.queries.size());
-        assertEquals(List.of(), rpc.calls);
     }
 
     @Test
@@ -893,7 +800,6 @@ public class SimulationDataV2FacadeTest {
             assertEquals(SimulationDataV2Facade.refusedVariable(v, FieldValuesMapper.variableOf(described, v), false),
                     e.getMessage());
         }
-        assertEquals(List.of(), rpc.calls);
         assertTrue(v2.requests.stream().allMatch(r -> r.startsWith("info 123/2")), "only the description: " + v2.requests);
     }
 
@@ -925,11 +831,9 @@ public class SimulationDataV2FacadeTest {
         }
         assertEquals("Values of 'nsV', a nonspatial variable, are not available in a spatial result.",
                 SimulationDataV2Facade.refusedKind("nsV", VariableKind.NONSPATIAL));
-        assertEquals(List.of(), rpc.calls, "no RPC path");
         DataAccessException contour = assertThrows(DataAccessException.class, () -> f.getSimDataBlock(null, ID, "contourV", 0.5));
         assertTrue(contour.getMessage().startsWith("Values of 'contourV', a contour variable, are not available"),
                 contour.getMessage());
-        assertEquals(List.of(), rpc.calls);
         assertTrue(v2.requests.stream().allMatch(r -> r.startsWith("info 123/2")), "only the description: " + v2.requests);
     }
 
@@ -954,7 +858,6 @@ public class SimulationDataV2FacadeTest {
         v2.requests.clear();
         SimDataBlock block = f.getSimDataBlock(null, ID, "nsV", 0.5);
         assertArrayEquals(new double[]{4}, block.getData());
-        assertEquals(List.of(), rpc.calls);
         assertTrue(v2.requests.contains("field-values 123/2 nsV@1"), v2.requests.toString());
     }
 
@@ -971,7 +874,6 @@ public class SimulationDataV2FacadeTest {
         SimDataBlock block = facade().getSimDataBlock(null, ID, "projectionZ", 0.5);
         assertArrayEquals(new double[]{1, 2, 3}, block.getData());
         assertEquals(VariableType.POSTPROCESSING, block.getVariableType());
-        assertEquals(List.of(), rpc.calls);
         assertEquals(List.of("info 123/2", "field-values 123/2 projectionZ@1"), v2.requests);
     }
 
@@ -1000,11 +902,9 @@ public class SimulationDataV2FacadeTest {
         SimDataBlock block = f.getSimDataBlock(null, ID, "posX", 0.5);
         assertArrayEquals(new double[]{0.3}, block.getData());
         assertEquals(VariableType.POINT_VARIABLE, block.getVariableType());
-        assertEquals(List.of(), rpc.calls);
         assertEquals(List.of("info 123/2", "field-values 123/2 posX@1"), v2.requests);
         DataAccessException e = assertThrows(DataAccessException.class, () -> f.getSimDataBlock(null, ID, "posFn", 0.5));
         assertTrue(e.getMessage().startsWith("Values of 'posFn', a point function, are not available"), e.getMessage());
-        assertEquals(List.of(), rpc.calls);
     }
 
     /** A field reply for whatever is asked: the variable's name echoed, time index 1 (t = 0.5). */
@@ -1050,7 +950,6 @@ public class SimulationDataV2FacadeTest {
         DataAccessException e = assertThrows(DataAccessException.class, () -> f.getSimDataBlock(before, ID, "after", 0.5));
         assertTrue(e.getMessage().contains("Error adding function 'C', identifier exists with same name"), e.getMessage());
         assertEquals(1, v2.queries.size(), "nothing sent for a function RPC cannot find");
-        assertEquals(List.of(), rpc.calls);
     }
 
     /** RPC keeps the first of two functions of one name (the second is refused): so does #8's body. */
@@ -1250,7 +1149,6 @@ public class SimulationDataV2FacadeTest {
         assertEquals(expected.getCoordinates("A").toString(), block.getCoordinates("A").toString());
         assertEquals(expected.getCoordinates("B").toString(), block.getCoordinates("B").toString());
         assertEquals(List.of("info 123/2", "particles 123/2@2"), v2.requests);
-        assertEquals(List.of(), rpc.calls);
     }
 
     // ------------------------------------------------------------------ failures: reported, never over RPC (D-25)
@@ -1260,7 +1158,6 @@ public class SimulationDataV2FacadeTest {
         v2.info = req -> Reply.fail(problem(404, "not-found"));
         assertInstanceOf(ObjectNotFoundException.class, assertThrows(DataAccessException.class, () -> facade().getDataSetTimes(ID)));
         assertEquals(List.of("info 123/2"), v2.requests);
-        assertEquals(List.of(), rpc.calls);
     }
 
     @Test
@@ -1269,7 +1166,6 @@ public class SimulationDataV2FacadeTest {
         DataAccessException e = assertThrows(DataAccessException.class, () -> facade().getDataIdentifiers(null, ID));
         assertFalse(e instanceof ObjectNotFoundException, "no-results is not not-found (DM §5.1)");
         assertTrue(e.getMessage().contains("detail of no-results"), e.getMessage());
-        assertEquals(List.of(), rpc.calls);
     }
 
     /**
@@ -1292,7 +1188,6 @@ public class SimulationDataV2FacadeTest {
         assertTrue(ResultsNotAvailableYetException.isCause(new RuntimeException(e)), "found through a wrapper");
         assertInstanceOf(ResultsNotAvailableYetException.class, assertThrows(DataAccessException.class, () -> f.getDataSetTimes(ID)));
         assertEquals(List.of("info 123/2", "info 123/2"), v2.requests, "each call asked once; the failure was not kept");
-        assertEquals(List.of(), rpc.calls);
         // a 500 is still an error the user sees as one
         v2.info = req -> Reply.fail(problem(500, "internal-error"));
         DataAccessException fault = assertThrows(DataAccessException.class, () -> f.getDataIdentifiers(null, ID));
@@ -1306,7 +1201,6 @@ public class SimulationDataV2FacadeTest {
                 new ApiException(502, "HTTP 502", null, "<html>bad gateway</html>"));
         for (ApiException failure : failures) {
             for (String call : List.of("info", "field", "query", "mesh", "particles")) {
-                FakeRpc r = new FakeRpc();
                 FakeV2 c = new FakeV2();
                 switch (call) {
                     case "info" -> c.info = req -> Reply.fail(failure);
@@ -1315,7 +1209,7 @@ public class SimulationDataV2FacadeTest {
                     case "mesh" -> c.mesh = req -> Reply.fail(failure);
                     default -> c.particles = req -> Reply.fail(failure);
                 }
-                SimulationDataV2Facade f = new SimulationDataV2Facade(r, c, () -> true, () -> true, now::get);
+                SimulationDataV2Facade f = new SimulationDataV2Facade(c, () -> true, now::get);
                 OutputContext oc = new OutputContext(new AnnotatedFunction[]{outputFunction("mine", "C")});
                 String what = call + " " + failure.getCode();
                 DataAccessException e = assertThrows(DataAccessException.class, () -> {
@@ -1327,7 +1221,6 @@ public class SimulationDataV2FacadeTest {
                     }
                 }, what);
                 assertFalse(e instanceof ObjectNotFoundException, what);
-                assertEquals(List.of(), r.calls, what + ": no RPC");
                 if (call.equals("mesh")) {
                     // the two element tables are asked for alongside the structure, and abandoned when it fails (so
                     // each may or may not have been sent): nothing is sent twice
@@ -1356,7 +1249,6 @@ public class SimulationDataV2FacadeTest {
         for (ApiException failure : List.of(new ApiException(429, "HTTP 429", null, limited),
                 new ApiException(429, "HTTP 429", null, "<html>429 Too Many Requests</html>"))) {
             for (String call : List.of("info", "field", "query", "mesh", "particles")) {
-                FakeRpc r = new FakeRpc();
                 FakeV2 c = new FakeV2();
                 switch (call) {
                     case "info" -> c.info = req -> Reply.fail(failure);
@@ -1365,7 +1257,7 @@ public class SimulationDataV2FacadeTest {
                     case "mesh" -> c.mesh = req -> Reply.fail(failure);
                     default -> c.particles = req -> Reply.fail(failure);
                 }
-                SimulationDataV2Facade f = new SimulationDataV2Facade(r, c, () -> true, () -> true, now::get);
+                SimulationDataV2Facade f = new SimulationDataV2Facade(c, () -> true, now::get);
                 OutputContext oc = new OutputContext(new AnnotatedFunction[]{outputFunction("mine", "C")});
                 String what = call + " " + failure.getResponseBody();
                 DataAccessException e = assertThrows(DataAccessException.class, () -> {
@@ -1379,7 +1271,6 @@ public class SimulationDataV2FacadeTest {
                 assertEquals(org.vcell.api.mapping.problem.ProblemMapper.SERVER_BUSY, e.getMessage(), what);
                 assertFalse(e instanceof ObjectNotFoundException, what);
                 assertSame(failure, e.getCause(), what);
-                assertEquals(List.of(), r.calls, what + ": no RPC");
             }
         }
     }
@@ -1400,7 +1291,6 @@ public class SimulationDataV2FacadeTest {
                 new ApiException(503, "HTTP 503", null, body), new ApiException(503, "HTTP 503", thirty, body))) {
             boolean busy = failure.getResponseHeaders() == five;
             for (String call : List.of("info", "field", "query", "mesh", "particles")) {
-                FakeRpc r = new FakeRpc();
                 FakeV2 c = new FakeV2();
                 switch (call) {
                     case "info" -> c.info = req -> Reply.fail(failure);
@@ -1409,7 +1299,7 @@ public class SimulationDataV2FacadeTest {
                     case "mesh" -> c.mesh = req -> Reply.fail(failure);
                     default -> c.particles = req -> Reply.fail(failure);
                 }
-                SimulationDataV2Facade f = new SimulationDataV2Facade(r, c, () -> true, () -> true, now::get);
+                SimulationDataV2Facade f = new SimulationDataV2Facade(c, () -> true, now::get);
                 OutputContext oc = new OutputContext(new AnnotatedFunction[]{outputFunction("mine", "C")});
                 String what = call + " busy=" + busy;
                 DataAccessException e = assertThrows(DataAccessException.class, () -> {
@@ -1426,7 +1316,6 @@ public class SimulationDataV2FacadeTest {
                     assertTrue(e.getMessage().contains("not signed in"), what + ": " + e.getMessage());
                 }
                 assertFalse(e instanceof ObjectNotFoundException, what);
-                assertEquals(List.of(), r.calls, what + ": no RPC");
             }
         }
     }
@@ -1447,37 +1336,37 @@ public class SimulationDataV2FacadeTest {
             assertTrue(e.getMessage().contains("--add-opens=java.base/java.nio=ALL-UNNAMED"));
         }
         assertEquals(List.of("info 123/2"), v2.requests, "no bulk request is sent");
-        assertEquals(List.of(), rpc.calls, "no RPC");
         // the metadata needs no Arrow
         assertArrayEquals(new double[]{0, 0.5, 1}, f.getDataSetTimes(ID));
     }
 
-    // ------------------------------------------------------------------ what stays on RPC
+    // ------------------------------------------------------------------ other identifiers (no RPC since D-26)
 
     /**
      * Merged datasets (DM-16), old-style identifiers and a subclass of either identifier v2 reads (the facade maps
-     * exact classes only) stay on RPC, for every method.
+     * exact classes only) are refused for every method, before any request (they went to RPC before D-26).
      */
     @Test
-    public void otherIdentifiersStayOnRpc() throws Exception {
+    public void otherIdentifiersAreRefusedWithoutARequest() throws Exception {
         SimulationDataV2Facade f = facade();
         VCDataIdentifier merged = new cbit.vcell.simdata.MergedDataInfo(OWNER, new VCDataIdentifier[]{ID, FD}, new String[]{"a", "b"});
         VCDataIdentifier oldStyle = cbit.vcell.solver.VCSimulationDataIdentifierOldStyle.createVCSimulationDataIdentifierOldStyle(ID);
         VCDataIdentifier fieldDataSubclass = new ExternalDataIdentifier(new KeyValue("77"), OWNER, "fd") {
         };
-        for (VCDataIdentifier id : List.of(merged, oldStyle, fieldDataSubclass)) {
-            rpc.calls.clear();
-            f.getDataIdentifiers(null, id);
-            f.getDataSetTimes(id);
-            f.getFunctions(null, id);
-            f.getParticleDataExists(id);
-            f.getVtuTimes(id);
-            f.getMesh(id);
-            f.getSimDataBlock(null, id, "v", 0);
-            f.getParticleDataBlock(id, 0);
-            assertEquals(List.of("getDataIdentifiers", "getDataSetTimes", "getFunctions", "getParticleDataExists",
-                    "getVtuTimes", "getMesh", "getSimDataBlock v", "getParticleDataBlock"), rpc.calls, id.getClass().getName());
+        for (VCDataIdentifier id : java.util.Arrays.asList(merged, oldStyle, fieldDataSubclass, null)) {
+            String expected = SimulationDataV2Facade.refusedIdentifier(id);
+            List<org.junit.jupiter.api.function.Executable> calls = List.of(
+                    () -> f.getDataIdentifiers(null, id), () -> f.getDataSetTimes(id), () -> f.getFunctions(null, id),
+                    () -> f.getParticleDataExists(id), () -> f.getVtuTimes(id), () -> f.getMesh(id),
+                    () -> f.getSimDataBlock(null, id, "v", 0), () -> f.getParticleDataBlock(id, 0),
+                    () -> f.getTimeSeriesValues(null, id, points(new int[]{1}, BACKGROUND)),
+                    () -> f.getLineScan(null, id, "v", 0, null), () -> f.getVtuVarInfos(null, id),
+                    () -> f.getODEData(id));
+            for (org.junit.jupiter.api.function.Executable call : calls) {
+                assertEquals(expected, assertThrows(DataAccessException.class, call).getMessage(), String.valueOf(id));
+            }
         }
+        assertTrue(SimulationDataV2Facade.refusedIdentifier(merged).contains("MergedDataInfo"));
         assertEquals(List.of(), v2.requests);
     }
 
@@ -1498,7 +1387,6 @@ public class SimulationDataV2FacadeTest {
         v2.fdInfo = req -> Reply.notModified(FD_INFO_TAG);
         assertArrayEquals(new double[]{0, 0.5, 1}, f.getDataSetTimes(FD));
         assertEquals(List.of("fd-info 77", "fd-info 77 If-None-Match=" + FD_INFO_TAG), v2.requests);
-        assertEquals(List.of(), rpc.calls);
     }
 
     /** The field data viewer's output functions are appended to D1 and D3 as RPC appends them (field data is spatial). */
@@ -1517,7 +1405,6 @@ public class SimulationDataV2FacadeTest {
         assertEquals("Error adding function 'fStored', already defined",
                 assertThrows(DataAccessException.class, () -> f.getDataIdentifiers(clash, FD)).getMessage());
         assertEquals(List.of("fd-info 77"), v2.requests);
-        assertEquals(List.of(), rpc.calls);
     }
 
     private void serveFieldDataMesh(CartesianMesh mesh, String meshVersion, String eTag) {
@@ -1549,7 +1436,6 @@ public class SimulationDataV2FacadeTest {
         v2.fdMesh = req -> Reply.notModified("\"fd-mesh-1\"");
         assertSame(mesh, f.getMesh(FD));
         assertEquals(List.of("fd-mesh 77/0 If-None-Match=\"fd-mesh-1\""), v2.requests);
-        assertEquals(List.of(), rpc.calls);
     }
 
     /**
@@ -1580,7 +1466,6 @@ public class SimulationDataV2FacadeTest {
         assertEquals(List.of("fd-info 77", "fd-field-values 77 C@1", "fd-field-values 77 C@1 If-None-Match=\"fv-C\"",
                 "fd-field-values 77 fStored@1"), v2.requests, "a stored function is the GET; nothing is a query");
         assertEquals(List.of(), v2.queries);
-        assertEquals(List.of(), rpc.calls);
     }
 
     /** #8 under {@code {fd}} answers {@code variable} at index 1, time 0.5, with {@code values}. */
@@ -1627,7 +1512,6 @@ public class SimulationDataV2FacadeTest {
         f.getSimDataBlock(oc, FD, "a", 0.5);
         assertEquals(List.of("fd-info 77", "fd-query 77 mine@1", "fd-query 77 a@1"), v2.requests);
         assertEquals(List.of("a"), v2.queries.get(1).functions().stream().map(FunctionDefinition::name).toList());
-        assertEquals(List.of(), rpc.calls, "no RPC call");
         assertTrue(v2.requests.stream().noneMatch(r -> r.startsWith("query ")), "never a simulation's query: " + v2.requests);
     }
 
@@ -1650,7 +1534,6 @@ public class SimulationDataV2FacadeTest {
         assertEquals("Reading after of field data 77 failed: Error adding function 'C', identifier exists with same name",
                 e.getMessage());
         assertEquals(List.of("fd-info 77", "fd-field-values 77 C@1", "fd-query 77 before@1"), v2.requests);
-        assertEquals(List.of(), rpc.calls, "no RPC call");
     }
 
     /** Field data's #8 fails as every v2 failure does (D-25): reported once, never repeated over RPC. */
@@ -1661,7 +1544,6 @@ public class SimulationDataV2FacadeTest {
         DataAccessException e = assertThrows(DataAccessException.class, () -> facade().getSimDataBlock(oc, FD, "mine", 0.5));
         assertTrue(e.getMessage().startsWith("Evaluating mine of field data 77 at t=0.5 failed: "), e.getMessage());
         assertEquals(List.of("fd-info 77", "fd-query 77 mine@1"), v2.requests);
-        assertEquals(List.of(), rpc.calls);
     }
 
     private void serveAnyFieldDataFieldAtHalf() {
@@ -1678,17 +1560,13 @@ public class SimulationDataV2FacadeTest {
     /**
      * 3D viewer data design §10: D13 of field data is refused with RPC's own message (DataServerImpl on field data
      * answers "particle data doesn't exist for time = t"; DesktopFieldDataFacadeEquivalenceTest compares it with RPC's on
-     * real field data), with no RPC call and no request. Control: with the measurement switch off it goes to RPC.
+     * real field data), with no request.
      */
     @Test
     public void fieldDataParticlesAreRefusedWithRpcsMessageWithoutRpc() throws Exception {
         DataAccessException e = assertThrows(DataAccessException.class, () -> facade().getParticleDataBlock(FD, 0.5));
         assertEquals("particle data doesn't exist for time = 0.5", e.getMessage());
-        assertEquals(List.of(), rpc.calls, "no RPC call");
         assertEquals(List.of(), v2.requests, "no request");
-        enabled = false;
-        facade().getParticleDataBlock(FD, 0.5);
-        assertEquals(List.of("getParticleDataBlock"), rpc.calls, "control: the switch off is RPC");
     }
 
     /** A time not in the field data's times: one revalidation, then RPC's message. */
@@ -1700,7 +1578,6 @@ public class SimulationDataV2FacadeTest {
         DataAccessException e = assertThrows(DataAccessException.class, () -> f.getSimDataBlock(null, FD, "C", 0.25));
         assertEquals("data at time=0.25 not found", e.getMessage());
         assertEquals(List.of("fd-info 77", "fd-info 77 If-None-Match=" + FD_INFO_TAG), v2.requests);
-        assertEquals(List.of(), rpc.calls);
     }
 
     /**
@@ -1744,7 +1621,6 @@ public class SimulationDataV2FacadeTest {
         assertEquals(1, v2.requests.stream().filter(r -> r.equals("mesh 77/0/0")).count());
         assertEquals(1, v2.requests.stream().filter(r -> r.equals("fd-mesh 77/0")).count());
         assertTrue(v2.requests.stream().noneMatch(r -> r.contains("If-None-Match")), v2.requests.toString());
-        assertEquals(List.of(), rpc.calls);
     }
 
     /** Field data failures as a simulation's (D-25): 404 final, 429 busy, the rest reported; never RPC, never twice. */
@@ -1757,14 +1633,13 @@ public class SimulationDataV2FacadeTest {
                 new ApiException(429, "HTTP 429", null, limited));
         for (ApiException failure : failures) {
             for (String call : List.of("info", "field", "mesh")) {
-                FakeRpc r = new FakeRpc();
                 FakeV2 c = new FakeV2();
                 switch (call) {
                     case "info" -> c.fdInfo = req -> Reply.fail(failure);
                     case "field" -> c.fdFieldValues = req -> Reply.fail(failure);
                     default -> c.fdMesh = req -> Reply.fail(failure);
                 }
-                SimulationDataV2Facade f = new SimulationDataV2Facade(r, c, () -> true, () -> true, now::get);
+                SimulationDataV2Facade f = new SimulationDataV2Facade(c, () -> true, now::get);
                 String what = call + " " + failure.getCode() + " " + failure.getResponseBody();
                 DataAccessException e = assertThrows(DataAccessException.class, () -> {
                     switch (call) {
@@ -1783,7 +1658,6 @@ public class SimulationDataV2FacadeTest {
                 } else if (!notFound) {
                     assertTrue(e.getMessage().contains("field data 77"), what + ": " + e.getMessage());
                 }
-                assertEquals(List.of(), r.calls, what + ": no RPC");
                 List<String> all = List.copyOf(c.requests);   // one snapshot, as above (#2615)
                 List<String> sent = all.stream().filter(q -> !q.startsWith("fd-volume") && !q.startsWith("fd-membrane")).toList();
                 assertEquals(call.equals("info") ? List.of("fd-info 77") : call.equals("field")
@@ -1805,38 +1679,6 @@ public class SimulationDataV2FacadeTest {
         }
         assertEquals(List.of("fd-info 77"), v2.requests, "no bulk request is sent");
         assertArrayEquals(new double[]{0, 0.5, 1}, f.getDataSetTimes(FD));
-        assertEquals(List.of(), rpc.calls);
-    }
-
-    @Test
-    public void theMeasurementSwitchOffSendsEveryMethodToRpc() throws Exception {
-        enabled = false;
-        SimulationDataV2Facade f = facade();
-        f.getDataIdentifiers(null, ID);
-        f.getDataSetTimes(ID);
-        f.getFunctions(null, ID);
-        f.getParticleDataExists(ID);
-        f.getVtuTimes(ID);
-        f.getMesh(ID);
-        f.getSimDataBlock(null, ID, "C", 0.5);
-        f.getParticleDataBlock(ID, 0.5);
-        assertEquals(8, rpc.calls.size());
-        // field data too (FM §9 row 10)
-        f.getDataIdentifiers(null, FD);
-        f.getDataSetTimes(FD);
-        f.getFunctions(null, FD);
-        f.getParticleDataExists(FD);
-        f.getVtuTimes(FD);
-        f.getMesh(FD);
-        f.getSimDataBlock(null, FD, "C", 0.5);
-        f.getParticleDataBlock(FD, 0.5);
-        assertEquals(16, rpc.calls.size());
-        assertEquals(List.of(), v2.requests);
-        // and on again: v2, read on each call
-        enabled = true;
-        f.getDataSetTimes(ID);
-        f.getDataSetTimes(FD);
-        assertEquals(List.of("info 123/2", "fd-info 77"), v2.requests);
     }
 
     // ------------------------------------------------------------------ time series and line scans (TS-1 to TS-8)
@@ -1844,11 +1686,9 @@ public class SimulationDataV2FacadeTest {
     static final org.vcell.util.document.VCDataJobID BACKGROUND =
             new org.vcell.util.document.VCDataJobID(7L, OWNER, true);
 
-    /** The facade with the time-series switch on. */
+    /** The facade, for the time-series tests. */
     SimulationDataV2Facade timeSeriesFacade() {
-        SimulationDataV2Facade f = facade();
-        f.setTimeSeriesEnabledForTesting(() -> true);
-        return f;
+        return facade();
     }
 
     /** What the fake server answers a time-series query: value 100 * element + time index, as Arrow. */
@@ -1887,15 +1727,6 @@ public class SimulationDataV2FacadeTest {
         return new org.vcell.util.document.TimeSeriesJobSpec(new String[]{"C"}, new int[][]{indices}, null, 0.0, 1, 1.0, job);
     }
 
-    @Test
-    public void withTheSwitchOffTimeSeriesAndLineScansAreRpcs() throws Exception {
-        SimulationDataV2Facade f = facade();   // the time-series switch defaults to off
-        assertEquals(null, f.getTimeSeriesValues(null, ID, points(new int[]{1}, BACKGROUND)));
-        f.getLineScan(null, ID, "C", 0.5, null);
-        assertEquals(List.of("getTimeSeriesValues", "getLineScan C"), rpc.calls);
-        assertEquals(List.of(), v2.requests, "no v2 request");
-    }
-
     /**
      * Soak 2026-12-18: the Time Plot window with every Y-axis variable deselected sent a time series of no variables,
      * which RPC failed with an index out of bounds. It is refused here with no request at all, v2 or RPC, whichever
@@ -1909,7 +1740,6 @@ public class SimulationDataV2FacadeTest {
             DataAccessException e = assertThrows(DataAccessException.class, () -> f.getTimeSeriesValues(null, ID, none));
             assertEquals(SimulationDataV2Facade.NO_TIME_SERIES_VARIABLES, e.getMessage());
             assertEquals(List.of(), v2.requests, "no v2 request");
-            assertEquals(List.of(), rpc.calls, "no RPC call");
         }
         serveMesh(mesh(), "mv1");
         serveTimeSeries();
@@ -1925,7 +1755,6 @@ public class SimulationDataV2FacadeTest {
                 () -> timeSeriesFacade().getTimeSeriesValues(null, ID, spec));
         assertEquals(SimulationDataV2Facade.TIME_STATISTICS_REFUSED, e.getMessage());
         assertEquals(List.of("info 123/2"), v2.requests);
-        assertEquals(List.of(), rpc.calls, "no RPC fallback");
     }
 
     /**
@@ -1938,7 +1767,6 @@ public class SimulationDataV2FacadeTest {
         serveRefusedKinds();
         serveMesh(mesh(), "mv1");
         for (String v : List.of("nsV", "undV")) {
-            rpc.calls.clear();
             v2.requests.clear();
             org.vcell.util.document.TimeSeriesJobSpec spec = new org.vcell.util.document.TimeSeriesJobSpec(
                     new String[]{"C", v}, new int[][]{{1}, {1}}, null, 0.0, 1, 1.0, BACKGROUND);
@@ -1946,14 +1774,12 @@ public class SimulationDataV2FacadeTest {
                     () -> timeSeriesFacade().getTimeSeriesValues(null, ID, spec), v);
             assertTrue(e.getMessage().startsWith("Values of '" + v + "', a "), e.getMessage());
             assertEquals(List.of("info 123/2"), v2.requests, v + ": no query");
-            assertEquals(List.of(), rpc.calls, v + ": no RPC path");
         }
         serveTimeSeries();
         v2.requests.clear();
         assertTrue(timeSeriesFacade().getTimeSeriesValues(null, ID, points(new int[]{1}, BACKGROUND))
                 instanceof org.vcell.util.document.TSJobResultsNoStats, "control: C alone is read over v2");
         assertTrue(v2.requests.stream().anyMatch(r -> r.contains("time-series") || r.startsWith("timeSeries")), v2.requests.toString());
-        assertEquals(List.of(), rpc.calls);
     }
 
     @Test
@@ -1963,16 +1789,13 @@ public class SimulationDataV2FacadeTest {
             if (SimulationDataV2Facade.TIME_SERIES_FORMATS.contains(format)) {
                 continue;
             }
-            FakeRpc r = new FakeRpc();
             FakeV2 c = new FakeV2();
             c.info = req -> Reply.ok(info(format, TIMES, null), INFO_TAG);
-            SimulationDataV2Facade f = new SimulationDataV2Facade(r, c, () -> true, () -> true, now::get);
-            f.setTimeSeriesEnabledForTesting(() -> true);
+            SimulationDataV2Facade f = new SimulationDataV2Facade(c, () -> true, now::get);
             DataAccessException e = assertThrows(DataAccessException.class,
                     () -> f.getTimeSeriesValues(null, ID, points(new int[]{1}, BACKGROUND)), format.value());
             assertEquals(SimulationDataV2Facade.refusedSeriesFormat(format, SimulationDataV2Facade.TIME_SERIES_OF_THESE_RESULTS),
                     e.getMessage());
-            assertEquals(List.of(), r.calls, format.value());
         }
         assertTrue(SimulationDataV2Facade.TIME_SERIES_FORMATS.containsAll(
                 java.util.EnumSet.of(ResultsFormat.FINITE_VOLUME, ResultsFormat.CHOMBO, ResultsFormat.MOVING_BOUNDARY)));
@@ -2012,7 +1835,6 @@ public class SimulationDataV2FacadeTest {
         events.clear();
         f.getTimeSeriesValues(null, ID, points(indices, new org.vcell.util.document.VCDataJobID(8L, OWNER, false)));
         assertEquals(List.of(), events);
-        assertEquals(List.of(), rpc.calls);
     }
 
     /** TS-5: cancelling (the task's thread interrupted) stops the job between windows; no later window is sent. */
@@ -2080,7 +1902,6 @@ public class SimulationDataV2FacadeTest {
                     String.join(",", names));
         }
         assertEquals(List.of("info 123/2"), v2.requests, "the description, once");
-        assertEquals(List.of(), rpc.calls);
         assertNull(f.exportFunctions(ID, new OutputContext(new AnnotatedFunction[0]), new String[]{"C"}, true), "no functions, none");
     }
 
@@ -2141,7 +1962,6 @@ public class SimulationDataV2FacadeTest {
         assertArrayEquals(h.getWorldCoordinateLengths(), plot.getIndependent());
         assertArrayEquals(Arrays.stream(h.getSampledIndexes()).mapToDouble(i -> 10.0 * i).toArray(), plot.getDependent());
         assertTrue(v2.requests.contains("line-scan 123/2 application/json"));
-        assertEquals(List.of(), rpc.calls);
     }
 
     /**
@@ -2171,7 +1991,6 @@ public class SimulationDataV2FacadeTest {
                 assertFalse(e.getMessage().equals(org.vcell.api.mapping.problem.ProblemMapper.SERVER_BUSY), slug);
             }
         }
-        assertEquals(List.of(), rpc.calls, "no RPC fallback");
     }
 
     /** A contour selection is refused with no RPC call (G5, 2026-12-16; no desktop caller builds one). */
@@ -2185,7 +2004,6 @@ public class SimulationDataV2FacadeTest {
                 mesh(), new int[]{0, 1});
         DataAccessException e = assertThrows(DataAccessException.class, () -> f.getLineScan(null, ID, "C", 0.5, contour));
         assertEquals(SimulationDataV2Facade.CONTOUR_SELECTION_REFUSED, e.getMessage());
-        assertEquals(List.of(), rpc.calls);
         assertEquals(List.of(), v2.requests, "no request at all");
     }
 
@@ -2237,7 +2055,6 @@ public class SimulationDataV2FacadeTest {
         org.vcell.util.document.TSJobResultsSpaceStats s = (org.vcell.util.document.TSJobResultsSpaceStats)
                 timeSeriesFacade().getTimeSeriesValues(null, ID, new org.vcell.util.document.TimeSeriesJobSpec(
                         new String[]{"R"}, new int[][]{ix}, 0.0, 1, 1.0, true, false, BACKGROUND));
-        assertEquals(List.of(), rpc.calls, "no RPC");
         assertEquals(1, v2.timeSeriesQueries.size());
         assertTrue(v2.timeSeriesQueries.get(0) instanceof org.vcell.api.dto.data.TimeSeriesQuery, "R's values, as a time series");
         assertArrayEquals(new double[]{0, 0.5, 1}, s.getTimes());
@@ -2283,7 +2100,6 @@ public class SimulationDataV2FacadeTest {
             assertEquals((0 * a0 + 100 * a1) / (a0 + a1), s.getWeightedMean()[0][0], 1e-12);
             assertEquals(a0 + a1, s.getTotalSpace()[0]);
         }
-        assertEquals(List.of(), rpc.calls);
     }
 
     /**
@@ -2341,7 +2157,6 @@ public class SimulationDataV2FacadeTest {
         f.setTimeSeriesWorkForTesting(10_000 + 2 * 1024, 1L << 30);
         f.getTimeSeriesValues(null, ID, points(many, BACKGROUND));
         assertEquals(3, v2.timeSeriesQueries.size(), "a window per time for 2,001 of 10,000 elements");
-        assertEquals(List.of(), rpc.calls);
     }
 
     /**
@@ -2435,7 +2250,6 @@ public class SimulationDataV2FacadeTest {
                         1_500.0, BACKGROUND));
         assertEquals(List.of(151), v2.timeSeriesQueries.stream().map(q -> timesOf(q)).toList(), "every 10th time");
         assertEquals(700 + 1_500, r.getTimesAndValues(0)[1][150]);
-        assertEquals(List.of(), rpc.calls);
     }
 
     /**
@@ -2458,7 +2272,6 @@ public class SimulationDataV2FacadeTest {
         for (int t = 0; t <= 1_500; t++) {
             assertEquals(700 + t, r.getTimesAndValues(0)[1][t], "time " + t);
         }
-        assertEquals(List.of(), rpc.calls);
         // the control: maxTimes no smaller than the window refused is not followed again
         v2.timeSeries = q -> Reply.fail(tooManyTimes(512));
         v2.timeSeriesQueries.clear();
@@ -2466,7 +2279,6 @@ public class SimulationDataV2FacadeTest {
                 new org.vcell.util.document.TimeSeriesJobSpec(new String[]{"C"}, new int[][]{{7}}, null, 0.0, 1, 1_500.0,
                         BACKGROUND)));
         assertEquals(1, v2.timeSeriesQueries.size(), "the first window only: a saved-time 413 is not a whole-field one");
-        assertEquals(List.of(), rpc.calls);
     }
 
     /**
@@ -2491,7 +2303,6 @@ public class SimulationDataV2FacadeTest {
         for (int t = 0; t <= 1_500; t++) {
             assertEquals(700 + t, r.getTimesAndValues(0)[1][t], "time " + t);
         }
-        assertEquals(List.of(), rpc.calls);
     }
 
     /** Review finding 2: a cancel during a request (the thread interrupted) is a cancel, not a failure. */
@@ -2552,7 +2363,6 @@ public class SimulationDataV2FacadeTest {
                         new int[][]{{-1, 0}}, 0.0, 1, 1.0, BACKGROUND)));
         assertEquals(SimulationDataV2Facade.refusedCrossings(SimulationDataV2Facade.KYMOGRAPH, "Mb",
                 VariableKind.MEMBRANE), membrane.getMessage());
-        assertEquals(List.of(), rpc.calls);
     }
 
     /**
@@ -2585,7 +2395,6 @@ public class SimulationDataV2FacadeTest {
                         r.getTimesAndValues(v)[1], "series " + v);
             }
         }
-        assertEquals(List.of(), rpc.calls);
     }
 
     /**
@@ -2620,6 +2429,5 @@ public class SimulationDataV2FacadeTest {
         f.getTimeSeriesValues(null, ID, new org.vcell.util.document.TimeSeriesJobSpec(new String[]{"C", "C"},
                 new int[][]{{0, 1}, {1, 2}}, new int[][]{{-1, 0}, null}, 0.0, 1, 1.0, BACKGROUND));
         assertEquals(2, v2.timeSeriesQueries.size(), "a series with crossings goes alone");
-        assertEquals(List.of(), rpc.calls);
     }
 }

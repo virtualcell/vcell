@@ -59,9 +59,6 @@ public class VCellClientMain implements Callable<Integer> {
     @Option(names = {"--api-host"}, description = "VCell api server host[:port], " +
             "defaults to -Dvcell.serverHost property, or vcellapi.cam.uchc.edu if not specified")
     private String host = System.getProperty(PropertyLoader.vcellServerHost, "vcellapi.cam.uchc.edu");
-    @Option(names = {"--api-prefix-v0"}, description = "VCell api server path prefix for api version 0, " +
-            "defaults to -Dvcell.serverPrefix.v0 property, or /api/v0 if not specified")
-    private String pathPrefixV0 = System.getProperty(PropertyLoader.vcellServerPrefixV0, "/api/v0");
     @Option(names = {"--userid"}, hidden = true, description = "vcell userid")
     private String userid = null;
     @Option(names = {"-console"}, type = Boolean.class, description = "Install4J parameter, ignored")
@@ -135,7 +132,7 @@ public class VCellClientMain implements Callable<Integer> {
         int quarkusPort = quarkusAPIHost != null ? Integer.parseInt(quarkusAPIHost.split(":")[1]) : port;
 
         PropertyLoader.loadProperties(REQUIRED_CLIENT_PROPERTIES);
-        injector = Guice.createInjector(new VCellClientModule(host, port, pathPrefixV0,
+        injector = Guice.createInjector(new VCellClientModule(host, port,
                 quarkusHost, quarkusPort));
         this.vcellClient = injector.getInstance(VCellClient.class);
 
@@ -163,7 +160,7 @@ public class VCellClientMain implements Callable<Integer> {
             initialDocument = startupWithOpen(vcellModelFile);
         }
 
-        ClientServerInfo csInfo = ClientServerInfo.createRemoteServerInfo(host, port, this.pathPrefixV0, userid);
+        ClientServerInfo csInfo = ClientServerInfo.createRemoteServerInfo(host, port, userid);
 
         try {
             VCMongoMessage.enabled = false;

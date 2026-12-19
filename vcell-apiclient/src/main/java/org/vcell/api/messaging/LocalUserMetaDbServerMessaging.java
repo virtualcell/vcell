@@ -15,8 +15,6 @@ import cbit.image.VCImageInfo;
 import cbit.vcell.field.FieldDataAllDBEntries;
 import cbit.vcell.geometry.GeometryInfo;
 import cbit.vcell.message.server.bootstrap.client.RemoteProxyException;
-import cbit.vcell.message.server.bootstrap.client.RpcDbServerProxy;
-import cbit.vcell.message.server.bootstrap.client.RpcSender;
 import cbit.vcell.model.*;
 import cbit.vcell.server.DocumentAccessSetting;
 import cbit.vcell.server.ReferencingDocuments;
@@ -53,7 +51,6 @@ import java.util.*;
  * This type was created in VisualAge.
  */
 public class LocalUserMetaDbServerMessaging implements UserMetaDbServer {
-	private RpcDbServerProxy dbServerProxy = null;
 	private final VCellApiClient vCellApiClient;
 	private final UserLoginInfo userLoginInfo;
 	private static Logger lg = LogManager.getLogger(LocalUserMetaDbServerMessaging.class);
@@ -62,10 +59,7 @@ public class LocalUserMetaDbServerMessaging implements UserMetaDbServer {
 	 * (docs/api-v2-database-families-design.md §4.1, build step 7; decision of 2026-12-02).
 	 */
 	private final DocumentFamiliesV2Facade documentsV2;
-	/**
-	 * The species and reaction dictionary over /api/v2 with its switch on, RPC with it off
-	 * (DictionaryV2Facade.SWITCH_PROPERTY; docs/api-v2-database-families-design.md §2.9).
-	 */
+	/** The species and reaction dictionary over /api/v2 (docs/api-v2-database-families-design.md §2.9). */
 	private final DictionaryV2Facade dictionaryV2;
 	/** A guest's preferences: local, never sent (#2387 AA-10). */
 	private final LocalPreferencesStore localPreferences;
@@ -75,61 +69,47 @@ public class LocalUserMetaDbServerMessaging implements UserMetaDbServer {
 	/** The pause before a preference read is asked again once (a transient failure while logging in or reconnecting). */
 	public static final long PREFERENCES_RETRY_DELAY_MILLIS = 2000;
 
-	/** The identity switch (IdentityV2.PROPERTY): B1 from users/me's roles, not RPC. */
-	private java.util.function.BooleanSupplier identityV2 = IdentityV2::fromProperty;
+	/** B1 from users/me's roles (IdentityV2). */
 	private IdentityV2.MyAccountSource myAccount;
 
-	/** Tests: the identity switch and users/me (tests must not set a JVM-wide property). */
-	void setIdentityV2ForTests(java.util.function.BooleanSupplier identityV2, IdentityV2.MyAccountSource myAccount) {
-		this.identityV2 = identityV2;
+	/** Tests: users/me. */
+	void setMyAccountForTests(IdentityV2.MyAccountSource myAccount) {
 		this.myAccount = myAccount;
 	}
 
 /**
  * This method was created in VisualAge.
  */
-public LocalUserMetaDbServerMessaging(UserLoginInfo userLoginInfo, RpcSender rpcSender, VCellApiClient vCellApiClient) {
-	this(userLoginInfo, rpcSender, vCellApiClient, LocalPreferencesStore.inVCellHome(), PREFERENCES_RETRY_DELAY_MILLIS);
+public LocalUserMetaDbServerMessaging(UserLoginInfo userLoginInfo, VCellApiClient vCellApiClient) {
+	this(userLoginInfo, vCellApiClient, LocalPreferencesStore.inVCellHome(), PREFERENCES_RETRY_DELAY_MILLIS);
 }
 
 /** Tests: with this store of a guest's preferences and this pause before a preference read is retried. */
-LocalUserMetaDbServerMessaging(UserLoginInfo userLoginInfo, RpcSender rpcSender, VCellApiClient vCellApiClient,
+LocalUserMetaDbServerMessaging(UserLoginInfo userLoginInfo, VCellApiClient vCellApiClient,
 		LocalPreferencesStore localPreferences, long preferencesRetryDelayMillis) {
-	this.dbServerProxy = new RpcDbServerProxy(userLoginInfo, rpcSender);
 	this.vCellApiClient = vCellApiClient;
 	this.userLoginInfo = userLoginInfo;
-	this.documentsV2 = new DocumentFamiliesV2Facade(new LegacyDocumentCalls(), DocumentsClient.of(vCellApiClient));
-	this.dictionaryV2 = new DictionaryV2Facade(new LegacyDictionaryCalls(), DictionaryClient.of(vCellApiClient));
+	this.documentsV2 = new DocumentFamiliesV2Facade(this::readSummary, DocumentsClient.of(vCellApiClient));
+	this.dictionaryV2 = new DictionaryV2Facade(DictionaryClient.of(vCellApiClient));
 	this.localPreferences = localPreferences;
 	this.preferencesRetryDelayMillis = preferencesRetryDelayMillis;
 	this.myAccount = vCellApiClient == null ? null : IdentityV2.MyAccountSource.of(vCellApiClient);
 }
 
 /**
- * RPC B1, or with the identity switch on, the caller's own roles from {@code GET /api/v2/users/me} as a map holding
- * only the caller (IdentityV2; docs/api-v2-identity-events-design.md §6): both callers only test the caller. Not signed
- * in: an empty map, with no request.
+ * B1: the caller's own roles from {@code GET /api/v2/users/me} as a map holding only the caller (IdentityV2;
+ * docs/api-v2-identity-events-design.md §6): both callers only test the caller. Not signed in: an empty map, with no
+ * request.
  */
 public TreeMap<SpecialUser.SPECIAL_CLAIM,TreeMap<User,String>> getSpecialUsers() throws DataAccessException{
-	if (identityV2.getAsBoolean()) {
-		if (userLoginInfo.getUser() == null) {
-			return new TreeMap<>();   // not signed in: no roles, and users/me would be 401
-		}
-		try {
-			return IdentityV2.specialUsers(myAccount.read());
-		} catch (Exception e) {
-			lg.error("reading the caller's roles from /api/v2/users/me failed: " + e.getMessage(), e);
-			throw new DataAccessException("Could not read your VCell roles: " + e.getMessage(), e);
-		}
+	if (userLoginInfo.getUser() == null) {
+		return new TreeMap<>();   // not signed in: no roles, and users/me would be 401
 	}
 	try {
-	return dbServerProxy.getSpecialUsers();
-	} catch (DataAccessException e) {
-		lg.error(e.getMessage(),e);
-		throw e;
-	} catch (Throwable e) {
-		lg.error(e.getMessage(),e);
-		throw new DataAccessException(e.getMessage(),e);
+		return IdentityV2.specialUsers(myAccount.read());
+	} catch (Exception e) {
+		lg.error("reading the caller's roles from /api/v2/users/me failed: " + e.getMessage(), e);
+		throw new DataAccessException("Could not read your VCell roles: " + e.getMessage(), e);
 	}
 }
 
@@ -242,37 +222,12 @@ public void deleteVCImage(org.vcell.util.document.KeyValue key) throws DataAcces
 
 
 public cbit.vcell.numericstest.TestSuiteOPResults doTestSuiteOP(cbit.vcell.numericstest.TestSuiteOP tsop) throws DataAccessException {
-	// ModelGeometryOP over /api/v2; other test-suite operations go to RPC, but the desktop no longer sends any (its testing framework was removed)
+	// ModelGeometryOP over /api/v2; other test-suite operations are refused (the desktop's testing framework was removed)
 	return documentsV2.doTestSuiteOP(tsop);
 }
 
-private cbit.vcell.numericstest.TestSuiteOPResults rpcDoTestSuiteOP(cbit.vcell.numericstest.TestSuiteOP tsop) throws DataAccessException {
-
-	try {
-		if (lg.isTraceEnabled()) lg.trace("LocalUserMetaDbServerMessaging.doTestSuiteOP("+tsop+")");
-		return dbServerProxy.doTestSuiteOP(tsop);
-	} catch (DataAccessException e) {
-		lg.error(e.getMessage(),e);
-		throw e;
-	} catch (Throwable e) {
-		lg.error(e.getMessage(),e);
-		throw new DataAccessException(e.getMessage());
-	}
-}
-
-
 public org.vcell.util.document.ReferenceQueryResult findReferences(org.vcell.util.document.ReferenceQuerySpec rqs) throws DataAccessException, ObjectNotFoundException {
-
-	try {
-		if (lg.isTraceEnabled()) lg.trace("LocalUserMetaDbServerMessaging.findReferences(rqs="+rqs+")");
-		return dbServerProxy.findReferences(rqs);
-	} catch (DataAccessException e) {
-		lg.error(e.getMessage(),e);
-		throw e;
-	} catch (Throwable e) {
-		lg.error(e.getMessage(),e);
-		throw new DataAccessException(e.getMessage());
-	}
+	throw notAvailable("findReferences");
 }
 
 
@@ -327,17 +282,7 @@ public BigString getBioModelXML(KeyValue bioModelKey) throws DataAccessException
  * @throws RemoteException 
  */
 public DBSpecies getBoundSpecies(DBFormalSpecies dbfs) throws DataAccessException{
-
-	try {
-		if (lg.isTraceEnabled()) lg.trace("LocalUserMetaDbServerMessaging.getBoundSpecies");
-		return dbServerProxy.getBoundSpecies(dbfs);
-	} catch (DataAccessException e) {
-		lg.error(e.getMessage(),e);
-		throw e;
-	} catch (Throwable e) {
-		lg.error(e.getMessage(),e);
-		throw new DataAccessException(e.getMessage());
-	}
+	throw notAvailable("getBoundSpecies");
 }
 
 
@@ -366,17 +311,7 @@ public DBFormalSpecies[] getDatabaseSpecies(String likeString,boolean isBound,Fo
  * @throws RemoteException 
  */
 public cbit.vcell.model.ReactionDescription[] getDictionaryReactions(ReactionQuerySpec reactionQuerySpec) throws DataAccessException {
-
-	try {
-		if (lg.isTraceEnabled()) lg.trace("LocalUserMetaDbServerMessaging.getDictionaryReactions");
-		return dbServerProxy.getDictionaryReactions(reactionQuerySpec);
-	} catch (DataAccessException e) {
-		lg.error(e.getMessage(),e);
-		throw e;
-	} catch (Throwable e) {
-		lg.error(e.getMessage(),e);
-		throw new DataAccessException(e.getMessage());
-	}
+	throw notAvailable("getDictionaryReactions");
 }
 
 public cbit.vcell.geometry.GeometryInfo getGeometryInfo(org.vcell.util.document.KeyValue geoKey) throws DataAccessException, ObjectNotFoundException {
@@ -559,19 +494,7 @@ public cbit.vcell.model.ReactionStepInfo[] getReactionStepInfos(org.vcell.util.d
 
 
 public SimulationStatusPersistent getSimulationStatus(org.vcell.util.document.KeyValue simulationKey) throws DataAccessException, ObjectNotFoundException {
-
-	try {
-		if (lg.isTraceEnabled()) lg.trace("LocalUserMetaDbServerMessaging.getSimulationStatus(key="+simulationKey+")");
-		SimulationStatusPersistent simulationStatus = dbServerProxy.getSimulationStatus(simulationKey);
-		return simulationStatus;
-	} catch (DataAccessException e) {
-		lg.error(e.getMessage(),e);
-		throw e;
-	} catch (Throwable e) {
-		lg.error(e.getMessage(),e);
-		throw new DataAccessException(e.getMessage());
-	}
-
+	throw notAvailable("getSimulationStatus");
 }
 
 
@@ -580,49 +503,17 @@ public SimulationStatusPersistent getSimulationStatus(org.vcell.util.document.Ke
  * @throws RemoteException 
  */
 public BigString getSimulationXML(KeyValue simKey) throws DataAccessException, ObjectNotFoundException {
-
-	try {
-		if (lg.isTraceEnabled()) lg.trace("LocalUserMetaDbServerMessaging.getSimulationXML(simKey="+simKey+")");
-		BigString xml = dbServerProxy.getSimulationXML(simKey);
-		return xml;
-	} catch (DataAccessException e) {
-		lg.error(e.getMessage(),e);
-		throw e;
-	} catch (Throwable e) {
-		lg.error(e.getMessage(),e);
-		throw new DataAccessException(e.getMessage());
-	}
-
+	throw notAvailable("getSimulationXML");
 }
 
 
 public cbit.vcell.numericstest.TestSuiteNew getTestSuite(java.math.BigDecimal getThisTS) throws DataAccessException {
-
-	try {
-		if (lg.isTraceEnabled()) lg.trace("LocalUserMetaDbServerMessaging.getTestSuite("+getThisTS+")");
-		return dbServerProxy.getTestSuite(getThisTS);
-	} catch (DataAccessException e) {
-		lg.error(e.getMessage(),e);
-		throw e;
-	} catch (Throwable e) {
-		lg.error(e.getMessage(),e);
-		throw new DataAccessException(e.getMessage());
-	}
+	throw notAvailable("getTestSuite");
 }
 
 
 public cbit.vcell.numericstest.TestSuiteInfoNew[] getTestSuiteInfos() throws DataAccessException {
-
-	try {
-		if (lg.isTraceEnabled()) lg.trace("LocalUserMetaDbServerMessaging.getTestSuiteInfos()");
-		return dbServerProxy.getTestSuiteInfos();
-	} catch (DataAccessException e) {
-		lg.error(e.getMessage(),e);
-		throw e;
-	} catch (Throwable e) {
-		lg.error(e.getMessage(),e);
-		throw new DataAccessException(e.getMessage());
-	}
+	throw notAvailable("getTestSuiteInfos");
 }
 
 
@@ -995,50 +886,26 @@ public ReferencingDocuments listReferencingDocuments(ReferenceQuerySpec rqs) thr
 	return documentsV2.listReferencingDocuments(rqs);
 }
 
-/** The dictionary's RPC calls: the off position of its switch. */
-private class LegacyDictionaryCalls implements DictionaryV2Facade.Legacy {
-	@Override
-	public cbit.vcell.model.DBFormalSpecies[] getDatabaseSpecies(String likeString, boolean isBound, cbit.vcell.model.FormalSpeciesType speciesType,
-			int restrictSearch, int rowLimit, boolean bOnlyUser) throws DataAccessException {
-		return dbServerProxy.getDatabaseSpecies(likeString, isBound, speciesType, restrictSearch, rowLimit, bOnlyUser);
+/** The v1 summary read the documents facade answers with after a v2 write. */
+private VersionInfo readSummary(VersionableType type, KeyValue key) throws DataAccessException {
+	if (VersionableType.BioModelMetaData.equals(type)) {
+		return getBioModelInfo(key);
+	} else if (VersionableType.MathModelMetaData.equals(type)) {
+		return getMathModelInfo(key);
+	} else if (VersionableType.Geometry.equals(type)) {
+		return getGeometryInfo(key);
+	} else if (VersionableType.VCImage.equals(type)) {
+		return getVCImageInfo(key);
 	}
-
-	@Override
-	public cbit.vcell.model.ReactionDescription[] getUserReactionDescriptions(ReactionQuerySpec spec) throws DataAccessException {
-		return dbServerProxy.getUserReactionDescriptions(spec);
-	}
-
-	@Override
-	public cbit.vcell.model.ReactionStepInfo[] getReactionStepInfos(KeyValue[] reactionStepKeys) throws DataAccessException {
-		return dbServerProxy.getReactionStepInfos(reactionStepKeys);
-	}
-
-	@Override
-	public String getReactionStepAsModel(KeyValue reactionStepKey) throws DataAccessException {
-		return dbServerProxy.getReactionStepAsModel(reactionStepKey);
-	}
+	throw new IllegalArgumentException("no summary for " + type);
 }
 
-/** The test-suite operations without a v2 endpoint (RPC), and the v1 summary reads the facade answers with after a v2 write. */
-private class LegacyDocumentCalls implements DocumentFamiliesV2Facade.Legacy {
-	@Override
-	public cbit.vcell.numericstest.TestSuiteOPResults doTestSuiteOP(cbit.vcell.numericstest.TestSuiteOP op) throws DataAccessException {
-		return rpcDoTestSuiteOP(op);
-	}
-
-	@Override
-	public VersionInfo readSummary(VersionableType type, KeyValue key) throws DataAccessException {
-		if (VersionableType.BioModelMetaData.equals(type)) {
-			return getBioModelInfo(key);
-		} else if (VersionableType.MathModelMetaData.equals(type)) {
-			return getMathModelInfo(key);
-		} else if (VersionableType.Geometry.equals(type)) {
-			return getGeometryInfo(key);
-		} else if (VersionableType.VCImage.equals(type)) {
-			return getVCImageInfo(key);
-		}
-		throw new IllegalArgumentException("no summary for " + type);
-	}
+/**
+ * A database call the desktop no longer makes and that has no v2 endpoint: it went to RPC, which the desktop no longer
+ * speaks (D-26). Kept for the {@link UserMetaDbServer} interface, which the server also implements.
+ */
+static DataAccessException notAvailable(String method) {
+	return new DataAccessException(method + " is not available from the VCell server in this version of VCell.");
 }
 
 /** The RFC 9457 problem in an /api/v2 error response, or null if the body is not one. */

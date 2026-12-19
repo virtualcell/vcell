@@ -18,11 +18,11 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.vcell.api.client.VCellApiClient;
 import org.vcell.restclient.ApiClient;
+import org.vcell.util.DataAccessException;
 import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.User;
 import org.vcell.util.document.UserLoginInfo;
 
-import cbit.vcell.client.server.SignInRequired;
 import cbit.vcell.client.server.SignInRequiredException;
 import cbit.vcell.resource.PropertyLoader;
 import cbit.vcell.server.VCellConnection;
@@ -35,8 +35,9 @@ import cbit.vcell.solver.VCSimulationIdentifier;
  * any request</b>, makes <b>no request to {@code /api/v0}</b> (no legacy token, no RPC, no {@code /events}, no
  * {@code /swversion}: the version check is {@code /api/v2/version}, #2402), and
  * requests no login-only route; results are read over {@code /api/v2/data} anonymously (field values step 9), and a
- * results call with no v2 endpoint yet (D19) is refused locally.
- * The control runs the same script signed in: it sends {@code Authorization}, and is allowed the login-only routes.
+ * results call with no v2 endpoint (D19) is refused locally.
+ * The control runs the same script signed in: it sends {@code Authorization}, and is allowed the login-only routes;
+ * it too makes no request to {@code /api/v0} and asks for no legacy token (D-26, G9).
  */
 @Tag("Fast")
 public class NoTokenSessionHttpTest {
@@ -71,9 +72,9 @@ public class NoTokenSessionHttpTest {
                 status = 200;   // as dev answers it: raw XML, not a JSON string
                 contentType = "text/xml;charset=UTF-8";
                 body = "<vcml/>";
-            } else if (path.equals("/api/v1/users/bearerToken")) {
+            } else if (path.equals("/api/v2/users/me")) {
                 status = 200;
-                body = "{\"token\":\"legacy-token\",\"creationDateSeconds\":1,\"expireDateSeconds\":2,\"userId\":\"owner\",\"userKey\":\"17\"}";
+                body = "{\"linked\":true,\"userId\":\"17\",\"userName\":\"owner\",\"roles\":[],\"linkedAt\":\"2026-01-01T00:00:00Z\"}";
             } else {
                 status = 404;
                 contentType = "application/problem+json";
@@ -107,7 +108,7 @@ public class NoTokenSessionHttpTest {
 
     private RemoteProxyVCellConnectionFactory factory() throws Exception {
         int port = server.getAddress().getPort();
-        RemoteProxyVCellConnectionFactory factory = new RemoteProxyVCellConnectionFactory("localhost", port, "/api/v0", "localhost", port);
+        RemoteProxyVCellConnectionFactory factory = new RemoteProxyVCellConnectionFactory("localhost", port);
         factory.getAuth0ConnectionUtils().auth0SignIn(true);   // the REST client, built with no credentials
         this.factory = factory;
         return factory;
@@ -136,14 +137,10 @@ public class NoTokenSessionHttpTest {
         } catch (Exception e) {
             // the stub has no such dataset (404): only the request matters here
         }
-        // a results call with no v2 endpoint yet (D19) stays on RPC
-        try {
-            connection.getDataSetController().getDataSetMetadata(results);
-        } catch (SignInRequiredException e) {
-            throw e;
-        } catch (Exception e) {
-            // signed in, the stub refuses the RPC: only the request matters here
-        }
+        // a results call with no v2 endpoint (D19) is refused locally, signed in or not, with no request
+        DataAccessException d19 = assertThrows(DataAccessException.class,
+                () -> connection.getDataSetController().getDataSetMetadata(results));
+        assertTrue(d19.getMessage().contains("is not available"), d19.getMessage());
     }
 
     private List<String> paths() {
@@ -156,9 +153,8 @@ public class NoTokenSessionHttpTest {
         VCellConnection connection = factory.createVCellConnection(new UserLoginInfo(null));
         assertEquals(null, connection.getUserLoginInfo().getUser(), "no user");
 
-        SignInRequiredException results = assertThrows(SignInRequiredException.class, () -> browseOpenStatusResults(connection));
-        assertEquals(SignInRequired.VIEW_RESULTS, results.getMessage(), "results over RPC (D19): refused here, not sent");
-        assertThrows(SignInRequiredException.class, connection::getMessageEvents, "no v0 /events");
+        browseOpenStatusResults(connection);
+        assertEquals(0, connection.getMessageEvents().length, "no v0 /events");
 
         assertEquals(List.of("GET /api/v2/version", "GET /api/v1/vcInfoContainer", "GET /api/v1/bioModel/303256593/vcml_download",
                 "GET /api/v2/simulations/1001/run-status", "GET /api/v2/announcement",
@@ -186,14 +182,14 @@ public class NoTokenSessionHttpTest {
         browseOpenStatusResults(connection);
 
         List<String> paths = paths();
-        assertEquals("POST /api/v1/users/bearerToken", paths.get(0), "the legacy token, for v0: login only");
+        assertEquals("GET /api/v2/users/me", paths.get(0), "the connection's user from users/me (ID-6), no legacy token");
         assertTrue(paths.contains("GET /api/v2/data/simulations/1001/jobs/0/info"), "results metadata over v2: " + paths);
-        assertTrue(paths.contains("POST /api/v0/rpc"), "D19 over RPC, with the legacy token: " + paths);
         for (String[] request : requests) {
             // the version check is asked without a sign-in for every session (#2402)
-            String expected = request[1].equals("/api/v2/version") ? "-"
-                    : request[1].startsWith("/api/v0/") ? "Bearer legacy-token" : "Bearer auth0-token";
+            String expected = request[1].equals("/api/v2/version") ? "-" : "Bearer auth0-token";
             assertEquals(expected, request[2], request[0] + " " + request[1]);
+            assertTrue(!request[1].startsWith("/api/v0") && !request[1].equals("/api/v1/users/bearerToken"),
+                    "no /api/v0 request and no legacy token: " + request[1]);
         }
     }
 }

@@ -108,8 +108,7 @@ import cbit.vcell.solvers.CartesianMeshChombo;
  * There are no particles under {@code {fd}} (FM §2.1): D13 of field data is refused with RPC's own message (below).
  *
  * <p><b>The 3D viewer's data</b> (docs/api-v2-3d-viewer-data-design.md §8, build step 10), for a
- * {@link VCSimulationDataIdentifier} and only while the group switch {@value #VIEWER_DATA_PROPERTY} is on (default
- * off: RPC, as before):
+ * {@link VCSimulationDataIdentifier}:
  * <ul>
  *   <li>VTU: D23 {@link #getVtuVarInfos} V1, D21 {@link #getEmptyVtuMeshFiles} V2 (Arrow), D22 {@link #getVtuMeshData}
  *       V3 (Arrow, the time matched exactly against {@code info.times}, Chombo's sentinel filled back). V1 and V3 take
@@ -120,16 +119,14 @@ import cbit.vcell.solvers.CartesianMeshChombo;
  *       ({@code DataServerBundleStore}). Where RPC answers {@code null} (an absent file, or no bundle at all) v2
  *       answers {@code 404} or {@code 400 unsupported-format}; both are {@code null} here again;</li>
  * </ul>
- * With the group switch off these seven methods go to RPC.
  *
- * <p><b>Outside the group</b> (lead architect, 2026-12-09): D5 {@link #getMesh} of Chombo results is M1 whenever
- * {@value #SWITCH_PROPERTY} is on, whatever the group switch says: the {@code .mesh.hdf5} streamed to a temporary file
+ * <p><b>Chombo's mesh</b> (lead architect, 2026-12-09): D5 {@link #getMesh} of Chombo results is M1: the
+ * {@code .mesh.hdf5} streamed to a temporary file
  * and read by the server's own {@link CartesianMeshChombo#readMeshFile}, cached with its {@code ETag} like the other
  * meshes. A desktop that is not signed in opens Chombo results in the 2D viewer this way (8.1's guests had D5 over RPC).
  *
  * <p><b>Non-spatial results</b> (docs/api-v2-nonspatial-results-design.md §6, build step 6), for a
- * {@link VCSimulationDataIdentifier} and only while the group switch {@value #NON_SPATIAL_PROPERTY} is on (default off:
- * RPC, as before). Each decides from the cached {@code info.outputs} (§3.4) which requests to make, so an ODE open is
+ * {@link VCSimulationDataIdentifier}. Each decides from the cached {@code info.outputs} (§3.4) which requests to make, so an ODE open is
  * {@code info} and one table:
  * <ul>
  *   <li>D7 {@link #getLangevinBatchResultSet}: {@code null} without a request unless {@code info.outputs.tables} lists a
@@ -144,7 +141,7 @@ import cbit.vcell.solvers.CartesianMeshChombo;
  *       else {@code GET …/langevin-trajectory/site-ids} (when listed) and {@code GET …/langevin-trajectory}, parsed by
  *       the server's own parser (NS-3).</li>
  * </ul>
- * With the group switch off these four methods go to RPC. Merged datasets and other identifiers stay on RPC (below).
+ * Merged datasets and other identifiers are refused (below).
  *
  * <p><b>Refused cleanly</b> (docs/api-v2-3d-viewer-data-design.md §10): a {@link DataAccessException} with no RPC call,
  * where v2 has no path, saying what is not available for this kind of data and why:
@@ -161,8 +158,8 @@ import cbit.vcell.solvers.CartesianMeshChombo;
  * {@code NullPointerException}'s text, a failure that depends on the files) it is the server's own words for the same
  * refusal, or RPC's wording for the same case elsewhere (D13).
  *
- * <p><b>The last rare edges, refused too</b> (lead architect, 2026-12-16: the desktop makes no RPC call with every switch
- * on; this supersedes CD-20, which kept the first two on RPC):
+ * <p><b>The last rare edges, refused too</b> (lead architect, 2026-12-16: the desktop makes no RPC call; this supersedes
+ * CD-20, which kept the first two on RPC):
  * <ul>
  *   <li>D5 of a finite volume mesh the server answers {@code 400 unsupported-mesh} for (contour elements, no regions:
  *       FM §2.6), {@link #UNSUPPORTED_MESH_REFUSED};</li>
@@ -188,9 +185,9 @@ import cbit.vcell.solvers.CartesianMeshChombo;
  * The facade decides from the cached {@code DatasetInfo} (its {@code format}, a variable's {@code kind} and
  * {@code functionOrigin}, the mesh's {@code kind}), and for an unsupported mesh from the server's {@code 400}.
  *
- * <p><b>What stays on RPC</b>: every method with its switch off (as before), and every identifier but a
- * {@link VCSimulationDataIdentifier} and an {@link ExternalDataIdentifier} (with a key) of exactly those classes. None of
- * the others reaches this facade from the desktop (checked 2026-12-16):
+ * <p><b>Other identifiers are refused</b> ({@link #refusedIdentifier}, before any request; the desktop has no RPC since
+ * D-26): every identifier but a {@link VCSimulationDataIdentifier} and an {@link ExternalDataIdentifier} (with a key) of
+ * exactly those classes. None of the others reaches this facade from the desktop (checked 2026-12-16):
  * <ul>
  *   <li>{@code MergedDataInfo} (merged datasets, DM-16): the desktop builds one only in Virtual FRAP
  *       ({@code FRAPStudyPanel}, {@code FRAPStudy}), over {@code LocalWorkspace.getVCDataManager()}, a
@@ -204,7 +201,7 @@ import cbit.vcell.solvers.CartesianMeshChombo;
  *   <li>{@code ClientSimManager.LocalVCSimulationDataIdentifier} (a local run's results): read over a local
  *       {@code DataSetControllerImpl} through {@code LocalDataSetControllerProvider}, never the remote one.</li>
  * </ul>
- * Each goes to RPC here, as before, should one ever arrive.
+ * Each is refused here, should one ever arrive.
  *
  * <p><b>No RPC fallback and no capability check</b> (plan D-25). A v2 failure, a transport failure, a timeout, a
  * {@code 5xx}, a {@code 503}, a {@code 401} or a {@code 400}, is reported as a {@link DataAccessException} and never
@@ -234,10 +231,6 @@ import cbit.vcell.solvers.CartesianMeshChombo;
  *       read or an evaluation.</li>
  * </ul>
  *
- * <p><b>Measurement switch.</b> The JVM system property {@value #SWITCH_PROPERTY} (default {@code true}) set to
- * {@code false} sends these eight methods to RPC as before this step. It exists only for the A/B measurement of the
- * desktop path (FM §7.4 item 2), is read on each call, and is not a fallback: nothing switches it on a failure.
- *
  * <p><b>Timing.</b> Each v2 call logs one line (requests, bytes on the wire, milliseconds) at debug level, or at warn
  * level when the JVM system property {@value #TIMING_PROPERTY} is {@code true} (§7.4): the desktop's root logger is
  * WARN ({@code log4j2-vcell-client.xml}), so a line at info would never appear.
@@ -245,25 +238,6 @@ import cbit.vcell.solvers.CartesianMeshChombo;
 public final class SimulationDataV2Facade {
 
     private static final Logger lg = LogManager.getLogger(SimulationDataV2Facade.class);
-
-    /** The measurement switch (see the class comment): {@code false} sends these methods to RPC. Default true. */
-    public static final String SWITCH_PROPERTY = "vcell.desktop.dataV2";
-
-    /**
-     * The 3D viewer data group's switch (docs/api-v2-3d-viewer-data-design.md §8): {@code true} sends D9-D12 and D21-D23
-     * over v2 (Chombo's D5 is not in the group: it goes over v2 whenever {@value #SWITCH_PROPERTY} is on); anything else (the default) keeps them on RPC. Read on each call, so it can be turned on
-     * per site (an installer vmoption) or per user (the launcher's {@code vmoptions} file) without the other groups.
-     * {@value #SWITCH_PROPERTY} {@code false} turns it off too.
-     */
-    public static final String VIEWER_DATA_PROPERTY = "vcell.desktop.dataV2.viewerData";
-
-    /**
-     * The non-spatial results group's switch (docs/api-v2-nonspatial-results-design.md §6): {@code true} sends D6, D7,
-     * D8 and D25 over v2; anything else (the default) keeps them on RPC. Read on each call, so it can be turned on per
-     * site (an installer vmoption) or per user (the launcher's {@code vmoptions} file) without the other groups.
-     * {@value #SWITCH_PROPERTY} {@code false} turns it off too.
-     */
-    public static final String NON_SPATIAL_PROPERTY = "vcell.desktop.dataV2.nonSpatial";
 
     /** What V1 and V3 refuse: they take no {@code OutputContext} functions (design §4 notes). */
     static final String NO_OUTPUT_FUNCTIONS = "The 3D viewer's VTU data takes no OutputContext functions over /api/v2";
@@ -314,100 +288,8 @@ public final class SimulationDataV2Facade {
             + "option --add-opens=java.base/java.nio=ALL-UNNAMED, which reading results needs. Start VCell with its "
             + "installed launcher (which sets the option), or add the option to the Java options you start it with.";
 
-    /**
-     * The RPC calls of these methods, as {@code LocalDataSetControllerMessaging} makes them: the path of what has no v2
-     * endpoint, and of every call when the measurement switch is off.
-     */
-    public interface Legacy {
-        DataIdentifier[] getDataIdentifiers(OutputContext outputContext, VCDataIdentifier id) throws DataAccessException;
-
-        double[] getDataSetTimes(VCDataIdentifier id) throws DataAccessException;
-
-        AnnotatedFunction[] getFunctions(OutputContext outputContext, VCDataIdentifier id) throws DataAccessException;
-
-        boolean getParticleDataExists(VCDataIdentifier id) throws DataAccessException;
-
-        double[] getVtuTimes(VCDataIdentifier id) throws DataAccessException;
-
-        CartesianMesh getMesh(VCDataIdentifier id) throws DataAccessException;
-
-        SimDataBlock getSimDataBlock(OutputContext outputContext, VCDataIdentifier id, String variable, double time)
-                throws DataAccessException;
-
-        ParticleDataBlock getParticleDataBlock(VCDataIdentifier id, double time) throws DataAccessException;
-
-        /** D16. A stand-in that does not serve it answers {@code UnsupportedOperationException}. */
-        default org.vcell.util.document.TimeSeriesJobResults getTimeSeriesValues(OutputContext outputContext,
-                VCDataIdentifier id, org.vcell.util.document.TimeSeriesJobSpec spec) throws DataAccessException {
-            throw new UnsupportedOperationException("getTimeSeriesValues");
-        }
-
-        /** D4. A stand-in that does not serve it answers {@code UnsupportedOperationException}. */
-        default cbit.plot.PlotData getLineScan(OutputContext outputContext, VCDataIdentifier id, String variable,
-                double time, cbit.vcell.simdata.SpatialSelection selection) throws DataAccessException {
-            throw new UnsupportedOperationException("getLineScan");
-        }
-
-        // the 3D viewer's data: refused unless implemented (a fake of the methods above need not have them)
-
-        default VtuVarInfo[] getVtuVarInfos(OutputContext outputContext, VCDataIdentifier id) throws DataAccessException {
-            throw new UnsupportedOperationException("getVtuVarInfos");
-        }
-
-        default VtuFileContainer getEmptyVtuMeshFiles(VCDataIdentifier id, int timeIndex) throws DataAccessException {
-            throw new UnsupportedOperationException("getEmptyVtuMeshFiles");
-        }
-
-        default double[] getVtuMeshData(OutputContext outputContext, VCDataIdentifier id, VtuVarInfo variable, double time)
-                throws DataAccessException {
-            throw new UnsupportedOperationException("getVtuMeshData");
-        }
-
-        default byte[] getFenicsBundleFile(VCDataIdentifier id, String relativePath) throws DataAccessException {
-            throw new UnsupportedOperationException("getFenicsBundleFile");
-        }
-
-        default byte[][] getFenicsBundleFiles(VCDataIdentifier id, String[] relativePaths) throws DataAccessException {
-            throw new UnsupportedOperationException("getFenicsBundleFiles");
-        }
-
-        default FenicsSamples getFenicsBundleSamples(VCDataIdentifier id, String[] arrayPaths, int[] indices, int[] rows)
-                throws DataAccessException {
-            throw new UnsupportedOperationException("getFenicsBundleSamples");
-        }
-
-        default FenicsLocatedSamples getFenicsBundleLocatedSamples(VCDataIdentifier id, String meshPath, String coordsPath,
-                                                                   String[] arrayPaths, double[] points, boolean snap,
-                                                                   int[] rows) throws DataAccessException {
-            throw new UnsupportedOperationException("getFenicsBundleLocatedSamples");
-        }
-
-        // non-spatial results: refused unless implemented, as the 3D viewer's
-
-        default ODESimData getODEData(VCDataIdentifier id) throws DataAccessException {
-            throw new UnsupportedOperationException("getODEData");
-        }
-
-        default LangevinBatchResultSet getLangevinBatchResultSet(VCDataIdentifier id) throws DataAccessException {
-            throw new UnsupportedOperationException("getLangevinBatchResultSet");
-        }
-
-        default SpringSaladTrajectory getLangevinTrajectory(VCDataIdentifier id) throws DataAccessException {
-            throw new UnsupportedOperationException("getLangevinTrajectory");
-        }
-
-        default org.vcell.solver.nfsim.NFSimMolecularConfigurations getNFSimMolecularConfigurations(VCDataIdentifier id)
-                throws DataAccessException {
-            throw new UnsupportedOperationException("getNFSimMolecularConfigurations");
-        }
-    }
-
-    private final Legacy rpc;
     private final SimulationDataClient v2;
     private final BooleanSupplier arrowAvailable;
-    private final BooleanSupplier enabled;
-    private final BooleanSupplier viewerData;
-    private final BooleanSupplier nonSpatial;
     private final LongSupplier clock;
 
     /** What a dataset is on the server: a simulation job's results, or field data (FM §9 row 10). */
@@ -458,50 +340,15 @@ public final class SimulationDataV2Facade {
     private final LinkedHashMap<FieldKey, CachedField> fields = new LinkedHashMap<>(16, 0.75f, true);
     private long fieldBytes;   // guarded by fields
 
-    /** The facade of a connection: the session's generated client, Arrow as this JVM has it, the switches, the clock. */
-    public SimulationDataV2Facade(Legacy rpc, SimulationDataClient v2) {
-        this(rpc, v2, () -> Boolean.parseBoolean(System.getProperty(VIEWER_DATA_PROPERTY, "false")),
-                () -> Boolean.parseBoolean(System.getProperty(NON_SPATIAL_PROPERTY, "false")));
+    /** The facade of a connection: the session's generated client, Arrow as this JVM has it, the clock. */
+    public SimulationDataV2Facade(SimulationDataClient v2) {
+        this(v2, ArrowStream::available, System::currentTimeMillis);
     }
 
-    /**
-     * The facade of a connection with the 3D viewer data group switched by {@code viewerData} instead of
-     * {@value #VIEWER_DATA_PROPERTY}, and the non-spatial group off (tests, which must not set a JVM-wide property).
-     */
-    public SimulationDataV2Facade(Legacy rpc, SimulationDataClient v2, BooleanSupplier viewerData) {
-        this(rpc, v2, viewerData, () -> false);
-    }
-
-    /**
-     * The facade of a connection with the 3D viewer data and non-spatial groups switched by {@code viewerData} and
-     * {@code nonSpatial} instead of their properties (tests, which must not set a JVM-wide property).
-     */
-    public SimulationDataV2Facade(Legacy rpc, SimulationDataClient v2, BooleanSupplier viewerData, BooleanSupplier nonSpatial) {
-        this(rpc, v2, ArrowStream::available, () -> Boolean.parseBoolean(System.getProperty(SWITCH_PROPERTY, "true")),
-                viewerData, nonSpatial, System::currentTimeMillis);
-    }
-
-    /** For tests: Arrow's availability, the switch and the clock as given; the 3D viewer data and non-spatial groups off. */
-    SimulationDataV2Facade(Legacy rpc, SimulationDataClient v2, BooleanSupplier arrowAvailable, BooleanSupplier enabled,
-                           LongSupplier clock) {
-        this(rpc, v2, arrowAvailable, enabled, () -> false, () -> false, clock);
-    }
-
-    /** For tests: Arrow's availability, the switch, the 3D viewer data group's and the clock as given; non-spatial off. */
-    SimulationDataV2Facade(Legacy rpc, SimulationDataClient v2, BooleanSupplier arrowAvailable, BooleanSupplier enabled,
-                           BooleanSupplier viewerData, LongSupplier clock) {
-        this(rpc, v2, arrowAvailable, enabled, viewerData, () -> false, clock);
-    }
-
-    /** For tests: Arrow's availability, the three switches and the clock as given. */
-    SimulationDataV2Facade(Legacy rpc, SimulationDataClient v2, BooleanSupplier arrowAvailable, BooleanSupplier enabled,
-                           BooleanSupplier viewerData, BooleanSupplier nonSpatial, LongSupplier clock) {
-        this.rpc = rpc;
+    /** For tests: Arrow's availability and the clock as given. */
+    SimulationDataV2Facade(SimulationDataClient v2, BooleanSupplier arrowAvailable, LongSupplier clock) {
         this.v2 = v2;
         this.arrowAvailable = arrowAvailable;
-        this.enabled = enabled;
-        this.viewerData = viewerData;
-        this.nonSpatial = nonSpatial;
         this.clock = clock;
     }
 
@@ -515,12 +362,21 @@ public final class SimulationDataV2Facade {
     }
 
     /**
-     * The dataset over v2, or null when this identifier stays on RPC (or the measurement switch is off): a
-     * {@link VCSimulationDataIdentifier} or an {@link ExternalDataIdentifier}, each of exactly that class.
+     * What an identifier other than a {@link VCSimulationDataIdentifier} or a keyed {@link ExternalDataIdentifier} (each
+     * of exactly that class) is refused with, before any request. No desktop code sends one (see the class comment).
      */
-    private DatasetKey v2Dataset(VCDataIdentifier id) {
-        if (!enabled.getAsBoolean() || id == null) {
-            return null;
+    static String refusedIdentifier(VCDataIdentifier id) {
+        return "This data cannot be read from the VCell server: it serves the results of a simulation and saved field "
+                + "data only (" + (id == null ? "no data identifier" : id.getClass().getSimpleName()) + ").";
+    }
+
+    /**
+     * The dataset over v2: a {@link VCSimulationDataIdentifier} or an {@link ExternalDataIdentifier} with a key, each of
+     * exactly that class; any other identifier is refused ({@link #refusedIdentifier}).
+     */
+    private DatasetKey v2Dataset(VCDataIdentifier id) throws DataAccessException {
+        if (id == null) {
+            throw new DataAccessException(refusedIdentifier(null));
         }
         if (id.getClass() == VCSimulationDataIdentifier.class) {
             VCSimulationDataIdentifier sim = (VCSimulationDataIdentifier) id;
@@ -529,7 +385,7 @@ public final class SimulationDataV2Facade {
         if (id.getClass() == ExternalDataIdentifier.class && ((ExternalDataIdentifier) id).getKey() != null) {
             return new DatasetKey(Kind.FIELD_DATA, ((ExternalDataIdentifier) id).getKey().toString(), 0);
         }
-        return null;
+        throw new DataAccessException(refusedIdentifier(id));
     }
 
     // ------------------------------------------------------------------ the requests, by kind of dataset
@@ -575,9 +431,6 @@ public final class SimulationDataV2Facade {
     /** D1: {@code info.variables}, then the {@code OutputContext}'s functions with {@code SimulationData}'s checks. */
     public DataIdentifier[] getDataIdentifiers(OutputContext outputContext, VCDataIdentifier id) throws DataAccessException {
         DatasetKey key = v2Dataset(id);
-        if (key == null) {
-            return rpc.getDataIdentifiers(outputContext, id);
-        }
         Trace trace = new Trace("getDataIdentifiers", key);
         DatasetInfo info = info(key, Revalidate.IF_STALE, trace);
         List<DataIdentifier> list = new ArrayList<>(List.of(DatasetInfoMapper.toDataIdentifiers(info)));
@@ -599,9 +452,6 @@ public final class SimulationDataV2Facade {
      */
     public AnnotatedFunction[] getFunctions(OutputContext outputContext, VCDataIdentifier id) throws DataAccessException {
         DatasetKey key = v2Dataset(id);
-        if (key == null) {
-            return rpc.getFunctions(outputContext, id);
-        }
         Trace trace = new Trace("getFunctions", key);
         DatasetInfo info = info(key, Revalidate.IF_STALE, trace);
         List<AnnotatedFunction> list = new ArrayList<>();
@@ -622,9 +472,6 @@ public final class SimulationDataV2Facade {
     /** D2: {@code info.times}; on a live run each call after {@link #INFO_FRESH_MILLIS} is one revalidation. */
     public double[] getDataSetTimes(VCDataIdentifier id) throws DataAccessException {
         DatasetKey key = v2Dataset(id);
-        if (key == null) {
-            return rpc.getDataSetTimes(id);
-        }
         Trace trace = new Trace("getDataSetTimes", key);
         double[] times = DatasetInfoMapper.toTimes(info(key, Revalidate.IF_STALE, trace));
         trace.done(times.length + " times");
@@ -634,9 +481,6 @@ public final class SimulationDataV2Facade {
     /** D24: {@code info.times} (the server takes them from the VTU source for COMSOL, DM §2.3). */
     public double[] getVtuTimes(VCDataIdentifier id) throws DataAccessException {
         DatasetKey key = v2Dataset(id);
-        if (key == null) {
-            return rpc.getVtuTimes(id);
-        }
         Trace trace = new Trace("getVtuTimes", key);
         double[] times = DatasetInfoMapper.toTimes(info(key, Revalidate.IF_STALE, trace));
         trace.done(times.length + " times");
@@ -646,9 +490,6 @@ public final class SimulationDataV2Facade {
     /** D14: {@code info.outputs.particles}. */
     public boolean getParticleDataExists(VCDataIdentifier id) throws DataAccessException {
         DatasetKey key = v2Dataset(id);
-        if (key == null) {
-            return rpc.getParticleDataExists(id);
-        }
         Trace trace = new Trace("getParticleDataExists", key);
         boolean exists = DatasetInfoMapper.particleDataExists(info(key, Revalidate.IF_STALE, trace));
         trace.done(Boolean.toString(exists));
@@ -731,8 +572,8 @@ public final class SimulationDataV2Facade {
     // ------------------------------------------------------------------ mesh (#4-#6)
 
     /**
-     * D5: #4, and for a finite volume mesh #5 and #6 with every column; Chombo's M1 whatever the 3D viewer data group's
-     * switch says (lead architect, 2026-12-09), except for field data. Without any RPC call (3D viewer data design §10):
+     * D5: #4, and for a finite volume mesh #5 and #6 with every column; Chombo's M1 (lead architect, 2026-12-09), except
+     * for field data. Without any RPC call (3D viewer data design §10):
      * non-spatial results are RPC's own {@code null} (they have no mesh), COMSOL results are refused
      * ({@link #COMSOL_MESH_REFUSED}). Refused too, with no RPC call (lead architect, 2026-12-16, superseding CD-20): a
      * finite volume mesh the server answers {@code 400 unsupported-mesh} for ({@link #UNSUPPORTED_MESH_REFUSED}), a mesh
@@ -742,9 +583,6 @@ public final class SimulationDataV2Facade {
      */
     public CartesianMesh getMesh(VCDataIdentifier id) throws DataAccessException {
         DatasetKey key = v2Dataset(id);
-        if (key == null) {
-            return rpc.getMesh(id);
-        }
         Trace trace = new Trace("getMesh", key);
         DatasetInfo info = info(key, Revalidate.NEVER, trace);
         if (info.format() == ResultsFormat.CHOMBO && !key.fieldData()) {
@@ -949,7 +787,7 @@ public final class SimulationDataV2Facade {
     /**
      * D15. A variable or function stored with the results, of a kind with field values: #7, revalidating the field
      * cache. A post-processing image variable (kind {@code post-processing}) is #7 too, served as stored on its own grid
-     * (VD-5; plan §5.1.1 G2 (a)), whatever the post-processing switch says. One of the {@code OutputContext}'s functions: #8 with it and the {@code OutputContext} functions it uses.
+     * (VD-5; plan §5.1.1 G2 (a)). One of the {@code OutputContext}'s functions: #8 with it and the {@code OutputContext} functions it uses.
      * A clashing {@code OutputContext} is read as RPC reads it: {@code SimulationData} logs the clash and keeps the
      * functions added before it, so a stored name is read as stored, and a function after the clash is not found.
      * The time is matched exactly against {@code info.times}, as {@code SimulationData} does. Field data: the same, under
@@ -962,9 +800,6 @@ public final class SimulationDataV2Facade {
     public SimDataBlock getSimDataBlock(OutputContext outputContext, VCDataIdentifier id, String variable, double time)
             throws DataAccessException {
         DatasetKey key = v2Dataset(id);
-        if (key == null) {
-            return rpc.getSimDataBlock(outputContext, id, variable, time);
-        }
         Trace trace = new Trace("getSimDataBlock " + variable + " t=" + time, key);
         DatasetInfo info = info(key, Revalidate.NEVER, trace);
         if (info.format() == ResultsFormat.NONSPATIAL || info.format() == ResultsFormat.COMSOL) {
@@ -1203,9 +1038,6 @@ public final class SimulationDataV2Facade {
      */
     public ParticleDataBlock getParticleDataBlock(VCDataIdentifier id, double time) throws DataAccessException {
         DatasetKey key = v2Dataset(id);
-        if (key == null) {
-            return rpc.getParticleDataBlock(id, time);
-        }
         if (key.fieldData()) {
             // no particles under {fd} (FM §2.1), and field data has none: RPC's answer, without the call
             new Trace("getParticleDataBlock t=" + time, key).done("refused: field data has no particles");
@@ -1258,13 +1090,10 @@ public final class SimulationDataV2Facade {
 
     // ------------------------------------------------------------------ the 3D viewer's data (V1-V3, B1-B4, M1)
 
-    /** The dataset over v2 for the 3D viewer data group: a simulation's, with both switches on; else null (RPC). */
+    /** The dataset over v2 for the 3D viewer's data: a simulation's; field data is refused. */
     private DatasetKey viewerDataset(VCDataIdentifier id) throws DataAccessException {
-        if (!viewerData.getAsBoolean()) {
-            return null;
-        }
         DatasetKey key = v2Dataset(id);
-        if (key != null && key.fieldData()) {
+        if (key.fieldData()) {
             // no VTU or bundle endpoints under {fd}: refused, no RPC call (2026-12-16; no desktop caller asks)
             throw new DataAccessException(FIELD_DATA_VIEWER_DATA_REFUSED);
         }
@@ -1281,9 +1110,6 @@ public final class SimulationDataV2Facade {
     /** D23: V1. */
     public VtuVarInfo[] getVtuVarInfos(OutputContext outputContext, VCDataIdentifier id) throws DataAccessException {
         DatasetKey key = viewerDataset(id);
-        if (key == null) {
-            return rpc.getVtuVarInfos(outputContext, id);
-        }
         refuseOutputFunctions(outputContext);
         Trace trace = new Trace("getVtuVarInfos", key);
         SimulationDataClient.Answer<VtuVariables> answer;
@@ -1301,9 +1127,6 @@ public final class SimulationDataV2Facade {
     /** D21: V2 as Arrow, the VTU bytes per domain unchanged. */
     public VtuFileContainer getEmptyVtuMeshFiles(VCDataIdentifier id, int timeIndex) throws DataAccessException {
         DatasetKey key = viewerDataset(id);
-        if (key == null) {
-            return rpc.getEmptyVtuMeshFiles(id, timeIndex);
-        }
         requireArrow();
         Trace trace = new Trace("getEmptyVtuMeshFiles t#" + timeIndex, key);
         SimulationDataClient.Answer<VtuFileContainer> answer;
@@ -1324,9 +1147,6 @@ public final class SimulationDataV2Facade {
     public double[] getVtuMeshData(OutputContext outputContext, VCDataIdentifier id, VtuVarInfo variable, double time)
             throws DataAccessException {
         DatasetKey key = viewerDataset(id);
-        if (key == null) {
-            return rpc.getVtuMeshData(outputContext, id, variable, time);
-        }
         refuseOutputFunctions(outputContext);
         requireArrow();
         Trace trace = new Trace("getVtuMeshData " + variable.name + "@" + variable.domainName + " t=" + time, key);
@@ -1428,9 +1248,6 @@ public final class SimulationDataV2Facade {
      */
     public byte[] getFenicsBundleFile(VCDataIdentifier id, String relativePath) throws DataAccessException {
         DatasetKey key = viewerDataset(id);
-        if (key == null) {
-            return rpc.getFenicsBundleFile(id, relativePath);
-        }
         Trace trace = new Trace("getFenicsBundleFile " + relativePath, key);
         SimulationDataClient.Answer<byte[]> answer;
         try {
@@ -1476,9 +1293,6 @@ public final class SimulationDataV2Facade {
     /** D12: B2 as Arrow, a prefix of {@code relativePaths} (null for an absent file), as RPC answers. */
     public byte[][] getFenicsBundleFiles(VCDataIdentifier id, String[] relativePaths) throws DataAccessException {
         DatasetKey key = viewerDataset(id);
-        if (key == null) {
-            return rpc.getFenicsBundleFiles(id, relativePaths);
-        }
         if (relativePaths == null || relativePaths.length == 0) {
             return new byte[0][];   // as RPC, without a request (B2 takes 1 to 256 paths)
         }
@@ -1504,9 +1318,6 @@ public final class SimulationDataV2Facade {
     public FenicsSamples getFenicsBundleSamples(VCDataIdentifier id, String[] arrayPaths, int[] indices, int[] rows)
             throws DataAccessException {
         DatasetKey key = viewerDataset(id);
-        if (key == null) {
-            return rpc.getFenicsBundleSamples(id, arrayPaths, indices, rows);
-        }
         requireArrow();
         Trace trace = new Trace("getFenicsBundleSamples " + arrayPaths.length + " arrays, " + rows.length + " rows", key);
         SimulationDataClient.Answer<FenicsSamples> answer;
@@ -1526,9 +1337,6 @@ public final class SimulationDataV2Facade {
                                                               String[] arrayPaths, double[] points, boolean snap, int[] rows)
             throws DataAccessException {
         DatasetKey key = viewerDataset(id);
-        if (key == null) {
-            return rpc.getFenicsBundleLocatedSamples(id, meshPath, coordsPath, arrayPaths, points, snap, rows);
-        }
         Trace trace = new Trace("getFenicsBundleLocatedSamples " + points.length / 3 + " points, " + rows.length + " rows", key);
         List<Double> pointList = new ArrayList<>(points.length);
         for (double p : points) {
@@ -1615,13 +1423,10 @@ public final class SimulationDataV2Facade {
 
     // ------------------------------------------------------------------ non-spatial results (D6, D7, D8, D25)
 
-    /** The dataset over v2 for the non-spatial group: a simulation's, with both switches on; else null (RPC). */
+    /** The dataset over v2 for non-spatial results: a simulation's; field data is refused. */
     private DatasetKey nonSpatialDataset(VCDataIdentifier id) throws DataAccessException {
-        if (!nonSpatial.getAsBoolean()) {
-            return null;
-        }
         DatasetKey key = v2Dataset(id);
-        if (key != null && key.fieldData()) {
+        if (key.fieldData()) {
             // no tables, trajectory or species under {fd}: refused, no RPC call (2026-12-16; no desktop caller asks)
             throw new DataAccessException(FIELD_DATA_NON_SPATIAL_REFUSED);
         }
@@ -1668,9 +1473,6 @@ public final class SimulationDataV2Facade {
     /** D6: {@code tables/values} (Arrow) as RPC's {@code ODESimData}. */
     public ODESimData getODEData(VCDataIdentifier id) throws DataAccessException {
         DatasetKey key = nonSpatialDataset(id);
-        if (key == null) {
-            return rpc.getODEData(id);
-        }
         requireArrow();
         Trace trace = new Trace("getODEData", key);
         ODESimData data = table(key, id, NonSpatialTableId.VALUES, trace);
@@ -1684,9 +1486,6 @@ public final class SimulationDataV2Facade {
      */
     public LangevinBatchResultSet getLangevinBatchResultSet(VCDataIdentifier id) throws DataAccessException {
         DatasetKey key = nonSpatialDataset(id);
-        if (key == null) {
-            return rpc.getLangevinBatchResultSet(id);
-        }
         Trace trace = new Trace("getLangevinBatchResultSet", key);
         DatasetInfo info = info(key, Revalidate.IF_STALE, trace);
         List<NonSpatialTableId> listed = new ArrayList<>();
@@ -1764,9 +1563,6 @@ public final class SimulationDataV2Facade {
     public org.vcell.solver.nfsim.NFSimMolecularConfigurations getNFSimMolecularConfigurations(VCDataIdentifier id)
             throws DataAccessException {
         DatasetKey key = nonSpatialDataset(id);
-        if (key == null) {
-            return rpc.getNFSimMolecularConfigurations(id);
-        }
         Trace trace = new Trace("getNFSimMolecularConfigurations", key);
         DatasetInfo info = info(key, Revalidate.IF_STALE, trace);
         if (!outputs(info).nfsimMolecularConfigurations()) {
@@ -1798,9 +1594,6 @@ public final class SimulationDataV2Facade {
      */
     public SpringSaladTrajectory getLangevinTrajectory(VCDataIdentifier id) throws DataAccessException {
         DatasetKey key = nonSpatialDataset(id);
-        if (key == null) {
-            return rpc.getLangevinTrajectory(id);
-        }
         Trace trace = new Trace("getLangevinTrajectory", key);
         DatasetInfo info = info(key, Revalidate.IF_STALE, trace);
         if (!outputs(info).langevinTrajectory()) {
@@ -1836,20 +1629,13 @@ public final class SimulationDataV2Facade {
     // ------------------------------------------------------------------ time series and line scans (D16, D4)
 
     /*
-     * docs/api-v2-time-series-design.md §6: D16 and D4 over TS-1's endpoints, behind their own switch (rolled out per
-     * site, §6.4): time statistics refused (TS-2); a job split into time windows, with the progress delivered locally as
+     * docs/api-v2-time-series-design.md §6: D16 and D4 over TS-1's endpoints: time statistics refused (TS-2); a job split into time windows, with the progress delivered locally as
      * DataJobEvents and a cancel between windows (TS-5); a job RPC could not finish in its 120 s refused with RPC's
      * text. Finite-volume, Chombo and moving-boundary results ({@link #TIME_SERIES_FORMATS}). A request over one query's
      * caps is split into several queries, and region-variable statistics are computed here from v2 values (G5,
      * {@link #queriesOf}). Other formats and contour selections are refused here with no RPC call, and crossings on a
      * volume-region variable are dropped, its region values read unadjusted (lead architect, 2026-12-16).
      */
-
-    /**
-     * The switch of D16 and D4 over v2: {@code true} sends them to v2 (with {@value #SWITCH_PROPERTY} also true).
-     * Default {@code false}; the installers set it per site (on for dev).
-     */
-    public static final String TIME_SERIES_PROPERTY = "vcell.desktop.dataV2.timeSeries";
 
     /** TS-2: what a request for time statistics is refused with, before any request. */
     public static final String TIME_STATISTICS_REFUSED = "time statistics are not served";
@@ -1892,9 +1678,9 @@ public final class SimulationDataV2Facade {
 
     // ------------------------------------------------------------------ the last rare edges, refused (2026-12-16)
     //
-    // Lead architect, 2026-12-16: with every switch on, the desktop makes no RPC call for these; each is refused here
-    // with a message saying what is not available for this kind of data, and why (superseding CD-20, which kept
-    // unsupported meshes and contour variables on RPC). With a switch off they are RPC's, as before.
+    // Lead architect, 2026-12-16: the desktop makes no RPC call for these; each is refused here with a message saying
+    // what is not available for this kind of data, and why (superseding CD-20, which kept unsupported meshes and contour
+    // variables on RPC).
 
     /** D5 of a finite volume mesh the server answers {@code 400 unsupported-mesh} for (FM §2.6). */
     static final String UNSUPPORTED_MESH_REFUSED = "The mesh of these results is not available for this kind of data: "
@@ -2166,17 +1952,9 @@ public final class SimulationDataV2Facade {
         return f == null || f.getExpression() == null ? null : f.getExpression().infix();
     }
 
-    private volatile BooleanSupplier timeSeriesEnabled =
-            () -> Boolean.parseBoolean(System.getProperty(TIME_SERIES_PROPERTY, "false"));
-
     /** The formats whose time series and line scans v2 serves (time-series design §0.1 (a)); others are refused. */
     static final java.util.Set<ResultsFormat> TIME_SERIES_FORMATS =
             java.util.EnumSet.of(ResultsFormat.FINITE_VOLUME, ResultsFormat.CHOMBO, ResultsFormat.MOVING_BOUNDARY);
-
-    /** For tests: the time-series switch as given. */
-    void setTimeSeriesEnabledForTesting(BooleanSupplier enabled) {
-        timeSeriesEnabled = enabled;
-    }
 
     private volatile long windowWork = WINDOW_WORK;
     private volatile long jobMaxWork = JOB_MAX_WORK;
@@ -2203,10 +1981,6 @@ public final class SimulationDataV2Facade {
         dataJobEvents = sink;
     }
 
-    private DatasetKey timeSeriesDataset(VCDataIdentifier id) {
-        return timeSeriesEnabled.getAsBoolean() ? v2Dataset(id) : null;
-    }
-
     /**
      * D16 {@code getTimeSeriesValues}: {@code time-series/query}, or {@code region-statistics/query} for space
      * statistics, as Arrow, in windows of saved times; the answers joined and mapped back to RPC's results (§4.1).
@@ -2216,10 +1990,7 @@ public final class SimulationDataV2Facade {
         if (spec.getVariableNames() == null || spec.getVariableNames().length == 0) {
             throw new DataAccessException(NO_TIME_SERIES_VARIABLES);
         }
-        DatasetKey key = timeSeriesDataset(id);
-        if (key == null) {
-            return rpc.getTimeSeriesValues(outputContext, id, spec);
-        }
+        DatasetKey key = v2Dataset(id);
         Trace trace = new Trace("getTimeSeriesValues", key);
         DatasetInfo info = info(key, Revalidate.IF_STALE, trace);
         if (!TIME_SERIES_FORMATS.contains(info.format())) {
@@ -2888,10 +2659,7 @@ public final class SimulationDataV2Facade {
      */
     public cbit.plot.PlotData getLineScan(OutputContext outputContext, VCDataIdentifier id, String variable, double time,
                                           cbit.vcell.simdata.SpatialSelection selection) throws DataAccessException {
-        DatasetKey key = timeSeriesDataset(id);
-        if (key == null) {
-            return rpc.getLineScan(outputContext, id, variable, time, selection);
-        }
+        DatasetKey key = v2Dataset(id);
         if (selection instanceof cbit.vcell.simdata.SpatialSelectionContour) {
             // no desktop code builds one (time-series design §6.3a); the server has no contour selection (§2)
             new Trace("getLineScan " + variable + " t=" + time, key).done("refused: a contour selection");
@@ -3051,8 +2819,7 @@ public final class SimulationDataV2Facade {
      * {@link ProblemMapper#SERVER_BUSY}, as the v1 calls report it ({@code ExceptionHandler}; plan D-20). So is a
      * {@code 503} with a {@code Retry-After} the client waits for (the server's anonymous capacity or data share was
      * full): the client already sent it up to three times ({@code RetryAfterHttpClient}, amended 2026-12-04). A
-     * {@code 503} without one (a storage stall, a proxy's) keeps the problem's text. Nothing is repeated here, over v2
-     * or RPC.
+     * {@code 503} without one (a storage stall, a proxy's) keeps the problem's text. Nothing is repeated here.
      */
     static DataAccessException failure(String what, ApiException e) {
         Problem problem = SimulationControllerV2Facade.problemOf(e);

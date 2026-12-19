@@ -128,7 +128,7 @@ public class PreferencesNotOverwrittenTest {
 
     private static ClientServerManager loggedInWithUnreadablePreferences(Server server, Requester requester) {
         ClientServerManager csm = new ClientServerManager(null,
-                ClientServerInfo.createRemoteServerInfo("localhost", 1, "/api/v0", "owner"), null, null);
+                ClientServerInfo.createRemoteServerInfo("localhost", 1, "owner"), null, null);
         csm.changeConnection(requester, connection(new User("owner", new KeyValue("17")), server));
         assertEquals(ConnectionStatus.CONNECTED, csm.getConnectionStatus().getStatus());
         return csm;
@@ -199,7 +199,7 @@ public class PreferencesNotOverwrittenTest {
         first.readable.set(true);
         Requester requester = new Requester();
         ClientServerManager csm = new ClientServerManager(null,
-                ClientServerInfo.createRemoteServerInfo("localhost", 1, "/api/v0", "owner"), null, null);
+                ClientServerInfo.createRemoteServerInfo("localhost", 1, "owner"), null, null);
         csm.changeConnection(requester, connection(new User("owner", new KeyValue("17")), first));
 
         Server second = new Server(new Preference[]{new Preference("WARN3", "false")});

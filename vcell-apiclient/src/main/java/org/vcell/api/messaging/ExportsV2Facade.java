@@ -33,9 +33,7 @@ import java.util.function.LongSupplier;
 
 /**
  * The desktop's exports over {@code /api/v2/data/exports} (docs/api-v2-exports-postprocessing-design.md §6): RPC D17
- * {@code makeRemoteFile} for an exact {@link VCSimulationDataIdentifier}, while the switch {@value #PROPERTY} is on
- * (default off: RPC, with its v0 completion events). With it on no export sends an RPC, so the events switch
- * ({@link V0EventsOnDemand}) never reads v0 for one: exports make no v0 call.
+ * {@code makeRemoteFile} for an exact {@link VCSimulationDataIdentifier}. Exports make no RPC and no v0 call.
  *
  * <ul>
  *   <li><b>Start.</b> The specification becomes the format's request ({@link ExportRequestMapper#toRequest}) with only
@@ -57,18 +55,12 @@ import java.util.function.LongSupplier;
  *   <li><b>Download.</b> X3 through the session's client, streamed to a file ({@link #download}): no 2 GB limit.</li>
  * </ul>
  *
- * <p>N5 stays on v1 {@code POST /api/v1/export/N5} until the export pod runs v2 N5 (design step 9); merged datasets
- * stay on RPC (DM-16).
+ * <p>N5 stays on v1 {@code POST /api/v1/export/N5} until the export pod runs v2 N5 (design step 9). Any other export
+ * (merged datasets, DM-16, which no desktop code exports remotely) is refused ({@code LocalDataSetControllerMessaging}).
  */
 public final class ExportsV2Facade {
 
     private static final Logger lg = LogManager.getLogger(ExportsV2Facade.class);
-
-    /**
-     * The switch: {@code true} sends exports to v2 (with {@value SimulationDataV2Facade#SWITCH_PROPERTY} also true).
-     * Read on each call. Off (the default): RPC D17, and v1 for N5, as before.
-     */
-    public static final String PROPERTY = "vcell.desktop.dataV2.exports";
 
     /**
      * An export is read with X2 at least this often while it runs, and at most a tenth of its age apart
@@ -133,27 +125,20 @@ public final class ExportsV2Facade {
 
     private final SimulationDataClient client;
     private final Functions functions;
-    private volatile BooleanSupplier enabled;
     private final LongSupplier nanoClock;
     /** By job id, oldest first; guarded by {@code this}. */
     private final Map<Long, Started> started = new LinkedHashMap<>();
     /** Told after an export starts (the event poll, to poll sooner); never null. */
     private volatile Runnable onStarted = () -> { };
 
-    public static boolean enabledFromProperty() {
-        return Boolean.parseBoolean(System.getProperty(PROPERTY, "false"))
-                && Boolean.parseBoolean(System.getProperty(SimulationDataV2Facade.SWITCH_PROPERTY, "true"));
-    }
-
     ExportsV2Facade(SimulationDataClient client, Functions functions) {
-        this(client, functions, ExportsV2Facade::enabledFromProperty, System::nanoTime);
+        this(client, functions, System::nanoTime);
     }
 
-    /** Tests: the switch and the clock (nanoseconds). */
-    ExportsV2Facade(SimulationDataClient client, Functions functions, BooleanSupplier enabled, LongSupplier nanoClock) {
+    /** Tests: the clock (nanoseconds). */
+    ExportsV2Facade(SimulationDataClient client, Functions functions, LongSupplier nanoClock) {
         this.client = client;
         this.functions = functions;
-        this.enabled = enabled;
         this.nanoClock = nanoClock;
     }
 
@@ -167,10 +152,9 @@ public final class ExportsV2Facade {
             ExportFormat.QUICKTIME, ExportFormat.NRRD, ExportFormat.UCD, ExportFormat.VTK_IMAGE,
             ExportFormat.VTK_UNSTRUCT, ExportFormat.PLY));
 
-    /** Whether {@link #makeRemoteFile} takes this export: the switch on, an exact simulation dataset, a {@link #FORMATS} format. */
+    /** Whether {@link #makeRemoteFile} takes this export: an exact simulation dataset, a {@link #FORMATS} format. */
     public boolean handles(ExportSpecs specs) {
-        return enabled.getAsBoolean()
-                && specs.getVCDataIdentifier() != null
+        return specs.getVCDataIdentifier() != null
                 && specs.getVCDataIdentifier().getClass() == VCSimulationDataIdentifier.class
                 && FORMATS.contains(specs.getFormat());
     }
@@ -443,11 +427,6 @@ public final class ExportsV2Facade {
     private static boolean isFinal(ExportEvent event) {
         return event.getEventType() == ExportProgressType.EXPORT_COMPLETE
                 || event.getEventType() == ExportProgressType.EXPORT_FAILURE;
-    }
-
-    /** Tests: the switch, without a JVM-wide property (test classes run in parallel). */
-    void enabledForTests(BooleanSupplier enabled) {
-        this.enabled = enabled;
     }
 
     /** Tests: the exports followed. */

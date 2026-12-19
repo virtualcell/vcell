@@ -1580,23 +1580,17 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
 
         String host = VCellClientMain.injector.getInstance(Key.get(String.class, Names.named(DependencyConstants.VCELL_API_HOST)));
         String port;
-        String pathPrefix;
         try {
-            port = VCellClientMain.injector.getInstance(Key.get(String.class, Names.named(DependencyConstants.VCELL_API_PORT)));
+            port = String.valueOf(VCellClientMain.injector.getInstance(Key.get(Integer.class, Names.named(DependencyConstants.VCELL_API_PORT))));  // bound as an Integer (VCellClientModule)
         } catch (ConfigurationException e) {
             port = "443";
-        }
-        try {
-            pathPrefix = VCellClientMain.injector.getInstance(Key.get(String.class, Names.named(DependencyConstants.VCELL_API_PATH_PREFIX_V0)));
-        } catch (ConfigurationException e) {
-            pathPrefix = "";
         }
 
         // signs in, keeping this and every other open window and its models (AA-11)
         AsynchClientTask task1a = ClientLogin.popupLogin(ClientLogin.LoginOptions.STANDARD_LOGIN);
         AsynchClientTask task1b = ClientLogin.loginWithAuth0(((RemoteProxyVCellConnectionFactory)vcellConnectionFactory).getAuth0ConnectionUtils());
         AsynchClientTask task2 = ClientLogin.connectToServer(((RemoteProxyVCellConnectionFactory)vcellConnectionFactory).getAuth0ConnectionUtils(),
-                ClientServerInfo.createRemoteServerInfo(host, Integer.parseInt(port), pathPrefix, null));
+                ClientServerInfo.createRemoteServerInfo(host, Integer.parseInt(port), null));
 
         AsynchClientTask[] taskArray = new AsynchClientTask[]{task1a, task1b, task2};
         // pass this window as the requester so a login failure (e.g. server

@@ -705,8 +705,8 @@ public final class SwingDebugBridge {
 
 	/**
 	 * The JVM system properties a caller may read and set: the client's feature switches, so a negative control can
-	 * flip one in the running client (a relaunch would lose its sign-in). {@code vcell.desktop.} covers the v2 group
-	 * switches and their timing switch; the other two are the remaining installer feature gates. Nothing else - not
+	 * flip one in the running client (a relaunch would lose its sign-in). {@code vcell.desktop.} covers the desktop's
+	 * tuning properties (the v2 data timing lines, the export poll interval); the other two are the remaining installer feature gates. Nothing else - not
 	 * the API host, not paths, not the bridge's own settings.
 	 */
 	static final String[] SYSPROP_PREFIXES = { "vcell.desktop." };
