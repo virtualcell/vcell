@@ -95,8 +95,6 @@ deleted. Reviewers treat these rows as binding.
 
 | Date | Decision | Will be recorded in |
 |---|---|---|
-| 2026-12-09 | The time-series desktop switch's default for the Jan 5 release is decided by the lead architect before the release candidate; the 8.3 notes' statistics item depends on it | time-series design (when the desktop switch merges) |
-| 2026-12-10 | RPC-free Jan 5 (plan §5.1.1): each group's desktop switch name, its per-site gate and prod's setting (decided Dec 22–26) are recorded by the group's desktop PR | the group designs, `docker/build/installers/README.md`, and plan §5.1.1's gap table |
 | 2026-12-01 | Known, accepted gaps are tracked by reference to issue #2321 | issue #2321, then the design each one belongs to |
 
 ## v1 → v2 coverage
