@@ -71,7 +71,6 @@ public interface MessageConstants {
 	public static final int PREFETCH_LIMIT_DATA_REQUEST = 1;
 	public static final int PREFETCH_LIMIT_DB_REQUEST = 1;
 	public static final int PREFETCH_LIMIT_SERVICE_CONTROL = 100;
-	public static final int PREFETCH_LIMIT_SIM_REQUEST = 100;
 	public static final int PREFETCH_LIMIT_WORKER_EVENT = 100;
 	public static final int PREFETCH_LIMIT_SIM_JOB_LOCAL = 1;
 	public static final int PREFETCH_LIMIT_SIM_JOB_HTC = 5;
