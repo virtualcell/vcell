@@ -42,7 +42,7 @@ public class SimResultsReader {
 	/**
 	 * @param primaryRoot   {@code vcell.primarySimdatadir.internal}
 	 * @param secondaryRoot {@code vcell.secondarySimdatadir.internal}; null is the primary
-	 * @param cacheBytes    the {@code Cachetable}'s budget ({@code vcell.simdataCacheSize})
+	 * @param cacheBytes    the {@code Cachetable}'s budget
 	 */
 	public SimResultsReader(File primaryRoot, File secondaryRoot, long cacheBytes) throws FileNotFoundException {
 		this.primaryRoot = primaryRoot;
@@ -52,11 +52,20 @@ public class SimResultsReader {
 		this.secondaryOnly = new DataSetControllerImpl(cache, this.secondaryRoot, null, false);
 	}
 
-	/** From the service's settings: the simulation data directories and {@code vcell.simdataCacheSize}. */
+	/**
+	 * The results cache's budget. The {@code Cachetable} counts every dataset as 2,000 bytes whatever it holds, so this
+	 * is an entry budget: 500,000 = 250 datasets, as rest-data's {@code vcell.api.data.cacheBytes}. Deliberately not
+	 * {@code vcell.simdataCacheSize}: the sites set that to 10,000,000 (5,000 datasets) for the legacy data service,
+	 * and {@code /simdata} is public and crawled, on the pod of the 2026-11-08 out-of-memory outage. A constant, not a
+	 * setting: these paths leave vcell-api in January (plan §5.1.2).
+	 */
+	static final long CACHE_BYTES = 500_000L;
+
+	/** From the service's settings: the simulation data directories; the cache is {@link #CACHE_BYTES}. */
 	public static SimResultsReader fromProperties() throws FileNotFoundException {
 		File primary = new File(PropertyLoader.getRequiredProperty(PropertyLoader.primarySimDataDirInternalProperty));
 		String secondary = PropertyLoader.getProperty(PropertyLoader.secondarySimDataDirInternalProperty, null);
-		long cacheBytes = Long.parseLong(PropertyLoader.getRequiredProperty(PropertyLoader.simdataCacheSizeProperty));
+		long cacheBytes = CACHE_BYTES;
 		lg.info("simulation results read in-process from {} (secondary {}), cache {} bytes", primary,
 				secondary == null ? "the primary" : secondary, cacheBytes);
 		return new SimResultsReader(primary, secondary == null ? null : new File(secondary), cacheBytes);

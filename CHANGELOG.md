@@ -25,6 +25,8 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
     **Deployment:** the api pod now needs `VCELL_PRIMARYSIMDATADIR_INTERNAL` (required; it does not start without it)
     and `VCELL_SECONDARYSIMDATADIR_INTERNAL` in its config, the same values as rest's (`/simdata`,
     `/simdata_secondary`, already mounted in the api pod).
+    Its results cache holds 250 datasets, as rest-data's, not the 5,000 `VCELL_SIMDATACACHESIZE` gives the data
+    service.
 - vcell-rest: the start and stop request checks and inserts moved to `vcell-server` (`SimRunRequestWriter`), shared
   with vcell-api; behaviour unchanged.
 
