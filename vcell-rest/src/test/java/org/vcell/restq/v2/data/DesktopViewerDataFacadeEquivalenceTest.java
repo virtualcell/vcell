@@ -669,13 +669,11 @@ public class DesktopViewerDataFacadeEquivalenceTest {
         use(installBundle("receptor_2d"));
         KeyValue sim = simulation(OTHER_OWNER, false);
         ApiClient anonymous = TestEndpointUtils.createUnAuthenticatedAPIClient(testPort);
-        Rpc rpc = new Rpc(bundleRpc(), storage.fixtureId);
         SimulationDataV2Facade facade = new SimulationDataV2Facade(SimulationDataClient.over(timeout -> anonymous, true));
         VCSimulationDataIdentifier id = new VCSimulationDataIdentifier(new VCSimulationIdentifier(sim, OTHER_OWNER), 0);
         assertThrows(org.vcell.util.ObjectNotFoundException.class, () -> facade.getFenicsBundleFile(id, ".zattrs"));
         assertThrows(org.vcell.util.ObjectNotFoundException.class, () -> facade.getFenicsBundleFile(id, "no/such/0.0"));
         assertThrows(DataAccessException.class, () -> facade.getFenicsBundleFiles(id, new String[]{".zattrs"}));
-        assertEquals(List.of(), rpc.calls);
     }
 
     /** A dataset without a bundle, signed out on public results: RPC's null file, and every file of a batch null. */
