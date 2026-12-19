@@ -21,6 +21,7 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   it). Empty, the job sets no `MODULEPATH` and sources nothing; an empty module name skips `module load`. The new SLURM
   cluster (slurm26) keeps its modules under `/usr/share/modules` and has no system `singularity`, so its jobs exited 127
   with the fixed path. Langevin batch jobs now load the module before their singularity check.
+
 ## [8.3.16.01] - 2026-12-18
 
 **Highlights.** With every `/api/v2` switch on, the desktop's results data no longer calls RPC.
