@@ -580,10 +580,11 @@ print(json.dumps(d[0]) if d else "")')
   local msg buttons
   msg=$(printf '%s' "$REFUSAL" | $Q get message); buttons=$(printf '%s' "$REFUSAL" | $Q get buttons)
   check "ui.$name.refusal-shown" true "$msg"
-  if printf '%s' "$buttons" | grep -q '"Sign in"'; then note "ui.$name.offers-sign-in" true "$buttons"
-  else note "ui.$name.offers-sign-in" false "no Sign in button: $buttons"; fi
-  if printf '%s' "$msg" | grep -qi "$feature"; then note "ui.$name.names-the-feature" true "$msg"
-  else note "ui.$name.names-the-feature" false "the message does not say it is the $feature that needs a sign-in: $msg"; fi
+  # both refusals offer the Sign in button and say what needs it (8.3.19.01's soak found the dictionary's did neither)
+  if printf '%s' "$buttons" | grep -q '"Sign in"'; then check "ui.$name.offers-sign-in" true "$buttons"
+  else check "ui.$name.offers-sign-in" false "no Sign in button: $buttons"; fi
+  if printf '%s' "$msg" | grep -qi "$feature"; then check "ui.$name.names-the-feature" true "$msg"
+  else check "ui.$name.names-the-feature" false "the message does not say it is the $feature that needs a sign-in: $msg"; fi
   act answer "$(printf '%s' "$REFUSAL" | $Q get id)" OK
 }
 

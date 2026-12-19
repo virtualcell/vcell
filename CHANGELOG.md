@@ -14,6 +14,16 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+### Fixed
+- The reaction search (`GET /api/v2/dictionary/reactions`) no longer fails with a server error when a matching
+  public model has a reaction with a reactant or product of stoichiometry below 1. That reaction is left out of the
+  results instead. Prod's search on 8.1 has the same fault.
+- Desktop: a reaction search started while not signed in says it is the search that needs a sign-in, and offers
+  Sign in.
+
+### Changed
+- `tools/desktop-soak`: a signed-out refusal must offer Sign in and name its feature (hard checks, were notes).
+
 ## [8.3.19.01] - 2026-12-19
 
 **Highlights.** The servers no longer use RPC at all (plan D-26): the data service and the RPC queues are gone, and an

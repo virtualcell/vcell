@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # needs: signed-out
-# what: an export started signed out ends in a message, never silence or a hang: a dialog within 20 s (hard
-#       check); whether it names the export and offers a sign-in is recorded as a note. (The merged-dataset and
+# what: an export started signed out ends in a message, never silence or a hang: a dialog within 20 s that
+#       names the export and offers to sign in (hard checks). (The merged-dataset and
 #       non-simulation-export refusals have no desktop path that reaches them; the facades' unit tests cover them:
 #       SimulationDataV2FacadeTest, ExportsV2FacadeTest.)
 # fixture: FRAP2 (public), as the exports scenario. Run it in a fresh client: the first refused export of a

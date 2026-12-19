@@ -104,7 +104,7 @@ tools/desktop-soak/soak.sh --port 9178 --baseline tools/desktop-soak/baselines/<
 `compare.py` takes each timing's median per (scenario, timing, source, signed in or not) and flags `BUDGET` (over
 its budget), `REGRESSION` (over the baseline's median × 1.5 + 250 ms; `--ratio`, `--slack-ms`), `NEW` and `GONE`.
 It exits 1 on a failed scenario, a `BUDGET` or a `REGRESSION`. It also lists the run's **notes**: findings a
-scenario records without failing (`note`), such as a refusal's wording. `baselines/` keeps runs worth comparing
+scenario records without failing (`note`), such as the sequence of states a run went through. `baselines/` keeps runs worth comparing
 against, named by release, site and sign-in.
 
 Two kinds of timing:
