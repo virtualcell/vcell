@@ -34,9 +34,9 @@ warnings, and the model tables can copy a selection or its BioNetGen definition.
 
 ### Fixed
 - Rule-based models: a creation rule (nothing on the reactant side) or a decay rule (nothing on the product side) is
-  legitimate. It no longer raises an issue for its empty side, and its empty pattern is saved as `0`; issues about
-  other rules' patterns are warnings rather than errors. Renaming a reaction rule renames its shape in the diagrams
-  too. (#2609)
+  legitimate. It no longer raises an issue for its empty side, and its empty pattern is saved as `0`. An empty
+  pattern anywhere else is now reported as a warning rather than an error. Renaming a reaction rule renames its shape
+  in the diagrams too. (#2609)
 
 ## [8.3.16.01] - 2026-12-18
 
