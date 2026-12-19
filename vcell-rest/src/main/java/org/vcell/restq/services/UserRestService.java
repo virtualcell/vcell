@@ -255,6 +255,16 @@ public class UserRestService {
 
     // Old API Compatability Functions
 
+    public ApiAccessToken generateApiAccessToken(KeyValue apiClientKey, User user) throws DataAccessWebException {
+        try {
+            return adminDBTopLevel.generateApiAccessToken(apiClientKey, user, getNewExpireDate(), true);
+        } catch (DataAccessException e){
+            throw new DataAccessWebException(e.getMessage(), e);
+        } catch (SQLException e) {
+            throw new RuntimeWebException("database error while generating access token", e);
+        }
+    }
+
     /** A new access token row for {@code user}, expiring at {@code expirationDate}. */
     public ApiAccessToken generateApiAccessToken(KeyValue apiClientKey, User user, Date expirationDate) throws DataAccessWebException {
         try {
@@ -296,6 +306,14 @@ public class UserRestService {
         } catch (SQLException e) {
             throw new RuntimeWebException("database error while retrieving api client info", e);
         }
+    }
+
+    private Date getNewExpireDate() {
+        long oneHourMs = 1000*60*60;
+        long oneDayMs = oneHourMs * 24;
+        long tokenLifetimeMs = oneDayMs * 30;
+        Date expireTime = new Date(System.currentTimeMillis() + tokenLifetimeMs);
+        return expireTime;
     }
 
     public UserInfo getUserInfo(String userID) throws NotFoundWebException, DataAccessWebException {

@@ -72,6 +72,22 @@ public class UsersResourceApiTest {
     }
     
     /**
+     * Get token for legacy API
+     *
+     * 
+     *
+     * @throws ApiException
+     *          if the Api call fails
+     */
+    @Test
+    public void getLegacyApiTokenTest() throws ApiException {
+        AccesTokenRepresentationRecord response = 
+        api.getLegacyApiToken();
+        
+        // TODO: test validations
+    }
+    
+    /**
      * Get mapped VCell identity
      *
      * 

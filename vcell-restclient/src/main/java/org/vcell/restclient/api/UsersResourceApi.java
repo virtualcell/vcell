@@ -242,6 +242,71 @@ public class UsersResourceApi {
     return localVarRequestBuilder;
   }
   /**
+   * Get token for legacy API
+   * 
+   * @return AccesTokenRepresentationRecord
+   * @throws ApiException if fails to make API call
+   */
+  public AccesTokenRepresentationRecord getLegacyApiToken() throws ApiException {
+    ApiResponse<AccesTokenRepresentationRecord> localVarResponse = getLegacyApiTokenWithHttpInfo();
+    return localVarResponse.getData();
+  }
+
+  /**
+   * Get token for legacy API
+   * 
+   * @return ApiResponse&lt;AccesTokenRepresentationRecord&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<AccesTokenRepresentationRecord> getLegacyApiTokenWithHttpInfo() throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = getLegacyApiTokenRequestBuilder();
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("getLegacyApiToken", localVarResponse);
+        }
+        return new ApiResponse<AccesTokenRepresentationRecord>(
+          localVarResponse.statusCode(),
+          localVarResponse.headers().map(),
+          localVarResponse.body() == null ? null : memberVarObjectMapper.readValue(localVarResponse.body(), new TypeReference<AccesTokenRepresentationRecord>() {}) // closes the InputStream
+        );
+      } finally {
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder getLegacyApiTokenRequestBuilder() throws ApiException {
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/api/v1/users/bearerToken";
+
+    localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+
+    localVarRequestBuilder.header("Accept", "application/json");
+
+    localVarRequestBuilder.method("POST", HttpRequest.BodyPublishers.noBody());
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
+  /**
    * Get mapped VCell identity
    * 
    * @return UserIdentityJSONSafe

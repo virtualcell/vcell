@@ -231,6 +231,22 @@ public class UsersResource {
     }
 
     @POST
+    @Path("/bearerToken")
+    @RolesAllowed("user")
+    @Operation(operationId = "getLegacyApiToken", summary = "Get token for legacy API")
+    @Consumes(MediaType.APPLICATION_FORM_URLENCODED)
+    @Produces(MediaType.APPLICATION_JSON)
+    // Not using user PASSWD because they should already be authenticated with OIDC
+    public AccesTokenRepresentationRecord generateBearerToken() throws NotAuthenticatedWebException, DataAccessWebException {
+        if(securityIdentity.isAnonymous()){
+            return new AccesTokenRepresentationRecord(null, 0, 0, null, null);
+        }
+        org.vcell.util.document.User vcellUser = userRestService.getUserFromIdentity(securityIdentity);
+        ApiAccessToken apiAccessToken = userRestService.generateApiAccessToken(userRestService.getAPIClient().getKey(), vcellUser);
+        return AccesTokenRepresentationRecord.getRecordFromAccessTokenRepresentation(apiAccessToken);
+    }
+
+    @POST
     @Path("/guestBearerToken")
     @Operation(operationId = "getGuestLegacyApiToken", summary = "Method to get legacy tokens for guest users")
     @Consumes(MediaType.APPLICATION_FORM_URLENCODED)

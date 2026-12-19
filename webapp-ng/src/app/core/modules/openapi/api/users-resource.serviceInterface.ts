@@ -43,6 +43,12 @@ export interface UsersResourceServiceInterface {
     getGuestLegacyApiToken(extraHttpRequestParams?: any): Observable<AccesTokenRepresentationRecord>;
 
     /**
+     * Get token for legacy API
+     * 
+     */
+    getLegacyApiToken(extraHttpRequestParams?: any): Observable<AccesTokenRepresentationRecord>;
+
+    /**
      * Get mapped VCell identity
      * 
      */

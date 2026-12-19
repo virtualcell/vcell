@@ -41,6 +41,13 @@ class TestUsersResourceApi(unittest.TestCase):
         """
         pass
 
+    def test_get_legacy_api_token(self) -> None:
+        """Test case for get_legacy_api_token
+
+        Get token for legacy API
+        """
+        pass
+
     def test_get_mapped_user(self) -> None:
         """Test case for get_mapped_user
 
