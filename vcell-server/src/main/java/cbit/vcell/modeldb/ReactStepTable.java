@@ -587,6 +587,7 @@ public UserReactionList getUserReactionList(java.sql.ResultSet rset, int maxReac
 	java.math.BigDecimal bmid = null;
 	ReactionDescription dbfr = null;
 	boolean truncated = false;
+	boolean skipping = false; // the current reaction has a participant a ReactionDescription cannot hold
 	while (rset.next()) {
 		java.math.BigDecimal currRXID = rset.getBigDecimal(ReactStepTable.table.id.toString());
 		java.math.BigDecimal currBMID = rset.getBigDecimal(BMID_NAME);
@@ -602,6 +603,10 @@ public UserReactionList getUserReactionList(java.sql.ResultSet rset, int maxReac
 			java.math.BigDecimal currStructID = rset.getBigDecimal(ReactStepTable.table.structRef.toString());
 			dbfr = new ReactionDescription(rxName, rxType, new KeyValue(rxid), new KeyValue(bmid), new KeyValue(currStructID));
 			result.add(dbfr);
+			skipping = false;
+		}
+		if (skipping) {
+			continue;
 		}
 		String name = rset.getString(SPECCONT_NAME);
 		String partRole = rset.getString(ReactPartTable.table.role.toString());
@@ -618,9 +623,16 @@ public UserReactionList getUserReactionList(java.sql.ResultSet rset, int maxReac
 			throw new RuntimeException("Unknown role in UserList Query results");
 		}
 		int stoich = rset.getInt(ReactPartTable.table.stoich.toString());
-		dbfr.addReactionElement(new DBNonFormalUnboundSpecies(name), stoich, partRoleType);
-		if (partRole.equals("flux")) {
+		try {
 			dbfr.addReactionElement(new DBNonFormalUnboundSpecies(name), stoich, partRoleType);
+			if (partRole.equals("flux")) {
+				dbfr.addReactionElement(new DBNonFormalUnboundSpecies(name), stoich, partRoleType);
+			}
+		} catch (IllegalArgumentException e) {
+			// a saved model's reaction can hold what a dictionary entry cannot (a reactant of stoichiometry 0):
+			// leave that one reaction out of the search, rather than fail the whole search
+			result.remove(result.size() - 1);
+			skipping = true;
 		}
 	}
 	return new UserReactionList(result.isEmpty() ? null : result.toArray(new ReactionDescription[0]), truncated);
