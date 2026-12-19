@@ -12,6 +12,7 @@ so getting a live, drivable client takes one command instead of a rediscovered r
 | `doc-scaffold.py` | Turn a recording plus its captures into a VCell help-page skeleton (a Markdown page for `UserDocumentation/pages`). Writes the mechanical parts — ordered steps, image references — and leaves the prose to a person. |
 | `scenarios/recordings/` | Captured UI scripts. JSON, hand-editable, replayed by `replay.py`. |
 | `scenarios/tutorials/` | The vcell.org tutorial PDFs, as storylines and as scripts that rebuild them. See its [README](scenarios/tutorials/README.md). |
+| [`../desktop-soak/`](../desktop-soak/README.md) | The scripted soak of a release: scenarios that check the desktop against a site with queries (UI as JSON, REST, log timings), record timings per release, and leave a handoff where one fails. |
 
 ## Quick start
 
