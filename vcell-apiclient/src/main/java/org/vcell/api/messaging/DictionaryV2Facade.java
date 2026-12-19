@@ -142,9 +142,9 @@ public final class DictionaryV2Facade {
      */
     static DataAccessException refused(String what, ApiException e) {
         if (e.getCode() == 401) {
-            SignInRequiredException signIn = new SignInRequiredException(SignInRequired.USE_FEATURE);
+            SignInRequiredException signIn = new SignInRequiredException(SignInRequired.SEARCH_DATABASE);
             signIn.initCause(e);
-            return new DataAccessException(SignInRequired.USE_FEATURE, signIn);
+            return new DataAccessException(SignInRequired.SEARCH_DATABASE, signIn);
         }
         return DocumentFamiliesV2Facade.refused(what, e);
     }

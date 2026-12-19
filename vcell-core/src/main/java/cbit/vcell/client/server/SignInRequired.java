@@ -19,6 +19,9 @@ public final class SignInRequired {
 	/** Exporting simulation results (the export endpoints need a login, whoever owns the results). */
 	public static final String EXPORT = "Sign in to export simulation results.";
 
+	/** Searching the VCell database's species and reactions (the reaction search, the species dictionary). */
+	public static final String SEARCH_DATABASE = "Sign in to search the VCell database for species and reactions.";
+
 	/** Any other feature of the VCell server that needs a login. */
 	public static final String USE_FEATURE = "Sign in to use this feature of the VCell server.";
 
