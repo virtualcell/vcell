@@ -72,6 +72,7 @@ public class SlurmProxyTest {
 		setProperty(PropertyLoader.slurm_singularity_pullfolder, "/share/apps/vcell3/singularity/pullfolder");
 		setProperty(PropertyLoader.slurm_singularity_module_name, "singularity/vcell-3.10.0");
 		setProperty(PropertyLoader.slurm_modules_init, "/usr/share/Modules/init/bash");
+		setProperty(PropertyLoader.slurm_modulepath, "/isg/shared/modulefiles:/tgcapps/modulefiles");
 		setProperty(PropertyLoader.simDataDirArchiveExternal, "/share/apps/vcell12/users");
 		setProperty(PropertyLoader.simDataDirArchiveInternal, "/share/apps/vcell12/users");
 		setProperty(PropertyLoader.nativeSolverDir_External, "/share/apps/vcell3/nativesolvers");
@@ -290,8 +291,30 @@ public class SlurmProxyTest {
 	}
 
 	@Test
+	public void testModulePathEmptyKeepsTheClusterDefault() throws IOException, XmlParseException, ExpressionException {
+		// slurm26: the apptainer module is on the init's own default MODULEPATH (spack); exporting mantis' path hid it
+		setProperty(PropertyLoader.slurm_modulepath, "");
+		setProperty(PropertyLoader.slurm_modules_init, "/usr/share/modules/init/bash");
+		setProperty(PropertyLoader.slurm_singularity_module_name, "apptainer/1.4.4-gcc-11.4.0-znzbvwm");
+		String script = cvodeScript();
+		Assertions.assertFalse(script.contains("MODULEPATH"), script);
+		Assertions.assertTrue(script.contains("echo `hostname`\n"
+				+ "source /usr/share/modules/init/bash\n"
+				+ "module load apptainer/1.4.4-gcc-11.4.0-znzbvwm\n"), script);
+	}
+
+	@Test
+	public void testModulePathConfigured() throws IOException, XmlParseException, ExpressionException {
+		setProperty(PropertyLoader.slurm_modulepath, "/some/modulefiles");
+		String script = cvodeScript();
+		Assertions.assertTrue(script.contains("export MODULEPATH=/some/modulefiles\nsource /usr/share/Modules/init/bash\n"), script);
+		Assertions.assertFalse(script.contains("/tgcapps/modulefiles"), script);
+	}
+
+	@Test
 	public void testModulesInitEmptySkipsModules() throws IOException, XmlParseException, ExpressionException {
 		// a cluster with singularity already on the PATH: no MODULEPATH, no init script, no module load
+		setProperty(PropertyLoader.slurm_modulepath, "");
 		setProperty(PropertyLoader.slurm_modules_init, "");
 		setProperty(PropertyLoader.slurm_singularity_module_name, "");
 		String script = cvodeScript();
