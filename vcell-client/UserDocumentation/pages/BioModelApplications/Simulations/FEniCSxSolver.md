@@ -158,6 +158,12 @@ simulation editor's **Mesh** tab; "a smaller time step" means a smaller time ste
 - **More than one moving membrane.**
 - **Non-diffusing species in a moving-boundary application** (species with no diffusion, such as
   buffers or gating variables), in a compartment or on the moving membrane.
+- **Microscope Measurements** (a convolution with a point spread function, or a Z projection).
+  The finite-volume solvers compute these as the simulation runs, for the post-processing results
+  that the [post-processing image](Results/Spatial/PostProcessingImage.md) and VirtualFRAP read.
+  FEniCSx does not compute them yet, so it refuses an application with a
+  [Microscope Measurement](../Protocols/MicroscopeMeasurement.md). Choose a finite-volume solver, or
+  remove the measurement.
 - **1D geometries.** FEniCSx runs 2D and 3D geometries.
 - **Fast systems** (rapid-equilibrium reactions). VCell does not offer FEniCSx for a model with a
   fast system; it runs on the finite-volume solvers.
