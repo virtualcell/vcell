@@ -1132,8 +1132,39 @@ panel reads only on the first visit, so re-visits in one window do not re-read.
 | RPC D18 `doDataOperation` | 370 / 461 ms | 12-14 ms (first: 138 ms) |
 | v2 P1 `post-processing` | 363 / 377 ms | 12-17 ms, 5,663 B |
 
-P2/P3 (the spatial post-processing image) were not exercised: this result has no spatial post-processing variables.
-They need a VirtualFRAP-style result: **pending**.
+~~P2/P3 (the spatial post-processing image) were not exercised: this result has no spatial post-processing variables.
+They need a VirtualFRAP-style result: **pending**.~~
+
+**P2/P3 measured 2026-12-20 on dev 8.3.20.01: pass.**
+- **Fixture:** the public BioModel Tutorial_FRAP_with_microscopy (333001561, owner schaff, built for this). Three
+  of its applications have a post-processing image `fluor` with 61 times: FRAP 2D psf (333000655:0, a 2D Gaussian
+  convolution, 51×51), FRAP 3D psf (333000658:0, a 3D Gaussian convolution, 51×51×51) and FRAP 3D projection
+  (333000661:0, a Z projection, 51×51). Its FRAP and FRAP 3D applications (333001558, 333000652) have statistics only.
+- **Method:** read signed out, as the desktop reads it (Arrow), at one request a second, 20 reads of each item.
+  - P2 walks the times as a slider would.
+  - P3 reads 6 pixels over all 61 times.
+  - The script is `tools/desktop-soak/measure/post-processing.py`.
+- **No RPC baseline:** D-26 removed RPC, so the budget is absolute: **about 1 s per read** (lead architect,
+  2026-12-20), replacing "v2 ≤ RPC".
+
+| Fixture | Read | first | warm p50 / p95 (n=19) | wire bytes |
+|---|---|---|---|---|
+| 2D psf | P2 image, 2,601 values | 134 ms | 152 / 177 ms | 8,590 |
+| 2D psf | P3, 6 pixels × 61 times | 206 ms | 203 / 405 ms | 2,409 |
+| 3D psf | P2 image, 132,651 values | 238 ms | 334 / 539 ms | 436,888 |
+| 3D psf | P3, 6 pixels × 61 times | 261 ms | 234 / **1,518 ms** | 2,391 |
+| 3D projection | P2 image, 2,601 values | 134 ms | 138 / 175 ms | 7,646 |
+| 3D projection | P3, 6 pixels × 61 times | 192 ms | 195 / 222 ms | 2,439 |
+
+Every item is within the budget at p50. At p95 all but one are within it: the 3D P3's p95 of 1.5 s is that
+series' single slowest read, since with n=19 the p95 is the maximum.
+
+**Signed out, the 3D reads meet the anonymous limits (D-20), as designed.** A P3 read of the 3D image reserves all 61
+of its times. The size debit (§3.2, 1 token per 8 MB reserved, the bucket allowed to go negative) took the address's
+burst bucket below zero over the 20 reads. Dev has one `rest-data` replica, so one bucket per address. 20 requests
+were then refused `429` with `"reason":"rate"` until the bucket refilled. The script waits out each refusal and retries,
+and no wait is part of a timing. A desktop reading interactively (one image per slider move, a time plot now and then)
+stays far below this; signed-in users are not charged.
 
 **Re-measured 2026-12-18 on 8.3.16.01** (Alpha_Version_8.3.16_build_01: #2620, #2621 1 s export poll, #2623 X2 read
 during the run and the export pod's dataset cache, #2612 display masks). It used the same fixture (FRAP2 84241070:0,
