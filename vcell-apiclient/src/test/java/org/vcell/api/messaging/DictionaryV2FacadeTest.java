@@ -186,7 +186,7 @@ public class DictionaryV2FacadeTest {
     public void signedOutAsksToSignInWithTheButton() {
         DataAccessException e = assertThrows(DataAccessException.class,
                 () -> facade().getReactionStepAsModel(new KeyValue("401")));
-        assertEquals(cbit.vcell.client.server.SignInRequired.USE_FEATURE, e.getMessage());
+        assertEquals(cbit.vcell.client.server.SignInRequired.SEARCH_DATABASE, e.getMessage());
         assertInstanceOf(cbit.vcell.client.server.SignInRequiredException.class, e.getCause(), "the Sign in button");
     }
 

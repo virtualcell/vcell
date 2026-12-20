@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # needs: signed-out
 # what: a dictionary (reaction) search started signed out ends in a message, never silence or a hang: a dialog
-#       within 20 s (hard check); whether it names the search and offers a sign-in is recorded as a note.
+#       within 20 s that names the search and offers to sign in (hard checks).
 # fixture: none saved: a new, unsaved BioModel, closed without saving.
 . "$(dirname "$0")/../lib/soak-lib.sh"
 

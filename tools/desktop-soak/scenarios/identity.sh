@@ -21,7 +21,8 @@ act click "$($Q component "$WELCOME_WIN" WelcomeBIOMODEL | $Q get id)" --wait ne
 wait_progress_done 60000
 wait_window "BIOMODEL: BioModel" 60000
 check_match ui.status-bar-user "$($Q component "$WIN" JProgressBarConnection | $Q get tooltip)" "User: $user\$"
-check_match ui.sign-in-button "$($Q component "$WIN" StatusBarSignIn | $Q get text)" "$user"
+# signed in, the status bar's Sign in button is hidden (DocumentWindow.getSignInButton); it keeps its signed-out text
+check_eq ui.sign-in-button-hidden "$($Q component "$WIN" StatusBarSignIn | $Q get showing)" "false"
 
 step "my simulation jobs open"
 timer_start simulation-jobs

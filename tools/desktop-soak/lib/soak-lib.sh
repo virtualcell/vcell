@@ -405,11 +405,52 @@ welcome_window() {
 
 # open_db_model <name> [list ...]: open a BioModel from the database by its exact name, through the welcome
 # window's search and lists, as a person does; sets DOC_WIN, the document window. The lists are searched in order:
-# TUTORIAL, then the database tabs (PUBLISHED, CURATED, UNCURATED, and MINE when signed in).
+# TUTORIAL, then the database tabs (PUBLISHED, CURATED, UNCURATED), then, signed in, Personal > Private.
+# show_model_list <list>: bring one of the welcome window's model lists to the front, by its ModelList name
+# (DatabaseModelsPanel.ModelList): TUTORIAL; PUBLISHED, CURATED, UNCURATED under "VCell Database"; and, signed in,
+# PRIVATE, SHARED_BY_ME, SHARED_WITH_ME, PUBLIC under "Personal". Returns 1 when the window has no such tab.
+show_model_list() {
+  local list="$1" outer inner title
+  case "$list" in
+    TUTORIAL) act tab name=WelcomeModelTabs Tutorials; return 0 ;;
+    PRIVATE) outer=Personal; inner=PersonalModelsTabs; title="Private" ;;
+    SHARED_BY_ME) outer=Personal; inner=PersonalModelsTabs; title="Shared With Others" ;;
+    SHARED_WITH_ME) outer=Personal; inner=PersonalModelsTabs; title="Shared With Me" ;;
+    PUBLIC) outer=Personal; inner=PersonalModelsTabs; title="Public" ;;
+    *) outer="VCell Database"; inner=DatabaseModelsTabs; title="$list" ;;
+  esac
+  # the outer tab exists only when the window shows it (Personal: signed in only)
+  $Q component "$WELCOME_WIN" WelcomeModelTabs 2>/dev/null | python3 -c '
+import json, sys
+titles = (json.load(sys.stdin).get("tabs") or {}).get("titles", [])
+sys.exit(0 if any(str(t).strip("*") == sys.argv[1] for t in titles) else 1)' "$outer" || return 1
+  act tab name=WelcomeModelTabs "$outer"
+  # a list's tab title may carry a count ("Published (12)"); match on the name
+  title=$($Q component "$WELCOME_WIN" "$inner" 2>/dev/null | python3 -c '
+import json, sys
+want = sys.argv[1].upper().replace(" ", "")
+for t in (json.load(sys.stdin).get("tabs") or {}).get("titles", []):
+    if str(t).strip("*").upper().replace(" ", "").startswith(want):
+        print(str(t).strip("*")); break
+' "$title")
+  [ -z "$title" ] && return 1
+  act tab "name=$inner" "$title"
+}
+
+# list_offers <list> <name> [timeout ms]: wait for the search to narrow a model list to <name> (selected).
+list_offers() {
+  local deadline=$(( $(now_ms) + ${3:-15000} ))
+  while [ "$(now_ms)" -lt "$deadline" ]; do
+    if "$B" list "name=${1}ModelsList" "$2" 2>/dev/null | grep -q '"selected": *true'; then return 0; fi
+    sleep 0.5
+  done
+  return 1
+}
+
 open_db_model() {
   local name="$1"; shift
   local lists=("$@")
-  [ ${#lists[@]} -eq 0 ] && lists=(TUTORIAL PUBLISHED CURATED UNCURATED MINE)
+  [ ${#lists[@]} -eq 0 ] && lists=(TUTORIAL PUBLISHED CURATED UNCURATED PRIVATE)
   DOC_WIN=$(newest_window "BIOMODEL: $name (")
   [ -n "$DOC_WIN" ] && return 0
   welcome_window
@@ -418,30 +459,10 @@ open_db_model() {
   act idle
   local list found=""
   for list in "${lists[@]}"; do
-    if [ "$list" = TUTORIAL ]; then
-      act tab name=WelcomeModelTabs Tutorials
-    else
-      act tab name=WelcomeModelTabs "VCell Database"
-      local title
-      title=$($Q component "$ww" DatabaseModelsTabs 2>/dev/null | python3 -c '
-import json, sys
-want = sys.argv[1]
-prefixes = ("MY", "MINE") if want == "MINE" else (want,)
-for t in (json.load(sys.stdin).get("tabs") or {}).get("titles", []):
-    if str(t).upper().replace(" ", "").startswith(prefixes):
-        print(t); break
-' "$list")
-      [ -z "$title" ] && continue
-      act tab name=DatabaseModelsTabs "$title"
-    fi
+    show_model_list "$list" || continue
     act idle
     # the search narrows the lists in the background: wait for this one to offer the model
-    local deadline=$(( $(now_ms) + 15000 ))
-    while [ "$(now_ms)" -lt "$deadline" ]; do
-      if "$B" list "name=${list}ModelsList" "$name" 2>/dev/null | grep -q '"selected": *true'; then found=$list; break; fi
-      sleep 0.5
-    done
-    [ -n "$found" ] && break
+    if list_offers "$list" "$name"; then found=$list; break; fi
   done
   [ -z "$found" ] && fail "no model named '$name' in the welcome window's lists (${lists[*]})"
   act key "name=${found}ModelsList" ENTER
@@ -580,10 +601,11 @@ print(json.dumps(d[0]) if d else "")')
   local msg buttons
   msg=$(printf '%s' "$REFUSAL" | $Q get message); buttons=$(printf '%s' "$REFUSAL" | $Q get buttons)
   check "ui.$name.refusal-shown" true "$msg"
-  if printf '%s' "$buttons" | grep -q '"Sign in"'; then note "ui.$name.offers-sign-in" true "$buttons"
-  else note "ui.$name.offers-sign-in" false "no Sign in button: $buttons"; fi
-  if printf '%s' "$msg" | grep -qi "$feature"; then note "ui.$name.names-the-feature" true "$msg"
-  else note "ui.$name.names-the-feature" false "the message does not say it is the $feature that needs a sign-in: $msg"; fi
+  # both refusals offer the Sign in button and say what needs it (8.3.19.01's soak found the dictionary's did neither)
+  if printf '%s' "$buttons" | grep -q '"Sign in"'; then check "ui.$name.offers-sign-in" true "$buttons"
+  else check "ui.$name.offers-sign-in" false "no Sign in button: $buttons"; fi
+  if printf '%s' "$msg" | grep -qi "$feature"; then check "ui.$name.names-the-feature" true "$msg"
+  else check "ui.$name.names-the-feature" false "the message does not say it is the $feature that needs a sign-in: $msg"; fi
   act answer "$(printf '%s' "$REFUSAL" | $Q get id)" OK
 }
 
@@ -599,22 +621,9 @@ SOAK_RUN_SIM="Simulation0"
 ensure_run_model() {
   welcome_window
   act settext name=WelcomeSearch "$SOAK_RUN_MODEL"
-  act tab name=WelcomeModelTabs "VCell Database"
-  local mine
-  mine=$($Q component "$WELCOME_WIN" DatabaseModelsTabs | python3 -c '
-import json, sys
-for t in (json.load(sys.stdin).get("tabs") or {}).get("titles", []):
-    if str(t).upper().replace(" ", "").startswith(("MY", "MINE")):
-        print(t); break')
-  [ -n "$mine" ] || fail "no tab of my own models in the welcome window (signed in?)"
-  act tab name=DatabaseModelsTabs "$mine"
-  local deadline=$(( $(now_ms) + 15000 )) have=""
-  while [ "$(now_ms)" -lt "$deadline" ]; do
-    if "$B" list name=MINEModelsList "$SOAK_RUN_MODEL" 2>/dev/null | grep -q '"selected": *true'; then have=1; break; fi
-    sleep 0.5
-  done
-  if [ -n "$have" ]; then
-    open_db_model "$SOAK_RUN_MODEL" MINE
+  show_model_list PRIVATE || fail "no Personal > Private tab in the welcome window (signed in?)"
+  if list_offers PRIVATE "$SOAK_RUN_MODEL"; then
+    open_db_model "$SOAK_RUN_MODEL" PRIVATE
     return 0
   fi
   log "no '$SOAK_RUN_MODEL' in this account yet: saving a copy of Tutorial_FRAPbinding"
@@ -629,7 +638,7 @@ d = json.load(sys.stdin); d = d if isinstance(d, list) else d.get("matches", [])
 print(d[0]["id"] if d else "")')
   [ -n "$field" ] || fail "the Save As dialog has no name field"
   act settext "$field" "$SOAK_RUN_MODEL"
-  act answer "$DIALOG_ID" OK
+  act answer "$DIALOG_ID" Save # "Save BioModel As": Save, Cancel
   answer_prompts "OK|Continue|Yes" 5
   SOAK_EXPECT_DIALOG=""
   wait_progress_done 120000

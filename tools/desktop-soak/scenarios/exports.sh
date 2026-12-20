@@ -40,9 +40,10 @@ export_one() {
   act check "$($Q component "$RESULTS_WIN" ObservablesCheckboxSelectionListPane | $Q get id)" "$VARIABLE"
   act click "$($Q component "$RESULTS_WIN" JRadioButtonSlice | $Q get id)"
   wait_enabled JButtonExport "$RESULTS_WIN" 10000
-  SOAK_EXPECT_DIALOG='Settings'
+  SOAK_EXPECT_DIALOG='Settings|Export Information'
   act click "$($Q component "$RESULTS_WIN" JButtonExport | $Q get id)" --wait newWindow --timeout 20000
-  # one or more settings dialogs ("Ascii Settings"; "Movie Settings", whose button is "Continue...")
+  # one or more settings dialogs ("Ascii Settings"; "Movie Settings", whose button is "Continue..."), and for a movie
+  # a summary to confirm ("Export Information", OK)
   expect_dialog 'Settings' 20000
   local guard=0 button
   while [ -n "$DIALOG_ID" ] && [ $guard -lt 4 ]; do
@@ -59,8 +60,9 @@ for d in json.load(sys.stdin)["dialogs"]:
     sleep 1
     DIALOG_ID=$("$B" dialogs | python3 -c '
 import json, sys
-for d in json.load(sys.stdin)["dialogs"]:
-    if d.get("modal") and "Settings" in str(d.get("title")):
+# the newest first: the movie summary (Export Information) opens over the still-open Movie Settings
+for d in reversed(json.load(sys.stdin)["dialogs"]):
+    if d.get("modal") and any(t in str(d.get("title")) for t in ("Settings", "Export Information")):
         print(d["id"]); break')
     guard=$((guard + 1))
   done
