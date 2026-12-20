@@ -14,6 +14,10 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+### Changed
+- vcell-api no longer requires `vcell.simdataCacheSize` (`VCELL_SIMDATACACHESIZE`) at startup. Its in-process
+  results reader uses a fixed 500 KB cache and never read the setting. Found by review round 13.
+
 ## [8.3.20.01] - 2026-12-19
 
 **Highlights.** The reaction search no longer fails with a server error on a public model whose reaction it cannot

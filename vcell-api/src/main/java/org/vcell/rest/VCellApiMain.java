@@ -174,7 +174,6 @@ public class VCellApiMain {
 			PropertyLoader.mongodbHostInternal,
 			PropertyLoader.mongodbPortInternal,
 			PropertyLoader.mongodbDatabase,
-			PropertyLoader.simdataCacheSizeProperty,
 			PropertyLoader.primarySimDataDirInternalProperty,
 			PropertyLoader.n5DataDir,
 			PropertyLoader.vcellSMTPHostName,
