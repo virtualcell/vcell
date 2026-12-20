@@ -341,8 +341,15 @@ _Updated 2026-12-16:_ stage now gets each release by CD-sites, as dev does. On 2
 offered 8.3.14.01; 8.3.15.01 follows with today's release. **The Dec 30 rehearsal does not exercise v2 exports**
 unless stage's export endpoints and `exportdir-v2` mount are turned on first (lead architect, 2026-12-11: they stay
 off for stage until the prod default is decided). _Update 2026-12-18 (D-26):_ the installers' exports gate
-(`_client_datav2_exports_enabled`) is gone and every desktop exports over `/api/v2`, so a stage desktop built after
-D-26 cannot export until those are on. The 2026-12-09 notes follow.
+(`_client_datav2_exports_enabled`) is gone and every desktop exports over `/api/v2`. ~~so a stage desktop built after
+D-26 cannot export until those are on.~~ _2026-12-18:_ stage's v2 export endpoints and `export-v2` mount are on
+(vcell-fluxcd #99), so a stage desktop exports over `/api/v2` as dev's does.
+
+_2026-12-19 (lead architect):_ stage stays on the new SLURM cluster (slurm26, vcell-fluxcd #97) even while its jobs
+fail there for a cluster-side reason; it is not reverted. The Dec 30 rehearsal therefore does not check simulation
+runs; run control is checked on dev, which submits as prod does.
+
+The 2026-12-09 notes follow.
 
 **As of 2026-12-09 stage runs 8.3.9.01 in prod's post-cutover shape, and Flux is resumed.** vcell-fluxcd #86
 (`d228a83`) gave stage what draft #75 gives prod: the `rest-data` deployment, the `vcell-api-v2-data-ingress` and
@@ -490,12 +497,15 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
     then cleans for all three. Steps, each the lead architect's decision: announce the retention period to users; enable
     the dry run on one site (dev) and read its log line; only then set `DRYRUN=false` on that same site. Never run it
     against the real directory by hand.
-16. **The RPC-free check** (plan [`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5.1.1, fallback
-    rule 6), owned by the coordinator (the main session). On dev, the RC build with every desktop switch on is driven
-    through the gap table's features. The v0 telemetry (#2254, grouped by `VCell-Client-Version`) must then show no
-    `/api/v0` request from that build. The telemetry query is the one used in the RC dry run; it is being written
-    and will be recorded with fallback rule 6 in plan §5.1.1. **Negative control:** turn one group's switch off (in
-    the build's `vmoptions`) and repeat; that group's RPC methods must then show up in the same query.
+16. **The RPC-free check** (plan [`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5.1.2, D-26),
+    owned by the coordinator (the main session). _Rewritten 2026-12-19 (round 13): the desktop switches it used to
+    turn on and off are gone (D-26, 2026-12-18), and so is the plan's §5.1.1 fallback rule 6 it mirrored._ On dev, the
+    RC build is driven by `tools/desktop-soak` ([README](../tools/desktop-soak/README.md)), signed in and signed out.
+    The ingress log, vcell-rest's request log lines (`RequestLogLine`) and vcell-api's v0 telemetry (#2254) must then
+    show no `/api/v0` request from the RC's desktop version (its user agent and `VCell-Client-Version` header), apart
+    from the public reads vcell-api still serves. **Negative control:** with `VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE`
+    set, an 8.1 desktop's login produces vcell-rest's "refused legacy desktop login" log line
+    (`LegacyClientRefusal.logRefusal`).
 
 **Decided for the first master-line release (lead architect, 2026-12-03):**
 
@@ -630,6 +640,11 @@ Steps, each for prod with the lead architect's permission (plan §5.1 rule 1):
 Both traps were found in the stage repair of 2026-12-09 (vcell-fluxcd #86), which gave stage the same shape. Do these
 in this order, with the lead architect's permission for prod.
 
+0. **#75 merges before or with the prod image bump** (D-26). #75 deletes prod's `data` Deployment and Service and
+   sets `ACTIVEMQ_STATIC_QUEUES=simJob` (done on its branch, commit `981c87d`). If CD-sites' "Changed image tag of
+   prod" commit lands on `main` first and Flux applies it before #75, prod's `data` pod (still in `base/`) runs the
+   new image, which exits 64 for `data`, and `verify-deploy.sh` fails. sched, api and the desktops move together;
+   prod's sched never moves alone (8.3.19.01 CHANGELOG).
 1. **The merge order and `submit.env`.** If CD-sites' commit "Changed image tag of prod to <ver>" (vcell-fluxcd's
    `deploy.yaml`, dispatched by the `rel` CD-sites run) lands on vcell-fluxcd `main` before #75 merges,
    `kustomize/config/prod/submit.env` conflicts: that commit rewrites the `VCELL_HTC_VCELLOPT_APPTAINER_IMAGE` and

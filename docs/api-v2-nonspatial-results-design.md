@@ -89,7 +89,7 @@ api pod, each a pass-through in LDSCM (273-287, 289-300, 303-314, 608-620) and `
 - **`hdf5FileBytes`** (the multi-trial statistics file: mean, min, max, std per time) is carried whole on every D6, but
   its only reader, `ODEDataInterfaceImpl.extractColumn(name, SummaryStatisticType)` (:104-111), is called only from
   commented-out code (`ODESolverPlotSpecificationPanel.java:1031-1033`). The wire-compatibility gate does not cover it
-  either ([`rpc-wire-compatibility.md`](rpc-wire-compatibility.md), "Not covered"). NS-4 decided it: `hdf5FileBytes` is dropped.
+  either (`rpc-wire-compatibility.md`, "Not covered"; that policy ended with RPC's removal, D-26). NS-4 decided it: `hdf5FileBytes` is dropped.
 
 ### 1.5 Sizes
 
@@ -134,7 +134,7 @@ Feature group `data.nonspatial` (for pyvcell and other clients; the desktop read
 
 **DTO names are the API's, not the domain's.** Commit `51eb1bba23` renamed `RowColumnResultSet`'s fields
 (`fieldValues` → `values`, …); under Java serialization that silently dropped the data on older desktops
-([`rpc-wire-compatibility.md`](rpc-wire-compatibility.md)). The records below are named for the API, the mappers in
+(`rpc-wire-compatibility.md`, whose policy ended with RPC's removal, D-26). The records below are named for the API, the mappers in
 vcell-api-mapping are the only code that knows `ODESimData`, and a domain refactor cannot change the wire (oasdiff on
 the spec, the round-trip tests of §7).
 
@@ -553,6 +553,9 @@ _Decided 2026-12-06 (lead architect): NS-4: `hdf5FileBytes` is dropped (option a
 _Decided 2026-12-06 (lead architect): NS-5: caps of 2^24 values per table and 256 MB per file, answering 413 with an export pointer. The numbers are confirmed or adjusted by the step 1 dev counts._
 
 _Decided 2026-12-06 (lead architect): NS-6: aim for the Jan 5, 2027 release without holding it. If the desktop switch meets its dev budget before the release-candidate cut (about Dec 29), it ships; otherwise Jan 5 ships with "sign in to view" for non-spatial results, and a patch follows._
+
+_Superseded 2026-12-18 by plan D-26 (§5.1.2): RPC and its wire gate were removed; the desktop has no
+switch; v2 on every site._
 
 _Decided 2026-12-09 (lead architect): NS-7: build a per-pod cache of parsed tables in rest-data, keyed by the dataset version (the endpoints' version / ETag basis), bounded by the existing D-20 memory reservation. RPC and the shared `Cachetable` are unchanged._
 
