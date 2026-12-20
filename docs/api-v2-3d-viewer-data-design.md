@@ -17,8 +17,10 @@ It moves the desktop 3D field viewer's remaining RPC data paths to `/api/v2` as 
 - the desktop switched behind its existing interfaces through a facade;
 - no new resource model, no new features.
 
-There is no RPC fallback ([D-25](api-v0-to-v1-migration-plan.md)). Until the switch ships, these RPC paths stay
-wire-compatible under [`rpc-wire-compatibility.md`](rpc-wire-compatibility.md).
+There is no RPC fallback ([D-25](api-v0-to-v1-migration-plan.md)). ~~Until the switch ships, these RPC paths stay
+wire-compatible under `rpc-wire-compatibility.md`.~~
+_Superseded 2026-12-18 by plan D-26 (§5.1.2): RPC and its wire gate were removed; the desktop has no
+switch; v2 on every site._
 
 **Earlier decisions this supersedes for the desktop** (§11 lists each; amendment notes dated 2026-12-06 in each document point here): FM-8 and FM-9 in
 [`api-v2-field-values-mesh-design.md`](api-v2-field-values-mesh-design.md) (FM below); HV-6, HV-7 and steps R4 and
@@ -388,6 +390,8 @@ Server first. Each step is one PR unless noted.
     meets the budget. _Amended 2026-12-09 (lead architect):_ M1 is outside the group switch (§8); it goes over v2
     whenever `vcell.desktop.dataV2` is on.
 11. **Wire scope unchanged (VD-6).** `docs/rpc-wire-compatibility.md` and `RpcWireConfig` are **not** edited: D5 (Chombo `getMesh`), D9-D12 and D21-D23 stay in the gate's live scope after the desktop switch. Update plan Phase 6 status. The dated amendment notes on FM-8, FM-9, HV-6, HV-7, DM-5 and the plan's D-7 note (as superseded for the desktop) are already recorded with this design.
+    _Superseded 2026-12-18 by plan D-26 (§5.1.2): RPC and its wire gate were removed; the desktop has
+    no switch; v2 on every site._
 
 ### 9.1 Step 9 dev soak (2026-12-07, dev 8.3.7.17)
 
@@ -555,6 +559,8 @@ Other risks:
   baseline installers ship with the field viewer and FEniCSx **on** (`RELEASING.md`; team decision 2026-12-07,
   superseding the 2026-12-05 decision to ship them off), so Jan 5 desktops call D9-D12 and D21-D23 in normal use. D5 (Chombo) is called by the Swing viewer whatever
   the flag. Jan 5 desktops must keep working, so all seven methods and Chombo `getMesh` **stay in the gate's live scope**; the gate configuration is unchanged.
+  _Superseded 2026-12-18 by plan D-26 (§5.1.2): RPC and its wire gate were removed; the desktop has
+  no switch; v2 on every site._
 - **Scratch cost.** Every `rest-data` pod regenerates a Chombo or MovingBoundary mesh on its first request (57 ms for
   8³; seconds for large meshes). This is bounded by the worker timeout and the cache. The Chombo VTU already in
   storage is not reused (thinnest choice). Reusing it is a later optimization.
@@ -615,6 +621,9 @@ in scope until the minimum version passes the baseline.
 _Recommendation was (a); not taken._
 
 _Decided 2026-12-06 (lead architect): VD-6, **not the recommendation**: option (b), and stronger. KEEP all seven VTU and bundle RPC methods (D9-D12, D21-D23) and Chombo `getMesh` (D5) in the RPC wire-compatibility gate's live scope (`docs/rpc-wire-compatibility.md`, `RpcWireConfig`) after the desktop switch. Jan 5 desktops must keep working. The gate configuration is unchanged._
+
+_Superseded 2026-12-18 by plan D-26 (§5.1.2): RPC and its wire gate were removed; the desktop has no
+switch; v2 on every site._
 
 ### 12.1 Amendments (2026-12-09)
 

@@ -256,6 +256,8 @@ What this design can do now is make v0 a **side channel**, not the connection's 
    `lastProcessedEventTimestamp` cursor are deleted. The desktop then makes no v0 request.
 3. The server keeps v0 `/events` (and `send-broadcast.sh` keeps working) for 8.1 desktops until telemetry retires it
    (Phases 7-8).
+   _Superseded 2026-12-18 by plan D-26 (§5.1.2): RPC and its wire gate were removed; the desktop has
+   no switch; v2 on every site._ vcell-api's v0 `/events` was removed in #2639; 8.1 desktops are refused.
 
 _As built (EV-1, 2026-12-10), behind the desktop switch `vcell.desktop.eventsV2` (installer gate
 `VCELL_EVENTS_V2_ENABLED`: on for `alpha` and `test`, off for `rel`; off is today's behaviour, the fallback):_
@@ -398,8 +400,10 @@ area 2's second half is designed, v1 keeps it.
 
 - `users/me` and the identity facade are small and low risk; aimed at the Jan 5, 2027 master-line release without
   holding it (as NS-6). If they miss the release-candidate cut (about Dec 29), the desktop keeps RPC B1 and v1
-  `mappedUser`, which stay wire-compatible ([`rpc-wire-compatibility.md`](rpc-wire-compatibility.md)), and they follow
+  `mappedUser`, which stay wire-compatible (`rpc-wire-compatibility.md`), and they follow
   in a patch.
+  _Superseded 2026-12-18 by plan D-26 (§5.1.2): RPC and its wire gate were removed; the desktop has
+  no switch; v2 on every site._
 - The RPC telemetry (Phase 0, #2254) counts B1 by client version; the per-request log line (style §7.1) counts v1
   `mappedUser` and `me` by client, for their retirement (Phase 7).
 
@@ -428,8 +432,10 @@ Each one PR.
    only while either of those switches is off (§0, EV-1). Step 3 (the identity facade, ID-6 and B1) is also needed for
    the RPC-free goal and had no owner on 2026-12-10 (plan §5.1.1, G8 and G9).
 
-The RPC B1 handler and v0 `/events` stay on the server, wire-compatible, until telemetry retires them (D-24, Phases
-7-8).
+~~The RPC B1 handler and v0 `/events` stay on the server, wire-compatible, until telemetry retires them (D-24, Phases
+7-8).~~
+_Superseded 2026-12-18 by plan D-26 (§5.1.2): RPC and its wire gate were removed; the desktop has no
+switch; v2 on every site._ The B1 handler and v0 `/events` were removed in #2639.
 
 ---
 

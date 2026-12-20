@@ -72,7 +72,8 @@ TSJS = `vcell-core/.../org/vcell/util/document/TimeSeriesJobSpec.java`, `{job}` 
 - **TS-8: (a).** The surface movie reads one frame at a time through the existing v2 field values (`getSimDataBlock`
   through the facade).
 - **TS-9: server and desktop before 2027-01-05** (a variant of (b): the desktop switch aims at the master-line
-  release candidate, behind its own data-v2 group flag).
+  release candidate, behind its own data-v2 group flag). _Superseded 2026-12-18 by plan D-26 (§5.1.2): RPC and
+  its wire gate were removed; the desktop has no switch; v2 on every site._
 
 ### 0.1 Rulings on the build (lead architect, 2026-12-09, review round 10 of #2511)
 
@@ -599,6 +600,8 @@ frame.
   dev (`ALPHA`) and stage (`TEST`)** (stage from 2026-12-10), off for prod, and off in every fallback (a config file without the key, the
   clientgen Dockerfile, `build_installers.sh`). Off sends D16 and D4 to RPC exactly as before; `vcell.desktop.dataV2=false`
   still sends everything to RPC.
+  _Superseded 2026-12-18 by plan D-26 (§5.1.2): RPC and its wire gate were removed; the desktop has
+  no switch; v2 on every site._
 - **Formats:** finite volume, Chombo and moving boundary over v2 (§0.1 (a)); other formats (VTU families) stay on RPC.
 - ~~**Stays on RPC (fallback; each case awaits the lead architect's choice between a v2 path and a local refusal,
   migration plan §5.1.1 G5):** results of other formats (COMSOL; non-spatial and unknown never reach D16 or D4 from
@@ -929,13 +932,15 @@ Each is one PR; server first, desktop after a dev soak.
    unchanged (below).
 8. **pyvcell** (its repository), if wanted: `get_time_series`, `get_region_statistics` with pyarrow, slicing on `413`.
 
-**The RPC wire gate** ([`rpc-wire-compatibility.md`](rpc-wire-compatibility.md)): `getTimeSeriesValues` and
+~~**The RPC wire gate** (`rpc-wire-compatibility.md`): `getTimeSeriesValues` and
 `getLineScan` **stay in `RpcWireConfig.LIVE_METHODS`**, with their closure (`TimeSeriesJobSpec`, `TSJobResults*`,
 `VCDataJobID`, `BitSet`, `SpatialSelection*`, `CurveSelectionInfo` and the `Curve` hierarchy, `PlotData`) and the five
 time-series golden samples, until `VCELL_CLIENT_MINIMUM_VERSION` passes the master-line baseline: every baseline
 desktop calls both whenever it shows spatial results (not behind a flag), which is a stronger case than VD-6's. This
 design changes no wire class (step 2's DSI refactor is method bodies only); the gate configuration is unchanged. The
-RPC handlers stay until telemetry shows no use (D-24, Phase 7).
+RPC handlers stay until telemetry shows no use (D-24, Phase 7).~~
+_Superseded 2026-12-18 by plan D-26 (§5.1.2): RPC and its wire gate were removed; the desktop has no
+switch; v2 on every site._
 
 ---
 

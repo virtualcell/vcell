@@ -33,8 +33,10 @@ The two families:
 - **D18 `doDataOperation`**: the read-only post-processing operations (`DataOperation` subclasses) over a run's
   post-processing HDF5 file: the ROI statistics, and the images that FRAP-style data processing writes.
 
-There is no RPC fallback (D-25). Until the desktop switch ships, both RPC methods stay wire-compatible under
-[`rpc-wire-compatibility.md`](rpc-wire-compatibility.md).
+There is no RPC fallback (D-25). ~~Until the desktop switch ships, both RPC methods stay wire-compatible under
+`rpc-wire-compatibility.md`.~~
+_Superseded 2026-12-18 by plan D-26 (§5.1.2): RPC and its wire gate were removed; the desktop has no
+switch; v2 on every site._
 
 It reuses, and does not restate, the decided designs: dataset metadata (DM-n,
 [`api-v2-dataset-metadata-design.md`](api-v2-dataset-metadata-design.md)), field values and mesh (FM-n,
@@ -681,6 +683,8 @@ desktop ◀─listMyEvents── export-job events      desktop ◀─GET X2─�
   that stop being readable (unshared, made private) stop being downloadable.
 - The legacy RPC path and v1 `POST /export/N5` keep their behaviour until they retire (EX-10, decided 2026-12-09: live and in the wire gate until
   `VCELL_CLIENT_MINIMUM_VERSION` passes the baseline; step 12).
+  _Superseded 2026-12-18 by plan D-26 (§5.1.2): RPC and its wire gate were removed; the desktop has
+  no switch; v2 on every site._ The legacy RPC path is gone; v1 `POST /export/N5` is unchanged.
 
 ### 4.7 N5 (EX-8)
 
@@ -966,6 +970,10 @@ Spectral and oasdiff (additive).
   (`tools/debug-bridge/`) against dev, both ways.
 
 ### 7.3 Wire gate (EX-10, PP-5)
+
+_Superseded 2026-12-18 by plan D-26 (§5.1.2): RPC and its wire gate were removed; the desktop has no
+switch; v2 on every site._ The cases below went with
+the gate.
 
 - `makeRemoteFile` and `doDataOperation` **stay in `RpcWireConfig.LIVE_METHODS`** after the switch: Jan 5 desktops
   call them (VD-6's reasoning). `docs/rpc-wire-compatibility.md`'s policy is not edited (its list of strong-tier cases grows by PP-5's).
@@ -1285,7 +1293,8 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
     post-processing results viewable signed out. Release notes: the Chombo image-mask deviation from RPC (§4.2).
     _Post-processing built 2026-12-10 (PP-7; #2554, merged 2026-12-13):_ `PostProcessingV2Facade` (vcell-apiclient) answers RPC D18's three
     operations from P1-P3 as the classes RPC answers, behind `-Dvcell.desktop.dataV2.postProcessing` (default off;
-    installers: `_client_datav2_postprocessing_enabled`, on for dev and stage, off for prod until Dec 22-26). Only an
+    installers: `_client_datav2_postprocessing_enabled`, on for dev and stage, off for prod until Dec 22-26; _superseded
+    2026-12-18 by plan D-26 (§5.1.2): the switch and its gate are removed; v2 on every site_). Only an
     exact `VCSimulationDataIdentifier` goes to v2. Data values find each time by `==` and read P2 per time (four in
     parallel); a time series is the reader's selection as one P3 window (an empty one without a request); a
     background job's `DataJobEvent` goes to the session's `AsynchMessageManager`. Results without the file answer
@@ -1351,8 +1360,10 @@ Each is one PR unless noted. Server first; the desktop after a dev soak.
 - **Open PR #2197 touches the same classes** (noted 2026-12-09, review round 10). It changes `FormatSpecificSpecs`,
   `GeometrySpecs`, the exporters (`ASCIIExporter`, `IMGExporter`, `RasterExporter`) and `PDEExportDataPanel`.
   `FormatSpecificSpecs` and `GeometrySpecs` are in `ExportSpecs`'s RPC wire closure (§2.2, §7.3), and the exporters
-  and the panel are what §2.2 reads to decide what each request family carries. Its merge must be sequenced against
-  the RPC wire gate ([`rpc-wire-compatibility.md`](rpc-wire-compatibility.md)).
+  and the panel are what §2.2 reads to decide what each request family carries. ~~Its merge must be sequenced against
+  the RPC wire gate (`rpc-wire-compatibility.md`).~~
+  _Superseded 2026-12-18 by plan D-26 (§5.1.2): RPC and its wire gate were removed; the desktop has
+  no switch; v2 on every site._
 
 ## 10. Questions (all decided 2026-12-09)
 
@@ -1441,11 +1452,17 @@ _Decided 2026-12-09 (lead architect): EX-9: option (b). v2 export files are kept
 _2026-12-11 (lead architect):_ the retention sweeper (v2 and legacy) never runs on any site without the lead
 architect's explicit OK; the v2 export endpoints are enabled on dev only (vcell-fluxcd #88) until ruled otherwise.
 
+_2026-12-18:_ the v2 retention sweep is on for dev (lead architect; vcell-fluxcd #93). Stage's v2 export endpoints and
+export-v2 mount are on (vcell-fluxcd #99, for the D-26 RC); prod's come with #75.
+
 **EX-10. RPC wire scope for `makeRemoteFile` after the switch.**
 (a) Keep it in `LIVE_METHODS` until `VCELL_CLIENT_MINIMUM_VERSION` passes the baseline. (b) Drop it at the switch.
 _Recommendation: (a)._ Jan 5 desktops export only through it (VD-6's reasoning).
 
 _Decided 2026-12-09 (lead architect): EX-10: option (a). The RPC export method stays live, and stays in the wire gate, until `VCELL_CLIENT_MINIMUM_VERSION` passes the baseline._
+
+_Superseded 2026-12-18 by plan D-26 (§5.1.2): RPC and its wire gate were removed; the desktop has no
+switch; v2 on every site._
 
 **EX-11. Release.**
 (a) Server steps to dev as they are ready; the desktop switch in a patch after the Jan 5, 2027 release. (b) Aim the
@@ -1460,6 +1477,10 @@ _Decided 2026-12-10 (lead architect): EX-11 reversed, now option (b)._ The expor
 release, in NS-6's form (aimed, not held), as part of the goal that the Jan 5 desktop makes no `/api/v0` call (plan
 §5.1.1). The switch's off position is RPC D17 with its v0 completion events; prod's setting is decided Dec 22–26.
 EX-10 is unchanged: `makeRemoteFile` stays live and in the wire gate while any Jan 5 desktop can switch exports off.
+
+_Superseded 2026-12-18 by plan D-26 (§5.1.2): RPC and its wire gate were removed; the desktop has no
+switch; v2 on every site._ There is no prod setting
+to decide Dec 22–26.
 
 **PP-1. Endpoint shape for post-processing.**
 (a) Three endpoints under `{job}/post-processing`, one per operation, indexed by the post-processing times (§5.1).
@@ -1498,6 +1519,9 @@ before the baseline is cut (§7.3). (b) Keep it live without samples. (c) Drop i
 _Recommendation: (a)._ Jan 5 desktops call it; today only the core tier would catch a change in what its bytes mean.
 
 _Decided 2026-12-09 (lead architect): PP-5: option (a). The RPC post-processing method stays live, and stays in the wire gate, until `VCELL_CLIENT_MINIMUM_VERSION` passes the baseline._
+
+_Superseded 2026-12-18 by plan D-26 (§5.1.2): RPC and its wire gate were removed; the desktop has no
+switch; v2 on every site._
 
 **PP-6. Signed-out reads of public post-processing data.**
 (a) Readable under `vcell.api.data.anonymous`, with D-20's shares (§5.3). (b) Sign-in required.
