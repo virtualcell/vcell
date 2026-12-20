@@ -126,7 +126,7 @@ v1 endpoints do (inv §5.1). The intent is that the agreed answers become a shor
 | D-23 | decided | style §3 |
 | D-24 | decided 2026-11-28 | §3.6 below |
 | D-25 | decided 2026-12-02 (lead architect): **the desktop has no RPC fallback.** No per-call fallback (transport errors, `5xx`, `401`; every session, signed in or not), and no capability check per feature group: the desktop uses v2 for every feature that has a v2 endpoint. Supersedes the RPC-fallback part of D-24 and of §5.1 rule 3, §6 and §9. pyvcell keeps its own capability check; the capabilities endpoint (D-16) stays on the server. Point 2 clarified 2026-12-03 (per-group desktop switches); point 8 added 2026-12-10 (RPC only as a group's fallback; the RPC-free Jan 5 goal, §5.1.1) | D-25 below the table |
-| D-26 | **decided 2026-12-19 (lead architect): the RC has no RPC, client or server.** Supersedes the per-group fallback and its switches (§5.1.1 fallback rule, D-25 point 8), and the Dec 22–26 prod-switch decision, which becomes moot. Nothing reachable only through RPC ships in the RC: there is no functional untested code beyond the RC. Sched's `simReq` consumer is deleted too (lead architect's explicit ruling, 2026-12-19, as sched requires) | §5.1.2 |
+| D-26 | **decided 2026-12-18 (lead architect): the RC has no RPC, client or server.** Supersedes the per-group fallback and its switches (§5.1.1 fallback rule, D-25 point 8), and the Dec 22–26 prod-switch decision, which becomes moot. Nothing reachable only through RPC ships in the RC: there is no functional untested code beyond the RC. Sched's `simReq` consumer is deleted too (lead architect's explicit ruling, 2026-12-19, as sched requires) | §5.1.2 |
 
 **Contract-defaults rulings (2026-12-10, lead architect).** The ruling sheet
 `api-v2-contract-defaults.md` ([PR #2537](https://github.com/virtualcell/vcell/pull/2537), open; not on master) listed 119 values picked by builders and
@@ -737,7 +737,7 @@ Switch any remaining facades, `GET /api/v2/version` for current clients; v0 `/sw
 (D-16, decision C), stop requesting legacy
 tokens, ship a client release, and keep the v0 server path. The desktop's v0 calls still made are `/events`
 and `/contactus` (error reports from `ErrorUtils`; §2; its v2 destination is `POST /api/v2/support/error-reports`,
-CD-118, which the desktop uses behind the `_client_errorreports_v2_enabled` installer gate); `/swversion` was replaced by `/api/v2/version` (#2402). The desktop's guest login gives way to a session that is
+CD-118, which the desktop uses ~~behind the `_client_errorreports_v2_enabled` installer gate~~ (_superseded 2026-12-18, D-26 §5.1.2: the gate is removed and every desktop uses it_); `/swversion` was replaced by `/api/v2/version` (#2402). The desktop's guest login gives way to a session that is
 not signed in ([`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md) §4, §7 steps 3–6; the hold
 until review round 9 ended with that round, 2026-12-03). Coordinate with the clientgen/installer
 release (desktop installers must match server version).
@@ -753,17 +753,21 @@ _Items added 2026-12-03 (lead architect)._ The first two are prerequisites of th
   `TestMissingSimData` still call (inventory §2.4)._ _Updated 2026-12-16:_ B6, B8 and B10 were deleted from the
   desktop's document manager in #2582. Three are left (§5.1.1 G16): B14, the `getSimulationStatus(KeyValue)` stub above,
   and D19 and D20, which are methods of the `DataSetController` interface that server classes implement too.
+  _2026-12-19 (D-26, #2639):_ every RPC proxy, handler and allowlist entry is removed. HybridSolverTester's remote
+  mode and TestMissingSimData use an RMI bootstrap that nothing serves.
 
 _Decided 2026-12-02 (D-25):_ there is no RPC fallback to remove here; the desktop has none. What remains for
 Phase 6 is the desktop's RPC paths for features whose v2 group ships last, which are their only path until then. _Amended 2026-12-10 (lead architect):_ the Jan 5 desktop makes no `/api/v0` call; a group's RPC path past Jan 5 is only
 its fallback (D-25 point 8). §5.1.1 lists every remaining call site, its owner and its switch.
 Lockstep with the server version is what makes the switch without a fallback safe ([`RELEASING.md`](RELEASING.md)).
-Until those RPC paths are gone, server releases keep them wire-compatible with desktops from the master-line release on ([`rpc-wire-compatibility.md`](rpc-wire-compatibility.md), approved 2026-12-06).
+~~Until those RPC paths are gone, server releases keep them wire-compatible with desktops from the master-line release on (`rpc-wire-compatibility.md`, approved 2026-12-06).~~
+_Superseded 2026-12-18 (D-26, §5.1.2): RPC was removed from client and server for the RC without a telemetry threshold; 8.1 desktops are refused; vcell-api's public paths go in January._ The wire-compatibility policy ended with RPC's removal.
 The 3D viewer's paths (VTU, FEniCSx bundles, Chombo meshes) move as thin v2 endpoints: [`api-v2-3d-viewer-data-design.md`](api-v2-3d-viewer-data-design.md) (decided 2026-12-06).
 
 _Status 2026-12-09 (3D viewer data design step 11):_ the endpoints are built (#2484) and the desktop switch merged off
-by default (#2504, `vcell.desktop.dataV2.viewerData`). The RPC wire scope is unchanged (VD-6): D5 (Chombo `getMesh`),
-D9–D12 and D21–D23 stay in the gate's live scope after the switch.
+by default (#2504, `vcell.desktop.dataV2.viewerData`). ~~The RPC wire scope is unchanged (VD-6): D5 (Chombo `getMesh`),
+D9–D12 and D21–D23 stay in the gate's live scope after the switch.~~
+_Superseded 2026-12-18 by D-26 (§5.1.2): RPC and its wire gate were removed; the desktop has no switch; v2 on every site._
 
 ### Phase 6b — v1 parity
 
@@ -801,19 +805,23 @@ v1 as they do to v0.
 
 ### Phase 7 — Deprecation
 
-Announce; add deprecation signals (e.g. `Deprecation`/`Sunset` headers on v0, a client warning
-for old versions); watch telemetry by method and client version. Agree thresholds (e.g. no RPC calls
-from supported versions for N weeks) before removing anything. _(2026-12-04, with Phase 6b; decided 2026-12-05 (lead architect) along with it:)_ the same
-applies to `/api/v1` once Phase 6b's exit is met: `Deprecation`/`Sunset` on v1 operations that have a v2
-replacement, and removal only on telemetry.
+Announce; add deprecation signals (e.g. `Deprecation`/`Sunset` headers on v0, a client warning for old versions);
+watch telemetry by method and client version. ~~Agree thresholds (e.g. no RPC calls from supported versions for N
+weeks) before removing anything.~~ _Superseded 2026-12-18 (D-26, §5.1.2): RPC was removed from client and server for
+the RC without a telemetry threshold; 8.1 desktops are refused; vcell-api's public paths go in January._ _(2026-12-04,
+with Phase 6b; decided 2026-12-05 (lead architect) along with it:)_ the same applies to `/api/v1` once Phase 6b's exit
+is met: `Deprecation`/`Sunset` on v1 operations that have a v2 replacement, and removal only on telemetry.
 
 ### Phase 8 — Retirement of v0
 
-Remove server handlers for unused methods; rehome `HealthService` and admin reports; put redirects
-(or deliberate 410s) on public v0 URLs per pattern; delete `vcell-api`, the `api` deployment and
-its ingress route (vcell-fluxcd); remove `RpcRestlet`'s deserialization path, the `RpcMethodAllowlist`
-entries of deleted handlers, the vendored Restlet 2.4.3 artifacts in `lib/maven-repo/org/restlet` (#2261)
-and the v0 legacy-token machinery (#1979).
+~~Remove server handlers for unused methods;~~ rehome `HealthService` and admin reports; put redirects (or deliberate
+410s) on public v0 URLs per pattern; delete `vcell-api`, the `api` deployment and its ingress route (vcell-fluxcd);
+remove ~~`RpcRestlet`'s deserialization path, the `RpcMethodAllowlist` entries of deleted handlers,~~ the vendored
+Restlet 2.4.3 artifacts in `lib/maven-repo/org/restlet` (#2261) and the v0 legacy-token machinery (#1979). _Superseded
+2026-12-18 (D-26, §5.1.2): RPC was removed from client and server for the RC without a telemetry threshold; 8.1
+desktops are refused; vcell-api's public paths go in January._ The server handlers, `RpcRestlet` and
+`RpcMethodAllowlist` were removed in #2639 (2026-12-19). What is left for January is vcell-api, its deployment and
+ingress route, Restlet and the legacy-token endpoint (`POST /api/v1/users/bearerToken`).
 
 The public-pages track (model pages and downloads, publications, health) can run in parallel from
 Phase 2 on, since it has no desktop dependency.
@@ -928,14 +936,14 @@ with a release-candidate (RC) cut about Dec 29. What it holds for, what it aims 
 |---|---|---|
 | (a) prerequisites held for the release | `RELEASING.md` item 4, the event-volume measurement | the main session. **Default interval run, count pending** (measured 2026-12-18 on Alpha_Version_8.3.15_build_01 (8.3.15.01)): 100-job scan 332752295, 06:40:34Z-07:04:16Z, about 434 progress and data updates in sched in ~23 min; the `vc_eventlog` count needs Jim's read-only query (run-control §5.4). The 5 s run still needs the sched setting change |
 | | Oracle session headroom (prod's vcell-rest about 84–85 sessions, plus dev's about 53) | Jim / DBA |
-| | Stage rehearsal, about Dec 30 | the main session, with Jim's OK |
-| | The 3D viewer data B4 located-samples p95 fix (§9.1 of the 3D viewer data design) | fix built (#2515, in 8.3.10.01); re-measurement **pending**: the viewer open does not call B4; to be done by a scripted browser test or 5 manual probes (lead architect, 2026-12-18) |
+| | Stage rehearsal, about Dec 30 | the main session, with Jim's OK. _2026-12-19 (lead architect):_ stage stays on the new SLURM cluster (slurm26, vcell-fluxcd #97) even while its jobs fail there for a cluster-side reason; it is not reverted. The Dec 30 rehearsal therefore does not check simulation runs; run control is checked on dev, which submits as prod does. |
+| | The 3D viewer data B4 located-samples p95 fix (§9.1 of the 3D viewer data design) | fix built (#2515, in 8.3.10.01); re-measurement **pending**: the viewer open does not call B4; to be done by a scripted browser test or 5 manual probes (lead architect, 2026-12-18). _Since D-26 there is no switch to gate; whether this measurement holds the RC is a decision pending with the lead architect (round 13, 2026-12-19)._ |
 | | The signed-in FEniCSx re-measurement after the next dev release | **B1 pass, B4 pending** (measured 2026-12-18 on Alpha_Version_8.3.15_build_01 (8.3.15.01), desktop, 10 opens per path): v2 852/882 ms against RPC 1,574/1,677 ms (p50/max), on substitute run 326350486 (326268289 not found in the desktop's lists); Chombo and MovingBoundary on v2 only, 0.58-0.66 s p50 per open (3D viewer data design §9.1); **measured 2026-12-18 on 8.3.16.01, on 326268289 itself** (the simulation "bigger" in `movingboundary_cleavage_furrow`): B1 v2 682/730 ms against RPC 1,515/1,695 ms (p50/max, 10 opens per path). B4 still pending |
 | | The NS-7 re-measurement of the 173 MB and 612 MB `.ida` reads, after #2505 is released | **done, pass: measured 2026-12-17 on 8.3.15.01.** v2 p50/p95 133/206 ms vs RPC 176/316 ms (173 MB) and 325/577 vs 457/1,139 ms (612 MB); gzip 0.94 and 0.90 × RPC; bit-equal (non-spatial design §7.3) |
 | | The RC cut, about Dec 29 | the main session, with Jim's OK for prod |
-| | Prod's `viewerData` setting, decided at the RC (D-25 point 7). _2026-12-10:_ decided Dec 22–26 with every other group's switch (§5.1.1) | Jim |
-| | The time-series desktop switch's default. _2026-12-10:_ decided Dec 22–26 (§5.1.1) | Jim |
-| | _Added 2026-12-17:_ the dev measurements the other switches' designs require (measured 2026-12-17 on 8.3.15.01 where anonymous reads allowed; signed in 2026-12-18 on Alpha_Version_8.3.15_build_01 (8.3.15.01)) | **Time series (TS §6.4): not met**, v2 alone measured signed out (RPC D16/D4 refuse the guest); found: a whole-window time plot of a large result is over the work cap even signed in (the facade splits it), a cold window can hit the 30 s storage timeout, and signed-out splits meet the anonymous rate limit (time-series design §7.3). _Fixed in #2617 (2026-12-17), not yet re-measured:_ all three came from the read and its measure, not the caps: the reader opened every zip of the run (and read every entry's local header) for any window, its skips read every byte they passed, and the work was counted as whole fields where six points read a few pages; after the fix the C1 plot of 22402940 is estimated at 12.3 million values (was 796 million), 12 requests of at most 512 saved-time files (was ~24), ~2 D-20 tokens each (was ~33); 260475134, 2 requests (was 301). Re-measure after the next dev release (time-series design §7.3's list). _Signed-in RPC side (2026-12-18, desktop, before #2617 reached dev):_ 148580126 plots in 0.65-0.81 s (n=3); on 22402940 and 260475134 the RPC plot **times out** at 30 s (n=1 each); found: a 0-variable time-series request from the Time Plot window (client bug, both paths). ~~**Exports: miss** on all 7 formats, v2 1.5-3.3 × RPC (budget 1.2 ×; a fixed ~5 s of queue and event-feed latency), n=3; files equal except CSV header lines (exports design §7.4).~~ _Decided 2026-12-18 (lead architect):_ the export budget is absolute, **v2 ≤ RPC + 5 s** (was ≤ 1.2 × RPC), and the desktop polls the event feed every 1 s while an export is outstanding (`vcell.desktop.events.exportPollMillis`, 30 min ceiling; with the events switch on). **Exports, re-judged against RPC + 5 s (medians, n=3): pass on 3 of 7** (UCD +4.5 s, VTK image +3.4 s, PLY +3.0 s), **miss on 4** (CSV +8.8 s, HDF5 +6.1 s, NRRD +6.0 s, VTU +5.8 s); measured with the 3 s poll, so **the 1 s poll needs a dev re-measure** (it saves about 1 s on average, up to 2 s: at 1 s VTU would pass, HDF5 and NRRD only near the 2 s maximum, CSV not at all); files equal except CSV header lines (exports design §7.4). _Cause found 2026-12-18 from the soak's logs (exports design §7.4, "Where the v2 time goes"):_ not the queue (X1 to the exporter's start under 50 ms) but the event feed's 5 s settle window plus the poll's phase (5-8 s from the completion recorded to the desktop seeing it, every format), which the 1 s poll does not remove, and for CSV also an export pod reading without a cache (a 26-time run 1-4 s longer than RPC's). _Fixed (#2623), not yet re-measured:_ the facade reads X2 as the export runs, on the poll's tick (once a tick while the export is young), and the export pod keeps its datasets read (`vcell.export.cache-datasets`, 20); expected v2 ≈ RPC + 0-1 s at the 1 s poll, every format within the budget. **Post-processing P1: pass**, n=5, P2/P3 pending. **Non-spatial D8: pass** (v2 420/454 vs RPC 616/679 ms, n=10); D7 pending (needs a multi-trial run). Non-spatial D6/D25: within budget |
+| | ~~Prod's `viewerData` setting, decided at the RC (D-25 point 7). _2026-12-10:_ decided Dec 22–26 with every other group's switch (§5.1.1)~~ _Moot since D-26 (2026-12-18): no switch; v2 on every site._ | Jim |
+| | ~~The time-series desktop switch's default. _2026-12-10:_ decided Dec 22–26 (§5.1.1)~~ _Moot since D-26 (2026-12-18): no switch; v2 on every site._ | Jim |
+| | _Added 2026-12-17:_ the dev measurements the other switches' designs require (measured 2026-12-17 on 8.3.15.01 where anonymous reads allowed; signed in 2026-12-18 on Alpha_Version_8.3.15_build_01 (8.3.15.01)) | **Time series (TS §6.4): not met**, v2 alone measured signed out (RPC D16/D4 refuse the guest); found: a whole-window time plot of a large result is over the work cap even signed in (the facade splits it), a cold window can hit the 30 s storage timeout, and signed-out splits meet the anonymous rate limit (time-series design §7.3). _Fixed in #2617 (2026-12-17), not yet re-measured:_ all three came from the read and its measure, not the caps: the reader opened every zip of the run (and read every entry's local header) for any window, its skips read every byte they passed, and the work was counted as whole fields where six points read a few pages; after the fix the C1 plot of 22402940 is estimated at 12.3 million values (was 796 million), 12 requests of at most 512 saved-time files (was ~24), ~2 D-20 tokens each (was ~33); 260475134, 2 requests (was 301). Re-measure after the next dev release (time-series design §7.3's list). _Signed-in RPC side (2026-12-18, desktop, before #2617 reached dev):_ 148580126 plots in 0.65-0.81 s (n=3); on 22402940 and 260475134 the RPC plot **times out** at 30 s (n=1 each); found: a 0-variable time-series request from the Time Plot window (client bug, both paths). ~~**Exports: miss** on all 7 formats, v2 1.5-3.3 × RPC (budget 1.2 ×; a fixed ~5 s of queue and event-feed latency), n=3; files equal except CSV header lines (exports design §7.4).~~ _Decided 2026-12-18 (lead architect):_ the export budget is absolute, **v2 ≤ RPC + 5 s** (was ≤ 1.2 × RPC), and the desktop polls the event feed every 1 s while an export is outstanding (`vcell.desktop.events.exportPollMillis`, 30 min ceiling; with the events switch on). **Exports, re-judged against RPC + 5 s (medians, n=3): pass on 3 of 7** (UCD +4.5 s, VTK image +3.4 s, PLY +3.0 s), **miss on 4** (CSV +8.8 s, HDF5 +6.1 s, NRRD +6.0 s, VTU +5.8 s); measured with the 3 s poll, so **the 1 s poll needs a dev re-measure** (it saves about 1 s on average, up to 2 s: at 1 s VTU would pass, HDF5 and NRRD only near the 2 s maximum, CSV not at all); files equal except CSV header lines (exports design §7.4). _Cause found 2026-12-18 from the soak's logs (exports design §7.4, "Where the v2 time goes"):_ not the queue (X1 to the exporter's start under 50 ms) but the event feed's 5 s settle window plus the poll's phase (5-8 s from the completion recorded to the desktop seeing it, every format), which the 1 s poll does not remove, and for CSV also an export pod reading without a cache (a 26-time run 1-4 s longer than RPC's). _Fixed (#2623), not yet re-measured:_ the facade reads X2 as the export runs, on the poll's tick (once a tick while the export is young), and the export pod keeps its datasets read (`vcell.export.cache-datasets`, 20); expected v2 ≈ RPC + 0-1 s at the 1 s poll, every format within the budget. **Post-processing P1: pass**, n=5, P2/P3 pending. **Non-spatial D8: pass** (v2 420/454 vs RPC 616/679 ms, n=10); D7 pending (needs a multi-trial run). Non-spatial D6/D25: within budget. For post-processing P2/P3 and non-spatial D7: _Since D-26 there is no switch to gate; whether this measurement holds the RC is a decision pending with the lead architect (round 13, 2026-12-19)._ |
 | | _Added 2026-12-18:_ re-measurement on 8.3.16.01 (#2611, #2612, #2617, #2620-#2623) | **Exports: pass, all 11 formats** against v2 ≤ RPC + 5 s (medians, n=3): the 7 data formats and, over v2 for the first time, GIF, animated GIF, JPEG and QuickTime. v2 is at or below RPC on 8; CSV is +4.76 s, passing by 0.24 s. Files are identical, the CSV header included; images and animations decode to identical frames, so the server masks match the desktop's (exports design §7.4). **Time series: pass**, 12 / 2 / 1 requests per two-variable plot on 22402940 / 260475134 / 148580126, with no `413`/`429`/`503`. Cold 22402940 takes ~3 min (16-19 s per 512-file window, no timeout); warm takes 1-3 s, against RPC's 18-28 s (RPC n=1, warm storage; time-series design §7.3). **FEniCSx B1 on 326268289: pass** (row above). **Retention sweep:** one run on dev, 0 expired, nothing removed. Found: a client export-history error on UCD/VTK/VTU/PLY completions, logged only |
 | | Q-12 reach (#2510): merges now and ships with the RC (Jim, 2026-12-09) | done: #2510 merged 2026-12-10 (in 8.3.11.01) |
 | | The Chombo mesh read over v2 whatever the `viewerData` switch, keeping signed-out Chombo viewing (Jim, 2026-12-09) | built: #2520 (`SimulationDataV2Facade.chomboMesh`, in 8.3.10.01) |
@@ -952,7 +960,8 @@ _Decided 2026-12-10 (lead architect)._
 **The goal.** The Jan 5, 2027 master-line desktop makes **no RPC call** (`/api/v0/rpc`) and **no other `/api/v0`
 call**. It uses only `/api/v1` and `/api/v2`.
 
-- RPC past Jan 5 is only a per-group **fallback**, for a group whose v2 path is not ready (D-25 point 8).
+- ~~RPC past Jan 5 is only a per-group **fallback**, for a group whose v2 path is not ready (D-25 point 8).~~
+  _Superseded 2026-12-18 (D-26, §5.1.2): there is no fallback; the RC has no RPC, client or server._
 - Every existing desktop, 8.1 and older, stops working on Jan 5 (decision C; `RELEASING.md`, "Moving prod to the
   master line").
 - **The desktop released on Jan 5 is prod's minimum client version** (`VCELL_CLIENT_MINIMUM_VERSION` set to that
@@ -975,30 +984,36 @@ call**. It uses only `/api/v1` and `/api/v2`.
 §0) are replaced by properly decomposed resources designed to the style guide. That work is **post-cutover**: it is not a
 prerequisite of the RC or of Jan 5, and until it is done those operations are neither copied nor extended.
 
-**The fallback rule.**
+**The fallback rule.** _Superseded 2026-12-18 (D-26, §5.1.2): RPC and its wire gate were removed; the desktop
+has no switch; v2 on every site. Rules 1–6 are kept below as history._
 
-1. Each group has one desktop switch. Its **on** position is v2; its **off** position is the group's RPC (or v0)
-   path, unchanged. A group still on RPC at the RC has no switch, and RPC is its only path (D-25 point 3).
-2. Each switch reaches the installers through a per-site gate (`docker/build/installers/README.md`): on for dev
+1. ~~Each group has one desktop switch. Its **on** position is v2; its **off** position is the group's RPC (or v0)
+   path, unchanged. A group still on RPC at the RC has no switch, and RPC is its only path (D-25 point 3).~~
+2. ~~Each switch reaches the installers through a per-site gate (`docker/build/installers/README.md`): on for dev
    (`alpha`) and stage (`test`); for prod (`rel`) the lead architect decides **Dec 22–26**, before the RC, from the
    dev soak. _Exception (Jim, 2026-12-11):_ the exports switch (G7) is on for dev only; stage turns it on together
-   with its export endpoints and the `exportdir-v2` mount, when the prod default is decided (Dec 22–26).
-3. A switch chooses the group's path before any call. A failed v2 call is reported, never repeated over RPC (D-25
-   point 1).
-4. While a group can be switched off on some site, or in a user's `vmoptions`, its RPC methods stay in the wire
-   gate's live scope ([`rpc-wire-compatibility.md`](rpc-wire-compatibility.md)). They leave it as EX-10 and PP-5
-   describe: once `VCELL_CLIENT_MINIMUM_VERSION` passes a release whose desktop no longer has that RPC code.
-5. The v0 `/events` poll belongs to the fallback of two groups: exports (completion of an RPC export reaches the
+   with its export endpoints and the `exportdir-v2` mount, when the prod default is decided (Dec 22–26).~~
+   _2026-12-18:_ the v2 retention sweep is on for dev (lead architect; vcell-fluxcd #93). Stage's v2 export
+   endpoints and export-v2 mount are on (vcell-fluxcd #99, for the D-26 RC); prod's come with #75.
+3. ~~A switch chooses the group's path before any call. A failed v2 call is reported, never repeated over RPC (D-25
+   point 1).~~
+4. ~~While a group can be switched off on some site, or in a user's `vmoptions`, its RPC methods stay in the wire
+   gate's live scope (`rpc-wire-compatibility.md`, deleted: its policy ended with RPC's removal, D-26). They leave
+   it as EX-10 and PP-5 describe: once `VCELL_CLIENT_MINIMUM_VERSION` passes a release whose desktop no longer has
+   that RPC code.~~
+5. ~~The v0 `/events` poll belongs to the fallback of two groups: exports (completion of an RPC export reaches the
    desktop only through v0) and time series (an RPC "background" time series delivers its result only through v0).
    A signed-in session polls v0 only while one of those two switches is off (EV-2, amended).
    _As built (EV-1, `vcell.desktop.eventsV2`):_ v0 is read only while such an RPC is outstanding (an RPC export until
    its completion, a background time series while in flight), not for as long as a switch is off; see the identity
-   and events design §5.3. A background time series's result comes in the RPC reply; v0 carries only its progress.
-6. **The check:** on dev, the RC build with every switch on is driven through the gap table's features, and the v0
+   and events design §5.3. A background time series's result comes in the RPC reply; v0 carries only its progress.~~
+6. ~~**The check:** on dev, the RC build with every switch on is driven through the gap table's features, and the v0
    telemetry (#2254, by `VCell-Client-Version`, counting only `VCell-Client: vcell-desktop`) must show no `/api/v0`
    request from that build. A client built from source and started by `tools/debug-bridge/launch-client.sh` reports
    the server's version but names itself `vcell-desktop-source` (or its `--client-name`), so it is not counted. As a negative
-   control, one switch is turned off and its group's RPC methods must then show up.
+   control, one switch is turned off and its group's RPC methods must then show up.~~
+   _Superseded 2026-12-18 (D-26, §5.1.2): there are no switches; the RPC-free check is `RELEASING.md` item 16, with
+   the scripted desktop soak (`tools/desktop-soak/`) and the 8.1 refusal as its negative control._
 
 **The audit** (2026-12-10, from the code on master `6064e9e710`: vcell-client, vcell-apiclient and the vcell-core
 client paths they load). Every place the desktop can still reach `/api/v0`:
@@ -1028,8 +1043,8 @@ is in progress. The 2026-12-16 notes in the rows below give what changed.
 |---|---|---|---|---|---|
 | G1 | D1–D3, D5, D13–D15, D24 | data viewers, field viewer, field data viewer | v2, used: `vcell.desktop.dataV2` (default on, every site; #2428, #2439) | done; the facade's edge cases are G2 | — |
 | G2 | D15, D5, D13 edge cases routed to RPC with every switch on: (a) D15 of a post-processing variable or a post-processing function; (b) a finite-volume mesh the server answers `unsupported-mesh`, and variables of kind point, contour or non-spatial; (c) field data: D15 of an `OutputContext` function not stored with it, and D13; (d) any results format other than finite volume, Chombo and moving boundary (COMSOL, dead) | the main data viewer (a); rare datasets (b–d) | (a) the server serves post-processing image variables through `field-values` since VD-5 (#2484); the facade does not use it on master. (b–d) no v2 path. _2026-12-11:_ stored **point** variables are served by `field-values` and `time-series/query` (FM-20; #2572, in 8.3.12.01) | (a) read them over `field-values`, as VD-5 intended; (b–d) refuse locally with a message, as the time-series design does for contours. _2026-12-11:_ (a) and point variables (D15 over `field-values`) are built in #2554, release D (~Dec 16–17). _2026-12-16:_ #2554 merged 2026-12-13, in 8.3.13.01. **Ruled** (lead architect, 2026-12-11): `nonspatial` and `undetermined` variables are refused locally with VCell's own message, no RPC path (FM-21; built in #2554). **Built** to the 3D viewer data design §10 (#2608): field data with an `OutputContext` function over v2 (E2); D13 of field data, and D5/D15/D13 of COMSOL and non-spatial results answered without RPC (refused, or RPC's own `null` for a non-spatial D5). _Decided 2026-12-16 (lead architect): refused locally; supersedes CD-20_ (which had kept unsupported meshes and contour variables on RPC): with `vcell.desktop.dataV2` on, the facade refuses every remaining edge with a message saying what is not available for this kind of data and why, and makes no RPC call: a mesh the server answers `unsupported-mesh`, a mesh of a kind other than cartesian or moving boundary, the mesh of Chombo field data; D15 of contour and contour-region variables, point functions, kinds this client does not know, post-processing functions of another kind, and post-processing or point variables of field data; D5, D15 and D13 of a results format this client does not know (3D viewer data design §10). With the switch off they are RPC's, as before. `MergedDataInfo` and `VCSimulationDataIdentifierOldStyle` never reach the facade from the desktop (Virtual FRAP's merged data is read locally; evidence in the facade's class comment) | post-processing builder (PP-7): (a), point and non-spatial built in #2554; §10's edges in #2608; the rest refused in #2611 (2026-12-16) |
-| G3 | D9–D12, D21–D23 | 3D viewer (FEniCSx, Chombo and moving-boundary VTU) | v2: `vcell.desktop.dataV2.viewerData` (#2504, #2509) | prod default; then delete the RPC branch | done; prod default by Jim |
-| G4 | D6–D8, D25 | non-spatial results (ODE, stochastic, NFSim, SpringSaLaD) | v2: `vcell.desktop.dataV2.nonSpatial` (#2521, #2522) | prod default | done; prod default by Jim |
+| G3 | D9–D12, D21–D23 | 3D viewer (FEniCSx, Chombo and moving-boundary VTU) | v2: `vcell.desktop.dataV2.viewerData` (#2504, #2509) | ~~prod default; then delete the RPC branch~~ | done; ~~prod default by Jim~~ _Moot since D-26 (2026-12-18): no switch; v2 on every site._ |
+| G4 | D6–D8, D25 | non-spatial results (ODE, stochastic, NFSim, SpringSaLaD) | v2: `vcell.desktop.dataV2.nonSpatial` (#2521, #2522) | ~~prod default~~ | done; ~~prod default by Jim~~ _Moot since D-26 (2026-12-18): no switch; v2 on every site._ |
 | G5 | D16, D4 | time plots, region statistics, kymographs, line scans; field viewer `/timeseries`, `/stats`, `/kymograph` | v2 server built (#2511, #2525; in 8.3.11.01). Desktop merged: #2528 and #2553 (both in 8.3.12.01), switch `vcell.desktop.dataV2.timeSeries` (gate `VCELL_TIMESERIES_V2_ENABLED`). #2553 moved two of #2528's RPC cases to v2: requests over one query's caps (split into several queries) and statistics of region variables (computed in the facade from v2 values, with RPC's arithmetic) | _Decided 2026-12-16 (lead architect): refused locally._ With its switch on, D16 and D4 send nothing to RPC: other formats (COMSOL, non-spatial, and formats this client does not know), contour selections (D4), and line scans (D4) of a `nonspatial` or `undetermined` variable (which reached no RPC either, but failed with a `RuntimeException` or the server's `400`) are refused with a message, no RPC call. Crossings on a volume-region variable (D16 kymographs, D4 line scans across a membrane) are **served from v2 in the facade** (option A, 2026-12-16): the crossings are not sent and the region values come back unadjusted, because RPC's adjustment there is an index-confusion artefact that fires only on coincidental lines, where RPC adjusts by mistake or throws (time-series design §6.3a). **Ruling pending** on the NaN rule for region statistics only (#2553 keeps RPC's arithmetic for region variables, which differs from TS-7's rule for ordinary variables) | #2528, #2553 (merged); #2611 (2026-12-16); the NaN ruling |
 | G6 | D18 | post-processing tab, "Data Processing Output" statistics plot, VirtualFRAP import | v2 server merged, all in 8.3.12.01: #2532 (reader fixes, PP-5 wire samples), #2536 (P1–P3), #2557 (P1 statistics a page at a time), #2558 (reader: VirtualFRAP's all-times import works again), #2566. Desktop facade: #2554 (release D), switch `vcell.desktop.dataV2.postProcessing`. _2026-12-16:_ merged 2026-12-13, in 8.3.13.01 | the desktop facade (exports design §6, build step 11 for post-processing) behind its own switch. _2026-12-11:_ merge #2554, aimed at release D (~Dec 16–17) | post-processing builder (PP-7) |
 | G7 | D17 (every format but N5) | exports (`ClientExportController`) | design decided. _2026-12-11:_ server built, all in 8.3.12.01: job table #2550 (DDL applied to the shared database 2026-12-11; `request` and `problem` stored as ASCII, #2562), DTOs #2561, X1–X3 #2569 (behind `vcell.api.data.exports.enabled`, default off), the export pod #2570, its own Artemis address `export.request.v2` #2573. On dev only: `export-v2`, a sibling of `export` on the primary volume (vcell-fluxcd #87), mounted at `/exportdir-v2`, read-write on the export pod and read-only on rest-data and the endpoints switched on (vcell-fluxcd #88). Not built: display masks (§4.2), N5 under random keys (step 9). _2026-12-17:_ the retention sweeper (§4.5) is built, off by default (it only reports what it would remove); it runs on no site without the lead architect's OK, per site (EX-9 ruling of 2026-12-11). Desktop #2574: switch `vcell.desktop.dataV2.exports` (gate `VCELL_DATAV2_EXPORTS_ENABLED`: on for dev only; stage with its endpoints, at the prod decision Dec 22–26, fallback rule 2) sends tables (CSV, HDF5) and volumes (NRRD, UCD, VTK, PLY) to v2; images and animations stay on RPC until the export pod computes display masks (exports design §4.2), N5 on v1 until step 9. _2026-12-12:_ end-to-end on dev passed (one export per routed format through X1 and X3, files under `/exportdir-v2` byte-identical to the downloads, no `makeRemoteFile`; a GIF still on RPC). _2026-12-16:_ #2574 is in 8.3.13.01. ~~**Ruling pending:** with the switch on, GIF, JPEG, animated GIF and QuickTime exports still go to RPC `makeRemoteFile` (exports design §6, "As built") until the export pod computes display masks, which is not built~~ _2026-12-16 (PR #2612):_ display masks built (the export pod computes each image and animation variable's mask as the desktop does, exports design §4.2 "As built"), and the facade sends GIF, JPEG, animated GIF and QuickTime to X1 too. With the switch on, no export of a simulation's results goes to RPC (N5 on v1, which the goal allows), so G7 no longer needs v0 `/events` or the legacy token | the export facade (exports design §6) behind its own switch. N5 is on v1 `exportN5` today, which the goal allows. _2026-12-11:_ merge #2574, aimed at release D (~Dec 16–17) (merged 2026-12-12); for prod, the `export-v2` directory, the export pod's sizing (step 8) and the endpoints switch, each with its own permission | exports builder |
@@ -1041,7 +1056,7 @@ is in progress. The 2026-12-16 notes in the rows below give what changed.
 | G13 | v0 `/events` | the signed-in session's heartbeat; completion of RPC exports; results of RPC "background" time series; broadcasts from `tools/release/send-broadcast.sh` | v2 `listMyEvents` and the announcement are already polled (run-control 8b). _2026-12-11:_ EV-1 built (#2552, in 8.3.12.01), switch `vcell.desktop.eventsV2` (gate `VCELL_EVENTS_V2_ENABLED`): the v2 poll is the heartbeat, and v0 is read only while an RPC export or an RPC background time series is outstanding. _2026-12-18 (lead architect):_ the switch is on for every site, prod included (`serverconfig-uch.sh` REL), so the Jan 5 desktop does not poll v0 `/events` | EV-1 (v2 poll as the heartbeat; built, #2552), then EV-2 (stop the v0 poll), gated on the export and time-series switches (fallback rule 5). From then on, operators reach master-line desktops with the v2 announcement only. _2026-12-11:_ the operator tool sends it, `send-broadcast.sh --to v2` (or `--to both` while 8.1 desktops remain; `tools/release/README.md`, "Notices to desktops"), with an administrator's access token from the site's Swagger UI (#2571, in 8.3.12.01): this closes the broadcast gap. What is left of v0 `/events` is fallback rule 5's: it ends when no export (G7) or time series (G5) goes to RPC. _2026-12-17:_ with their switches on, neither does (#2612, #2611), so with every switch on v0 `/events` is never read. The pyvcell command-line tool with durable sign-in (pyvcell #81) comes after the RC; until then operators use `send-broadcast.sh --to v2|both` (#2571) | EV-1 builder (EV-1 built) |
 | G14 | v0 `/contactus` | error reports (`ErrorUtils`), signed in or not | v2 `POST /api/v2/support/error-reports` (#2545, in 8.3.12.01; mailed from `"vcellserver" <VCELL_SMTP_EMAILADDRESS>`, 2026-12-13, after the bare name of #2576 was found to stop every delivery); desktop #2546 (merged): `vcell.desktop.errorReportsV2` | desktop merged (#2546); the sender fix (#2596) then a test report on dev with the lead architect's OK. _2026-12-16:_ #2546 is in 8.3.13.01 and #2596 in 8.3.14.01; a test report on dev was answered `202` on 2026-12-15; its delivery awaits the lead architect's inbox check | CD-118 builder |
 | G15 | S1–S3, B2, B6, B11, B19–B23, `ModelGeometryOP`; `/swversion` | run control, status, sharing, curation, references, preferences, geometry lookup; version check | v2, used, no RPC path (D-25; #2390, #2402) | — | done |
-| G16 | dead client stubs: B6 and B8/B10 in `ClientDocumentManager`, D19 and D20 in `LocalDataSetControllerMessaging`, B14 in `HybridSolverTester` (a vcell-core tool not reachable from the desktop UI) | none | — | delete with Phase 6's dead-stub cleanup. _2026-12-11:_ **B6, B8 and B10 deleted** (`DocumentManager` and `ClientDocumentManager` only; the proxies, `LocalUserMetaDbServerMessaging`, the server handlers and the wire gate unchanged). **Left:** D19 and D20 are methods of the `DataSetController` interface, which vcell-core's `LocalDataSetController` (used by vcell-server's `LocalVCellConnection`) and four other classes implement, and two vcell-apiclient tests (`IdentityV2HttpTest`, `NoTokenSessionHttpTest`) call D19 as their RPC; so they are not client-only. B14: `HybridSolverTester` reaches `getSimulationStatus` through an RMI `VCellBootstrap` lookup that nothing in the repository serves, not through `/api/v0`, and vcell-admin's `TestMissingSimData` still calls the same proxy method; whether to delete the tool's remote mode is undecided | main session, after the RC |
+| G16 | dead client stubs: B6 and B8/B10 in `ClientDocumentManager`, D19 and D20 in `LocalDataSetControllerMessaging`, B14 in `HybridSolverTester` (a vcell-core tool not reachable from the desktop UI) | none | — | delete with Phase 6's dead-stub cleanup. _2026-12-11:_ **B6, B8 and B10 deleted** (`DocumentManager` and `ClientDocumentManager` only; the proxies, `LocalUserMetaDbServerMessaging`, the server handlers and the wire gate unchanged). **Left:** D19 and D20 are methods of the `DataSetController` interface, which vcell-core's `LocalDataSetController` (used by vcell-server's `LocalVCellConnection`) and four other classes implement, and two vcell-apiclient tests (`IdentityV2HttpTest`, `NoTokenSessionHttpTest`) call D19 as their RPC; so they are not client-only. B14: `HybridSolverTester` reaches `getSimulationStatus` through an RMI `VCellBootstrap` lookup that nothing in the repository serves, not through `/api/v0`, and vcell-admin's `TestMissingSimData` still calls the same proxy method; whether to delete the tool's remote mode is undecided. B14 closed: _2026-12-19 (D-26, #2639):_ every RPC proxy, handler and allowlist entry is removed. HybridSolverTester's remote mode and TestMissingSimData use an RMI bootstrap that nothing serves. | main session, after the RC |
 
 Paths checked and found free of `/api/v0`: sign-in (Auth0 and v1 identity mapping), startup (`GET /api/v2/version`,
 v2 preferences), documents (v1), field data (v1 writes, v2 reads), parameter estimation (v1 `optimization`),
@@ -1105,7 +1120,7 @@ publications (v1), the BioModels database browser (an external service), and the
 
 ### 5.1.2 RPC-free RC (D-26)
 
-_Decided 2026-12-19 (lead architect)._ The release candidate (about Dec 29) holds the whole removal, so the build
+_Decided 2026-12-18 (lead architect)._ The release candidate (about Dec 29) holds the whole removal, so the build
 rehearsed on stage (about Dec 30) is the build that deploys on Jan 5. Prod keeps its 8.1 images, RPC included, until
 the cutover; master does not need RPC for it.
 
@@ -1140,11 +1155,13 @@ the cutover; master does not need RPC for it.
      tests drive it); no other sched change._
 4. **vcell-fluxcd:** every site drops the data deployment, in the same change as the image bump or before it; dev
    and stage drop db too. Prod keeps db, cleanup-only (`VCELL_DB_CLEANUP_ENABLED=true`, item 3). `/api/v0/rpc` goes
-   to rest on every site (the refusal, item 3).
+   to rest on every site (the refusal, item 3). Island and remote drop `data` and `db` when they next move to the
+   master line (they are pinned to 7.6.0.7).
 
 **After the RC (January):** vcell-api's remaining public paths are ported to vcell-rest, redirected, or answered
 `410` (model pages: port as-is or move to new webapp pages, decided then); then vcell-api, its deployment and ingress
-route, Restlet and its vendored jars (#2261) are deleted.
+route, Restlet and its vendored jars (#2261) are deleted. vcell-ai's v0 calls (`/api/v0/biomodel`,
+`/api/v0/publication`) and its use of `bearerToken` move to v2 first (§10 item 11, D-18).
 
 **Order:** the vcell-api public paths come off RPC first (item 2), then the desktop (item 1); the server removal
 (item 3) merges once nothing sends RPC. A dev release and soak, then a `refactor-review` round, come before the RC.
@@ -1212,6 +1229,9 @@ included); rounds run on the triggers below.
 - before any release that takes migration work to prod (R1, the master-line release, …);
 - after about ten migration PRs since the last round.
 
+_2026-12-19 (lead architect):_ releases are validated by scripted, query-checked desktop soaks
+(`tools/desktop-soak/`), run the same way on each dev release; AI is used only when a script fails.
+
 **Log.**
 
 | Round | Date | Trigger | Scope (merged since / PRs) | Outcome |
@@ -1232,18 +1252,22 @@ included); rounds run on the triggers below.
 Pre-merge correctness reviews of risky-area PRs are not rounds and are not logged here; each is listed in
 its PR's body or comments. #2294, #2295, #2296, #2298, #2302, #2303, #2309, #2315, #2316, #2317, #2319, #2326, #2328, #2330, #2334, #2338, #2339, #2340, #2345, #2350, #2351, #2352, #2353, #2356, #2357, #2358, #2365, #2366, #2367, #2375 and #2377 had one. #2382, #2384, #2386, #2388 and #2390 had one in the main session (#2390 had five passes). Since round 9 (checked
 in round 10, 2026-12-09): #2428, #2436, #2484, #2504 and #2505 (open) had one. Reviewed in round 11 (2026-12-11, by
-its correctness reviewer): #2510 and #2563.
+its correctness reviewer): #2510 and #2563. Since then (checked in round 13, 2026-12-19): #2613, #2617 and #2623
+had one.
 
 ---
 
 ## 6. Compatibility strategy for old desktop clients
 
-- **Server keeps answering v0 until telemetry says otherwise.** Old installers keep calling v0
-  forever; ~~the version check only warns (inv §7)~~ (_Superseded 2026-12-09 (lead architect):_ desktops below the per-site minimum are refused, decision C, #2402). Prod runs 8.1, dev runs master; clients in the
-  field go back further (pre-7.7.0.26 clients still save models over RPC).
-- **Two-phase retirement per method** (as in the VCInfoContainer port): remove the client stub when
-  the desktop switches; keep and deprecate the server handler; delete it when telemetry by client
-  version shows no use.
+- ~~**Server keeps answering v0 until telemetry says otherwise.**~~ Old installers keep calling v0 forever; ~~the
+  version check only warns (inv §7)~~ (_Superseded 2026-12-09 (lead architect):_ desktops below the per-site minimum
+  are refused, decision C, #2402). Prod runs 8.1, dev runs master; clients in the field go back further (pre-7.7.0.26
+  clients still save models over RPC). _Superseded 2026-12-18 (D-26, §5.1.2): RPC was removed from client and server
+  for the RC without a telemetry threshold; 8.1 desktops are refused; vcell-api's public paths go in January._
+- ~~**Two-phase retirement per method** (as in the VCInfoContainer port): remove the client stub when the desktop
+  switches; keep and deprecate the server handler; delete it when telemetry by client version shows no use.~~
+  _Superseded 2026-12-18 (D-26, §5.1.2): RPC was removed from client and server for the RC without a telemetry
+  threshold; 8.1 desktops are refused; vcell-api's public paths go in January._
 - **Feature detection for new clients against old servers**: a new desktop may meet an older server
   (prod lags master). Either keep the RPC fallback in the facade for one release cycle, or gate on the
   server version/capabilities (D-16). FEniCSx's "No such method" fallback is the existing example.
@@ -1395,3 +1419,6 @@ serialization.
     path is `VCellClientMain` against the dev site or a local stack now; no in-process twins for v2
     endpoints; deleted when the desktop stops using RPC). **Deleted early, 2026-11-28**: the launcher
     and its Guice module are gone; `LocalVCellConnection*` remains until the RPC goes.
+    _2026-12-19 (round 13):_ RPC is gone; `LocalVCellConnection`, its factory and service, and the other `Local*`
+    server classes are now unreachable (bound in `VCellServerModule`, used by nothing). They are deleted with
+    vcell-api in January, not before the RC, because removing them touches `SimulationControllerImpl` next to sched.
