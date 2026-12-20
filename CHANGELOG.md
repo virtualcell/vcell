@@ -14,6 +14,12 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+## [8.3.20.01] - 2026-12-19
+
+**Highlights.** The reaction search no longer fails with a server error on a public model whose reaction it cannot
+represent, and a reaction search started while not signed in offers Sign in. The desktop soak's signed-in scenarios
+now run end to end.
+
 ### Fixed
 - The reaction search (`GET /api/v2/dictionary/reactions`) no longer fails with a server error when a matching
   public model has a reaction with a reactant or product of stoichiometry below 1. That reaction is left out of the
