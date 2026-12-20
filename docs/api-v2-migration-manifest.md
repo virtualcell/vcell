@@ -57,6 +57,7 @@ Status:
 | `tools/openapi.yaml` | contract | authoritative | the generated OpenAPI spec; its diff is reviewed as the contract |
 | `tools/spectral/vcell-api.spectral.yaml` | contract | authoritative | Spectral rules for the style guide; `baseline.txt` records legacy violations |
 | `tools/oasdiff/check-breaking.sh` | contract | authoritative | the breaking-change gate (style guide §6.1); since 2026-12-12 `drop-removed-transitional.mjs` lets a change remove an operation the base marks transitional (§0), and no other |
+| `tools/oasdiff/test-check-breaking.sh` | contract | authoritative | the gate's fixture test: removing a transitional operation passes only when the base already marks it deprecated (style guide §0, §6.1); runs in CI's api-contract job |
 | `tools/openapi-clients.sh` | contract | authoritative | regenerates the spec and the Java, Python and TypeScript clients |
 | `tools/validate-openapi-spec.sh` | contract | authoritative | validates the generated spec |
 | `tools/java-config.yaml` | contract | authoritative | OpenAPI Generator configuration of the Java client (`vcell-restclient`); sets its own package version, not the spec's `info.version` (style guide §6.1) |
