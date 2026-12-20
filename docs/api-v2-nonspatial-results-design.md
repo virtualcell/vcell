@@ -463,7 +463,24 @@ runs from the debug-bridge click to the results window shown.
 | v2 | 420 / 454 ms | `info` 4 ms (`304`), `tables/{table}` 5 ms (16,408 B), `langevin-trajectory/site-ids` 4 ms, `langevin-trajectory` 4 ms (5,091 B) |
 
 **D8: pass** (v2 faster at p50 and p95). **D7 was not exercised on v2.** `info` reports no batch for a single-trial
-run, so v2 skips the batch read, while RPC calls D7 on every open. D7 needs a multi-trial SpringSaLaD run: **pending**.
+run, so v2 skips the batch read, while RPC calls D7 on every open. ~~D7 needs a multi-trial SpringSaLaD run: **pending**.~~
+
+**D7 measured 2026-12-20 on dev 8.3.20.01: pass.**
+- **Fixture:** the public BioModel Actin-SpringSaLaD-with-batch (333022409, owner schaff). It's a copy of M. Blinov's
+  Actin-SpringSaLaD, with its SpringSaLaD application run as a batch. Simulation 333022406:0 lists all seven batch
+  tables (`mean`, `min`, `max`, `std-dev`, `cluster-counts`, `cluster-mean`, `cluster-overall`) as well as `values`.
+  The cluster tables came without any separate setting, because the actin filaments form clusters.
+- **Method:** read signed out as the facade reads it: the info, then every batch table it lists, in parallel, as
+  Arrow. 20 reads, one every 3 s. The script is `tools/desktop-soak/measure/langevin-batch.py`.
+- **Budget:** RPC is gone (D-26), so it's absolute: about 1 s (lead architect, 2026-12-20, as for P2/P3).
+
+| Read | first | warm p50 / p95 (n=19) |
+|---|---|---|
+| whole batch read (info + 7 tables) | 288 ms | 275 / 352 ms |
+| each table (1.2-2.4 kB Arrow, gzip) | 138-146 ms | 139-143 / 150-227 ms |
+
+None of the 160 requests was refused under the anonymous limits. A batch read costs 8 tokens, and one read every
+3 s stays inside the burst bucket's refill.
 
 **To re-run** (for example signed in, for D7/D8): the test is tagged `live-service` and skipped unless `VCELL_LIVE_SOAK_TEST=1` (or `-Dvcell.soak.live=true`) is set, so no CI group runs it. From the repository root, on JDK 17:
 
