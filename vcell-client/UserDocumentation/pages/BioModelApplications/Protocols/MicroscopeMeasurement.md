@@ -8,7 +8,10 @@ a single fluorescent species. Once convolved the new "species" is a volume eleme
 
 ![](../../../images/MicroscopeMeasurement.png)
 
-Microscope Measurements are only available for spatial deterministic applications. Only one
+Microscope Measurements are only available for spatial deterministic applications. The finite-volume
+solvers compute them while the simulation runs; the
+[FEniCSx solver](../Simulations/FEniCSxSolver.md) does not compute them yet, and refuses an
+application that has one. Only one
 fluorophore can created for each Application, so separate Applications are required if you want to
 create two simulated fluorescent species with different fluorophores.
 
