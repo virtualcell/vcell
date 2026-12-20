@@ -155,8 +155,8 @@ Rpc{Data,Db,Sim}ServerProxy.rpc()      RpcRestlet.handle()  POST /api/v0/rpc    
 
 ### 2.4 Dead code in the transport
 
-- _Removed (plan Phase 6, D-21):_ `vcell-api/.../rest/rpc/RpcDbServerProxy.java` (no callers). `vcell-api`'s own
-  `RpcDataServerProxy` and `RpcSimServerProxy` stay only for `RpcRestlet` and its tests: since plan §5.1.2 (D-26)
+- _Removed (plan Phase 6, D-21):_ `vcell-api/.../rest/rpc/RpcDbServerProxy.java` (no callers). ~~`vcell-api`'s own
+  `RpcDataServerProxy` and `RpcSimServerProxy` stay only for `RpcRestlet` and its tests:~~ since plan §5.1.2 (D-26)
   `RestDatabaseService` no longer sends RPC (`/simstatus`, `/simtask` read the database, `/simdata` reads storage
   in-process, v0 start/stop answer `410`), and neither does `HealthService`.
 - _Removed (plan Phase 6, D-21):_ from `RpcDbServerProxy` (vcell-core) the stubs `deleteGeometry`,
@@ -164,10 +164,12 @@ Rpc{Data,Db,Sim}ServerProxy.rpc()      RpcRestlet.handle()  POST /api/v0/rpc    
   overload; from `LocalUserMetaDbServerMessaging` the wrappers `deleteResultSetExport`, `getAllReferences`,
   `saveSimulation` and `getSimulationStatus(KeyValue[])` (its `deleteGeometry` uses REST and stays); from
   `UserMetaDbServer` / `LocalUserMetaDbServer` the methods `getAllReferences`, `saveSimulation` and
-  `getSimulationStatus(KeyValue[])`. The server handlers and allowlist entries stay until RPC retires, because
-  older clients still send those method names.
-- **Kept:** the one-argument `getSimulationStatus(KeyValue)` stub. It has no desktop caller, but
-  `HybridSolverTester` and vcell-admin's `TestMissingSimData` still call it.
+  `getSimulationStatus(KeyValue[])`. ~~The server handlers and allowlist entries stay until RPC retires, because
+  older clients still send those method names.~~
+- ~~**Kept:** the one-argument `getSimulationStatus(KeyValue)` stub. It has no desktop caller, but
+  `HybridSolverTester` and vcell-admin's `TestMissingSimData` still call it.~~
+- _2026-12-19 (D-26, #2639):_ every RPC proxy, handler and allowlist entry is removed. HybridSolverTester's remote
+  mode and TestMissingSimData use an RMI bootstrap that nothing serves.
 
 ---
 
