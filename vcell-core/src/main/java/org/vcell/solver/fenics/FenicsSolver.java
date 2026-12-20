@@ -267,6 +267,47 @@ public class FenicsSolver extends SimpleCompiledSolver {
 	static final String REMEDY_DILUTION = "In a BioModel, regenerate the application's math with this version of VCell; "
 			+ "in a MathModel, add 'Dilution true' to the moving membrane's subdomain.";
 
+	static final String REMEDY_POST_PROCESSING = "Choose a finite-volume solver (Fully-Implicit Finite Volume or Sundials "
+			+ "Stiff PDE Solver), which computes them as it runs, or remove the application's Microscope Measurements.";
+
+	/**
+	 * The microscope's convolutions and projections, and any other post-processing data generator, are computed by the
+	 * finite-volume solver as it runs; vcell-fenics does not compute them, so the run would succeed without them.
+	 * Refused until FEniCSx results can be post-processed (vcell#2650). Checked before a run ({@link #refusals}) and
+	 * again where every run path creates its solver ({@code SolverFactory}).
+	 *
+	 * @return the refusal, or null when the math has no post-processing
+	 */
+	public static Refusal postProcessingRefusal(cbit.vcell.math.MathDescription math) {
+		if (math == null) {
+			return null;
+		}
+		java.util.List<String> names = new ArrayList<>();
+		if (math.getPostProcessingBlock() != null) {
+			for (cbit.vcell.math.DataGenerator generator : math.getPostProcessingBlock().getDataGeneratorList()) {
+				names.add("'" + generator.getName() + "' (" + (generator instanceof cbit.vcell.math.ConvolutionDataGenerator
+						? "a convolution" : generator instanceof cbit.vcell.math.ProjectionDataGenerator
+						? "a projection" : "a data generator") + ")");
+			}
+		}
+		// a measured point spread function is a vcConv() function in the math, not a data generator
+		for (cbit.vcell.math.Variable variable : math.getVariableList()) {
+			if (variable instanceof cbit.vcell.math.Function function && function.getExpression() != null) {
+				for (cbit.vcell.parser.FunctionInvocation invocation : function.getExpression().getFunctionInvocations(null)) {
+					if (cbit.vcell.math.ConvFunctionDefinition.FUNCTION_name.equals(invocation.getFunctionName())) {
+						names.add("'" + function.getName() + "' (a convolution with a measured point spread function)");
+						break;
+					}
+				}
+			}
+		}
+		if (names.isEmpty()) {
+			return null;
+		}
+		return new Refusal("The FEniCSx solver does not compute post-processing yet: " + String.join(", ", names)
+				+ (names.size() == 1 ? " is" : " are") + " computed only by the finite-volume solvers.", REMEDY_POST_PROCESSING);
+	}
+
 	/**
 	 * What in {@code simulation} the FEniCSx solver cannot solve yet, as user-facing sentences; empty if
 	 * it can. See {@link #refusals}.
@@ -304,6 +345,10 @@ public class FenicsSolver extends SimpleCompiledSolver {
 		}
 		if (math.isMovingMembrane()) {
 			refusals.addAll(movingBoundaryRefusals(math, geometry, dim));
+		}
+		Refusal postProcessing = postProcessingRefusal(math);
+		if (postProcessing != null) {
+			refusals.add(postProcessing);
 		}
 		// the membrane's normal is read in the moving membrane's velocity only, normalZ() in 3D only (vcell#2598)
 		cbit.vcell.solver.SolverUtilities.MembraneNormalRefusal normal =
