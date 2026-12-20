@@ -467,6 +467,21 @@ owner's token: `VCELL_API_TOKEN=<Auth0 access token of the owner>` with the "To 
 results' storage) and re-check the MovingBoundary timing plateau. Until then step 9's budget is **not shown met** for
 B4 and the VTU endpoints.
 
+**B4 re-measured, signed in (2026-12-19, dev 8.3.20.01): met.** The same read as the 2026-12-09 soak (sim 326268289
+job 0, domain Cyt, 23,205 cells, 64 points × 2 rows, 1 array, 20 reads one at a time at about 2 a second), v2 only
+(`LiveFenicsLocatedSamplesMeasurementTest`, #2649; run by the owner with their token). One request per read, none refused.
+
+| Read | p50 / p95 |
+|---|---|
+| RPC D10, 2026-12-09 (baseline) | 56 / 92 ms |
+| v2 B4, 2026-12-09 (before the mesh cache, #2515) | 96 / 185 ms |
+| **v2 B4, 2026-12-19** (first read 455 ms) | **63 / 99 ms**: 7 ms over RPC at p95, within NS-8's about 50 ms |
+| server `event.duration`, the same 20 requests | 26 / 51 ms (first 282 ms: the mesh parse before the cache) |
+
+The mesh cache closed the miss: the server's own time fell to about a fifth of the 2026-12-09 read, and what is left
+is the network and the client's JSON decode. Step 9's budget is **met for B4**; the VTU endpoints' miss 4 (no live
+RPC baseline) is moot since D-26 removed RPC.
+
 **Desktop opens, signed in (measured 2026-12-18 on Alpha_Version_8.3.15_build_01 (8.3.15.01)).** A soak client from
 master, signed in, opened each result in the browser viewer through the debug bridge ("View in 3D", or the results
 button for FEniCSx). It used the lead architect's sample sizes: **10 opens per dataset per path, not 20**, and
