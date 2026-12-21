@@ -14,6 +14,13 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+### Removed
+- **vcell-api** (the legacy Restlet `/api/v0` server), its Restlet jars (#2261) and the service image's `api` role
+  (D-27). vcell-rest serves the same `/api/v0` URLs (#2658), on its own deployment, `rest-v0`.
+  - **Deployment:** a site moving to this release must drop its `api` Deployment (the image exits 64 for `api`)
+    and send `/api/v0/` and `/swversion` to `rest-v0` in the same change; `rest-v0` runs the `/health` canary
+    (`VCELL_HEALTH_CANARY_ENABLED=true`).
+
 ## [8.3.24.01] - 2026-12-21
 
 **Highlights.** vcell-ai's per-application BNGL downloads get the application they ask for: `/api/v0` `.bngl` now

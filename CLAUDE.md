@@ -76,7 +76,6 @@ again in a new one; only `~/.m2` is shared.
 | `vcell-rest` | Quarkus REST API service (the main deployed API) |
 | `vcell-restclient` | Auto-generated Java API client |
 | `vcell-server` | Server-side business logic |
-| `vcell-api` | Legacy REST API (Restlet-based, `/api/v0/`) |
 | `vcell-api-types` | Shared API type definitions |
 | `vcell-apiclient` | Legacy API client |
 | `vcell-client` | Desktop/standalone Java client |
@@ -209,7 +208,7 @@ npm run build_prod # Production build
 - **Docker Compose** in `docker/swarm/`
 - **Kubernetes** configs in separate repo: `vcell-fluxcd/kustomize/`
   - Overlays: `prod`, `stage`, `dev`, `remote-base`, `island-base`
-  - Ingress routes `/api/v1/` → rest service, `/api/v0/` → legacy api
+  - Ingress routes `/api/v1/` and `/api/v2/` → rest service, `/api/v0/` and `/swversion` → rest-v0 (the same vcell-rest image; vcell-api was removed before the 8.3 RC, D-27)
 
 ## CI/CD
 

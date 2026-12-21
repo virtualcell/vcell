@@ -127,6 +127,7 @@ v1 endpoints do (inv §5.1). The intent is that the agreed answers become a shor
 | D-24 | decided 2026-11-28 | §3.6 below |
 | D-25 | decided 2026-12-02 (lead architect): **the desktop has no RPC fallback.** No per-call fallback (transport errors, `5xx`, `401`; every session, signed in or not), and no capability check per feature group: the desktop uses v2 for every feature that has a v2 endpoint. Supersedes the RPC-fallback part of D-24 and of §5.1 rule 3, §6 and §9. pyvcell keeps its own capability check; the capabilities endpoint (D-16) stays on the server. Point 2 clarified 2026-12-03 (per-group desktop switches); point 8 added 2026-12-10 (RPC only as a group's fallback; the RPC-free Jan 5 goal, §5.1.1) | D-25 below the table |
 | D-26 | **decided 2026-12-18 (lead architect): the RC has no RPC, client or server.** Supersedes the per-group fallback and its switches (§5.1.1 fallback rule, D-25 point 8), and the Dec 22–26 prod-switch decision, which becomes moot. Nothing reachable only through RPC ships in the RC: there is no functional untested code beyond the RC. Sched's `simReq` consumer is deleted too (lead architect's explicit ruling, 2026-12-19, as sched requires) | §5.1.2 |
+| D-27 | **decided 2026-12-21 (lead architect): vcell-api is removed before the RC, not in January.** The `vcell-api` module, its Restlet jars (#2261) and the service image's `api` role are deleted; no site runs an `api` deployment from the RC on. `/api/v0/` and `/swversion` are served by **`rest-v0`**, a second deployment of the vcell-rest image (the v0 port, #2658), kept apart from `rest` so v0 load (model conversions, diagrams, simulation details) can't take down the main API: **prod 3 replicas at 4000Mi**, the same as `api` had; `/health`'s canary runs there. The unreachable `Local*` server classes stay until January (they touch `SimulationControllerImpl`, next to sched). Prod's 8.1 vcell-api runs until the Jan 5 cutover | §5.1.2, Phase 8 |
 
 **Contract-defaults rulings (2026-12-10, lead architect).** The ruling sheet
 `api-v2-contract-defaults.md` ([PR #2537](https://github.com/virtualcell/vcell/pull/2537), open; not on master) listed 119 values picked by builders and
@@ -822,7 +823,8 @@ Restlet 2.4.3 artifacts in `lib/maven-repo/org/restlet` (#2261) and the v0 legac
 2026-12-18 (D-26, §5.1.2): RPC was removed from client and server for the RC without a telemetry threshold; 8.1
 desktops are refused; vcell-api's public paths go in January._ The server handlers, `RpcRestlet` and
 `RpcMethodAllowlist` were removed in #2639 (2026-12-19). What is left for January is vcell-api, its deployment and
-ingress route, Restlet and the legacy-token endpoint (`POST /api/v1/users/bearerToken`).
+ingress route, Restlet and the legacy-token endpoint (`POST /api/v1/users/bearerToken`). _2026-12-21 (D-27):_ vcell-api,
+Restlet and the `api` deployment go before the RC instead (v0 on `rest-v0`); the legacy-token endpoint stays for January.
 
 The public-pages track (model pages and downloads, publications, health) can run in parallel from
 Phase 2 on, since it has no desktop dependency.
@@ -1164,7 +1166,9 @@ the cutover; master does not need RPC for it.
 
 **After the RC (January):** vcell-api's remaining public paths are ported to vcell-rest, redirected, or answered
 `410` (model pages: port as-is or move to new webapp pages, decided then); then vcell-api, its deployment and ingress
-route, Restlet and its vendored jars (#2261) are deleted. vcell-ai's v0 calls (`/api/v0/biomodel`,
+route, Restlet and its vendored jars (#2261) are deleted. _2026-12-21 (D-27): done before the RC instead. The paths
+were ported as-is (#2658); vcell-api, Restlet and the `api` role are deleted, and `/api/v0/` goes to `rest-v0` on
+every site. Left for January: the unreachable `Local*` classes and the legacy-token endpoint._ vcell-ai's v0 calls (`/api/v0/biomodel`,
 `/api/v0/publication`) and its use of `bearerToken` move to v2 first (§10 item 11, D-18). _2026-12-20 (lead architect): do this soon,
 against dev (#2656). It needs documents build steps 3–5 and a design for the reads the documents design does not
 cover (a simulation's details, SBML and BNGL per application, the diagram image, publications)._
@@ -1429,3 +1433,4 @@ serialization.
     _2026-12-19 (round 13):_ RPC is gone; `LocalVCellConnection`, its factory and service, and the other `Local*`
     server classes are now unreachable (bound in `VCellServerModule`, used by nothing). They are deleted with
     vcell-api in January, not before the RC, because removing them touches `SimulationControllerImpl` next to sched.
+    _2026-12-21 (D-27):_ vcell-api itself goes before the RC; these classes still wait for January.
