@@ -17,13 +17,14 @@ import org.vcell.util.PermissionException;
 import org.vcell.util.document.User;
 
 /**
- * vcell-api's {@code /simstatus} and {@code /simtask} routes, ported at the same URLs with the same JSON (#2658): the
- * caller's own simulations and jobs, from the database. Anonymous callers get an empty list, as from vcell-api. Not in
- * the OpenAPI document. See {@link V0BioModelResource} for what differs from vcell-api.
+ * vcell-api's {@code /simtask} routes, ported at the same URLs with the same JSON (#2658): the caller's own jobs, from
+ * the database. Anonymous callers get an empty list, as from vcell-api. Not in the OpenAPI document. See
+ * {@link V0BioModelResource} for what differs from vcell-api, and {@link V0SimulationStatusResource} for why the class
+ * path is the whole route.
  */
-@Path("/api/v0")
+@Path("/api/v0/simtask")
 @PermitAll
-public class V0SimulationJobsResource {
+public class V0SimulationTasksResource {
 
 	@Inject
 	V0Callers callers;
@@ -35,38 +36,23 @@ public class V0SimulationJobsResource {
 	UriInfo uriInfo;
 
 	@GET
-	@Path("simstatus")
-	@Operation(hidden = true)
-	public Response simulationStatuses(@HeaderParam(HttpHeaders.ACCEPT) String accept) {
-		V0Responses.refuseHtml(accept);
-		User vcellUser = callers.caller();
-		try {
-			return V0Responses.json(service.querySimulationStatuses(new V0Query(uriInfo.getQueryParameters()), vcellUser));
-		} catch (PermissionException e) {
-			throw V0Error.unauthorized("permission denied to requested resource");
-		} catch (Exception e) {
-			throw V0Error.internal("failed to retrieve active jobs from VCell Database : " + e.getMessage(), e);
-		}
-	}
-
-	@GET
-	@Path("simtask")
 	@Operation(hidden = true)
 	public Response simulationTasks(@HeaderParam(HttpHeaders.ACCEPT) String accept) {
 		V0Responses.refuseHtml(accept);
 		User vcellUser = callers.caller();
+		SimulationTaskRepresentation[] tasks;
 		try {
 			SimpleJobStatus[] jobs = service.querySimulationTasks(new V0Query(uriInfo.getQueryParameters()), vcellUser);
-			SimulationTaskRepresentation[] tasks = new SimulationTaskRepresentation[jobs.length];
+			tasks = new SimulationTaskRepresentation[jobs.length];
 			for (int i = 0; i < jobs.length; i++) {
 				tasks[i] = new SimulationTaskRepresentation(jobs[i]);
 			}
-			return V0Responses.json(tasks);
 		} catch (PermissionException e) {
 			throw V0Error.unauthorized("permission denied to requested resource");
 		} catch (Exception e) {
 			throw V0Error.internal("failed to retrieve active jobs from VCell Database : " + e.getMessage(), e);
 		}
+		return V0Responses.json(tasks);
 	}
 
 	/**
@@ -74,7 +60,7 @@ public class V0SimulationJobsResource {
 	 * answered a signed-in one with no content. Kept as it was.
 	 */
 	@GET
-	@Path("simtask/{simtaskid}")
+	@Path("{simtaskid}")
 	@Operation(hidden = true)
 	public Response simulationTask(@PathParam("simtaskid") String simTaskId) {
 		if (callers.caller() == null) {
