@@ -287,6 +287,12 @@
       <artifactId>zip4j</artifactId>
       <version>2.11.5</version>
     </dependency>
+    <!-- the /api/v0 HTML pages, vcell-api's FreeMarker templates (#2658 step 2) -->
+    <dependency>
+      <groupId>org.freemarker</groupId>
+      <artifactId>freemarker</artifactId>
+      <version>2.3.34</version>
+    </dependency>
     <dependency>
       <groupId>org.jboss.logmanager</groupId>
       <artifactId>log4j2-jboss-logmanager</artifactId>
