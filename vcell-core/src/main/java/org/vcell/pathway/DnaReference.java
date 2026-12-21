@@ -54,7 +54,7 @@ public class DnaReference extends EntityReference {
 		if(organism == objectProxy) {
 			organism = (BioSource) concreteObject;
 		}
-		for (int i=0;i<dnaSubRegion.size();i++){
+		for (int i = dnaSubRegion.size() - 1; i >= 0; i--){
 			DnaRegionReference thing = dnaSubRegion.get(i);
 			if (thing == objectProxy && concreteObject instanceof DnaRegionReference){
 				dnaSubRegion.set(i, (DnaRegionReference)concreteObject);
@@ -62,7 +62,7 @@ public class DnaReference extends EntityReference {
 				dnaSubRegion.remove(i);
 			}
 		}
-		for (int i=0;i<rnaSubRegion.size();i++){
+		for (int i = rnaSubRegion.size() - 1; i >= 0; i--){
 			RnaRegionReference thing = rnaSubRegion.get(i);
 			if (thing == objectProxy && concreteObject instanceof RnaRegionReference){
 				rnaSubRegion.set(i, (RnaRegionReference)concreteObject);
@@ -84,7 +84,7 @@ public class DnaReference extends EntityReference {
 				}
 			}
 		}
-		for (int i=0;i<dnaSubRegion.size();i++){
+		for (int i = dnaSubRegion.size() - 1; i >= 0; i--){
 			DnaRegionReference thing = dnaSubRegion.get(i);
 			if(thing instanceof RdfObjectProxy) {
 				RdfObjectProxy rdfObjectProxy = (RdfObjectProxy)thing;
@@ -100,7 +100,7 @@ public class DnaReference extends EntityReference {
 				}
 			}
 		}
-		for (int i=0;i<rnaSubRegion.size();i++){
+		for (int i = rnaSubRegion.size() - 1; i >= 0; i--){
 			RnaRegionReference thing = rnaSubRegion.get(i);
 			if(thing instanceof RdfObjectProxy) {
 				RdfObjectProxy rdfObjectProxy = (RdfObjectProxy)thing;

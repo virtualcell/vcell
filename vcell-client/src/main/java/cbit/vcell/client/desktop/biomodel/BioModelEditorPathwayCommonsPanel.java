@@ -131,6 +131,7 @@ public class BioModelEditorPathwayCommonsPanel extends DocumentEditorSubPanel {
 	private Set<String> searchTextList = new HashSet<String>();
 	/** Human-readable Reactome page for a pathway, e.g. .../content/detail/R-HSA-5683177 */
 	private static final String REACTOME_PATHWAY_URL = "https://reactome.org/content/detail/";
+	private static final String REACTOME_BIOPAX_EXPORT_URL = "https://reactome.org/ReactomeRESTfulAPI/RESTfulWS/biopaxExporter/Level3/";
 	private static final String REACTOME_ID_PREFIX = "R-HSA-";
 
 	// Pathway Commons is a third party; without these an outage hangs the search task for
@@ -380,11 +381,9 @@ public class BioModelEditorPathwayCommonsPanel extends DocumentEditorSubPanel {
 			public void run(final Hashtable<String, Object> hashTable) throws Exception {
 
 				String id = extractReactomeId(pathway.primaryId());
-				// TODO: we do have a lvl 3 parser, PathwayReaderBiopax3.parse() invoked in extractPathwayFromJDOM()
-				//  we only need to fix its potential bugs and use it, just replace Level2 with Level3 here
-				//  of course probably reconcileReferences may also need work, much simplification anyway
-				//  since SequenceParticipant is gone
-				final URL url = new URL(" https://reactome.org/ReactomeRESTfulAPI/RESTfulWS/biopaxExporter/Level2/" + id);
+				// BioPAX Level 3, read by PathwayReaderBiopax3 (extractPathwayFromJDOM picks it from the
+				// namespace). Reactome's Level 2 exporter, used before, answers 404 since late 2026.
+				final URL url = new URL(BioModelEditorPathwayCommonsPanel.REACTOME_BIOPAX_EXPORT_URL + id);
 
 				System.out.println(url.toString());
 				String ERROR_CODE_TAG = "error_code";

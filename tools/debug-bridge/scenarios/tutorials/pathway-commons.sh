@@ -50,7 +50,7 @@ echo "  '$PATHWAY' is row $HITS" >&2
 step "Preview it: the pathway's entities, as a table"
 must row name=PathwayCommonsResponseTree "$HITS" >/dev/null; sleep 2
 must click name=PathwayCommonsPreviewButton >/dev/null
-# The import pulls BioPAX Level 2 from Reactome, which is a second third-party service and
+# The import pulls BioPAX Level 3 from Reactome, which is a second third-party service and
 # a second thing to wait for rather than sleep on.
 for i in $(seq 1 40); do
   sleep 2
@@ -68,7 +68,7 @@ for root in json.load(sys.stdin):
 done
 if [ "${ROWS:-0}" -eq 0 ]; then
   echo "FATAL: the pathway preview stayed empty. The import reads BioPAX from" >&2
-  echo "       https://reactome.org/ReactomeRESTfulAPI/RESTfulWS/biopaxExporter/Level2/" >&2
+  echo "       https://reactome.org/ReactomeRESTfulAPI/RESTfulWS/biopaxExporter/Level3/" >&2
   echo "       - check that it still answers." >&2
   exit 1
 fi

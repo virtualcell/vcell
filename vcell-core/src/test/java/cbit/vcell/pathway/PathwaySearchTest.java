@@ -30,6 +30,12 @@ import java.time.Duration;
 import java.util.*;
 import cbit.util.xml.XmlUtil;
 import org.vcell.util.bioregistry.ncbitaxon.OrganismLookup;
+import org.vcell.pathway.BiochemicalReaction;
+import org.vcell.pathway.Pathway;
+import org.vcell.pathway.PathwayModel;
+import org.vcell.pathway.Protein;
+import org.vcell.pathway.persistence.PathwayIOUtil;
+import org.vcell.pathway.persistence.RDFXMLContext;
 import java.util.stream.Collectors;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -46,7 +52,7 @@ public class PathwaySearchTest {
     private static final Namespace RDF_NS = Namespace.getNamespace("rdf",
             "http://www.w3.org/1999/02/22-rdf-syntax-ns#");
     private static final Namespace BP_NS = Namespace.getNamespace("bp",
-            "http://www.biopax.org/release/biopax-level2.owl#");
+            "http://www.biopax.org/release/biopax-level3.owl#");
 
 
     private static final int CONNECT_TIMEOUT_MS = 10_000;
@@ -72,7 +78,7 @@ public class PathwaySearchTest {
      organism = {Organism@14223} "[Organism: ncbiOrganismId="http://bioregistry.io/ncbitaxon:9606"; commonName="Human"; speciesName="Homo sapiens"]"
      dataSource = {DataSource@14224} "[DataSource: primaryId="pc14:reactome"; name="pc14:reactome"]"
 
-    corresponds to insulinPathway-5683177.xml
+    corresponds to the PathwayParseTest resource reactome-5683177-biopax3.xml
     */
     @Test
     public void pathwayDownloadTest() throws IOException {
@@ -80,7 +86,14 @@ public class PathwaySearchTest {
         // the request the test actually makes. The pre-flight isDatabaseAvailable(reactomeSite)
         // probe that used to guard this checked the site root, not the API path below.
         String pathwayId = "5683177";  // Reactome pathway ID
-        pathwayDownload(pathwayId);
+        String contentString = pathwayDownload(pathwayId);
+
+        // read it as the client does: the download must import, not just be well-formed BioPAX
+        PathwayModel pathwayModel = PathwayIOUtil.extractPathwayFromJDOM(
+                XmlUtil.stringToXML(contentString, null), new RDFXMLContext(), null);
+        assertFalse(pathwayModel.getObjects(Pathway.class).isEmpty(), "No pathway imported from Reactome");
+        assertFalse(pathwayModel.getObjects(BiochemicalReaction.class).isEmpty(), "No reaction imported from Reactome");
+        assertFalse(pathwayModel.getObjects(Protein.class).isEmpty(), "No protein imported from Reactome");
         lg.debug("pathwayDownloadTest - done");
     }
 
@@ -175,7 +188,8 @@ public class PathwaySearchTest {
     }
 
     private static String pathwayDownload(String pathwayId) throws IOException {
-        final URL url = new URL("https://reactome.org/ReactomeRESTfulAPI/RESTfulWS/biopaxExporter/Level2/" + pathwayId);
+        // the URL BioModelEditorPathwayCommonsPanel imports from (Reactome's Level 2 exporter answers 404 since late 2026)
+        final URL url = new URL("https://reactome.org/ReactomeRESTfulAPI/RESTfulWS/biopaxExporter/Level3/" + pathwayId);
 
         String ERROR_CODE_TAG = "error_code";
         String contentString = downloadOrSkip(url, "Reactome");      // download, or skip if Reactome is down
@@ -195,14 +209,14 @@ public class PathwaySearchTest {
         assertNotNull(xmlBase, "Missing xml:base attribute");
         assertTrue(xmlBase.contains(pathwayId), "xml:base does not contain pathway ID: " + pathwayId);
 
-        // assert xmlns:bp refers to biopax level2
+        // assert xmlns:bp refers to biopax level3
         assertEquals(
-                "http://www.biopax.org/release/biopax-level2.owl#",
+                "http://www.biopax.org/release/biopax-level3.owl#",
                 rootElement.getNamespace("bp").getURI(),
-                "Expected BioPAX Level 2 namespace for prefix 'bp'"
+                "Expected BioPAX Level 3 namespace for prefix 'bp'"
         );
 
-        // assert element Ontology imports biopax lvl2
+        // assert element Ontology imports biopax lvl3
         Namespace owlNs = Namespace.getNamespace("http://www.w3.org/2002/07/owl#");
         Namespace rdfNs = Namespace.getNamespace("http://www.w3.org/1999/02/22-rdf-syntax-ns#");
 
@@ -212,13 +226,13 @@ public class PathwaySearchTest {
         List<Element> imports = ontologyEl.getChildren("imports", owlNs);
         assertFalse(imports.isEmpty(), "No <owl:imports> elements found under <owl:Ontology>");
 
-        boolean foundLevel2Import = imports.stream()
-                .anyMatch(el -> "http://www.biopax.org/release/biopax-level2.owl".equals(el.getAttributeValue("resource", rdfNs)));
-        assertTrue(foundLevel2Import, "Expected owl:imports to reference BioPAX Level 2 ontology");
+        boolean foundLevel3Import = imports.stream()
+                .anyMatch(el -> "http://www.biopax.org/release/biopax-level3.owl".equals(el.getAttributeValue("resource", rdfNs)));
+        assertTrue(foundLevel3Import, "Expected owl:imports to reference BioPAX Level 3 ontology");
 
-        // assert pathway name contains expected substring
-        List<org.jdom2.Element> pathways = rootElement.getChildren("pathway", Namespace.getNamespace("http://www.biopax.org/release/biopax-level2.owl#"));
-        assertFalse(pathways.isEmpty(), "No <bp:pathway> elements found");
+        // assert the document holds a pathway (Level 3 class names are capitalized)
+        List<org.jdom2.Element> pathways = rootElement.getChildren("Pathway", PathwaySearchTest.BP_NS);
+        assertFalse(pathways.isEmpty(), "No <bp:Pathway> elements found");
 
         return contentString;
     }
@@ -306,13 +320,14 @@ public class PathwaySearchTest {
 
     private static void pruneInlineChildren(Element element) {
         List<Element> toRemove = new ArrayList<>();
-        for (Element e : element.getDescendants(new ElementFilter("COMMENT", BP_NS))) {
+        // BioPAX Level 3 property names; "name" holds the synonyms next to displayName and standardName
+        for (Element e : element.getDescendants(new ElementFilter("comment", BP_NS))) {
             toRemove.add(e);
         }
-        for (Element e : element.getDescendants(new ElementFilter("SYNONYMS", BP_NS))) {
+        for (Element e : element.getDescendants(new ElementFilter("name", BP_NS))) {
             toRemove.add(e);
         }
-        for (Element e : element.getDescendants(new ElementFilter("AUTHORS", BP_NS))) {
+        for (Element e : element.getDescendants(new ElementFilter("author", BP_NS))) {
             toRemove.add(e);
         }
         for (Element e : toRemove) {
@@ -357,7 +372,7 @@ public class PathwaySearchTest {
        Input: directory containing downloaded files
             File format: pathwayId + ".xml" - use pathwayDownloadToFile() to extract the pathway
        pathwayId (just the numeric part, like 9615017)
-       targetId - the entity we want to extract, ex biochemicalReaction27
+       targetId - the entity we want to extract, ex BiochemicalReaction27
      */
     private static Document filterPathwayByTargetId(String pathwayId, String targetId, String sourceDir) {
 
@@ -481,10 +496,11 @@ public class PathwaySearchTest {
     /**
      * Skips when a service answered HTTP 200 with something that is not XML.
      *
-     * <p>Needed because Reactome's legacy BioPAX exporter reports its own failures with
-     * HTTP 200 and a plain-text body — as of 2026-09-11 every pathway id returns
+     * <p>Needed because Reactome's BioPAX exporter reports its own failures with HTTP 200
+     * and a plain-text body — on 2026-09-11 every pathway id returned
      * {@code "Error in biopax exporter: No operations allowed after connection closed."},
-     * a fault in their backend. The status line therefore cannot tell an outage from a
+     * a fault in their backend (seen on the Level 2 exporter, since retired; the Level 3
+     * exporter sits in the same API and also answers with a text/plain content type). The status line therefore cannot tell an outage from a
      * good response the way {@link #statusOrSkip} assumes, so the body has to: at this
      * endpoint anything that is not XML is their failure, because a request of ours that
      * was wrong would come back 404 and still fail the test.
@@ -511,7 +527,7 @@ public class PathwaySearchTest {
     public static void main(String[] args) {
 
         String pathwayId = (args.length > 0) ? args[0] : "9615017";                 // reactome pathway ID (ex: 9615017
-        String targetId = (args.length > 1) ? args[1] : "biochemicalReaction29";    // the rdf:ID we want to extract (ex: biochemicalReaction1)
+        String targetId = (args.length > 1) ? args[1] : "BiochemicalReaction29";    // the rdf:ID we want to extract (ex: BiochemicalReaction1)
 
 //        pathwayDownloadToFile(pathwayId, null);
         Document filteredDoc = filterPathwayByTargetId(pathwayId, targetId, null);
