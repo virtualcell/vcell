@@ -53,6 +53,11 @@ public class LimiterPartsTest {
         assertEquals(10, RouteWeights.weight("GET", "/api/v1/bioModel/{bioModelID}"));
         assertEquals(10, RouteWeights.weight("GET", "/api/v1/bioModel/{bioModelID}/vcml_download"));
         assertEquals(10, RouteWeights.weight("GET", "/api/v1/vcInfoContainer"));
+        assertEquals(10, RouteWeights.weight("GET", "/api/v0/biomodel/{biomodelid}/biomodel.sbml"));
+        assertEquals(10, RouteWeights.weight("GET", "/api/v0/biomodel/{biomodelid}/biomodel.bngl"));
+        assertEquals(10, RouteWeights.weight("GET", "/api/v0/biomodel/{biomodelid}/biomodel.omex"));
+        assertEquals(10, RouteWeights.weight("GET", "/api/v0/biomodel/{biomodelid}/diagram"));
+        assertEquals(1, RouteWeights.weight("GET", "/api/v0/biomodel/{biomodelid}"));
         assertEquals(10, RouteWeights.weight("POST", "/api/v1/solver/getFVSolverInput"));
         assertEquals(10, RouteWeights.weight("POST", "/api/v1/solver/getFVSolverInputFromVCML"));
         // each error report is an email to VCell support (CD-118)
@@ -82,7 +87,11 @@ public class LimiterPartsTest {
         assertEquals("v1", AnonymousLimitFilter.areaOf("/api/v1/bioModel/1"));
         assertEquals("core", AnonymousLimitFilter.areaOf("/api/v2/capabilities"));
         assertEquals("data", AnonymousLimitFilter.areaOf("/api/v2/data/simulations/1/jobs/0/info"));
-        assertNull(AnonymousLimitFilter.areaOf("/api/v0/biomodel"));
+        assertEquals("v0", AnonymousLimitFilter.areaOf("/api/v0/biomodel"));   // the ported vcell-api reads (#2658)
+        assertEquals("v0", AnonymousLimitFilter.areaOf("/api/v0/simdata/1/jobindex/0"));
+        assertNull(AnonymousLimitFilter.areaOf("/api/v0/rpc"));   // only refuses; not limited
+        assertNull(AnonymousLimitFilter.areaOf("/api/v0/rpc/x"));
+        assertNull(AnonymousLimitFilter.areaOf("/api/v0rpc"));
         assertNull(AnonymousLimitFilter.areaOf("/q/health"));
         assertNull(AnonymousLimitFilter.areaOf("/api/v10/x"));
     }

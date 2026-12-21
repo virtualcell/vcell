@@ -30,6 +30,11 @@ final class RouteWeights {
             + "GET /api/v1/bioModel/{bioModelID}/vcml_download,"
             + "GET /api/v1/vcInfoContainer,"
             + "POST /api/v1/solver/*,"
+            // the ported vcell-api conversions and the reaction diagram: each parses and re-writes a whole BioModel (#2658)
+            + "GET /api/v0/biomodel/{biomodelid}/biomodel.sbml,"
+            + "GET /api/v0/biomodel/{biomodelid}/biomodel.bngl,"
+            + "GET /api/v0/biomodel/{biomodelid}/biomodel.omex,"
+            + "GET /api/v0/biomodel/{biomodelid}/diagram,"
             // each report is an email to VCell support (CD-118)
             + "POST /api/v2/support/error-reports";
 

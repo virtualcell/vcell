@@ -55,6 +55,10 @@ public class AnonymousLimitFilter {
 
     static final String V1_PREFIX = "/api/v1";
     static final String AREA_V1 = "v1";
+    static final String V0_PREFIX = "/api/v0";
+    /** The ported vcell-api routes (#2658); {@code /api/v0/rpc} only refuses, and is not limited. */
+    static final String AREA_V0 = "v0";
+    static final String V0_RPC_PREFIX = "/api/v0/rpc";
 
     @Inject
     AnonymousLimits limits;
@@ -218,13 +222,17 @@ public class AnonymousLimitFilter {
         }
     }
 
-    /** {@code v1}, {@code core} or {@code data} for the paths the limiter covers; null for any other path. */
+    /** {@code v0}, {@code v1}, {@code core} or {@code data} for the paths the limiter covers; null for any other path. */
     static String areaOf(String path) {
         if (path == null) {
             return null;
         }
         if (path.equals(V1_PREFIX) || path.startsWith(V1_PREFIX + "/")) {
             return AREA_V1;
+        }
+        if ((path.equals(V0_PREFIX) || path.startsWith(V0_PREFIX + "/"))
+                && !(path.equals(V0_RPC_PREFIX) || path.startsWith(V0_RPC_PREFIX + "/"))) {
+            return AREA_V0;
         }
         return ApiAreas.areaOf(path);
     }
