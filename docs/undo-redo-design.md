@@ -441,10 +441,11 @@ Open:
 - Restoring a recovery version into its own window (see above), and *Not Now* asking again only at
   the next start.
 
-## 12. Phase 4 plan: named and record versions (2026-12-17; waits on #2542)
+## 12. Phase 4: named and record versions (planned 2026-12-17; built 2026-12-21 except E)
 
-**Not started. Nothing here is built until [#2542](https://github.com/virtualcell/vcell/pull/2542) is merged.**
-Every step needs a version's name to be stored. The column is applied (2026-12-18, `nvarchar2(255)`).
+**Built on `version-history-recovery` (#2628) after [#2542](https://github.com/virtualcell/vcell/pull/2542) merged**
+(the `vc_softwareversion.givenName` column, applied on prod 2026-12-18 as `nvarchar2(255)`). Steps A-D, F, H and
+part of G are built; E (thinning) is its own PR. What was built, and where it differs from the plan: §12.4.
 
 ### 12.1 The model
 
@@ -544,3 +545,52 @@ started from (<date>)" when there is none.
 **Tests:** the option logic (which saves and renames, in what order) and the ancestor lookup as unit tests with a fake
 document manager; the dialog through the debug bridge (each option's description, field and warning; keyboard:
 arrows move within the radio group, Tab reaches the field, Escape cancels).
+
+### 12.4 Status (2026-12-21)
+
+**A. Built, decided as a new `/api/v2` operation**, not a v1 parameter: `/api/v1` gets no new endpoints and transitional
+operations are not extended (style guide §0, §6.2). `GET`/`PUT /api/v2/{biomodels|mathmodels}/{id}/version-name`
+(#22-#25 in [`api-v2-database-families-design.md`](api-v2-database-families-design.md) §2.10; owner only; `409
+version-name-locked` for archived, published and pre-2005 versions). The v1 summaries gain a read-only `givenName`, so
+the desktop's lists carry names. **Saving with a name is two calls**: the v1 save, unchanged, then the `PUT`
+(`NameSavedVersion`). A name the server refuses leaves the version saved and unnamed, and the user is told.
+
+**B. Built.** Save New Version asks first (`AskVersionName`, `VersionNameDialog`); Save As has a Version name field
+beside the model's (`DocumentNameDialog`); names are capped as typed at 255 UTF-16 units (`VersionNameField`).
+Suggestions are the desktop's (`VersionNames`): "Saved 21 Dec 2026, 14:05", "Results of …", "Latest until …".
+Plain Save and the save before Run no longer delete: `DeleteOldDocument` is gone. **Until E lands, every Save keeps
+its version**, so a model gains one record version per Save.
+
+**C. Built** in `CheckBeforeDelete`: "Keep the Old Results?" (Keep Results / Discard Results / Cancel). It is not
+asked when the previous version already has a name. Differs from the plan: **the low-precision-constants prompt is
+unchanged.** Its "keep old results" already keeps the results in the new version, so it has nothing to name.
+
+**D. Built**: `CheckLatest` before the save, `StaleBaseDialog`, `ResavePreviousLatest` after it; the logic is
+`StaleBase`, the VCML step is `VcmlBase`. The branch is read from the server (`getBranchVersionsFromServer`, the
+user's own summaries), before asking and again before acting. If Latest moved meanwhile, the user is told and asked
+again. Option 3 saves the previous Latest's VCML with the named work's top-level `<Version>`, so the server compares
+it with the named work (it would refuse a save identical to its base) and reuses every part that keeps its key.
+Differs from the plan:
+- the copy gets the access the server gives a save on top of the named work, not explicitly the previous Latest's;
+- option 1 during Run starts Save As and does not run the simulations;
+- a failed second save tells the user; it is not retried.
+
+**F. Built**: Version History has Show (all / named / record / kept on this computer), Find, a Version name column,
+*Latest* and *open here* marks, key order (`VersionHistoryDialog.newestFirst`), and Rename…, Remove Name… and
+Delete… (owner, current versions only; never the version open in the window). The help text above the list is gone.
+The window title shows "- Latest" or the base's name (`DocumentWindowManager.baseVersionLabel`, from the cache).
+**Not built: "Latest (from 'Figure 3')" once edited**, which needs the title to follow every edit.
+
+**G. Partly built.** The welcome window's lists, Recent Models and the Model Explorer find Latest by key
+(`VersionOrder`). The Model Explorer lists a model's versions Latest first, then named, then record, and marks Latest
+and names on each row. **The per-model version drop-down in the welcome window is a follow-up PR.**
+
+**H. Built**: help (`VersionHistory.md`: named and record versions, filters, actions, keeping old results, the
+stale-base dialog; `File.md`; `SaveAs.md`), F1 on each new dialog. `bridge.sh focusorder` reports 0 issues on Save
+New Version, Keep the Old Results?, each of the stale-base dialog's four options, Save As with its version field, and
+Version History (a record Latest selected, a named version open here, Show: Named). These were checked through a
+preview harness, since the save prompts need a signed-in session. Not done: a check on vcell-dev once a server image
+with A is deployed; the pre-names key cutoff (needs the first key the release issues).
+
+**Tests**: `VersionNamesTest`, `StaleBaseTest`, `VcmlBaseTest`, `VersionOrderTest` (Fast, vcell-client); step A's in
+the database families design §2.10.
