@@ -13,7 +13,7 @@
     - [File->Open Menu](pages/Introduction/Open.md)
     - [File->Save As Menu](pages/Introduction/SaveAs.md)
     - [File->Revert to Saved Menu](pages/Introduction/RevertToSaved.md)
-    - [Compare With Saved](pages/Introduction/CompareWithSaved.md)
+    - [Compare Models](pages/Introduction/CompareModels.md)
     - [File->Permissions Menu](pages/Introduction/Permissions.md)
     - [File->Field Data Menu](pages/Introduction/FieldData.md)
     - [File->Import Menu (SBML files)](pages/Introduction/Import.md)
