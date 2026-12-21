@@ -11,7 +11,7 @@
 #   2. every vcell deployment in the namespace is on <version>
 #   3. pods are Running and Ready
 #   4. NFS-mounting services are not on k8s-in-01 (that node is in the DMZ and NFS wedges
-#      there -- rest, data, api, submit and sched must land elsewhere)
+#      there -- rest, rest-v0, rest-data, data, api, submit and sched must land elsewhere)
 #   5. the site answers HTTP 200
 #   6. the server itself reports <version>: GET /api/v2/version's serverVersion, or
 #      /api/v0/swversion on a server older than that endpoint (check-site-version.sh)
@@ -128,7 +128,7 @@ else
 fi
 
 echo "== 4. NFS-mounting services must avoid k8s-in-01"
-for APP in rest data api submit sched; do
+for APP in rest rest-v0 rest-data data api submit sched; do   # api: prod's 8.1 line until the cutover (D-27)
 	NODE=$($K get pods -l "app=$APP" -o jsonpath='{.items[0].spec.nodeName}' 2>/dev/null || true)
 	[ -z "$NODE" ] && continue
 	if [ "$NODE" = "k8s-in-01" ]; then
