@@ -21,11 +21,18 @@ final class JsbmlLogLevel {
 	private JsbmlLogLevel() {
 	}
 
+	/** Set once log4j-core is found missing or not in use, so the failure is not raised again for every expression. */
+	private static volatile boolean unavailable = false;
+
 	static void quietAstNode() {
+		if (unavailable) {
+			return;
+		}
 		try {
 			Log4jCore.quietAstNode();
 		} catch (LinkageError | ClassCastException e) {
-			// log4j-core absent, or not the LogManager's backend: nothing to set here
+			// log4j-core absent, or not the LogManager's backend: nothing to set here, now or later
+			unavailable = true;
 		}
 	}
 

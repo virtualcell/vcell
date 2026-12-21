@@ -65,7 +65,14 @@ public class V0ModelBrickResource {
 	public Response get(@QueryParam(BIOMODELID) String biomodelId, @QueryParam(MODELNAME) String modelName) {
 		BioModel bm;
 		if (biomodelId != null) {
-			bm = getBiomodel(new KeyValue(biomodelId));
+			KeyValue bmKey;
+			try {
+				bmKey = new KeyValue(biomodelId);
+			} catch (NumberFormatException e) {
+				// as vcell-api: a failure reading the BioModel, written by the v0 status body
+				throw V0Error.internal("invalid " + BIOMODELID + " '" + biomodelId + "'", e);
+			}
+			bm = getBiomodel(bmKey);
 		} else if (modelName != null) {
 			bm = getBiomodel(modelName);
 		} else {

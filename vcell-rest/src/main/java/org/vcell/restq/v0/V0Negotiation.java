@@ -49,7 +49,7 @@ public final class V0Negotiation {
 			double quality = 1.0;
 			for (int i = 1; i < fields.length; i++) {
 				String parameter = fields[i].trim();
-				if (parameter.startsWith("q=")) {
+				if (parameter.length() > 1 && Character.toLowerCase(parameter.charAt(0)) == 'q' && parameter.charAt(1) == '=') {   // q or Q
 					try {
 						quality = Double.parseDouble(parameter.substring(2).trim());
 					} catch (NumberFormatException e) {
