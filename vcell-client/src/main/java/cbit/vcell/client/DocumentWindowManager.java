@@ -380,11 +380,59 @@ public void showVersionHistory() {
 					org.vcell.client.logicalwindow.LWNamespace.findLWOwner(DocumentWindowManager.this.getComponent()), document.getName(), entries,
 					entry -> requestManager.openVersion(entry, DocumentWindowManager.this),
 					entry -> requestManager.compareVersionWithWindow(entry, DocumentWindowManager.this),
+					DocumentWindowManager.this.savedVersionActions(requestManager),
 					(String) hashTable.get(noteKey));
 			dialog.setVisible(true);
 		}
 	};
 	ClientTaskDispatcher.dispatch(this.getComponent(), new Hashtable<>(), new AsynchClientTask[] {listTask, showTask});
+}
+
+/**
+ * Which saved version the window's edits are based on, for its title: "Latest" when it is the newest of its model's
+ * versions (by key), else its name in quotes, else null (a record version; the title shows its date). From the cached
+ * version lists: a title needn't wait for the server.
+ */
+public String baseVersionLabel() {
+	org.vcell.util.document.Version version = this.getVCDocument().getVersion();
+	if (null == version || null == version.getBranchID()) return null;
+	java.math.BigDecimal key = new java.math.BigDecimal(version.getVersionKey().toString());
+	java.math.BigDecimal latestKey = null;
+	String givenName = null;
+	try {
+		for (VCDocumentInfo savedVersion : this.savedVersionsOf(version.getBranchID())) {
+			java.math.BigDecimal savedKey = new java.math.BigDecimal(savedVersion.getVersion().getVersionKey().toString());
+			if (null == latestKey || 0 < savedKey.compareTo(latestKey)) latestKey = savedKey;
+			if (0 == savedKey.compareTo(key)) givenName = savedVersion.getGivenName();
+		}
+	} catch (RuntimeException | org.vcell.util.DataAccessException notListed) {
+		return null;
+	}
+	if (null != latestKey && 0 == latestKey.compareTo(key)) return "Latest";
+	return null == givenName ? null : "\u201C" + givenName + "\u201D";
+}
+
+// Version History's Rename, Remove Name and Delete, for the user's own versions that are neither archived nor published
+private cbit.vcell.client.desktop.VersionHistoryDialog.SavedVersionActions savedVersionActions(ClientRequestManager requestManager) {
+	return new cbit.vcell.client.desktop.VersionHistoryDialog.SavedVersionActions() {
+		@Override
+		public boolean canChange(VCDocumentInfo saved) {
+			org.vcell.util.document.Version version = saved.getVersion();
+			org.vcell.util.document.User user = requestManager.getDocumentManager().getUser();
+			if (null == user || !version.getOwner().compareEqual(user)) return false;
+			return version.getFlag().compareEqual(org.vcell.util.document.VersionFlag.Current);
+		}
+
+		@Override
+		public void rename(VCDocumentInfo saved, String name, java.util.function.Consumer<VCDocumentInfo> done) {
+			requestManager.renameVersion(saved, name, DocumentWindowManager.this, done);
+		}
+
+		@Override
+		public void delete(VCDocumentInfo saved, Runnable done) {
+			requestManager.deleteVersion(saved, DocumentWindowManager.this, done);
+		}
+	};
 }
 
 // adds the database's versions of this document to entries (version: the one in this window); returns why they could

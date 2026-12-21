@@ -4125,6 +4125,56 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 		this.openDocument(entry.saved(), requester, true);
 	}
 
+	/**
+	 * Names a saved version, renames it, or (name null) removes its name, in the background; then done gets the
+	 * version as it now is, on the Swing thread. A refusal is shown over the requester's window.
+	 */
+	public void renameVersion(VCDocumentInfo saved, String name, DocumentWindowManager requester, java.util.function.Consumer<VCDocumentInfo> done) {
+		final String renamedKey = "renamedVersion";
+		AsynchClientTask renameTask = new AsynchClientTask(null == name ? "Removing the version's name" : "Naming the version",
+				AsynchClientTask.TASKTYPE_NONSWING_BLOCKING) {
+			@Override
+			public void run(Hashtable<String, Object> hashTable) throws Exception {
+				hashTable.put(renamedKey, ClientRequestManager.this.getDocumentManager().nameVersion(saved, name));
+			}
+		};
+		AsynchClientTask doneTask = new AsynchClientTask("Showing the version", AsynchClientTask.TASKTYPE_SWING_BLOCKING) {
+			@Override
+			public void run(Hashtable<String, Object> hashTable) {
+				done.accept((VCDocumentInfo) hashTable.get(renamedKey));
+				ClientRequestManager.this.getMdiManager().setCanonicalTitle(requester.getManagerID()); // it may name the window's version
+			}
+		};
+		ClientTaskDispatcher.dispatch(requester.getComponent(), new Hashtable<>(), new AsynchClientTask[] { renameTask, doneTask }, false);
+	}
+
+	/**
+	 * Deletes a saved version from Version History, asked there already; then done runs on the Swing thread. Refuses
+	 * a version open in a window, as deleteDocument does.
+	 */
+	public void deleteVersion(VCDocumentInfo saved, DocumentWindowManager requester, Runnable done) {
+		if (this.getMdiManager().haveWindow(saved.getVersion().getVersionKey().toString())) {
+			PopupGenerator.showErrorDialog(requester, "This version is open in a window: close it first, then delete it.");
+			return;
+		}
+		AsynchClientTask deleteTask = new AsynchClientTask("Deleting the version", AsynchClientTask.TASKTYPE_NONSWING_BLOCKING) {
+			@Override
+			public void run(Hashtable<String, Object> hashTable) throws Exception {
+				if (saved instanceof BioModelInfo bioModelInfo) ClientRequestManager.this.getDocumentManager().delete(bioModelInfo);
+				else if (saved instanceof MathModelInfo mathModelInfo) ClientRequestManager.this.getDocumentManager().delete(mathModelInfo);
+				else throw new IllegalArgumentException("Version History has no " + saved.getClass().getSimpleName());
+			}
+		};
+		AsynchClientTask doneTask = new AsynchClientTask("Updating Version History", AsynchClientTask.TASKTYPE_SWING_BLOCKING) {
+			@Override
+			public void run(Hashtable<String, Object> hashTable) {
+				done.run();
+				ClientRequestManager.this.getMdiManager().setCanonicalTitle(requester.getManagerID()); // Latest may have moved
+			}
+		};
+		ClientTaskDispatcher.dispatch(requester.getComponent(), new Hashtable<>(), new AsynchClientTask[] { deleteTask, doneTask }, false);
+	}
+
 	/** Shows how a version from a model's Version History differs from the model in its window. */
 	public void compareVersionWithWindow(VersionHistoryDialog.Entry entry, DocumentWindowManager windowManager) {
 		final String diffKey = "versionDiff";
