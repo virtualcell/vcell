@@ -2479,12 +2479,15 @@ public abstract class DbDriver {
 
     private void insertSoftwareVersion(Connection con, KeyValue versionKey) throws SQLException{
         //
-        //Insert Software Version
+        //Insert Software Version; givenName is bound (null until a save sends a name)
         //
         String sql = "INSERT INTO " + SoftwareVersionTable.table.getTableName() + " " +
                 SoftwareVersionTable.table.getSQLColumnList() +
-                " VALUES " + SoftwareVersionTable.table.getSQLValueList(versionKey, keyFactory);
-        int changed = updateCleanSQL(con, sql);
+                " VALUES " + SoftwareVersionTable.table.getSQLValueList(versionKey, this.keyFactory);
+        try (PreparedStatement statement = con.prepareStatement(sql)) {
+            SoftwareVersionTable.bindGivenName(statement, 1, null, this.dbSyntax);
+            statement.executeUpdate();
+        }
     }
 
 

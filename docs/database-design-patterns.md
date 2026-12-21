@@ -2217,3 +2217,175 @@ SELECT t.table_name, t.num_rows, t.last_analyzed,
  ORDER BY t.table_name;
 EXIT
 ```
+
+### `vc_softwareversion.givenName`, named and record versions (#2541): **APPLIED 2026-12-18, as `nvarchar2(255)`**
+
+One nullable column on the row every save already writes for its new version, for the desktop's named and record
+versions ([#2541](https://github.com/virtualcell/vcell/issues/2541)). **A version is named when `givenName` is set and
+a record version when it is null**; there is no separate kind. The name can change after the save: a version can be
+named, renamed, or have its name removed (making it a record version). Java definition:
+`cbit.vcell.modeldb.SoftwareVersionTable` (`givenName`, `getSQLValueList`, `getSQLGivenNameUpdate`, `bindGivenName`;
+`cbit.sql.Field.SQLDataType.nvarchar2_255`); written by `DbDriver.insertSoftwareVersion`, a prepared statement that
+binds the name (null until a save sends one); read with every version's info through the
+existing `LEFT OUTER JOIN` on `vc_softwareversion`. `init.sql` updated.
+
+- `givenName nvarchar2(255)`: the name a user gave the version. **Unicode:** the shared database's character set is
+  WE8MSWIN1252, so a `varchar2` silently loses any character outside Windows-1252, and a version name is free text.
+  `nvarchar2` uses the national character set (AL16UTF16: 255 UTF-16 units, 510 bytes); PostgreSQL keeps
+  `varchar(255)`, already Unicode (255 characters). The name is always **bound**, never put into the SQL
+  (`SoftwareVersionTable.bindGivenName`): on Oracle with `setNString`, because `setString` converts through the
+  database character set and loses the same characters; PostgreSQL's driver has no `setNString`. Not escaped with
+  `TokenMangler` as other names are: stored as typed. Null for a record version,
+  for every version saved before this, and for versionables other than BioModels and MathModels. A blank name is
+  written as null, so it is a record version on both databases (Oracle stores `''` as null; PostgreSQL does not).
+
+Decided with the lead architect (2026-12-17), after his question on #2542 about this table's purpose and mutability:
+- **This table may be repurposed** to hold per-version facts beyond the software version, `givenName` among them,
+  though it was made to record only the VCell software version. Its rows become **mutable** in `givenName` only;
+  `softwareVersion` stays as written at the save.
+- **Only the server's version is recorded.** `softwareVersion` is the server's (`vcell.softwareVersion` on the pod),
+  and that is the version that matters to the database: no client-version column. (An earlier draft of this entry had
+  one, and a `versionKind` column; both are gone.)
+- **Named versus record is whether there is a name**, so naming, renaming and removing a name are one `UPDATE`.
+- **Versions saved before names are kept at read time, not filled** (decided 2026-12-18). Under the rule before names
+  a plain Save deleted the previous version, so every version still stored was kept on purpose or is its model's
+  latest. Rather than write a generated name onto every one (a bulk update of a live table, plus a second run after
+  the cutover, and names nobody chose), readers treat a version whose key is below the first key the release with
+  names issues as kept: never pruned, and shown without a name. Keys only rise (one `newSeq` sequence), so one number,
+  recorded at that release, marks the boundary.
+
+Why this table: the row is one per version (`versionableRef` is `UNIQUE`), written in the save's transaction, already
+joined by every info read, and deleted with its version by every release's delete
+(`DbDriver.deleteVersionableInit`), prod's included. `vcell_role` already has `UPDATE` on it, so renaming needs no
+grant. A version saved before 2005 has no row here: renaming it changes nothing (`getSQLGivenNameUpdate` updates no
+row), and the caller decides what that means.
+
+Additive (rule 1): a new nullable column, no default, no constraint. Prod's release names its columns in its `INSERT`
+and `SELECT`s, so it never reads or writes it (rule 2), and never `UPDATE`s this table; its rows get null, and those saved before the release with names are kept by the key rule above. `db-compare-schema` run with prod's release lists it as "found database column not in VCell
+Software", informational only. No index: nothing filters on it in SQL yet (a model's versions are found by branch,
+and the name is read with them). `CompareDatabaseSchema` compares only `VARCHAR…` types to each other, so
+`NVARCHAR2` on both sides passes. On 19c, adding a nullable column with no default is a metadata-only change: no
+rewrite and no rows touched, so it takes no long lock. **Apply before any image that writes it reaches a site:** from
+this change on, `INSERT INTO vc_softwareversion` names the column, so a server image with it fails every save on a
+database without it.
+
+Test: `SoftwareVersionGivenNameSqlTest` (Oracle_IT, Oracle and PostgreSQL): the table as `SoftwareVersionTable`
+creates it, a release-without-the-column insert beside it, named, record and blank-named rows, every name bound with
+`bindGivenName`; 255 letters, 128 two-byte letters, and a name outside Windows-1252 read back unchanged; naming a record version (one prod's release saved
+included), renaming, removing a name (null or blank), renaming a version with no row (no row changed), and the delete.
+
+**Applied** by the lead architect on 2026-12-18, 18:40 UTC, as SYSDBA in the `oracle-database` container on
+ORCLPDB1, as `nvarchar2(255)` (the script below, with that type on its `EXECUTE IMMEDIATE` line); post-check `GIVENNAME
+NVARCHAR2 510 Y`, the table `VALID`, its four grants to `VCELL_ROLE` unchanged. The fill once proposed here was not
+run, and is dropped (above).
+
+The rehearsal below ran the script with `varchar2(255)`; the type is the only difference. `SoftwareVersionGivenNameSqlTest`
+covers `nvarchar2` on Oracle (a name outside Windows-1252, and 128 two-byte letters, read back unchanged), but its
+container's database is AL32UTF8, so it can't show what `setString` would lose on WE8MSWIN1252: after merge, a named
+save on dev should read such a name back unchanged.
+
+Rehearsed 2026-12-17 on `gvenzl/oracle-free:23-slim-faststart` (banner: Oracle AI Database 26ai Free Release
+23.26.4.0.0) as SYSDBA with `FREEPDB1`, running the two scripts below copied verbatim from this entry: a stand-in
+`VCELL.vc_softwareversion` in prod's shape (`id`, `versionableRef UNIQUE NOT NULL`, `softwareVersion varchar2(64) NOT
+NULL`) holding two rows, `SELECT, INSERT, UPDATE, DELETE` to `vcell_role`, and a `vcell_service` holding only that role,
+with the README's logon trigger. Free 23 has Enterprise features, so it cannot show an SE2-only failure; the script uses
+only `ALTER TABLE ... ADD` / `SET UNUSED` and PL/SQL valid on 19c.
+- **Apply**, exit 0: added `GIVENNAME VARCHAR2(255)`, nullable, after the three existing columns; the table `VALID`;
+  its four grants to `VCELL_ROLE` unchanged.
+- **Re-apply**, exit 0: skipped it.
+- **As `vcell_service`** (session user `VCELL_SERVICE`, current schema `VCELL`), unqualified names: prod's three-column
+  insert (`givenName` null); four-column inserts for a named version (name with an escaped apostrophe) and a record
+  version; naming a row prod's release wrote, renaming the named version, removing a name, naming the record version;
+  a 256-byte name refused (ORA-12899, actual 512); the rows read back; deletes by `versionableRef`, as
+  `DbDriver.deleteVersionableInit` makes them, removed the rows with their names.
+- **Undo**, exit 0: set it unused, 0 remaining; the table back to its three columns with every row kept, and prod's
+  three-column insert and delete still worked. **Undo again**, exit 0: `absent`.
+- **Apply after the undo**, exit 0: added it again (the unused column doesn't block its name); `vcell_service` passed
+  the same checks; the final undo set it unused.
+- A run with a PDB that doesn't exist stopped at the first statement (ORA-65011), exit 1.
+
+Run as SYSDBA inside the `oracle-database` container (rule 4):
+`sudo docker exec -it oracle-database sqlplus / as sysdba @/tmp/vc_softwareversion_givenname_apply_sysdba.sql ORCLPDB1`
+
+```sql
+-- vc_softwareversion.givenName: named and record versions (#2541) on the shared VCELL schema.
+-- Run as SYSDBA inside the oracle-database container:  sqlplus / as sysdba @/tmp/vc_softwareversion_givenname_apply_sysdba.sql ORCLPDB1
+-- (rehearsal: FREEPDB1). docs/database-design-patterns.md, "Shared database", rule 4.
+-- Adds one nullable column, no default: on 19c a metadata-only change, no table rewrite, no rows touched.
+-- Re-runnable: the column is added only if absent (by owner VCELL, table and column name). The table's existing
+-- grants to vcell_role (SELECT, INSERT, UPDATE, DELETE) cover it, so there is no GRANT.
+WHENEVER SQLERROR EXIT FAILURE ROLLBACK
+SET LINESIZE 200
+ALTER SESSION SET CONTAINER = &1;
+SET SERVEROUTPUT ON
+-- Edition and version (read-only)
+COLUMN banner FORMAT A100
+SELECT banner FROM v$version;
+
+-- Pre-check (read-only): the table's columns before
+COLUMN column_name FORMAT A24
+COLUMN data_type FORMAT A10
+COLUMN nullable FORMAT A8
+SELECT column_name, data_type, data_length, nullable FROM dba_tab_columns
+ WHERE owner = 'VCELL' AND table_name = 'VC_SOFTWAREVERSION' ORDER BY column_id;
+
+DECLARE
+  n INTEGER;
+BEGIN
+  SELECT COUNT(*) INTO n FROM dba_tab_columns
+   WHERE owner = 'VCELL' AND table_name = 'VC_SOFTWAREVERSION' AND column_name = 'GIVENNAME';
+  IF n > 0 THEN
+    DBMS_OUTPUT.PUT_LINE('skipped GIVENNAME: it already exists');
+  ELSE
+    EXECUTE IMMEDIATE 'ALTER TABLE VCELL.vc_softwareversion ADD (givenName nvarchar2(255))';
+    DBMS_OUTPUT.PUT_LINE('added GIVENNAME');
+  END IF;
+END;
+/
+
+-- Post-check (read-only): the columns after, and the table still VALID with its grants
+SELECT column_name, data_type, data_length, nullable FROM dba_tab_columns
+ WHERE owner = 'VCELL' AND table_name = 'VC_SOFTWAREVERSION' ORDER BY column_id;
+COLUMN object_name FORMAT A20
+COLUMN status FORMAT A8
+SELECT object_name, status FROM dba_objects
+ WHERE owner = 'VCELL' AND object_name = 'VC_SOFTWAREVERSION' AND object_type = 'TABLE';
+COLUMN grantee FORMAT A12
+COLUMN privilege FORMAT A10
+SELECT grantee, privilege FROM dba_tab_privs
+ WHERE owner = 'VCELL' AND table_name = 'VC_SOFTWAREVERSION' ORDER BY grantee, privilege;
+EXIT
+```
+
+Undo (`vc_softwareversion_givenname_undo_sysdba.sql`, same route), only before any image that writes the column
+reaches a site.
+
+```sql
+-- Undo of vc_softwareversion_givenname_apply_sysdba.sql, as SYSDBA:
+--   sqlplus / as sysdba @/tmp/vc_softwareversion_givenname_undo_sysdba.sql ORCLPDB1   (rehearsal: FREEPDB1)
+-- Only before any image that writes the column reaches a site.
+-- SET UNUSED, not DROP COLUMN: a metadata-only change, where DROP COLUMN would rewrite every row of a table with one
+-- row per saved version. The column becomes invisible and its name free; its space is reclaimed only by a later
+-- ALTER TABLE ... DROP UNUSED COLUMNS at a quiet time, which nothing here needs.
+-- Only if present; run again, it reports it absent.
+WHENEVER SQLERROR EXIT FAILURE ROLLBACK
+ALTER SESSION SET CONTAINER = &1;
+SET SERVEROUTPUT ON
+DECLARE
+  n INTEGER;
+BEGIN
+  SELECT COUNT(*) INTO n FROM dba_tab_columns
+   WHERE owner = 'VCELL' AND table_name = 'VC_SOFTWAREVERSION' AND column_name = 'GIVENNAME';
+  IF n > 0 THEN
+    EXECUTE IMMEDIATE 'ALTER TABLE VCELL.vc_softwareversion SET UNUSED (givenName)';
+    DBMS_OUTPUT.PUT_LINE('set unused GIVENNAME');
+  ELSE
+    DBMS_OUTPUT.PUT_LINE('absent GIVENNAME');
+  END IF;
+END;
+/
+-- Post-check (read-only): the column is gone
+SELECT COUNT(*) AS remaining FROM dba_tab_columns
+ WHERE owner = 'VCELL' AND table_name = 'VC_SOFTWAREVERSION' AND column_name = 'GIVENNAME';
+EXIT
+```
