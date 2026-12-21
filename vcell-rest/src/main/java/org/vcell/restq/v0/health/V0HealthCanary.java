@@ -17,6 +17,7 @@ import cbit.vcell.solver.VCSimulationDataIdentifier;
 import cbit.vcell.solver.VCSimulationIdentifier;
 import cbit.vcell.xml.XMLSource;
 import cbit.vcell.xml.XmlHelper;
+import io.quarkus.runtime.ShutdownEvent;
 import io.quarkus.runtime.StartupEvent;
 import io.quarkus.scheduler.Scheduled;
 import io.quarkus.scheduler.ScheduledExecution;
@@ -31,6 +32,7 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.vcell.restq.db.AgroalConnectionFactory;
 import org.vcell.util.BigString;
 import org.vcell.util.ObjectNotFoundException;
+import org.vcell.util.document.BioModelInfo;
 import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.User;
 
@@ -44,6 +46,8 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * The {@code /api/v0/health} simulation canary, ported from vcell-api's {@code HealthService} (#2658 step 3). Every
@@ -84,6 +88,12 @@ public class V0HealthCanary {
 	static final long SIMULATION_LOOP_SLEEP = 5 * 60 * 1000;
 	/** How often an attempt reads its run request and its simulation's status while it waits. */
 	static final long POLL_INTERVAL = 1000;
+	/** Events kept: the last 24 hours (see {@link #addHealthEvent}). */
+	static final long EVENT_RETENTION_MS = 24 * 60 * 60 * 1000L;
+	/** The canary's model names: {@code test_<save time in ms>}. */
+	static final Pattern CANARY_MODEL_NAME = Pattern.compile("test_(\\d{10,})");
+	/** Beyond an attempt's longest life (timeout + stop wait), before a leftover canary model counts as stale. */
+	static final long STALE_MARGIN_MS = 2 * 60 * 1000L;
 
 	public enum HealthEventType {
 		RUNSIM_START,
@@ -143,7 +153,7 @@ public class V0HealthCanary {
 
 		@Override
 		public boolean test(ScheduledExecution execution) {
-			return !canary.enabled;
+			return !canary.enabled || canary.stopping;
 		}
 	}
 
@@ -168,6 +178,13 @@ public class V0HealthCanary {
 	final Map<Long, SimRunRequest> startRequests = new ConcurrentHashMap<>();
 	final Set<Long> finishedAttempts = ConcurrentHashMap.newKeySet();
 
+	/**
+	 * Set when the application shuts down (or an attempt is interrupted): an attempt stops waiting at once, records its
+	 * STOP without waiting for sched to carry it out, and still deletes its model, so shutdown is bounded by a few
+	 * database calls rather than the 60 s stop wait, inside the pod's termination grace period.
+	 */
+	volatile boolean stopping;
+
 	private DatabaseServerImpl databaseServer;
 	private AdminDBTopLevel adminDBTopLevel;
 	private SimulationDatabaseDirect simulationDatabaseDirect;
@@ -182,6 +199,10 @@ public class V0HealthCanary {
 			lg.info("health canary DISABLED on this deployment ({}!=true); /api/v0/health answers Unknown here",
 					ENABLED_SETTING);
 		}
+	}
+
+	void onStop(@Observes ShutdownEvent event) {
+		stopping = true;
 	}
 
 	@Scheduled(identity = SCHEDULE_IDENTITY, every = "${vcell.health.canary.every:5m}",
@@ -238,11 +259,21 @@ public class V0HealthCanary {
 		addHealthEvent(new HealthEvent(now(), id, HealthEventType.RUNSIM_SUCCESS, "simulation success (" + id + ")"));
 	}
 
+	/**
+	 * Adds an event (newest first) and drops every event more than {@link #EVENT_RETENTION_MS} older than it, so the
+	 * history stays bounded (about 1,150 events a day otherwise; vcell-api never trimmed). 24 hours is well past what the
+	 * endpoint is used for: {@code check=sim} looks back 15 minutes and {@code check=all} defaults to two hours.
+	 */
 	void addHealthEvent(HealthEvent healthEvent) {
 		if (lg.isDebugEnabled()) {
 			lg.debug(healthEvent.toString());
 		}
 		healthEvents.addFirst(healthEvent);
+		long oldestKept = healthEvent.timestamp_MS - EVENT_RETENTION_MS;
+		HealthEvent oldest;
+		while ((oldest = healthEvents.peekLast()) != null && oldest.timestamp_MS < oldestKept) {
+			healthEvents.remove(oldest);
+		}
 	}
 
 	/** The events between the two times (inclusive), oldest first. */
@@ -273,8 +304,10 @@ public class V0HealthCanary {
 		long id = simStartEvent();
 		KeyValue savedBioModelKey = null;
 		VCSimulationIdentifier runningSimId = null;
+		boolean interrupted = false;
 		try {
 			init();
+			deleteStaleCanaryModels(user, now());
 			SavedCanary saved = saveCanaryModel(user);
 			savedBioModelKey = saved.bioModelKey();
 			KeyValue simKey = saved.simKey();
@@ -290,6 +323,9 @@ public class V0HealthCanary {
 			SimRunRequest decided = startRequest;
 			SimulationStatus simStatus = null;
 			while (true) {
+				if (stopping) {
+					throw new RuntimeException("the service is shutting down");
+				}
 				if ((now() - startTime_MS) > timeout_MS) {
 					throw new RuntimeException("simulation took longer than " + timeout_MS + " to complete"
 							+ (decided.state().isFinal() ? "" : " (its start request was never carried out by sched)"));
@@ -328,6 +364,11 @@ public class V0HealthCanary {
 
 		} catch (Throwable e) {
 
+			if (e instanceof InterruptedException) {
+				// the scheduler's thread is being stopped: clean up without waiting, and keep the interrupt
+				interrupted = true;
+				Thread.currentThread().interrupt();
+			}
 			simFailed(id, e.getMessage());
 
 		} finally {
@@ -335,7 +376,7 @@ public class V0HealthCanary {
 			try {
 				if (runningSimId != null) {
 					try {
-						requestStop(runningSimId.getSimulationKey(), user);
+						requestStop(runningSimId.getSimulationKey(), user, !(interrupted || stopping));
 					} catch (Exception e) {
 						lg.error(e.getMessage(), e);
 					}
@@ -413,21 +454,54 @@ public class V0HealthCanary {
 	 * waits up to {@code vcell.health.canary.stop-wait} for sched to carry the stop out, so the model is not deleted
 	 * under a running job.
 	 */
-	void requestStop(KeyValue simKey, User user) throws Exception {
+	/**
+	 * Records a STOP for the run; when {@code wait}, waits up to {@code vcell.health.canary.stop-wait} for sched to carry
+	 * it out (vcell-api's 60 s). On shutdown or interruption there is no wait: sched still carries the STOP out later.
+	 */
+	void requestStop(KeyValue simKey, User user, boolean wait) throws Exception {
 		SimRunRequest stop = runRequestWriter.stopLatestRun(runRequestWriter.dataSimulationKey(simKey), user);
-		if (stop == null) {
+		if (stop == null || !wait) {
 			return;
 		}
 		long stopWait_MS = stopWait.toMillis();
 		long stopTime_MS = now();
 		SimRunRequest decided = stop;
-		while (decided != null && !decided.state().isFinal() && (now() - stopTime_MS) < stopWait_MS) {
+		while (decided != null && !decided.state().isFinal() && (now() - stopTime_MS) < stopWait_MS && !stopping) {
 			Thread.sleep(POLL_INTERVAL);
 			decided = runRequestWriter.getRunRequest(stop.id());
 		}
 		if (decided != null && !decided.state().isFinal()) {
 			lg.warn("canary: stop request {} of simulation {} not carried out within {} ms", stop.id(), simKey, stopWait_MS);
 		}
+	}
+
+	/**
+	 * Deletes the canary models {@code user} still owns from earlier attempts: models named {@code test_<ms>} saved more
+	 * than an attempt's longest life ago (timeout + stop wait + {@link #STALE_MARGIN_MS}). An attempt deletes its own
+	 * model, but one cut off by a pod's termination (or a database error during cleanup) leaves it; the next attempt,
+	 * on any replica, removes it here. A younger model may be another replica's attempt in flight, so it is left.
+	 * Returns how many were deleted.
+	 */
+	int deleteStaleCanaryModels(User user, long now_MS) throws Exception {
+		long staleBefore_MS = now_MS - (timeout.toMillis() + stopWait.toMillis() + STALE_MARGIN_MS);
+		int deleted = 0;
+		for (BioModelInfo info : databaseServer.getBioModelInfos(user, false)) {
+			if (info == null || info.getVersion() == null || !user.compareEqual(info.getVersion().getOwner())) {
+				continue;
+			}
+			Matcher m = CANARY_MODEL_NAME.matcher(info.getVersion().getName());
+			if (!m.matches() || Long.parseLong(m.group(1)) >= staleBefore_MS) {
+				continue;
+			}
+			try {
+				databaseServer.deleteBioModel(user, info.getVersion().getVersionKey());
+				deleted++;
+				lg.info("canary: deleted leftover canary model {} ({})", info.getVersion().getName(), info.getVersion().getVersionKey());
+			} catch (Exception e) {
+				lg.warn("canary: could not delete leftover canary model {}: {}", info.getVersion().getName(), e.getMessage());
+			}
+		}
+		return deleted;
 	}
 
 	/** Reads the run's time array, in-process (the canary's results are new, so on primary storage). */

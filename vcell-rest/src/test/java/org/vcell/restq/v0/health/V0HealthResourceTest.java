@@ -11,6 +11,7 @@ import org.vcell.restq.v0.health.V0HealthCanary.HealthEventType;
 
 import static io.restassured.RestAssured.given;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * {@code GET /api/v0/health} (#2658 step 3) answers as vcell-api's {@code HealthRestlet} did, byte for byte. The
@@ -40,6 +41,22 @@ public class V0HealthResourceTest {
 	private void attempt(long id, long start, long end, HealthEventType outcome, String message) {
 		canary.addHealthEvent(new HealthEvent(start, id, HealthEventType.RUNSIM_START, "starting simulation loop (" + id + ")"));
 		canary.addHealthEvent(new HealthEvent(end, id, outcome, message));
+	}
+
+	/** The history keeps the last 24 hours: each new event drops those more than a day older than it. */
+	@Test
+	public void eventsOlderThanADayAreDropped() {
+		long now = System.currentTimeMillis();
+		long day = V0HealthCanary.EVENT_RETENTION_MS;
+		attempt(1, now - day - 60_000, now - day - 50_000, HealthEventType.RUNSIM_SUCCESS, "simulation success (1)");
+		attempt(2, now - day + 60_000, now - day + 70_000, HealthEventType.RUNSIM_SUCCESS, "simulation success (2)");
+		assertEquals(4, canary.healthEvents.size(), "nothing is a day older than the newest event yet");
+		attempt(3, now - 10_000, now, HealthEventType.RUNSIM_SUCCESS, "simulation success (3)");
+		assertEquals(4, canary.healthEvents.size(), "attempt 1 dropped: " + canary.healthEvents);
+		for (HealthEvent event : canary.healthEvents) {
+			assertTrue(event.transactionId != 1, "attempt 1 dropped: " + event);
+		}
+		assertEquals(4, canary.query(0, Long.MAX_VALUE).length);
 	}
 
 	@Test
