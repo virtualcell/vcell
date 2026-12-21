@@ -14,7 +14,33 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+## [8.3.21.01] - 2026-12-21
+
+**Highlights.** vcell-rest can now serve the public `/api/v0` routes (model pages and downloads, publications,
+simulation status and health) at the same URLs, so vcell-api can be retired in January (#2658). This release turns
+them on for dev only. The FEniCSx solver now refuses a simulation with microscope post-processing (convolutions,
+projections, a measured point spread function), which only the finite-volume solvers compute, and says so.
+
+### Added
+- **vcell-rest serves `/api/v0`** (#2658), the same URLs and responses as vcell-api, hidden from `openapi.yaml`:
+  - JSON reads and downloads: `/biomodel` (list and one), `.vcml`, `.sbml`, `.bngl`, `/diagram`,
+    `/biomodel/{id}/simulation/{simId}`, `/modelbrick`, `/publication`, `/simstatus`, `/simtask`, `/simdata`.
+    `.omex` answers `501`, as before. JSON unless the client prefers `text/html`, which gets the page.
+  - `/health` (`check=sim`, `check=all`), with its canary simulation as a scheduled job, **off unless
+    `VCELL_HEALTH_CANARY_ENABLED=true`**. Set it on `rest` only (never `rest-data`), in the same change that scales
+    `api` to 0. Each attempt first deletes the canary account's own stale `test_*` models.
+  - `/swversion`, `/api/v0/swversion`, `/api/v0`: the software version, as before.
+  - `410 Gone`, with the replacement named, for the routes not ported: simulation start, stop and save; the legacy
+    sign-in routes (`login`, `loginform`, `logout`, `registrationform`, `newuser`, `newuserverify`, `lostpassword`,
+    `access_token`, `auth/user`); `webapp`, `scripts`, `admin/jobs`, `admin/stats`, `n5data`.
+  - Sign-in is the usual Auth0 token; the legacy v0 token is not accepted (it gets `401`, or the `410` on a gone
+    route). `maxRows` is capped at 1000. The model conversions, VCML, simulation, `/modelbrick` and data values count
+    as heavy routes under the anonymous limits.
+  - **Deployment:** a site serves these only once its Ingress sends `/api/v0/` and `/swversion` to vcell-rest.
+
 ### Changed
+- The FEniCSx solver refuses a simulation whose math has data generators (convolutions, projections) or `vcConv`,
+  with a message naming them (#2651, #2650).
 - vcell-api no longer requires `vcell.simdataCacheSize` (`VCELL_SIMDATACACHESIZE`) at startup. Its in-process
   results reader uses a fixed 500 KB cache and never read the setting. Found by review round 13.
 
