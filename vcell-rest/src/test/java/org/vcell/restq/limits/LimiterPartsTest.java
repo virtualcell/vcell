@@ -57,7 +57,12 @@ public class LimiterPartsTest {
         assertEquals(10, RouteWeights.weight("GET", "/api/v0/biomodel/{biomodelid}/biomodel.bngl"));
         assertEquals(10, RouteWeights.weight("GET", "/api/v0/biomodel/{biomodelid}/biomodel.omex"));
         assertEquals(10, RouteWeights.weight("GET", "/api/v0/biomodel/{biomodelid}/diagram"));
+        assertEquals(10, RouteWeights.weight("GET", "/api/v0/biomodel/{biomodelid}/biomodel.vcml"));
+        assertEquals(10, RouteWeights.weight("GET", "/api/v0/biomodel/{biomodelid}/simulation/{simulationid}"));
+        assertEquals(10, RouteWeights.weight("GET", "/api/v0/modelbrick"));
+        assertEquals(10, RouteWeights.weight("GET", "/api/v0/simdata/{simdataid}/jobindex/{jobindex}"));
         assertEquals(1, RouteWeights.weight("GET", "/api/v0/biomodel/{biomodelid}"));
+        assertEquals(1, RouteWeights.weight("GET", "/api/v0/simdata/{simdataid}"));
         assertEquals(10, RouteWeights.weight("POST", "/api/v1/solver/getFVSolverInput"));
         assertEquals(10, RouteWeights.weight("POST", "/api/v1/solver/getFVSolverInputFromVCML"));
         // each error report is an email to VCell support (CD-118)

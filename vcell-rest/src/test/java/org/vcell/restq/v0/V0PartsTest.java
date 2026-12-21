@@ -4,6 +4,7 @@ import org.joda.time.DateTime;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.vcell.restq.v0.rep.PublicationRepresentation;
+import org.vcell.util.document.KeyValue;
 
 import java.util.Date;
 import java.util.Map;
@@ -58,6 +59,8 @@ public class V0PartsTest {
 		assertTrue(V0Negotiation.prefersHtml("text/*"));
 		assertTrue(V0Negotiation.prefersHtml("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"));
 		assertTrue(V0Negotiation.prefersHtml("application/json;q=0.5, text/html"));
+		assertTrue(V0Negotiation.prefersHtml("application/json;Q=0.5, text/html"));   // the parameter name is case-insensitive
+		assertFalse(V0Negotiation.prefersHtml("text/html;Q=0.5, application/json"));
 	}
 
 	@Test
@@ -72,6 +75,49 @@ public class V0PartsTest {
 		assertFalse(query.booleanValue("no", true));
 		assertTrue(query.booleanValue("empty", true));
 		assertFalse(query.booleanValue("absent", false));
+	}
+
+	@Test
+	public void maxRows_defaultAndCap() {
+		assertEquals(10, V0DatabaseService.maxRows(null));
+		assertEquals(10, V0DatabaseService.maxRows(0L));     // not unlimited
+		assertEquals(10, V0DatabaseService.maxRows(-5L));
+		assertEquals(25, V0DatabaseService.maxRows(25L));
+		assertEquals(1000, V0DatabaseService.maxRows(1000L)); // what vcell-ai asks for
+		assertEquals(1000, V0DatabaseService.maxRows(1_000_000L));
+	}
+
+	@Test
+	public void lru_isBounded() {
+		V0Lru<Integer, String> lru = new V0Lru<>(3);
+		for (int i = 0; i < 10; i++) {
+			lru.put(i, "v" + i);
+		}
+		assertEquals(3, lru.size());
+		assertNull(lru.get(0));
+		assertEquals("v9", lru.get(9));
+	}
+
+	@Test
+	public void simulationOfBioModel() {
+		KeyValue[] simKeys = {new KeyValue("21"), new KeyValue("22")};
+		KeyValue[] applicationKeys = {new KeyValue("11")};
+		cbit.vcell.modeldb.BioModelRep rep = new cbit.vcell.modeldb.BioModelRep(new KeyValue("1"), "m", 0, 0, null,
+				new Date(), null, null, null, new org.vcell.util.document.User("o", new KeyValue("3")), simKeys, applicationKeys);
+		assertTrue(V0DatabaseService.isSimulationOf(rep, new KeyValue("22")));
+		assertFalse(V0DatabaseService.isSimulationOf(rep, new KeyValue("23")));
+		assertFalse(V0DatabaseService.isSimulationOf(rep, new KeyValue("11")));   // an application, not a simulation
+	}
+
+	/** No v0 class at bare /api/v0: RESTEasy Reactive would route /api/v0 and /api/v0/swversion to it (#2660). */
+	@Test
+	public void noClassAtBareV0() {
+		for (Class<?> resource : new Class<?>[]{V0BioModelResource.class, V0PublicationResource.class,
+				V0SimulationStatusResource.class, V0SimulationTasksResource.class, V0SimDataResource.class,
+				V0ModelBrickResource.class}) {
+			String path = resource.getAnnotation(jakarta.ws.rs.Path.class).value();
+			assertTrue(path.startsWith("/api/v0/") && path.length() > "/api/v0/".length(), resource + " " + path);
+		}
 	}
 
 	/** vcell-api's VCellStatusService body, as captured from dev. */

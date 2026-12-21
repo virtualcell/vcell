@@ -21,6 +21,7 @@ import org.vcell.restclient.ApiClient;
 import org.vcell.restq.TestEndpointUtils;
 import org.vcell.restq.config.CDIVCellConfigProvider;
 import org.vcell.restq.db.AgroalConnectionFactory;
+import org.vcell.restq.v2.simulations.SimulationJobRows;
 import org.vcell.util.BigString;
 import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.VersionableType;
@@ -54,11 +55,13 @@ public class V0ReadsTest {
 		PropertyLoader.setConfigProvider(new CDIVCellConfigProvider());
 	}
 
-	/** alice signs in as vcellNagios, who owns one private BioModel. */
+	/** alice signs in as vcellNagios, who owns one private BioModel; bob signs in as Administrator, who does not. */
 	@BeforeEach
 	public void saveBioModel() throws Exception {
 		ApiClient alice = TestEndpointUtils.createAuthenticatedAPIClient(keycloakClient, testPort, TestEndpointUtils.TestOIDCUsers.alice);
 		TestEndpointUtils.mapApiClientToNagios(alice);
+		ApiClient bob = TestEndpointUtils.createAuthenticatedAPIClient(keycloakClient, testPort, TestEndpointUtils.TestOIDCUsers.bob);
+		TestEndpointUtils.mapApiClientToAdmin(bob);
 		DatabaseServerImpl db = new DatabaseServerImpl(agroalConnectionFactory, agroalConnectionFactory.getKeyFactory());
 		String vcml = TestEndpointUtils.getResourceString("/TestVCML.vcml");
 		BigString saved = db.saveBioModel(TestEndpointUtils.vcellNagiosUser, new BigString(vcml), null);
@@ -83,6 +86,11 @@ public class V0ReadsTest {
 
 	private Response owner(String path) {
 		return given().auth().oauth2(aliceToken()).when().get(path);
+	}
+
+	/** bob, signed in as Administrator: not the owner of the fixture BioModel. */
+	private Response nonOwner(String path) {
+		return given().auth().oauth2(keycloakClient.getAccessToken("bob")).when().get(path);
 	}
 
 	private void makePublic() throws Exception {
@@ -279,16 +287,100 @@ public class V0ReadsTest {
 
 	// ---------------------------------------------------------------- jobs
 
+	static final String ALL_TASKS = "?waiting=on&queued=on&dispatched=on&running=on&completed=on&failed=on&stopped=on&maxRows=100";
+
 	@Test
-	public void simStatusAndTasks_anonymousEmpty_ownerJson() {
-		for (String path : new String[]{"/api/v0/simstatus", "/api/v0/simtask"}) {
-			Response anon = anonymous(path);
-			assertEquals(200, anon.statusCode(), path + " " + anon.asString());
-			assertEquals("[]", anon.asString());
-			Response mine = owner(path + "?maxRows=5&completed=yes");
-			assertEquals(200, mine.statusCode(), path + " " + mine.asString());
-			assertTrue(JsonParser.parseString(mine.asString()).isJsonArray());
+	public void simTasks_eachCallerSeesOwnJobs() throws Exception {
+		SimulationJobRows rows = new SimulationJobRows(agroalConnectionFactory).create();
+		assertEquals("[]", anonymous("/api/v0/simtask" + ALL_TASKS).asString());
+
+		JsonArray mine = JsonParser.parseString(owner("/api/v0/simtask" + ALL_TASKS).asString()).getAsJsonArray();
+		assertEquals(5, mine.size(), mine.toString());   // vcellNagios's five jobs, none of the others'
+		java.util.Set<String> statuses = new java.util.HashSet<>();
+		for (com.google.gson.JsonElement element : mine) {
+			JsonObject task = element.getAsJsonObject();
+			assertEquals(rows.nagiosSim.toString(), task.get("simKey").getAsString(), task.toString());
+			assertEquals("vcellNagios", task.get("userName").getAsString());
+			assertEquals(TestEndpointUtils.userNagiosKey, task.get("userKey").getAsString());
+			assertTrue(java.util.Set.of(16, 32, 48).contains(task.get("taskId").getAsInt()), task.toString());
+			statuses.add(task.get("schedulerStatus").getAsString());
 		}
+		assertEquals(4, statuses.size(), statuses.toString());   // completed, running, queued, waiting
+
+		JsonArray bobs = JsonParser.parseString(nonOwner("/api/v0/simtask" + ALL_TASKS).asString()).getAsJsonArray();
+		assertEquals(1, bobs.size(), bobs.toString());
+		assertEquals(rows.adminSim.toString(), bobs.get(0).getAsJsonObject().get("simKey").getAsString());
+		assertEquals("Administrator", bobs.get(0).getAsJsonObject().get("userName").getAsString());
+
+		// maxRows=0 is the default page (10), not "no rows" or "every row"
+		assertEquals(5, JsonParser.parseString(owner("/api/v0/simtask" + ALL_TASKS.replace("maxRows=100", "maxRows=0")).asString())
+				.getAsJsonArray().size());
+	}
+
+	@Test
+	public void simStatus_eachCallerSeesOwnSimulations() throws Exception {
+		SimulationJobRows rows = new SimulationJobRows(agroalConnectionFactory).create();
+		String query = "?active=on&completed=on&failed=on&stopped=on&maxRows=100";
+		assertEquals("[]", anonymous("/api/v0/simstatus" + query).asString());
+
+		JsonArray mine = JsonParser.parseString(owner("/api/v0/simstatus" + query).asString()).getAsJsonArray();
+		assertEquals(1, mine.size(), mine.toString());   // one simulation, however many jobs
+		JsonObject status = mine.get(0).getAsJsonObject();
+		assertEquals(rows.nagiosSim.toString(), status.getAsJsonObject("simRep").get("key").getAsString(), status.toString());
+		assertEquals("vcellNagios", status.getAsJsonObject("simRep").get("ownerName").getAsString());
+		assertTrue(status.has("statusString") && status.has("bStatusActive"), status.toString());
+
+		JsonArray bobs = JsonParser.parseString(nonOwner("/api/v0/simstatus" + query).asString()).getAsJsonArray();
+		assertEquals(1, bobs.size(), bobs.toString());
+		assertEquals(rows.adminSim.toString(), bobs.get(0).getAsJsonObject().getAsJsonObject("simRep").get("key").getAsString());
+	}
+
+	// ---------------------------------------------------------------- a second signed-in user
+
+	@Test
+	public void privateModel_notVisibleToNonOwner_untilShared() throws Exception {
+		assertV0Error(nonOwner("/api/v0/biomodel/" + bmKey), 404, "biomodel not found");
+		assertFalse(nonOwner("/api/v0/biomodel?maxRows=100").asString().contains(bmKey.toString()));
+		Response vcml = nonOwner("/api/v0/biomodel/" + bmKey + "/biomodel.vcml");
+		assertTrue(vcml.statusCode() == 401 || vcml.statusCode() == 404, vcml.statusCode() + " " + vcml.asString());
+
+		new DatabaseServerImpl(agroalConnectionFactory, agroalConnectionFactory.getKeyFactory()).groupAddUser(
+				TestEndpointUtils.vcellNagiosUser, VersionableType.BioModelMetaData, bmKey, TestEndpointUtils.administratorUser.getName(), false);
+		Response shared = nonOwner("/api/v0/biomodel/" + bmKey);
+		assertEquals(200, shared.statusCode(), shared.asString());
+		assertTrue(nonOwner("/api/v0/biomodel?category=shared").asString().contains(bmKey.toString()));
+		assertEquals(200, nonOwner("/api/v0/biomodel/" + bmKey + "/biomodel.vcml").statusCode());
+		// still not public
+		assertV0Error(anonymous("/api/v0/biomodel/" + bmKey), 404, "biomodel not found");
+	}
+
+	/** The simulation route reads only the BioModel's own simulations. */
+	@Test
+	public void simulation_mustBelongToTheBioModel() throws Exception {
+		makePublic();
+		// another owner's private BioModel, and its simulation
+		DatabaseServerImpl db = new DatabaseServerImpl(agroalConnectionFactory, agroalConnectionFactory.getKeyFactory());
+		BioModel other = XmlHelper.XMLToBioModel(new XMLSource(db.saveBioModel(TestEndpointUtils.administratorUser,
+				new BigString(TestEndpointUtils.getResourceString("/TestVCML.vcml")), null).toString()));
+		KeyValue otherSim = other.getSimulations()[0].getVersion().getVersionKey();
+
+		String path = "/api/v0/biomodel/" + bmKey + "/simulation/" + otherSim;
+		assertV0Error(anonymous(path), 404, "simulation not found");
+		assertV0Error(owner(path), 404, "simulation not found");   // signed in, not the other simulation's owner
+		assertV0Error(anonymous("/api/v0/biomodel/" + bmKey + "/simulation/987654321"), 404, "simulation not found");
+		// negative control: the BioModel's own simulation is read
+		assertEquals(200, anonymous("/api/v0/biomodel/" + bmKey + "/simulation/" + simKey).statusCode());
+	}
+
+	@Test
+	public void list_maxRowsZero_isDefaultPage() throws Exception {
+		makePublic();
+		assertEquals(1, JsonParser.parseString(anonymous("/api/v0/biomodel?maxRows=0").asString()).getAsJsonArray().size());
+	}
+
+	@Test
+	public void modelBrick_malformedId_isV0Error() {
+		assertV0Error(anonymous("/api/v0/modelbrick?biomodelid=abc"), 500, "invalid biomodelid 'abc'");
 	}
 
 	@Test

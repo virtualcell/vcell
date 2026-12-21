@@ -53,7 +53,6 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Locale;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * The reads behind the ported {@code /api/v0} routes (#2658): vcell-api's {@code RestDatabaseService}, its read methods
@@ -125,14 +124,29 @@ public class V0DatabaseService {
 
 	private final DatabaseServerImpl databaseServerImpl;
 	private final SimulationDatabaseDirect simulationDatabaseDirect;
-	private final ConcurrentHashMap<KeyValue, SimContextRep> scMap = new ConcurrentHashMap<>();
-	private final ConcurrentHashMap<KeyValue, SimulationRep> simMap = new ConcurrentHashMap<>();
+	/** Rows the lists attach to every BioModel, bounded (see {@link V0Lru}); about a kilobyte each. */
+	static final int CACHE_ENTRIES = 5_000;
+	private final V0Lru<KeyValue, SimContextRep> scMap = new V0Lru<>(CACHE_ENTRIES);
+	private final V0Lru<KeyValue, SimulationRep> simMap = new V0Lru<>(CACHE_ENTRIES);
 	private volatile V0SimResultsReader simResultsReader;
 
 	@Inject
 	public V0DatabaseService(AgroalConnectionFactory connectionFactory) throws DataAccessException {
 		this.databaseServerImpl = new DatabaseServerImpl(connectionFactory, connectionFactory.getKeyFactory());
 		this.simulationDatabaseDirect = new SimulationDatabaseDirect(databaseServerImpl.getAdminDBTopLevel(), databaseServerImpl, false);
+	}
+
+	/** The default page of the lists, as in vcell-api. */
+	static final int DEFAULT_MAX_ROWS = 10;
+	/** The most rows a list answers: what vcell-ai asks for. vcell-api had no limit. */
+	static final int MAX_ROWS = 1000;
+
+	/** {@code maxRows}: absent, zero or negative is the default (not unlimited); more than {@link #MAX_ROWS} is that. */
+	static int maxRows(Long maxRowsParam) {
+		if (maxRowsParam == null || maxRowsParam <= 0) {
+			return DEFAULT_MAX_ROWS;
+		}
+		return (int) Math.min(maxRowsParam, MAX_ROWS);
 	}
 
 	private static User orDummy(User caller) {
@@ -264,10 +278,7 @@ public class V0DatabaseService {
 		if (startRowParam != null) {
 			startRow = startRowParam.intValue();
 		}
-		int maxRows = 10; // default
-		if (maxRowsParam != null) {
-			maxRows = maxRowsParam.intValue();
-		}
+		int maxRows = maxRows(maxRowsParam);
 		ArrayList<String> conditions = new ArrayList<>();
 		// caller-supplied values for the conditions' ? placeholders, in the order the conditions are added
 		ArrayList<Object> conditionValues = new ArrayList<>();
@@ -452,10 +463,30 @@ public class V0DatabaseService {
 				throw new RuntimeException("failed to get biomodel");
 			}
 		}
-		SimulationRep simRep = getSimulationRep(new KeyValue(simulationId));
+		KeyValue simKey = new KeyValue(simulationId);
+		if (!isSimulationOf(bioModelReps[0], simKey)) {
+			throw new ObjectNotFoundException("simulation not found");
+		}
+		SimulationRep simRep = getSimulationRep(simKey);
+		if (simRep == null) {
+			throw new ObjectNotFoundException("simulation not found");
+		}
 		BigString bioModelXML = databaseServerImpl.getBioModelXML(vcellUser, bioModelReps[0].getBmKey());
 		BioModel bioModel = XmlHelper.XMLToBioModel(new XMLSource(bioModelXML.toString()));
 		return new SimulationRepresentation(simRep, bioModel);
+	}
+
+	/** Is {@code simKey} one of the BioModel's simulations? Only those are read through the BioModel's route. */
+	static boolean isSimulationOf(BioModelRep bioModelRep, KeyValue simKey) {
+		KeyValue[] simKeys = bioModelRep.getSimKeyList();
+		if (simKeys != null) {
+			for (KeyValue key : simKeys) {
+				if (key != null && key.equals(simKey)) {
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 
 	public SimContextRep getSimContextRep(KeyValue key) throws DataAccessException, SQLException {
@@ -524,7 +555,7 @@ public class V0DatabaseService {
 		Long startRowParam = query.longValue(PARAM_START_ROW);
 		simQuerySpec.startRow = startRowParam != null ? startRowParam.intValue() : 1;
 		Long maxRowsParam = query.longValue(PARAM_MAX_ROWS);
-		simQuerySpec.maxRows = maxRowsParam != null ? maxRowsParam.intValue() : 10;
+		simQuerySpec.maxRows = maxRows(maxRowsParam);
 	}
 
 	/** The jobs {@code simQuerySpec} selects, from the database (limited to the caller's own by its {@code userid}). */

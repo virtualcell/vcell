@@ -138,13 +138,13 @@ public class V0PagesTest {
 		for (Map<String, String> params : List.of(Map.<String, String>of(), Map.of("simId", "55", "completed", "on", "submitLow", "1"))) {
 			V0Query query = V0Query.of(params);
 			Map<String, Object> status = pages.baseModel(new User("alice", new KeyValue("9")), uriInfo, true);
-			V0SimulationJobsResource.putStatusQuery(status, query);
+			V0SimulationStatusResource.putStatusQuery(status, query);
 			status.put("simStatuses", List.of());
 			status.put("jsonResponse", "[]");
 			assertTrue(pages.render("simulationStatus.ftl", status).contains("<html>"));
 
 			Map<String, Object> tasks = pages.baseModel(null, uriInfo, true);
-			V0SimulationJobsResource.putTaskQuery(tasks, query);
+			V0SimulationTasksResource.putTaskQuery(tasks, query);
 			tasks.put("simTasks", List.of());
 			tasks.put("jsonResponse", "[]");
 			assertTrue(pages.render("simulationTasks.ftl", tasks).contains("<html>"));

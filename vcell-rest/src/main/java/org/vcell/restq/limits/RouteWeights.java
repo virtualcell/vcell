@@ -30,7 +30,12 @@ final class RouteWeights {
             + "GET /api/v1/bioModel/{bioModelID}/vcml_download,"
             + "GET /api/v1/vcInfoContainer,"
             + "POST /api/v1/solver/*,"
-            // the ported vcell-api conversions and the reaction diagram: each parses and re-writes a whole BioModel (#2658)
+            // the ported vcell-api downloads, diagram, simulation, ModelBrick fragment and job values: each parses a
+            // whole BioModel or reads unbounded results (#2658)
+            + "GET /api/v0/biomodel/{biomodelid}/biomodel.vcml,"
+            + "GET /api/v0/biomodel/{biomodelid}/simulation/{simulationid},"
+            + "GET /api/v0/modelbrick,"
+            + "GET /api/v0/simdata/{simdataid}/jobindex/{jobindex},"
             + "GET /api/v0/biomodel/{biomodelid}/biomodel.sbml,"
             + "GET /api/v0/biomodel/{biomodelid}/biomodel.bngl,"
             + "GET /api/v0/biomodel/{biomodelid}/biomodel.omex,"
