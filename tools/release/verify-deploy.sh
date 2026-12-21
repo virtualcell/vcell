@@ -69,8 +69,15 @@ fi
 echo "   $VCELL_DEPLOYS VCell deployments in $NS"
 
 echo "== 1. vcell-fluxcd image-tag commit"
-gh api repos/virtualcell/vcell-fluxcd/commits --jq '.[0:5][] | "   \(.commit.committer.date[0:16])  \(.commit.message | split("\n")[0])"' \
-	| grep -F "to $VERSION" || { echo "   no commit found for $VERSION"; FAILED=1; }
+# vcell-fluxcd's deploy workflow commits the new tag a little after CD-sites dispatches it, and release-and-deploy.sh
+# verifies at once: give it a bounded chance, as check 2 does (on 2026-12-21 two releases failed here, verified later).
+FLUX_COMMIT=""
+for _ in $(seq 1 20); do
+	FLUX_COMMIT=$(gh api repos/virtualcell/vcell-fluxcd/commits --jq '.[0:5][] | "   \(.commit.committer.date[0:16])  \(.commit.message | split("\n")[0])"' \
+		| grep -F "to $VERSION") && break
+	sleep 15
+done
+if [ -n "$FLUX_COMMIT" ]; then echo "$FLUX_COMMIT"; else echo "   NO COMMIT for $VERSION in vcell-fluxcd after 5 minutes"; FAILED=1; fi
 
 echo "== 2. deployment image tags in $NS"
 # Flux may still be applying the new tags, so give it a bounded chance to catch up.
