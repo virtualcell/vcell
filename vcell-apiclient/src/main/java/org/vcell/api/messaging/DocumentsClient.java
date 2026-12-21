@@ -10,6 +10,7 @@ import org.vcell.api.dto.documents.CurationStatus;
 import org.vcell.api.dto.documents.DocumentAccess;
 import org.vcell.api.dto.documents.DocumentGeometries;
 import org.vcell.api.dto.documents.ReferencingDocumentPage;
+import org.vcell.api.dto.documents.VersionName;
 import org.vcell.restclient.ApiClient;
 import org.vcell.restclient.ApiException;
 import org.vcell.restclient.ApiResponse;
@@ -55,6 +56,9 @@ public interface DocumentsClient {
 
     /** #10, #12 {@code PUT …/curation-status} (BioModels and MathModels only). */
     CurationStatus replaceCurationStatus(VersionableType type, String id, CurationStatus status) throws ApiException;
+
+    /** #23, #25 {@code PUT …/version-name} (BioModels and MathModels only). */
+    VersionName replaceVersionName(VersionableType type, String id, VersionName versionName) throws ApiException;
 
     /** #13 {@code GET /api/v2/geometries/{geometryId}/referencing-documents}: one page. */
     ReferencingDocumentPage listGeometryReferencingDocuments(String geometryId, String cursor, Integer limit) throws ApiException;
@@ -144,6 +148,18 @@ public interface DocumentsClient {
                     return new MathModelsApi(clients.apply(WRITE_TIMEOUT)).replaceMathModelCurationStatus(id, status);
                 }
                 throw new IllegalArgumentException("no curation state for " + type);
+            }
+
+            @Override
+            public VersionName replaceVersionName(VersionableType type, String id, VersionName versionName)
+                    throws ApiException {
+                if (VersionableType.BioModelMetaData.equals(type)) {
+                    return new BioModelsApi(clients.apply(WRITE_TIMEOUT)).replaceBioModelVersionName(id, versionName);
+                }
+                if (VersionableType.MathModelMetaData.equals(type)) {
+                    return new MathModelsApi(clients.apply(WRITE_TIMEOUT)).replaceMathModelVersionName(id, versionName);
+                }
+                throw new IllegalArgumentException("no version name for " + type);
             }
 
             @Override

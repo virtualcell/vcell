@@ -317,6 +317,7 @@ public class DtoModelTransforms {
     public static BioModelInfo bioModelContextToBioModelInfo(BioModelSummary summary){
         BioModelInfo bioModelInfo = new BioModelInfo(versionDTOToVersion(summary.getVersion()), dtoToBioModelChildSummary(summary.getSummary()),
                 dtoToVCellSoftwareVersion(summary.getvCellSoftwareVersion()));
+        bioModelInfo.setGivenName(summary.getGivenName());
         if (summary.getPublicationInformation() != null){
             for (org.vcell.restclient.model.PublicationInfoRep pubInfo : summary.getPublicationInformation()){
                 bioModelInfo.addPublicationInfo(dtoToPublicationInfo(pubInfo));
@@ -337,10 +338,12 @@ public class DtoModelTransforms {
     }
 
     public static MathModelInfo mathModelContextToMathModel(MathModelSummary summary){
-        return new MathModelInfo(
+        MathModelInfo mathModelInfo = new MathModelInfo(
                 versionDTOToVersion(summary.getVersion()), new KeyValue(summary.getKeyValue()),
                 mathModelChildSummary(summary.getModelInfo()), dtoToVCellSoftwareVersion(summary.getSoftwareVersion())
         );
+        mathModelInfo.setGivenName(summary.getGivenName());
+        return mathModelInfo;
     }
 
     public static GeometryInfo geometrySummaryToGeometryInfo(org.vcell.restclient.model.GeometrySummary summary){

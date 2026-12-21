@@ -154,6 +154,47 @@ public void cleanupDatabase() throws DataAccessException {
  * Insert the method's description here.
  * Creation date: (11/6/2005 10:04:45 AM)
  */
+/**
+ * Names a BioModel or MathModel version, renames it, or (null) removes its name, by the rules of
+ * DocumentVersionName.outcome, and returns its info as stored now. The version must be one the user can read.
+ */
+public VCDocumentInfo nameVersion(User user, VersionableType type, KeyValue key, String givenName) throws DataAccessException {
+	boolean readable = VersionableType.BioModelMetaData.equals(type)
+			? getAccessPolicy().canReadBioModel(user, key) : getAccessPolicy().canReadMathModel(user, key);
+	if (!readable) {
+		throw new ObjectNotFoundException("no version " + key + " that you can read");
+	}
+	Object lock = new Object();
+	java.sql.Connection con = null;
+	try {
+		con = conFactory.getConnection(lock);
+		DocumentVersionName.Row row = DocumentVersionName.read(con, type, key);
+		if (null == row) {
+			throw new ObjectNotFoundException("no version " + key + " that you can read");
+		}
+		switch (DocumentVersionName.outcome(row, user.getID(), givenName)) {
+			case NOT_OWNER -> throw new PermissionException("only the owner of a version can name it");
+			case UNNAMEABLE -> throw new DataAccessException("this version was saved before VCell kept a record of each version, so it cannot be named");
+			case FROZEN -> throw new DataAccessException("this version is " + (row.versionFlag().isPublished() ? "published" : "archived") + ", so its name cannot change");
+			case UNCHANGED -> { }
+			case CHANGE -> DocumentVersionName.write(con, key, givenName, conFactory.getDatabaseSyntax());
+		}
+		con.commit();
+	} catch (SQLException e) {
+		lg.error(e.getMessage(), e);
+		throw new DataAccessException(e.getMessage(), e);
+	} finally {
+		if (null != con) {
+			try {
+				conFactory.release(con, lock);
+			} catch (SQLException e) {
+				lg.warn("releasing a connection failed: " + e.getMessage(), e);
+			}
+		}
+	}
+	return VersionableType.BioModelMetaData.equals(type) ? getBioModelInfo(user, key) : getMathModelInfo(user, key);
+}
+
 public VCDocumentInfo curate(User user,CurateSpec curateSpec) throws DataAccessException{
 	
 	try {

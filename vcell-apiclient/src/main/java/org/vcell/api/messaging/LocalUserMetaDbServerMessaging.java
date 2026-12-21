@@ -118,6 +118,11 @@ public org.vcell.util.document.VCDocumentInfo curate(CurateSpec curateSpec) thro
 	return documentsV2.curate(curateSpec);
 }
 
+public org.vcell.util.document.VCDocumentInfo nameVersion(VersionableType type, KeyValue versionKey, String givenName) throws DataAccessException {
+	// over /api/v2 (PUT …/version-name)
+	return documentsV2.nameVersion(type, versionKey, givenName);
+}
+
 /**
  * Insert the method's description here.
  * Creation date: (10/22/2003 10:23:06 AM)

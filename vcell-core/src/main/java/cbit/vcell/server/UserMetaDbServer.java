@@ -48,6 +48,13 @@ TreeMap<SpecialUser.SPECIAL_CLAIM,TreeMap<User,String>> getSpecialUsers() throws
  */
 VCDocumentInfo curate(CurateSpec curateSpec) throws DataAccessException, ObjectNotFoundException, RemoteProxyException;
 
+/**
+ * Names a BioModel or MathModel version, renames it, or (null) removes its name, making it a record version
+ * (docs/undo-redo-design.md §12.1), and returns its info as the server has it now. Owner only; an archived, published
+ * or pre-2005 version cannot change its name.
+ */
+VCDocumentInfo nameVersion(VersionableType type, KeyValue versionKey, String givenName) throws DataAccessException;
+
 
 /**
  * Insert the method's description here.

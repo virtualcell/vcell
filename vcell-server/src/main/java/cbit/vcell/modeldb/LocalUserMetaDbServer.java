@@ -65,6 +65,10 @@ public VCDocumentInfo curate(CurateSpec curateSpec) throws DataAccessException, 
 	return dbServerImpl.curate(user,curateSpec);
 }
 
+public VCDocumentInfo nameVersion(VersionableType type, KeyValue versionKey, String givenName) throws DataAccessException {
+	return dbServerImpl.nameVersion(user, type, versionKey, givenName);
+}
+
 public UserRegistrationResults userRegistrationOP(UserRegistrationOP userRegistrationOP) throws DataAccessException, ObjectNotFoundException {
 	return dbServerImpl.userRegistrationOP(user,userRegistrationOP);
 }

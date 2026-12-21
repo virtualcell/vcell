@@ -10,6 +10,7 @@ import org.apache.logging.log4j.Logger;
 import org.vcell.api.dto.documents.AccessVisibility;
 import org.vcell.api.dto.documents.CurationState;
 import org.vcell.api.dto.documents.CurationStatus;
+import org.vcell.api.dto.documents.VersionName;
 import org.vcell.api.dto.documents.DocumentAccess;
 import org.vcell.api.dto.documents.DocumentGeometries;
 import org.vcell.api.dto.documents.ReferencingDocument;
@@ -271,6 +272,30 @@ public class DocumentFamiliesV2Facade {
             throw refused("Archiving " + describe(type, key) + " failed", e);
         }
         return (VCDocumentInfo) summaryAfterChange(type, key, describeCapitalized(type, key) + " was archived");
+    }
+
+    // ------------------------------------------------------------------ version names
+
+    /**
+     * Names a BioModel or MathModel version, renames it, or (null) removes its name: {@code PUT …/version-name}, then
+     * the summary as the server has it now (docs/undo-redo-design.md §12.1). Refusals: {@code 409 version-name-locked}
+     * (archived, published or saved before 2005; the detail says which), {@code 400} (too long, blank, control
+     * characters), {@code 403} ({@link PermissionException}), {@code 404} ({@link ObjectNotFoundException}). The
+     * {@code PUT} is repeatable, but a transport failure, timeout or {@code 5xx} is still reported as possibly done.
+     */
+    public VCDocumentInfo nameVersion(VersionableType type, KeyValue key, String givenName) throws DataAccessException {
+        try {
+            v2.replaceVersionName(type, key.toString(), new VersionName(givenName));
+        } catch (ApiException e) {
+            Problem problem = problemOf(e);
+            if (isAmbiguous(e)) {
+                throw new DataAccessException("Naming " + describe(type, key) + " failed, and the name may or may not "
+                        + "have been stored (" + problemText(e, problem) + "). Reconnect (Server > Reconnect) to see it.", e);
+            }
+            throw refused("Naming " + describe(type, key) + " failed", e);
+        }
+        String what = describeCapitalized(type, key) + (null == givenName ? " lost its name" : " was named");
+        return (VCDocumentInfo) summaryAfterChange(type, key, what);
     }
 
     // ------------------------------------------------------------------ references
