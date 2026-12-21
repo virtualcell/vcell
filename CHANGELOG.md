@@ -14,6 +14,21 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+## [8.3.23.01] - 2026-12-21
+
+**Highlights.** vcell-rest's `/api/v0` routes handle rule-based models on a deployed site, which 8.3.22.01 meant to
+deliver: VCell's settings no longer need a writable home directory.
+
+### Fixed
+- **Rule-based math in vcell-rest** (#2667). The deployed pod runs as a user with no writable home, so VCell's
+  settings file (`~/.vcell/vcellconfig.properties`) could not be created, and BioNetGen's `perl` lookup then failed
+  with a `NullPointerException` on every call. The settings are now kept in memory when the file can't be created
+  or read. On dev this fixes:
+  - `/api/v0/biomodel/{id}/simulation/{simId}` for a rule-based model, which listed raw math constants instead of
+    the model's parameters;
+  - `/api/v0/biomodel/{id}/biomodel.sbml` for a rule-based model, which answered that error instead of "has
+    reaction rules, SBML Export is not supported".
+
 ## [8.3.22.01] - 2026-12-21
 
 **Highlights.** Undo and Redo in BioModel and MathModel windows, with each step named for what it changes, and a
