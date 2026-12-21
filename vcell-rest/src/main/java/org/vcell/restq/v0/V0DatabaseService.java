@@ -162,8 +162,9 @@ public class V0DatabaseService {
 		return databaseServerImpl.getVCInfoContainer(vcellUser);
 	}
 
-	public BigString getBioModelXML(KeyValue bmKey, User vcellUser) throws DataAccessException {
-		return databaseServerImpl.getBioModelXML(vcellUser, bmKey);
+	/** The stored VCML; anonymous reads as {@link Main#DUMMY_USER}, as each of vcell-api's download queries did. */
+	public BigString getBioModelXML(KeyValue bmKey, User caller) throws DataAccessException {
+		return databaseServerImpl.getBioModelXML(orDummy(caller), bmKey);
 	}
 
 	SimulationStatus[] getSimulationStatus(KeyValue[] simulationKeys) throws DataAccessException {
