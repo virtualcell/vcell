@@ -14,6 +14,27 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+## [8.3.24.01] - 2026-12-21
+
+**Highlights.** vcell-ai's per-application BNGL downloads get the application they ask for: `/api/v0` `.bngl` now
+takes `appname`. The v0 model exports answer `404` for a missing BioModel or application. The webapp's publication
+list links math models to their VCML.
+
+### Fixed
+- **`/api/v0/biomodel/{id}/biomodel.bngl` takes `appname`** (#2672). It always wrote the first application, as
+  vcell-api did, so every per-application BNGL download (vcell-ai's included) was the first application's file.
+  Without `appname` it still writes the first.
+- **`.sbml` and `.bngl` answer `404`** for a BioModel that is missing or not readable by the caller ("biomodel not
+  found", as `.vcml` and `/diagram`), and for an unknown `appname` ("application not found") (#2672). Before, both
+  were `500`s, the first naming the server's internal anonymous user. SBML export refusing a model it can't express
+  stays a `500`.
+- **Webapp, publications:** math model links go to `/api/v1/mathModel/{id}` (the model's VCML) instead of
+  `/api/v0/mathmodel/{id}`, which never had a route (#2671).
+
+### Changed
+- CI: `EventLogSqlTest`'s Oracle plan fixture is 202,000 rows, so the owner index wins by a margin and the
+  regression gate no longer fails about one run in five (#2670).
+
 ## [8.3.23.01] - 2026-12-21
 
 **Highlights.** vcell-rest's `/api/v0` routes handle rule-based models on a deployed site, which 8.3.22.01 meant to
