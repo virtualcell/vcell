@@ -157,13 +157,15 @@ public class V0ReadsTest {
 		assertV0Error(owner("/api/v0/biomodel/987654321"), 404, "biomodel not found");
 	}
 
-	/** Negotiation: a browser's Accept prefers the HTML page, which step 2 of #2658 ports; JSON for the rest. */
+	/** Negotiation: a browser's Accept prefers the HTML page; JSON for the rest. */
 	@Test
-	public void bioModel_html_isNotAcceptableYet_jsonForWildcard() throws Exception {
+	public void bioModel_htmlForBrowser_jsonForWildcard() throws Exception {
 		makePublic();
-		Response html = given().header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+		Response html = given().header("Accept", BROWSER)
 				.when().get("/api/v0/biomodel/" + bmKey);
-		assertEquals(406, html.statusCode(), html.asString());
+		assertEquals(200, html.statusCode(), html.asString());
+		assertEquals("text/html;charset=UTF-8", html.contentType().replace(" ", ""));
+		assertTrue(html.asString().contains("name: &quot;TestBioModel&quot;"), html.asString());
 		Response wildcard = given().header("Accept", "*/*").when().get("/api/v0/biomodel/" + bmKey);
 		assertEquals(200, wildcard.statusCode());
 		assertTrue(wildcard.contentType().startsWith("application/json"));
@@ -422,6 +424,78 @@ public class V0ReadsTest {
 		assertEquals(200, response.statusCode(), response.asString());
 		assertTrue(response.contentType().startsWith("text/html"));
 		assertTrue(response.asString().startsWith("<strong>Compartments, Species, Reactions</strong><br/>"), response.asString());
+	}
+
+	// ---------------------------------------------------------------- the pages (#2658 step 2)
+
+	static final String BROWSER = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
+
+	private Response page(String path, boolean signedIn) {
+		return (signedIn ? given().auth().oauth2(aliceToken()) : given()).header("Accept", BROWSER).when().get(path);
+	}
+
+	private static String html(Response response, int status) {
+		assertEquals(status, response.statusCode(), response.asString());
+		assertEquals("text/html;charset=UTF-8", response.contentType().replace(" ", ""));
+		return response.asString();
+	}
+
+	@Test
+	public void pages_bioModels() {
+		String list = html(page("/api/v0/biomodel?category=mine", true), 200);
+		assertTrue(list.contains("TestBioModel"), list);
+		assertTrue(list.contains("/api/v0/biomodel/" + bmKey), list);
+		// negative control: anonymous does not see the private BioModel
+		assertFalse(html(page("/api/v0/biomodel", false), 200).contains("TestBioModel"));
+		// as vcell-api: a malformed date still renders the page, marked, with 400
+		assertTrue(html(page("/api/v0/biomodel?savedLow=bad", false), 400).contains("Error"));
+
+		String one = html(page("/api/v0/biomodel/" + bmKey, true), 200);
+		assertTrue(one.contains("TestBioModel"), one);
+		// errors are vcell-api's text, not a page
+		assertV0Error(page("/api/v0/biomodel/" + bmKey, false), 404, "biomodel not found");
+	}
+
+	/** A query value the list page echoes into its form is written as text. */
+	@Test
+	public void pages_escapeMarkup() {
+		Response response = given().header("Accept", BROWSER).queryParam("bmName", V0PagesTest.MARKUP).when().get("/api/v0/biomodel");
+		String list = html(response, 200);
+		assertTrue(list.contains("value='" + V0PagesTest.MARKUP_ESCAPED + "'"), list);
+		assertFalse(list.contains("<b>x</b>"), list);
+	}
+
+	@Test
+	public void pages_simulation() {
+		String sim = html(page("/api/v0/biomodel/" + bmKey + "/simulation/" + simKey, true), 200);
+		assertTrue(sim.contains(simKey.toString()), sim);
+		// the script's JSON is a JavaScript string, not HTML-escaped text
+		assertTrue(sim.contains("JSON.parse(\"{\\\""), sim);
+		assertFalse(sim.contains("JSON.parse(\"{\\&quot;"), sim);
+		assertV0Error(page("/api/v0/biomodel/" + bmKey + "/simulation/" + simKey, false), 401, "not authorized");
+	}
+
+	@Test
+	public void pages_publications() {
+		String list = html(page("/api/v0/publication", false), 200);
+		assertTrue(list.contains("<title>Publications</title>"), list);
+		assertV0Error(page("/api/v0/publication/987654321", false), 404, "publication not found");
+	}
+
+	@Test
+	public void pages_jobs() {
+		assertTrue(html(page("/api/v0/simstatus?active=on&completed=on", true), 200).contains("<html>"));
+		assertTrue(html(page("/api/v0/simtask?completed=on&maxRows=5", false), 200).contains("<html>"));
+	}
+
+	/** As vcell-api: a simulation without results renders the page without its data, with 200 (crawlers walk it). */
+	@Test
+	public void pages_simData_withoutResults() {
+		String html = html(page("/api/v0/simdata/" + simKey, false), 200);
+		assertTrue(html.contains("<title>Simulation Tasks</title>"), html);   // simdata.ftl's title, as on dev
+		assertTrue(html.contains("No Data"), html);   // the template's branch for no results
+		// the values page has no such leniency
+		assertV0Error(page("/api/v0/simdata/" + simKey + "/jobindex/0", false), 404, "simulation not found");
 	}
 
 	// ---------------------------------------------------------------- not in the OpenAPI document
