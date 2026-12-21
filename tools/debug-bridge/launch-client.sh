@@ -130,7 +130,7 @@ fi
 # Always first. Every other module of this repo that vcell-client depends on is found in the
 # dependency classpath below and swapped for its target/classes, so a module added later (as
 # vcell-api-dto and vcell-api-mapping were) can never come from a stale ~/.m2 jar again.
-MODULES=(vcell-client vcell-server vcell-api)
+MODULES=(vcell-client vcell-server)
 
 # Under Git Bash / MSYS the java on PATH is a WINDOWS binary: it wants ';' between
 # classpath entries and native C:\... paths, not the ':' and /c/... this shell uses.
