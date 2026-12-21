@@ -19,6 +19,7 @@
     - [File->Import Menu (SBML files)](pages/Introduction/Import.md)
     - [File->Import Menu (BNGL files)](pages/Introduction/ImportBNGL.md)
     - [File->Export Menu](pages/Introduction/Export.md)
+  - [Edit Menu](pages/Introduction/Edit.md)
   - [Account Menu](pages/Introduction/Account.md)
     - [Login](pages/Introduction/Auth0ProfilePage.md)
     - [Set Proxy Window](pages/Introduction/SetProxy.md)
