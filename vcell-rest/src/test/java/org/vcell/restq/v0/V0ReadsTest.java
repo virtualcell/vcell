@@ -285,11 +285,17 @@ public class V0ReadsTest {
 
 	// ---------------------------------------------------------------- jobs
 
-	static final String ALL_TASKS = "?waiting=on&queued=on&dispatched=on&running=on&completed=on&failed=on&stopped=on&maxRows=100";
+	/** The job fixtures, which save their own BioModels (vcellNagios's among them): the one saved above goes first. */
+	private SimulationJobRows jobRows() throws Exception {
+		SimulationJobRows.clear(agroalConnectionFactory);
+		return new SimulationJobRows(agroalConnectionFactory).create();
+	}
+
+	static final String ALL_TASKS ="?waiting=on&queued=on&dispatched=on&running=on&completed=on&failed=on&stopped=on&maxRows=100";
 
 	@Test
 	public void simTasks_eachCallerSeesOwnJobs() throws Exception {
-		SimulationJobRows rows = new SimulationJobRows(agroalConnectionFactory).create();
+		SimulationJobRows rows = jobRows();
 		assertEquals("[]", anonymous("/api/v0/simtask" + ALL_TASKS).asString());
 
 		JsonArray mine = JsonParser.parseString(owner("/api/v0/simtask" + ALL_TASKS).asString()).getAsJsonArray();
@@ -317,7 +323,7 @@ public class V0ReadsTest {
 
 	@Test
 	public void simStatus_eachCallerSeesOwnSimulations() throws Exception {
-		SimulationJobRows rows = new SimulationJobRows(agroalConnectionFactory).create();
+		SimulationJobRows rows = jobRows();
 		String query = "?active=on&completed=on&failed=on&stopped=on&maxRows=100";
 		assertEquals("[]", anonymous("/api/v0/simstatus" + query).asString());
 
