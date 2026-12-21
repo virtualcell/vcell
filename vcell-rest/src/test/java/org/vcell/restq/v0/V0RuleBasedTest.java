@@ -1,6 +1,7 @@
 package org.vcell.restq.v0;
 
 import cbit.vcell.biomodel.BioModel;
+import cbit.vcell.mapping.SimulationContext;
 import cbit.vcell.modeldb.DatabaseServerImpl;
 import cbit.vcell.resource.PropertyLoader;
 import cbit.vcell.solver.Simulation;
@@ -37,7 +38,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Routes that generate rule-based math run BioNetGen (perl and {@code ${vcell.installDir}/bionetgen/BNG2.pl}). Without
  * it the simulation route still answers, but lists the raw math constants with no {@code modelSymbol*} fields, and
- * the SBML route fails on the missing {@code vcell.installDir} instead of naming the reaction rules (#2658).
+ * the SBML route fails on the missing {@code vcell.installDir} instead of naming the reaction rules (#2658). The
+ * fixture is the published biomodel_274672138 from vcell-core's tests: Application0 is rule-based.
  */
 @QuarkusTest
 public class V0RuleBasedTest {
@@ -65,7 +67,16 @@ public class V0RuleBasedTest {
 		ApiClient alice = TestEndpointUtils.createAuthenticatedAPIClient(keycloakClient, testPort, TestEndpointUtils.TestOIDCUsers.alice);
 		TestEndpointUtils.mapApiClientToNagios(alice);
 		DatabaseServerImpl db = new DatabaseServerImpl(agroalConnectionFactory, agroalConnectionFactory.getKeyFactory());
-		String vcml = TestEndpointUtils.getResourceString("/RuleBasedVCML.vcml");
+		// the fixture's SpringSaLaD application fails whole-document validation (its species and molecular types are
+		// named differently), which SBML export checks before the application type, so drop it
+		BioModel fixture = XmlHelper.XMLToBioModel(new XMLSource(TestEndpointUtils.getResourceString("/RuleBasedVCML.vcml")));
+		for (SimulationContext sc : fixture.getSimulationContexts()) {
+			if (sc.getApplicationType() == SimulationContext.Application.SPRINGSALAD) {
+				for (Simulation sim : sc.getSimulations()) fixture.removeSimulation(sim);
+				fixture.removeSimulationContext(sc);
+			}
+		}
+		String vcml = XmlHelper.bioModelToXML(fixture);
 		BigString saved = db.saveBioModel(TestEndpointUtils.vcellNagiosUser, new BigString(vcml), null);
 		BioModel bioModel = XmlHelper.XMLToBioModel(new XMLSource(saved.toString()));
 		bmKey = bioModel.getVersion().getVersionKey();
