@@ -366,6 +366,35 @@
         </executions>
       </plugin>
       <plugin>
+        <!-- Rule-based math runs BioNetGen (perl). The image's build context is vcell-rest/ only,
+             so stage the files the root Dockerfile also ships under target/bionetgen. -->
+        <artifactId>maven-resources-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>copy-bionetgen</id>
+            <phase>package</phase>
+            <goals>
+              <goal>copy-resources</goal>
+            </goals>
+            <configuration>
+              <outputDirectory>${project.build.directory}/bionetgen</outputDirectory>
+              <resources>
+                <resource>
+                  <directory>${project.basedir}/../bionetgen</directory>
+                  <filtering>false</filtering>
+                  <includes>
+                    <include>BNG2.pl</include>
+                    <include>*.txt</include>
+                    <include>VERSION</include>
+                    <include>Perl2/**</include>
+                  </includes>
+                </resource>
+              </resources>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
         <artifactId>maven-compiler-plugin</artifactId>
         <version>${compiler-plugin.version}</version>
         <configuration>
