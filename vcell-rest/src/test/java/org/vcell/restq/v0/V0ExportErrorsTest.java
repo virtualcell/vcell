@@ -93,8 +93,13 @@ public class V0ExportErrorsTest {
 		return given().when().get(path);
 	}
 
-	private static String app(String name) {
-		return URLEncoder.encode(name, StandardCharsets.UTF_8);
+	// appname as a query parameter, so RestAssured encodes it once (a pre-encoded "+" for a space became "%2B")
+	private Response owner(String path, String appName) {
+		return given().auth().oauth2(keycloakClient.getAccessToken("alice")).queryParam("appname", appName).when().get(path);
+	}
+
+	private Response anonymous(String path, String appName) {
+		return given().queryParam("appname", appName).when().get(path);
 	}
 
 	private String expectedBngl(String appName) {
@@ -108,10 +113,11 @@ public class V0ExportErrorsTest {
 		String base = "/api/v0/biomodel/" + bmKey;
 		// control: the VCML of a model the caller can't read was already a 404
 		assertEquals(404, anonymous(base + "/biomodel.vcml").statusCode());
-		for (String export : new String[] {"/biomodel.sbml", "/biomodel.bngl", "/biomodel.bngl?appname=" + app(FIRST_APP)}) {
-			Response response = anonymous(base + export);
-			assertEquals(404, response.statusCode(), export + ": " + response.asString());
-			assertFalse(response.asString().contains("VOID_VCELL_USER"), export + ": " + response.asString());
+		for (String export : new String[] {"/biomodel.sbml", "/biomodel.bngl"}) {
+			for (Response response : new Response[] {anonymous(base + export), anonymous(base + export, FIRST_APP)}) {
+				assertEquals(404, response.statusCode(), export + ": " + response.asString());
+				assertFalse(response.asString().contains("VOID_VCELL_USER"), export + ": " + response.asString());
+			}
 		}
 	}
 
@@ -129,7 +135,7 @@ public class V0ExportErrorsTest {
 		String other = expectedBngl(OTHER_APP);
 		assertNotEquals(first, other, "fixture: the two applications' BNGL differ");
 
-		Response named = owner("/api/v0/biomodel/" + bmKey + "/biomodel.bngl?appname=" + app(OTHER_APP));
+		Response named = owner("/api/v0/biomodel/" + bmKey + "/biomodel.bngl", OTHER_APP);
 		assertEquals(200, named.statusCode(), named.asString());
 		assertEquals(other, named.asString());
 		// no appname: the first application, as before
@@ -141,7 +147,7 @@ public class V0ExportErrorsTest {
 	@Test
 	public void unknownApplication_is404() {
 		for (String export : new String[] {"/biomodel.sbml", "/biomodel.bngl"}) {
-			Response response = owner("/api/v0/biomodel/" + bmKey + export + "?appname=" + app("No such application"));
+			Response response = owner("/api/v0/biomodel/" + bmKey + export, "No such application");
 			assertEquals(404, response.statusCode(), export + ": " + response.asString());
 			assertTrue(response.asString().contains("application not found"), export + ": " + response.asString());
 		}
