@@ -1148,7 +1148,10 @@ the cutover; master does not need RPC for it.
    Review points:_
    - _The db service is **kept, cleanup-only**: prod's `db.env` sets `VCELL_DB_CLEANUP_ENABLED=true`, and
      `DatabaseServer` is what runs that cleanup, so dropping prod's db deployment (item 4) would silently stop it.
-     dev and stage (cleanup off) can drop it. Moving the cleanup elsewhere is a separate decision._
+     dev and stage (cleanup off) can drop it. ~~Moving the cleanup elsewhere is a separate decision.~~ _Decided
+     2026-12-20 (lead architect): the cleanup moves into vcell-rest as a scheduled job, opt-in with the same setting
+     and off by default, so running the APIs from an IDE needs no separate process (minimal without Kubernetes);
+     then prod drops `db` too (#2655)._
    - _The **guest** legacy token (`/users/guestBearerToken`, `GuestTokenService`) is **kept**: D-18 and AA-5 retire it
      in Phase 8; it now serves only 8.1 desktops' guest v0 reads until vcell-api goes in January._
    - _sched: only the `simReq` consumer and its handler wiring went; `SimulationServiceImpl` stays (the dispatcher
@@ -1161,7 +1164,9 @@ the cutover; master does not need RPC for it.
 **After the RC (January):** vcell-api's remaining public paths are ported to vcell-rest, redirected, or answered
 `410` (model pages: port as-is or move to new webapp pages, decided then); then vcell-api, its deployment and ingress
 route, Restlet and its vendored jars (#2261) are deleted. vcell-ai's v0 calls (`/api/v0/biomodel`,
-`/api/v0/publication`) and its use of `bearerToken` move to v2 first (§10 item 11, D-18).
+`/api/v0/publication`) and its use of `bearerToken` move to v2 first (§10 item 11, D-18). _2026-12-20 (lead architect): do this soon,
+against dev (#2656). It needs documents build steps 3–5 and a design for the reads the documents design does not
+cover (a simulation's details, SBML and BNGL per application, the diagram image, publications)._
 
 **Order:** the vcell-api public paths come off RPC first (item 2), then the desktop (item 1); the server removal
 (item 3) merges once nothing sends RPC. A dev release and soak, then a `refactor-review` round, come before the RC.
