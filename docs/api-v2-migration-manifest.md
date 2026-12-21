@@ -306,4 +306,6 @@ authoritative list:
 | `getVersion` | v0 `/swversion` (which stays on the server for older clients) | no |
 
 Without a predecessor in either API: `getCapabilities`, `getSimulationRun`, `getSimulationRunRequest`, and the read
-sides of access and curation status (`get…Access`, `get…CurationStatus`).
+sides of access and curation status (`get…Access`, `get…CurationStatus`), and version names
+(`get…VersionName`, `replace…VersionName`; database families design §2.10, added 2026-12-21 for named and record
+versions), which no API had.

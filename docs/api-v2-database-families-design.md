@@ -248,6 +248,9 @@ mappers in `org.vcell.api.mapping.documents`.
 | 14 | `GET /api/v2/field-data/{fieldDataId}/referencing-documents` | `listFieldDataReferencingDocuments` | `200` `ReferencingDocumentPage` | B6 (field data) |
 | 15 | `GET /api/v2/biomodels/{bioModelId}/geometries` | `listBioModelGeometries` | `200` `DocumentGeometries` | `ModelGeometryOP` (B5) |
 | 16 | `GET /api/v2/mathmodels/{mathModelId}/geometries` | `listMathModelGeometries` | `200` `DocumentGeometries` | `ModelGeometryOP` (B5) |
+| 22 | `GET /api/v2/biomodels/{bioModelId}/version-name` | `getBioModelVersionName` | `200` `VersionName` | (new, §2.10) |
+| 23 | `PUT /api/v2/biomodels/{bioModelId}/version-name` | `replaceBioModelVersionName` | `200` `VersionName` | (new, §2.10) |
+| 24, 25 | the same for `/api/v2/mathmodels/{mathModelId}/version-name` | `getMathModelVersionName`, `replaceMathModelVersionName` | as 22, 23 | (new, §2.10) |
 Sixteen operations on 10 paths. Numbers #17–#21 belonged to the dictionary and are retired, not reused, so earlier
 reviews' references stay unambiguous. Not ported (decided 2026-12-01): the dictionary, B8–B10, B12, B13, B18
 (§2.9); the testing framework, B5 except `ModelGeometryOP`, B16, B17; and B15, which only the testing framework calls
@@ -334,6 +337,7 @@ New catalogue entries (`org.vcell.api.dto.problem.ProblemType`; additive, style 
 | Slug | Status | When |
 |---|---|---|
 | `document-published` | 409 | `PUT …/access` on a published document: published documents stay public (§1.1 `permissionInit`) |
+| `version-name-locked` | 409 | `PUT …/version-name` changes the name of an archived or published version (frozen), or of one saved before 2005 (no `vc_softwareversion` row); §2.10 |
 | `curation-transition` | 409 | `PUT …/curation-status` asks for a transition this resource does not make: a backward step, or `published` from any state (the curator publishes through the publication workflow; `detail` says so and names `/api/v1/publications`). `detail` names the allowed step |
 
 **Why `409 curation-transition` and not `403 forbidden` for an owner's `published`** (Q-2). `403` means "this caller
@@ -627,6 +631,52 @@ Not done: an index on `vc_biomodel.modelRef`, which the reach check reads, is no
 check is proposed before the desktop switch goes on in REL (§3: no DDL here). On PostgreSQL a model with a
 dictionary-bound species cannot be loaded by any path (`DictionaryDbDriver` compares `UPPER(id)` with a number, which
 only Oracle accepts); a blocker for the PostgreSQL switch, not for prod.
+
+### 2.10 Version names (#22-#25; added 2026-12-21)
+
+_Added for named and record versions (docs/undo-redo-design.md §12, step A), after the column was applied
+(`vc_softwareversion.givenName`, `nvarchar2(255)`, #2542). Not an RPC port: no API had this. `/api/v1` gets no new
+endpoints (style §6.2), so renaming is here; the v1 summaries carry the name read-only (below)._
+
+**The resource.** A version's name is a state of the version, read and replaced whole, like its curation state:
+`GET` and `PUT /api/v2/{biomodels|mathmodels}/{id}/version-name`, record `VersionName` with one optional field,
+`name`. A version with a name is a **named** version; one without is a **record** version. `PUT {"name": "…"}` names
+or renames it; `PUT {}` (or `"name": null`) removes the name. The `PUT` is repeatable: the name the version already
+has answers `200` and writes nothing. The sub-resource is `version-name`, not `name`, because a BioModel's `name` is
+the model's own name, shared by every version.
+
+**Rules** (`DocumentVersionName.outcome`, shared by the service and `DatabaseServerImpl.nameVersion`):
+
+- Read: whoever can read the version (§2.5's "get curation" row); anyone else `404`.
+- Replace: the owner only. A reader who is not the owner gets `403 forbidden`, administrators included; a caller who
+  cannot read the version `404`; anonymous `401`; a login with no linked account `403 account-not-linked`.
+- A name is 1 to 255 UTF-16 code units (Java's `String.length()`, the column's size), not blank, with no control
+  characters (line breaks, tabs): `400 validation-failed` with `too-long` or `invalid-value`. It is stored as sent,
+  not trimmed. Unicode throughout: the column is `nvarchar2` on Oracle, the value always bound
+  (`SoftwareVersionTable.bindGivenName`), never escaped.
+- An archived or published version is frozen: changing its name is `409 version-name-locked`. So is naming a version
+  saved before 2005, which has no `vc_softwareversion` row (its `softwareVersion` is `NOT NULL`, and inventing one
+  would misstate the version). Asking either for the name it already has is `200`.
+- One `UPDATE` of one row in one transaction; two concurrent renames: the last wins, as for any setting. The name is
+  not in the VCML, so the cached VCML row stays (docs/database-design-patterns.md "Cached VCML" does not apply), and
+  the version keeps its key: a rename is not a save.
+
+**Reading names in lists.** The info queries (`BioModelTable`, `MathModelTable`) already join `vc_softwareversion`
+and now select `givenName`; `BioModelInfo` and `MathModelInfo` carry it (`VCDocumentInfo.getGivenName`), and the v1
+`BioModelSummary` and `MathModelSummary` gain an optional `givenName` field, read-only (style §6.2: v1 may change
+additively during the transition). Issue #2541 tracks moving the version lists to `/api/v2`.
+
+**Saving with a name** is two calls: the save as today (v1), then `PUT …/version-name` on the new version. v1's save
+gets no new parameter. If the second call fails, the version is saved as a record version and the desktop says so;
+naming it again is safe, since the `PUT` is repeatable.
+
+**Desktop.** `ClientDocumentManager.nameVersion` → `UserMetaDbServer.nameVersion` → `DocumentFamiliesV2Facade`
+(`PUT`, then the v1 summary re-read, as archiving does), with the same reporting: a refusal's detail is shown, a
+transport failure or `5xx` is reported as possibly done.
+
+**Tests.** `VersionNameResourceTest` (access matrix, name, rename and remove, Unicode and the 255 limit, invalid names,
+frozen and pre-2005 versions, the name in the info the summaries carry), `VersionNameMapperTest`,
+`DocumentFamiliesV2FacadeTest` (the desktop's calls), `ProblemTypeTest`.
 
 ---
 

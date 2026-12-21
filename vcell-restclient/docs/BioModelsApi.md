@@ -8,12 +8,16 @@ All URIs are relative to *https://vcell.cam.uchc.edu*
 | [**getBioModelAccessWithHttpInfo**](BioModelsApi.md#getBioModelAccessWithHttpInfo) | **GET** /api/v2/biomodels/{bioModelId}/access | Get who may read a BioModel |
 | [**getBioModelCurationStatus**](BioModelsApi.md#getBioModelCurationStatus) | **GET** /api/v2/biomodels/{bioModelId}/curation-status | Get a BioModel&#39;s curation state |
 | [**getBioModelCurationStatusWithHttpInfo**](BioModelsApi.md#getBioModelCurationStatusWithHttpInfo) | **GET** /api/v2/biomodels/{bioModelId}/curation-status | Get a BioModel&#39;s curation state |
+| [**getBioModelVersionName**](BioModelsApi.md#getBioModelVersionName) | **GET** /api/v2/biomodels/{bioModelId}/version-name | Get a BioModel version&#39;s name |
+| [**getBioModelVersionNameWithHttpInfo**](BioModelsApi.md#getBioModelVersionNameWithHttpInfo) | **GET** /api/v2/biomodels/{bioModelId}/version-name | Get a BioModel version&#39;s name |
 | [**listBioModelGeometries**](BioModelsApi.md#listBioModelGeometries) | **GET** /api/v2/biomodels/{bioModelId}/geometries | List a BioModel&#39;s geometries |
 | [**listBioModelGeometriesWithHttpInfo**](BioModelsApi.md#listBioModelGeometriesWithHttpInfo) | **GET** /api/v2/biomodels/{bioModelId}/geometries | List a BioModel&#39;s geometries |
 | [**replaceBioModelAccess**](BioModelsApi.md#replaceBioModelAccess) | **PUT** /api/v2/biomodels/{bioModelId}/access | Set who may read a BioModel |
 | [**replaceBioModelAccessWithHttpInfo**](BioModelsApi.md#replaceBioModelAccessWithHttpInfo) | **PUT** /api/v2/biomodels/{bioModelId}/access | Set who may read a BioModel |
 | [**replaceBioModelCurationStatus**](BioModelsApi.md#replaceBioModelCurationStatus) | **PUT** /api/v2/biomodels/{bioModelId}/curation-status | Set a BioModel&#39;s curation state |
 | [**replaceBioModelCurationStatusWithHttpInfo**](BioModelsApi.md#replaceBioModelCurationStatusWithHttpInfo) | **PUT** /api/v2/biomodels/{bioModelId}/curation-status | Set a BioModel&#39;s curation state |
+| [**replaceBioModelVersionName**](BioModelsApi.md#replaceBioModelVersionName) | **PUT** /api/v2/biomodels/{bioModelId}/version-name | Name, rename or unname a BioModel version |
+| [**replaceBioModelVersionNameWithHttpInfo**](BioModelsApi.md#replaceBioModelVersionNameWithHttpInfo) | **PUT** /api/v2/biomodels/{bioModelId}/version-name | Name, rename or unname a BioModel version |
 
 
 
@@ -327,6 +331,166 @@ ApiResponse<[**org.vcell.api.dto.documents.CurationStatus**](org.vcell.api.dto.d
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
 | **200** | The version&#39;s curation state. |  -  |
+| **400** | Problem validation-failed: the BioModel id is not a number (errors[] code invalid-id). |  -  |
+| **401** | Problem not-authenticated: a token was sent but is invalid or expired. |  -  |
+| **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. (A login with no linked account reads as anonymous.) |  -  |
+| **404** | Problem not-found: no such BioModel, or not one the caller can read. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+| **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: a burst of requests, a rate a second or an hour, or a number of requests at once. The limits are this server&#39;s settings (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in, which removes these limits. |  * Retry-After - Seconds to wait before retrying. <br>  |
+| **500** | Problem internal-error: unexpected server error. |  -  |
+| **503** | Problem service-unavailable: this server&#39;s capacity for anonymous callers is full. Retry after Retry-After seconds, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+
+## getBioModelVersionName
+
+> org.vcell.api.dto.documents.VersionName getBioModelVersionName(bioModelId)
+
+Get a BioModel version&#39;s name
+
+Returns the name of this BioModel version. A version with a name is a named version, one its owner chose to keep; one without, a record version saved along the way, has no &#39;name&#39; in the response. Readable by whoever can read the version: its owner, administrators, members of the group it is shared with, and anyone, without signing in, when it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a BioModel that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.BioModelsApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
+
+        BioModelsApi apiInstance = new BioModelsApi(defaultClient);
+        String bioModelId = "201234567"; // String | The BioModel version.
+        try {
+            org.vcell.api.dto.documents.VersionName result = apiInstance.getBioModelVersionName(bioModelId);
+            System.out.println(result);
+        } catch (ApiException e) {
+            System.err.println("Exception when calling BioModelsApi#getBioModelVersionName");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Reason: " + e.getResponseBody());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **bioModelId** | **String**| The BioModel version. | |
+
+### Return type
+
+[**org.vcell.api.dto.documents.VersionName**](org.vcell.api.dto.documents.VersionName.md)
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The version&#39;s name, or no name for a record version. |  -  |
+| **400** | Problem validation-failed: the BioModel id is not a number (errors[] code invalid-id). |  -  |
+| **401** | Problem not-authenticated: a token was sent but is invalid or expired. |  -  |
+| **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. (A login with no linked account reads as anonymous.) |  -  |
+| **404** | Problem not-found: no such BioModel, or not one the caller can read. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+| **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: a burst of requests, a rate a second or an hour, or a number of requests at once. The limits are this server&#39;s settings (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in, which removes these limits. |  * Retry-After - Seconds to wait before retrying. <br>  |
+| **500** | Problem internal-error: unexpected server error. |  -  |
+| **503** | Problem service-unavailable: this server&#39;s capacity for anonymous callers is full. Retry after Retry-After seconds, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+## getBioModelVersionNameWithHttpInfo
+
+> ApiResponse<org.vcell.api.dto.documents.VersionName> getBioModelVersionName getBioModelVersionNameWithHttpInfo(bioModelId)
+
+Get a BioModel version&#39;s name
+
+Returns the name of this BioModel version. A version with a name is a named version, one its owner chose to keep; one without, a record version saved along the way, has no &#39;name&#39; in the response. Readable by whoever can read the version: its owner, administrators, members of the group it is shared with, and anyone, without signing in, when it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a BioModel that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.ApiResponse;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.BioModelsApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
+
+        BioModelsApi apiInstance = new BioModelsApi(defaultClient);
+        String bioModelId = "201234567"; // String | The BioModel version.
+        try {
+            ApiResponse<org.vcell.api.dto.documents.VersionName> response = apiInstance.getBioModelVersionNameWithHttpInfo(bioModelId);
+            System.out.println("Status code: " + response.getStatusCode());
+            System.out.println("Response headers: " + response.getHeaders());
+            System.out.println("Response body: " + response.getData());
+        } catch (ApiException e) {
+            System.err.println("Exception when calling BioModelsApi#getBioModelVersionName");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            System.err.println("Reason: " + e.getResponseBody());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **bioModelId** | **String**| The BioModel version. | |
+
+### Return type
+
+ApiResponse<[**org.vcell.api.dto.documents.VersionName**](org.vcell.api.dto.documents.VersionName.md)>
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The version&#39;s name, or no name for a record version. |  -  |
 | **400** | Problem validation-failed: the BioModel id is not a number (errors[] code invalid-id). |  -  |
 | **401** | Problem not-authenticated: a token was sent but is invalid or expired. |  -  |
 | **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. (A login with no linked account reads as anonymous.) |  -  |
@@ -830,6 +994,170 @@ ApiResponse<[**org.vcell.api.dto.documents.CurationStatus**](org.vcell.api.dto.d
 | **403** | Problem forbidden: the caller can read the BioModel but does not own it, or the login is linked to more than one VCell account; or account-not-linked: the login has no linked VCell account. |  -  |
 | **404** | Problem not-found: no such BioModel, or not one the caller can read. |  -  |
 | **409** | Problem curation-transition: a step back, or &#39;published&#39;; the detail names the allowed step. |  -  |
+| **415** | Problem about:blank: the request body is not application/json. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+| **500** | Problem internal-error: unexpected server error. |  -  |
+
+
+## replaceBioModelVersionName
+
+> org.vcell.api.dto.documents.VersionName replaceBioModelVersionName(bioModelId, orgVcellApiDtoDocumentsVersionName)
+
+Name, rename or unname a BioModel version
+
+Sets the name of this BioModel version, or removes it when the request has no &#39;name&#39;, making the version a record version. Only the name changes: the version&#39;s content and id stay as they are, so this is not a save. Sending the name the version already has changes nothing and answers 200. A name is 1 to 255 characters (UTF-16 code units), not blank, with no control characters; it is stored as sent. An archived or published version, and one saved before 2005, cannot change its name: 409 (version-name-locked). Only the owner may call this: a caller who can read the version but does not own it, administrators included, gets 403 (forbidden); one who cannot read it gets 404 (not-found). Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.BioModelsApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
+
+        BioModelsApi apiInstance = new BioModelsApi(defaultClient);
+        String bioModelId = "201234567"; // String | The BioModel version.
+        org.vcell.api.dto.documents.VersionName orgVcellApiDtoDocumentsVersionName = new org.vcell.api.dto.documents.VersionName(); // org.vcell.api.dto.documents.VersionName | 
+        try {
+            org.vcell.api.dto.documents.VersionName result = apiInstance.replaceBioModelVersionName(bioModelId, orgVcellApiDtoDocumentsVersionName);
+            System.out.println(result);
+        } catch (ApiException e) {
+            System.err.println("Exception when calling BioModelsApi#replaceBioModelVersionName");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Reason: " + e.getResponseBody());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **bioModelId** | **String**| The BioModel version. | |
+| **orgVcellApiDtoDocumentsVersionName** | [**org.vcell.api.dto.documents.VersionName**](org.vcell.api.dto.documents.VersionName.md)|  | |
+
+### Return type
+
+[**org.vcell.api.dto.documents.VersionName**](org.vcell.api.dto.documents.VersionName.md)
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: application/json
+- **Accept**: application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The version&#39;s name, now stored, or no name for a record version. |  -  |
+| **400** | Problem validation-failed (errors[] code invalid-id for the BioModel id; too-long or invalid-value for the name) or bad-request (unreadable body). |  -  |
+| **401** | Problem not-authenticated: no valid sign-in. |  -  |
+| **403** | Problem forbidden: the caller can read the BioModel but does not own it, or the login is linked to more than one VCell account; or account-not-linked: the login has no linked VCell account. |  -  |
+| **404** | Problem not-found: no such BioModel, or not one the caller can read. |  -  |
+| **409** | Problem version-name-locked: the version is archived or published, or was saved before 2005; the detail says which. |  -  |
+| **415** | Problem about:blank: the request body is not application/json. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+| **500** | Problem internal-error: unexpected server error. |  -  |
+
+## replaceBioModelVersionNameWithHttpInfo
+
+> ApiResponse<org.vcell.api.dto.documents.VersionName> replaceBioModelVersionName replaceBioModelVersionNameWithHttpInfo(bioModelId, orgVcellApiDtoDocumentsVersionName)
+
+Name, rename or unname a BioModel version
+
+Sets the name of this BioModel version, or removes it when the request has no &#39;name&#39;, making the version a record version. Only the name changes: the version&#39;s content and id stay as they are, so this is not a save. Sending the name the version already has changes nothing and answers 200. A name is 1 to 255 characters (UTF-16 code units), not blank, with no control characters; it is stored as sent. An archived or published version, and one saved before 2005, cannot change its name: 409 (version-name-locked). Only the owner may call this: a caller who can read the version but does not own it, administrators included, gets 403 (forbidden); one who cannot read it gets 404 (not-found). Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.ApiResponse;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.BioModelsApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
+
+        BioModelsApi apiInstance = new BioModelsApi(defaultClient);
+        String bioModelId = "201234567"; // String | The BioModel version.
+        org.vcell.api.dto.documents.VersionName orgVcellApiDtoDocumentsVersionName = new org.vcell.api.dto.documents.VersionName(); // org.vcell.api.dto.documents.VersionName | 
+        try {
+            ApiResponse<org.vcell.api.dto.documents.VersionName> response = apiInstance.replaceBioModelVersionNameWithHttpInfo(bioModelId, orgVcellApiDtoDocumentsVersionName);
+            System.out.println("Status code: " + response.getStatusCode());
+            System.out.println("Response headers: " + response.getHeaders());
+            System.out.println("Response body: " + response.getData());
+        } catch (ApiException e) {
+            System.err.println("Exception when calling BioModelsApi#replaceBioModelVersionName");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            System.err.println("Reason: " + e.getResponseBody());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **bioModelId** | **String**| The BioModel version. | |
+| **orgVcellApiDtoDocumentsVersionName** | [**org.vcell.api.dto.documents.VersionName**](org.vcell.api.dto.documents.VersionName.md)|  | |
+
+### Return type
+
+ApiResponse<[**org.vcell.api.dto.documents.VersionName**](org.vcell.api.dto.documents.VersionName.md)>
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: application/json
+- **Accept**: application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The version&#39;s name, now stored, or no name for a record version. |  -  |
+| **400** | Problem validation-failed (errors[] code invalid-id for the BioModel id; too-long or invalid-value for the name) or bad-request (unreadable body). |  -  |
+| **401** | Problem not-authenticated: no valid sign-in. |  -  |
+| **403** | Problem forbidden: the caller can read the BioModel but does not own it, or the login is linked to more than one VCell account; or account-not-linked: the login has no linked VCell account. |  -  |
+| **404** | Problem not-found: no such BioModel, or not one the caller can read. |  -  |
+| **409** | Problem version-name-locked: the version is archived or published, or was saved before 2005; the detail says which. |  -  |
 | **415** | Problem about:blank: the request body is not application/json. |  -  |
 | **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
 | **500** | Problem internal-error: unexpected server error. |  -  |

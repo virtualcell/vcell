@@ -19,5 +19,9 @@ export interface BioModelSummary {
     summary?: BioModelChildSummary;
     publicationInformation?: Array<PublicationInfoRep>;
     vCellSoftwareVersion?: string;
+    /**
+     * The version\'s name; absent for a record version (docs/undo-redo-design.md §12.1). Set and changed with /api/v2/biomodels/{bioModelId}/version-name.
+     */
+    givenName?: string;
 }
 

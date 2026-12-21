@@ -42,7 +42,8 @@ import com.fasterxml.jackson.annotation.JsonPropertyOrder;
   MathModelSummary.JSON_PROPERTY_MODEL_INFO,
   MathModelSummary.JSON_PROPERTY_SOFTWARE_VERSION,
   MathModelSummary.JSON_PROPERTY_PUBLICATION_INFOS,
-  MathModelSummary.JSON_PROPERTY_ANNOTATED_FUNCTIONS
+  MathModelSummary.JSON_PROPERTY_ANNOTATED_FUNCTIONS,
+  MathModelSummary.JSON_PROPERTY_GIVEN_NAME
 })
 @javax.annotation.Generated(value = "org.openapitools.codegen.languages.JavaClientCodegen")
 public class MathModelSummary {
@@ -63,6 +64,9 @@ public class MathModelSummary {
 
   public static final String JSON_PROPERTY_ANNOTATED_FUNCTIONS = "annotatedFunctions";
   private String annotatedFunctions;
+
+  public static final String JSON_PROPERTY_GIVEN_NAME = "givenName";
+  private String givenName;
 
   public MathModelSummary() { 
   }
@@ -225,6 +229,31 @@ public class MathModelSummary {
   }
 
 
+  public MathModelSummary givenName(String givenName) {
+    this.givenName = givenName;
+    return this;
+  }
+
+   /**
+   * The version&#39;s name; absent for a record version (docs/undo-redo-design.md §12.1). Set and changed with /api/v2/mathmodels/{mathModelId}/version-name.
+   * @return givenName
+  **/
+  @javax.annotation.Nullable
+  @JsonProperty(JSON_PROPERTY_GIVEN_NAME)
+  @JsonInclude(value = JsonInclude.Include.USE_DEFAULTS)
+
+  public String getGivenName() {
+    return givenName;
+  }
+
+
+  @JsonProperty(JSON_PROPERTY_GIVEN_NAME)
+  @JsonInclude(value = JsonInclude.Include.USE_DEFAULTS)
+  public void setGivenName(String givenName) {
+    this.givenName = givenName;
+  }
+
+
   /**
    * Return true if this MathModelSummary object is equal to o.
    */
@@ -242,12 +271,13 @@ public class MathModelSummary {
         Objects.equals(this.modelInfo, mathModelSummary.modelInfo) &&
         Objects.equals(this.softwareVersion, mathModelSummary.softwareVersion) &&
         Objects.equals(this.publicationInfos, mathModelSummary.publicationInfos) &&
-        Objects.equals(this.annotatedFunctions, mathModelSummary.annotatedFunctions);
+        Objects.equals(this.annotatedFunctions, mathModelSummary.annotatedFunctions) &&
+        Objects.equals(this.givenName, mathModelSummary.givenName);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(version, keyValue, modelInfo, softwareVersion, publicationInfos, annotatedFunctions);
+    return Objects.hash(version, keyValue, modelInfo, softwareVersion, publicationInfos, annotatedFunctions, givenName);
   }
 
   @Override
@@ -260,6 +290,7 @@ public class MathModelSummary {
     sb.append("    softwareVersion: ").append(toIndentedString(softwareVersion)).append("\n");
     sb.append("    publicationInfos: ").append(toIndentedString(publicationInfos)).append("\n");
     sb.append("    annotatedFunctions: ").append(toIndentedString(annotatedFunctions)).append("\n");
+    sb.append("    givenName: ").append(toIndentedString(givenName)).append("\n");
     sb.append("}");
     return sb.toString();
   }
@@ -340,6 +371,11 @@ public class MathModelSummary {
     // add `annotatedFunctions` to the URL query string
     if (getAnnotatedFunctions() != null) {
       joiner.add(String.format("%sannotatedFunctions%s=%s", prefix, suffix, URLEncoder.encode(String.valueOf(getAnnotatedFunctions()), StandardCharsets.UTF_8).replaceAll("\\+", "%20")));
+    }
+
+    // add `givenName` to the URL query string
+    if (getGivenName() != null) {
+      joiner.add(String.format("%sgivenName%s=%s", prefix, suffix, URLEncoder.encode(String.valueOf(getGivenName()), StandardCharsets.UTF_8).replaceAll("\\+", "%20")));
     }
 
     return joiner.toString();

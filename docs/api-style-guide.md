@@ -942,7 +942,7 @@ each cause maps to its own problem type and status.
 - The catalogue (`org.vcell.api.dto.problem.ProblemType`): `bad-request` (400),
   `validation-failed` (400), `not-authenticated` (401), `account-not-linked` (403), `forbidden` (403),
   `not-found` (404), `no-results` (404), `simulation-running` (409), `too-many-jobs` (409), `wrong-site` (409),
-  `document-published` (409), `curation-transition` (409), `cursor-expired` (410), `precondition-failed` (412),
+  `document-published` (409), `curation-transition` (409), `version-name-locked` (409), `cursor-expired` (410), `precondition-failed` (412),
   `request-too-large` (413), `too-large` (413), `client-too-old` (426), `too-many-requests` (429),
   `internal-error` (500), `service-unavailable` (503).
   The four Phase 5 types are defined in
@@ -951,7 +951,8 @@ each cause maps to its own problem type and status.
   readable simulation job with no results yet, distinct from `not-found`) in
   [`api-v2-dataset-metadata-design.md`](api-v2-dataset-metadata-design.md) §2.4 (DM-8); `document-published`,
   `curation-transition` (also an owner asking for `published`, which only a curator sets) and `precondition-failed`
-  (a stale `If-Match`) in [`api-v2-database-families-design.md`](api-v2-database-families-design.md) §2.4; `too-large`
+  (a stale `If-Match`) in [`api-v2-database-families-design.md`](api-v2-database-families-design.md) §2.4, and
+  `version-name-locked` (an archived, published or pre-2005 version's name) in its §2.10; `too-large`
   in [`api-v2-field-values-mesh-design.md`](api-v2-field-values-mesh-design.md) §2.6; `client-too-old` in the migration
   plan's D-16 (decision C; added with `GET /api/v2/version`, documented on every other `/api/v2` operation by an
   OpenAPI build filter, `ClientTooOldResponsesFilter`); `too-many-requests` in

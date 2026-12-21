@@ -230,6 +230,7 @@ export * from './variable-type';
 export * from './vcellopt';
 export * from './vcellopt-status';
 export * from './version-info';
+export * from './version-name';
 export * from './version-rep';
 export * from './volume-curve-selection';
 export * from './volume-export-request';

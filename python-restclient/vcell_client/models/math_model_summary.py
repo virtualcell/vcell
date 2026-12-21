@@ -40,7 +40,8 @@ class MathModelSummary(BaseModel):
     software_version: Optional[StrictStr] = Field(default=None, alias="softwareVersion")
     publication_infos: Optional[List[PublicationInfoRep]] = Field(default=None, alias="publicationInfos")
     annotated_functions: Optional[StrictStr] = Field(default=None, alias="annotatedFunctions")
-    __properties: ClassVar[List[str]] = ["version", "keyValue", "modelInfo", "softwareVersion", "publicationInfos", "annotatedFunctions"]
+    given_name: Optional[StrictStr] = Field(default=None, description="The version's name; absent for a record version (docs/undo-redo-design.md §12.1). Set and changed with /api/v2/mathmodels/{mathModelId}/version-name.", alias="givenName")
+    __properties: ClassVar[List[str]] = ["version", "keyValue", "modelInfo", "softwareVersion", "publicationInfos", "annotatedFunctions", "givenName"]
 
     model_config = {
         "populate_by_name": True,
@@ -113,7 +114,8 @@ class MathModelSummary(BaseModel):
             "modelInfo": MathModelChildSummary.from_dict(obj.get("modelInfo")) if obj.get("modelInfo") is not None else None,
             "softwareVersion": obj.get("softwareVersion"),
             "publicationInfos": [PublicationInfoRep.from_dict(_item) for _item in obj.get("publicationInfos")] if obj.get("publicationInfos") is not None else None,
-            "annotatedFunctions": obj.get("annotatedFunctions")
+            "annotatedFunctions": obj.get("annotatedFunctions"),
+            "givenName": obj.get("givenName")
         })
         return _obj
 

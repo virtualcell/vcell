@@ -42,6 +42,12 @@ public enum ProblemType {
      */
     CURATION_TRANSITION("curation-transition", "The curation state cannot change this way", 409),
     /**
+     * A change to the name of a version whose name cannot change: an archived or published version, which is frozen,
+     * or one saved before 2005, which has no place to keep a name (docs/api-v2-database-families-design.md §2.10). The
+     * {@code detail} says which.
+     */
+    VERSION_NAME_LOCKED("version-name-locked", "The version's name cannot change", 409),
+    /**
      * A read of a resource's output before it exists: an export job's file before the job completed, or of a job
      * that failed (docs/api-v2-exports-postprocessing-design.md §4.6, CD-95). Read the job's state, then retry.
      */
@@ -102,7 +108,7 @@ public enum ProblemType {
     public static final String CATALOGUE_DESCRIPTION =
             "bad-request (400), validation-failed (400), not-authenticated (401), account-not-linked (403), "
                     + "forbidden (403), not-found (404), no-results (404), simulation-running (409), too-many-jobs (409), "
-                    + "wrong-site (409), document-published (409), curation-transition (409), not-complete (409), "
+                    + "wrong-site (409), document-published (409), curation-transition (409), version-name-locked (409), not-complete (409), "
                     + "cursor-expired (410), export-expired (410), precondition-failed (412), request-too-large (413), "
                     + "too-large (413), idempotency-key-reused (422), client-too-old (426), too-many-requests (429), "
                     + "internal-error (500), service-unavailable (503).";

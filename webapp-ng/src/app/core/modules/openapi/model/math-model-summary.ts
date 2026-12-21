@@ -21,5 +21,9 @@ export interface MathModelSummary {
     softwareVersion?: string;
     publicationInfos?: Array<PublicationInfoRep>;
     annotatedFunctions?: string;
+    /**
+     * The version\'s name; absent for a record version (docs/undo-redo-design.md §12.1). Set and changed with /api/v2/mathmodels/{mathModelId}/version-name.
+     */
+    givenName?: string;
 }
 

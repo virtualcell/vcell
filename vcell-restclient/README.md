@@ -130,12 +130,16 @@ Class | Method | HTTP request | Description
 *BioModelsApi* | [**getBioModelAccessWithHttpInfo**](docs/BioModelsApi.md#getBioModelAccessWithHttpInfo) | **GET** /api/v2/biomodels/{bioModelId}/access | Get who may read a BioModel
 *BioModelsApi* | [**getBioModelCurationStatus**](docs/BioModelsApi.md#getBioModelCurationStatus) | **GET** /api/v2/biomodels/{bioModelId}/curation-status | Get a BioModel&#39;s curation state
 *BioModelsApi* | [**getBioModelCurationStatusWithHttpInfo**](docs/BioModelsApi.md#getBioModelCurationStatusWithHttpInfo) | **GET** /api/v2/biomodels/{bioModelId}/curation-status | Get a BioModel&#39;s curation state
+*BioModelsApi* | [**getBioModelVersionName**](docs/BioModelsApi.md#getBioModelVersionName) | **GET** /api/v2/biomodels/{bioModelId}/version-name | Get a BioModel version&#39;s name
+*BioModelsApi* | [**getBioModelVersionNameWithHttpInfo**](docs/BioModelsApi.md#getBioModelVersionNameWithHttpInfo) | **GET** /api/v2/biomodels/{bioModelId}/version-name | Get a BioModel version&#39;s name
 *BioModelsApi* | [**listBioModelGeometries**](docs/BioModelsApi.md#listBioModelGeometries) | **GET** /api/v2/biomodels/{bioModelId}/geometries | List a BioModel&#39;s geometries
 *BioModelsApi* | [**listBioModelGeometriesWithHttpInfo**](docs/BioModelsApi.md#listBioModelGeometriesWithHttpInfo) | **GET** /api/v2/biomodels/{bioModelId}/geometries | List a BioModel&#39;s geometries
 *BioModelsApi* | [**replaceBioModelAccess**](docs/BioModelsApi.md#replaceBioModelAccess) | **PUT** /api/v2/biomodels/{bioModelId}/access | Set who may read a BioModel
 *BioModelsApi* | [**replaceBioModelAccessWithHttpInfo**](docs/BioModelsApi.md#replaceBioModelAccessWithHttpInfo) | **PUT** /api/v2/biomodels/{bioModelId}/access | Set who may read a BioModel
 *BioModelsApi* | [**replaceBioModelCurationStatus**](docs/BioModelsApi.md#replaceBioModelCurationStatus) | **PUT** /api/v2/biomodels/{bioModelId}/curation-status | Set a BioModel&#39;s curation state
 *BioModelsApi* | [**replaceBioModelCurationStatusWithHttpInfo**](docs/BioModelsApi.md#replaceBioModelCurationStatusWithHttpInfo) | **PUT** /api/v2/biomodels/{bioModelId}/curation-status | Set a BioModel&#39;s curation state
+*BioModelsApi* | [**replaceBioModelVersionName**](docs/BioModelsApi.md#replaceBioModelVersionName) | **PUT** /api/v2/biomodels/{bioModelId}/version-name | Name, rename or unname a BioModel version
+*BioModelsApi* | [**replaceBioModelVersionNameWithHttpInfo**](docs/BioModelsApi.md#replaceBioModelVersionNameWithHttpInfo) | **PUT** /api/v2/biomodels/{bioModelId}/version-name | Name, rename or unname a BioModel version
 *DictionaryApi* | [**getModelReactionModelVcml**](docs/DictionaryApi.md#getModelReactionModelVcml) | **GET** /api/v2/dictionary/reactions/{reactionId}/model | Get a reaction&#39;s model as VCML
 *DictionaryApi* | [**getModelReactionModelVcmlWithHttpInfo**](docs/DictionaryApi.md#getModelReactionModelVcmlWithHttpInfo) | **GET** /api/v2/dictionary/reactions/{reactionId}/model | Get a reaction&#39;s model as VCML
 *DictionaryApi* | [**listDictionaryCompounds**](docs/DictionaryApi.md#listDictionaryCompounds) | **GET** /api/v2/dictionary/compounds | Search the dictionary&#39;s compounds
@@ -238,12 +242,16 @@ Class | Method | HTTP request | Description
 *MathModelsApi* | [**getMathModelAccessWithHttpInfo**](docs/MathModelsApi.md#getMathModelAccessWithHttpInfo) | **GET** /api/v2/mathmodels/{mathModelId}/access | Get who may read a MathModel
 *MathModelsApi* | [**getMathModelCurationStatus**](docs/MathModelsApi.md#getMathModelCurationStatus) | **GET** /api/v2/mathmodels/{mathModelId}/curation-status | Get a MathModel&#39;s curation state
 *MathModelsApi* | [**getMathModelCurationStatusWithHttpInfo**](docs/MathModelsApi.md#getMathModelCurationStatusWithHttpInfo) | **GET** /api/v2/mathmodels/{mathModelId}/curation-status | Get a MathModel&#39;s curation state
+*MathModelsApi* | [**getMathModelVersionName**](docs/MathModelsApi.md#getMathModelVersionName) | **GET** /api/v2/mathmodels/{mathModelId}/version-name | Get a MathModel version&#39;s name
+*MathModelsApi* | [**getMathModelVersionNameWithHttpInfo**](docs/MathModelsApi.md#getMathModelVersionNameWithHttpInfo) | **GET** /api/v2/mathmodels/{mathModelId}/version-name | Get a MathModel version&#39;s name
 *MathModelsApi* | [**listMathModelGeometries**](docs/MathModelsApi.md#listMathModelGeometries) | **GET** /api/v2/mathmodels/{mathModelId}/geometries | List a MathModel&#39;s geometries
 *MathModelsApi* | [**listMathModelGeometriesWithHttpInfo**](docs/MathModelsApi.md#listMathModelGeometriesWithHttpInfo) | **GET** /api/v2/mathmodels/{mathModelId}/geometries | List a MathModel&#39;s geometries
 *MathModelsApi* | [**replaceMathModelAccess**](docs/MathModelsApi.md#replaceMathModelAccess) | **PUT** /api/v2/mathmodels/{mathModelId}/access | Set who may read a MathModel
 *MathModelsApi* | [**replaceMathModelAccessWithHttpInfo**](docs/MathModelsApi.md#replaceMathModelAccessWithHttpInfo) | **PUT** /api/v2/mathmodels/{mathModelId}/access | Set who may read a MathModel
 *MathModelsApi* | [**replaceMathModelCurationStatus**](docs/MathModelsApi.md#replaceMathModelCurationStatus) | **PUT** /api/v2/mathmodels/{mathModelId}/curation-status | Set a MathModel&#39;s curation state
 *MathModelsApi* | [**replaceMathModelCurationStatusWithHttpInfo**](docs/MathModelsApi.md#replaceMathModelCurationStatusWithHttpInfo) | **PUT** /api/v2/mathmodels/{mathModelId}/curation-status | Set a MathModel&#39;s curation state
+*MathModelsApi* | [**replaceMathModelVersionName**](docs/MathModelsApi.md#replaceMathModelVersionName) | **PUT** /api/v2/mathmodels/{mathModelId}/version-name | Name, rename or unname a MathModel version
+*MathModelsApi* | [**replaceMathModelVersionNameWithHttpInfo**](docs/MathModelsApi.md#replaceMathModelVersionNameWithHttpInfo) | **PUT** /api/v2/mathmodels/{mathModelId}/version-name | Name, rename or unname a MathModel version
 *OptimizationResourceApi* | [**getOptimizationStatus**](docs/OptimizationResourceApi.md#getOptimizationStatus) | **GET** /api/v1/optimization/{optId} | Get status, progress, or results of an optimization job
 *OptimizationResourceApi* | [**getOptimizationStatusWithHttpInfo**](docs/OptimizationResourceApi.md#getOptimizationStatusWithHttpInfo) | **GET** /api/v1/optimization/{optId} | Get status, progress, or results of an optimization job
 *OptimizationResourceApi* | [**listOptimizationJobs**](docs/OptimizationResourceApi.md#listOptimizationJobs) | **GET** /api/v1/optimization | List optimization jobs for the authenticated user

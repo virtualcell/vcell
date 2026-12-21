@@ -31,6 +31,7 @@ public class BioModelInfo implements org.vcell.util.document.VCDocumentInfo {
 
 	private VCellSoftwareVersion softwareVersion = null;
 	private final ArrayList<PublicationInfo> publicationInfos = new ArrayList<>();
+	private String givenName = null; // the version's name; null for a record version (docs/undo-redo-design.md §12.1)
 
 public BioModelInfo(Version argVersion, BioModelChildSummary argBioModelChildSummary, VCellSoftwareVersion softwareVersion) {
 	this.version = argVersion;
@@ -86,6 +87,19 @@ public BioModelChildSummary getBioModelChildSummary() {
 }
 
 /** issue #1746 Phase 2: sim keys joined from vc_biomodelsim (set by BioModelTable.getInfo). */
+/**
+ * The version's name, or null for a record version.
+ */
+@Override
+public String getGivenName() {
+	return this.givenName;
+}
+/**
+ * Set by the info query, from vc_softwareversion.givenName, and by the client from the summary it reads.
+ */
+public void setGivenName(String givenName) {
+	this.givenName = givenName;
+}
 public void setSimKeys(String[] simKeys) {
 	this.simKeys = simKeys;
 }

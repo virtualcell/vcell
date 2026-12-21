@@ -37,6 +37,7 @@ public class MathModelInfo implements VCDocumentInfo {
 	private String[] simKeys = null; // issue #1746 Phase 2: sim keys joined from vc_mathmodelsim, injected into the child summary on parse
 	private VCellSoftwareVersion softwareVersion = null;
 	private ArrayList<PublicationInfo> publicationInfos = new ArrayList<>();
+	private String givenName = null; // the version's name; null for a record version (docs/undo-redo-design.md §12.1)
 	private String annotatedFunctionsStr = null;
 
 /**
@@ -115,6 +116,19 @@ public MathModelChildSummary getMathModelChildSummary() {
 }
 
 /** issue #1746 Phase 2: sim keys joined from vc_mathmodelsim (set by MathModelTable.getInfo). */
+/**
+ * The version's name, or null for a record version.
+ */
+@Override
+public String getGivenName() {
+	return this.givenName;
+}
+/**
+ * Set by the info query, from vc_softwareversion.givenName, and by the client from the summary it reads.
+ */
+public void setGivenName(String givenName) {
+	this.givenName = givenName;
+}
 public void setSimKeys(String[] simKeys) {
 	this.simKeys = simKeys;
 }
