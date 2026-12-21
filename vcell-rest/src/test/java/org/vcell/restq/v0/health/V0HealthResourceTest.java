@@ -74,7 +74,7 @@ public class V0HealthResourceTest {
 
 	@Test
 	public void allIsTheWindowNewestFirst() {
-		long t = 1_797_825_464_749L;
+		long t = 1_500_000_000_000L;   // 2017: outside the default window (the last two hours) whenever this runs
 		attempt(7, t, t + 2_508, HealthEventType.RUNSIM_SUCCESS, "simulation success (7)");
 		attempt(8, t + 10_000, t + 11_000, HealthEventType.RUNSIM_SUCCESS, "simulation success (8)");
 		Response r = health("check=all&start_timestamp=" + t + "&end_timestamp=" + (t + 2_508));

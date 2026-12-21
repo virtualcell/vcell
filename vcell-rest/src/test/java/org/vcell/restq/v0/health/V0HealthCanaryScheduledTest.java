@@ -1,6 +1,9 @@
 package org.vcell.restq.v0.health;
 
 import cbit.vcell.messaging.db.SimRunRequest;
+import cbit.vcell.resource.PropertyLoader;
+import org.junit.jupiter.api.BeforeAll;
+import org.vcell.restq.config.CDIVCellConfigProvider;
 import io.quarkus.scheduler.Scheduler;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.junit.QuarkusTestProfile;
@@ -33,7 +36,7 @@ public class V0HealthCanaryScheduledTest {
 			return Map.of(
 					"vcell.health.canary.enabled", "true",
 					"vcell.health.canary.every", "1s",
-					"vcell.health.canary.delayed", "1s",
+					"vcell.health.canary.delayed", "5s",
 					"vcell.health.canary.timeout", "3s",
 					"vcell.health.canary.stop-wait", "1s");
 		}
@@ -44,6 +47,16 @@ public class V0HealthCanaryScheduledTest {
 
 	@Inject
 	Scheduler scheduler;
+
+	/**
+	 * What {@code Main.run} does on a site, which a {@code @QuarkusTest} never runs: without it, PropertyLoader reads
+	 * System properties only, and the model save finds no {@code vcell.softwareVersion}. The first tick is 5 s after
+	 * startup, after this.
+	 */
+	@BeforeAll
+	public static void setupConfig() {
+		PropertyLoader.setConfigProvider(new CDIVCellConfigProvider());
+	}
 
 	@Test
 	public void anAttemptRecordsAStartRequestAndCleansUp() throws Exception {
@@ -56,7 +69,8 @@ public class V0HealthCanaryScheduledTest {
 			}
 			Thread.sleep(250);
 			failed = canary.healthEvents.stream()
-					.filter(e -> e.eventType == HealthEventType.RUNSIM_FAILED && canary.finishedAttempts.contains(e.transactionId))
+					.filter(e -> e.eventType == HealthEventType.RUNSIM_FAILED && canary.finishedAttempts.contains(e.transactionId)
+							&& canary.startRequests.containsKey(e.transactionId))
 					.findFirst().orElse(null);
 		}
 		long attempt = failed.transactionId;
