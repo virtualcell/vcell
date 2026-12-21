@@ -2,6 +2,7 @@ package org.vcell.restq.v0.health;
 
 import cbit.vcell.messaging.db.SimRunRequest;
 import cbit.vcell.resource.PropertyLoader;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.vcell.restq.config.CDIVCellConfigProvider;
 import io.quarkus.scheduler.Scheduler;
@@ -48,14 +49,29 @@ public class V0HealthCanaryScheduledTest {
 	@Inject
 	Scheduler scheduler;
 
+	private static String previousServerID;
+
 	/**
 	 * What {@code Main.run} does on a site, which a {@code @QuarkusTest} never runs: without it, PropertyLoader reads
-	 * System properties only, and the model save finds no {@code vcell.softwareVersion}. The first tick is 5 s after
-	 * startup, after this.
+	 * System properties only, and the model save finds no {@code vcell.softwareVersion}. The site
+	 * ({@code vcell.server.id}) is set here too, as the other database-writing tests do. Without it, the attempt fails
+	 * at once when no earlier test in the JVM has left one set, which happens when this class runs first in its CI
+	 * shard. The first tick is 5 s after startup, after this.
 	 */
 	@BeforeAll
 	public static void setupConfig() {
 		PropertyLoader.setConfigProvider(new CDIVCellConfigProvider());
+		V0HealthCanaryScheduledTest.previousServerID = PropertyLoader.getProperty(PropertyLoader.vcellServerIDProperty, null);
+		PropertyLoader.setProperty(PropertyLoader.vcellServerIDProperty, "TEST2");
+	}
+
+	@AfterAll
+	public static void restoreConfig() {
+		if (null == V0HealthCanaryScheduledTest.previousServerID) {
+			System.clearProperty(PropertyLoader.vcellServerIDProperty);
+			return;
+		}
+		PropertyLoader.setProperty(PropertyLoader.vcellServerIDProperty, V0HealthCanaryScheduledTest.previousServerID);
 	}
 
 	@Test
