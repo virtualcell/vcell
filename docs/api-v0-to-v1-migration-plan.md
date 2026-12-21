@@ -595,7 +595,8 @@ and low-risk first; keep the old server path until telemetry says it is unused.
    difference; the client side goes with anonymous-access step 4). The dead client stubs move to Phase 6. #2399 bounds
    the v0 `/events` in-memory deque (20,000 events, 24 h; the broadcast kept apart). ~~The webapp-ng `/api/v0/mathmodel`
    link is left as it is: nothing serves a math model to a plain, unauthenticated link (no v0 route; anonymous v1 model
-   reads return 500, recorded on #2321).~~ _Superseded 2026-12-09 (lead architect):_ fixed in #2478 and #2495.
+   reads return 500, recorded on #2321).~~ _Superseded 2026-12-09 (lead architect):_ fixed in #2478 and #2495. _Note 2026-12-21:_ those made the anonymous v1 read work; the webapp link itself still pointed at the
+   missing v0 route (404 on vcell-api and on vcell-rest's port) until it was pointed at `/api/v1/mathModel/{id}` (VCML).
 4. **Correct #2220's table** (v1 SBML/OMEX/BNGL/diagram downloads are 501 stubs). _Closed 2026-12-03: overtaken by
    the anonymous-access design (#2387); a pointer is on issue #2220._
 
