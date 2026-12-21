@@ -36,6 +36,8 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.text.ParseException;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Map;
 
 /**
  * vcell-api's BioModel routes, ported to vcell-rest at the same URLs with the same answers (#2658): the list, one
@@ -43,8 +45,8 @@ import java.util.ArrayList;
  * compatibility layer for existing links and clients, not an API to build on (the style guide's {@code /api/v2} is).
  *
  * <p>Two things differ from vcell-api, by decision: the caller is identified by an Auth0 token, as everywhere in
- * vcell-rest (the legacy v0 token is not accepted), and the HTML variants answer {@code 406} until step 2 of #2658
- * ports their pages. vcell-api never sent the {@code Content-Disposition} it meant to set on downloads (Restlet's
+ * vcell-rest (the legacy v0 token is not accepted), and the pages' sign-in links lead to vcell-api routes that are not
+ * ported ({@link V0Pages}). vcell-api never sent the {@code Content-Disposition} it meant to set on downloads (Restlet's
  * {@code setAttribute} sets a request attribute, not a header), so neither does this.
  */
 @Path(V0BioModelResource.BIOMODEL)
@@ -64,22 +66,57 @@ public class V0BioModelResource {
 	@Inject
 	V0DatabaseService service;
 
+	@Inject
+	V0Pages pages;
+
 	@Context
 	UriInfo uriInfo;
 
 	@GET
 	@Operation(hidden = true)
 	public Response list(@HeaderParam(HttpHeaders.ACCEPT) String accept) {
-		V0Responses.refuseHtml(accept);
 		User vcellUser = callers.caller();
+		V0Query query = new V0Query(uriInfo.getQueryParameters());
+		if (!V0Negotiation.prefersHtml(accept)) {
+			try {
+				return V0Responses.json(biomodels(query, vcellUser));
+			} catch (ParseException e) {
+				throw V0Error.badRequest(e.getMessage());
+			}
+		}
+		BiomodelRepresentation[] biomodels = new BiomodelRepresentation[0];
+		boolean bFormatErr = false;
+		try {
+			biomodels = biomodels(query, vcellUser);
+		} catch (ParseException e) {
+			// as vcell-api: the page still renders, with the date fields marked as errors, and answers 400
+			bFormatErr = true;
+		}
+		Map<String, Object> dataModel = pages.baseModel(vcellUser, uriInfo, true);
+		dataModel.put("userId", null);   // vcell-api's getAttribute("user"): no route has that variable
+		dataModel.put("bmName", query.value(V0DatabaseService.PARAM_BM_NAME));
+		dataModel.put("bmId", query.value(V0DatabaseService.PARAM_BM_ID));
+		dataModel.put("savedLow", bFormatErr ? "Error" : query.value(V0DatabaseService.PARAM_SAVED_LOW));
+		dataModel.put("savedHigh", bFormatErr ? "Error" : query.value(V0DatabaseService.PARAM_SAVED_HIGH));
+		dataModel.put("ownerName", query.value(V0DatabaseService.PARAM_BM_OWNER));
+		dataModel.put("category", query.value(V0DatabaseService.PARAM_CATEGORY));
+		dataModel.put("orderBy", query.value(V0DatabaseService.PARAM_ORDERBY));
+		V0Pages.putRows(dataModel, query);
+		dataModel.put("biomodels", Arrays.asList(biomodels));
+		dataModel.put("jsonResponse", V0Pages.jsonResponse(biomodels));
+		return pages.page(bFormatErr ? 400 : 200, "biomodels.ftl", dataModel);
+	}
+
+	/** The list; a malformed date is the caller's to answer (JSON: 400; page: 400 with the date fields marked). */
+	private BiomodelRepresentation[] biomodels(V0Query query, User vcellUser) throws ParseException {
 		try {
 			ArrayList<BiomodelRepresentation> reps = new ArrayList<>();
-			for (BioModelRep bioModelRep : service.queryBioModels(new V0Query(uriInfo.getQueryParameters()), vcellUser)) {
+			for (BioModelRep bioModelRep : service.queryBioModels(query, vcellUser)) {
 				reps.add(new BiomodelRepresentation(bioModelRep));
 			}
-			return V0Responses.json(reps.toArray(new BiomodelRepresentation[0]));
+			return reps.toArray(new BiomodelRepresentation[0]);
 		} catch (ParseException e) {
-			throw V0Error.badRequest(e.getMessage());
+			throw e;
 		} catch (PermissionException e) {
 			throw V0Error.unauthorized("not authorized");
 		} catch (Exception e) {
@@ -91,10 +128,10 @@ public class V0BioModelResource {
 	@Path("{biomodelid}")
 	@Operation(hidden = true)
 	public Response get(@PathParam("biomodelid") String biomodelId, @HeaderParam(HttpHeaders.ACCEPT) String accept) {
-		V0Responses.refuseHtml(accept);
 		User vcellUser = callers.caller();
+		BiomodelRepresentation biomodel;
 		try {
-			return V0Responses.json(new BiomodelRepresentation(service.getBioModelRep(new KeyValue(biomodelId), vcellUser)));
+			biomodel = new BiomodelRepresentation(service.getBioModelRep(new KeyValue(biomodelId), vcellUser));
 		} catch (PermissionException e) {
 			throw V0Error.unauthorized("permission denied to requested resource");
 		} catch (ObjectNotFoundException e) {
@@ -102,6 +139,14 @@ public class V0BioModelResource {
 		} catch (Exception e) {
 			throw V0Error.internal(e.getMessage(), e);
 		}
+		if (!V0Negotiation.prefersHtml(accept)) {
+			return V0Responses.json(biomodel);
+		}
+		Map<String, Object> dataModel = pages.baseModel(vcellUser, uriInfo, true);
+		dataModel.put("bmId", uriInfo.getQueryParameters().getFirst("biomodelid"));   // as vcell-api: a query value, usually absent
+		dataModel.put("biomodel", biomodel);
+		dataModel.put("jsonResponse", V0Pages.jsonResponse(biomodel));
+		return pages.page("biomodel.ftl", dataModel);
 	}
 
 	/** The stored VCML, as stored: for the downloads that convert it. */
@@ -217,15 +262,21 @@ public class V0BioModelResource {
 	@Operation(hidden = true)
 	public Response simulation(@PathParam("biomodelid") String biomodelId, @PathParam("simulationid") String simulationId,
 							   @HeaderParam(HttpHeaders.ACCEPT) String accept) {
-		V0Responses.refuseHtml(accept);
 		User vcellUser = callers.caller();
+		SimulationRepresentation simulation;
 		try {
-			SimulationRepresentation simulation = service.getSimulation(biomodelId, simulationId, vcellUser);
-			return V0Responses.json(simulation);
+			simulation = service.getSimulation(biomodelId, simulationId, vcellUser);
 		} catch (PermissionException e) {
 			throw V0Error.unauthorized("not authorized");
 		} catch (Exception e) {
 			throw V0Error.internal("failed to retrieve biomodels from VCell Database : " + e.getMessage(), e);
 		}
+		if (!V0Negotiation.prefersHtml(accept)) {
+			return V0Responses.json(simulation);
+		}
+		Map<String, Object> dataModel = pages.baseModel(vcellUser, uriInfo, true);
+		dataModel.put("simulation", simulation);
+		dataModel.put("jsonResponse", V0Pages.jsonResponse(simulation));
+		return pages.page("simulation.ftl", dataModel);
 	}
 }
