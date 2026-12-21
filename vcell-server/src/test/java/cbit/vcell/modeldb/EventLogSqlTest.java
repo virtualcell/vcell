@@ -91,6 +91,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @Tag("Oracle_IT")
 @ResourceLock("jvmDefaultTimeZone") // sets the JVM's default zone; tests that do take this lock
 public class EventLogSqlTest {
+	/** The plan fixture: 2,000 users with 101 events each, 20 every-user rows among them, two sites. */
+	private static final int PLAN_USERS = 2000;
+	private static final int PLAN_ROWS = 202000;
+
 
 	private static final String ORACLE_IMAGE = "gvenzl/oracle-free:23-slim-faststart";
 	private static final String POSTGRES_IMAGE = "postgres:15";
@@ -639,7 +643,7 @@ public class EventLogSqlTest {
 	}
 
 	/**
-	 * The poll's plan (design §3.1, §5.4; proposal §5): on a table of 50,500 rows with statistics (500 users with about
+	 * The poll's plan (design §3.1, §5.4; proposal §5): on a table of 202,000 rows with statistics (2,000 users with about
 	 * 100 events each, 20 every-user rows, two sites), with a cursor at the oldest event, both branches are range scans of
 	 * {@code eventlog_owner_id}, never a full scan, and not the primary-key range the 3a form
 	 * ({@code ownerRef = ? OR ownerRef IS NULL}) got, which reads every user's events after the cursor. Oracle: the plan
@@ -647,23 +651,25 @@ public class EventLogSqlTest {
 	 * same binds.
 	 */
 	private static void pollPlanUsesTheOwnerIndex(Connection con, AdminDBTopLevel adminDb, DatabaseSyntax syntax) throws Exception {
-		for (int u = 0; u < 500; u++) {
+		// Sized so the full scan costs about four times the owner-index path. At 50,500 rows (500 users) the two cost
+		// 106 and 103 on Oracle, and the plan flipped with the sampled statistics: about one regression run in five.
+		for (int u = 0; u < PLAN_USERS; u++) {
 			user(con, 900 + u);
 		}
 		if (syntax == DatabaseSyntax.ORACLE) {
 			update(con, "INSERT INTO vc_eventlog (id, ownerRef, serverID, eventType, subject, payload, insertDate)"
-					+ " SELECT 1000000 + LEVEL, CASE WHEN MOD(LEVEL, 2525) = 0 THEN NULL ELSE 900 + MOD(LEVEL, 500) END,"
+					+ " SELECT 1000000 + LEVEL, CASE WHEN MOD(LEVEL, 10100) = 0 THEN NULL ELSE 900 + MOD(LEVEL, " + PLAN_USERS + ") END,"
 					+ " CASE WHEN MOD(LEVEL, 2) = 0 THEN 'SITEA' ELSE 'SITEB' END,"
-					+ " CASE WHEN MOD(LEVEL, 2525) = 0 THEN 'announcement' ELSE 'export-job' END, 'plan/' || LEVEL, '{}', SYSDATE - 1"
-					+ " FROM dual CONNECT BY LEVEL <= 50500");
+					+ " CASE WHEN MOD(LEVEL, 10100) = 0 THEN 'announcement' ELSE 'export-job' END, 'plan/' || LEVEL, '{}', SYSDATE - 1"
+					+ " FROM dual CONNECT BY LEVEL <= " + PLAN_ROWS);
 			update(con, "BEGIN DBMS_STATS.GATHER_TABLE_STATS(ownname => USER, tabname => 'VC_EVENTLOG', cascade => TRUE,"
 					+ " no_invalidate => FALSE); END;");
 		} else {
 			update(con, "INSERT INTO vc_eventlog (id, ownerRef, serverID, eventType, subject, payload, insertDate)"
-					+ " SELECT 1000000 + g, CASE WHEN g % 2525 = 0 THEN NULL ELSE 900 + g % 500 END,"
+					+ " SELECT 1000000 + g, CASE WHEN g % 10100 = 0 THEN NULL ELSE 900 + g % " + PLAN_USERS + " END,"
 					+ " CASE WHEN g % 2 = 0 THEN 'SITEA' ELSE 'SITEB' END,"
-					+ " CASE WHEN g % 2525 = 0 THEN 'announcement' ELSE 'export-job' END, 'plan/' || g, '{}', now() - interval '1 day'"
-					+ " FROM generate_series(1, 50500) g");
+					+ " CASE WHEN g % 10100 = 0 THEN 'announcement' ELSE 'export-job' END, 'plan/' || g, '{}', now() - interval '1 day'"
+					+ " FROM generate_series(1, " + PLAN_ROWS + ") g");
 			update(con, "ANALYZE vc_eventlog");
 		}
 		List<String> plan;
@@ -715,20 +721,20 @@ public class EventLogSqlTest {
 	}
 
 	/**
-	 * The head query (review of #2340, finding 3), on the same 50,500 rows plus a few seconds' worth of unsettled ones:
+	 * The head query (review of #2340, finding 3), on the same 202,000 rows plus a few seconds' worth of unsettled ones:
 	 * the primary key read from its high end under a stop key, with the date as a filter; never a full scan and a sort.
 	 * Oracle: the executed cursor's plan; PostgreSQL: {@code EXPLAIN} with the same bind.
 	 */
 	private static void headPlanIsADescendingPrimaryKeyScan(Connection con, AdminDBTopLevel adminDb, DatabaseSyntax syntax) throws Exception {
 		for (int i = 1; i <= 20; i++) {   // above every settled id, and younger than the window
 			update(con, "INSERT INTO vc_eventlog (id, ownerRef, serverID, eventType, subject, payload, insertDate) VALUES ("
-					+ (1050500 + i) + ", 902, 'SITEA', 'export-job', 'head/young/" + i + "', '{}', current_timestamp)");
+					+ (1000000 + PLAN_ROWS + i) + ", 902, 'SITEA', 'export-job', 'head/young/" + i + "', '{}', current_timestamp)");
 		}
 		Instant settledBefore = Instant.now().minus(Duration.ofMinutes(1));
 		EventLogDbDriver driver = new EventLogDbDriver(syntax);
 		List<String> plan = new ArrayList<>();
 		if (syntax == DatabaseSyntax.ORACLE) {
-			assertEquals(1050500L, driver.getSettledHeadId(con, settledBefore), "the newest settled event");
+			assertEquals(1000000L + PLAN_ROWS, driver.getSettledHeadId(con, settledBefore), "the newest settled event");
 			try (Statement stmt = con.createStatement();
 				 ResultSet rs = stmt.executeQuery("SELECT sql_id, child_number FROM v$sql WHERE sql_text LIKE 'SELECT /* "
 						 + EventLogDbDriver.HEAD_MARKER + " */%' ORDER BY last_active_time DESC FETCH FIRST 1 ROWS ONLY")) {
@@ -744,7 +750,7 @@ public class EventLogSqlTest {
 				}
 			}
 		} else {
-			assertEquals(1050500L, driver.getSettledHeadId(con, settledBefore), "the newest settled event");
+			assertEquals(1000000L + PLAN_ROWS, driver.getSettledHeadId(con, settledBefore), "the newest settled event");
 			try (PreparedStatement ps = con.prepareStatement("EXPLAIN " + driver.headSql())) {
 				ps.setTimestamp(1, Timestamp.from(settledBefore));
 				try (ResultSet p = ps.executeQuery()) {
