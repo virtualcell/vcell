@@ -85,8 +85,9 @@ public class ModelExplorerTreeRenderer extends DefaultTreeCellRenderer {
 		} else if (object instanceof VCDocumentInfo info) { // a version of the model above it
 			Version version = info.getVersion();
 			this.setIcon(VERSION_ICON);
-			this.setText(null == version.getDate() ? version.getName()
-					: DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(version.getDate()) + "  —  " + ModelListRenderer.permissionsOf(info));
+			String when = null == version.getDate() ? version.getName()
+					: DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(version.getDate()) + "  —  " + ModelListRenderer.permissionsOf(info);
+			this.setText(ModelExplorerTreeRenderer.versionLabel(value, info) + when);
 			this.setToolTipText(ModelListRenderer.toolTipFor(info));
 			if (this.isComparing(info)) this.markComparing(false); // its model says so
 		} else if (object instanceof BioModelsNetModelInfo info) {
@@ -96,6 +97,18 @@ public class ModelExplorerTreeRenderer extends DefaultTreeCellRenderer {
 			if (!info.isSupported() && !selected) this.setForeground(UIManager.getColor("Label.disabledForeground"));
 		}
 		return this;
+	}
+
+	// what comes before a version's date: "Latest" for its model's newest version, its name if it has one
+	private static String versionLabel(Object value, VCDocumentInfo info) {
+		StringBuilder label = new StringBuilder();
+		boolean latest = value instanceof DefaultMutableTreeNode node
+				&& node.getParent() instanceof DefaultMutableTreeNode parent
+				&& parent.getUserObject() instanceof Model model
+				&& model.latest().getVersion().getVersionKey().equals(info.getVersion().getVersionKey());
+		if (latest) label.append("Latest");
+		if (null != info.getGivenName()) label.append(latest ? ", " : "").append('\u201C').append(info.getGivenName()).append('\u201D');
+		return label.isEmpty() ? "" : label.append("  —  ").toString();
 	}
 
 	private boolean isComparing(VCDocumentInfo info) {

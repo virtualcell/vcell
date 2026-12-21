@@ -64,11 +64,12 @@ public class RecentModelsPanelTest {
 
 	@Test
 	public void listsTheLatestVersionOfEachOwnModelNewestFirst() throws Exception {
+		// made in the order they were saved: keys rise with each save, whatever the model, and the list goes by key
 		this.bioModels.add(this.bioModel("Signalling", ME, 1, 10));
-		BioModelInfo signallingLatest = this.bioModel("Signalling", ME, 1, 30); // a later save of the same model
-		this.bioModels.add(signallingLatest);
 		MathModelInfo diffusion = this.mathModel("Diffusion", ME, 2, 20);
 		this.mathModels.add(diffusion);
+		BioModelInfo signallingLatest = this.bioModel("Signalling", ME, 1, 30); // a later save of the same model
+		this.bioModels.add(signallingLatest);
 		this.bioModels.add(this.bioModel("Shared with me", SOMEONE_ELSE, 3, 40)); // not mine
 		this.geometries.add(this.geometry("Cell shape", ME, 4, 50)); // geometries only when asked for
 

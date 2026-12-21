@@ -346,21 +346,21 @@ public final class ModelExplorerTree {
 		return ModelListRenderer.getDocumentType(info) + ":" + info.getVersion().getVersionKey();
 	}
 
-	// The versions as models (their versions share a branch), each's versions newest first, in the options' order
+	// The versions as models (their versions share a branch), in the options' order; each model's versions Latest first
+	// (by key), then its named versions newest first, then its record versions
 	static List<Model> models(List<VCDocumentInfo> versions, Input input) {
 		Map<String, List<VCDocumentInfo>> byModel = new LinkedHashMap<>();
 		for (VCDocumentInfo info : versions) byModel.computeIfAbsent(ModelExplorerTree.modelKey(info), key -> new ArrayList<>()).add(info);
-		Comparator<VCDocumentInfo> newestFirst = Comparator.comparing((VCDocumentInfo info) -> info.getVersion().getDate(), Comparator.nullsLast(Comparator.reverseOrder()));
 		List<Model> models = new ArrayList<>();
 		for (List<VCDocumentInfo> modelVersions : byModel.values()) {
-			List<VCDocumentInfo> sorted = modelVersions.stream().sorted(newestFirst).distinct().toList();
+			List<VCDocumentInfo> sorted = org.vcell.client.versions.VersionOrder.latestThenNamedThenRecord(modelVersions.stream().distinct().toList());
 			models.add(new Model(sorted.get(0), sorted));
 		}
 		Comparator<Model> byName = Comparator.comparing((Model model) -> model.latest().getVersion().getName(), String.CASE_INSENSITIVE_ORDER)
 				.thenComparing(model -> ModelListRenderer.getDocumentType(model.latest()).ordinal());
 		Comparator<Model> order = switch (input.options().getOrder()) {
 			case NAME -> byName;
-			case NEWEST -> Comparator.comparing((Model model) -> model.latest().getVersion().getDate(), Comparator.nullsLast(Comparator.reverseOrder()));
+			case NEWEST -> Comparator.comparing((Model model) -> model.latest(), org.vcell.client.versions.VersionOrder.NEWEST_FIRST);
 			case BEST_MATCH -> ModelSearch.isBlank(input.searchText()) ? byName
 					: Comparator.comparingInt((Model model) -> model.versions().stream()
 							.mapToInt(info -> ModelSearch.rank(info, input.searchText(), input.options().getFields())).min().orElse(ModelSearch.NO_MATCH))

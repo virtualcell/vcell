@@ -244,10 +244,10 @@ public class RecentModelsPanel extends JPanel {
 			Version version = info.getVersion();
 			if (null == version || null == version.getDate() || !user.compareEqual(version.getOwner())) continue;
 			String model = ModelListRenderer.getDocumentType(info) + ":" + (null == version.getBranchID() ? version.getVersionKey() : version.getBranchID());
-			latestPerModel.merge(model, info, (a, b) -> a.getVersion().getDate().after(b.getVersion().getDate()) ? a : b);
+			latestPerModel.merge(model, info, org.vcell.client.versions.VersionOrder::newer); // Latest: by key, not date
 		}
 		return latestPerModel.values().stream()
-				.sorted(Comparator.comparing((VCDocumentInfo info) -> info.getVersion().getDate()).reversed())
+				.sorted(org.vcell.client.versions.VersionOrder.NEWEST_FIRST)
 				.toList();
 	}
 
