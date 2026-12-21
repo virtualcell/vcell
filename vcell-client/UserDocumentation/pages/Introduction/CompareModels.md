@@ -72,10 +72,26 @@ The two columns scroll together, and expanding a folder on one side expands it o
 Select an item on either side to see its value in each model under its column. Drag the line
 between the columns to widen one.
 
+## How items are matched
+
+To say what changed, the comparison first pairs each item in the baseline with the same item in the
+modified model. It tries, in order:
+
+1. An item that is exactly the same.
+2. The same database key: an item saved before keeps its key when it is edited or renamed.
+3. The same name (for some items, the same reference, such as a species' structure).
+4. The one item of its kind left over that is mostly the same, at least three quarters of its
+   values and contents alike. This is how a species renamed since it was last saved still matches.
+
+A renamed item therefore shows as one altered item, its **Name** changed, and so does every
+reference to it elsewhere in the model, instead of one removed item and one new one. An item left
+unpaired shows as removed or new. Names and values are compared exactly, so a change of case alone,
+such as `S0` to `s0`, counts as a change.
+
 ## Associating items
 
 When the comparison did not match two items that are really the same thing (one shows as removed
-and a similar one as new), pair them yourself, in either view:
+and a similar one as new), or matched two that are not, pair them yourself, in either view:
 
 - **Associate**: select the two items and click **Associate** to treat them as one altered item.
 - **Disassociate**: select an altered item and click **Disassociate** to treat its two versions as
