@@ -27,6 +27,7 @@ import java.awt.event.MouseListener;
 import java.beans.PropertyChangeEvent;
 import java.beans.PropertyChangeListener;
 import java.beans.PropertyVetoException;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -342,31 +343,40 @@ public class EventPanel extends DocumentEditorSubPanel {
 //		};
 //		Timer editTimer;
 				
+		// An edited delay is saved once the focus has left its field. The focus manager outlives the model's window, so it holds
+		// the panel only weakly: otherwise it would keep every closed model in memory
+		private static void saveDelayOnFocusLoss(EventPanel eventPanel) {
+			WeakReference<EventPanel> panelReference = new WeakReference<>(eventPanel);
+			KeyboardFocusManager focusManager = KeyboardFocusManager.getCurrentKeyboardFocusManager();
+			focusManager.addPropertyChangeListener("focusOwner", new PropertyChangeListener() {
+				@Override
+				public void propertyChange(PropertyChangeEvent evt) {
+					EventPanel panel = panelReference.get();
+					if (null == panel) {
+						focusManager.removePropertyChangeListener("focusOwner", this);
+						return;
+					}
+					panel.delayFocusChanged(evt);
+				}
+			});
+		}
+
+		private void delayFocusChanged(PropertyChangeEvent evt) {
+			if (evt.getOldValue() != this.delayTextField || evt.getNewValue() == this.delayTextField) return;
+			if (this.delayTextField.isPopupVisible()) return;
+			try {
+				this.setNewDelay(this.getBioEvent(), this.delayTextField.getText(), this.getSimulationContext(), this.getRdbtnTrigTime().isSelected());
+			} catch (Exception e) {
+				e.printStackTrace();
+			}
+		}
+
 		private TextFieldAutoCompletion getDelayTextField() {
 			if (delayTextField == null) {
 				try {
 					delayTextField = new TextFieldAutoCompletion();
 					delayTextField.setName("DelayTextField");
-					KeyboardFocusManager.getCurrentKeyboardFocusManager().addPropertyChangeListener(new PropertyChangeListener() {
-						@Override
-						public void propertyChange(PropertyChangeEvent evt) {
-//							System.out.println(evt);
-							if(evt.getPropertyName().equals("focusOwner") && evt.getNewValue() == delayTextField){
-//								System.out.println("-----I got Focus "+delayTextField.hashCode()+" "+(getBioEvent()==null?null:getBioEvent().hashCode()));
-							}else if(evt.getPropertyName().equals("focusOwner") && evt.getOldValue() == delayTextField && evt.getNewValue() != delayTextField){
-//								System.out.println("-----I lost Focus "+bErrorDialog+" "+delayTextField.hashCode()+" autolist visible="+delayTextField.isPopupVisible()+" "+(getBioEvent()==null?null:getBioEvent().hashCode()));
-								if(!delayTextField.isPopupVisible()){
-									try{
-										setNewDelay(getBioEvent(),getDelayTextField().getText(),getSimulationContext(),getRdbtnTrigTime().isSelected());
-									}catch(Exception e){
-										e.printStackTrace();
-									}
-//									System.out.println("set new delay="+(getBioEvent()==null?null:getBioEvent().getDelay()));										
-								}
-							}
-//							System.out.println(EventPanel.this.hashCode()+" "+evt);
-						}
-					});
+					EventPanel.saveDelayOnFocusLoss(this);
 					delayTextField.getDocument().addUndoableEditListener(new UndoableEditListener() {
 						@Override
 						public void undoableEditHappened(UndoableEditEvent e) {
