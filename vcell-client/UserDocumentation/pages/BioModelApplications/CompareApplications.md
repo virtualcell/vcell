@@ -4,7 +4,7 @@
 > development team has not yet reviewed it, so it may be incomplete or wrong.
 > ([Tracking issue](https://github.com/virtualcell/vcell/issues/2226))
 
-Two [applications](ApplicationOverview.md) of the same BioModel can be compared side by side, to
+Two [applications](ApplicationOverview.md) of the same BioModel can be compared item by item, to
 see exactly where their settings differ: geometry and structure mapping, species and reaction
 specifications, protocols, simulations, and the math VCell generates for each.
 
@@ -51,6 +51,5 @@ and a similar one as new), you can pair them yourself:
 Associating and disassociating only change how the comparison is shown. They do not change either
 application.
 
-The window can also show the two applications side by side, the baseline on the left and the
-modified one on the right: see [Compare Models](../Introduction/CompareModels.md#two-views), which
-describes both views and compares whole models in the same way.
+[Compare Models](../Introduction/CompareModels.md) describes the window in full, its key to the marks
+and **Only differences** included, and compares whole models in the same way.

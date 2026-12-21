@@ -21,7 +21,19 @@ only the modified model has count as **new**, and items only the baseline has as
 [Comparing Applications](../BioModelApplications/CompareApplications.md) uses the same window to
 compare two applications of one BioModel.
 
-## Reading the trees
+## The window
+
+![](../../images/CompareModelsIntegrated.png)
+
+One tree merges both models, each item marked as [Reading the tree](#reading-the-tree) says. Select
+an item to see its value in each model in the two areas below the tree, **Baseline** and
+**Modified**. An area is empty when that model does not have the item.
+
+The window belongs to the model's window and stays in front of it. You can keep it open while you
+work in the model, but it shows the models as they were when you compared them; compare again to see
+later changes. **Close**, **Escape** or the close-window shortcut closes it.
+
+## Reading the tree
 
 Click the **?** at the top right for a key to the marks and colors, with a button that opens this
 page:
@@ -40,38 +52,11 @@ Hovering over an item says the same ("New ...", "Removed ...", "Altered ...").
 
 ### Only differences
 
-Tick **Only differences** to hide everything that is the same in both models, in either view. What
+Tick **Only differences** to hide everything that is the same in both models. VCell remembers the
+setting for the next comparison. What
 stays is each item that differs, the folders that lead to it, and the **Name** of each of those
 folders, so that a changed species still says which species it is. Everything inside a new or
 removed folder stays. Untick it to see the whole model again; what was open stays open.
-
-## Two views
-
-**View:** at the top left switches between two views of the same comparison. VCell opens the next
-comparison in the view, and with the **Only differences** setting, you used last. What is selected
-and expanded stays as it was when you switch.
-
-### Integrated
-
-![](../../images/CompareModelsIntegrated.png)
-
-One tree merges both models, each item marked as [Reading the trees](#reading-the-trees) says. Select
-an item to see its value in each model in the two areas below the tree, **Baseline** and
-**Modified**. An area is empty when that model does not have the item.
-
-### Side by Side
-
-![](../../images/CompareModelsSideBySide.png)
-
-The baseline is on the left and the modified model on the right, row for row. Something only one
-model has leaves a row in the other that says so, *(not in the baseline)* or *(not in the modified
-model)*, so each row stays beside its counterpart. An altered value shows in both columns, the
-baseline's on the left and the modified model's on the right. The screenshot shows it with **Only
-differences** ticked.
-
-The two columns scroll together, and expanding a folder on one side expands it on the other.
-Select an item on either side to see its value in each model under its column. Drag the line
-between the columns to widen one.
 
 ## How items are matched
 
@@ -92,7 +77,7 @@ such as `S0` to `s0`, counts as a change.
 ## Associating items
 
 When the comparison did not match two items that are really the same thing (one shows as removed
-and a similar one as new), or matched two that are not, pair them yourself, in either view:
+and a similar one as new), or matched two that are not, pair them yourself:
 
 - **Associate**: select the two items and click **Associate** to treat them as one altered item.
 - **Disassociate**: select an altered item and click **Disassociate** to treat its two versions as
@@ -102,7 +87,7 @@ Associating changes only how the comparison is shown, not either model.
 
 ## Using the keyboard
 
-**Tab** moves between the view buttons, **Only differences**, the help button, the trees and the
-value areas; **Space** ticks **Only differences**. In a tree,
-the arrow keys move between items, and **Right** and **Left** expand and collapse a folder.
+**Tab** moves between **Only differences**, the help button, the tree, the value areas and
+**Close**; **Space** ticks **Only differences**. In the tree, the arrow keys move between items,
+and **Right** and **Left** expand and collapse a folder.
 **Escape** closes the window. **F1** opens this page.
