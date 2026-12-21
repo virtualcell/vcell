@@ -159,7 +159,7 @@ public class V0PagesTest {
 		model.put("jsonResponse", V0Pages.jsonResponse(null));
 		assertEquals("null", model.get("jsonResponse"));
 		String html = pages.render("simdata.ftl", model);
-		assertTrue(html.contains("<html>"), html);
+		assertTrue(html.contains("No Data"), html);
 	}
 
 	/** Negative control: a model without what the template needs fails, as a 500 (so the tests above mean something). */

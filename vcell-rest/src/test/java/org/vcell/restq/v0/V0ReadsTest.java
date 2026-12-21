@@ -382,8 +382,8 @@ public class V0ReadsTest {
 	@Test
 	public void pages_simData_withoutResults() {
 		String html = html(page("/api/v0/simdata/" + simKey, false), 200);
-		assertTrue(html.contains("<html>"), html);
-		assertTrue(html.contains("null"), html);   // vcell-api's jsonResponse of no data
+		assertTrue(html.contains("<title>Simulation Tasks</title>"), html);   // simdata.ftl's title, as on dev
+		assertTrue(html.contains("No Data"), html);   // the template's branch for no results
 		// the values page has no such leniency
 		assertV0Error(page("/api/v0/simdata/" + simKey + "/jobindex/0", false), 404, "simulation not found");
 	}
