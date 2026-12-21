@@ -450,10 +450,22 @@ public class V0ReadsTest {
 		assertV0Error(page("/api/v0/biomodel/" + bmKey, false), 404, "biomodel not found");
 	}
 
+	/** A query value the list page echoes into its form is written as text. */
+	@Test
+	public void pages_escapeMarkup() {
+		Response response = given().header("Accept", BROWSER).queryParam("bmName", V0PagesTest.MARKUP).when().get("/api/v0/biomodel");
+		String list = html(response, 200);
+		assertTrue(list.contains("value='" + V0PagesTest.MARKUP_ESCAPED + "'"), list);
+		assertFalse(list.contains("<b>x</b>"), list);
+	}
+
 	@Test
 	public void pages_simulation() {
 		String sim = html(page("/api/v0/biomodel/" + bmKey + "/simulation/" + simKey, true), 200);
 		assertTrue(sim.contains(simKey.toString()), sim);
+		// the script's JSON is a JavaScript string, not HTML-escaped text
+		assertTrue(sim.contains("JSON.parse(\"{\\\""), sim);
+		assertFalse(sim.contains("JSON.parse(\"{\\&quot;"), sim);
 		assertV0Error(page("/api/v0/biomodel/" + bmKey + "/simulation/" + simKey, false), 401, "not authorized");
 	}
 

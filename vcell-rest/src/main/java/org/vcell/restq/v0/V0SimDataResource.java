@@ -134,8 +134,28 @@ public class V0SimDataResource {
 			"</html>";
 
 	/**
+	 * {@code text} for the inside of a double-quoted JavaScript string in a page's script: quotes, backslashes, control
+	 * characters, line separators and the characters that could end the script element are written as escapes.
+	 */
+	static String jsStringContent(String text) {
+		if (text == null) {
+			return "";
+		}
+		StringBuilder out = new StringBuilder(text.length());
+		for (char c : text.toCharArray()) {
+			if (c == '"' || c == '\'' || c == '\\' || c == '<' || c == '>' || c == '&' || c == ' ' || c == ' ' || c < 0x20) {
+				out.append(String.format("\\u%04x", (int) c));
+			} else {
+				out.append(c);
+			}
+		}
+		return out.toString();
+	}
+
+	/**
 	 * The values as the lines of a JavaScript string expression the page's chart reads ({@code "t,x\n" + "0,1\n"}), as
-	 * vcell-api built them; null with fewer than two variables.
+	 * vcell-api built them; null with fewer than two variables. Written into the page's script unescaped
+	 * ({@code ?no_esc}): the names go through {@link #jsStringContent} and the values are numbers.
 	 */
 	static String csvData(SimDataValuesRepresentation simDataValues) {
 		int numVars = simDataValues.getVariables().length;
@@ -145,7 +165,7 @@ public class V0SimDataResource {
 		StringBuilder buffer = new StringBuilder();
 		StringBuilder firstRow = new StringBuilder("\"");
 		for (int i = 0; i < numVars; i++) {
-			firstRow.append(simDataValues.getVariables()[i].getName());
+			firstRow.append(jsStringContent(simDataValues.getVariables()[i].getName()));
 			if (i < numVars - 1) {
 				firstRow.append(",");
 			}

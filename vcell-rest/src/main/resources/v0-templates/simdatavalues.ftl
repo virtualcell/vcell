@@ -30,7 +30,7 @@
 
 <script type="text/javascript">
   function getData() {
-  	return ${csvdata};
+  	return ${csvdata?no_esc};
   }
   function showGraph() {
       var visibilityArray = new Array(0);

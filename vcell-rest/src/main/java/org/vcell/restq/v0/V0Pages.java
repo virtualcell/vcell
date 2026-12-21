@@ -1,6 +1,7 @@
 package org.vcell.restq.v0;
 
 import com.google.gson.Gson;
+import freemarker.core.HTMLOutputFormat;
 import freemarker.template.Configuration;
 import freemarker.template.DefaultObjectWrapper;
 import freemarker.template.Template;
@@ -23,9 +24,11 @@ import java.util.Map;
  * The HTML pages of the ported {@code /api/v0} routes (#2658 step 2): vcell-api's FreeMarker templates, copied unchanged
  * to {@code v0-templates/}, rendered from the data model each of vcell-api's {@code get_html} methods built.
  *
- * <p>FreeMarker is configured as vcell-api's {@code VCellApiMain} configured it: a {@code new Configuration()} (so the
- * 2.3.0 language rules, no auto-escaping) with a {@link DefaultObjectWrapper}. Pages are {@code text/html;
- * charset=UTF-8}, as Restlet answered on dev.
+ * <p>FreeMarker uses vcell-api's {@link DefaultObjectWrapper} (2.3.0 rules, so the data model reads as it did) with the
+ * HTML output format, so every interpolated value is HTML-escaped. The two values written into scripts, the
+ * simulation's JSON and the job values, are marked {@code ?no_esc} in their templates; both are built to be safe there
+ * ({@link #jsonResponse} and {@link V0SimDataResource#csvData}). Pages are {@code text/html; charset=UTF-8}, as Restlet
+ * answered on dev.
  *
  * <p>The pages' login and logout links point at vcell-api's {@code /api/v0/loginform} and {@code /api/v0/logout}, which
  * are not ported (step 4 answers them {@code 410}). The data model keeps them as vcell-api built them; nothing here
@@ -50,7 +53,8 @@ public class V0Pages {
 
 	@SuppressWarnings("deprecation")
 	public V0Pages() {
-		configuration = new Configuration(Configuration.VERSION_2_3_0);
+		configuration = new Configuration(Configuration.VERSION_2_3_24);
+		configuration.setOutputFormat(HTMLOutputFormat.INSTANCE);
 		configuration.setObjectWrapper(new DefaultObjectWrapper(Configuration.VERSION_2_3_0));
 		configuration.setClassForTemplateLoading(V0Pages.class, "/v0-templates");
 		configuration.setDefaultEncoding("UTF-8");

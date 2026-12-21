@@ -86,7 +86,7 @@ public class V0PagesTest {
 		model.put("biomodels", List.of(biomodel()));
 		model.put("jsonResponse", V0Pages.jsonResponse(new BiomodelRepresentation[]{biomodel()}));
 		String html = pages.render("biomodels.ftl", model);
-		assertTrue(html.contains("Fixture & Model"), html);
+		assertTrue(html.contains("Fixture &amp; Model"), html);
 		assertTrue(html.contains("/api/v0/biomodel/1234"), html);
 		assertEquals(1, model.get("startRow"));
 		assertEquals(10, model.get("maxRows"));
@@ -111,10 +111,59 @@ public class V0PagesTest {
 		model.put("biomodel", biomodel());
 		model.put("jsonResponse", V0Pages.jsonResponse(biomodel()));
 		String html = pages.render("biomodel.ftl", model);
-		assertTrue(html.contains("name: &quot;Fixture & Model&quot;"), html);
+		assertTrue(html.contains("name: &quot;Fixture &amp; Model&quot;"), html);
 		assertTrue(html.contains("/api/v0/biomodel/1234/diagram"), html);
-		// vcell-api's jsonResponse is a plain Gson: HTML-escaped, savedDate a number
-		assertTrue(html.contains("\"name\":\"Fixture \\u0026 Model\""), html);
+		// vcell-api's jsonResponse is a plain Gson (& for &), shown as page text: its quotes are escaped too
+		assertTrue(html.contains("&quot;name&quot;:&quot;Fixture \\u0026 Model&quot;"), html);
+	}
+
+	static final String MARKUP = "'><b>x</b>";
+	static final String MARKUP_ESCAPED = "&#39;&gt;&lt;b&gt;x&lt;/b&gt;";
+
+	/** Values from the model and from the request are written as text, not as markup. */
+	@Test
+	public void pages_escapeMarkup() {
+		BiomodelRepresentation bm = biomodel();
+		bm.name = MARKUP;
+		bm.ownerName = MARKUP;
+		Map<String, Object> one = pages.baseModel(null, uriInfo, true);
+		one.put("biomodel", bm);
+		one.put("jsonResponse", V0Pages.jsonResponse(bm));
+		String oneHtml = pages.render("biomodel.ftl", one);
+		assertTrue(oneHtml.contains(MARKUP_ESCAPED), oneHtml);
+		assertFalse(oneHtml.contains("<b>x</b>"), oneHtml);
+
+		// a request parameter echoed into the list page's form
+		Map<String, Object> list = pages.baseModel(null, uriInfo, true);
+		V0Pages.putRows(list, V0Query.of(Map.of()));
+		list.put("bmName", MARKUP);
+		list.put("biomodels", List.of(bm));
+		list.put("jsonResponse", V0Pages.jsonResponse(new BiomodelRepresentation[]{bm}));
+		String listHtml = pages.render("biomodels.ftl", list);
+		assertTrue(listHtml.contains("value='" + MARKUP_ESCAPED + "'"), listHtml);
+		assertFalse(listHtml.contains("<b>x</b>"), listHtml);
+	}
+
+	/** Negative control: the same template without the HTML output format writes the value as markup. */
+	@Test
+	@SuppressWarnings("deprecation")
+	public void pages_escapeMarkup_negativeControl() throws Exception {
+		freemarker.template.Configuration plain = new freemarker.template.Configuration(freemarker.template.Configuration.VERSION_2_3_0);
+		plain.setClassForTemplateLoading(V0Pages.class, "/v0-templates");
+		BiomodelRepresentation bm = biomodel();
+		bm.name = MARKUP;
+		Map<String, Object> model = pages.baseModel(null, uriInfo, true);
+		model.put("biomodel", bm);
+		model.put("jsonResponse", V0Pages.jsonResponse(bm));
+		java.io.StringWriter out = new java.io.StringWriter();
+		plain.getTemplate("biomodel.ftl").process(model, out);
+		assertTrue(out.toString().contains("<b>x</b>"), out.toString());
+	}
+
+	@Test
+	public void jsStringContent_escapes() {
+		assertEquals("a\\u0022\\u003cb\\u003e\\u005c\\u000a", V0SimDataResource.jsStringContent("a\"<b>\\\n"));
+		assertEquals("plain_name", V0SimDataResource.jsStringContent("plain_name"));
 	}
 
 	@Test
@@ -183,6 +232,6 @@ public class V0PagesTest {
 		model.put("csvdata", V0SimDataResource.csvData(values));
 		model.put("jsonResponse", V0Pages.jsonResponse(values));
 		String html = pages.render("simdatavalues.ftl", model);
-		assertTrue(html.contains("\"t,x\\n\""), html);
+		assertTrue(html.contains("return \"t,x\\n\""), html);   // the script's string is written as is, not HTML-escaped
 	}
 }

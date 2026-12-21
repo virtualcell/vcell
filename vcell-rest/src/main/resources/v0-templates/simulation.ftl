@@ -300,7 +300,7 @@ function formatOverride(pName,overrideType,expression,valuesArray,cardinality){
 	
 
 
-	var simulation = JSON.parse("${jsonResponse?js_string}");
+	var simulation = JSON.parse("${jsonResponse?js_string?no_esc}");
 	jQuery("[id^=row:cardinality:]").css("display","none");
 	jQuery("[id^=row:expression:]").css("display","none");
 	jQuery("[id^=row:values:]").css("display","none");
