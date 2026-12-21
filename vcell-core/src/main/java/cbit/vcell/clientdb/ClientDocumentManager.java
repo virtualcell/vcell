@@ -322,6 +322,30 @@ public VCDocumentInfo nameVersion(VCDocumentInfo documentInfo, String givenName)
 	return named;
 }
 
+public VCDocumentInfo[] getBranchVersionsFromServer(VCDocument.VCDocumentType documentType, java.math.BigDecimal versionBranch) throws DataAccessException {
+	VCDocumentInfo[] ownInfos;
+	try {
+		// bAll false: the user's own and those shared with them, which include every version the user saved
+		ownInfos = switch (documentType) {
+			case BIOMODEL_DOC -> this.sessionManager.getUserMetaDbServer().getBioModelInfos(false);
+			case MATHMODEL_DOC -> this.sessionManager.getUserMetaDbServer().getMathModelInfos(false);
+			default -> throw new IllegalArgumentException("no version branches are listed for " + documentType);
+		};
+	} catch (RemoteProxyException e) {
+		this.handleRemoteProxyException(e);
+		throw new DataAccessException("RemoteProxyException: " + e.getMessage());
+	}
+	java.util.List<VCDocumentInfo> branchVersions = new java.util.ArrayList<>();
+	for (VCDocumentInfo info : null == ownInfos ? new VCDocumentInfo[0] : ownInfos) {
+		if (null == info || null == info.getVersion()) continue;
+		if (info instanceof BioModelInfo bioModelInfo) this.bioModelInfoHash.put(info.getVersion().getVersionKey(), bioModelInfo);
+		if (info instanceof MathModelInfo mathModelInfo) this.mathModelInfoHash.put(info.getVersion().getVersionKey(), mathModelInfo);
+		if (!versionBranch.equals(info.getVersion().getBranchID())) continue;
+		branchVersions.add(info);
+	}
+	return branchVersions.toArray(new VCDocumentInfo[0]);
+}
+
 public void curate(CurateSpec curateSpec) throws DataAccessException{
 	
 	VCDocumentInfo newVCDocumentInfo;

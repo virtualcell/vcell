@@ -11,7 +11,11 @@
 package cbit.vcell.client.task;
 
 import java.awt.Component;
+import java.time.LocalDateTime;
 import java.util.Hashtable;
+
+import org.vcell.client.versions.VersionNames;
+import cbit.vcell.client.desktop.DocumentNameDialog;
 
 import org.vcell.util.UserCancelException;
 import cbit.vcell.client.server.SignInRequired;
@@ -80,13 +84,28 @@ public void run(Hashtable<String, Object> hashTable) throws java.lang.Exception 
 		if (!vcDocumentInfo.getVersion().getOwner().compareEqual(user)) continue;
 		takenNames.add(vcDocumentInfo.getVersion().getName());
 	}
+	// BioModels and MathModels have version names: ask for the first version's beside the model's
+	boolean withVersionName = VCDocumentType.BIOMODEL_DOC == document.getDocumentType() || VCDocumentType.MATHMODEL_DOC == document.getDocumentType();
+	String suggestedVersionName = withVersionName ? VersionNames.forNewVersion(LocalDateTime.now()) : null;
+	String newVersionName = null;
 	while(true){
+		if (withVersionName) {
+			DocumentNameDialog.Names names = mdiManager.getDatabaseWindowManager().showSaveAsDialog(
+					document.getDocumentType(),
+					(Component)hashTable.get("currentDocumentWindow"),
+					newDocumentName,
+					takenNames,
+					null == newVersionName ? suggestedVersionName : newVersionName);
+			newDocumentName = names.documentName();
+			newVersionName = names.versionName();
+		} else {
 		newDocumentName =
 			mdiManager.getDatabaseWindowManager().showSaveDialog(
 					document.getDocumentType(),
 					(Component)hashTable.get("currentDocumentWindow"),
 					newDocumentName,
 					takenNames);
+		}
 			if (newDocumentName == null || newDocumentName.trim().length()==0){
 				newDocumentName = null;
 				DialogUtils.showWarningDialog(
@@ -113,6 +132,8 @@ public void run(Hashtable<String, Object> hashTable) throws java.lang.Exception 
 			}
 		}
 	hashTable.put("newName", newDocumentName);
+	if (null != newVersionName) hashTable.put(NameSavedVersion.VERSION_NAME_KEY, newVersionName);
+	else hashTable.remove(NameSavedVersion.VERSION_NAME_KEY);
 }
 
 }

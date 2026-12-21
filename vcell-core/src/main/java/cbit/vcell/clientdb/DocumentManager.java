@@ -100,6 +100,19 @@ MathModelInfo addUserToGroup(MathModelInfo mathModelInfo,String user) throws Dat
  */
 void curate(CurateSpec curateSpec) throws DataAccessException;
 
+/**
+ * Names a saved BioModel or MathModel version, renames it, or (givenName null) removes its name, making it a record
+ * version. Owner only; refused for archived, published and pre-2005 versions.
+ * @return the version's info as it now is
+ */
+VCDocumentInfo nameVersion(VCDocumentInfo documentInfo, String givenName) throws DataAccessException;
+
+/**
+ * The saved versions of one of the user's BioModels or MathModels (those sharing its version branch), read from the
+ * server now rather than from the cache, which another computer's saves leave out of date. Updates the cache.
+ */
+VCDocumentInfo[] getBranchVersionsFromServer(VCDocument.VCDocumentType documentType, java.math.BigDecimal versionBranch) throws DataAccessException;
+
 
 /**
  * Insert the method's description here.
