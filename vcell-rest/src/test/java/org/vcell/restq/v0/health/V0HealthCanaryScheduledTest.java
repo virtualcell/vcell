@@ -1,0 +1,79 @@
+package org.vcell.restq.v0.health;
+
+import cbit.vcell.messaging.db.SimRunRequest;
+import io.quarkus.scheduler.Scheduler;
+import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.junit.QuarkusTestProfile;
+import io.quarkus.test.junit.TestProfile;
+import jakarta.inject.Inject;
+import org.junit.jupiter.api.Test;
+import org.vcell.restq.v0.health.V0HealthCanary.HealthEvent;
+import org.vcell.restq.v0.health.V0HealthCanary.HealthEventType;
+
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
+
+/**
+ * The canary switched on, ticking every second (#2658 step 3). There is no sched in a test, so its start request is
+ * never carried out: each attempt saves the canary model, records a START run request as v2 run control does, waits
+ * out its (shortened) timeout, fails, cancels the pending start and deletes the model. That is the whole path short
+ * of sched, and it shows the canary only writes run requests: nothing here dispatches.
+ */
+@QuarkusTest
+@TestProfile(V0HealthCanaryScheduledTest.On.class)
+public class V0HealthCanaryScheduledTest {
+
+	public static class On implements QuarkusTestProfile {
+		@Override
+		public Map<String, String> getConfigOverrides() {
+			return Map.of(
+					"vcell.health.canary.enabled", "true",
+					"vcell.health.canary.every", "1s",
+					"vcell.health.canary.delayed", "1s",
+					"vcell.health.canary.timeout", "3s",
+					"vcell.health.canary.stop-wait", "1s");
+		}
+	}
+
+	@Inject
+	V0HealthCanary canary;
+
+	@Inject
+	Scheduler scheduler;
+
+	@Test
+	public void anAttemptRecordsAStartRequestAndCleansUp() throws Exception {
+		assertNotNull(scheduler.getScheduledJob(V0HealthCanary.SCHEDULE_IDENTITY), "the canary is scheduled");
+		long deadline = System.currentTimeMillis() + 120_000;
+		HealthEvent failed = null;
+		while (failed == null) {
+			if (System.currentTimeMillis() > deadline) {
+				fail("no attempt finished within 120 s; events: " + canary.healthEvents);
+			}
+			Thread.sleep(250);
+			failed = canary.healthEvents.stream()
+					.filter(e -> e.eventType == HealthEventType.RUNSIM_FAILED && canary.finishedAttempts.contains(e.transactionId))
+					.findFirst().orElse(null);
+		}
+		long attempt = failed.transactionId;
+		assertTrue(failed.message.contains("its start request was never carried out by sched"), failed.message);
+		assertTrue(canary.healthEvents.stream().anyMatch(e -> e.eventType == HealthEventType.RUNSIM_START
+				&& e.transactionId == attempt), "the attempt's START event");
+
+		SimRunRequest start = canary.startRequests.get(attempt);
+		assertNotNull(start, "the attempt recorded a start request");
+		assertEquals(SimRunRequest.Kind.START, start.kind());
+		assertEquals(SimRunRequest.State.PENDING, start.state(), "recorded for sched, not carried out here");
+		// the cleanup cancelled the pending start (or the request went with the deleted model)
+		SimRunRequest after = canary.readRunRequest(start.id());
+		assertTrue(after == null || after.state().isFinal(), "pending after cleanup: " + after);
+
+		// what a monitor sees: the attempt failed
+		var status = canary.getRunsimStatus(System.currentTimeMillis());
+		assertEquals(2, status.nagiosStatusCode);
+	}
+}
