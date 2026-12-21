@@ -564,10 +564,14 @@ public class ExportV2RunnerTest {
             CompletableFuture<Void> second = runner.run(ExportRequestV2Message.of(b, SITE, "csv"));
             assertTrue(busy.await(60, TimeUnit.SECONDS), "both slots busy");
             third = runner.run(ExportRequestV2Message.of(waiting, SITE, "csv"));
+            // in the pool's queue, not only claimed: the claim marks the row started before the job is prepared and
+            // queued, and a sweep between the two failed it (CI, Dec 18)
             long until = System.currentTimeMillis() + 30_000;
-            while (row(waiting).state() != ExportJobRecord.State.STARTED && System.currentTimeMillis() < until) {
-                Thread.sleep(50);   // claimed, and in the pool's queue
+            while (!runner.isQueuedForTesting(waiting) && System.currentTimeMillis() < until) {
+                Thread.sleep(50);
             }
+            assertTrue(runner.isQueuedForTesting(waiting), "the third job waits in the pool's queue");
+            assertEquals(ExportJobRecord.State.STARTED, row(waiting).state(), "claimed");
             try (var con = agroalConnectionFactory.getConnection(new Object());
                  var ps = con.prepareStatement("UPDATE vc_exportjob SET updateDate = updateDate - INTERVAL '6 hours' WHERE id = ?")) {
                 ps.setLong(1, waiting);
