@@ -21,16 +21,29 @@ public class VCellConfiguration {
 	private static PropertiesConfiguration propertiesConfiguration = null;
 
 	private static synchronized Configuration getConfiguration() throws ConfigurationException {
-		if (configurationBuilder==null){
-			Parameters params = new Parameters();
-			File propertiesFile = new File(ResourceUtil.getVcellHome(),"vcellconfig.properties");
-			if (!propertiesFile.exists()){
-				try {
-					propertiesFile.createNewFile();
-				} catch (IOException e) {
-					lg.error(e);
-				}
+		if (propertiesConfiguration==null){
+			propertiesConfiguration = createConfiguration(new File(ResourceUtil.getVcellHome(),"vcellconfig.properties"));
+		}
+		return propertiesConfiguration;
+	}
+
+	/**
+	 * The configuration kept in {@code propertiesFile}, saved on every change. If that file can't be created or read
+	 * (a server running as a user with no writable home directory), an in-memory configuration instead: the
+	 * properties it records, such as where an executable was found, then last as long as the process. Never null.
+	 */
+	static PropertiesConfiguration createConfiguration(File propertiesFile) {
+		if (!propertiesFile.exists()){
+			try {
+				File dir = propertiesFile.getParentFile();
+				if (dir != null) dir.mkdirs();
+				propertiesFile.createNewFile();
+			} catch (IOException e) {
+				lg.debug("cannot create {}: {}", propertiesFile, e.getMessage());
 			}
+		}
+		if (propertiesFile.canRead() && propertiesFile.canWrite()){
+			Parameters params = new Parameters();
 			// by URL, so Commons Configuration finds the file at once: given a File, it first tries its folder's bare path
 			// as a URL, which throws (and catches) a MalformedURLException that debuggers stop on at every start
 			FileBasedBuilderParameters thing;
@@ -39,17 +52,23 @@ public class VCellConfiguration {
 			} catch (java.net.MalformedURLException e) {
 				thing = params.fileBased().setFile(propertiesFile); // a file's own URI is always a URL; kept as before if not
 			}
-			configurationBuilder = new FileBasedConfigurationBuilder<PropertiesConfiguration>(PropertiesConfiguration.class).configure(thing);
-			configurationBuilder.setAutoSave(true);
+			FileBasedConfigurationBuilder<PropertiesConfiguration> builder =
+					new FileBasedConfigurationBuilder<PropertiesConfiguration>(PropertiesConfiguration.class).configure(thing);
+			builder.setAutoSave(true);
 			try {
-				propertiesConfiguration = configurationBuilder.getConfiguration();
-				propertiesConfiguration.setSynchronizer(new ReadWriteSynchronizer());
+				PropertiesConfiguration configuration = builder.getConfiguration();
+				configuration.setSynchronizer(new ReadWriteSynchronizer());
+				configurationBuilder = builder;
+				return configuration;
 			}catch (org.apache.commons.configuration2.ex.ConfigurationException e){
-				lg.error(e);
-				throw new ConfigurationException("failed to create configuration from file "+propertiesFile+": "+e.getMessage());
+				lg.warn("cannot load {} ({}); keeping VCell's configuration in memory", propertiesFile, e.getMessage());
 			}
+		} else {
+			lg.warn("cannot write {}; keeping VCell's configuration in memory", propertiesFile);
 		}
-		return propertiesConfiguration;
+		PropertiesConfiguration inMemory = new PropertiesConfiguration();
+		inMemory.setSynchronizer(new ReadWriteSynchronizer());
+		return inMemory;
 	}
 	
 	public static void showProperties(){
