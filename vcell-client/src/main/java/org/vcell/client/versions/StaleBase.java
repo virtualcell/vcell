@@ -37,10 +37,10 @@ public record StaleBase(Version base, Version latest, Version ancestor, int name
 	public enum Option {
 		/** Your work becomes a separate model (the Save As flow). */
 		NEW_MODEL,
-		/** The current Latest is kept under a name; your work becomes the new Latest. */
-		NAME_PREVIOUS_LATEST,
 		/** Your work is kept under a name; Latest stays what it was (its content is saved again on top). */
 		NAME_THIS_WORK,
+		/** The current Latest is kept under a name; your work becomes the new Latest. */
+		NAME_PREVIOUS_LATEST,
 		/** Your work becomes Latest; the versions saved after the base drop out of Latest. */
 		SET_ASIDE
 	}
@@ -108,28 +108,26 @@ public record StaleBase(Version base, Version latest, Version ancestor, int name
 	}
 
 	/**
-	 * The dialog's question: "You are attempting to save changes based on an older version: "Figure 3" (1 Dec 2026, 08:50)
-	 * of "My model". How would you like to proceed?" (without the name for a record version).
+	 * The dialog's question, in three paragraphs: the version the changes are based on ("Proposed" work), the Latest it
+	 * conflicts with ("Current" work), and the ask.
 	 */
 	public String question(String modelName){
-		String name = this.base.isNamed() ? ": \"" + this.base.givenName() + "\"" : "";
-		return "You are attempting to save changes based on an older version" + name + " (" + StaleBase.WHEN.format(this.base.saved())
-				+ ") of \"" + modelName + "\". How would you like to proceed?";
+		String baseName = this.base.isNamed() ? ": \"" + this.base.givenName() + "\"" : "";
+		String latestWhen = "saved " + StaleBase.WHEN.format(this.latest.saved());
+		String latest = this.latest.isNamed() ? "\"" + this.latest.givenName() + "\", " + latestWhen : latestWhen;
+		return "You are attempting to save changes that are based on an older version" + baseName
+				+ " (" + StaleBase.WHEN.format(this.base.saved()) + ") of \"" + modelName + "\".\n\n"
+				+ "As a result, this \"Proposed\" work conflicts with existing \"Current\" work of \"" + modelName + "\" ("
+				+ latest + ").\n\n"
+				+ "You must decide how to resolve the discrepancy. How would you like to proceed?";
 	}
 
-	/** The line under the question: "The previous "Latest" work: "Submitted" (1 Dec 2026, 08:47)", or its date alone. */
-	public String latestLine(){
-		String when = StaleBase.WHEN.format(this.latest.saved());
-		String which = this.latest.isNamed() ? "\"" + this.latest.givenName() + "\" (" + when + ")" : when;
-		return "The previous \"Latest\" work: " + which;
-	}
-
-	/** Option 4's warning: what drops out of the model, and that its versions are still in Version History for now. */
+	/** The discard option's warning: what drops out of the model, and that its versions are in Version History for now. */
 	public String setAsideWarning(){
 		String after = null == this.ancestor
 				? "the version you started from (" + StaleBase.WHEN.format(this.base.saved()) + ")"
 				: "\"" + this.ancestor.givenName() + "\" (" + StaleBase.WHEN.format(this.ancestor.saved()) + ")";
-		String warning = "Everything saved after " + after + " is discarded from the Model. Until VCell cleans them up, "
+		String warning = "Everything saved after " + after + " is discarded from the Model, including the \"Current\" work. Until VCell cleans them up, "
 				+ "those versions can still be opened from Version History.";
 		if (0 == this.namedAfterBase) return warning;
 		if (1 == this.namedAfterBase) return warning + " The 1 named version among them is kept.";

@@ -80,9 +80,9 @@ public class StaleBaseTest {
 
 	@Test
 	public void setAsideWarningCountsNamedVersions(){
-		Assertions.assertEquals("Everything saved after \"Figure 3\" (1 Dec 2026, 08:50) is discarded from the Model."
-						+ " Until VCell cleans them up, those versions can still be opened from Version History."
-						+ " The 1 named version among them is kept.",
+		Assertions.assertEquals("Everything saved after \"Figure 3\" (1 Dec 2026, 08:50) is discarded from the Model,"
+						+ " including the \"Current\" work. Until VCell cleans them up, those versions can still be opened"
+						+ " from Version History. The 1 named version among them is kept.",
 				StaleBase.find(V11, BRANCH).orElseThrow().setAsideWarning());
 		Assertions.assertTrue(StaleBase.find(V13, BRANCH).orElseThrow().setAsideWarning().endsWith("from Version History."));
 		StaleBase twoNamed = StaleBase.find(V10, List.of(V10, V13, StaleBaseTest.version(16, "Later"), V14)).orElseThrow();
@@ -90,17 +90,15 @@ public class StaleBaseTest {
 	}
 
 	@Test
-	public void questionNamesTheBaseWhenItHasAName(){
-		Assertions.assertEquals("You are attempting to save changes based on an older version (1 Dec 2026, 08:49) of \"My model\"."
+	public void questionNamesBothVersionsWhereTheyHaveNames(){
+		Assertions.assertEquals("You are attempting to save changes that are based on an older version (1 Dec 2026, 08:49)"
+				+ " of \"My model\".\n\nAs a result, this \"Proposed\" work conflicts with existing \"Current\" work of"
+				+ " \"My model\" (saved 1 Dec 2026, 08:46).\n\nYou must decide how to resolve the discrepancy."
 				+ " How would you like to proceed?", StaleBase.find(V11, BRANCH).orElseThrow().question("My model"));
-		Assertions.assertEquals("You are attempting to save changes based on an older version: \"Figure 3\" (1 Dec 2026, 08:50)"
-				+ " of \"My model\". How would you like to proceed?", StaleBase.find(V10, BRANCH).orElseThrow().question("My model"));
-	}
-
-	@Test
-	public void latestLineNamesLatestWhenItHasAName(){
-		Assertions.assertEquals("The previous \"Latest\" work: 1 Dec 2026, 08:46", StaleBase.find(V11, BRANCH).orElseThrow().latestLine());
-		StaleBase namedLatest = StaleBase.find(V11, List.of(V10, V11, V13)).orElseThrow();
-		Assertions.assertEquals("The previous \"Latest\" work: \"Submitted\" (1 Dec 2026, 08:47)", namedLatest.latestLine());
+		StaleBase bothNamed = StaleBase.find(V10, List.of(V10, V11, V13)).orElseThrow();
+		Assertions.assertTrue(bothNamed.question("My model").startsWith(
+				"You are attempting to save changes that are based on an older version: \"Figure 3\" (1 Dec 2026, 08:50) of"), bothNamed.question("My model"));
+		Assertions.assertTrue(bothNamed.question("My model").contains(
+				"\"Current\" work of \"My model\" (\"Submitted\", saved 1 Dec 2026, 08:47)."), bothNamed.question("My model"));
 	}
 }

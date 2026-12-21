@@ -34,9 +34,9 @@ import java.util.Map;
 
 /**
  * "Latest Version Conflict": asked when a save's base is not the model's Latest any more
- * (docs/undo-redo-design.md §12.3). Four ways to save, as radio buttons; the selected one explains itself below, with a
- * name field or a warning where it has one. Confirm (Enter) or Cancel (Escape). Option 2, which loses nothing, is
- * selected at first. Arrow keys move within the options; Tab goes on to the name field.
+ * (docs/undo-redo-design.md §12.3). The edits are the "Proposed" work, Latest is the "Current" work. Four ways to save,
+ * as radio buttons; the selected one explains itself below, with a name field or a warning where it has one. Confirm
+ * (Enter) or Cancel (Escape). Shelving the "Current" work, which loses nothing, is selected at first. Arrow keys move within the options; Tab goes on to the name field.
  */
 public final class StaleBaseDialog extends LWDialog {
 
@@ -48,19 +48,19 @@ public final class StaleBaseDialog extends LWDialog {
 	}
 
 	private static final Map<StaleBase.Option, String> LABELS = new EnumMap<>(Map.of(
-			StaleBase.Option.NEW_MODEL, "Save the proposed changes as a New Model.",
-			StaleBase.Option.NAME_PREVIOUS_LATEST, "Make the previous \"Latest\" work its own special version, then overwrite the Model with the proposed changes.",
-			StaleBase.Option.NAME_THIS_WORK, "Save the proposed changes as their own special version, but don't overwrite the \"Latest\" work.",
-			StaleBase.Option.SET_ASIDE, "Overwrite the Model with the proposed work, and discard the previous \"Latest\" work."));
+			StaleBase.Option.NEW_MODEL, "Save the \"Proposed\" work as a brand-new Model.",
+			StaleBase.Option.NAME_THIS_WORK, "Save the \"Proposed\" work as a special version of the Model; don't touch the \"Current\" work.",
+			StaleBase.Option.NAME_PREVIOUS_LATEST, "Shelve a copy of the \"Current\" work as its own special version, then save the \"Proposed\" work in its place.",
+			StaleBase.Option.SET_ASIDE, "Discard the \"Current\" work, and use the \"Proposed\" work instead."));
 
 	private static final Map<StaleBase.Option, String> EXPLANATIONS = new EnumMap<>(Map.of(
-			StaleBase.Option.NEW_MODEL, "Your changes are saved as a separate, new Model. This Model and its versions stay exactly as they are.",
-			StaleBase.Option.NAME_PREVIOUS_LATEST, "The previous \"Latest\" work is kept as a version with the name below. Your changes then become this Model's \"Latest\" work.",
-			StaleBase.Option.NAME_THIS_WORK, "Your changes are kept as a version with the name below. The previous \"Latest\" work stays this Model's \"Latest\" work: it is saved again, so it is still the newest version.",
-			StaleBase.Option.SET_ASIDE, "Your changes become this Model's \"Latest\" work."));
+			StaleBase.Option.NEW_MODEL, "The \"Proposed\" work is saved as a separate, new Model. This Model and its versions stay exactly as they are.",
+			StaleBase.Option.NAME_THIS_WORK, "The \"Proposed\" work is kept as a version with the name below. The \"Current\" work stays this Model's latest work: it is saved again, so it is still the newest version.",
+			StaleBase.Option.NAME_PREVIOUS_LATEST, "A copy of the \"Current\" work is shelved as a version with the name below. The \"Proposed\" work then takes its place as this Model's latest work.",
+			StaleBase.Option.SET_ASIDE, "The \"Proposed\" work becomes this Model's latest work."));
 
-	private static final String ALREADY_NAMED = "The previous \"Latest\" work already has its own name, so it is kept as it is."
-			+ " Your changes then become this Model's \"Latest\" work.";
+	private static final String ALREADY_NAMED = "The \"Current\" work already has its own name, so it is shelved as it is."
+			+ " The \"Proposed\" work then takes its place as this Model's latest work.";
 
 	private final StaleBase staleBase;
 	private final Map<StaleBase.Option, JRadioButton> radioButtons = new EnumMap<>(StaleBase.Option.class);
@@ -82,8 +82,6 @@ public final class StaleBaseDialog extends LWDialog {
 
 		JTextArea messageArea = VersionNameDialog.messageArea(staleBase.question(modelName));
 		messageArea.setName("StaleBaseMessage");
-		JTextArea latestArea = VersionNameDialog.messageArea(staleBase.latestLine());
-		latestArea.setName("StaleBaseLatest");
 		this.descriptionArea.setName("StaleBaseDescription");
 		this.warningLabel.setName("StaleBaseWarning");
 		this.warningLabel.setForeground(VCellColors.getErrorForeground());
@@ -95,7 +93,7 @@ public final class StaleBaseDialog extends LWDialog {
 		optionGbc.weightx = 1;
 		optionGbc.anchor = GridBagConstraints.LINE_START; // left-aligned, under the message
 		for (StaleBase.Option option : StaleBase.Option.values()) {
-			JRadioButton radioButton = new JRadioButton((option.ordinal() + 1) + ". " + StaleBaseDialog.LABELS.get(option));
+			JRadioButton radioButton = new JRadioButton(StaleBaseDialog.LABELS.get(option));
 			radioButton.setName("StaleBaseOption" + (option.ordinal() + 1));
 			radioButton.addActionListener(event -> this.select(option));
 			radioButton.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, 0), "nextOption");
@@ -126,11 +124,8 @@ public final class StaleBaseDialog extends LWDialog {
 		gbc.fill = GridBagConstraints.HORIZONTAL;
 		gbc.anchor = GridBagConstraints.FIRST_LINE_START;
 		gbc.gridy = 0;
-		gbc.insets = new Insets(0, 0, 8, 0);
-		content.add(messageArea, gbc);
-		gbc.gridy = 1;
 		gbc.insets = new Insets(0, 0, 10, 0);
-		content.add(latestArea, gbc);
+		content.add(messageArea, gbc);
 		gbc.gridy = 2;
 		content.add(options, gbc);
 		gbc.gridy = 3;
@@ -213,7 +208,7 @@ public final class StaleBaseDialog extends LWDialog {
 		this.nameField.problemLabel().setVisible(hasName);
 		if (hasName) {
 			boolean fixed = StaleBase.Option.NAME_PREVIOUS_LATEST == option && latestNamed;
-			this.nameField.label().setText(StaleBase.Option.NAME_PREVIOUS_LATEST == option ? "Name for the previous \"Latest\" work:" : "Name for your changes:");
+			this.nameField.label().setText(StaleBase.Option.NAME_PREVIOUS_LATEST == option ? "Name for the \"Current\" work:" : "Name for the \"Proposed\" work:");
 			this.nameField.field().setText(this.typedNames.get(option));
 			this.nameField.field().setEditable(!fixed); // it keeps the name it has
 			this.nameField.focusAndSelect();

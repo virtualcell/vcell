@@ -76,21 +76,20 @@ the window.
 
 If you **Save** (or run simulations, which saves first) while the window holds a version that is no
 longer Latest - you opened an older version, or the model was saved from somewhere else since -
-VCell shows **Latest Version Conflict**. It says which version your changes are based on and which
-is the previous "Latest" work, and offers four choices:
+VCell shows **Latest Version Conflict**. Your changes are the **"Proposed"** work; the model's
+Latest is the **"Current"** work. The dialog names both, and offers four choices:
 
-1. **Save the proposed changes as a New Model** - your changes become a separate model, through
-   [Save As](SaveAs.md); this model and its versions stay as they are.
-2. **Make the previous "Latest" work its own special version, then overwrite the Model with the
-   proposed changes** (selected to begin with; it loses nothing) - the previous Latest is kept under
-   the name you give it (or the name it already has), and your changes become the new Latest.
-3. **Save the proposed changes as their own special version, but don't overwrite the "Latest"
-   work** - your changes are kept under the name you give them, then the previous Latest is saved
-   again on top, so it is still the newest version, dated today.
-4. **Overwrite the Model with the proposed work, and discard the previous "Latest" work** - your
-   changes become Latest. What was saved after the version you started from is no longer part of
-   the model, but stays in Version History until VCell cleans it up; named versions among it are
-   kept.
+- **Save the "Proposed" work as a brand-new Model** - your changes become a separate model, through
+  [Save As](SaveAs.md); this model and its versions stay as they are.
+- **Save the "Proposed" work as a special version of the Model; don't touch the "Current" work** -
+  your changes are kept under the name you give them, then the "Current" work is saved again on
+  top, so it is still the newest version, dated today.
+- **Shelve a copy of the "Current" work as its own special version, then save the "Proposed" work
+  in its place** (selected to begin with; it loses nothing) - the "Current" work is shelved under
+  the name you give it (or the name it already has), and your changes become Latest.
+- **Discard the "Current" work, and use the "Proposed" work instead** - your changes become Latest.
+  What was saved after the version you started from is no longer part of the model, but stays in
+  Version History until VCell cleans it up; named versions among it are kept.
 
 The **Up** and **Down** arrows move between the choices; **Tab** goes on to the name. **Confirm** (or
 **Enter**) saves; **Cancel** (or **Esc**) saves nothing. If another version is saved while you
