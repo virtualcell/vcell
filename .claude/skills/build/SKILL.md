@@ -65,8 +65,9 @@ docker buildx build --platform=linux/amd64 --load \
 
 They differ only in `vcell.exporter`, a Quarkus **build-time** property that selects which export
 beans are compiled in (`@IfBuildProperty` in `ExportRequestListenerMQ`, `ServerExportEventController`,
-`ExportStatusListener`). The Dockerfile just copies `vcell-rest/target/quarkus-app`, and the
-context is `vcell-rest/` only, so:
+`ExportStatusListener`). The Dockerfile just copies `vcell-rest/target/quarkus-app` (and
+`target/bionetgen`, which the `package` phase stages from the root `bionetgen/` for rule-based
+math), and the context is `vcell-rest/` only, so:
 
 - run the full reactor build with the flag, then build the image **immediately** — whichever
   Maven run happened last owns `target/quarkus-app`. Building `rest` after an exporter Maven
