@@ -6,9 +6,9 @@ import java.util.Locale;
 
 /**
  * The names of saved versions, as the desktop handles them (docs/undo-redo-design.md §12.1): a version with a name is
- * a named version, one without is a record version. The desktop, not the database, suggests the name a new version
- * gets; the user can change or clear it. The server stores a name as sent, up to {@link #MAX_LENGTH} UTF-16 units,
- * and refuses a blank one or one with control characters.
+ * a named version, one without is a record version. Only a plain Save makes record versions: wherever the desktop asks
+ * for a name, it needs one. The desktop, not the database, suggests the name; the user can change it. The server stores
+ * a name as sent, up to {@link #MAX_LENGTH} UTF-16 units, and refuses a blank one or one with control characters.
  */
 public final class VersionNames {
 	/** The longest name the server stores, in UTF-16 units ({@link String#length()}). */
@@ -42,12 +42,15 @@ public final class VersionNames {
 		return typed;
 	}
 
+	/** The tooltip on every field that asks for a version's name. */
+	public static final String FIELD_TOOLTIP = "Enter the name to apply to this version of the Model.";
+
 	/**
-	 * Why a typed name can't be stored, as a sentence for the user, or null when it can. Empty is fine: it saves a
-	 * record version.
+	 * Why a typed name can't be stored, as a sentence for the user, or null when it can. A name is needed: the desktop
+	 * never asks for a name to make a record version.
 	 */
 	public static String findProblem(String typed){
-		if (null == typed || typed.isBlank()) return null;
+		if (null == typed || typed.isBlank()) return "Enter a name.";
 		if (VersionNames.MAX_LENGTH < typed.length()) {
 			return "Too long: shorten it by " + (typed.length() - VersionNames.MAX_LENGTH) + " characters or more.";
 		}

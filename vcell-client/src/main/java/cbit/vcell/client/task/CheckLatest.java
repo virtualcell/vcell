@@ -51,7 +51,7 @@ public class CheckLatest extends AsynchClientTask {
 			List<VCDocumentInfo> branch = CheckLatest.readBranch(documentManager, document);
 			Optional<StaleBase> stale = StaleBase.find(CheckLatest.toVersion(baseVersion, branch), CheckLatest.toVersions(branch));
 			if (stale.isEmpty()) return;
-			StaleBaseDialog.Answer answer = StaleBaseDialog.ask(documentWindowManager.getComponent(), stale.get());
+			StaleBaseDialog.Answer answer = StaleBaseDialog.ask(documentWindowManager.getComponent(), stale.get(), document.getName());
 			if (null == answer) throw UserCancelException.CANCEL_GENERIC;
 
 			// again, just before acting: another computer may have saved meanwhile

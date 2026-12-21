@@ -25,8 +25,7 @@ Clicking the File menu displays a popup menu with the following choices:
 ![](../../images/FileSaveWarning.png)
 
 - **Save New Version** - saves the document as a new version and asks for its name first: a
-  [named version](VersionHistory.md#named-and-record-versions) is kept until you delete it. Clear the
-  name to save a record version instead.
+  [named version](VersionHistory.md#named-and-record-versions) is kept until you delete it.
 - [Save As...](SaveAs.md) (**Cmd+Shift+S** on macOS, **Ctrl+Shift+S** on Windows and Linux) - saves
   copy of document to database with new name.
 - [Revert To Saved](RevertToSaved.md)

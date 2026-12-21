@@ -98,7 +98,7 @@ public record StaleBase(Version base, Version latest, Version ancestor, int name
 		return steps;
 	}
 
-	/** Whether the option needs a typed name before Continue (2 when Latest is unnamed, and 3). */
+	/** Whether the option needs a typed name before Confirm (2 when Latest is unnamed, and 3). */
 	public boolean needsName(Option option){
 		return switch (option) {
 			case NAME_PREVIOUS_LATEST -> !this.latest.isNamed();
@@ -107,24 +107,32 @@ public record StaleBase(Version base, Version latest, Version ancestor, int name
 		};
 	}
 
-	/** How the version named in option 4's warning reads: "'Figure 3' (21 Dec 2026, 14:05)", or the base's date. */
-	public String ancestorDescription(){
-		if (null == this.ancestor) return "the version you started from (" + StaleBase.WHEN.format(this.base.saved()) + ")";
-		return "\"" + this.ancestor.givenName() + "\" (" + StaleBase.WHEN.format(this.ancestor.saved()) + ")";
+	/**
+	 * The dialog's question: "You are attempting to save changes based on an older version: "Figure 3" (1 Dec 2026, 08:50)
+	 * of "My model". How would you like to proceed?" (without the name for a record version).
+	 */
+	public String question(String modelName){
+		String name = this.base.isNamed() ? ": \"" + this.base.givenName() + "\"" : "";
+		return "You are attempting to save changes based on an older version" + name + " (" + StaleBase.WHEN.format(this.base.saved())
+				+ ") of \"" + modelName + "\". How would you like to proceed?";
 	}
 
-	/** Option 4's warning. */
+	/** The line under the question: "The previous "Latest" work: "Submitted" (1 Dec 2026, 08:47)", or its date alone. */
+	public String latestLine(){
+		String when = StaleBase.WHEN.format(this.latest.saved());
+		String which = this.latest.isNamed() ? "\"" + this.latest.givenName() + "\" (" + when + ")" : when;
+		return "The previous \"Latest\" work: " + which;
+	}
+
+	/** Option 4's warning: what drops out of the model, and that its versions are still in Version History for now. */
 	public String setAsideWarning(){
-		String warning = "Latest will no longer include work saved after " + this.ancestorDescription()
-				+ ". Those versions stay in Version History until cleanup removes them.";
+		String after = null == this.ancestor
+				? "the version you started from (" + StaleBase.WHEN.format(this.base.saved()) + ")"
+				: "\"" + this.ancestor.givenName() + "\" (" + StaleBase.WHEN.format(this.ancestor.saved()) + ")";
+		String warning = "Everything saved after " + after + " is discarded from the Model. Until VCell cleans them up, "
+				+ "those versions can still be opened from Version History.";
 		if (0 == this.namedAfterBase) return warning;
-		String named = 1 == this.namedAfterBase ? "1 named version" : this.namedAfterBase + " named versions";
-		return warning + " " + named + " after it " + (1 == this.namedAfterBase ? "is" : "are") + " kept.";
-	}
-
-	/** How a version reads in the dialog: its name and date, or its date alone. */
-	public static String describe(Version version){
-		String when = StaleBase.WHEN.format(version.saved());
-		return version.isNamed() ? "\"" + version.givenName() + "\" (" + when + ")" : "the version saved " + when;
+		if (1 == this.namedAfterBase) return warning + " The 1 named version among them is kept.";
+		return warning + " The " + this.namedAfterBase + " named versions among them are kept.";
 	}
 }

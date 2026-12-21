@@ -24,8 +24,9 @@ public class VersionNamesTest {
 		Assertions.assertNull(VersionNames.toStored(""));
 		Assertions.assertNull(VersionNames.toStored("   "));
 		Assertions.assertEquals(" Figure 3 ", VersionNames.toStored(" Figure 3 ")); // stored as typed, as the server does
-		Assertions.assertNull(VersionNames.findProblem(""));
-		Assertions.assertNull(VersionNames.findProblem("  "));
+		Assertions.assertEquals("Enter a name.", VersionNames.findProblem("")); // a name is needed wherever one is asked
+		Assertions.assertEquals("Enter a name.", VersionNames.findProblem("  "));
+		Assertions.assertEquals("Enter a name.", VersionNames.findProblem(null));
 	}
 
 	@Test

@@ -24,38 +24,35 @@ import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 
 /**
- * Asks for a version's name: a message, a name field (pre-filled with the desktop's suggestion, selected and focused),
- * and up to two answers besides Cancel. Used by Save New Version ("Save" / Cancel) and by the keep-old-results prompt
- * ("Keep Results" / "Discard Results" / Cancel). Enter gives the first answer, Escape cancels.
+ * Asks for a version's name: a name field (pre-filled with the desktop's suggestion, selected and focused; its tooltip
+ * says what it is for), Cancel, and one button that uses the name. Used by Save New Version and by Version History's
+ * Rename. The button needs a name: the desktop never asks for a name to make a record version. Enter gives the button,
+ * Escape cancels.
  */
 public final class VersionNameDialog extends LWDialog {
 
-	public enum Choice {PRIMARY, SECONDARY, CANCEL}
-
 	/**
-	 * @param choice the button the user chose
-	 * @param name   the name to store: null for a record version (an empty field), and for SECONDARY and CANCEL
+	 * @param name the name to store, or null when cancelled
 	 */
-	public record Answer(Choice choice, String name) {
-		public static final Answer CANCELLED = new Answer(Choice.CANCEL, null);
+	public record Answer(String name) {
+		public static final Answer CANCELLED = new Answer(null);
+
+		public boolean cancelled(){
+			return null == this.name;
+		}
 	}
 
 	/**
 	 * What to ask.
-	 * @param title             the window's title
-	 * @param message           what is happening and what the choices do
-	 * @param fieldLabel        the name field's label
-	 * @param suggestedName     the name the field starts with
-	 * @param primaryText       the default button, which uses the name
-	 * @param primaryNeedsName  whether the default button needs a name (else an empty field saves a record version)
-	 * @param secondaryText     a second answer that ignores the name, or null for none
-	 * @param helpPageId        the help page F1 opens, or null
+	 * @param title         the window's title
+	 * @param fieldLabel    the name field's label
+	 * @param suggestedName the name the field starts with
+	 * @param primaryText   the default button, which uses the name
+	 * @param helpPageId    the help page F1 opens, or null
 	 */
-	public record Question(String title, String message, String fieldLabel, String suggestedName, String primaryText,
-						   boolean primaryNeedsName, String secondaryText, String helpPageId) {
+	public record Question(String title, String fieldLabel, String suggestedName, String primaryText, String helpPageId) {
 	}
 
-	private final Question question;
 	private final VersionNameField nameField;
 	private final JButton primaryButton;
 	private Answer answer = Answer.CANCELLED;
@@ -63,23 +60,16 @@ public final class VersionNameDialog extends LWDialog {
 	public VersionNameDialog(LWContainerHandle owner, Question question){
 		super(owner, question.title());
 		this.setName("VersionNameDialog");
-		this.question = question;
 		this.nameField = new VersionNameField(question.fieldLabel(), question.suggestedName(), "VersionNameField");
 		this.primaryButton = new JButton(question.primaryText());
 		this.primaryButton.setName("VersionNamePrimaryButton");
-		this.primaryButton.addActionListener(event -> this.answerWith(Choice.PRIMARY));
+		this.primaryButton.addActionListener(event -> this.answerWithName());
 
 		JButton cancelButton = new JButton("Cancel");
 		cancelButton.setName("VersionNameCancelButton");
 		cancelButton.addActionListener(event -> this.dispose());
 		JPanel buttons = new JPanel(new FlowLayout(FlowLayout.TRAILING, 6, 0));
 		buttons.add(cancelButton);
-		if (null != question.secondaryText()) {
-			JButton secondaryButton = new JButton(question.secondaryText());
-			secondaryButton.setName("VersionNameSecondaryButton");
-			secondaryButton.addActionListener(event -> this.answerWith(Choice.SECONDARY));
-			buttons.add(secondaryButton);
-		}
 		buttons.add(this.primaryButton);
 
 		JPanel content = new JPanel(new GridBagLayout());
@@ -87,16 +77,6 @@ public final class VersionNameDialog extends LWDialog {
 		GridBagConstraints gbc = new GridBagConstraints();
 		gbc.gridx = 0;
 		gbc.gridy = 0;
-		gbc.gridwidth = 2;
-		gbc.weightx = 1;
-		gbc.fill = GridBagConstraints.HORIZONTAL;
-		gbc.insets = new Insets(0, 0, 10, 0);
-		content.add(VersionNameDialog.messageArea(question.message()), gbc);
-
-		gbc.gridy = 1;
-		gbc.gridwidth = 1;
-		gbc.weightx = 0;
-		gbc.fill = GridBagConstraints.NONE;
 		gbc.anchor = GridBagConstraints.LINE_START;
 		gbc.insets = new Insets(0, 0, 0, 8);
 		content.add(this.nameField.label(), gbc);
@@ -105,12 +85,12 @@ public final class VersionNameDialog extends LWDialog {
 		gbc.fill = GridBagConstraints.HORIZONTAL;
 		gbc.insets = new Insets(0, 0, 0, 0);
 		content.add(this.nameField.field(), gbc);
-		gbc.gridy = 2;
+		gbc.gridy = 1;
 		gbc.insets = new Insets(4, 0, 12, 0);
 		content.add(this.nameField.problemLabel(), gbc);
 
 		gbc.gridx = 0;
-		gbc.gridy = 3;
+		gbc.gridy = 2;
 		gbc.gridwidth = 2;
 		gbc.insets = new Insets(0, 0, 0, 0);
 		content.add(buttons, gbc);
@@ -159,15 +139,12 @@ public final class VersionNameDialog extends LWDialog {
 	}
 
 	private void updatePrimaryButton(){
-		boolean named = null != this.nameField.storedName();
-		boolean usable = null == this.nameField.problem() && (named || !this.question.primaryNeedsName());
-		this.primaryButton.setEnabled(usable);
+		this.primaryButton.setEnabled(null == this.nameField.problem());
 	}
 
-	private void answerWith(Choice choice){
-		if (Choice.PRIMARY == choice && !this.primaryButton.isEnabled()) return;
-		String name = Choice.PRIMARY == choice ? this.nameField.storedName() : null;
-		this.answer = new Answer(choice, name);
+	private void answerWithName(){
+		if (!this.primaryButton.isEnabled()) return;
+		this.answer = new Answer(this.nameField.storedName());
 		this.dispose();
 	}
 

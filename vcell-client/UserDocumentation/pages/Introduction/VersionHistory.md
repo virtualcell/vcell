@@ -32,8 +32,9 @@ The newest saved version is the model's **Latest**, named or not. The **Kind** c
 title says *Latest* when that is the version it holds, or the version's name.
 
 **Save New Version** asks for the new version's name, starting with a suggestion ("Saved" and the
-date and time). Clear the name to save a record version instead. [Save As](SaveAs.md) asks for the
-name of the new model's first version beside the model's name.
+date and time). [Save As](SaveAs.md) asks for the name of the new model's first version beside the
+model's name. Wherever VCell asks for a version's name it needs one; only **Save** makes record
+versions.
 
 ## Finding a version
 
@@ -49,7 +50,6 @@ Select a version, then:
 - **Compare with Current** - shows how it differs from the model in the window, in
   [Compare Models](CompareModels.md).
 - **Rename...** - names a saved version, or changes its name.
-- **Remove Name...** - makes a named version a record version, which VCell may then clean up.
 - **Delete...** - deletes a saved version from the VCell database, after asking. Its simulation
   results that no other version shares go with it, and it can't be undone. The version open in the
   window can't be deleted.
@@ -59,33 +59,41 @@ Only your own versions can be renamed or deleted, and not those that are archive
 ## Keeping old results
 
 When a save changes the math of simulations that have results, those results stay with the version
-before the save. If that version has no name, VCell asks **Keep the Old Results?**, with a name for
-it ready, selected:
+before the save. If that version has no name, VCell warns that the model has changed significantly
+since the simulations were run, says how many simulations' results will be lost, and offers two
+choices:
 
-- **Keep Results** - names that version, so it is kept with its results until you delete it.
-- **Discard Results** - leaves it a record version, which VCell may clean up as it ages.
-- **Cancel** - saves nothing; your changes stay in the window.
+1. **Save the previous results as a new, specific version of this Model** (selected to begin with) -
+   names the version before the save, with the name in **Version name** ("Results of" and its date
+   to begin with), so it is kept with its results until you delete it.
+2. **Discard the previous results** - leaves that version a record version, which VCell may clean up
+   as it ages.
+
+**Confirm** (or **Enter**) goes ahead; **Cancel** (or **Esc**) saves nothing, and your changes stay in
+the window.
 
 ## Saving from a version that isn't Latest
 
 If you **Save** (or run simulations, which saves first) while the window holds a version that is no
 longer Latest - you opened an older version, or the model was saved from somewhere else since -
-VCell asks how to save:
+VCell shows **Latest Version Conflict**. It says which version your changes are based on and which
+is the previous "Latest" work, and offers four choices:
 
-1. **Save as a new model** - your work becomes a separate model, through [Save As](SaveAs.md);
-   this model and its versions stay as they are.
-2. **Name the previous Latest, and make this work Latest** (selected to begin with; it loses
-   nothing) - the current Latest is kept under the name you give it (or the name it has), and your
-   work becomes the new Latest.
-3. **Save this work as a named version; keep the previous Latest as Latest** - your work is kept
-   under the name you give it, then the previous Latest is saved again on top, so it is Latest
-   again, dated today.
-4. **Make this work Latest, setting aside the previous work** - your work becomes Latest. The
-   versions saved after the one you started from stay in Version History, where cleanup may remove
-   the record versions among them; named ones are kept.
+1. **Save the proposed changes as a New Model** - your changes become a separate model, through
+   [Save As](SaveAs.md); this model and its versions stay as they are.
+2. **Make the previous "Latest" work its own special version, then overwrite the Model with the
+   proposed changes** (selected to begin with; it loses nothing) - the previous Latest is kept under
+   the name you give it (or the name it already has), and your changes become the new Latest.
+3. **Save the proposed changes as their own special version, but don't overwrite the "Latest"
+   work** - your changes are kept under the name you give them, then the previous Latest is saved
+   again on top, so it is still the newest version, dated today.
+4. **Overwrite the Model with the proposed work, and discard the previous "Latest" work** - your
+   changes become Latest. What was saved after the version you started from is no longer part of
+   the model, but stays in Version History until VCell cleans it up; named versions among it are
+   kept.
 
-The **Up** and **Down** arrows move between the choices; **Tab** goes on to the name. **Continue**
-(or **Enter**) saves; **Cancel** (or **Esc**) saves nothing. If another version is saved while you
+The **Up** and **Down** arrows move between the choices; **Tab** goes on to the name. **Confirm** (or
+**Enter**) saves; **Cancel** (or **Esc**) saves nothing. If another version is saved while you
 choose, VCell asks again.
 
 ## After VCell stops unexpectedly

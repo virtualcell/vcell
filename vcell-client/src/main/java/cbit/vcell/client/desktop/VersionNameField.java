@@ -15,7 +15,8 @@ import javax.swing.text.DocumentFilter;
 
 /**
  * A version name's text field, with its label and the line that says what is wrong with the name. Typing and pasting
- * stop at {@link VersionNames#MAX_LENGTH} UTF-16 units, so the name always fits; an empty field means a record version.
+ * stop at {@link VersionNames#MAX_LENGTH} UTF-16 units, so the name always fits. An empty field is a problem: wherever
+ * the desktop asks for a version's name, it needs one.
  */
 public final class VersionNameField {
 	private final JTextField field = new JTextField(30);
@@ -30,6 +31,8 @@ public final class VersionNameField {
 	public VersionNameField(String labelText, String suggestedName, String name){
 		this.label = new JLabel(labelText);
 		this.label.setLabelFor(this.field);
+		this.label.setToolTipText(VersionNames.FIELD_TOOLTIP);
+		this.field.setToolTipText(VersionNames.FIELD_TOOLTIP);
 		this.field.setName(name);
 		this.problemLabel.setName(name + "Problem");
 		this.problemLabel.setForeground(VCellColors.getErrorForeground());
@@ -59,7 +62,7 @@ public final class VersionNameField {
 		});
 	}
 
-	/** What to store: null for a record version. */
+	/** What to store, or null while the field is empty. */
 	public String storedName(){
 		return VersionNames.toStored(this.field.getText());
 	}

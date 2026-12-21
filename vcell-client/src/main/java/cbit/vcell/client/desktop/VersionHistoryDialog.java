@@ -42,7 +42,7 @@ import java.util.function.Consumer;
  * A model's Version History: the versions saved to the VCell database, named and record versions, and the recovery
  * versions VCell kept on this computer by itself, newest first. Saved versions are in key order, the order they were
  * saved in; the newest is marked Latest. Any version can be opened in a window of its own or compared with the model
- * in its window; the owner can rename a saved version, remove its name, or delete it (docs/undo-redo-design.md §12.2 F).
+ * in its window; the owner can name or rename a saved version, or delete it (docs/undo-redo-design.md §12.2 F).
  * <p>
  * One of VCell's own windows, owned by the model's window: what it opens, its error messages included, is owned by it
  * in turn and shows in front of it.
@@ -118,7 +118,7 @@ public final class VersionHistoryDialog extends LWChildDialog {
 		/** Whether this user may rename or delete it: their own, neither archived nor published. */
 		boolean canChange(VCDocumentInfo saved);
 
-		/** Names or renames it (name), or removes its name (null); then done gets the version as it now is. */
+		/** Names or renames it; then done gets the version as it now is. */
 		void rename(VCDocumentInfo saved, String name, Consumer<VCDocumentInfo> done);
 
 		/** Deletes it; then done runs. */
@@ -136,7 +136,6 @@ public final class VersionHistoryDialog extends LWChildDialog {
 	private final JButton openButton = new JButton("Open");
 	private final JButton compareButton = new JButton("Compare with Current");
 	private final JButton renameButton = new JButton("Rename…");
-	private final JButton removeNameButton = new JButton("Remove Name…");
 	private final JButton deleteButton = new JButton("Delete…");
 
 	/**
@@ -211,9 +210,6 @@ public final class VersionHistoryDialog extends LWChildDialog {
 		this.renameButton.setName("VersionHistoryRenameButton");
 		this.renameButton.setToolTipText("Names the selected saved version, or changes its name");
 		this.renameButton.addActionListener(event -> this.renameSelected());
-		this.removeNameButton.setName("VersionHistoryRemoveNameButton");
-		this.removeNameButton.setToolTipText("Makes the selected version a record version, which VCell may clean up as it ages");
-		this.removeNameButton.addActionListener(event -> this.removeSelectedName());
 		this.deleteButton.setName("VersionHistoryDeleteButton");
 		this.deleteButton.setToolTipText("Deletes the selected saved version from the VCell database");
 		this.deleteButton.addActionListener(event -> this.deleteSelected());
@@ -225,7 +221,6 @@ public final class VersionHistoryDialog extends LWChildDialog {
 		buttons.add(this.openButton);
 		buttons.add(this.compareButton);
 		buttons.add(this.renameButton);
-		buttons.add(this.removeNameButton);
 		buttons.add(this.deleteButton);
 		buttons.add(closeButton);
 		JPanel bottom = new JPanel(new BorderLayout());
@@ -314,7 +309,6 @@ public final class VersionHistoryDialog extends LWChildDialog {
 		this.compareButton.setEnabled(null != selected);
 		boolean changeable = null != selected && null != selected.saved() && this.actions.canChange(selected.saved());
 		this.renameButton.setEnabled(changeable);
-		this.removeNameButton.setEnabled(changeable && null != selected.versionName());
 		this.deleteButton.setEnabled(changeable && !selected.inThisWindow()); // never the version the window is editing
 	}
 
@@ -326,24 +320,13 @@ public final class VersionHistoryDialog extends LWChildDialog {
 				: org.vcell.client.versions.VersionNames.forNewVersion(java.time.LocalDateTime.ofInstant(selected.when(), ZoneId.systemDefault()));
 		VersionNameDialog.Answer answer;
 		try {
-			answer = VersionNameDialog.ask(this, new VersionNameDialog.Question("Rename Version",
-					"Names the version saved " + WHEN.format(selected.when()) + ". A named version is kept until you delete it.",
-					"Version name:", suggestion, "Rename", true, null, HelpIds.VERSION_HISTORY));
+			answer = VersionNameDialog.ask(this, new VersionNameDialog.Question(null == current ? "Name Version" : "Rename Version",
+					"Version name:", suggestion, null == current ? "Name" : "Rename", HelpIds.VERSION_HISTORY));
 		} catch (Exception notAsked) {
 			throw new IllegalStateException(notAsked); // asked on the Swing thread: nothing to wait for
 		}
-		if (VersionNameDialog.Choice.PRIMARY != answer.choice() || null == answer.name() || answer.name().equals(current)) return;
+		if (answer.cancelled() || answer.name().equals(current)) return;
 		this.actions.rename(selected.saved(), answer.name(), changed -> this.replace(selected, changed));
-	}
-
-	private void removeSelectedName(){
-		Entry selected = this.selectedEntry();
-		if (null == selected || null == selected.versionName()) return;
-		boolean confirmed = VersionHistoryDialog.confirm(this, "Remove Name",
-				"Remove the name \"" + selected.versionName() + "\"? The version becomes a record version, which VCell may clean up as it ages.",
-				"Remove Name");
-		if (!confirmed) return;
-		this.actions.rename(selected.saved(), null, changed -> this.replace(selected, changed));
 	}
 
 	private void deleteSelected(){

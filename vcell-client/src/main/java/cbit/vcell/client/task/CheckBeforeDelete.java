@@ -11,20 +11,15 @@
 package cbit.vcell.client.task;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.Hashtable;
-import java.util.List;
 import java.util.TreeSet;
 
-import org.vcell.client.versions.VersionNames;
-import org.vcell.documentation.HelpIds;
 import org.vcell.util.DataAccessException;
 import org.vcell.util.document.VCDocumentInfo;
 import org.vcell.util.gui.DialogUtils;
 import cbit.vcell.client.RequestManager;
-import cbit.vcell.client.desktop.VersionNameDialog;
+import cbit.vcell.client.desktop.LostResultsDialog;
 
 import org.vcell.util.UserCancelException;
 import org.vcell.util.document.VCDocument;
@@ -339,27 +334,19 @@ private void offerToKeepResults(DocumentWindowManager documentWindowManager, Doc
 			: documentManager.getMathModelInfo(previousVersion.getVersionKey());
 	if (null != previousInfo && null != previousInfo.getGivenName()) return; // a named version is kept, results and all
 
-	List<String> simulationNames = new ArrayList<>();
-	for (Simulation simulation : simulationsWithLostResults.keySet()) simulationNames.add(simulation.getName());
 	LocalDateTime previousSaved = LocalDateTime.ofInstant(previousVersion.getDate().toInstant(), ZoneId.systemDefault());
-	VersionNameDialog.Answer answer = VersionNameDialog.ask(documentWindowManager.getComponent(),
-			CheckBeforeDelete.keepResultsQuestion(simulationNames, previousSaved));
-	switch (answer.choice()) {
-		case CANCEL: {
-			// as before: the version this save just made goes, and the edits stay unsaved
-			RequestManager requestManager = documentWindowManager.getRequestManager();
-			VCDocumentInfo savedInfo = currentDocument instanceof BioModel
-					? requestManager.getDocumentManager().getBioModelInfo(savedDocument.getVersion().getVersionKey())
-					: requestManager.getDocumentManager().getMathModelInfo(savedDocument.getVersion().getVersionKey());
-			requestManager.deleteDocument(savedInfo, documentWindowManager, true);
-			throw UserCancelException.CANCEL_GENERIC;
-		}
-		case SECONDARY:
-			return; // Discard Results: the previous version stays a record version
-		case PRIMARY:
-		default:
-			break;
+	LostResultsDialog.Answer answer = LostResultsDialog.ask(documentWindowManager.getComponent(),
+			simulationsWithLostResults.size(), previousSaved);
+	if (null == answer) {
+		// as before: the version this save just made goes, and the edits stay unsaved
+		RequestManager requestManager = documentWindowManager.getRequestManager();
+		VCDocumentInfo savedInfo = currentDocument instanceof BioModel
+				? requestManager.getDocumentManager().getBioModelInfo(savedDocument.getVersion().getVersionKey())
+				: requestManager.getDocumentManager().getMathModelInfo(savedDocument.getVersion().getVersionKey());
+		requestManager.deleteDocument(savedInfo, documentWindowManager, true);
+		throw UserCancelException.CANCEL_GENERIC;
 	}
+	if (!answer.keepResults()) return; // discarded: the previous version stays a record version
 	if (null == previousInfo) return;
 	try {
 		documentManager.nameVersion(previousInfo, answer.name());
@@ -369,21 +356,6 @@ private void offerToKeepResults(DocumentWindowManager documentWindowManager, Doc
 						+ answer.name() + "\": " + notNamed.getMessage()
 						+ "\n\nIt is a record version for now. To keep it, open File > Version History, select it and choose Rename.");
 	}
-}
-
-/** The keep-old-results question: which simulations' results stay with the previous version, saved when. */
-public static VersionNameDialog.Question keepResultsQuestion(List<String> simulationNames, LocalDateTime previousSaved){
-	List<String> sorted = new ArrayList<>(simulationNames);
-	Collections.sort(sorted);
-	String which = 1 == sorted.size()
-			? "Simulation \"" + sorted.get(0) + "\" has results"
-			: sorted.size() + " simulations have results (" + String.join(", ", sorted) + ")";
-	String message = which + " that this save doesn't keep: the math changed. The results stay with the previous version, "
-			+ "saved " + VersionNames.forKeptResults(previousSaved).substring("Results of ".length()) + ".\n\n"
-			+ "Keep Results names that version, so it is kept with its results until you delete it. "
-			+ "Discard Results leaves it a record version, which VCell may clean up as it ages.";
-	return new VersionNameDialog.Question("Keep the Old Results?", message, "Name for the previous version:",
-			VersionNames.forKeptResults(previousSaved), "Keep Results", true, "Discard Results", HelpIds.VERSION_HISTORY);
 }
 
 // only constants' precision changed: the explanation and choices this prompt always had

@@ -33,10 +33,10 @@ import java.util.EnumMap;
 import java.util.Map;
 
 /**
- * "This isn't the latest version": asked when a save's base is not the model's Latest any more
- * (docs/undo-redo-design.md §12.3). Four ways to save, as radio buttons; the selected one shows its description below,
- * and a name field or a warning where it has one. Continue (Enter) or Cancel (Escape). Option 2, which loses nothing,
- * is selected at first. Arrow keys move within the options; Tab goes on to the name field.
+ * "Latest Version Conflict": asked when a save's base is not the model's Latest any more
+ * (docs/undo-redo-design.md §12.3). Four ways to save, as radio buttons; the selected one explains itself below, with a
+ * name field or a warning where it has one. Confirm (Enter) or Cancel (Escape). Option 2, which loses nothing, is
+ * selected at first. Arrow keys move within the options; Tab goes on to the name field.
  */
 public final class StaleBaseDialog extends LWDialog {
 
@@ -48,16 +48,19 @@ public final class StaleBaseDialog extends LWDialog {
 	}
 
 	private static final Map<StaleBase.Option, String> LABELS = new EnumMap<>(Map.of(
-			StaleBase.Option.NEW_MODEL, "Save as a new model",
-			StaleBase.Option.NAME_PREVIOUS_LATEST, "Name the previous Latest, and make this work Latest",
-			StaleBase.Option.NAME_THIS_WORK, "Save this work as a named version; keep the previous Latest as Latest",
-			StaleBase.Option.SET_ASIDE, "Make this work Latest, setting aside the previous work"));
+			StaleBase.Option.NEW_MODEL, "Save the proposed changes as a New Model.",
+			StaleBase.Option.NAME_PREVIOUS_LATEST, "Make the previous \"Latest\" work its own special version, then overwrite the Model with the proposed changes.",
+			StaleBase.Option.NAME_THIS_WORK, "Save the proposed changes as their own special version, but don't overwrite the \"Latest\" work.",
+			StaleBase.Option.SET_ASIDE, "Overwrite the Model with the proposed work, and discard the previous \"Latest\" work."));
 
-	private static final Map<StaleBase.Option, String> DESCRIPTIONS = new EnumMap<>(Map.of(
-			StaleBase.Option.NEW_MODEL, "Your work becomes a separate model; this model and its versions stay as they are.",
-			StaleBase.Option.NAME_PREVIOUS_LATEST, "The current Latest is kept under a name; your work becomes the new Latest.",
-			StaleBase.Option.NAME_THIS_WORK, "Your work is kept under a name; Latest stays what it was.",
-			StaleBase.Option.SET_ASIDE, "Your work becomes Latest; the versions saved after the one you started from drop out of Latest."));
+	private static final Map<StaleBase.Option, String> EXPLANATIONS = new EnumMap<>(Map.of(
+			StaleBase.Option.NEW_MODEL, "Your changes are saved as a separate, new Model. This Model and its versions stay exactly as they are.",
+			StaleBase.Option.NAME_PREVIOUS_LATEST, "The previous \"Latest\" work is kept as a version with the name below. Your changes then become this Model's \"Latest\" work.",
+			StaleBase.Option.NAME_THIS_WORK, "Your changes are kept as a version with the name below. The previous \"Latest\" work stays this Model's \"Latest\" work: it is saved again, so it is still the newest version.",
+			StaleBase.Option.SET_ASIDE, "Your changes become this Model's \"Latest\" work."));
+
+	private static final String ALREADY_NAMED = "The previous \"Latest\" work already has its own name, so it is kept as it is."
+			+ " Your changes then become this Model's \"Latest\" work.";
 
 	private final StaleBase staleBase;
 	private final Map<StaleBase.Option, JRadioButton> radioButtons = new EnumMap<>(StaleBase.Option.class);
@@ -65,22 +68,22 @@ public final class StaleBaseDialog extends LWDialog {
 	private final JTextArea descriptionArea = VersionNameDialog.messageArea("");
 	private final VersionNameField nameField = new VersionNameField("Name:", "", "StaleBaseNameField");
 	private final JLabel warningLabel = new JLabel(" ");
-	private final JButton continueButton = new JButton("Continue");
+	private final JButton confirmButton = new JButton("Confirm");
 	private StaleBase.Option selected = StaleBase.Option.NAME_PREVIOUS_LATEST;
 	private Answer answer = null;
 
-	public StaleBaseDialog(LWContainerHandle owner, StaleBase staleBase, LocalDateTime now){
-		super(owner, "This isn't the latest version");
+	public StaleBaseDialog(LWContainerHandle owner, StaleBase staleBase, String modelName, LocalDateTime now){
+		super(owner, "Latest Version Conflict");
 		this.setName("StaleBaseDialog");
 		this.staleBase = staleBase;
 		this.typedNames.put(StaleBase.Option.NAME_PREVIOUS_LATEST,
 				staleBase.latest().isNamed() ? staleBase.latest().givenName() : VersionNames.forPreviousLatest(now));
 		this.typedNames.put(StaleBase.Option.NAME_THIS_WORK, VersionNames.forNewVersion(now));
 
-		String message = "Your edits are based on " + StaleBase.describe(staleBase.base()) + ", but this model's latest version is "
-				+ StaleBase.describe(staleBase.latest()) + ". How do you want to save?";
-		JTextArea messageArea = VersionNameDialog.messageArea(message);
+		JTextArea messageArea = VersionNameDialog.messageArea(staleBase.question(modelName));
 		messageArea.setName("StaleBaseMessage");
+		JTextArea latestArea = VersionNameDialog.messageArea(staleBase.latestLine());
+		latestArea.setName("StaleBaseLatest");
 		this.descriptionArea.setName("StaleBaseDescription");
 		this.warningLabel.setName("StaleBaseWarning");
 		this.warningLabel.setForeground(VCellColors.getErrorForeground());
@@ -105,14 +108,14 @@ public final class StaleBaseDialog extends LWDialog {
 			options.add(radioButton, optionGbc);
 		}
 
-		this.continueButton.setName("StaleBaseContinueButton");
-		this.continueButton.addActionListener(event -> this.answerWithSelection());
+		this.confirmButton.setName("StaleBaseConfirmButton");
+		this.confirmButton.addActionListener(event -> this.answerWithSelection());
 		JButton cancelButton = new JButton("Cancel");
 		cancelButton.setName("StaleBaseCancelButton");
 		cancelButton.addActionListener(event -> this.dispose());
 		JPanel buttons = new JPanel(new FlowLayout(FlowLayout.TRAILING, 6, 0));
 		buttons.add(cancelButton);
-		buttons.add(this.continueButton);
+		buttons.add(this.confirmButton);
 
 		JPanel content = new JPanel(new GridBagLayout());
 		content.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
@@ -123,14 +126,17 @@ public final class StaleBaseDialog extends LWDialog {
 		gbc.fill = GridBagConstraints.HORIZONTAL;
 		gbc.anchor = GridBagConstraints.FIRST_LINE_START;
 		gbc.gridy = 0;
-		gbc.insets = new Insets(0, 0, 10, 0);
+		gbc.insets = new Insets(0, 0, 8, 0);
 		content.add(messageArea, gbc);
 		gbc.gridy = 1;
-		content.add(options, gbc);
+		gbc.insets = new Insets(0, 0, 10, 0);
+		content.add(latestArea, gbc);
 		gbc.gridy = 2;
+		content.add(options, gbc);
+		gbc.gridy = 3;
 		content.add(this.descriptionArea, gbc);
 
-		gbc.gridy = 3;
+		gbc.gridy = 4;
 		gbc.gridwidth = 1;
 		gbc.weightx = 0;
 		gbc.fill = GridBagConstraints.NONE;
@@ -141,16 +147,16 @@ public final class StaleBaseDialog extends LWDialog {
 		gbc.fill = GridBagConstraints.HORIZONTAL;
 		gbc.insets = new Insets(0, 0, 0, 0);
 		content.add(this.nameField.field(), gbc);
-		gbc.gridy = 4;
+		gbc.gridy = 5;
 		gbc.insets = new Insets(4, 0, 4, 0);
 		content.add(this.nameField.problemLabel(), gbc);
 
 		gbc.gridx = 0;
-		gbc.gridy = 5;
+		gbc.gridy = 6;
 		gbc.gridwidth = 2;
 		gbc.insets = new Insets(0, 0, 12, 0);
 		content.add(this.warningLabel, gbc);
-		gbc.gridy = 6;
+		gbc.gridy = 7;
 		gbc.insets = new Insets(0, 0, 0, 0);
 		content.add(buttons, gbc);
 
@@ -158,7 +164,7 @@ public final class StaleBaseDialog extends LWDialog {
 		root.add(content, BorderLayout.CENTER);
 		this.setContentPane(root);
 		this.nameField.onChange(this::nameChanged);
-		this.getRootPane().setDefaultButton(this.continueButton);
+		this.getRootPane().setDefaultButton(this.confirmButton);
 		this.getRootPane().registerKeyboardAction(event -> this.dispose(), KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0),
 				JComponent.WHEN_IN_FOCUSED_WINDOW);
 		HelpContext.setPage(this.getRootPane(), HelpIds.VERSION_HISTORY); // F1
@@ -172,7 +178,7 @@ public final class StaleBaseDialog extends LWDialog {
 		return this.getTitle();
 	}
 
-	/** The way chosen with Continue, or null if the dialog was cancelled or closed. */
+	/** The way chosen with Confirm, or null if the dialog was cancelled or closed. */
 	public Answer getAnswer(){
 		return this.answer;
 	}
@@ -197,27 +203,28 @@ public final class StaleBaseDialog extends LWDialog {
 			entry.getValue().setSelected(isSelected);
 			entry.getValue().setFocusable(isSelected);
 		}
-		this.descriptionArea.setText(StaleBaseDialog.DESCRIPTIONS.get(option));
+		boolean latestNamed = this.staleBase.latest().isNamed();
+		this.descriptionArea.setText(StaleBase.Option.NAME_PREVIOUS_LATEST == option && latestNamed
+				? StaleBaseDialog.ALREADY_NAMED : StaleBaseDialog.EXPLANATIONS.get(option));
 
 		boolean hasName = this.typedNames.containsKey(option);
 		this.nameField.label().setVisible(hasName);
 		this.nameField.field().setVisible(hasName);
 		this.nameField.problemLabel().setVisible(hasName);
 		if (hasName) {
-			boolean fixed = StaleBase.Option.NAME_PREVIOUS_LATEST == option && this.staleBase.latest().isNamed();
-			this.nameField.label().setText(StaleBase.Option.NAME_PREVIOUS_LATEST == option ? "Name for the previous Latest:" : "Name for this work:");
+			boolean fixed = StaleBase.Option.NAME_PREVIOUS_LATEST == option && latestNamed;
+			this.nameField.label().setText(StaleBase.Option.NAME_PREVIOUS_LATEST == option ? "Name for the previous \"Latest\" work:" : "Name for your changes:");
 			this.nameField.field().setText(this.typedNames.get(option));
 			this.nameField.field().setEditable(!fixed); // it keeps the name it has
 			this.nameField.focusAndSelect();
 		}
 
 		String warning = switch (option) {
-			case NAME_THIS_WORK -> "The previous Latest will be refreshed to today's date.";
-			case SET_ASIDE -> "<html><div style='width:380px'>" + StaleBaseDialog.escape(this.staleBase.setAsideWarning()) + "</div></html>";
+			case SET_ASIDE -> "<html><div style='width:600px'>" + StaleBaseDialog.escape(this.staleBase.setAsideWarning()) + "</div></html>";
 			default -> null;
 		};
 		this.warningLabel.setText(null == warning ? " " : warning);
-		this.updateContinueButton();
+		this.updateConfirmButton();
 		if (this.isDisplayable()) this.pack();
 	}
 
@@ -225,17 +232,17 @@ public final class StaleBaseDialog extends LWDialog {
 		if (this.typedNames.containsKey(this.selected) && this.nameField.field().isEditable()) {
 			this.typedNames.put(this.selected, this.nameField.field().getText());
 		}
-		this.updateContinueButton();
+		this.updateConfirmButton();
 	}
 
-	private void updateContinueButton(){
+	private void updateConfirmButton(){
 		boolean needsName = this.staleBase.needsName(this.selected);
 		boolean usable = !needsName || (null != this.nameField.storedName() && null == this.nameField.problem());
-		this.continueButton.setEnabled(usable);
+		this.confirmButton.setEnabled(usable);
 	}
 
 	private void answerWithSelection(){
-		if (!this.continueButton.isEnabled()) return;
+		if (!this.confirmButton.isEnabled()) return;
 		String name = this.typedNames.containsKey(this.selected) ? VersionNames.toStored(this.typedNames.get(this.selected)) : null;
 		this.answer = new Answer(this.selected, name);
 		this.dispose();
@@ -246,15 +253,15 @@ public final class StaleBaseDialog extends LWDialog {
 	}
 
 	/** Shows the dialog over the requester and waits; callable from any thread. Returns null when cancelled. */
-	public static Answer ask(Component requester, StaleBase staleBase) throws Exception {
-		if (SwingUtilities.isEventDispatchThread()) return StaleBaseDialog.askOnSwingThread(requester, staleBase);
+	public static Answer ask(Component requester, StaleBase staleBase, String modelName) throws Exception {
+		if (SwingUtilities.isEventDispatchThread()) return StaleBaseDialog.askOnSwingThread(requester, staleBase, modelName);
 		Answer[] answer = {null};
-		SwingUtilities.invokeAndWait(() -> answer[0] = StaleBaseDialog.askOnSwingThread(requester, staleBase));
+		SwingUtilities.invokeAndWait(() -> answer[0] = StaleBaseDialog.askOnSwingThread(requester, staleBase, modelName));
 		return answer[0];
 	}
 
-	private static Answer askOnSwingThread(Component requester, StaleBase staleBase){
-		StaleBaseDialog dialog = new StaleBaseDialog(LWNamespace.findLWOwnerOrMostRecent(requester), staleBase, LocalDateTime.now());
+	private static Answer askOnSwingThread(Component requester, StaleBase staleBase, String modelName){
+		StaleBaseDialog dialog = new StaleBaseDialog(LWNamespace.findLWOwnerOrMostRecent(requester), staleBase, modelName, LocalDateTime.now());
 		dialog.setVisible(true);
 		return dialog.getAnswer();
 	}

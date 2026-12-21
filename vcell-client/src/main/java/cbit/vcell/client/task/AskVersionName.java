@@ -30,20 +30,13 @@ public class AskVersionName extends AsynchClientTask {
 		if (!hasVersionNames) return;
 		Component requester = (Component) hashTable.get("currentDocumentWindow");
 		VersionNameDialog.Answer answer = VersionNameDialog.ask(null == requester ? documentWindowManager.getComponent() : requester,
-				AskVersionName.question(document.getName(), LocalDateTime.now()));
-		if (VersionNameDialog.Choice.CANCEL == answer.choice()) throw UserCancelException.CANCEL_GENERIC;
-		if (null == answer.name()) {
-			hashTable.remove(NameSavedVersion.VERSION_NAME_KEY);
-			return;
-		}
+				AskVersionName.question(LocalDateTime.now()));
+		if (answer.cancelled()) throw UserCancelException.CANCEL_GENERIC;
 		hashTable.put(NameSavedVersion.VERSION_NAME_KEY, answer.name());
 	}
 
-	static VersionNameDialog.Question question(String documentName, LocalDateTime now){
-		return new VersionNameDialog.Question("Save New Version",
-				"Saves your changes as a new version of \"" + documentName + "\", which becomes its latest version. "
-						+ "A named version is kept until you delete it. Clear the name to save a record version instead: "
-						+ "VCell may clean those up as they age.",
-				"Version name:", VersionNames.forNewVersion(now), "Save", false, null, HelpIds.VERSION_HISTORY);
+	static VersionNameDialog.Question question(LocalDateTime now){
+		return new VersionNameDialog.Question("Save New Version", "Version name:", VersionNames.forNewVersion(now), "Save",
+				HelpIds.VERSION_HISTORY);
 	}
 }
