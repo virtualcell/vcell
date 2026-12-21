@@ -9,7 +9,6 @@ import java.awt.FlowLayout;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
-import java.awt.Window;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -26,7 +25,6 @@ import javax.swing.BorderFactory;
 import javax.swing.DefaultListModel;
 import javax.swing.JButton;
 import javax.swing.JComponent;
-import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JPanel;
@@ -35,11 +33,12 @@ import javax.swing.JTextField;
 import javax.swing.KeyStroke;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingUtilities;
-import javax.swing.WindowConstants;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 
-import org.vcell.util.gui.DialogUtils;
+import org.vcell.client.logicalwindow.LWContainerHandle;
+import org.vcell.client.logicalwindow.LWDialog;
+import org.vcell.client.logicalwindow.LWNamespace;
 import org.vcell.util.gui.VCellIcons;
 
 import cbit.vcell.client.laf.VCellColors;
@@ -56,7 +55,7 @@ import cbit.vcell.client.laf.VCellColors;
  * so the server must still escape names (it stores single quotes as <code>&amp;apos;</code>).
  */
 @SuppressWarnings("serial")
-public class DocumentNameDialog extends JDialog {
+public class DocumentNameDialog extends LWDialog {
 
 	/** What makes a name unusable, if anything; checked in this order, so the first problem found is the one shown. */
 	public enum NameProblem {
@@ -82,28 +81,28 @@ public class DocumentNameDialog extends JDialog {
 	private final JButton cancelButton = new JButton("Cancel");
 	private final VersionNameField versionNameField; // null where the document has no version names (geometries)
 	private String chosenName = null; // set only when Save closes the dialog
-	private String chosenVersionName = null; // likewise; null also for a record version
+	private String chosenVersionName = null; // likewise
 
-	/** The names chosen with Save: the document's, and its first version's (null for a record version). */
+	/** The names chosen with Save: the document's, and its first version's (null where it has no version names). */
 	public record Names(String documentName, String versionName) {
 	}
 
 	/**
-	 * @param owner the window the dialog belongs to
+	 * @param owner the window the dialog belongs to; null is accepted (tests)
 	 * @param documentTypeName how the document type reads in a sentence, e.g. "BioModel"
 	 * @param initialName the name the field starts with, usually the document's current name; may be null
 	 * @param takenNames the names the user's own documents of this type already have; a new name must differ from each
 	 */
-	public DocumentNameDialog(Window owner, String documentTypeName, String initialName, Collection<String> takenNames) {
+	public DocumentNameDialog(LWContainerHandle owner, String documentTypeName, String initialName, Collection<String> takenNames) {
 		this(owner, documentTypeName, initialName, takenNames, null);
 	}
 
 	/**
 	 * @param suggestedVersionName what the version name field starts with; null for no version name field
 	 */
-	public DocumentNameDialog(Window owner, String documentTypeName, String initialName, Collection<String> takenNames,
+	public DocumentNameDialog(LWContainerHandle owner, String documentTypeName, String initialName, Collection<String> takenNames,
 			String suggestedVersionName) {
-		super(owner, "Save " + documentTypeName + " As", ModalityType.APPLICATION_MODAL);
+		super(owner, "Save " + documentTypeName + " As"); // modal to its document
 		HelpContext.setPage(this.getRootPane(), HelpIds.SAVE_AS); // F1
 		this.documentTypeName = documentTypeName;
 		this.takenNames = new TreeSet<>(String.CASE_INSENSITIVE_ORDER.thenComparing(name -> name));
@@ -111,7 +110,6 @@ public class DocumentNameDialog extends JDialog {
 		this.versionNameField = null == suggestedVersionName ? null
 				: new VersionNameField("Version name:", suggestedVersionName, "SaveAsVersionNameField");
 		this.setName("DocumentNameDialog");
-		this.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
 		this.setContentPane(this.buildContent());
 		this.wireBehavior();
 		this.nameField.setText(initialName == null ? "" : initialName);
@@ -119,7 +117,12 @@ public class DocumentNameDialog extends JDialog {
 		this.refresh();
 		this.pack();
 		this.setMinimumSize(new Dimension(380, 300));
-		this.setLocationRelativeTo(owner);
+		this.setLocationRelativeTo(null == owner ? null : owner.getWindow());
+	}
+
+	@Override
+	public String menuDescription() {
+		return this.getTitle();
 	}
 
 	/** The name chosen with Save, or null if the dialog was cancelled or closed. */
@@ -127,7 +130,7 @@ public class DocumentNameDialog extends JDialog {
 		return this.chosenName;
 	}
 
-	/** The version name chosen with Save: null for a record version, or if the dialog was cancelled. */
+	/** The version name chosen with Save: null if the dialog was cancelled, or has no version name field. */
 	public String getChosenVersionName() {
 		return this.chosenVersionName;
 	}
@@ -367,9 +370,9 @@ public class DocumentNameDialog extends JDialog {
 
 	private static Names askOnSwingThread(Component requester, String documentTypeName, String initialName, Collection<String> takenNames,
 			String suggestedVersionName) {
-		Window owner = requester == null ? null : (requester instanceof Window window ? window : SwingUtilities.getWindowAncestor(requester));
+		LWContainerHandle owner = LWNamespace.findLWOwnerOrMostRecent(requester);
 		DocumentNameDialog dialog = new DocumentNameDialog(owner, documentTypeName, initialName, takenNames, suggestedVersionName);
-		DialogUtils.showModalJDialogOnTop(dialog, requester); // modal: returns once it closes
+		dialog.setVisible(true); // modal to its document: returns once it closes
 		if (null == dialog.getChosenName()) return null;
 		return new Names(dialog.getChosenName(), dialog.getChosenVersionName());
 	}
