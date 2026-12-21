@@ -179,17 +179,20 @@ public class V0BioModelResource {
 		User vcellUser = callers.caller();
 		try {
 			BioModel bioModel = XmlHelper.XMLToBioModel(new XMLSource(storedVcml(biomodelId, vcellUser)));
-			SimulationContext simulationContext = appName != null
-					? bioModel.getSimulationContext(appName)
-					: bioModel.getSimulationContext(0);
+			SimulationContext simulationContext = application(bioModel, biomodelId, appName, "SBML");
 			boolean bRoundTripValidation = true;
 			String sbml = XmlHelper.exportSBML(simulationContext.getBioModel(), 3, 1, 0,
 					simulationContext.getGeometryContext().getGeometry().getDimension() > 0, simulationContext, bRoundTripValidation);
 			return Response.ok(sbml, SBML).build();
+		} catch (V0Error e) {
+			throw e;
 		} catch (PermissionException e) {
 			throw V0Error.unauthorized("permission denied to requested resource");
+		} catch (ObjectNotFoundException e) {
+			// missing, or not readable by the caller: 404 as .vcml and /diagram (vcell-api answered 500)
+			throw V0Error.notFound("biomodel not found");
 		} catch (Exception e) {
-			// as vcell-api: every other failure, a missing BioModel included, is a 500 naming the exception
+			// as vcell-api: a failed export (a model SBML can't express) is a 500 naming the exception
 			throw V0Error.internal(e.toString(), e);
 		}
 	}
@@ -197,25 +200,43 @@ public class V0BioModelResource {
 	@GET
 	@Path("{biomodelid}/biomodel.bngl")
 	@Operation(hidden = true)
-	public Response bngl(@PathParam("biomodelid") String biomodelId) {
+	public Response bngl(@PathParam("biomodelid") String biomodelId, @QueryParam("appname") String appName) {
 		User vcellUser = callers.caller();
 		try {
 			BioModel bioModel = XmlHelper.XMLToBioModel(new XMLSource(storedVcml(biomodelId, vcellUser)));
-			SimulationContext[] applications = bioModel.getSimulationContexts();
-			if (applications == null || applications.length == 0) {
-				// BNGL is written per application; a BioModel with none has nothing to export (#2079)
-				throw V0Error.notFound("BioModel " + biomodelId + " has no applications; BNGL is exported per application");
-			}
+			// the named application, as .sbml takes it (vcell-api ignored appname and always wrote the first)
+			SimulationContext application = application(bioModel, biomodelId, appName, "BNGL");
 			StringWriter bngl = new StringWriter();
-			RbmNetworkGenerator.writeBngl(applications[0], new PrintWriter(bngl), false, true);
+			RbmNetworkGenerator.writeBngl(application, new PrintWriter(bngl), false, true);
 			return Response.ok(bngl.toString(), BNGL).build();
 		} catch (V0Error e) {
 			throw e;
 		} catch (PermissionException e) {
 			throw V0Error.unauthorized("permission denied to requested resource");
+		} catch (ObjectNotFoundException e) {
+			throw V0Error.notFound("biomodel not found");
 		} catch (Exception e) {
 			throw V0Error.internal(e.getMessage(), e);
 		}
+	}
+
+	/**
+	 * The application an export is written for: the one named by {@code appname}, else the first. 404 when the BioModel
+	 * has no applications (#2079) or none by that name (vcell-api: a NullPointerException, so a 500).
+	 */
+	private static SimulationContext application(BioModel bioModel, String biomodelId, String appName, String format) {
+		SimulationContext[] applications = bioModel.getSimulationContexts();
+		if (applications == null || applications.length == 0) {
+			throw V0Error.notFound("BioModel " + biomodelId + " has no applications; " + format + " is exported per application");
+		}
+		if (appName == null || appName.isEmpty()) {
+			return applications[0];
+		}
+		SimulationContext named = bioModel.getSimulationContext(appName);
+		if (named == null) {
+			throw V0Error.notFound("application not found");
+		}
+		return named;
 	}
 
 	/**
