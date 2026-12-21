@@ -65,9 +65,6 @@ import org.apache.commons.lang.StringUtils;
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.apache.logging.log4j.core.LoggerContext;
-import org.apache.logging.log4j.core.config.Configuration;
-import org.apache.logging.log4j.core.config.LoggerConfig;
 import org.jdom2.Element;
 import org.jdom2.Namespace;
 import org.sbml.jsbml.AssignmentRule;
@@ -101,18 +98,7 @@ public class SBMLExporter {
 
 	static {
 		// set the log level to warn to avoid debug logging which causes runtime errors in JSBML
-        LoggerContext context = (LoggerContext) LogManager.getContext(false);
-        Configuration config = context.getConfiguration();
-        Logger logger = LogManager.getLogger(ASTNode.class);
-        LoggerConfig loggerConfig = config.getLoggerConfig(logger.getName());
-        // If this logger doesn't have its own config, create one
-        if (!loggerConfig.getName().equals(logger.getName())) {
-            loggerConfig = new LoggerConfig(logger.getName(), Level.WARN, true);
-            config.addLogger(logger.getName(), loggerConfig);
-        } else {
-            loggerConfig.setLevel(Level.WARN);
-        }
-        context.updateLoggers();
+        JsbmlLogLevel.quietAstNode();
 	}
 
 	public static boolean bWriteDebugFiles = false;
@@ -1730,18 +1716,7 @@ private static ASTNode getFormulaFromExpression(Expression expression, MathType 
 	// NEEDED TO SUPPRESS JSBML DEBUG LOGGER ERROR
     Logger logger = LogManager.getLogger(ASTNode.class);
     if (logger.getLevel() != Level.WARN){
-        LoggerContext context = (LoggerContext) LogManager.getContext(false);
-        Configuration config = context.getConfiguration();
-
-        LoggerConfig loggerConfig = config.getLoggerConfig(logger.getName());
-        // If this logger doesn't have its own config, create one
-        if (!loggerConfig.getName().equals(logger.getName())) {
-            loggerConfig = new LoggerConfig(logger.getName(), Level.WARN, true);
-            config.addLogger(logger.getName(), loggerConfig);
-        } else {
-            loggerConfig.setLevel(Level.WARN);
-        }
-        context.updateLoggers();
+        JsbmlLogLevel.quietAstNode();
     }
 
 	ASTNode mathNode = ASTNode.readMathMLFromString(expMathMLStr);
@@ -2308,18 +2283,7 @@ private void addGeometry() throws SbmlException {
                     // NEEDED TO SUPPRESS JSBML DEBUG LOGGER ERROR
                     Logger logger = LogManager.getLogger(ASTNode.class);
                     if (logger.getLevel() != Level.WARN){
-                        LoggerContext context = (LoggerContext) LogManager.getContext(false);
-                        Configuration config = context.getConfiguration();
-
-                        LoggerConfig loggerConfig = config.getLoggerConfig(logger.getName());
-                        // If this logger doesn't have its own config, create one
-                        if (!loggerConfig.getName().equals(logger.getName())) {
-                            loggerConfig = new LoggerConfig(logger.getName(), Level.WARN, true);
-                            config.addLogger(logger.getName(), loggerConfig);
-                        } else {
-                            loggerConfig.setLevel(Level.WARN);
-                        }
-                        context.updateLoggers();
+                        JsbmlLogLevel.quietAstNode();
                     }
 					ASTNode mathMLNode = ASTNode.readMathMLFromString(mathMLStr);
 					analyticVol.setMath(mathMLNode);
