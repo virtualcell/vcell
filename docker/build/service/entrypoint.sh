@@ -1,7 +1,8 @@
 #!/bin/bash
 #
-# Launches one of the four VCell server services from the single vcell-service image.
-# (There were five: the data service went with RPC, plan §5.1.2 item 3, D-26.)
+# Launches one of the three VCell server services from the single vcell-service image.
+# (There were five: the data service went with RPC, plan §5.1.2 item 3, D-26; api, vcell-api's
+# legacy /api/v0 server, was removed before the 8.3 release candidate, D-27.)
 #
 # These ran from five near-identical Dockerfiles that differed only in a main class, a
 # log4j file, a handful of literal -D flags, and 98 more -D flags whose only job was renaming
@@ -20,7 +21,7 @@ set -euo pipefail
 
 usage() {
 	cat >&2 <<-EOF
-	usage: $(basename "$0") <api|db|sched|submit> [extra JVM args...]
+	usage: $(basename "$0") <db|sched|submit> [extra JVM args...]
 
 	The service name selects the main class, the log4j configuration and the directory
 	layout. Everything else comes from the environment; see EnvironmentConfigProvider.
@@ -32,7 +33,7 @@ if [ $# -gt 0 ]; then
 	shift
 fi
 
-# Shared by all four. installDir and the log4j manager are properties of the image layout
+# Shared by all three. installDir and the log4j manager are properties of the image layout
 # rather than of a deployment, which is why they stay here instead of moving to the
 # environment with everything else.
 common_properties=(
@@ -68,17 +69,10 @@ app_args=()
 
 case "${service}" in
 	api)
-		main_class=org.vcell.rest.VCellApiMain
-		service_properties=(
-			-Dvcell.n5DataDir.internal=/n5DataDir
-			-Dvcell.primarySimdatadir.internal=/simdata
-			-Dvcell.secondarySimdatadir.internal=/simdata_secondary
-		)
-		# Two arguments: the docroot and the port. There used to be a third, http|https, but
-		# VCellApiMain no longer offers the choice -- the ingress terminates TLS everywhere.
-		app_args=(/usr/local/app/docroot 8080)
-		# NOTE: api alone did not set -Djava.awt.headless=true. Preserved as-is rather than
-		# quietly normalised -- it looks accidental, but this change is a refactor.
+		# vcell-api is gone (D-27): /api/v0 is served by vcell-rest (the rest-v0 deployment).
+		echo "service 'api' was removed: vcell-api's /api/v0 routes are served by vcell-rest (rest-v0); see D-27" >&2
+		usage
+		exit 64
 		;;
 	db)
 		main_class=cbit.vcell.message.server.db.DatabaseServer

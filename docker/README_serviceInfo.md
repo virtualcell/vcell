@@ -29,7 +29,7 @@ needed remote dirs
 
 **--VCell Stack--(VCell docker swarm cluster) Docker VCell** [see vcell stack definition](swarm/docker-compose.yml)  
 [script that creates environment variables file](docker/swarm/serverconfig-uch.sh)  
-**api** (org.vcell.rest.VCellApiMain) [DockerFile](build/Dockerfile-service-dev) run as `api` (REST web service provides external connectivity for VCell clients)  
+**rest** and **rest-v0** (vcell-rest, Quarkus) [DockerFile](../vcell-rest/src/main/docker/Dockerfile.jvm) (the REST API; `rest-v0` serves `/api/v0`. vcell-api, which served it before, was removed before the 8.3 RC, D-27)  
 **db** (cbit.vcell.message.server.db.DatabaseServer) [DockerFile](build/Dockerfile-service-dev) run as `db` (the periodic database cleanup, on one site per database; it no longer answers database requests: RPC was removed, plan §5.1.2 item 3)  
 **sched** (cbit.vcell.message.server.dispatcher.SimulationDispatcher) [DockerFile](build/Dockerfile-service-dev) run as `sched` (manages solver status, decides which simulations run in what order)  
 **submit** (cbit.vcell.message.server.batch.sim.HtcSimulationWorker) [DockerFile](build/Dockerfile-service-dev) run as `submit` (creates solver run arguments and config, slurm submission script, writes to /share/apps/vcell3/users/{user}/simtask.xml, sends script to slurm)  

@@ -9,8 +9,8 @@ RUN $JAVA_HOME/bin/jlink \
          --compress=2 \
          --output /javaruntime
 
-# One image for all four VCell server services: api, db, sched and submit. (There were five: the
-# data service went with RPC, plan §5.1.2 item 3, D-26.)
+# One image for the VCell server services db, sched and submit. (There were five: the data service
+# went with RPC, plan §5.1.2 item 3, D-26; api, vcell-api's /api/v0 server, before the 8.3 RC, D-27.)
 #
 # They were five Dockerfiles of 113-229 lines that differed in a main class, a log4j file, a
 # few literal -D flags, and 98 more -D flags whose only job was to rename a container
@@ -22,8 +22,8 @@ RUN $JAVA_HOME/bin/jlink \
 #
 #     docker run ghcr.io/virtualcell/vcell-service sched
 #
-# python:3.10-slim rather than debian-slim because api needs Python (vcell_cli_utils and
-# pythonVtk; so did the data service); db, sched and submit carry it unused. openssh-client is
+# python:3.10-slim rather than debian-slim because api needed Python (vcell_cli_utils and
+# pythonVtk; so did the data service); db, sched and submit may carry it unused (see below). openssh-client is
 # here for sched and submit, which reach the cluster over ssh. That is the cost of one image
 # instead of five, taken deliberately: the per-service drift this replaces is worth more than the
 # layers.
@@ -60,15 +60,13 @@ RUN groupadd -g 10000 vcellgroup && \
 
 WORKDIR /usr/local/app
 
-# Both jars: api runs from vcell-api, the other four from vcell-server.
-COPY ./vcell-api/target/vcell-api-0.0.1-SNAPSHOT.jar \
-     ./vcell-api/target/maven-jars/*.jar \
-     ./lib/
+# Every service runs from vcell-server (vcell-api's api service was removed, D-27).
 COPY ./vcell-server/target/vcell-server-0.0.1-SNAPSHOT.jar \
      ./vcell-server/target/maven-jars/*.jar \
      ./lib/
 
-# api
+# vcell-cli-utils was installed for api; api is gone (D-27). It stays until it is checked that db,
+# sched and submit do not need it.
 COPY ./vcell-cli-utils/ /usr/local/app/python/vcell_cli_utils/
 # --only main: pytest and mypy are dev dependencies and have no business in a runtime image.
 # They were being installed, and at different versions in each virtualenv (mypy 0.991
@@ -82,9 +80,6 @@ RUN cd /usr/local/app/python/vcell_cli_utils/ && \
     chmod 755 poetry.toml && \
     poetry install --only main && \
     rm -rf /poetry/.cache/artifacts /poetry/.cache/cache
-COPY ./vcell-api/docroot ./docroot
-COPY ./vcell-api/webapp ./webapp
-COPY ./vcell-api/keystore_macbook.jks .
 # BioNetGen, for rule-based models: network generation during math generation, and the
 # /biomodel/{id}/biomodel.bngl download. ResourceUtil.getBNGRoot() is <install>/bionetgen. No
 # server image had ever carried it (only clientgen, for the desktop installers), so those
@@ -92,7 +87,8 @@ COPY ./vcell-api/keystore_macbook.jks .
 COPY ./bionetgen ./bionetgen
 
 # pythonVtk and the native libraries were the data service's. The data service is gone (D-26);
-# they stay until it is checked that api's in-process results reads do not need them.
+# they stayed for api's in-process results reads; api is gone too (D-27). They stay until it is checked
+# that db, sched and submit do not need them.
 COPY ./pythonVtk/ /usr/local/app/pythonVtk/
 RUN cd /usr/local/app/pythonVtk && \
     poetry config cache-dir "/poetry/.cache" --local && \
@@ -101,8 +97,7 @@ RUN cd /usr/local/app/pythonVtk && \
 COPY ./nativelibs/linux64 ./nativelibs/linux64
 
 # One log4j configuration per service; the entrypoint selects by name.
-COPY ./docker/build/vcell-api.log4j.xml \
-     ./docker/build/vcell-db.log4j.xml \
+COPY ./docker/build/vcell-db.log4j.xml \
      ./docker/build/vcell-sched.log4j.xml \
      ./docker/build/vcell-submit.log4j.xml \
      ./
@@ -181,8 +176,7 @@ VOLUME /exportdir
 VOLUME /htclogs
 VOLUME /run/secrets
 
-# 8080 is api's HTTP port; 8000 is the optional JDWP port, off unless VCELL_DEBUG_OPTS is set.
-EXPOSE 8080
+# 8000 is the optional JDWP port, off unless VCELL_DEBUG_OPTS is set. (8080 was api's HTTP port.)
 EXPOSE 8000
 ENV VCELL_DEBUG_OPTS=""
 
