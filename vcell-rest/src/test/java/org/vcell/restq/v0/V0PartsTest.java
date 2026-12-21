@@ -35,6 +35,16 @@ public class V0PartsTest {
 		assertEquals(expected, V0Json.toJson(pub));
 	}
 
+	/** The offsets the sites and CI run in: Joda writes {@code Z} for UTC and {@code -04:00}/{@code -05:00} in New York. */
+	@Test
+	public void json_dates_matchJodaInEachZone() {
+		Date date = new Date(1786161600123L);
+		for (String zone : new String[]{"UTC", "America/New_York", "Asia/Kolkata"}) {
+			assertEquals(new DateTime(date, org.joda.time.DateTimeZone.forID(zone)).toString(),
+					V0Json.ISO.format(date.toInstant().atZone(java.time.ZoneId.of(zone))), zone);
+		}
+	}
+
 	@Test
 	public void negotiation_jsonUnlessHtmlPreferred() {
 		assertFalse(V0Negotiation.prefersHtml(null));

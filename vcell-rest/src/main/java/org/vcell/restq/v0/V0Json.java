@@ -20,8 +20,11 @@ import java.util.Date;
  */
 public final class V0Json {
 
-	/** Joda's {@code DateTime.toString()}, {@code yyyy-MM-dd'T'HH:mm:ss.SSSZZ}: {@code xxx} writes {@code +00:00}, never {@code Z}. */
-	static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSxxx");
+	/**
+	 * Joda's {@code DateTime.toString()} ({@code ISODateTimeFormat.dateTime()}): {@code XXX} writes {@code Z} for a zero
+	 * offset, as Joda does (seen in CI, which runs in UTC), and {@code -04:00} otherwise.
+	 */
+	static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSXXX");
 
 	private static final Gson GSON = new GsonBuilder()
 			.setDateFormat(DateFormat.FULL)
