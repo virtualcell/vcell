@@ -140,6 +140,7 @@ public long closeWindow(String windowID) {
 				// dispose both window and manager
 				getManagersHash().remove(windowID);
 				getWindowsHash().remove(windowID);
+				if (manager instanceof DocumentWindowManager documentWindowManager) documentWindowManager.disposeHistory();
 				if (manager instanceof DocumentWindowManager) {
 					getRequestManager().getAsynchMessageManager().removeSimStatusListener((SimStatusListener)manager);
 					getRequestManager().getAsynchMessageManager().removeExportListener((cbit.rmi.event.ExportListener)manager);
@@ -274,6 +275,8 @@ public DocumentWindow createNewDocumentWindow(final DocumentWindowManager window
 	// the work area is only inside a realized window now, which is what any child
 	// window of this document needs in order to attach itself
 	windowManager.documentWindowShown();
+	windowManager.startHistory();
+	documentWindow.historyStarted();
 	return documentWindow;
 }
 

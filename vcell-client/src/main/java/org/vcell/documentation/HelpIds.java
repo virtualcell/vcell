@@ -129,6 +129,7 @@ public final class HelpIds {
 	public static final String VERSION_MISMATCH = "VersionMismatch";
 	public static final String VCELL_PREFERENCES = "VCellPreferences";
 	public static final String COMPARE_APPLICATIONS = "CompareApplications";
+	public static final String COMPARE_MODELS = "CompareModels";
 	public static final String REACTION_SEARCH = "ReactionSearch";
 	public static final String QUICK_FIX = "QuickFixSimulation";
 	public static final String MATH_MODEL = "MathModelOverview";

@@ -625,6 +625,10 @@ public class ChildWindowManager {
 		
 		ChildWindow childWindow = new ChildWindow(contentPane, contextObject, title);
 		childWindows.add(childWindow);
+		// a child window has no menu bar: give its content the document window's Undo/Redo shortcuts
+		if (this.parent instanceof cbit.vcell.client.desktop.DocumentWindow documentWindow && contentPane instanceof javax.swing.JComponent jComponent) {
+			documentWindow.addUndoRedoShortcuts(jComponent);
+		}
 		return childWindow;
 	}
 	
@@ -648,6 +652,17 @@ public class ChildWindowManager {
 		childWindows.clear( );
 	}
 	
+	/**
+	 * Closes every child window except those whose context object <code>keep</code> accepts.
+	 * @param keep true for a context object whose window should stay open
+	 */
+	public void closeChildWindowsExcept(java.util.function.Predicate<Object> keep){
+		for (ChildWindow childWindow : this.getAllChildWindows()) {
+			if (keep.test(childWindow.getContextObject())) continue;
+			this.closeChildWindow(childWindow);
+		}
+	}
+
 	public void closeChildWindow(ChildWindow childWindow){
 		if(childWindow != null) {
 			childWindow.dispose();

@@ -28,23 +28,11 @@ public class MyRenderer extends javax.swing.tree.DefaultTreeCellRenderer {
 	private javax.swing.ImageIcon fieldRemovedAttributeIcon = null;
 	private javax.swing.ImageIcon fieldChangedAttributeIcon = null;
 	private javax.swing.ImageIcon fieldBadAttributeIcon = null;
-	//
-	private javax.swing.ImageIcon fieldFolderIcon = null;	
-	private javax.swing.ImageIcon fieldNewFolderIcon = null;
-	private javax.swing.ImageIcon fieldRemovedFolderIcon = null;
-	private javax.swing.ImageIcon fieldChangedFolderIcon = null;
-	private javax.swing.ImageIcon fieldBadFolderIcon = null;
 /**
  * MyRenderer constructor comment.
  */
 public MyRenderer() {
 	super();
-	this.fieldFolderIcon = new ImageIcon(getClass().getResource("/images/folder.gif"));
-	this.fieldBadFolderIcon = new ImageIcon(getClass().getResource("/images/badfolder.gif"));
-	this.fieldNewFolderIcon = new ImageIcon(getClass().getResource("/images/folder_new.gif"));
-	this.fieldRemovedFolderIcon = new ImageIcon(getClass().getResource("/images/folder_removed.gif"));
-	this.fieldChangedFolderIcon = new ImageIcon(getClass().getResource("/images/questionfolder.gif"));
-	//
 	this.fieldAttributeIcon = new ImageIcon(getClass().getResource("/images/attribute.gif"));
 	this.fieldBadAttributeIcon = new ImageIcon(getClass().getResource("/images/badattribute.gif"));
 	this.fieldNewAttributeIcon = new ImageIcon(getClass().getResource("/images/attribute_new.gif"));
@@ -81,7 +69,7 @@ public java.awt.Component getTreeCellRendererComponent(JTree tree, Object value,
 					break;
 				case NodeInfo.STATUS_CHANGED:
 					component.setIcon(this.fieldChangedAttributeIcon);
-					component.setForeground(VCellColors.getDimForeground());
+					component.setForeground(VCellColors.getWarningForeground());
 					setToolTipText("Altered " + nodeInfo.getName());
 					break;
 				default:
@@ -90,33 +78,43 @@ public java.awt.Component getTreeCellRendererComponent(JTree tree, Object value,
 			}
 		} else {
 			//is an element
+			java.awt.Color behind = MyRenderer.colorBehind(tree, sel);
 			switch (nodeInfo.getStatus()) {
 				case NodeInfo.STATUS_NORMAL:
-					component.setIcon(this.fieldFolderIcon);
+					component.setIcon(new BadgedFolderIcon(BadgedFolderIcon.Badge.NONE, expanded, behind));
 					setToolTipText(null);
 					break;
 				case NodeInfo.STATUS_NEW:
-					component.setIcon(this.fieldNewFolderIcon);
+					component.setIcon(new BadgedFolderIcon(BadgedFolderIcon.Badge.NEW, expanded, behind));
 					component.setForeground(VCellColors.getValueForeground());
 					setToolTipText("New " + nodeInfo.getName());
 					break;
 				case NodeInfo.STATUS_REMOVED:
-					component.setIcon(this.fieldRemovedFolderIcon);
+					component.setIcon(new BadgedFolderIcon(BadgedFolderIcon.Badge.REMOVED, expanded, behind));
 					component.setForeground(VCellColors.getErrorForeground());
 					setToolTipText("Removed " + nodeInfo.getName());
 					break;
 				case NodeInfo.STATUS_CHANGED:
-					component.setIcon(this.fieldChangedFolderIcon);
-					component.setForeground(VCellColors.getDimForeground());
+					component.setIcon(new BadgedFolderIcon(BadgedFolderIcon.Badge.ALTERED, expanded, behind));
+					component.setForeground(VCellColors.getWarningForeground());
 					setToolTipText("Altered " + nodeInfo.getName());
 					break;
 				default:
-					component.setIcon(this.fieldBadFolderIcon);
-					setToolTipText(null);
+					component.setIcon(new BadgedFolderIcon(BadgedFolderIcon.Badge.MODIFIED_INSIDE, expanded, behind));
+					setToolTipText("Something inside " + nodeInfo.getName() + " differs");
 			}
 		}
 	}
 		
 	return component;
+}
+
+// the color a row shows behind its icon: the tree's, or the selection's where a selected row is highlighted
+// from edge to edge (FlatLaf's wide selection) rather than only behind its text (Aqua's)
+static java.awt.Color colorBehind(JTree tree, boolean selected) {
+	if (!selected || !javax.swing.UIManager.getBoolean("Tree.wideSelection")) return tree.getBackground();
+	java.awt.Color selection = javax.swing.UIManager.getColor(tree.hasFocus() ? "Tree.selectionBackground" : "Tree.selectionInactiveBackground");
+	if (null != selection) return selection;
+	return javax.swing.UIManager.getColor("Tree.selectionBackground");
 }
 }

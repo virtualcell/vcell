@@ -46,6 +46,7 @@ public final class HelpButton extends JButton {
 	private final String subject;
 	private Supplier<String> pageId = () -> null;
 	private String explanation = null;
+	private JComponent explanationComponent = null; // shown in the popup instead of the explanation, when set
 	private long popupHiddenAt = 0; // when the popup last closed
 	private int leadingGap = 0;
 
@@ -137,6 +138,15 @@ public final class HelpButton extends JButton {
 		this.updateToolTip();
 	}
 
+	/**
+	 * A component the popup shows in place of the explanation (a key to a window's symbols, say), still ending with the
+	 * link to the page; the explanation (HTML) stays the tooltip.
+	 */
+	public void setExplanation(String toolTipHtml, JComponent popupContent) {
+		this.setExplanation(toolTipHtml);
+		this.explanationComponent = popupContent;
+	}
+
 	/** Space before the "?" (pixels), inside the button, so it sits apart from the text it follows. */
 	public void setLeadingGap(int gap) {
 		this.leadingGap = gap;
@@ -184,7 +194,7 @@ public final class HelpButton extends JButton {
 		this.popup.removeAll();
 		JPanel content = new JPanel(new BorderLayout());
 		content.setOpaque(false);
-		content.add(this.explanationLabel, BorderLayout.CENTER);
+		content.add(null == this.explanationComponent ? this.explanationLabel : this.explanationComponent, BorderLayout.CENTER);
 		boolean hasPage = this.pageId.get() != null;
 		if (hasPage) {
 			JPanel linkRow = new JPanel(new BorderLayout());

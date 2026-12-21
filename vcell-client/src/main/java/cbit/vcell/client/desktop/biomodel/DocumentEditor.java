@@ -457,6 +457,64 @@ private void handleException(java.lang.Throwable exception) {
 }
 
 private Frame jframeParent;
+private final java.util.List<Runnable> editGestureListeners = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+/**
+ * @param editGestureListener told after each mouse or key release in this editor's window or its child windows: the
+ *                            moments an edit may have happened, as undo/redo history recording needs
+ */
+public void addEditGestureListener(Runnable editGestureListener) {
+	this.editGestureListeners.add(editGestureListener);
+}
+
+/**
+ * @return the selected navigation tree node as the keys of the nodes on its path below the root, so the same place can
+ * be selected again in a replaced document (see <code>selectTreeByKeys</code>); empty for no selection
+ */
+public java.util.List<String> treeSelectionKeys() {
+	TreePath selectionPath = this.documentEditorTree.getSelectionPath();
+	if (null == selectionPath) return java.util.List.of();
+	java.util.List<String> keys = new java.util.ArrayList<>();
+	Object[] pathNodes = selectionPath.getPath();
+	for (int depth = 1; depth < pathNodes.length; depth++) keys.add(DocumentEditor.treeNodeKey(pathNodes[depth]));
+	return keys;
+}
+
+/**
+ * Selects the node <code>treeSelectionKeys</code> described, or the deepest node on its path that still exists.
+ * @param keys the keys of the nodes on the path below the root
+ */
+public void selectTreeByKeys(java.util.List<String> keys) {
+	if (keys.isEmpty() || !(this.documentEditorTree.getModel().getRoot() instanceof BioModelNode rootNode)) return;
+	BioModelNode node = rootNode;
+	for (String key : keys) {
+		BioModelNode child = DocumentEditor.childWithKey(node, key);
+		if (null == child) break;
+		node = child;
+	}
+	if (node == rootNode) return;
+	TreePath path = new TreePath(node.getPath());
+	this.documentEditorTree.setSelectionPath(path);
+	this.documentEditorTree.scrollPathToVisible(path);
+}
+
+private static BioModelNode childWithKey(BioModelNode parent, String key) {
+	for (int childIndex = 0; childIndex < parent.getChildCount(); childIndex++) {
+		TreeNode child = parent.getChildAt(childIndex);
+		if (child instanceof BioModelNode bioModelNode && key.equals(DocumentEditor.treeNodeKey(bioModelNode))) return bioModelNode;
+	}
+	return null;
+}
+
+// what identifies a navigation tree node across a document replaced by an equal copy: its folder kind, or its object's name
+private static String treeNodeKey(Object node) {
+	Object userObject = node instanceof BioModelNode bioModelNode ? bioModelNode.getUserObject() : node;
+	if (userObject instanceof DocumentEditorTreeFolderNode folderNode) return "folder:" + folderNode.getFolderClass().name();
+	if (userObject instanceof SimulationContext simulationContext) return "application:" + simulationContext.getName();
+	if (userObject instanceof ParameterEstimationTask estimationTask) return "estimation:" + estimationTask.getName();
+	return String.valueOf(userObject);
+}
+
 private void documentEditor_eventDispatched(AWTEvent event) {
 	try {
 		if (jframeParent == null) {
@@ -467,6 +525,7 @@ private void documentEditor_eventDispatched(AWTEvent event) {
 			for (Component component = (Component)source; component != null; component = component.getParent()) {
 				if (component == DocumentEditor.this || component == jframeParent) {	
 					issueManager.setDirty();
+					for (Runnable editGestureListener : this.editGestureListeners) editGestureListener.run();
 					break;
 				}
 			}			

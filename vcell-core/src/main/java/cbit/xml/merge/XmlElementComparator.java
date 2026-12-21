@@ -10,8 +10,11 @@
 
 package cbit.xml.merge;
 
+import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 import org.jdom2.Attribute;
 import org.jdom2.Element;
@@ -64,16 +67,11 @@ public int compare(List baselist, List modifiedlist) {
 		this.status= this.DIFATTRIBUTES;		
 		return -( baselist.size() * modifiedlist.size() );
 	}
-	Iterator baseiterator = baselist.iterator();
-	Iterator moditerator = modifiedlist.iterator();
-	while ( baseiterator.hasNext() && moditerator.hasNext() ) {
-		int result = compare( baseiterator.next(),moditerator.next() );
-		if ( result != 0) {
-			this.status= this.DIFATTRIBUTES;
-			//return result;
-			differences++;
-		}
-	}		
+	for (Object baseAttribute : baselist) {
+		if (0 <= this.getindexof((Attribute) baseAttribute, modifiedlist)) continue;
+		this.status = XmlElementComparator.DIFATTRIBUTES;
+		differences++;
+	}
 
 	return -differences;
 }
@@ -84,7 +82,7 @@ public int compare(Attribute o1, Attribute o2) {
 	if ( o1 == null || o2 == null ){
 		throw new IllegalArgumentException("Cannot compare against null's!");
 	}
-	if ( !o1.getName().equalsIgnoreCase(o2.getName()) ) {				//compare their names
+	if ( !o1.getName().equals(o2.getName()) ) {				//compare their names
 		this.status = this.DIFNAMETAG;
 		return java.lang.Integer.MIN_VALUE;
 	}
@@ -92,7 +90,7 @@ public int compare(Attribute o1, Attribute o2) {
 	//
 	// ignore differences in "KeyValue" attributes
 	//
-	if ( !(o1.getName().equals(cbit.vcell.xml.XMLTags.KeyValueAttrTag) && diffTree.isIgnoringVersionInfo()) && !o1.getValue().equalsIgnoreCase(o2.getValue()) ) {			//compare their value
+	if ( !(o1.getName().equals(cbit.vcell.xml.XMLTags.KeyValueAttrTag) && diffTree.isIgnoringVersionInfo()) && !o1.getValue().equals(o2.getValue()) ) {			//compare their value
 		this.status = this.DIFCONTENT;
 		return -1; //o1.getValue().compareTo( o2.getValue() );
 	}
@@ -107,7 +105,7 @@ public int compare(Element o1, Element o2) {
 		throw new IllegalArgumentException("Cannot compare against null's!");
 	}
 	//compare their names
-	if ( !diffTree.getMangledName(o1).equalsIgnoreCase(diffTree.getMangledName(o2)) ) {
+	if ( !diffTree.getMangledName(o1).equals(diffTree.getMangledName(o2)) ) {
 		this.status = this.DIFNAMETAG;
 		return java.lang.Integer.MIN_VALUE;
 	}
@@ -118,20 +116,16 @@ public int compare(Element o1, Element o2) {
 		this.status= this.DIFATTRIBUTES;		
 		return -1 ;
 	}
-	Iterator baseiterator = baselist.iterator();
-	Iterator moditerator = modifiedlist.iterator();
 	//
 	// ignore comparison of Version elements.
 	//
 	if (o1.getName().equals(cbit.vcell.xml.XMLTags.VersionTag) && diffTree.isIgnoringVersionInfo()){
 		return 0;
 	}
-	while ( baseiterator.hasNext() && moditerator.hasNext() ) {
-		if ( compare((Attribute)(baseiterator.next()),(Attribute)(moditerator.next())) != 0) {
-			this.status= this.DIFATTRIBUTES;
-			return -1;
-		}
-	}		
+	if (0 != this.compare(baselist, modifiedlist)) {
+		this.status = XmlElementComparator.DIFATTRIBUTES;
+		return -1;
+	}
 	//compare their subelements
 	List list1 = o1.getChildren();
 	List list2 = o2.getChildren();
@@ -152,7 +146,7 @@ public int compare(Element o1, Element o2) {
 		return differences ;
 	}
 	//compare content
-	if ( !o1.getText().equalsIgnoreCase(o2.getText()) ) {			//compare their content
+	if ( !o1.getText().equals(o2.getText()) ) {			//compare their content
 		this.status = this.DIFCONTENT;
 		return o1.getText().compareTo(o2.getText());
 	}
@@ -193,7 +187,7 @@ public int getguess(Element baseelement, List newlist) {
 		List templist = new java.util.LinkedList();
 		while ( i.hasNext() ) {											//try to find one similar 
 			Element tempelement = (Element)i.next();					//with the same attributes
-			if ( diffTree.getMangledName(baseelement).equalsIgnoreCase(diffTree.getMangledName(tempelement)) ) {
+			if ( diffTree.getMangledName(baseelement).equals(diffTree.getMangledName(tempelement)) ) {
 					List baseattributes = baseelement.getAttributes();
 					List tempattributes = tempelement.getAttributes();
 					int result = compare(baseattributes, tempattributes);
@@ -286,9 +280,8 @@ public int getsimilarAttr(Attribute newattr, List newlist) {
 
 		while ( i.hasNext() ) {
 			Attribute temp = (Attribute)i.next();
-			if ( newattr.getName().equalsIgnoreCase(temp.getName()) ) {
-				//return ( newlist.indexOf(temp) );
-				return 0;                              //or any positive integer. No two attributes (under one element) can have the same name.
+			if ( newattr.getName().equals(temp.getName()) ) {
+				return ( newlist.indexOf(temp) );      // no two attributes of one element have the same name
 			}
 		}
 	}
@@ -311,7 +304,7 @@ public int getsimilarElement(Element baseelement, List newlist) {
 		List templist = new java.util.LinkedList();
 		while ( i.hasNext() ) {											//try to find one similar 
 			Element tempelement = (Element)i.next();					//with the same attributes
-			if ( diffTree.getMangledName(baseelement).equalsIgnoreCase(diffTree.getMangledName(tempelement)) ) {
+			if ( diffTree.getMangledName(baseelement).equals(diffTree.getMangledName(tempelement)) ) {
 					templist.add(tempelement);
 					List baseattributes = baseelement.getAttributes();
 					List tempattributes = tempelement.getAttributes();
@@ -327,6 +320,52 @@ public int getsimilarElement(Element baseelement, List newlist) {
 		}
 	}
 	return -1;
+}
+/**
+ * How alike two elements of the same kind are, from 0 to 1: the share of their attributes with the same value,
+ * leaving out Name and KeyValue, of their children that are the same in both, and of their text.
+ * Two elements with nothing but a name to compare are not alike at all.
+ */
+public double similarity(Element baseline, Element modified) {
+	if (!baseline.getName().equals(modified.getName())) return 0;
+	Set<String> attributeNames = new LinkedHashSet<>();
+	for (Attribute attribute : baseline.getAttributes()) attributeNames.add(attribute.getName());
+	for (Attribute attribute : modified.getAttributes()) attributeNames.add(attribute.getName());
+	attributeNames.remove(cbit.vcell.xml.XMLTags.NameAttrTag);
+	attributeNames.remove(cbit.vcell.xml.XMLTags.KeyValueAttrTag);
+	int compared = attributeNames.size();
+	int same = 0;
+	for (String attributeName : attributeNames) {
+		String value = baseline.getAttributeValue(attributeName);
+		if (null != value && value.equals(modified.getAttributeValue(attributeName))) same++;
+	}
+	List<Element> unmatchedChildren = new ArrayList<>(modified.getChildren());
+	compared += Math.max(baseline.getChildren().size(), unmatchedChildren.size());
+	for (Element child : baseline.getChildren()) {
+		int index = this.getindexof(child, unmatchedChildren);
+		if (index < 0) continue;
+		unmatchedChildren.remove(index);
+		same++;
+	}
+	String baselineText = baseline.getTextTrim();
+	String modifiedText = modified.getTextTrim();
+	if (!baselineText.isEmpty() || !modifiedText.isEmpty()) {
+		compared++;
+		if (baselineText.equals(modifiedText)) same++;
+	}
+	if (0 == compared) return 0;
+	return (double) same / compared;
+}
+/** Whether an element has nothing to compare but its name: no other attribute, child or text. */
+public static boolean hasOnlyAName(Element element) {
+	if (!element.getChildren().isEmpty() || !element.getTextTrim().isEmpty()) return false;
+	for (Attribute attribute : element.getAttributes()) {
+		String attributeName = attribute.getName();
+		if (cbit.vcell.xml.XMLTags.NameAttrTag.equals(attributeName)) continue;
+		if (cbit.vcell.xml.XMLTags.KeyValueAttrTag.equals(attributeName)) continue;
+		return false;
+	}
+	return true;
 }
 /**
  * Insert the method's description here.
