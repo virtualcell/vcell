@@ -39,6 +39,11 @@ ENV LANG=C.utf8 \
     LANGUAGE='en_US:en' \
     TZ=America/New_York
 
+# perl runs BioNetGen (BNG2.pl) for rule-based math: SBML/BNGL export, simulation parameters
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends perl \
+ && rm -rf /var/lib/apt/lists/*
+
 RUN useradd --uid 185 --gid 0 --home-dir /home/jboss --create-home \
             --shell /usr/sbin/nologin --comment "JBoss user" jboss \
  && mkdir -p /deployments \
@@ -50,6 +55,8 @@ COPY --chown=185 target/quarkus-app/lib/ /deployments/lib/
 COPY --chown=185 target/quarkus-app/*.jar /deployments/
 COPY --chown=185 target/quarkus-app/app/ /deployments/app/
 COPY --chown=185 target/quarkus-app/quarkus/ /deployments/quarkus/
+# vcell.installDir (application.properties) names this directory; BioNetGen is read from bionetgen/
+COPY target/bionetgen/ /usr/local/app/vcell/installDir/bionetgen/
 
 EXPOSE 8080
 USER 185
