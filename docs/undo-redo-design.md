@@ -556,17 +556,30 @@ the desktop's lists carry names. **Saving with a name is two calls**: the v1 sav
 (`NameSavedVersion`). A name the server refuses leaves the version saved and unnamed, and the user is told.
 
 **B. Built.** Save New Version asks first (`AskVersionName`, `VersionNameDialog`); Save As has a Version name field
-beside the model's (`DocumentNameDialog`); names are capped as typed at 255 UTF-16 units (`VersionNameField`).
+beside the model's (`DocumentNameDialog`, now an `LWDialog`); names are capped as typed at 255 UTF-16 units
+(`VersionNameField`). **Wherever the desktop asks for a version's name, it needs one** (decided in review,
+2026-12-21): only a plain Save makes record versions. The explanations the prompts carried are gone; each name field
+has one tooltip, "Enter the name to apply to this version of the Model." 
 Suggestions are the desktop's (`VersionNames`): "Saved 21 Dec 2026, 14:05", "Results of …", "Latest until …".
 Plain Save and the save before Run no longer delete: `DeleteOldDocument` is gone. **Until E lands, every Save keeps
 its version**, so a model gains one record version per Save.
 
-**C. Built** in `CheckBeforeDelete`: "Keep the Old Results?" (Keep Results / Discard Results / Cancel). It is not
-asked when the previous version already has a name. Differs from the plan: **the low-precision-constants prompt is
+**C. Built** in `CheckBeforeDelete`: `LostResultsDialog`, "Losing Old Work": a warning that the model has changed
+significantly since the simulations were run and how many simulations' results will be lost, then two radio buttons,
+"1. Save the previous results as a new, specific version of this Model." (with the name field; selected at first) and
+"2. Discard the previous results.", and Cancel / Confirm. It is not asked when the previous version already has a
+name. Differs from the plan: **the low-precision-constants prompt is
 unchanged.** Its "keep old results" already keeps the results in the new version, so it has nothing to name.
 
 **D. Built**: `CheckLatest` before the save, `StaleBaseDialog`, `ResavePreviousLatest` after it; the logic is
-`StaleBase`, the VCML step is `VcmlBase`. The branch is read from the server (`getBranchVersionsFromServer`, the
+`StaleBase`, the VCML step is `VcmlBase`. **The wording and order in §12.3 were replaced in review (2026-12-21)**: the dialog is
+"Latest Version Conflict". The edits are the "Proposed" work and Latest the "Current" work; it says which older
+version the changes are based on, which "Current" work they conflict with, and asks how to resolve it. The options,
+in this order: "Save the 'Proposed' work as a brand-new Model." (1), "Save the 'Proposed' work as a special version
+of the Model; don't touch the 'Current' work." (3), "Shelve a copy of the 'Current' work as its own special version,
+then save the 'Proposed' work in its place." (2, still selected at first; "archive" was avoided, since Archived is a
+version flag) and "Discard the 'Current'
+work, and use the 'Proposed' work instead." (4); each is explained below when selected; Confirm / Cancel. What each option does is unchanged. The branch is read from the server (`getBranchVersionsFromServer`, the
 user's own summaries), before asking and again before acting. If Latest moved meanwhile, the user is told and asked
 again. Option 3 saves the previous Latest's VCML with the named work's top-level `<Version>`, so the server compares
 it with the named work (it would refuse a save identical to its base) and reuses every part that keeps its key.
@@ -576,8 +589,9 @@ Differs from the plan:
 - a failed second save tells the user; it is not retried.
 
 **F. Built**: Version History has Show (all / named / record / kept on this computer), Find, a Version name column,
-*Latest* and *open here* marks, key order (`VersionHistoryDialog.newestFirst`), and Rename…, Remove Name… and
-Delete… (owner, current versions only; never the version open in the window). The help text above the list is gone.
+*Latest* and *open here* marks, key order (`VersionHistoryDialog.newestFirst`), and Rename… and Delete… (owner,
+current versions only; never the version open in the window). **Remove Name… was dropped in review**: it was the one
+way left to make a record version in the GUI. The help text above the list is gone.
 The window title shows "- Latest" or the base's name (`DocumentWindowManager.baseVersionLabel`, from the cache).
 **Not built: "Latest (from 'Figure 3')" once edited**, which needs the title to follow every edit.
 
@@ -587,8 +601,9 @@ and names on each row. **The per-model version drop-down in the welcome window i
 
 **H. Built**: help (`VersionHistory.md`: named and record versions, filters, actions, keeping old results, the
 stale-base dialog; `File.md`; `SaveAs.md`), F1 on each new dialog. `bridge.sh focusorder` reports 0 issues on Save
-New Version, Keep the Old Results?, each of the stale-base dialog's four options, Save As with its version field, and
-Version History (a record Latest selected, a named version open here, Show: Named). These were checked through a
+New Version (also with the name empty), Losing Old Work (each choice), each of Latest Version Conflict's four options,
+Save As with its version field (also empty), and Version History (a record Latest selected, a named version open here,
+Show: Named). These were checked through a
 preview harness, since the save prompts need a signed-in session. Not done: a check on vcell-dev once a server image
 with A is deployed; the pre-names key cutoff (needs the first key the release issues).
 
