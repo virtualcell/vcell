@@ -63,6 +63,7 @@ data; what is private is checked through the desktop's UI instead.
 | `open-model` | any | the welcome window's search finds a public BioModel and opens it; the window shows the owner and applications the server's summary gives |
 | `spatial-viewer` | any | a public spatial result opens: mesh and field read over `/api/v2`, then another variable and the last time |
 | `non-spatial-plot` | any | a public ODE result opens; its table holds every time the server lists |
+| `non-spatial-results` | any | the other non-spatial shapes, from the public Actin-SpringSaLaD-with-batch: a SpringSaLaD batch (all 7 batch tables, the Langevin Clusters tab against the server's table, the trajectory), a single run (no batch tables) and an NFSim run (its output species) |
 | `time-series` | any | a time plot at a point (one variable, then two), one value per time |
 | `post-processing` | any | the "Post Processing Stats Data" tab lists the server's statistics, one value per post-processing time |
 | `refused-export` | signed out | an export started signed out shows a dialog within 20 s, not silence |
