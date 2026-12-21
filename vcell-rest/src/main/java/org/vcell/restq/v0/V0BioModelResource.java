@@ -224,6 +224,9 @@ public class V0BioModelResource {
 			return V0Responses.json(simulation);
 		} catch (PermissionException e) {
 			throw V0Error.unauthorized("not authorized");
+		} catch (ObjectNotFoundException e) {
+			// a simulation that is not one of this BioModel's
+			throw V0Error.notFound("simulation not found");
 		} catch (Exception e) {
 			throw V0Error.internal("failed to retrieve biomodels from VCell Database : " + e.getMessage(), e);
 		}

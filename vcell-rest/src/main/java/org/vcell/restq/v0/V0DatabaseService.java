@@ -463,10 +463,30 @@ public class V0DatabaseService {
 				throw new RuntimeException("failed to get biomodel");
 			}
 		}
-		SimulationRep simRep = getSimulationRep(new KeyValue(simulationId));
+		KeyValue simKey = new KeyValue(simulationId);
+		if (!isSimulationOf(bioModelReps[0], simKey)) {
+			throw new ObjectNotFoundException("simulation not found");
+		}
+		SimulationRep simRep = getSimulationRep(simKey);
+		if (simRep == null) {
+			throw new ObjectNotFoundException("simulation not found");
+		}
 		BigString bioModelXML = databaseServerImpl.getBioModelXML(vcellUser, bioModelReps[0].getBmKey());
 		BioModel bioModel = XmlHelper.XMLToBioModel(new XMLSource(bioModelXML.toString()));
 		return new SimulationRepresentation(simRep, bioModel);
+	}
+
+	/** Is {@code simKey} one of the BioModel's simulations? Only those are read through the BioModel's route. */
+	static boolean isSimulationOf(BioModelRep bioModelRep, KeyValue simKey) {
+		KeyValue[] simKeys = bioModelRep.getSimKeyList();
+		if (simKeys != null) {
+			for (KeyValue key : simKeys) {
+				if (key != null && key.equals(simKey)) {
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 
 	public SimContextRep getSimContextRep(KeyValue key) throws DataAccessException, SQLException {
