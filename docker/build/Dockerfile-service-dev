@@ -9,7 +9,8 @@ RUN $JAVA_HOME/bin/jlink \
          --compress=2 \
          --output /javaruntime
 
-# One image for all five VCell server services: api, data, db, sched and submit.
+# One image for all four VCell server services: api, db, sched and submit. (There were five: the
+# data service went with RPC, plan §5.1.2 item 3, D-26.)
 #
 # They were five Dockerfiles of 113-229 lines that differed in a main class, a log4j file, a
 # few literal -D flags, and 98 more -D flags whose only job was to rename a container
@@ -21,10 +22,11 @@ RUN $JAVA_HOME/bin/jlink \
 #
 #     docker run ghcr.io/virtualcell/vcell-service sched
 #
-# python:3.10-slim rather than debian-slim because api and data need Python (vcell_cli_utils
-# and pythonVtk); db, sched and submit carry it unused. openssh-client is here for sched and
-# submit, which reach the cluster over ssh. That is the cost of one image instead of five,
-# taken deliberately: the per-service drift this replaces is worth more than the layers.
+# python:3.10-slim rather than debian-slim because api needs Python (vcell_cli_utils and
+# pythonVtk; so did the data service); db, sched and submit carry it unused. openssh-client is
+# here for sched and submit, which reach the cluster over ssh. That is the cost of one image
+# instead of five, taken deliberately: the per-service drift this replaces is worth more than the
+# layers.
 FROM python:3.10.15-slim
 ENV JAVA_HOME=/opt/java/openjdk
 ENV PATH="${JAVA_HOME}/bin:${PATH}"
@@ -89,7 +91,8 @@ COPY ./vcell-api/keystore_macbook.jks .
 # requests failed with "Can't open perl script .../bionetgen/BNG2.pl".
 COPY ./bionetgen ./bionetgen
 
-# data
+# pythonVtk and the native libraries were the data service's. The data service is gone (D-26);
+# they stay until it is checked that api's in-process results reads do not need them.
 COPY ./pythonVtk/ /usr/local/app/pythonVtk/
 RUN cd /usr/local/app/pythonVtk && \
     poetry config cache-dir "/poetry/.cache" --local && \
@@ -99,7 +102,6 @@ COPY ./nativelibs/linux64 ./nativelibs/linux64
 
 # One log4j configuration per service; the entrypoint selects by name.
 COPY ./docker/build/vcell-api.log4j.xml \
-     ./docker/build/vcell-data.log4j.xml \
      ./docker/build/vcell-db.log4j.xml \
      ./docker/build/vcell-sched.log4j.xml \
      ./docker/build/vcell-submit.log4j.xml \
@@ -144,9 +146,8 @@ RUN chmod 755 /vcellscripts/entrypoint.sh
 # Verified before removing: no required property of any of the five resolves to a placeholder --
 # every one is supplied by the ConfigMaps or as a literal -D from entrypoint.sh.
 #
-# Two placeholders are kept on purpose. servertype selects SimDataServer's role and is read by
-# entrypoint.sh as a shell variable, where an invalid value is exactly the intended loud failure
-# (SimDataServiceType.valueOf throws). softwareVersion is stamped by the deploy workflow.
+# One placeholder is kept on purpose: softwareVersion is stamped by the deploy workflow. (A second,
+# servertype, selected the data service's role; it went with that service, D-26.)
 ENV     softwareVersion=SOFTWARE-VERSION-NOT-SET \
     VCELL_SOFTWAREVERSION=SOFTWARE-VERSION-NOT-SET \
     VCELL_SERVER_ID=SITE \
@@ -164,7 +165,6 @@ ENV     softwareVersion=SOFTWARE-VERSION-NOT-SET \
     VCELL_JMS_PSWDFILE=/run/secrets/jmspswd \
     VCELLAPI_PRIVATEKEY_FILE=/run/secrets/apiprivkey \
     VCELLAPI_PUBLICKEY_FILE=/run/secrets/apipubkey \
-    servertype="servertype-not-set" \
     VCELL_JMS_SIM_HOST_INTERNAL=activemqsim \
     VCELL_JMS_SIM_PORT_INTERNAL=61616 \
     VCELL_HTC_USERKEYFILE=/run/secrets/batchuserkeyfile \

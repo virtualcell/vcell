@@ -575,6 +575,45 @@ public class FenicsSolverTest {
 		assertTrue(refusals.get(0).reason().contains("(normalX() in its equations)"), refusals.get(0).reason());
 	}
 
+	@Test
+	public void testMicroscopeConvolutionsAndProjectionsAreRefused() throws Exception {
+		// the finite-volume solvers compute post-processing as they run; FEniCSx does not, so it refuses it (vcell#2650)
+		SimulationTask simTask = fenicsSimTask();
+		assertEquals(List.of(), FenicsSolver.refusals(simTask.getSimulation()), "the fixture alone is offered");
+		cbit.vcell.math.PostProcessingBlock block = simTask.getSimulation().getMathDescription().getPostProcessingBlock();
+		block.addDataGenerator(new cbit.vcell.math.ConvolutionDataGenerator("blurred",
+				new cbit.vcell.math.ConvolutionDataGenerator.GaussianConvolutionDataGeneratorKernel(
+						new cbit.vcell.parser.Expression(0.3), new cbit.vcell.parser.Expression(0.5)),
+				new cbit.vcell.parser.Expression("C_cyt"), new cbit.vcell.parser.Expression(0.0)));
+		block.addDataGenerator(new cbit.vcell.math.ProjectionDataGenerator("projected", null,
+				cbit.vcell.math.ProjectionDataGenerator.Axis.z, cbit.vcell.math.ProjectionDataGenerator.Operation.sum,
+				new cbit.vcell.parser.Expression("C_cyt")));
+
+		List<FenicsSolver.Refusal> refusals = FenicsSolver.refusals(simTask.getSimulation());
+		assertEquals(1, refusals.size(), refusals.toString());
+		assertEquals("The FEniCSx solver does not compute post-processing yet: 'blurred' (a convolution), 'projected' "
+				+ "(a projection) are computed only by the finite-volume solvers.", refusals.get(0).reason());
+		assertEquals(FenicsSolver.REMEDY_POST_PROCESSING, refusals.get(0).remedy());
+		assertEquals(1, fenicsIssues(simTask).size(), "an ERROR issue before the run");
+		cbit.vcell.solver.SolverException refused = assertThrows(cbit.vcell.solver.SolverException.class,
+				() -> SolverFactory.createSolver(userDir, simTask, false), "refused on every run path");
+		assertTrue(refused.getMessage().contains("'blurred' (a convolution)"), refused.getMessage());
+	}
+
+	@Test
+	public void testAMeasuredPointSpreadFunctionIsRefused() throws Exception {
+		// a measured PSF is a vcConv() function in the math, not a data generator
+		SimulationTask simTask = fenicsSimTask();
+		simTask.getSimulation().getMathDescription().addVariable(new cbit.vcell.math.Function("measured",
+				cbit.vcell.parser.Expression.function(cbit.vcell.math.ConvFunctionDefinition.FUNCTION_name,
+						new cbit.vcell.parser.Expression("C_cyt"), new cbit.vcell.parser.Expression("C_cyt")), null));
+		List<FenicsSolver.Refusal> refusals = FenicsSolver.refusals(simTask.getSimulation());
+		assertEquals(1, refusals.size(), refusals.toString());
+		assertEquals("The FEniCSx solver does not compute post-processing yet: 'measured' (a convolution with a measured "
+				+ "point spread function) is computed only by the finite-volume solvers.", refusals.get(0).reason());
+		assertThrows(cbit.vcell.solver.SolverException.class, () -> SolverFactory.createSolver(userDir, simTask, false));
+	}
+
 	private static String resourceText(String resource) throws Exception {
 		try (InputStream in = FenicsSolverTest.class.getResourceAsStream(resource)) {
 			assertNotNull(in, resource);

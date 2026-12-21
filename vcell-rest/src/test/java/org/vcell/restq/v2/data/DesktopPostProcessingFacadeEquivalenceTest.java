@@ -68,7 +68,7 @@ import org.vcell.util.document.VersionableType;
  * for the same operation: the Java-serialized answers equal byte for byte, so every class, array, map and helper the
  * viewers read is the same (docs/api-v2-exports-postprocessing-design.md §6, §7.2). The operations the desktop makes
  * (DataProcessingResultsPanel, PDEDataViewerPostProcess, LoadFRAPData, SimulationData's fallback) on the fixtures with
- * post-processing results, signed in and signed out on public results; results without the file; the switch off. Each
+ * post-processing results, signed in and signed out on public results; results without the file. Each
  * comparison has a negative control.
  */
 @QuarkusTest
@@ -183,7 +183,7 @@ public class DesktopPostProcessingFacadeEquivalenceTest {
      * as the wire carries it, and labelled with the identifier asked about (the fixture has its own), so the two
      * answers can be compared byte for byte. Every call recorded.
      */
-    static final class Rpc implements PostProcessingV2Facade.Legacy {
+    static final class Rpc {
         final DataServerImpl rpc;
         final VCSimulationDataIdentifier fixtureId;
         final List<String> calls = new CopyOnWriteArrayList<>();
@@ -193,7 +193,6 @@ public class DesktopPostProcessingFacadeEquivalenceTest {
             this.fixtureId = fixtureId;
         }
 
-        @Override
         public DataOperationResults doDataOperation(DataOperation operation) throws DataAccessException {
             calls.add(operation.getClass().getSimpleName());
             DataOperationResults answer = rpc.doDataOperation(FIXTURE_OWNER,
@@ -220,7 +219,7 @@ public class DesktopPostProcessingFacadeEquivalenceTest {
     record Wired(PostProcessingV2Facade facade, Rpc rpc, VCSimulationDataIdentifier id, List<String> v2Calls) {
     }
 
-    private Wired wire(boolean signedIn, boolean enabled) throws Exception {
+    private Wired wire(boolean signedIn) throws Exception {
         ApiClient client;
         KeyValue sim;
         User owner;
@@ -328,7 +327,7 @@ public class DesktopPostProcessingFacadeEquivalenceTest {
                 throw new UnsupportedOperationException();
             }
         };
-        PostProcessingV2Facade facade = new PostProcessingV2Facade(r, recording, () -> true, () -> enabled);
+        PostProcessingV2Facade facade = new PostProcessingV2Facade(recording, () -> true);
         return new Wired(facade, r, new VCSimulationDataIdentifier(new VCSimulationIdentifier(sim, owner), 0), v2Calls);
     }
 
@@ -403,7 +402,7 @@ public class DesktopPostProcessingFacadeEquivalenceTest {
     public void everyPostProcessingCallIsWhatRpcAnswers(String name) throws Exception {
         use(PostProcessingResourceTest.FIXTURES.get(name), false);
         for (boolean signedIn : List.of(true, false)) {
-            Wired w = wire(signedIn, true);
+            Wired w = wire(signedIn);
             DataOperationResults.DataProcessingOutputInfo info = (DataOperationResults.DataProcessingOutputInfo)
                     w.rpc().doDataOperation(new DataOperation.DataProcessingOutputInfoOP(w.id(), true, null));
             w.rpc().calls.clear();
@@ -428,7 +427,7 @@ public class DesktopPostProcessingFacadeEquivalenceTest {
     @MethodSource("imageFixtures")
     public void aTimeSeriesOverP3sCapsIsSplitAndPutBackAsRpcAnswersIt(String name) throws Exception {
         use(PostProcessingResourceTest.FIXTURES.get(name), false);
-        Wired w = wire(true, true);
+        Wired w = wire(true);
         DataOperationResults.DataProcessingOutputInfo info = (DataOperationResults.DataProcessingOutputInfo)
                 w.rpc().doDataOperation(new DataOperation.DataProcessingOutputInfoOP(w.id(), false, null));
         List<String> images = new ArrayList<>();
@@ -508,7 +507,7 @@ public class DesktopPostProcessingFacadeEquivalenceTest {
     @MethodSource("fixtures")
     public void statisticsOverOneResponseAreReadAPageAtATime(String name) throws Exception {
         use(PostProcessingResourceTest.FIXTURES.get(name), false);
-        Wired w = wire(true, true);
+        Wired w = wire(true);
         DataOperationResults.DataProcessingOutputInfo info = (DataOperationResults.DataProcessingOutputInfo)
                 w.rpc().doDataOperation(new DataOperation.DataProcessingOutputInfoOP(w.id(), true, null));
         int times = info.getVariableTimePoints().length;
@@ -566,15 +565,13 @@ public class DesktopPostProcessingFacadeEquivalenceTest {
     @MethodSource("fixtures")
     public void postProcessingVariablesInTheDataViewerAreReadOverFieldValues(String name) throws Exception {
         use(PostProcessingResourceTest.FIXTURES.get(name), false);
-        Wired w = wire(true, true);
+        Wired w = wire(true);
         DataServerImpl rpc = storage.rpc();
-        DesktopDataFacadeEquivalenceTest.RecordingRpc legacy = new DesktopDataFacadeEquivalenceTest.RecordingRpc(rpc,
-                storage.fixtureId);
         ApiClient client = TestEndpointUtils.createAuthenticatedAPIClient(keycloakClient, testPort, TestOIDCUsers.bob);
         TestEndpointUtils.mapApiClientToNagios(client);
         DesktopDataFacadeEquivalenceTest.Recording v2 = new DesktopDataFacadeEquivalenceTest.Recording(
                 SimulationDataClient.over(timeout -> client, true));
-        org.vcell.api.messaging.SimulationDataV2Facade facade = new org.vcell.api.messaging.SimulationDataV2Facade(legacy, v2);
+        org.vcell.api.messaging.SimulationDataV2Facade facade = new org.vcell.api.messaging.SimulationDataV2Facade(v2);
         DataOperationResults.DataProcessingOutputInfo info = (DataOperationResults.DataProcessingOutputInfo)
                 w.rpc().doDataOperation(new DataOperation.DataProcessingOutputInfoOP(w.id(), false, null));
         double[] times = rpc.getDataSetTimes(FIXTURE_OWNER, storage.fixtureId);
@@ -604,7 +601,6 @@ public class DesktopPostProcessingFacadeEquivalenceTest {
             return;
         }
         assertTrue(compared > 0, name + ": the fixture has post-processing images");
-        assertTrue(legacy.calls.stream().noneMatch(c -> c.startsWith("getSimDataBlock")), name + ": " + legacy.calls);
         assertTrue(v2.requests.stream().anyMatch(r -> r.startsWith("field-values")), name + ": " + v2.requests);
     }
 
@@ -612,7 +608,7 @@ public class DesktopPostProcessingFacadeEquivalenceTest {
     @Test
     public void theComparisonDetectsADifference() throws Exception {
         use(PostProcessingResourceTest.FV3D, false);
-        Wired w = wire(true, true);
+        Wired w = wire(true);
         DataOperationResults.DataProcessingOutputInfo info = (DataOperationResults.DataProcessingOutputInfo)
                 w.rpc().doDataOperation(new DataOperation.DataProcessingOutputInfoOP(w.id(), true, null));
         double[] times = info.getVariableTimePoints();
@@ -640,7 +636,7 @@ public class DesktopPostProcessingFacadeEquivalenceTest {
     @Test
     public void allTimesSlicesAndIndexesAreAnsweredAsOverRpc() throws Exception {
         use(PostProcessingResourceTest.FV3D, false);
-        Wired w = wire(true, true);
+        Wired w = wire(true);
         double[] times = ((DataOperationResults.DataProcessingOutputInfo) w.rpc().doDataOperation(
                 new DataOperation.DataProcessingOutputInfoOP(w.id(), false, null))).getVariableTimePoints();
         List<DataOperation> ops = List.of(
@@ -667,7 +663,7 @@ public class DesktopPostProcessingFacadeEquivalenceTest {
     @Test
     public void resultsWithoutPostProcessingAreAnsweredAsRpcAnswersThem() throws Exception {
         use(PostProcessingResourceTest.FV3D, true);
-        Wired w = wire(true, true);
+        Wired w = wire(true);
         DataOperation info = new DataOperation.DataProcessingOutputInfoOP(w.id(), true, null);
         assertNull(w.rpc().doDataOperation(info));
         assertNull(w.facade().doDataOperation(info));
@@ -687,15 +683,5 @@ public class DesktopPostProcessingFacadeEquivalenceTest {
                     describe(op));
         }
         assertTrue(w.v2Calls().contains("P1"));
-    }
-
-    @Test
-    public void withTheSwitchOffEveryCallIsRpcs() throws Exception {
-        use(PostProcessingResourceTest.FV3D, false);
-        Wired w = wire(true, false);
-        assertTrue(w.facade().doDataOperation(new DataOperation.DataProcessingOutputInfoOP(w.id(), true, null))
-                instanceof DataOperationResults.DataProcessingOutputInfo);
-        assertEquals(List.of("DataProcessingOutputInfoOP"), w.rpc().calls);
-        assertTrue(w.v2Calls().isEmpty());
     }
 }

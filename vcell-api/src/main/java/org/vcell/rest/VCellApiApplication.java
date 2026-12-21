@@ -24,16 +24,11 @@ import org.vcell.rest.auth.AuthenticationTokenRestlet;
 import org.vcell.rest.auth.BearerTokenVerifier;
 import org.vcell.rest.auth.CookieVerifier;
 import org.vcell.rest.auth.GuestReadOnlyFilter;
-import org.vcell.rest.events.EventsRestlet;
-import org.vcell.rest.events.RestEventService;
 import org.vcell.rest.health.HealthRestlet;
 import org.vcell.rest.n5data.N5GetInfoRestlet;
 import org.vcell.rest.n5data.N5ExportRestlet;
 import org.vcell.rest.health.HealthService;
-import org.vcell.rest.rpc.RpcRestlet;
-import org.vcell.rest.rpc.RpcService;
 import org.vcell.rest.server.*;
-import org.vcell.rest.telemetry.PollLogAggregator;
 import org.vcell.rest.telemetry.RouteRecordingRouter;
 import org.vcell.rest.telemetry.V0RequestLogFilter;
 import org.vcell.rest.users.*;
@@ -79,7 +74,6 @@ public class VCellApiApplication extends WadlApplication {
 	public static final String NEWUSER = "newuser";
 	public static final String NEWUSER_VERIFY = "newuserverify";
 	public static final String LOSTPASSWORD = "lostpassword";
-	public static final String CONTACTUS = "contactus";
 	public static final String SWVERSION = "swversion";
 
 	public static final String BROWSER_CLIENTID = "dskeofihdslksoihe";
@@ -93,8 +87,6 @@ public class VCellApiApplication extends WadlApplication {
 	public static final String VCELLAPI = "vcellapi";
 
 	public static final String WEBAPP = "webapp";
-	
-	public static final String RPC = "rpc";
 	
 	public static final String PUBLICATION = "publication";
 	public static final String PUBLICATIONID = "publicationid";
@@ -120,9 +112,6 @@ public class VCellApiApplication extends WadlApplication {
 	public static final String SIMDATA = "simdata";
 	public static final String SIMDATAID = "simdataid";
 	
-	public static final String EVENTS = "events";
-	public static final String EVENTS_BEGINTIMESTAMP = "beginTimestamp";
-
 	public static final String N5DATA = "n5data";
 	public static final String N5_INFO = "info";
 	public static final String N5_EXPORT = "export";
@@ -179,8 +168,6 @@ public class VCellApiApplication extends WadlApplication {
 	private CookieVerifier cookieVerifier = null;
 	private Configuration templateConfiguration = null;
 	private File javascriptDir = null;
-	private RpcService rpcService = null;
-	private RestEventService restEventService = null;
 	private HealthService healthService = null;
 	private AdminService adminService = null;
 	
@@ -189,14 +176,6 @@ public class VCellApiApplication extends WadlApplication {
 		return new Variant(MediaType.APPLICATION_WADL);
 	}
 		
-	public RpcService getRpcService() {
-		return rpcService;
-	}
-
-	public RestEventService getEventsService() {
-		return restEventService;
-	}
-	
 	public HealthService getHealthService() {
 		return healthService;
 	}
@@ -209,8 +188,6 @@ public class VCellApiApplication extends WadlApplication {
 	public VCellApiApplication(
 			RestDatabaseService restDatabaseService, 
 			UserService userService,
-			RpcService rpcService, 
-			RestEventService restEventService, 
 			AdminService adminService,
 			Configuration templateConfiguration, 
 			HealthService healthService,
@@ -225,8 +202,6 @@ public class VCellApiApplication extends WadlApplication {
 		this.restDatabaseService = restDatabaseService;
 		this.adminService = adminService;
 		this.userService = userService;
-		this.rpcService = rpcService;
-		this.restEventService = restEventService;
 		this.templateConfiguration = templateConfiguration;
 		this.healthService = healthService;
 	}
@@ -321,12 +296,6 @@ public class VCellApiApplication extends WadlApplication {
 		
 		rootRouter.attach(PATH_PREFIX+"/"+LOSTPASSWORD, new LostPasswordRestlet(getContext()));
 		
-		rootRouter.attach(PATH_PREFIX+"/"+CONTACTUS, new ContactUsRestlet(getContext()));
-
-	    rootRouter.attach(PATH_PREFIX+"/"+RPC, new RpcRestlet(getContext(),restDatabaseService));
-
-	    rootRouter.attach(PATH_PREFIX+"/"+EVENTS, new EventsRestlet(getContext()));
-
 	    rootRouter.attach(PATH_PREFIX+"/"+HEALTH, new HealthRestlet(getContext()));
 
 		// an export is started by a GET: the guest is refused on this route whatever the method
@@ -377,16 +346,13 @@ public class VCellApiApplication extends WadlApplication {
 		cookieAuthenticator.setRedirectQueryName(REDIRECTURL_FORMNAME);
 		cookieAuthenticator.setMaxCookieAge(15*60); // 15 minutes (in units of seconds).
 
-		// The guest account is read-only: after authentication, before any route, refuse the guest's writes. The RPC
-		// endpoint is exempt because it authorizes the guest per method itself (RpcRestlet's allowlist).
+		// The guest account is read-only: after authentication, before any route, refuse the guest's writes.
 		GuestReadOnlyFilter guestReadOnlyFilter = new GuestReadOnlyFilter(getContext(), this,
-				GuestReadOnlyFilter.Mode.REFUSE_GUEST_WRITES, Set.of(PATH_PREFIX+"/"+RPC), rootRouter);
+				GuestReadOnlyFilter.Mode.REFUSE_GUEST_WRITES, Set.of(), rootRouter);
 		bearerTokenAuthenticator.setNext(guestReadOnlyFilter);
 		cookieAuthenticator.setNext(bearerTokenAuthenticator);
-		// One request log line per non-RPC v0 request (the RPC endpoint logs its own "rpc call" line);
-		// the desktop polls /events every 3 s, so those lines are aggregated per client version and window
-		return new V0RequestLogFilter(getContext(), cookieAuthenticator, Set.of(PATH_PREFIX+"/"+RPC),
-				Set.of(PATH_PREFIX+"/"+EVENTS), PollLogAggregator.fromProperties().start());
+		// One request log line per v0 request
+		return new V0RequestLogFilter(getContext(), cookieAuthenticator, Set.of());
     }  
 	
    public RestDatabaseService getRestDatabaseService() {

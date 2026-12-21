@@ -132,7 +132,7 @@ public class VersionCheckAtConnectTest {
 
     private ClientServerManager manager(String clientVersion, ClientServerManager.VersionSource source) {
         csm = new ClientServerManager(factory,
-                ClientServerInfo.createRemoteServerInfo("localhost", 1, "/api/v0", null),
+                ClientServerInfo.createRemoteServerInfo("localhost", 1, null),
                 () -> requester, null);
         csm.getAsynchMessageManager();
         csm.setVersionCheck(clientVersion, source);

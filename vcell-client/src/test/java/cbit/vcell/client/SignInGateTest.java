@@ -130,7 +130,7 @@ public class SignInGateTest {
 	@Test
 	public void signingInKeepsTheWindowAndMakesItsModelSavable() throws Exception {
 		org.vcell.api.server.ClientServerManager session = new org.vcell.api.server.ClientServerManager(null,
-				cbit.vcell.client.server.ClientServerInfo.createRemoteServerInfo("localhost", 1, "/api/v0", null), null, null);
+				cbit.vcell.client.server.ClientServerInfo.createRemoteServerInfo("localhost", 1, null), null, null);
 		RequestManager requestManager = (RequestManager) Proxy.newProxyInstance(RequestManager.class.getClassLoader(), new Class<?>[] {RequestManager.class},
 				(proxy, method, args) -> switch (method.getName()) {
 					case "getDocumentManager" -> session.getDocumentManager();

@@ -41,7 +41,6 @@ vcellVersion='7',\
 vcellBuild='7.0.37',\
 updateSiteBaseUrl='http://vcell.org/webstart/Fake',\
 rmiHosts='vcell-stage.cam.uchc.edu',\
-serverPrefixV0='/api/v0',\
 serverPrefixV1='/api/v1',\
 bioformatsJarFile='vcell-bioformats-0.0.9-jar-with-dependencies.jar',\
 bioformatsJarDownloadURL='http://vcell.org/webstart/vcell-bioformats-0.0.9-jar-with-dependencies.jar',\

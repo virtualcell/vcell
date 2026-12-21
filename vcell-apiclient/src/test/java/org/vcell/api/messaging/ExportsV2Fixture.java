@@ -18,7 +18,7 @@ public final class ExportsV2Fixture {
 
     public ExportsV2Fixture() {
         fake.next = ExportsV2FacadeTest.job("0", ExportJobState.ASSEMBLING, null, null);
-        facade = new ExportsV2Facade(fake.client(), (id, oc, names, every) -> null, () -> true, clock::get);
+        facade = new ExportsV2Facade(fake.client(), (id, oc, names, every) -> null, clock::get);
     }
 
     /** Starts an export (X1 answers job {@code jobId}). */

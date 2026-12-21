@@ -115,6 +115,10 @@ public abstract class DocumentEditor extends JPanel {
 	private final JPanel treeFooter = new JPanel(new BorderLayout()); // under the tree, across its width
 	protected SelectionManager selectionManager = new SelectionManager();
 	protected IssueManager issueManager = new IssueManager();
+	private final AWTEventListener inputListener = event -> {
+		if (KeyEvent.KEY_RELEASED != event.getID() && MouseEvent.MOUSE_RELEASED != event.getID()) return;
+		this.documentEditor_eventDispatched(event);
+	};
 
 	protected JPanel emptyPanel = new JPanel();
 	private JPopupMenu popupMenu = null;
@@ -373,6 +377,23 @@ public DocumentEditor() {
 	initialize();
 }
 
+// The model is checked for problems, after any key or click in its window, while the editor is in a window: closing the
+// window (disposing it) removes the editor, and the toolkit must not keep it (and the model) afterwards
+@Override
+public void addNotify() {
+	super.addNotify();
+	this.getToolkit().removeAWTEventListener(this.inputListener); // never twice
+	this.getToolkit().addAWTEventListener(this.inputListener, AWTEvent.KEY_EVENT_MASK | AWTEvent.MOUSE_EVENT_MASK);
+	this.issueManager.startChecking();
+}
+
+@Override
+public void removeNotify() {
+	this.issueManager.stopChecking();
+	this.getToolkit().removeAWTEventListener(this.inputListener);
+	super.removeNotify();
+}
+
 protected abstract void popupMenuActionPerformed(DocumentEditorPopupMenuAction action, String actionCommand);
 
 public void onSelectedObjectsChange() {
@@ -436,6 +457,64 @@ private void handleException(java.lang.Throwable exception) {
 }
 
 private Frame jframeParent;
+private final java.util.List<Runnable> editGestureListeners = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+/**
+ * @param editGestureListener told after each mouse or key release in this editor's window or its child windows: the
+ *                            moments an edit may have happened, as undo/redo history recording needs
+ */
+public void addEditGestureListener(Runnable editGestureListener) {
+	this.editGestureListeners.add(editGestureListener);
+}
+
+/**
+ * @return the selected navigation tree node as the keys of the nodes on its path below the root, so the same place can
+ * be selected again in a replaced document (see <code>selectTreeByKeys</code>); empty for no selection
+ */
+public java.util.List<String> treeSelectionKeys() {
+	TreePath selectionPath = this.documentEditorTree.getSelectionPath();
+	if (null == selectionPath) return java.util.List.of();
+	java.util.List<String> keys = new java.util.ArrayList<>();
+	Object[] pathNodes = selectionPath.getPath();
+	for (int depth = 1; depth < pathNodes.length; depth++) keys.add(DocumentEditor.treeNodeKey(pathNodes[depth]));
+	return keys;
+}
+
+/**
+ * Selects the node <code>treeSelectionKeys</code> described, or the deepest node on its path that still exists.
+ * @param keys the keys of the nodes on the path below the root
+ */
+public void selectTreeByKeys(java.util.List<String> keys) {
+	if (keys.isEmpty() || !(this.documentEditorTree.getModel().getRoot() instanceof BioModelNode rootNode)) return;
+	BioModelNode node = rootNode;
+	for (String key : keys) {
+		BioModelNode child = DocumentEditor.childWithKey(node, key);
+		if (null == child) break;
+		node = child;
+	}
+	if (node == rootNode) return;
+	TreePath path = new TreePath(node.getPath());
+	this.documentEditorTree.setSelectionPath(path);
+	this.documentEditorTree.scrollPathToVisible(path);
+}
+
+private static BioModelNode childWithKey(BioModelNode parent, String key) {
+	for (int childIndex = 0; childIndex < parent.getChildCount(); childIndex++) {
+		TreeNode child = parent.getChildAt(childIndex);
+		if (child instanceof BioModelNode bioModelNode && key.equals(DocumentEditor.treeNodeKey(bioModelNode))) return bioModelNode;
+	}
+	return null;
+}
+
+// what identifies a navigation tree node across a document replaced by an equal copy: its folder kind, or its object's name
+private static String treeNodeKey(Object node) {
+	Object userObject = node instanceof BioModelNode bioModelNode ? bioModelNode.getUserObject() : node;
+	if (userObject instanceof DocumentEditorTreeFolderNode folderNode) return "folder:" + folderNode.getFolderClass().name();
+	if (userObject instanceof SimulationContext simulationContext) return "application:" + simulationContext.getName();
+	if (userObject instanceof ParameterEstimationTask estimationTask) return "estimation:" + estimationTask.getName();
+	return String.valueOf(userObject);
+}
+
 private void documentEditor_eventDispatched(AWTEvent event) {
 	try {
 		if (jframeParent == null) {
@@ -446,6 +525,7 @@ private void documentEditor_eventDispatched(AWTEvent event) {
 			for (Component component = (Component)source; component != null; component = component.getParent()) {
 				if (component == DocumentEditor.this || component == jframeParent) {	
 					issueManager.setDirty();
+					for (Runnable editGestureListener : this.editGestureListeners) editGestureListener.run();
 					break;
 				}
 			}			
@@ -478,26 +558,6 @@ public void setTreeFooter(javax.swing.JComponent footer) {
 private void initialize() {
 	try {
 		setLayout(new BorderLayout());
-		getToolkit().addAWTEventListener(new AWTEventListener() {
-			
-			public void eventDispatched(AWTEvent event) {
-				try {
-					switch (event.getID()) {		
-					case KeyEvent.KEY_RELEASED:	
-						documentEditor_eventDispatched(event);
-						break;
-					case MouseEvent.MOUSE_RELEASED:
-						documentEditor_eventDispatched(event);
-						break;
-					}
-				}catch (Exception e){
-					e.printStackTrace();
-					// consume any exception ... don't screw up the swing event queue.
-				}
-				
-			}
-		}, AWTEvent.KEY_EVENT_MASK | AWTEvent.MOUSE_EVENT_MASK);
-				
 		documentEditorTree = new javax.swing.JTree() {
 
 			@Override

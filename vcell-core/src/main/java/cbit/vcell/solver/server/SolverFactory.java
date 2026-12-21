@@ -128,6 +128,13 @@ public static Solver createSolver(File userDir, File parallelDir, SimulationTask
 	if (normalRefusal != null) {
 		throw new SolverException(normalRefusal.message());
 	}
+	// the finite-volume solvers compute post-processing as they run; FEniCSx does not, so its run would lack it (vcell#2650)
+	if (solverDescription == SolverDescription.FEniCSx) {
+		FenicsSolver.Refusal postProcessing = FenicsSolver.postProcessingRefusal(simTask.getSimulation().getMathDescription());
+		if (postProcessing != null) {
+			throw new SolverException(postProcessing.reason() + " " + postProcessing.remedy());
+		}
+	}
 	Maker maker = FACTORY.get(solverDescription);
 	if (maker != null) {
 		Solver s = maker.make(simTask, userDir, parallelDir, bMessaging); 

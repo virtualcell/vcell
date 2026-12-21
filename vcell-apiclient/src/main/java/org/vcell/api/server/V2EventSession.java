@@ -33,31 +33,26 @@ import cbit.vcell.server.SimulationController;
  * (docs/api-v2-run-control-design.md §4.1 point 4; step 8b). There is no capability check and no fallback to v0 job
  * events (decision of 2026-12-02): the session reads v2 events whatever {@code GET /api/v2/capabilities} lists.
  *
- * <p><b>v0 {@code /events} only for what v2 does not carry</b> ({@link #merge}). The v2 log replaces v1
- * {@code /export/status}, which the desktop no longer reads, and carries the job events. The v0 poll keeps running, not
- * as a fallback, but for what has no v2 writer yet: it is the connection's heartbeat, the only carrier of data-job
- * events (v2 has them with Phase 3) and of export events from the legacy JMS export path, and the carrier of broadcasts
- * from the old broadcast sender. Its job events are dropped: v2's carry every change sched writes, and where sched
- * writes none (its kill switch {@code vcell.eventlog.enabled}) the facade follows the runs by polling v2
- * ({@link SimulationControllerV2Facade#isEventsDelivered}).
+ * <p><b>v2 events only</b> (D-26: the desktop no longer reads v0 {@code /events}). The v2 log replaces v1
+ * {@code /export/status} and v0 {@code /events}, and carries the job events; where sched writes none (its kill switch
+ * {@code vcell.eventlog.enabled}) the facade follows the runs by polling v2
+ * ({@link SimulationControllerV2Facade#isEventsDelivered}). {@link #merge} filters one poll's events:
  * <ul>
- *   <li><b>Broadcasts from both are shown</b> until the old broadcast sender is retired, but a text shown in the last
- *   {@value #BROADCAST_WINDOW_MILLIS} ms (of the last {@value #REMEMBERED_BROADCASTS} shown) is not shown again, so one
- *   announcement sent both ways pops up once. A deliberate repeat after the window shows, and so does a text set again
- *   after the announcement was cleared.</li>
- *   <li><b>An export's completion is delivered once</b> per export job (the download prompt), whichever feed brings it,
- *   also if a feed replays it.</li>
+ *   <li><b>A broadcast is shown once</b>: a text shown in the last {@value #BROADCAST_WINDOW_MILLIS} ms (of the last
+ *   {@value #REMEMBERED_BROADCASTS} shown) is not shown again. A deliberate repeat after the window shows, and so does
+ *   a text set again after the announcement was cleared.</li>
+ *   <li><b>An export's completion is delivered once</b> per export job (the download prompt), whether the feed brings
+ *   it or an X2 read stands for it, also if the feed replays it.</li>
  * </ul>
  *
  * <p><b>One feed per user.</b> The cursor survives reconnects of the same user (the server's cursor is good on any
  * replica and after restarts). Another user's sign-in, or a guest's poll ({@link #reset}: a guest has no
- * {@code /users/me} and reads v0 events alone), starts a new feed at the head.
+ * {@code /users/me} and reads the announcement alone), starts a new feed at the head.
  *
  * <p><b>When the v2 feed fails</b> (other than an expired or invalid cursor, which the feed resynchronizes), the
  * failure is logged and the next poll asks v2 again; the facade is told job events stopped, so it follows runs by
  * polling v2 meanwhile ({@link SimulationControllerV2Facade#eventsStopped}). The failure is returned
- * ({@link Result#failure}); with the events switch off a v2 event failure never drops the connection (the v0 heartbeat
- * decides that), with it on the v2 poll is the heartbeat ({@link AsynchMessageManager}). The facade counts on v2 events only after it actually received
+ * ({@link Result#failure}); the v2 poll is the heartbeat ({@link AsynchMessageManager}). The facade counts on v2 events only after it actually received
  * {@code simulation-job} events ({@link SimulationControllerV2Facade#jobEventsReceived}); a successful poll without any
  * proves nothing.
  */
@@ -70,7 +65,7 @@ final class V2EventSession {
 
     /**
      * One poll's result: the domain events in log order, whether to resynchronize first, whether more are waiting, and
-     * why the log could not be read (null when it could; with the events switch on, a failed heartbeat).
+     * why the log could not be read (null when it could; if the server is unreachable, a failed heartbeat).
      */
     record Result(List<MessageEvent> events, boolean resync, boolean more, Exception failure) {
         static final Result NONE = new Result(List.of(), false, false, null);
@@ -198,21 +193,12 @@ final class V2EventSession {
     }
 
     /**
-     * One poll's events from both feeds, in the order delivered (v0's, then v2's): v0's job events left out (v2 carries
-     * them), and a broadcast whose text was shown recently and a repeated export completion left out.
+     * One poll's events, in the order delivered: a broadcast whose text was shown recently and a repeated export
+     * completion left out.
      */
-    synchronized MessageEvent[] merge(MessageEvent[] v0Events, List<MessageEvent> v2Events) {
+    synchronized MessageEvent[] merge(List<MessageEvent> v2Events) {
         List<MessageEvent> merged = new ArrayList<>();
-        List<MessageEvent> all = new ArrayList<>();
-        if (v0Events != null) {
-            for (MessageEvent event : v0Events) {
-                if (!(event instanceof SimulationJobStatusEvent)) {
-                    all.add(event);   // v0 is read for data-job, legacy export and broadcast events, not job events
-                }
-            }
-        }
-        all.addAll(v2Events);
-        for (MessageEvent event : all) {
+        for (MessageEvent event : v2Events) {
             if (event == ANNOUNCEMENT_CLEARED) {
                 recentBroadcasts.clear();   // the same text set again is a new announcement
                 continue;

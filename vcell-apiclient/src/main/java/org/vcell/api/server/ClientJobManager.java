@@ -353,6 +353,8 @@ public void startExport(OutputContext outputContext,ExportSpecs exportSpecs) thr
 		getClientServerManager().getExportController().startExport(outputContext,exportSpecs);
 	} catch (RemoteProxyException rexc) {
 		handleRemoteProxyException(rexc);
+		// the export dialog shows it (a refusal to a session that is not signed in, with its Sign in button)
+		throw new DataAccessException(rexc.getMessage(), rexc);
 		// once more before we fail
 //		try {
 //			getClientServerManager().getExportController().startExport(outputContext,exportSpecs);

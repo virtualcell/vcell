@@ -1491,28 +1491,6 @@ public abstract class DbDriver {
         return result;
     }
 
-    /**
-     * The entries of {@code user} only, matched by user key: for each claim {@code user} holds, a map (ordered by user
-     * name, as {@link #getSpecialUsers}) holding that user and the row's detail text. Claims the user does not hold
-     * are absent. A user without a key holds nothing here.
-     */
-    public static TreeMap<SpecialUser.SPECIAL_CLAIM, TreeMap<User, String>> onlyEntriesOf(
-            TreeMap<SpecialUser.SPECIAL_CLAIM, TreeMap<User, String>> all, User user) {
-        TreeMap<SpecialUser.SPECIAL_CLAIM, TreeMap<User, String>> own = new TreeMap<>();
-        if (all == null || user == null || user.getID() == null) {
-            return own;
-        }
-        for (Map.Entry<SpecialUser.SPECIAL_CLAIM, TreeMap<User, String>> claim : all.entrySet()) {
-            for (Map.Entry<User, String> holder : claim.getValue().entrySet()) {
-                if (user.getID().equals(holder.getKey().getID())) {
-                    own.computeIfAbsent(claim.getKey(), c -> new TreeMap<>(new User.UserNameComparator()))
-                            .put(holder.getKey(), holder.getValue());
-                }
-            }
-        }
-        return own;
-    }
-
     public static final int EXTRAINFO_ALL = 0xFF;
     public static final int EXTRAINFO_ANNOTFUNC = 0x02;
     public static final int EXTRAINFO_SUBVOLUMES = 0x08;
@@ -2501,12 +2479,15 @@ public abstract class DbDriver {
 
     private void insertSoftwareVersion(Connection con, KeyValue versionKey) throws SQLException{
         //
-        //Insert Software Version
+        //Insert Software Version; givenName is bound (null until a save sends a name)
         //
         String sql = "INSERT INTO " + SoftwareVersionTable.table.getTableName() + " " +
                 SoftwareVersionTable.table.getSQLColumnList() +
-                " VALUES " + SoftwareVersionTable.table.getSQLValueList(versionKey, keyFactory);
-        int changed = updateCleanSQL(con, sql);
+                " VALUES " + SoftwareVersionTable.table.getSQLValueList(versionKey, this.keyFactory);
+        try (PreparedStatement statement = con.prepareStatement(sql)) {
+            SoftwareVersionTable.bindGivenName(statement, 1, null, this.dbSyntax);
+            statement.executeUpdate();
+        }
     }
 
 

@@ -12,7 +12,6 @@ import org.restlet.data.Method;
 import org.restlet.data.Reference;
 import org.restlet.data.Status;
 import org.vcell.rest.VCellApiApplication;
-import org.vcell.rest.rpc.RpcRestlet;
 import org.vcell.rest.server.RestDatabaseService;
 import org.vcell.util.document.SpecialUser;
 import org.vcell.util.document.User;
@@ -20,7 +19,7 @@ import org.vcell.util.document.User;
 import java.util.Arrays;
 
 public class AdminStatsRestlet extends Restlet {
-    private static Logger lg = LogManager.getLogger(RpcRestlet.class);
+    private static Logger lg = LogManager.getLogger(AdminStatsRestlet.class);
     private RestDatabaseService restDatabaseService;
 
     public AdminStatsRestlet(Context context, RestDatabaseService restDatabaseService) {
@@ -60,7 +59,7 @@ public class AdminStatsRestlet extends Restlet {
                 response.setStatus(Status.SUCCESS_OK);
                 response.setEntity(htmlReport, MediaType.TEXT_HTML);
             } catch (Exception e) {
-                String errMesg = "<html><body>Error RpcRestlet.handle(...) req='" + req.toString() + "' <br>err='" + e.getMessage() + "'</br>" + "</body></html>";
+                String errMesg = "<html><body>Error AdminStatsRestlet.handle(...) req='" + req.toString() + "' <br>err='" + e.getMessage() + "'</br>" + "</body></html>";
                 getLogger().severe(errMesg);
                 lg.error(e.getMessage(), e);
                 response.setStatus(Status.SERVER_ERROR_INTERNAL);

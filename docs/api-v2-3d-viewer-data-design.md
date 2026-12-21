@@ -17,8 +17,10 @@ It moves the desktop 3D field viewer's remaining RPC data paths to `/api/v2` as 
 - the desktop switched behind its existing interfaces through a facade;
 - no new resource model, no new features.
 
-There is no RPC fallback ([D-25](api-v0-to-v1-migration-plan.md)). Until the switch ships, these RPC paths stay
-wire-compatible under [`rpc-wire-compatibility.md`](rpc-wire-compatibility.md).
+There is no RPC fallback ([D-25](api-v0-to-v1-migration-plan.md)). ~~Until the switch ships, these RPC paths stay
+wire-compatible under `rpc-wire-compatibility.md`.~~
+_Superseded 2026-12-18 by plan D-26 (§5.1.2): RPC and its wire gate were removed; the desktop has no
+switch; v2 on every site._
 
 **Earlier decisions this supersedes for the desktop** (§11 lists each; amendment notes dated 2026-12-06 in each document point here): FM-8 and FM-9 in
 [`api-v2-field-values-mesh-design.md`](api-v2-field-values-mesh-design.md) (FM below); HV-6, HV-7 and steps R4 and
@@ -388,6 +390,8 @@ Server first. Each step is one PR unless noted.
     meets the budget. _Amended 2026-12-09 (lead architect):_ M1 is outside the group switch (§8); it goes over v2
     whenever `vcell.desktop.dataV2` is on.
 11. **Wire scope unchanged (VD-6).** `docs/rpc-wire-compatibility.md` and `RpcWireConfig` are **not** edited: D5 (Chombo `getMesh`), D9-D12 and D21-D23 stay in the gate's live scope after the desktop switch. Update plan Phase 6 status. The dated amendment notes on FM-8, FM-9, HV-6, HV-7, DM-5 and the plan's D-7 note (as superseded for the desktop) are already recorded with this design.
+    _Superseded 2026-12-18 by plan D-26 (§5.1.2): RPC and its wire gate were removed; the desktop has
+    no switch; v2 on every site._
 
 ### 9.1 Step 9 dev soak (2026-12-07, dev 8.3.7.17)
 
@@ -463,6 +467,21 @@ owner's token: `VCELL_API_TOKEN=<Auth0 access token of the owner>` with the "To 
 results' storage) and re-check the MovingBoundary timing plateau. Until then step 9's budget is **not shown met** for
 B4 and the VTU endpoints.
 
+**B4 re-measured, signed in (2026-12-19, dev 8.3.20.01): met.** The same read as the 2026-12-09 soak (sim 326268289
+job 0, domain Cyt, 23,205 cells, 64 points × 2 rows, 1 array, 20 reads one at a time at about 2 a second), v2 only
+(`LiveFenicsLocatedSamplesMeasurementTest`, #2649; run by the owner with their token). One request per read, none refused.
+
+| Read | p50 / p95 |
+|---|---|
+| RPC D10, 2026-12-09 (baseline) | 56 / 92 ms |
+| v2 B4, 2026-12-09 (before the mesh cache, #2515) | 96 / 185 ms |
+| **v2 B4, 2026-12-19** (first read 455 ms) | **63 / 99 ms**: 7 ms over RPC at p95, within NS-8's about 50 ms |
+| server `event.duration`, the same 20 requests | 26 / 51 ms (first 282 ms: the mesh parse before the cache) |
+
+The mesh cache closed the miss: the server's own time fell to about a fifth of the 2026-12-09 read, and what is left
+is the network and the client's JSON decode. Step 9's budget is **met for B4**; the VTU endpoints' miss 4 (no live
+RPC baseline) is moot since D-26 removed RPC.
+
 **Desktop opens, signed in (measured 2026-12-18 on Alpha_Version_8.3.15_build_01 (8.3.15.01)).** A soak client from
 master, signed in, opened each result in the browser viewer through the debug bridge ("View in 3D", or the results
 button for FEniCSx). It used the lead architect's sample sizes: **10 opens per dataset per path, not 20**, and
@@ -493,6 +512,22 @@ the last data request the open made, from Loki (v2: `RequestLogLine` end; RPC: t
   not found in the desktop's public lists, so it was not run.
 - The viewer opened in the default browser (Chrome), not Safari. Each tab was closed by URL
   (`http://127.0.0.1:<viewer port>/`), only the soak's own.
+
+**FEniCSx on the baseline sim, measured 2026-12-18 on 8.3.16.01.** Sim 326268289 is the simulation "bigger" in the
+lead architect's BioModel `movingboundary_cleavage_furrow`, app "Furrow 3D", whose math is "Copy of Furrow_generated".
+(In dev's save log the model's simulations are listed as `VCImage(...)`, which is why the key looked like an image
+before.) It was opened from the desktop's results button 10 times per path, in alternating blocks of 5, with
+`vcell.desktop.dataV2.viewerData` off (RPC D9) and on (v2 B1).
+
+| Path | opens | click to last data of the open, p50 / max | reads per open (server sum p50) |
+|---|---|---|---|
+| RPC D9 | 10 | 1,515 / 1,695 ms | 8 (7 ms) |
+| v2 B1 | 10 | **682 / 730 ms** | 8 (22 ms) |
+
+The 8 reads are `.zattrs` ×3, `mesh/Cyt.vtu` (1.4 MB), `Cyt/_coords` `.zarray` and chunk, `Cyt/Dex` `.zarray` and
+chunk. The open page re-reads `.zattrs` about every 11 s, which is excluded here. **B1 passes** (v2 about 0.45 × RPC),
+consistent with 2026-12-09's 74/92 ms against 357/416 ms for the mesh read. **B4 stays pending:** opening the viewer
+does not call it (scripted browser test or 5 manual probes).
 
 **To re-run** with the same harness, `LiveThinV2SoakMeasurementTest` (vcell-apiclient; how to run it, and its gate, are in the non-spatial design §7.3): items `chombo:113755016:0:DCResasco:14570623:S`, `chombo:103522094:0:DCResasco:14570623:L`, `mb:165035137:0:ZixiangLuo:160437509:S`, `mb:241783082:0:tutorial:2088465:L`. With `VCELL_API_TOKEN` it also calls RPC D23 and compares it with V1. **RPC D21 and D22 write VTU files into the results' storage directory** (§2), so the harness calls them, and compares them with V2 and V3, only when `VCELL_SOAK_RPC_VTU=1` is also set. Decide on that before running it against shared storage. The harness does not yet cover B1-B4 (FEniCSx); add them when a readable bundle is chosen.
 
@@ -539,6 +574,8 @@ Other risks:
   baseline installers ship with the field viewer and FEniCSx **on** (`RELEASING.md`; team decision 2026-12-07,
   superseding the 2026-12-05 decision to ship them off), so Jan 5 desktops call D9-D12 and D21-D23 in normal use. D5 (Chombo) is called by the Swing viewer whatever
   the flag. Jan 5 desktops must keep working, so all seven methods and Chombo `getMesh` **stay in the gate's live scope**; the gate configuration is unchanged.
+  _Superseded 2026-12-18 by plan D-26 (§5.1.2): RPC and its wire gate were removed; the desktop has
+  no switch; v2 on every site._
 - **Scratch cost.** Every `rest-data` pod regenerates a Chombo or MovingBoundary mesh on its first request (57 ms for
   8³; seconds for large meshes). This is bounded by the worker timeout and the cache. The Chombo VTU already in
   storage is not reused (thinnest choice). Reusing it is a later optimization.
@@ -599,6 +636,9 @@ in scope until the minimum version passes the baseline.
 _Recommendation was (a); not taken._
 
 _Decided 2026-12-06 (lead architect): VD-6, **not the recommendation**: option (b), and stronger. KEEP all seven VTU and bundle RPC methods (D9-D12, D21-D23) and Chombo `getMesh` (D5) in the RPC wire-compatibility gate's live scope (`docs/rpc-wire-compatibility.md`, `RpcWireConfig`) after the desktop switch. Jan 5 desktops must keep working. The gate configuration is unchanged._
+
+_Superseded 2026-12-18 by plan D-26 (§5.1.2): RPC and its wire gate were removed; the desktop has no
+switch; v2 on every site._
 
 ### 12.1 Amendments (2026-12-09)
 

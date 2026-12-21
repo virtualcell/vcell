@@ -36,15 +36,7 @@ public abstract interface VCMessage {
 
 	public boolean propertyExists(String propertyName);
 
-	public VCDestination getReplyTo();
-	
-	public String getCorrelationID();
-	
 	public String getMessageID();
-	
-//	public void setReplyTo(VCDestination destination);
-	
-	public void setCorrelationID(String correlationID);
 
 	public String show();
 

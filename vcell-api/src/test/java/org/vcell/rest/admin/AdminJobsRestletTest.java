@@ -87,7 +87,7 @@ public class AdminJobsRestletTest {
 		previousPrefix = System.getProperty(PropertyLoader.vcellServerPrefixV0);
 		System.setProperty(PropertyLoader.vcellServerPrefixV0, "/api/v0");
 		File scripts = Files.createTempDirectory("v0-scripts").toFile();
-		VCellApiApplication app = new VCellApiApplication(new FakeRestDatabaseService(), new FakeUserService(), null, null,
+		VCellApiApplication app = new VCellApiApplication(new FakeRestDatabaseService(), new FakeUserService(),
 				new FakeAdminService(), null, null, scripts);
 		app.setContext(new Context());
 		root = app.createInboundRoot();

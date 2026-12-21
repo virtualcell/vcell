@@ -12,6 +12,7 @@ so getting a live, drivable client takes one command instead of a rediscovered r
 | `doc-scaffold.py` | Turn a recording plus its captures into a VCell help-page skeleton (a Markdown page for `UserDocumentation/pages`). Writes the mechanical parts — ordered steps, image references — and leaves the prose to a person. |
 | `scenarios/recordings/` | Captured UI scripts. JSON, hand-editable, replayed by `replay.py`. |
 | `scenarios/tutorials/` | The vcell.org tutorial PDFs, as storylines and as scripts that rebuild them. See its [README](scenarios/tutorials/README.md). |
+| [`../desktop-soak/`](../desktop-soak/README.md) | The scripted soak of a release: scenarios that check the desktop against a site with queries (UI as JSON, REST, log timings), record timings per release, and leave a handoff where one fails. |
 
 ## Quick start
 
@@ -76,7 +77,7 @@ and the dialog in `blockedBy`. Answer it by dialog, not by label:
 bridge.sh setcell name=SpeciesTable 0 0 "1 bad name"    # -> pending, blockedBy c12 "Error" + message
 bridge.sh dialogs --compact                             # every open dialog: id, title, message, buttons
 bridge.sh answer c12 OK                                 # that dialog's OK, even if another has one too
-bridge.sh sysprop vcell.desktop.dataV2.nonSpatial false # flip a switch in place (negative control)
+bridge.sh sysprop vcell.fieldViewer.enabled false       # flip a switch in place (negative control)
 ```
 
 ## Addressing things
@@ -126,10 +127,24 @@ answer — `summary` reads `"12 stops, 0 issues"` when all is well. The issues i
 
 | kind | what it means | usual fix |
 |---|---|---|
-| `unreachable` | a showing, enabled control Tab never reaches (a radio button in a `ButtonGroup` counts as reached when Tab reaches another button of its group: Swing gives a group one Tab stop and moves between its buttons with the arrow keys) | `setFocusable(true)`, or it's inside a container that isn't |
+| `unreachable` | a showing, enabled control neither Tab nor Swing's own keys reach (listed below: a button group's arrow keys, a tool bar's, F8 for a split pane's arrows) | `setFocusable(true)`, or it's inside a container that isn't |
 | `out-of-order` | Tab jumps back up, or leftwards on the same line, judged by the two blocks the step moves between (the children of the stops' nearest common container, which is how Swing sorts): from the foot of one column to the head of the next is fine | Swing orders by **position**: line columns up (`GridBagConstraints.FIRST_LINE_START`), or give the container a focus traversal policy |
 | `hidden` | Tab stops on something not showing | hide the component rather than covering it |
 | `unnamed` | nothing for a screen reader to read | `setText`, `getAccessibleContext().setAccessibleName(...)`, or a `JLabel` with `setLabelFor(field)` |
+
+Some controls are reached by keys other than Tab, and `unreachable` counts them as reached, each
+only where the live component binds those keys:
+
+- **Radio buttons and toggle buttons in a `ButtonGroup`**: Swing (Java 11 and later) stops Tab only
+  on the group's selected button; the arrow keys move within a radio group.
+- **Tools in a `JToolBar`**: the tool bar binds the arrow keys to move between its tools.
+- **A split pane's one-touch arrows**: from inside the split pane, F8 gives its divider the focus,
+  then Home and End move it to either end and the arrow keys move it a few pixels. Unlike the
+  one-touch arrows, Home and End don't remember where the divider was: after Home, the arrows
+  have nowhere to restore to, so bring the side back with F8 and End or the arrow keys.
+
+These keys move real focus, so they can't be tried on a client in the background with `key`; the
+audit checks that the bindings are there instead.
 
 It works out the order from the window's `FocusTraversalPolicy`, so it needs no OS focus and
 works on a client behind other windows. Run it in **every state** a screen has (logged in and

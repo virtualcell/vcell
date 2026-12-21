@@ -126,6 +126,11 @@ public class ExportV2Runner {
         this.dataServer = server;
     }
 
+    /** For tests: whether the job waits in this pod's queue for a slot (the stale sweep then re-stamps it). */
+    boolean isQueuedForTesting(long id) {
+        return this.queued.contains(id);
+    }
+
     private ExportJobDBTopLevel db() {
         if (db == null) {
             synchronized (this) {

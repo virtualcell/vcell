@@ -1,28 +1,7 @@
 package org.vcell.api.client;
 
 import cbit.vcell.resource.ClientIdentification;
-import org.vcell.api.types.rpc.VCellApiRpcBody;
-import org.vcell.api.types.rpc.VCellApiRpcRequest;
-import com.google.gson.Gson;
 import com.nimbusds.oauth2.sdk.ParseException;
-import org.vcell.api.types.events.EventWrapper;
-import org.apache.http.*;
-import org.apache.http.client.ClientProtocolException;
-import org.apache.http.client.HttpResponseException;
-import org.apache.http.client.ResponseHandler;
-import org.apache.http.client.config.RequestConfig;
-import org.apache.http.client.methods.HttpGet;
-import org.apache.http.client.methods.HttpPost;
-import org.apache.http.client.protocol.HttpClientContext;
-import org.apache.http.conn.ssl.*;
-import org.apache.http.entity.ByteArrayEntity;
-import org.apache.http.entity.ContentType;
-import org.apache.http.entity.StringEntity;
-import org.apache.http.impl.client.CloseableHttpClient;
-import org.apache.http.impl.client.DefaultRedirectStrategy;
-import org.apache.http.impl.client.HttpClientBuilder;
-import org.apache.http.impl.client.HttpClients;
-import org.apache.http.util.EntityUtils;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.vcell.restclient.ApiClient;
@@ -32,9 +11,7 @@ import org.vcell.restclient.CustomObjectMapper;
 import org.vcell.restclient.api.*;
 import org.vcell.restclient.auth.InteractiveLogin;
 import org.vcell.restclient.auth.SystemBrowser;
-import org.vcell.restclient.model.AccesTokenRepresentationRecord;
 import org.vcell.restclient.model.UserIdentityJSONSafe;
-import org.vcell.api.types.utils.DTOModelTransformerV0;
 import org.vcell.util.UserCancelException;
 
 import java.io.*;
@@ -42,32 +19,18 @@ import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URL;
-import java.security.KeyManagementException;
-import java.security.KeyStoreException;
-import java.security.NoSuchAlgorithmException;
-import java.util.Arrays;
-import java.util.stream.Collectors;
-import java.util.zip.InflaterInputStream;
 
 /**
- * This example demonstrates the use of the {@link ResponseHandler} to simplify
- * the process of processing the HTTP response and releasing associated
- * resources.
+ * The desktop's client of the VCell API ({@code /api/v1} and {@code /api/v2}, through the generated client): sign-in,
+ * the signed-in and signed-out clients, and their watches. The desktop no longer speaks {@code /api/v0} (D-26).
  */
 public class VCellApiClient implements AutoCloseable {
 	
 	private static final Logger lg = LogManager.getLogger(VCellApiClient.class);
-	private final HttpHost httpHost;
-	private final String pathPrefix_v0;
 	private String username;
-	private final String clientID;
-	private CloseableHttpClient httpclient;
-	private HttpClientContext httpClientContext;
 	boolean bIgnoreCertProblems = true;
 	boolean bIgnoreHostMismatch = true;
 	boolean bSkipSSL = true;
-	private final static String DEFAULT_CLIENTID = "85133f8d-26f7-4247-8356-d175399fc2e6";
-	private final static int DATA_ACCESS_EXCEPTION_HTTP_CODE = 500;
 	private final URL quarkusURL;
 	private ApiClient apiClient = null;
 	/** Notices a signed-in session's lost sign-in on /api/v2 (a 401, a failed token refresh), once per sign-in. */
@@ -76,171 +39,26 @@ public class VCellApiClient implements AutoCloseable {
 	private final ClientTooOldWatch clientTooOldWatch = new ClientTooOldWatch();
 	private final CustomObjectMapper customObjectMapper = new CustomObjectMapper();
 
-	// Create a custom response handler
-	public static class VCellStringResponseHandler implements ResponseHandler<String> {
-
-		private final String methodCallString;
-		private final HttpGet httpget;
-		private final HttpPost httppost;
-		
-		public VCellStringResponseHandler(String methodCallString, HttpGet httpget) {
-			this.methodCallString = methodCallString;
-			this.httpget = httpget;
-			this.httppost = null;
-		}
-
-		public VCellStringResponseHandler(String methodCallString, HttpPost httppost) {
-			this.methodCallString = methodCallString;
-			this.httpget = null;
-			this.httppost = httppost;
-		}
-		
-		@Override
-		public String handleResponse(HttpResponse response) throws HttpResponseException, IOException {
-			int status = response.getStatusLine().getStatusCode();
-			if (status >= 200 && status < 300) {
-				HttpEntity entity = response.getEntity();
-				return entity != null ? EntityUtils.toString(entity) : null;
-			} else {
-				HttpEntity entity = response.getEntity();
-				String message = null;
-				try (BufferedReader reader = new BufferedReader(new InputStreamReader(entity.getContent()));){
-					message = reader.lines().collect(Collectors.joining());
-				}
-				final URI uri;
-				if (httpget!=null) {
-					uri = httpget.getURI();
-				}else {
-					uri = httppost.getURI();
-				}
-				lg.error(methodCallString+" ("+uri+") failed: response status: " + status + "\nreason: " + message);
-				throw new HttpResponseException(status, methodCallString+" failed: response status: " + status + "\nreason: " + message);
-			}
-		}
+	public VCellApiClient(String host, int port) {
+		this(host, port, false, false, false);
 	}
 
-	public VCellApiClient(String host, int port, String pathPrefix_v0) throws KeyManagementException, NoSuchAlgorithmException, KeyStoreException {
-		this(host, port, pathPrefix_v0, false, false, false);
-	}
-
-	public VCellApiClient(String host, int port, String pathPrefix_v0, boolean bSkipSSL, boolean bIgnoreCertProblems, boolean bIgnoreHostMismatch) throws NoSuchAlgorithmException, KeyStoreException, KeyManagementException {
-		this(host, port, pathPrefix_v0, host, port,
-				bSkipSSL, bIgnoreCertProblems, bIgnoreHostMismatch);
-	}
-
-	public VCellApiClient(String host, int port, String pathPrefix_v0,
-						  String quarkusHost, int quarkusPort,
-						  boolean bSkipSSL, boolean bIgnoreCertProblems, boolean bIgnoreHostMismatch) throws KeyManagementException, NoSuchAlgorithmException, KeyStoreException{
-		this.httpHost = new HttpHost(host,port,(bSkipSSL?"http":"https"));
-		this.pathPrefix_v0 = pathPrefix_v0;
-		this.clientID = DEFAULT_CLIENTID;
+	/** The API at {@code host:port} (its {@code /api/v1} and {@code /api/v2}), over HTTP with {@code bSkipSSL}. */
+	public VCellApiClient(String host, int port, boolean bSkipSSL, boolean bIgnoreCertProblems, boolean bIgnoreHostMismatch) {
 		this.bIgnoreCertProblems = bIgnoreCertProblems;
 		this.bIgnoreHostMismatch = bIgnoreHostMismatch;
 		this.bSkipSSL = bSkipSSL;
         try {
-            this.quarkusURL = new URL((bSkipSSL?"http":"https"), quarkusHost, quarkusPort, "");
+            this.quarkusURL = new URL((bSkipSSL?"http":"https"), host, port, "");
         } catch (MalformedURLException e) {
             throw new RuntimeException(e);
         }
-        initClient();
 	}
 
-	private void initClient() throws NoSuchAlgorithmException, KeyStoreException, KeyManagementException {
-
-		SSLContextBuilder builder = new SSLContextBuilder();
-		
-		if (bIgnoreCertProblems){
-			builder.loadTrustMaterial(null, new TrustSelfSignedStrategy());
-		}
-		SSLConnectionSocketFactory sslsf = null;
-
-		if (bIgnoreHostMismatch){
-			X509HostnameVerifier hostNameVerifier = new AllowAllHostnameVerifier();
-			sslsf = new SSLConnectionSocketFactory(builder.build(),hostNameVerifier);
-		}else{
-			sslsf = new SSLConnectionSocketFactory(builder.build());
-		}
-
-		HttpClientBuilder httpClientBuilder = HttpClients.custom();
-		try {
-			HttpHost proxy = null;
-			if(System.getProperty("http.proxyHost") != null && System.getProperty("http.proxyPort") != null){
-//				System.getProperty(NetworkProxyUtils.PROXY_HTTP_HOST);
-				proxy = new HttpHost(System.getProperty("http.proxyHost"), Integer.parseUnsignedInt(System.getProperty("http.proxyPort")), "http");
-			}else if(System.getProperty("socksProxyHost") != null && System.getProperty("socksProxyPort") != null){
-//				System.getProperty(NetworkProxyUtils.PROXY_SOCKS_HOST);
-				proxy = new HttpHost(System.getProperty("socksProxyHost"), Integer.parseUnsignedInt(System.getProperty("socksProxyPort")), "socks");
-			}
-			this.proxy = proxy;
-			if(proxy != null){
-				RequestConfig config = RequestConfig.custom().setProxy(proxy).build();
-				httpClientBuilder.setDefaultRequestConfig(config);
-			}
-		} catch (Exception e) {
-			e.printStackTrace();
-			//continue, try connections anyway 
-		}
-
-		if (!bSkipSSL){
-			httpClientBuilder.setSSLSocketFactory(sslsf);
-		}
-		httpclient = httpClientBuilder.setRedirectStrategy(new DefaultRedirectStrategy())
-				.setDefaultHeaders(ClientIdentification.apacheHeaders())
-				.build();
-		httpClientContext = HttpClientContext.create();
-	}
-	
-	public void close() throws IOException {
-		if (httpclient!=null){
-			httpclient.close();
-		}
+	/** Nothing to release: the generated clients' HTTP client is shared and lives as long as the application. */
+	public void close() {
 	}
 
-	private String getApiUrlPrefix() {
-		final String scheme = httpHost.getSchemeName();
-		if (httpHost.getPort() != 443) {
-			return scheme+"://"+httpHost.getHostName()+":"+httpHost.getPort()+this.pathPrefix_v0;
-		}else{
-			return scheme+"://"+httpHost.getHostName()+this.pathPrefix_v0;
-		}
-	}
-	
-	public EventWrapper[] getEvents(long beginTimestamp) throws IOException {
-		return getEvents(beginTimestamp, null);
-	}
-
-	/** The HTTP proxy of the v0 client, if one is configured. */
-	private HttpHost proxy = null;
-
-	/**
-	 * v0 {@code /events} after {@code beginTimestamp}; with a timeout, the request (connecting and each read) gives up
-	 * after it (the events switch's on-demand reads must not hang the RPCs waiting to register).
-	 */
-	public EventWrapper[] getEvents(long beginTimestamp, java.time.Duration timeout) throws IOException {
-		  
-		HttpGet httpget = new HttpGet(getApiUrlPrefix()+"/events?beginTimestamp="+beginTimestamp);
-		if (timeout != null) {
-			int millis = (int) Math.min(Integer.MAX_VALUE, timeout.toMillis());
-			httpget.setConfig(RequestConfig.custom().setProxy(proxy).setConnectTimeout(millis)
-					.setConnectionRequestTimeout(millis).setSocketTimeout(millis).build());
-		}
-		httpget.addHeader("Authorization","Bearer "+legacyToken());
-
-		if (lg.isInfoEnabled()) {
-			lg.info("Executing request to retrieve user events " + httpget.getRequestLine());
-		}
-
-		String responseBody = httpclient.execute(httpget, new VCellStringResponseHandler("getEvents()", httpget), httpClientContext);
-		String eventWrappersJson = responseBody;
-		if (lg.isInfoEnabled()) {
-			lg.info("returned: "+toStringTruncated(eventWrappersJson));
-		}
-
-		Gson gson = new Gson();
-		EventWrapper[] eventWrappers = gson.fromJson(eventWrappersJson,EventWrapper[].class);
-		return eventWrappers;
-	}
-	
 	public void createDefaultQuarkusClient(boolean bIgnoreCertProblems){
 		apiClient = new org.vcell.restclient.SharedHttpClientApiClient(){{
 			// always, not only for insecure certs: the builder also carries the HTTP/1.1
@@ -561,221 +379,4 @@ public class VCellApiClient implements AutoCloseable {
 		}
 		return mapped != null;
 	}
-
-	/** Whether the legacy token is requested only when an RPC or v0 /events read needs it (identity switch on). */
-	private volatile boolean legacyTokenOnDemand = false;
-
-	/**
-	 * The identity switch on, at connect (IdentityV2, G9): the connection's user came from {@code users/me}, so the
-	 * legacy token is not requested now; the first RPC or v0 {@code /events} read of this connection requests it. Any
-	 * token of an earlier connection is dropped.
-	 */
-	public void requestLegacyTokenWhenNeeded() {
-		synchronized (legacyTokenLock) {
-			httpClientContext = HttpClientContext.create();
-			legacyTokenOnDemand = true;
-			lastLegacyTokenFailureNanos = null;
-		}
-	}
-
-	/**
-	 * Serializes the on-demand legacy token request (several RPC threads make one request). Its own lock, not this
-	 * client's: the sign-in methods synchronized on the client run on the Swing thread and must not wait for it.
-	 */
-	private final Object legacyTokenLock = new Object();
-	/** How long the on-demand legacy token request waits for its answer. */
-	static final java.time.Duration LEGACY_TOKEN_TIMEOUT = java.time.Duration.ofSeconds(30);
-	/** After a failed on-demand request, how long requests fail at once instead of asking again. */
-	static final java.time.Duration LEGACY_TOKEN_RETRY_AFTER = java.time.Duration.ofSeconds(60);
-	/** When the last on-demand request failed (monotonic); null if it did not. Guarded by legacyTokenLock. */
-	private Long lastLegacyTokenFailureNanos = null;
-
-	/**
-	 * The identity switch with the events switch off: the v0 /events poll needs the token within seconds, so it is
-	 * requested at connect, and a failure fails the connect (and the reconnector backs off) as before.
-	 */
-	public void requestLegacyTokenNow() throws IOException {
-		legacyToken();
-	}
-
-	/** The legacy token for /api/v0: this connection's, requested now if it is requested on demand and not yet held. */
-	private String legacyToken() throws IOException {
-		if (!legacyTokenOnDemand) {
-			return httpClientContext.getUserToken(String.class);   // the identity switch off: as before
-		}
-		synchronized (legacyTokenLock) {
-			String token = httpClientContext.getUserToken(String.class);
-			if (token != null) {
-				return token;
-			}
-			long now = System.nanoTime();
-			if (lastLegacyTokenFailureNanos != null && now - lastLegacyTokenFailureNanos < LEGACY_TOKEN_RETRY_AFTER.toNanos()) {
-				throw new IOException("the legacy token for /api/v0 could not be requested a moment ago; asking again in "
-						+ LEGACY_TOKEN_RETRY_AFTER.toSeconds() + " s");
-			}
-			try {
-				AccesTokenRepresentationRecord record =
-						new UsersResourceApi(withReadTimeout(apiClient, LEGACY_TOKEN_TIMEOUT)).getLegacyApiToken();
-				HttpClientContext context = HttpClientContext.create();
-				context.setUserToken(record.getToken());
-				httpClientContext = context;
-				lastLegacyTokenFailureNanos = null;
-				return record.getToken();
-			} catch (ApiException | RuntimeException e) {
-				if (Thread.currentThread().isInterrupted() || e.getCause() instanceof InterruptedException) {
-					// cancelled here (a progress dialog's Cancel, a poll stopped), not a failed request: no back-off
-					Thread.currentThread().interrupt();
-				} else {
-					lastLegacyTokenFailureNanos = now;
-				}
-				throw new IOException("the legacy token for /api/v0 could not be requested ("
-						+ (e instanceof ApiException a ? "HTTP " + a.getCode() : e.getMessage()) + ")", e);
-			}
-		}
-	}
-
-	public AccesTokenRepresentationRecord getLegacyToken() throws ApiException {
-		UsersResourceApi usersResourceApi = new UsersResourceApi(apiClient);
-		AccesTokenRepresentationRecord accesTokenRepresentationRecord = usersResourceApi.getLegacyApiToken();
-
-		// Add AuthCache to the execution context
-		httpClientContext = HttpClientContext.create();
-		httpClientContext.setUserToken(accesTokenRepresentationRecord.getToken());
-
-		return accesTokenRepresentationRecord;
-	}
-
-	
-
-
-	public Serializable sendRpcMessage(VCellApiRpcBody.RpcDestination rpcDestination, VCellApiRpcRequest rpcRequest, boolean returnRequired, int timeoutMS, String[] specialProperties, Object[] specialValues) throws ClientProtocolException, IOException {
-		HttpPost httppost = new HttpPost(getApiUrlPrefix()+"/rpc");
-		VCellApiRpcBody vcellapiRpcBody = new VCellApiRpcBody(rpcDestination, rpcRequest, returnRequired, timeoutMS, specialProperties, specialValues);
-		byte[] compressedSerializedRpcBody = null;
-		try {
-			compressedSerializedRpcBody = DTOModelTransformerV0.toCompressedSerialized(vcellapiRpcBody);
-		} catch (IOException e2) {
-			e2.printStackTrace();
-			throw new RuntimeException("vcellapi rpc failure serializing request body, method="+rpcRequest.methodName+": "+e2.getMessage(),e2);
-		}
-		ByteArrayEntity input = new ByteArrayEntity(compressedSerializedRpcBody);
-		input.setContentType(ContentType.APPLICATION_OCTET_STREAM.getMimeType());
-		httppost.setEntity(input);
-		httppost.addHeader("username", rpcRequest.username);
-		httppost.addHeader("destination", rpcRequest.rpcDestination.name());
-		httppost.addHeader("method", rpcRequest.methodName);
-		httppost.addHeader("returnRequired", Boolean.toString(returnRequired));
-		httppost.addHeader("timeoutMS", Integer.toString(timeoutMS));
-		httppost.addHeader("compressed", "zip");
-		httppost.addHeader("class",VCellApiRpcBody.class.getCanonicalName());
-		httppost.addHeader("Authorization", "Bearer "+legacyToken());
-		if (specialProperties!=null) {
-			httppost.addHeader("specialProperties", Arrays.asList(specialProperties).toString());
-		}
-	
-		if (lg.isInfoEnabled()) {
-			lg.info("Executing request to submit rpc call " + httppost.getRequestLine());
-		}
-
-		ResponseHandler<Serializable> handler = new ResponseHandler<Serializable>() {
-
-			public Serializable handleResponse(final HttpResponse response) throws ClientProtocolException, IOException {
-				int status = response.getStatusLine().getStatusCode();
-				if (lg.isInfoEnabled()) {
-					lg.info("in rpc response handler, status="+status);
-				}
-				if (status == 200) {
-					HttpEntity entity = response.getEntity();
-					try {
-						ByteArrayOutputStream byteArrayOutputStream = new ByteArrayOutputStream();
-						entity.writeTo(byteArrayOutputStream);
-						byte[] returnValueBytes = byteArrayOutputStream.toByteArray();
-						Serializable returnValue = fromCompressedSerialized(returnValueBytes);
-						if (returnRequired) {
-							if (returnValue instanceof Exception){
-								Exception e = (Exception)returnValue;
-								e.printStackTrace();
-								lg.error("vcellapi rpc failure, method="+rpcRequest.methodName+": "+e.getMessage(),e);
-								throw new ClientProtocolException("vcellapi rpc failure, method="+rpcRequest.methodName+": "+e.getMessage(),e);
-							} else {
-								if (lg.isInfoEnabled()) {
-									lg.info("returning normally from rpc response handler ("+toStringTruncated(returnValue)+")");
-								}
-								return returnValue;
-							}
-						} else {
-							if (lg.isInfoEnabled()) {
-								lg.info("returning null from rpc response handler (returnRequired==false)");
-							}
-							return null;
-						}
-					} catch (ClassNotFoundException | IllegalStateException e1) {
-						e1.printStackTrace();
-						lg.error("vcellapi rpc failure deserializing return value, method="+rpcRequest.methodName+": "+e1.getMessage(),e1);
-						throw new RuntimeException("vcellapi rpc failure deserializing return value, method="+rpcRequest.methodName+": "+e1.getMessage(),e1);
-					}
-					
-				} else {
-					return throwExceptionWithCause(response.getEntity(), rpcDestination.toString(), rpcRequest.methodName, status);
-				}
-			}
-
-		};
-		Serializable returnedValue = httpclient.execute(httppost,handler,httpClientContext);
-		if (lg.isInfoEnabled()) {
-			lg.info("returned from vcellapi rpc method="+rpcDestination+":"+rpcRequest.methodName+"()");
-		}
-		return returnedValue;
-	}
-	
-	private static String toStringTruncated(Object obj) {
-		return toStringTruncated(obj, 30);
-	}
-
-	private static String toStringTruncated(Object obj, int maxlength) {
-		if (obj == null) {
-			return "null";
-		}
-		String str = obj.toString();
-		if (str.length() <= maxlength) {
-			return str;
-		}else {
-			return str.substring(0, maxlength-4)+"...";
-		}
-	}
-
-
-	
-	public static Serializable fromCompressedSerialized(byte[] objData) throws ClassNotFoundException, java.io.IOException {
-		java.io.ByteArrayInputStream bis = new java.io.ByteArrayInputStream(objData);
-		InflaterInputStream iis = new InflaterInputStream(bis);
-		java.io.ObjectInputStream ois = new java.io.ObjectInputStream(iis);
-		Serializable cacheClone = (Serializable) ois.readObject();
-		ois.close();
-		bis.close();
-		return cacheClone;
-	}
-
-	public static Serializable throwExceptionWithCause(HttpEntity entity,String rpcDestinationStr,String rpcRequestMethodName,int status) throws IOException, ClientProtocolException {
-//		HttpEntity entity = response.getEntity();
-		Serializable returnValue = null;
-		ByteArrayOutputStream byteArrayOutputStream = new ByteArrayOutputStream();
-		entity.writeTo(byteArrayOutputStream);
-		byte[] returnValueBytes = byteArrayOutputStream.toByteArray();
-		try {
-			returnValue = fromCompressedSerialized(returnValueBytes);
-		} catch (Exception e) {
-			//ignore, later code will read response as plain text if necessary
-		}
-		if(returnValue instanceof Exception) {//e.g.ServerRejectedSaveException
-			throw new ClientProtocolException(((Exception)returnValue).getMessage(),(Exception)returnValue);
-		}
-		String message = null;
-		try (BufferedReader reader = new BufferedReader(new InputStreamReader(new ByteArrayInputStream(returnValueBytes)));){
-			message = reader.lines().collect(Collectors.joining());
-		}
-		lg.error("RPC method "+rpcDestinationStr+":"+rpcRequestMethodName+"() failed: response status: " + status + "\nreason: " + message);
-		throw new ClientProtocolException("RPC method "+rpcDestinationStr+":"+rpcRequestMethodName+"() failed: response status: " + status + "\nreason: " + message,(returnValue instanceof Exception?(Exception)returnValue:null));
-	}
-	
 }

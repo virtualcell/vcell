@@ -1,12 +1,8 @@
 package org.vcell.rest.auth;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.io.ByteArrayInputStream;
 import java.io.File;
-import java.io.Serializable;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -24,9 +20,6 @@ import org.junit.jupiter.api.Test;
 import org.restlet.Component;
 import org.restlet.Server;
 import org.restlet.data.Protocol;
-import org.vcell.api.types.rpc.VCellApiRpcBody;
-import org.vcell.api.types.rpc.VCellApiRpcRequest;
-import org.vcell.api.types.utils.DTOModelTransformerV0;
 import org.vcell.rest.UserService;
 import org.vcell.rest.VCellApiApplication;
 import org.vcell.rest.common.OverrideRepresentation;
@@ -38,13 +31,11 @@ import org.vcell.util.document.User;
 
 import cbit.vcell.modeldb.ApiAccessToken;
 import cbit.vcell.resource.PropertyLoader;
-import cbit.vcell.server.SimulationStatus;
 
 /**
  * The guest's read-only rule over real HTTP, through the whole v0 application as deployed (a Restlet component and
- * server, the application's own services, then the authenticators, the central check, the router): an allowlisted RPC
- * call from the guest succeeds, and a method override through Restlet's tunnel service cannot turn a guest's request
- * into a write.
+ * server, the application's own services, then the authenticators, the central check, the router): a method override
+ * through Restlet's tunnel service cannot turn a guest's request into a write.
  */
 @Tag("Fast")
 public class GuestReadOnlyHttpTest {
@@ -73,12 +64,6 @@ public class GuestReadOnlyHttpTest {
 
 	private final class FakeRestDatabaseService extends RestDatabaseService {
 		@Override
-		public SimulationStatus[] getSimulationStatus(KeyValue[] simulationKeys, User user) {
-			calls.add("getSimulationStatus:" + user.getName() + ":" + simulationKeys.length);
-			return new SimulationStatus[0];
-		}
-
-		@Override
 		public SimulationSaveResponse saveSimulation(BiomodelSimulationSaveServerResource resource, User user, List<OverrideRepresentation> overrides) throws ObjectNotFoundException {
 			calls.add("saveSimulation:" + user.getName());
 			throw new ObjectNotFoundException("test double");
@@ -92,7 +77,7 @@ public class GuestReadOnlyHttpTest {
 		File scripts = Files.createTempDirectory("v0-scripts").toFile();
 		component = new Component();
 		Server server = component.getServers().add(Protocol.HTTP, 0);
-		VCellApiApplication app = new VCellApiApplication(new FakeRestDatabaseService(), new FakeUserService(), null, null, null, null, null, scripts);
+		VCellApiApplication app = new VCellApiApplication(new FakeRestDatabaseService(), new FakeUserService(), null, null, null, scripts);
 		component.getDefaultHost().attach(app);
 		component.start();
 		base = "http://localhost:" + server.getActualPort();
@@ -106,42 +91,6 @@ public class GuestReadOnlyHttpTest {
 		} else {
 			System.setProperty(PropertyLoader.vcellServerPrefixV0, previousPrefix);
 		}
-	}
-
-	private HttpResponse<byte[]> rpc(String token, String method, Object[] args) throws Exception {
-		VCellApiRpcRequest request = new VCellApiRpcRequest(User.VCELL_GUEST_NAME, VCellApiRpcBody.RpcDestination.DbRequestQueue, method, args);
-		byte[] body = DTOModelTransformerV0.toCompressedSerialized(new VCellApiRpcBody(VCellApiRpcBody.RpcDestination.DbRequestQueue,
-				request, true, 10_000, null, null));
-		return http.send(HttpRequest.newBuilder(URI.create(base + "/api/v0/rpc"))
-						.header("Authorization", "Bearer " + token)
-						.header("Destination", VCellApiRpcBody.RpcDestination.DbRequestQueue.name())
-						.header("Method", method)
-						.header("ReturnRequired", "true")
-						.header("TimeoutMS", "10000")
-						.header("Compressed", "zip")
-						.header("Class", VCellApiRpcBody.class.getCanonicalName())
-						.POST(HttpRequest.BodyPublishers.ofByteArray(body)).build(),
-				HttpResponse.BodyHandlers.ofByteArray());
-	}
-
-	/** An allowlisted RPC call from the guest passes the central check and the allowlist, and is answered. */
-	@Test
-	public void theGuestsAllowlistedRpcCallSucceeds() throws Exception {
-		KeyValue[] simKeys = {new KeyValue("200"), new KeyValue("201")};
-		HttpResponse<byte[]> response = rpc(GUEST_TOKEN, "getSimulationStatus", new Object[]{User.VCELL_GUEST, simKeys});
-		assertEquals(200, response.statusCode(), new String(response.body()));
-		Serializable result = DTOModelTransformerV0.fromCompressedSerialized(new ByteArrayInputStream(response.body()));
-		assertArrayEquals(new SimulationStatus[0], (SimulationStatus[]) result);
-		assertEquals(List.of("getSimulationStatus:" + User.VCELL_GUEST_NAME + ":2"), calls);
-	}
-
-	/** A guest's RPC call to a method outside the allowlist is refused before its body is read. */
-	@Test
-	public void theGuestsOtherRpcCallsAreRefused() throws Exception {
-		HttpResponse<byte[]> response = rpc(GUEST_TOKEN, "saveBioModel", new Object[]{User.VCELL_GUEST});
-		assertEquals(500, response.statusCode());
-		assertTrue(new String(response.body()).contains(User.VCELL_GUEST_NAME + " not allowed"), new String(response.body()));
-		assertEquals(List.of(), calls);
 	}
 
 	private HttpResponse<String> send(String method, String pathAndQuery, String token, String overrideHeader) throws Exception {

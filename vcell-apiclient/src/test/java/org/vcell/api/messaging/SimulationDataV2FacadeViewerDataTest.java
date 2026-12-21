@@ -49,10 +49,9 @@ import cbit.vcell.solvers.CartesianMeshChombo;
 
 /**
  * The 3D viewer data group of the desktop's results facade (docs/api-v2-3d-viewer-data-design.md §8 item 4): against
- * fakes of the v2 client and of RPC, each of D9-D12, D21-D23 and Chombo's D5 goes to RPC with the group switch off (the
- * default) and to its v2 endpoint with it on, with RPC's semantics where v2 answers differently: {@code 404} and
+ * a fake of the v2 client, each of D9-D12, D21-D23 and Chombo's D5 goes to its v2 endpoint, with RPC's semantics where v2 answers differently: {@code 404} and
  * {@code 400 unsupported-format} of a bundle file are RPC's {@code null}, a non-empty {@code OutputContext} is refused
- * before any request, a time not in the dataset is RPC's message. Failures never go to RPC (D-25). The equality with
+ * before any request, a time not in the dataset is RPC's message. Failures are reported (D-25). The equality with
  * {@code DataServerImpl} on the repository's fixtures is vcell-rest's {@code DesktopViewerDataFacadeEquivalenceTest}.
  */
 @Tag("Fast")
@@ -63,60 +62,6 @@ public class SimulationDataV2FacadeViewerDataTest {
     static final OutputContext NONE = new OutputContext(new AnnotatedFunction[0]);
     static final VtuVarInfo VAR = new VtuVarInfo("C", "C", "subdomain1", null, null, VtuVarInfo.DataType.CellData, false);
     static final Path CHOMBO_MESH = Path.of("../vcell-core/src/test/resources/org/vcell/vis/chombo/SimID_104116603_0_.mesh.hdf5");
-
-    /** RPC, recording each call, answering fixed values. */
-    static final class Rpc extends SimulationDataV2FacadeTest.FakeRpc {
-        final List<String> calls3d = new ArrayList<>();
-        final VtuVarInfo[] infos = {VAR};
-        final VtuFileContainer meshes = new VtuFileContainer();
-        final double[] values = {7};
-        final byte[] file = {1, 2};
-        final byte[][] files = {{3}};
-        final FenicsSamples samples = new FenicsSamples(new int[]{0}, new double[][][]{{{1}}}, new boolean[][]{{true}});
-
-        @Override
-        public VtuVarInfo[] getVtuVarInfos(OutputContext oc, VCDataIdentifier id) {
-            calls3d.add("getVtuVarInfos");
-            return infos;
-        }
-
-        @Override
-        public VtuFileContainer getEmptyVtuMeshFiles(VCDataIdentifier id, int timeIndex) {
-            calls3d.add("getEmptyVtuMeshFiles");
-            return meshes;
-        }
-
-        @Override
-        public double[] getVtuMeshData(OutputContext oc, VCDataIdentifier id, VtuVarInfo variable, double time) {
-            calls3d.add("getVtuMeshData");
-            return values;
-        }
-
-        @Override
-        public byte[] getFenicsBundleFile(VCDataIdentifier id, String relativePath) {
-            calls3d.add("getFenicsBundleFile");
-            return file;
-        }
-
-        @Override
-        public byte[][] getFenicsBundleFiles(VCDataIdentifier id, String[] relativePaths) {
-            calls3d.add("getFenicsBundleFiles");
-            return files;
-        }
-
-        @Override
-        public FenicsSamples getFenicsBundleSamples(VCDataIdentifier id, String[] arrayPaths, int[] indices, int[] rows) {
-            calls3d.add("getFenicsBundleSamples");
-            return samples;
-        }
-
-        @Override
-        public FenicsLocatedSamples getFenicsBundleLocatedSamples(VCDataIdentifier id, String meshPath, String coordsPath,
-                                                                  String[] arrayPaths, double[] points, boolean snap, int[] rows) {
-            calls3d.add("getFenicsBundleLocatedSamples");
-            return null;
-        }
-    }
 
     /** The v2 client: info and the 3D viewer data endpoints, each request recorded, each answered by its function. */
     static final class V2 extends SimulationDataV2FacadeTest.FakeV2 {
@@ -197,13 +142,11 @@ public class SimulationDataV2FacadeViewerDataTest {
         }
     }
 
-    final Rpc rpc = new Rpc();
     final V2 v2 = new V2();
     final AtomicLong now = new AtomicLong(1_000_000);
-    boolean viewerData = true;
 
     SimulationDataV2Facade facade() {
-        return new SimulationDataV2Facade(rpc, v2, () -> true, () -> true, () -> viewerData, now::get);
+        return new SimulationDataV2Facade(v2, () -> true, now::get);
     }
 
     static DatasetInfo info(ResultsFormat format) {
@@ -217,82 +160,33 @@ public class SimulationDataV2FacadeViewerDataTest {
         return new ApiException(400, "HTTP 400", null, body);
     }
 
-    // ------------------------------------------------------------------ the switch
+    // ------------------------------------------------------------------ Chombo's D5
 
+    /** Lead architect, 2026-12-09: a Chombo mesh is M1 (signed-out desktops, 8.1's D5). */
     @Test
-    public void theGroupSwitchIsOffByDefault() throws Exception {
-        String previous = System.getProperty(SimulationDataV2Facade.VIEWER_DATA_PROPERTY);
-        try {
-            System.clearProperty(SimulationDataV2Facade.VIEWER_DATA_PROPERTY);
-            SimulationDataV2Facade f = new SimulationDataV2Facade(rpc, v2);
-            assertDoesNotReachV2(f);
-            System.setProperty(SimulationDataV2Facade.VIEWER_DATA_PROPERTY, "true");
-            v2.vtu = r -> SimulationDataV2FacadeTest.Reply.ok(VtuMapper.toDto("rv", new VtuVarInfo[]{VAR}), null);
-            f.getVtuVarInfos(NONE, ID);
-            assertEquals(List.of("vtu/variables 123/2"), v2.requests3d, "read on each call: on once the property is");
-        } finally {
-            if (previous == null) {
-                System.clearProperty(SimulationDataV2Facade.VIEWER_DATA_PROPERTY);
-            } else {
-                System.setProperty(SimulationDataV2Facade.VIEWER_DATA_PROPERTY, previous);
-            }
-        }
-    }
-
-    @Test
-    public void withTheSwitchOffEveryMethodIsRpc() throws Exception {
-        viewerData = false;
-        assertDoesNotReachV2(facade());
-    }
-
-    private void assertDoesNotReachV2(SimulationDataV2Facade f) {
-        try {
-            assertSame(rpc.infos, f.getVtuVarInfos(NONE, ID));
-            assertSame(rpc.meshes, f.getEmptyVtuMeshFiles(ID, 0));
-            assertSame(rpc.values, f.getVtuMeshData(NONE, ID, VAR, 0.5));
-            assertSame(rpc.file, f.getFenicsBundleFile(ID, ".zattrs"));
-            assertSame(rpc.files, f.getFenicsBundleFiles(ID, new String[]{".zattrs"}));
-            assertSame(rpc.samples, f.getFenicsBundleSamples(ID, new String[]{"a"}, new int[]{0}, new int[]{0}));
-            f.getFenicsBundleLocatedSamples(ID, "m.vtu", "c", new String[0], new double[3], false, new int[]{0});
-        } catch (DataAccessException e) {
-            throw new AssertionError(e);
-        }
-        assertEquals(List.of("getVtuVarInfos", "getEmptyVtuMeshFiles", "getVtuMeshData", "getFenicsBundleFile",
-                "getFenicsBundleFiles", "getFenicsBundleSamples", "getFenicsBundleLocatedSamples"), rpc.calls3d);
-        assertEquals(List.of(), v2.requests3d, "no 3D viewer data request");
-    }
-
-    // ------------------------------------------------------------------ Chombo's D5, outside the group
-
-    /** Lead architect, 2026-12-09: a Chombo mesh is M1 whatever the group switch says (signed-out desktops, 8.1's D5). */
-    @Test
-    public void withTheGroupSwitchOffAChomboMeshIsStillM1() throws Exception {
+    public void aChomboMeshIsM1() throws Exception {
         byte[] file = Files.readAllBytes(CHOMBO_MESH);
-        viewerData = false;
         SimulationDataV2Facade f = facade();
         v2.info = req -> SimulationDataV2FacadeTest.Reply.ok(info(ResultsFormat.CHOMBO), "\"i\"");
         v2.chombo = r -> SimulationDataV2FacadeTest.Reply.ok(file, "\"m1\"");
         assertTrue(f.getMesh(ID) instanceof CartesianMeshChombo);
         assertEquals(List.of("chombo-file 123/2/0"), v2.requests3d);
-        assertEquals(List.of(), rpc.calls, "no RPC getMesh");
-        // ... while the group's own methods stay on RPC
-        f.getVtuVarInfos(NONE, ID);
-        assertEquals(List.of("getVtuVarInfos"), rpc.calls3d);
-        assertEquals(List.of("chombo-file 123/2/0"), v2.requests3d);
     }
 
-    /** Negative control: the master switch {@value SimulationDataV2Facade#SWITCH_PROPERTY} still sends it to RPC. */
+    /** Other identifiers and field data are refused, before any request. */
     @Test
-    public void withTheMasterSwitchOffAChomboMeshIsRpcs() throws Exception {
-        for (boolean group : new boolean[]{true, false}) {
-            Rpc r = new Rpc();
-            V2 c = new V2();
-            c.info = req -> SimulationDataV2FacadeTest.Reply.ok(info(ResultsFormat.CHOMBO), "\"i\"");
-            new SimulationDataV2Facade(r, c, () -> true, () -> false, () -> group, now::get).getMesh(ID);
-            assertEquals(List.of("getMesh"), r.calls, "group switch " + group);
-            assertEquals(List.of(), c.requests, "no description asked for");
-            assertEquals(List.of(), c.requests3d, "no chombo-file");
-        }
+    public void otherIdentifiersAndFieldDataAreRefused() {
+        SimulationDataV2Facade f = facade();
+        VCDataIdentifier merged = new cbit.vcell.simdata.MergedDataInfo(SimulationDataV2FacadeTest.OWNER,
+                new VCDataIdentifier[]{ID}, new String[]{"a"});
+        DataAccessException e = org.junit.jupiter.api.Assertions.assertThrows(DataAccessException.class,
+                () -> f.getVtuVarInfos(NONE, merged));
+        assertEquals(SimulationDataV2Facade.refusedIdentifier(merged), e.getMessage());
+        DataAccessException fd = org.junit.jupiter.api.Assertions.assertThrows(DataAccessException.class,
+                () -> f.getFenicsBundleFile(SimulationDataV2FacadeTest.FD, ".zattrs"));
+        assertEquals(SimulationDataV2Facade.FIELD_DATA_VIEWER_DATA_REFUSED, fd.getMessage());
+        assertEquals(List.of(), v2.requests);
+        assertEquals(List.of(), v2.requests3d);
     }
 
     // ------------------------------------------------------------------ VTU (V1-V3)
@@ -324,7 +218,6 @@ public class SimulationDataV2FacadeViewerDataTest {
         assertArrayEquals(stored, values, "Chombo's sentinel, missing on the wire, filled back as RPC answered it");
         assertEquals(List.of("vtu/variables 123/2", "vtu/meshes 123/2@1", "vtu/field-values 123/2 C@subdomain1@1"),
                 v2.requests3d, "the time is its index in info.times");
-        assertEquals(List.of(), rpc.calls3d);
     }
 
     @Test
@@ -335,7 +228,6 @@ public class SimulationDataV2FacadeViewerDataTest {
         assertThrows(DataAccessException.class, () -> f.getVtuVarInfos(withFunction, ID));
         assertThrows(DataAccessException.class, () -> f.getVtuMeshData(withFunction, ID, VAR, 0.5));
         assertEquals(List.of(), v2.requests3d);
-        assertEquals(List.of(), rpc.calls3d, "not RPC either (D-25)");
         // a null OutputContext is empty
         v2.vtu = r -> SimulationDataV2FacadeTest.Reply.ok(VtuMapper.toDto("rv", new VtuVarInfo[]{VAR}), null);
         f.getVtuVarInfos(null, ID);
@@ -367,7 +259,6 @@ public class SimulationDataV2FacadeViewerDataTest {
                 stored, new java.util.BitSet(), 1 << 20)), null);
         DataAccessException e = assertThrows(DataAccessException.class, () -> f.getVtuMeshData(NONE, ID, VAR, 0.5));
         assertTrue(e.getMessage().contains("changed while reading"), e.getMessage());
-        assertEquals(List.of(), rpc.calls3d);
     }
 
     /**
@@ -389,7 +280,6 @@ public class SimulationDataV2FacadeViewerDataTest {
         assertTrue(e.getMessage().contains("calls vcRegionVolume(), which is not evaluated on Chombo VTU meshes"), e.getMessage());
         assertTrue(e.getMessage().startsWith("Reading C of "), e.getMessage());
         assertFalse(e.getMessage().toLowerCase(java.util.Locale.ROOT).contains("internal"), e.getMessage());
-        assertEquals(List.of(), rpc.calls3d, "never RPC");
     }
 
     @Test
@@ -403,7 +293,6 @@ public class SimulationDataV2FacadeViewerDataTest {
             assertThrows(DataAccessException.class, () -> f.getVtuMeshData(NONE, ID, VAR, 0.5));
             assertFalse(e instanceof ObjectNotFoundException, failure.getCode() + "");
         }
-        assertEquals(List.of(), rpc.calls3d);
     }
 
     // ------------------------------------------------------------------ FEniCSx bundles (B1-B4)
@@ -428,7 +317,6 @@ public class SimulationDataV2FacadeViewerDataTest {
         assertNull(f.getFenicsBundleFile(ID, ".zattrs"));
         v2.bundle = r -> SimulationDataV2FacadeTest.Reply.fail(unsupportedFormat());
         assertNull(f.getFenicsBundleFile(ID, ".zattrs"));
-        assertEquals(List.of(), rpc.calls3d);
     }
 
     @Test
@@ -438,7 +326,7 @@ public class SimulationDataV2FacadeViewerDataTest {
                 : SimulationDataV2FacadeTest.Reply.fail(unsupportedFormat());
         assertNull(f.getFenicsBundleFile(ID, "cyto/u/4.0"), "no bundle by the time B2 asked: RPC's null");
         // without Arrow, B1 still reads a file; a 404 cannot be confirmed, so it fails as the other Arrow reads do
-        SimulationDataV2Facade noArrow = new SimulationDataV2Facade(rpc, v2, () -> false, () -> true, () -> true, now::get);
+        SimulationDataV2Facade noArrow = new SimulationDataV2Facade(v2, () -> false, now::get);
         v2.bundle = r -> SimulationDataV2FacadeTest.Reply.ok(new byte[]{4}, null);
         assertArrayEquals(new byte[]{4}, noArrow.getFenicsBundleFile(ID, ".zattrs"));
         v2.bundle = r -> SimulationDataV2FacadeTest.Reply.fail(SimulationDataV2FacadeTest.problem(404, "not-found"));
@@ -446,7 +334,6 @@ public class SimulationDataV2FacadeViewerDataTest {
         DataAccessException e = assertThrows(DataAccessException.class, () -> noArrow.getFenicsBundleFile(ID, "cyto/u/4.0"));
         assertFalse(e instanceof ObjectNotFoundException, "not the simulation's not-found: " + e.getMessage());
         assertEquals(List.of("bundle/file 123/2 cyto/u/4.0"), v2.requests3d);
-        assertEquals(List.of(), rpc.calls3d);
     }
 
     @Test
@@ -462,7 +349,6 @@ public class SimulationDataV2FacadeViewerDataTest {
             v2.bundle = r -> SimulationDataV2FacadeTest.Reply.fail(failure);
             assertThrows(DataAccessException.class, () -> f.getFenicsBundleFile(ID, ".zattrs"), failure.getCode() + "");
         }
-        assertEquals(List.of(), rpc.calls3d);
     }
 
     @Test
@@ -486,7 +372,6 @@ public class SimulationDataV2FacadeViewerDataTest {
         // a refusal is a failure (DataServerBundleStore then reads file by file)
         v2.bundle = r -> SimulationDataV2FacadeTest.Reply.fail(SimulationDataV2FacadeTest.validation("too-many"));
         assertThrows(DataAccessException.class, () -> f.getFenicsBundleFiles(ID, new String[]{"a"}));
-        assertEquals(List.of(), rpc.calls3d);
     }
 
     @Test
@@ -513,7 +398,6 @@ public class SimulationDataV2FacadeViewerDataTest {
                 () -> f.getFenicsBundleSamples(ID, new String[]{"cyto/u"}, new int[]{0}, new int[]{4}));
         assertThrows(DataAccessException.class, () -> f.getFenicsBundleLocatedSamples(ID, "m", "c", new String[0],
                 new double[3], false, new int[]{0}));
-        assertEquals(List.of(), rpc.calls3d);
     }
 
     // ------------------------------------------------------------------ M1
@@ -537,7 +421,6 @@ public class SimulationDataV2FacadeViewerDataTest {
         v2.chombo = r -> SimulationDataV2FacadeTest.Reply.notModified("\"m1\"");
         assertSame(mesh, f.getMesh(ID), "304: the cached mesh");
         assertEquals(List.of("chombo-file 123/2/0", "chombo-file 123/2/0 If-None-Match=\"m1\""), v2.requests3d);
-        assertEquals(List.of(), rpc.calls, "no RPC getMesh");
         // a failure is a failure
         SimulationDataV2Facade fresh = facade();
         v2.chombo = r -> SimulationDataV2FacadeTest.Reply.fail(SimulationDataV2FacadeTest.problem(413, "too-large"));
@@ -545,7 +428,6 @@ public class SimulationDataV2FacadeViewerDataTest {
         // an unreadable file too, not a half-read mesh
         v2.chombo = r -> SimulationDataV2FacadeTest.Reply.ok(new byte[]{1, 2, 3}, "\"bad\"");
         assertThrows(DataAccessException.class, () -> fresh.getMesh(ID));
-        assertEquals(List.of(), rpc.calls);
     }
 
     static byte[] bytes(org.vcell.api.mapping.arrow.ArrowStream stream) {

@@ -186,6 +186,7 @@ public final class SwingDebugBridge {
 			route(s, "/dialogs", READ, SwingDebugBridge::handleDialogs, "compact");
 			route(s, "/answer", ACT, SwingDebugBridge::handleAnswer, "dialog", "button");
 			route(s, "/sysprop", READ, SwingDebugBridge::handleSysprop, "key", "value", "clear");
+			route(s, "/errorReportDialog", ACT, SwingDebugBridge::handleErrorReportDialog, "message");
 			// small pool: a request that blocks on a modal dialog must not wedge /health and /screenshot
 			// (8, not 4: a waitFor or an action's wait=newWindow now holds a thread for as long as it waits)
 			s.setExecutor(java.util.concurrent.Executors.newFixedThreadPool(8, r -> {
@@ -705,8 +706,8 @@ public final class SwingDebugBridge {
 
 	/**
 	 * The JVM system properties a caller may read and set: the client's feature switches, so a negative control can
-	 * flip one in the running client (a relaunch would lose its sign-in). {@code vcell.desktop.} covers the v2 group
-	 * switches and their timing switch; the other two are the remaining installer feature gates. Nothing else - not
+	 * flip one in the running client (a relaunch would lose its sign-in). {@code vcell.desktop.} covers the desktop's
+	 * tuning properties (the v2 data timing lines, the export poll interval); the other two are the remaining installer feature gates. Nothing else - not
 	 * the API host, not paths, not the bridge's own settings.
 	 */
 	static final String[] SYSPROP_PREFIXES = { "vcell.desktop." };
@@ -770,6 +771,34 @@ public final class SwingDebugBridge {
 				+ ",\"changed\":" + !java.util.Objects.equals(old, now)
 				+ ",\"note\":\"takes effect where the client reads it per use; a switch read once (at connect) needs a"
 				+ " reconnect\"}";
+	}
+
+	/**
+	 * Opens VCell's own error dialog that offers to send an error report ({@code DialogUtils.showErrorReportDialog}),
+	 * owned by the newest showing window, with a test exception. Nothing is sent unless its "Yes" is pressed, which a
+	 * caller does with {@code /answer}. It exists so a scripted soak can exercise the error-report path, which the
+	 * desktop otherwise reaches only through a failure that cannot be caused on purpose
+	 * (tools/desktop-soak, scenario error-report). Opened later on the event thread, so the reply comes back at once
+	 * and reports the dialog in {@code newWindows}.
+	 */
+	private static String handleErrorReportDialog(HttpExchange ex) {
+		Map<String, String> q = query(ex);
+		String message = emptyToNull(q.get("message"));
+		String text = message != null ? message : "A test of the error report, raised through the debug bridge.";
+		java.awt.Window owner = null;
+		for (java.awt.Window w : java.awt.Window.getWindows()) {
+			if (w.isShowing() && !(w instanceof java.awt.Dialog && ((java.awt.Dialog) w).isModal())) {
+				owner = w;
+			}
+		}
+		if (owner == null) {
+			return "{\"error\":\"no showing window to own the dialog\"}";
+		}
+		final java.awt.Window dialogOwner = owner;
+		LG.warn("debug bridge: opening a reportable error dialog ({})", text);
+		javax.swing.SwingUtilities.invokeLater(() -> org.vcell.util.gui.DialogUtils.showErrorReportDialog(dialogOwner,
+				text, new Exception("debug bridge test error report: " + text), null));
+		return "{\"ok\":true,\"message\":\"" + jsonEscape(text) + "\"}";
 	}
 
 	private static String jstr(String s) {

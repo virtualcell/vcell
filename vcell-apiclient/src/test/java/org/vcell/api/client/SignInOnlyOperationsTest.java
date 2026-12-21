@@ -139,5 +139,7 @@ public class SignInOnlyOperationsTest {
         assertEquals("GET /api/v2/data/simulations/{id}/jobs/{id}/info",
                 SignInOnlyOperations.operationOf("GET", URI.create("http://h/api/v2/data/simulations/42/jobs/0/info")));
         assertEquals(SignInRequired.VIEW_RESULTS, SignInOnlyOperations.refusal(URI.create("http://h/api/v2/data/simulations/42/jobs/0/info")));
+        assertEquals(SignInRequired.EXPORT, SignInOnlyOperations.refusal(URI.create("http://h/api/v2/data/exports")));
+        assertEquals(SignInRequired.SEARCH_DATABASE, SignInOnlyOperations.refusal(URI.create("http://h/api/v2/dictionary/reactions")));
     }
 }

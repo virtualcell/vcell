@@ -215,7 +215,7 @@ npm run build_prod # Production build
 
 GitHub Actions, split by concern:
 
-- **`ci.yml`** (fast lane, ~4 min) — every push to any branch (so it runs on PRs): `build` (compile + Docker image test + Python package tests), `CI-Test-group-Fast` (JUnit class-level parallel, sharded core/other), `CI-Test-group-Quarkus`, and `api-contract`.
+- **`ci.yml`** (fast lane, ~4 min) — every push to any branch (so it runs on PRs): `build` (compile + Docker image test + Python package tests), `CI-Test-group-Fast` (JUnit class-level parallel, sharded core/other), `CI-Test-group-Quarkus` (a gate over five shards: three of the default-profile classes and two of the `@TestProfile` classes, split by `tools/quarkus-test-shard.sh`), and `api-contract`.
 - **`regression.yml`** (~9 min) — heavy integration suites (MathGen/SBML/SEDML_*/BSTS), sharded, aggregated into `regression-gate`. Runs **nightly** on master, on manual **`workflow_dispatch`** (any ref; `include-slow` adds the slow cases), and as the **gate in `tools/release/release-and-deploy.sh`**, which runs it on the exact commit it is about to tag and refuses to tag unless it passes. It does **not** run on pull requests.
 - **`cd.yml`** — Docker push to `ghcr.io` on release.
 - **`codeql-analysis.yml`** — security scan on push/PR to `master`.
@@ -241,4 +241,4 @@ After major changes (especially removing/renaming user-facing features):
 - Break changes into logically grouped commits (not one big commit)
 - Research known issues before trial-and-error config changes
 - When test output is saved to `./output.txt`, analyze it with grep/read instead of rerunning tests
-- Classes the remaining RPC carries follow [docs/rpc-wire-compatibility.md](docs/rpc-wire-compatibility.md): `RpcWireCompatibilityTest` fails on a wire change; accept one only after review against that policy
+- **Desktop client windows are VCell logical windows, never a plain `JDialog`** (nor `JOptionPane.createDialog`). A window that stays open beside its parent is an `LWChildDialog` (or a `ChildWindowManager.addChildWindow`); one that blocks its parent until closed is an `LWDialog` / `LWTitledDialog` (`org.vcell.client.logicalwindow`, see [docs/windowing-design-patterns.md](docs/windowing-design-patterns.md)). Convert a plain `JDialog` when you change it. Why: `DialogUtils` parents its popups on the nearest logical window, so a plain dialog's error messages open behind it, owned by the window underneath. An exception is allowed only when it is *certain* one is needed: justify it in a comment at the dialog and get it approved in review before it merges.

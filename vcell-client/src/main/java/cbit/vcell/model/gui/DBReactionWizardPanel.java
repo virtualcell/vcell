@@ -2884,46 +2884,43 @@ public class DBReactionWizardPanel extends JPanel {
             final String RXSTRING_VALUE_KEY = "rxString";
             //
             AsynchClientTask searchReactions = new AsynchClientTask("searching reactions", AsynchClientTask.TASKTYPE_NONSWING_BLOCKING) {
-                public void run(Hashtable<String, Object> hash) {
-                    try {
-                        mapRXStringtoRXIDs.clear();
-                        //
-                        ReactionDescription[] dbrd = docManager.getUserReactionDescriptions(reactionQuerySpec);
-                        //
-                        if (dbrd != null && !(getStructure() instanceof Membrane)) {
-                            Vector<ReactionDescription> noflux = new Vector<ReactionDescription>();
-                            for (int i = 0; i < dbrd.length; i += 1) {
-                                if (!dbrd[i].isFluxReaction()) {
-                                    noflux.add(dbrd[i]);
-                                }
-                            }
-                            if (noflux.size() > 0) {
-                                dbrd = new ReactionDescription[noflux.size()];
-                                noflux.copyInto(dbrd);
+                public void run(Hashtable<String, Object> hash) throws DataAccessException {
+                    // a refusal reaches the task dispatcher, whose dialog keeps its causes (a sign-in refusal's Sign in button)
+                    mapRXStringtoRXIDs.clear();
+                    //
+                    ReactionDescription[] dbrd = docManager.getUserReactionDescriptions(reactionQuerySpec);
+                    //
+                    if (dbrd != null && !(getStructure() instanceof Membrane)) {
+                        Vector<ReactionDescription> noflux = new Vector<ReactionDescription>();
+                        for (int i = 0; i < dbrd.length; i += 1) {
+                            if (!dbrd[i].isFluxReaction()) {
+                                noflux.add(dbrd[i]);
                             }
                         }
-                        //
-                        String[] dbrdS = null;
-                        if (dbrd != null) {
-                            //if(mapRXStringtoRXIDs == null){mapRXStringtoRXIDs = new java.util.Hashtable();}
-                            for (int i = 0; i < dbrd.length; i += 1) {
-                                String rxString = dbrd[i].toString();
-                                if (!mapRXStringtoRXIDs.containsKey(rxString)) {
-                                    mapRXStringtoRXIDs.put(rxString, new Vector<String>());
-                                }
-                                mapRXStringtoRXIDs.get(rxString).add(dbrd[i].getVCellRXID().toString());
+                        if (noflux.size() > 0) {
+                            dbrd = new ReactionDescription[noflux.size()];
+                            noflux.copyInto(dbrd);
+                        }
+                    }
+                    //
+                    String[] dbrdS = null;
+                    if (dbrd != null) {
+                        //if(mapRXStringtoRXIDs == null){mapRXStringtoRXIDs = new java.util.Hashtable();}
+                        for (int i = 0; i < dbrd.length; i += 1) {
+                            String rxString = dbrd[i].toString();
+                            if (!mapRXStringtoRXIDs.containsKey(rxString)) {
+                                mapRXStringtoRXIDs.put(rxString, new Vector<String>());
+                            }
+                            mapRXStringtoRXIDs.get(rxString).add(dbrd[i].getVCellRXID().toString());
 
-                                mapRXIDtoBMIDs.put(dbrd[i].getVCellRXID(), dbrd[i].getVCellBioModelID());
-                                mapRXIDtoStructRefIDs.put(dbrd[i].getVCellRXID(), dbrd[i].getVCellStructRef());
-                            }
-                            dbrdS = mapRXStringtoRXIDs.keySet().toArray(new String[0]);
+                            mapRXIDtoBMIDs.put(dbrd[i].getVCellRXID(), dbrd[i].getVCellBioModelID());
+                            mapRXIDtoStructRefIDs.put(dbrd[i].getVCellRXID(), dbrd[i].getVCellStructRef());
                         }
-                        //
-                        if (dbrd != null && dbrd.length > 0) {
-                            hash.put(RXSTRING_VALUE_KEY, dbrdS);
-                        }
-                    } catch (DataAccessException e) {
-                        PopupGenerator.showErrorDialog(DBReactionWizardPanel.this, e.getMessage());
+                        dbrdS = mapRXStringtoRXIDs.keySet().toArray(new String[0]);
+                    }
+                    //
+                    if (dbrd != null && dbrd.length > 0) {
+                        hash.put(RXSTRING_VALUE_KEY, dbrdS);
                     }
                 }
             };

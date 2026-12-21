@@ -14,6 +14,216 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+## [8.3.23.01] - 2026-12-21
+
+**Highlights.** vcell-rest's `/api/v0` routes handle rule-based models on a deployed site, which 8.3.22.01 meant to
+deliver: VCell's settings no longer need a writable home directory.
+
+### Fixed
+- **Rule-based math in vcell-rest** (#2667). The deployed pod runs as a user with no writable home, so VCell's
+  settings file (`~/.vcell/vcellconfig.properties`) could not be created, and BioNetGen's `perl` lookup then failed
+  with a `NullPointerException` on every call. The settings are now kept in memory when the file can't be created
+  or read. On dev this fixes:
+  - `/api/v0/biomodel/{id}/simulation/{simId}` for a rule-based model, which listed raw math constants instead of
+    the model's parameters;
+  - `/api/v0/biomodel/{id}/biomodel.sbml` for a rule-based model, which answered that error instead of "has
+    reaction rules, SBML Export is not supported".
+
+## [8.3.22.01] - 2026-12-21
+
+**Highlights.** Undo and Redo in BioModel and MathModel windows, with each step named for what it changes, and a
+reworked Compare Models window. Reactome pathways import again, now as BioPAX Level 3. vcell-rest's `/api/v0` now
+handles rule-based models: the model's parameters on the simulation page, and the usual SBML refusal.
+
+### Added
+- **Undo and Redo** in BioModel and MathModel windows (Edit menu and the platform's keys), and in the VCML editor
+  (#2627). Each step is named from its change to the model. Undo and Redo shortcuts in the Shortcuts wizard.
+- **Compare Models** (#2627): opens as a VCell window with one tree, a key to its markings, "Only differences", a
+  Side by Side view, renamed items matched, and a help page.
+- **vcell-rest image: BioNetGen** (perl and `BNG2.pl`, +15 MB), and `vcell.installDir` set in its
+  `application.properties` (`VCELL_INSTALLDIR` overrides) (#2665). Rule-based math generation now works in vcell-rest:
+  - `/api/v0/biomodel/{id}/simulation/{simId}` lists a rule-based model's parameters with their model symbols, not
+    raw math constants;
+  - `/api/v0/biomodel/{id}/biomodel.sbml` gives "has reaction rules, SBML Export is not supported", as vcell-api did;
+  - `POST /api/v1/solver/getFVSolverInputFromVCML` and `…FromSBML` (pyvcell) accept a VCML with a rule-based
+    application.
+- **Database:** a nullable `vc_softwareversion.givenName` column (`nvarchar2(255)`, applied 2026-12-18) for named
+  versions (#2542). Saves write null until a later release saves names.
+
+### Fixed
+- **Reactome pathway import** (Tools > Pathway Tools > Pathway Lookup): Reactome's BioPAX Level 2 export now
+  answers 404, so imports use Level 3, and Level 3 references resolve correctly (#2626).
+- **Saved versions' dates** are read as New York time, no longer 5 hours early (#2627).
+- **macOS idle CPU:** the desktop client used 20–28% of a core while idle; now under 0.5% (#2614). Closed models
+  are freed from memory.
+
+### Changed
+- CI: the Quarkus tests run in five shards, log at INFO, and two timing-flaky tests are fixed (#2630).
+
+## [8.3.21.01] - 2026-12-21
+
+**Highlights.** vcell-rest can now serve the public `/api/v0` routes (model pages and downloads, publications,
+simulation status and health) at the same URLs, so vcell-api can be retired in January (#2658). This release turns
+them on for dev only. The FEniCSx solver now refuses a simulation with microscope post-processing (convolutions,
+projections, a measured point spread function), which only the finite-volume solvers compute, and says so.
+
+### Added
+- **vcell-rest serves `/api/v0`** (#2658), the same URLs and responses as vcell-api, hidden from `openapi.yaml`:
+  - JSON reads and downloads: `/biomodel` (list and one), `.vcml`, `.sbml`, `.bngl`, `/diagram`,
+    `/biomodel/{id}/simulation/{simId}`, `/modelbrick`, `/publication`, `/simstatus`, `/simtask`, `/simdata`.
+    `.omex` answers `501`, as before. JSON unless the client prefers `text/html`, which gets the page.
+  - `/health` (`check=sim`, `check=all`), with its canary simulation as a scheduled job, **off unless
+    `VCELL_HEALTH_CANARY_ENABLED=true`**. Set it on `rest` only (never `rest-data`), in the same change that scales
+    `api` to 0. Each attempt first deletes the canary account's own stale `test_*` models.
+  - `/swversion`, `/api/v0/swversion`, `/api/v0`: the software version, as before.
+  - `410 Gone`, with the replacement named, for the routes not ported: simulation start, stop and save; the legacy
+    sign-in routes (`login`, `loginform`, `logout`, `registrationform`, `newuser`, `newuserverify`, `lostpassword`,
+    `access_token`, `auth/user`); `webapp`, `scripts`, `admin/jobs`, `admin/stats`, `n5data`.
+  - Sign-in is the usual Auth0 token; the legacy v0 token is not accepted (it gets `401`, or the `410` on a gone
+    route). `maxRows` is capped at 1000. The model conversions, VCML, simulation, `/modelbrick` and data values count
+    as heavy routes under the anonymous limits.
+  - **Deployment:** a site serves these only once its Ingress sends `/api/v0/` and `/swversion` to vcell-rest.
+
+### Changed
+- The FEniCSx solver refuses a simulation whose math has data generators (convolutions, projections) or `vcConv`,
+  with a message naming them (#2651, #2650).
+- vcell-api no longer requires `vcell.simdataCacheSize` (`VCELL_SIMDATACACHESIZE`) at startup. Its in-process
+  results reader uses a fixed 500 KB cache and never read the setting. Found by review round 13.
+
+## [8.3.20.01] - 2026-12-19
+
+**Highlights.** The reaction search no longer fails with a server error on a public model whose reaction it cannot
+represent, and a reaction search started while not signed in offers Sign in. The desktop soak's signed-in scenarios
+now run end to end.
+
+### Fixed
+- The reaction search (`GET /api/v2/dictionary/reactions`) no longer fails with a server error when a matching
+  public model has a reaction with a reactant or product of stoichiometry below 1. That reaction is left out of the
+  results instead.
+- Desktop: a reaction search started while not signed in says it is the search that needs a sign-in, and offers
+  Sign in.
+
+### Changed
+- `tools/desktop-soak`: a signed-out refusal must offer Sign in and name its feature (hard checks, were notes).
+
+## [8.3.19.01] - 2026-12-19
+
+**Highlights.** The servers no longer use RPC at all (plan D-26): the data service and the RPC queues are gone, and an
+8.1 desktop that connects to a site on this release is told to update, with the site's message. With 8.3.18.01's
+desktop, nothing in VCell's own clients or servers speaks RPC any more. A desktop that is not signed in now says
+clearly when an export or a dictionary search needs a sign-in, with a Sign in button.
+
+### Changed
+- The 8.1 refusal (`VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE`) is served by **vcell-rest** at the same path,
+  `POST /api/v0/rpc`, byte for byte as vcell-api answered it (500, the serialized exception that 8.1 shows as one
+  line). Unset, and for every other call, the route answers `404`. It reads no request body and authenticates
+  nobody (the 8.1 legacy token is not checked). **Deployment:** the setting moves from `api.env` to `rest.env`, and
+  each site's Ingress must send `/api/v0/rpc` to `rest`, ahead of `/api/v0/` to `api`. The refusal log line
+  ("refused legacy desktop login") is now in the rest pods' log.
+- `tools/release/send-broadcast.sh`: `--to v2` is the default; `--to legacy` and `--to both` are refused for dev and
+  stage (the master line has no `/api/v0/events`, so the legacy broadcast reached nobody) and warn on prod.
+
+### Removed
+- **Server RPC** (plan §5.1.2 item 3, D-26). Nothing sends RPC since 8.3.18.01; the servers no longer answer it:
+  - vcell-api: `/api/v0/rpc` (now vcell-rest's refusal, above), `/api/v0/events` and `/api/v0/contactus` (now `404`),
+    and its JMS connection. The api pod no longer needs the `VCELL_JMS_*` settings.
+  - The **data** service (`SimDataServer`) and its `data` entry in the service image, with its `dataReq` queue and
+    the legacy export retention sweep (`VCELL_EXPORT_LEGACY_RETENTION_*`, enabled nowhere).
+  - The **db** service's RPC consumer on `dbReq`. The db service stays, only for the periodic database cleanup
+    (`VCELL_DB_CLEANUP_ENABLED`, on for prod); it no longer needs `VCELL_JMS_*`.
+  - sched's `simReq` consumer. Runs start and stop through run requests in the database, as before.
+  - The RPC framework: `VCRpcRequest`, `VCRpcMessageHandler`, `RpcMethodAllowlist`, the RPC proxies, temporary reply
+    queues, and the RPC wire-compatibility gate (`RpcWireCompatibilityTest`, `docs/rpc-wire-compatibility.md`).
+  - vcell-api's `PollLogAggregator` (`vcell.api.v0.events.logWindowSeconds`), which windowed the `/events` log lines.
+  - `POST /api/v1/users/bearerToken` (`getLegacyApiToken`, #1979) **stays** until vcell-api is deleted in January:
+    a signed-in 8.1 login fetches it before reaching the refusal, and VCell-AI still calls it.
+  - **Deployment:**
+    - **Remove the `data` Deployment in the same vcell-fluxcd change as the image bump, or before it.** The new
+      image's entrypoint exits 64 for `data`, so a `data` pod on the new image crash-loops and fails the release
+      verification.
+    - `simReq`/`dataReq`/`dbReq` can go from `ACTIVEMQ_STATIC_QUEUES` on every site; the `db` Deployment can go
+      wherever the cleanup is off (dev, stage).
+    - **sched without a `simReq` consumer must not reach prod while prod's 8.1 vcell-api still sends RPC**: an 8.1
+      start or stop would wait for a reply that never comes. The all-at-once cutover on Jan 5 (master-line api, sched
+      and desktops together) covers this; never move prod's sched alone.
+
+### Fixed
+- Desktop: exporting while not signed in shows "Sign in to export simulation results." with a Sign in button. Before,
+  the first attempt showed nothing at all (the refusal was only logged), and later ones said "Sign in to view these
+  results.". A dictionary search while not signed in asks to sign in, with the button, instead of showing a bare
+  "Authentication required". Any other export start failure is shown too, where it used to be only logged. Found by
+  the scripted desktop soak (#2638).
+
+## [8.3.18.01] - 2026-12-19
+
+**Highlights.** The desktop no longer uses RPC or `/api/v0` at all: every feature goes through `/api/v1` and
+`/api/v2`, on every site, with no switches left to turn it back (plan D-26, the RPC-free release candidate). The
+legacy `/api/v0` server reads its public results and job status without RPC too. SLURM jobs gain one more setting so the
+Test site can run on the new cluster.
+
+### Changed
+- Servers: the `MODULEPATH` a SLURM job exports is a setting too, and **required**: `VCELL_SLURM_MODULEPATH` (today's
+  value: `/isg/shared/modulefiles:/tgcapps/modulefiles`). Empty, the job exports none and keeps the path the cluster's
+  module init gives it. On slurm26 the fixed path hid the `apptainer` module, which lives on the init's default spack
+  path, so every job still exited 127 (`singularity: command not found`) after 8.3.17.01.
+- vcell-api (`/api/v0`) no longer sends RPC on its public paths (plan §5.1.2 item 2, D-26), so the data and db
+  services and sched's `simReq` consumer can be removed later:
+  - `/health`: the canary starts (and, if it does not finish, stops) its simulation with a run request in the database,
+    as `/api/v2` run control does, and reads its results in-process. Its check also waits for sched's next dispatch pass
+    (at most 5 s) to pick the request up.
+  - `/simstatus`, `/simtask`: read from the database only.
+  - `/simdata/{id}`, `/simdata/{id}/jobindex/{n}`: read in-process with `DataSetControllerImpl`, as rest-data reads.
+    **Deployment:** the api pod now needs `VCELL_PRIMARYSIMDATADIR_INTERNAL` (required; it does not start without it)
+    and `VCELL_SECONDARYSIMDATADIR_INTERNAL` in its config, the same values as rest's (`/simdata`,
+    `/simdata_secondary`, already mounted in the api pod).
+    Its results cache holds 250 datasets, as rest-data's, not the 5,000 `VCELL_SIMDATACACHESIZE` gives the data
+    service.
+- vcell-rest: the start and stop request checks and inserts moved to `vcell-server` (`SimRunRequestWriter`), shared
+  with vcell-api; behaviour unchanged.
+
+### Removed
+- v0 `POST /api/v0/biomodel/{id}/simulation/{simid}/startSimulation` and `/stopSimulation` answer `410 Gone`; start
+  and stop simulations with `/api/v2` run control.
+- Desktop: the desktop speaks only `/api/v1` and `/api/v2` (plan D-26). It sends no RPC, makes no `/api/v0` request
+  and asks for no legacy token, signed in or not; the connection's user comes from `GET /api/v2/users/me`.
+  - Gone: the RPC branches of the data, export, post-processing, time-series, viewer-data, non-spatial, field-data,
+    dictionary, document and run-control facades; the client's RPC transport (`VCellApiClient.sendRpcMessage`, the RPC
+    senders); the v0 `/events` poll (`V0EventsOnDemand`); error reports to v0 `/contactus` (they go to
+    `POST /api/v2/support/error-reports`); the `--api-prefix-v0` option and `vcell.serverPrefix.v0`.
+  - Gone: every `vcell.desktop.*` on/off switch (`dataV2` and its groups, `eventsV2`, `identityV2`, `errorReportsV2`,
+    `dictionaryV2`) and their installer gates (`_client_*_enabled` in `serverconfig-uch.sh`, `VCELL_*_ENABLED`, the
+    install4j variables). Kept: the field viewer and FEniCSx gates, and the tuning properties
+    `vcell.desktop.dataV2.timing` and `vcell.desktop.events.exportPollMillis`.
+  - Refused locally with a message, where `/api/v2` has no path: merged and old-style datasets, exports of anything
+    but a simulation's results, D19/D20 (`getDataSetMetadata`, `getDataSetTimeSeries`; no desktop caller), the test-suite operations other than
+    geometry, and user-database methods the desktop does not call.
+  - The installers of every site, prod included, now use `/api/v2` for all of these; there is no RPC position to fall
+    back to. The server's RPC and `/api/v0` endpoints, and the legacy-token endpoint, stay for older clients.
+
+## [8.3.17.01] - 2026-12-19
+
+**Highlights.** A Test-site (stage) release so that site can move to the new SLURM cluster. The job scripts' module
+setup is now a setting, which is what that move needs. Rule-based models gain creation and decay rules without false
+warnings, and the model tables can copy a selection or its BioNetGen definition.
+
+### Added
+- Desktop: right-click **Copy Selection** and **Copy BioNetGen Definition** in the Reactions, Species, Molecules and
+  Observables tables. (#2609)
+
+### Changed
+- Servers: the environment-modules setup in SLURM job scripts is configurable, and **required**:
+  `VCELL_SLURM_MODULES_INIT` names the init script a job sources before `module load
+  $VCELL_SLURM_SINGULARITY_MODULE_NAME` (today's value: `/usr/share/Modules/init/bash`; submit refuses to start without
+  it). Empty, the job sets no `MODULEPATH` and sources nothing; an empty module name skips `module load`. The new SLURM
+  cluster (slurm26) keeps its modules under `/usr/share/modules` and has no system `singularity`, so its jobs exited 127
+  with the fixed path. Langevin batch jobs now load the module before their singularity check.
+
+### Fixed
+- Rule-based models: a creation rule (nothing on the reactant side) or a decay rule (nothing on the product side) is
+  legitimate. It no longer raises an issue for its empty side, and its empty pattern is saved as `0`. An empty
+  pattern anywhere else is now reported as a warning rather than an error. Renaming a reaction rule renames its shape
+  in the diagrams too. (#2609)
+
 ## [8.3.16.01] - 2026-12-18
 
 **Highlights.** With every `/api/v2` switch on, the desktop's results data no longer calls RPC.

@@ -11,9 +11,6 @@
 package org.vcell.api.messaging;
 
 import cbit.rmi.event.MessageEvent;
-import cbit.vcell.message.server.bootstrap.client.LocalSimulationControllerMessaging;
-import cbit.vcell.message.server.bootstrap.client.RemoteProxyException;
-import cbit.vcell.message.server.bootstrap.client.RpcSender;
 import cbit.vcell.mongodb.VCMongoMessage;
 import cbit.vcell.resource.ErrorUtils;
 import cbit.vcell.server.DataSetController;
@@ -25,8 +22,6 @@ import org.apache.logging.log4j.Logger;
 import org.vcell.api.client.VCellApiClient;
 import org.vcell.util.DataAccessException;
 import org.vcell.util.document.UserLoginInfo;
-
-import java.io.IOException;
 
 /**
  * The user's connection to the Virtual Cell.  It is obtained from the VCellServer
@@ -42,12 +37,10 @@ public class LocalVCellConnectionMessaging implements VCellConnection {
 	
 	private UserLoginInfo userLoginInfo;
 	
-	private RpcSender rpcSender;
 	private final VCellApiClient vCellApiClient;
 	
-	public LocalVCellConnectionMessaging(UserLoginInfo userLoginInfo, RpcSender rpcSender, VCellApiClient vCellApiClient) {
+	public LocalVCellConnectionMessaging(UserLoginInfo userLoginInfo, VCellApiClient vCellApiClient) {
 		this.userLoginInfo = userLoginInfo;
-		this.rpcSender = rpcSender;
 		this.vCellApiClient = vCellApiClient;
 	}	
 
@@ -56,7 +49,7 @@ public class LocalVCellConnectionMessaging implements VCellConnection {
 public DataSetController getDataSetController() throws DataAccessException {
 	if (lg.isTraceEnabled()) lg.trace("LocalVCellConnectionMessaging.getDataSetController()");
 	if (dataSetControllerMessaging == null) {
-		dataSetControllerMessaging = new LocalDataSetControllerMessaging(getUserLoginInfo(), rpcSender, vCellApiClient);
+		dataSetControllerMessaging = new LocalDataSetControllerMessaging(vCellApiClient);
 	}
 	return dataSetControllerMessaging;
 }
@@ -67,7 +60,6 @@ public SimulationController getSimulationController() {
 		// /api/v2 run control, status and job queries, with no capability check and no RPC fallback (run-control
 		// design §4.1, steps 8a and 8b; decision of 2026-12-02); the caller owns the jobs a v2 job query answers
 		simulationControllerMessaging = new SimulationControllerV2Facade(
-				new LocalSimulationControllerMessaging(getUserLoginInfo(), rpcSender),
 				SimulationRunsClient.of(vCellApiClient), () -> getUserLoginInfo().getUser());
 	}
 	return simulationControllerMessaging;
@@ -82,7 +74,7 @@ public UserLoginInfo getUserLoginInfo() {
 public UserMetaDbServer getUserMetaDbServer() throws DataAccessException {
 	if (lg.isTraceEnabled()) lg.trace("LocalVCellConnectionMessaging.getUserMetaDbServer(" + getUserLoginInfo().getUser() + ")");
 	if (userMetaDbServerMessaging == null) {
-		userMetaDbServerMessaging = new LocalUserMetaDbServerMessaging(getUserLoginInfo(), rpcSender, vCellApiClient);
+		userMetaDbServerMessaging = new LocalUserMetaDbServerMessaging(getUserLoginInfo(), vCellApiClient);
 	}
 	return userMetaDbServerMessaging;
 }
@@ -100,9 +92,13 @@ public void sendErrorReport(Throwable exception, ExtraContext extra) {
 	
 }
 
+/**
+ * None: the desktop reads its events from the v2 event log ({@code AsynchMessageManager}), not through the connection
+ * (D-26). Kept for the {@link VCellConnection} interface, which the server also implements.
+ */
 @Override
-public MessageEvent[] getMessageEvents() throws RemoteProxyException, IOException {
-	return rpcSender.getMessageEvents();
+public MessageEvent[] getMessageEvents() {
+	return new MessageEvent[0];
 }
 
 }

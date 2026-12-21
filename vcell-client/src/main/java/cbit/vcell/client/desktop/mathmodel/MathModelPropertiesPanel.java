@@ -50,6 +50,7 @@ import cbit.vcell.client.MathModelWindowManager;
 import cbit.vcell.client.desktop.biomodel.DocumentEditorSubPanel;
 import cbit.vcell.clientdb.DatabaseEvent;
 import cbit.vcell.clientdb.DatabaseListener;
+import cbit.vcell.clientdb.DocumentManager;
 import cbit.vcell.desktop.BioModelNode;
 import cbit.vcell.desktop.MathModelMetaDataCellRenderer;
 import cbit.vcell.desktop.MathModelMetaDataTreeModel;
@@ -63,6 +64,7 @@ public class MathModelPropertiesPanel extends DocumentEditorSubPanel {
 	private JLabelLikeTextField nameLabel, ownerLabel, idLabel, lastModifiedLabel, permissionLabel;
 	private JButton changePermissionButton;
 	private MathModelWindowManager mathModelWindowManager;
+	private DocumentManager followedDocumentManager = null; // whose database changes eventHandler hears
 	private JLabel geometryLabel, detStochIconLabel;
 	private JLabelLikeTextField detStochLabel;
 	private LocalMetaDataPanel applicationsPanel = null;
@@ -306,9 +308,38 @@ public void setMathModel(MathModel newValue) {
 
 public void setMathModelWindowManager(MathModelWindowManager newValue) {
 	this.mathModelWindowManager = newValue;
-	mathModelWindowManager.getRequestManager().getDocumentManager().addDatabaseListener(eventHandler);
+	if (this.isDisplayable()) this.followDatabase();
 	updateInterface();
 }
+
+// Database changes are followed only while this is in a window, and caught up with when it comes back into one: the
+// document manager outlives the window, and would keep a closed model in memory
+@Override
+public void addNotify() {
+	super.addNotify();
+	this.followDatabase();
+	this.updateInterface();
+}
+
+@Override
+public void removeNotify() {
+	this.unfollowDatabase();
+	super.removeNotify();
+}
+
+private void followDatabase() {
+	this.unfollowDatabase(); // never twice
+	if (null == this.mathModelWindowManager) return;
+	this.followedDocumentManager = this.mathModelWindowManager.getRequestManager().getDocumentManager();
+	this.followedDocumentManager.addDatabaseListener(this.eventHandler);
+}
+
+private void unfollowDatabase() {
+	if (null == this.followedDocumentManager) return;
+	this.followedDocumentManager.removeDatabaseListener(this.eventHandler);
+	this.followedDocumentManager = null;
+}
+
 /**
  * Comment
  */

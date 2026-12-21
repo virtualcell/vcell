@@ -73,7 +73,7 @@ import org.vcell.util.document.VCDataIdentifier;
 import org.vcell.util.document.VersionableType;
 
 /**
- * The desktop's results facade with the non-spatial group switched on ({@link SimulationDataV2Facade},
+ * The desktop's results facade on non-spatial results ({@link SimulationDataV2Facade},
  * docs/api-v2-nonspatial-results-design.md §6 and §7.2, build step 6) against this server, on the repository's
  * non-spatial fixtures (ODE {@code .ode}, IDA scan jobs 0 and 2, NFSim {@code .gdat} + {@code .species}, a Langevin
  * batch with stored functions, a trajectory and its site names): every answer equals what {@link DataServerImpl}
@@ -85,8 +85,7 @@ import org.vcell.util.document.VersionableType;
  *   <li>D25: the same map, in order; D8: the same trajectory, site names included;</li>
  *   <li>{@code ODEDataManager}, the desktop's one entry point, built over the facade and over RPC with the same
  *       {@code OutputContext} function: equal result sets, batch (after {@code postProcess}), trajectory and species;</li>
- *   <li>an ODE open is {@code info} and one table; a private dataset signed out is a failure, not RPC's answer; with the
- *       group switch off (negative control) nothing reaches the non-spatial endpoints and every call is RPC's.</li>
+ *   <li>an ODE open is {@code info} and one table; a private dataset signed out is a failure, not RPC's answer.</li>
  * </ul>
  */
 @QuarkusTest
@@ -184,7 +183,7 @@ public class DesktopNonSpatialFacadeEquivalenceTest {
     }
 
     /** RPC as the facade calls it: {@code DataServerImpl} over the fixture, its answers serialized; every call recorded. */
-    static final class Rpc implements SimulationDataV2Facade.Legacy {
+    static final class Rpc {
         final DataServerImpl rpc;
         final VCSimulationDataIdentifier fixtureId;
         final List<String> calls = new CopyOnWriteArrayList<>();
@@ -210,64 +209,52 @@ public class DesktopNonSpatialFacadeEquivalenceTest {
             }
         }
 
-        @Override
         public ODESimData getODEData(VCDataIdentifier id) throws DataAccessException {
             return over("getODEData", () -> rpc.getODEData(FIXTURE_OWNER, fixtureId));
         }
 
-        @Override
         public LangevinBatchResultSet getLangevinBatchResultSet(VCDataIdentifier id) throws DataAccessException {
             return over("getLangevinBatchResultSet", () -> rpc.getLangevinBatchResultSet(FIXTURE_OWNER, fixtureId));
         }
 
-        @Override
         public SpringSaladTrajectory getLangevinTrajectory(VCDataIdentifier id) throws DataAccessException {
             return over("getLangevinTrajectory", () -> rpc.getLangevinTrajectory(FIXTURE_OWNER, fixtureId));
         }
 
-        @Override
         public NFSimMolecularConfigurations getNFSimMolecularConfigurations(VCDataIdentifier id) throws DataAccessException {
             return over("getNFSimMolecularConfigurations", () -> rpc.getNFSimMolecularConfigurations(FIXTURE_OWNER, fixtureId));
         }
 
         // the other groups: not asked for here
 
-        @Override
         public DataIdentifier[] getDataIdentifiers(OutputContext oc, VCDataIdentifier id) {
             throw new UnsupportedOperationException("getDataIdentifiers");
         }
 
-        @Override
         public double[] getDataSetTimes(VCDataIdentifier id) {
             throw new UnsupportedOperationException("getDataSetTimes");
         }
 
-        @Override
         public AnnotatedFunction[] getFunctions(OutputContext oc, VCDataIdentifier id) {
             throw new UnsupportedOperationException("getFunctions");
         }
 
-        @Override
         public boolean getParticleDataExists(VCDataIdentifier id) {
             throw new UnsupportedOperationException("getParticleDataExists");
         }
 
-        @Override
         public double[] getVtuTimes(VCDataIdentifier id) {
             throw new UnsupportedOperationException("getVtuTimes");
         }
 
-        @Override
         public CartesianMesh getMesh(VCDataIdentifier id) {
             throw new UnsupportedOperationException("getMesh");
         }
 
-        @Override
         public SimDataBlock getSimDataBlock(OutputContext oc, VCDataIdentifier id, String variable, double time) {
             throw new UnsupportedOperationException("getSimDataBlock");
         }
 
-        @Override
         public ParticleDataBlock getParticleDataBlock(VCDataIdentifier id, double time) {
             throw new UnsupportedOperationException("getParticleDataBlock");
         }
@@ -314,7 +301,7 @@ public class DesktopNonSpatialFacadeEquivalenceTest {
      * The facade as bob (linked to vcellNagios) on a private simulation of vcellNagios, or signed out on a public one of
      * another user; {@code privateSignedOut}: signed out on a private one.
      */
-    private Wired wire(boolean signedIn, boolean nonSpatial, boolean privateSignedOut) throws Exception {
+    private Wired wire(boolean signedIn, boolean privateSignedOut) throws Exception {
         ApiClient client;
         KeyValue sim;
         User owner;
@@ -330,12 +317,12 @@ public class DesktopNonSpatialFacadeEquivalenceTest {
         }
         Rpc r = new Rpc(storage.rpc(), storage.fixtureId);
         Recording v2 = new Recording(SimulationDataClient.over(timeout -> client, true));
-        return new Wired(new SimulationDataV2Facade(r, v2, () -> false, () -> nonSpatial), r, v2,
+        return new Wired(new SimulationDataV2Facade(v2), r, v2,
                 new VCSimulationDataIdentifier(new VCSimulationIdentifier(sim, owner), 0));
     }
 
-    private Wired wire(boolean signedIn, boolean nonSpatial) throws Exception {
-        return wire(signedIn, nonSpatial, false);
+    private Wired wire(boolean signedIn) throws Exception {
+        return wire(signedIn, false);
     }
 
     // ------------------------------------------------------------------ comparisons
@@ -419,7 +406,7 @@ public class DesktopNonSpatialFacadeEquivalenceTest {
         boolean signedOut = name.endsWith(" | signed out");
         Fixture f = NonSpatialResourceTest.FIXTURES.get(signedOut ? name.substring(0, name.length() - 13) : name);
         use(f);
-        Wired w = wire(!signedOut, true);
+        Wired w = wire(!signedOut);
         SimulationDataV2Facade facade = w.facade();
         DataServerImpl rpc = storage.rpc();
         VCSimulationDataIdentifier fid = storage.fixtureId;
@@ -459,27 +446,28 @@ public class DesktopNonSpatialFacadeEquivalenceTest {
 
     // ------------------------------------------------------------------ ODEDataManager, the desktop's one entry point
 
-    /** A {@code DataSetController} over the facade, as {@code LocalDataSetControllerMessaging} delegates to it. */
-    static DataSetController controller(SimulationDataV2Facade facade) {
+    /**
+     * A {@code DataSetController} over the facade, as {@code LocalDataSetControllerMessaging} delegates to it, or over
+     * {@link Rpc} (the reference): {@code source} answers the four non-spatial reads by name.
+     */
+    static DataSetController controller(Object source) {
         return (DataSetController) java.lang.reflect.Proxy.newProxyInstance(DataSetController.class.getClassLoader(),
                 new Class<?>[]{DataSetController.class}, (proxy, method, args) -> {
                     VCDataIdentifier id = (VCDataIdentifier) args[args.length - 1];
+                    if (!List.of("getODEData", "getLangevinBatchResultSet", "getLangevinTrajectory",
+                            "getNFSimMolecularConfigurations").contains(method.getName())) {
+                        throw new UnsupportedOperationException(method.getName());
+                    }
                     try {
-                        return switch (method.getName()) {
-                            case "getODEData" -> facade.getODEData(id);
-                            case "getLangevinBatchResultSet" -> facade.getLangevinBatchResultSet(id);
-                            case "getLangevinTrajectory" -> facade.getLangevinTrajectory(id);
-                            case "getNFSimMolecularConfigurations" -> facade.getNFSimMolecularConfigurations(id);
-                            default -> throw new UnsupportedOperationException(method.getName());
-                        };
-                    } catch (DataAccessException e) {
-                        throw e;
+                        return source.getClass().getMethod(method.getName(), VCDataIdentifier.class).invoke(source, id);
+                    } catch (java.lang.reflect.InvocationTargetException e) {
+                        throw e.getCause();
                     }
                 });
     }
 
-    static ODEDataManager manager(SimulationDataV2Facade facade, VCDataIdentifier id, OutputContext oc) throws Exception {
-        DataSetController c = controller(facade);
+    static ODEDataManager manager(Object source, VCDataIdentifier id, OutputContext oc) throws Exception {
+        DataSetController c = controller(source);
         return new ODEDataManager(oc, new VCDataManager(() -> c), id);
     }
 
@@ -489,8 +477,7 @@ public class DesktopNonSpatialFacadeEquivalenceTest {
         boolean signedOut = name.endsWith(" | signed out");
         Fixture f = NonSpatialResourceTest.FIXTURES.get(signedOut ? name.substring(0, name.length() - 13) : name);
         use(f);
-        Wired w = wire(!signedOut, true);
-        SimulationDataV2Facade overRpc = new SimulationDataV2Facade(w.rpc(), w.v2(), () -> false, () -> false);
+        Wired w = wire(!signedOut);
 
         // the same user function on both: client-side on both (§4), added by ODEDataManager.setOutputContext
         ODESimData plain = NonSpatialResourceTest.overRpc(storage.rpc().getODEData(FIXTURE_OWNER, storage.fixtureId));
@@ -499,7 +486,7 @@ public class DesktopNonSpatialFacadeEquivalenceTest {
                 new Expression("2.0 * " + column), null, "userTwice", null, VariableType.NONSPATIAL,
                 AnnotatedFunction.FunctionCategory.OUTPUTFUNCTION)});
 
-        ODEDataManager expected = manager(overRpc, w.id(), oc);
+        ODEDataManager expected = manager(w.rpc(), w.id(), oc);
         List<String> calls = List.copyOf(w.rpc().calls);
         assertTrue(calls.equals(List.of("getLangevinBatchResultSet", "getLangevinTrajectory"))
                 || calls.equals(List.of("getLangevinBatchResultSet", "getODEData", "getNFSimMolecularConfigurations",
@@ -539,31 +526,12 @@ public class DesktopNonSpatialFacadeEquivalenceTest {
     @Test
     public void aPrivateDatasetSignedOutIsAFailureNotRpcsAnswer() throws Exception {
         use(NonSpatialResourceTest.ODE);
-        Wired w = wire(false, true, true);
+        Wired w = wire(false, true);
         assertThrows(ObjectNotFoundException.class, () -> w.facade().getODEData(w.id()));
         assertThrows(DataAccessException.class, () -> w.facade().getLangevinBatchResultSet(w.id()));
         assertThrows(DataAccessException.class, () -> w.facade().getNFSimMolecularConfigurations(w.id()));
         assertThrows(DataAccessException.class, () -> w.facade().getLangevinTrajectory(w.id()));
         assertEquals(List.of(), w.rpc().calls, "never RPC (D-25)");
-    }
-
-    @Test
-    public void withTheGroupSwitchOffEveryCallIsRpcs() throws Exception {
-        use(NonSpatialResourceTest.BATCH);
-        Wired w = wire(true, false);
-        SimulationDataV2Facade facade = w.facade();
-        DataServerImpl rpc = storage.rpc();
-        VCSimulationDataIdentifier fid = storage.fixtureId;
-        assertSameBatch(NonSpatialResourceTest.overRpc(rpc.getLangevinBatchResultSet(FIXTURE_OWNER, fid)),
-                facade.getLangevinBatchResultSet(w.id()), "D7");
-        facade.getODEData(w.id());
-        facade.getNFSimMolecularConfigurations(w.id());
-        assertSameTrajectory(NonSpatialResourceTest.overRpc(rpc.getLangevinTrajectory(FIXTURE_OWNER, fid)),
-                facade.getLangevinTrajectory(w.id()), "D8");
-        assertEquals(List.of("getLangevinBatchResultSet", "getODEData", "getNFSimMolecularConfigurations",
-                "getLangevinTrajectory"), w.rpc().calls);
-        assertEquals(List.of(), w.v2().nonSpatial, "no non-spatial request");
-        assertEquals(List.of(), w.v2().requests, "no info request either");
     }
 
     static Stream<String> fixtureNames() {
@@ -580,7 +548,7 @@ public class DesktopNonSpatialFacadeEquivalenceTest {
     @MethodSource("fixtureNames")
     public void theMeshFieldsAndParticlesOfNonSpatialResultsAreAnsweredWithoutRpc(String name) throws Exception {
         use(NonSpatialResourceTest.FIXTURES.get(name));
-        Wired w = wire(true, true);
+        Wired w = wire(true);
         SimulationDataV2Facade facade = w.facade();
         DataServerImpl rpc = storage.rpc();
         VCSimulationDataIdentifier fid = storage.fixtureId;

@@ -200,12 +200,12 @@ public class NonSpatialMapperTest {
         assertEquals(0, batch.getOdeSimDataClusterCounts().getFunctionColumnCount());
     }
 
-    // ------------------------------------------------------------------ synthetic tables (the rpc-wire cases)
+    // ------------------------------------------------------------------ synthetic tables (cases from the removed RPC wire gate's samples)
 
     private static final VCSimulationDataIdentifier SYNTHETIC = new VCSimulationDataIdentifier(
             new VCSimulationIdentifier(new KeyValue("301234567"), DataFixtures.OWNER), 0);
 
-    /** RpcWireSamples' ODESimData-functions without its user-defined function: stored functions, one on another. */
+    /** The RPC wire gate's ODESimData-functions without its user-defined function: stored functions, one on another. */
     static ODESimData functionsOnFunctions() throws Exception {
         ODESolverResultSet rs = new ODESolverResultSet();
         for (String col : new String[]{"t", "A", "B", "C"}) rs.addDataColumn(new ODESolverResultSetColumnDescription(col));
@@ -218,7 +218,7 @@ public class NonSpatialMapperTest {
         return new ODESimData(SYNTHETIC, rs);
     }
 
-    /** RpcWireSamples' ODESimData-domain-errors: functions that evaluate to NaN in some rows. */
+    /** The RPC wire gate's ODESimData-domain-errors: functions that evaluate to NaN in some rows. */
     static ODESimData domainErrors() throws Exception {
         ODESolverResultSet rs = new ODESolverResultSet();
         for (String col : new String[]{"t", "A", "B"}) rs.addDataColumn(new ODESolverResultSetColumnDescription(col));

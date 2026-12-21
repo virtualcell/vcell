@@ -109,6 +109,7 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
     private JMenuItem ivjJMenuItemOpenMathModel = null;
     private MemoryBar ivjJProgressBarMemory = null;
     private DocumentWindowManager fieldWindowManager = null;
+    private final UndoRedoActions undoRedoActions = new UndoRedoActions(this::getWindowManager);
     private JMenuItem ivjJMenuItemExport = null;
     private JMenuItem menuItemImport = null;
     private ConnectionBar ivjJProgressBarConnection = null;
@@ -493,6 +494,7 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
                 this.ivjDocumentWindowJMenuBar = new javax.swing.JMenuBar();
                 this.ivjDocumentWindowJMenuBar.setName("DocumentWindowJMenuBar");
                 this.ivjDocumentWindowJMenuBar.add(this.getFileMenu());
+                this.ivjDocumentWindowJMenuBar.add(this.undoRedoActions.createEditMenu());
                 this.ivjDocumentWindowJMenuBar.add(this.getServerMenu());
                 // VCell-wide display settings, under the open windows
                 this.ivjDocumentWindowJMenuBar.add(createWindowMenu(true, AppearanceMenus.create(this)));
@@ -1580,23 +1582,17 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
 
         String host = VCellClientMain.injector.getInstance(Key.get(String.class, Names.named(DependencyConstants.VCELL_API_HOST)));
         String port;
-        String pathPrefix;
         try {
-            port = VCellClientMain.injector.getInstance(Key.get(String.class, Names.named(DependencyConstants.VCELL_API_PORT)));
+            port = String.valueOf(VCellClientMain.injector.getInstance(Key.get(Integer.class, Names.named(DependencyConstants.VCELL_API_PORT))));  // bound as an Integer (VCellClientModule)
         } catch (ConfigurationException e) {
             port = "443";
-        }
-        try {
-            pathPrefix = VCellClientMain.injector.getInstance(Key.get(String.class, Names.named(DependencyConstants.VCELL_API_PATH_PREFIX_V0)));
-        } catch (ConfigurationException e) {
-            pathPrefix = "";
         }
 
         // signs in, keeping this and every other open window and its models (AA-11)
         AsynchClientTask task1a = ClientLogin.popupLogin(ClientLogin.LoginOptions.STANDARD_LOGIN);
         AsynchClientTask task1b = ClientLogin.loginWithAuth0(((RemoteProxyVCellConnectionFactory)vcellConnectionFactory).getAuth0ConnectionUtils());
         AsynchClientTask task2 = ClientLogin.connectToServer(((RemoteProxyVCellConnectionFactory)vcellConnectionFactory).getAuth0ConnectionUtils(),
-                ClientServerInfo.createRemoteServerInfo(host, Integer.parseInt(port), pathPrefix, null));
+                ClientServerInfo.createRemoteServerInfo(host, Integer.parseInt(port), null));
 
         AsynchClientTask[] taskArray = new AsynchClientTask[]{task1a, task1b, task2};
         // pass this window as the requester so a login failure (e.g. server
@@ -1632,6 +1628,20 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
 
     }
 
+
+    /** Brings Undo and Redo up to date: called once the document's history has started. */
+    public void historyStarted() {
+        this.undoRedoActions.refresh();
+    }
+
+    /**
+     * Lets Undo and Redo's shortcuts work while focus is inside the given component of a child window, which has no
+     * menu bar of its own.
+     * @param jComponent a child window's content
+     */
+    public void addUndoRedoShortcuts(javax.swing.JComponent jComponent) {
+        ShortcutsWizard.addUndoRedoShortcuts(jComponent, this.undoRedoActions.undoAction(), this.undoRedoActions.redoAction());
+    }
 
     public void setWorkArea(Component c) {
         this.getContentPane().add(c, BorderLayout.CENTER);

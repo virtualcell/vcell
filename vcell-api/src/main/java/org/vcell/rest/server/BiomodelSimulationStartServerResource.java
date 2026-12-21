@@ -17,13 +17,7 @@ import org.restlet.representation.StringRepresentation;
 import org.restlet.representation.Variant;
 import org.restlet.resource.ResourceException;
 import org.vcell.rest.VCellApiApplication;
-import org.vcell.rest.VCellApiApplication.AuthenticationPolicy;
 import org.vcell.rest.common.BiomodelSimulationStartResource;
-import org.vcell.util.ObjectNotFoundException;
-import org.vcell.util.PermissionException;
-import org.vcell.util.document.User;
-
-import cbit.vcell.modeldb.SimulationRep;
 
 public class BiomodelSimulationStartServerResource extends AbstractServerResource implements BiomodelSimulationStartResource {
 	private final static Logger lg = LogManager.getLogger(BiomodelSimulationStartServerResource.class);
@@ -70,35 +64,17 @@ public class BiomodelSimulationStartServerResource extends AbstractServerResourc
 		info.setRequest(requestInfo);
 	}
 
+	/**
+	 * Gone (410): v0 no longer starts simulations (plan §5.1.2 item 2, D-26). It sent the start to sched over RPC
+	 * ({@code simReq}), which was removed; start a simulation with {@code /api/v2} run control, which records a
+	 * run request in the database for sched. The guest is still refused first (401, {@code GuestReadOnlyFilter}).
+	 */
+	static final String GONE_MESSAGE = "v0 startSimulation has been removed; start simulations with /api/v2 run control: POST /api/v2/simulations/{simulationId}/runs";
+
 	@Override
 	public Representation start() {
-		VCellApiApplication application = ((VCellApiApplication)getApplication());
-		User vcellUser = application.getVCellUser(getChallengeResponse(),AuthenticationPolicy.prohibitInvalidCredentials);
-		RestDatabaseService restDatabaseService = application.getRestDatabaseService();
-		try {
-			SimulationRep simRep = restDatabaseService.startSimulation(this, vcellUser);
-			Representation representation = new StringRepresentation("simulation started",MediaType.TEXT_PLAIN);
-			redirectSeeOther("/"+VCellApiApplication.SIMTASK+
-					"?"+SimulationTasksServerResource.PARAM_SIM_ID+"="+simRep.getKey().toString()+
-					"&"+SimulationTasksServerResource.PARAM_STATUS_COMPLETED+"=on"+
-					"&"+SimulationTasksServerResource.PARAM_STATUS_DISPATCHED+"=on"+
-					"&"+SimulationTasksServerResource.PARAM_STATUS_FAILED+"=on"+
-					"&"+SimulationTasksServerResource.PARAM_STATUS_QUEUED+"=on"+
-					"&"+SimulationTasksServerResource.PARAM_STATUS_RUNNING+"=on"+
-					"&"+SimulationTasksServerResource.PARAM_STATUS_STOPPED+"=on"+
-					"&"+SimulationTasksServerResource.PARAM_STATUS_WAITING+"=on"+
-					"&"+SimulationTasksServerResource.PARAM_START_ROW+"=1"+
-					"&"+SimulationTasksServerResource.PARAM_MAX_ROWS+"="+Integer.toString(simRep.getScanCount()*4));
-			return representation;
-		} catch (PermissionException e) {
-			lg.error(e);
-			throw new ResourceException(Status.CLIENT_ERROR_UNAUTHORIZED, "not authorized to start simulation");
-		} catch (ObjectNotFoundException e) {
-			lg.error(e);
-			throw new ResourceException(Status.CLIENT_ERROR_NOT_FOUND, "simulation not found");
-		} catch (Exception e){
-			throw new ResourceException(Status.SERVER_ERROR_INTERNAL, e.getMessage());
-		}
+		setStatus(Status.CLIENT_ERROR_GONE, GONE_MESSAGE);
+		return new StringRepresentation(GONE_MESSAGE, MediaType.TEXT_PLAIN);
 	}
 
 

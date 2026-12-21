@@ -14,6 +14,12 @@ import java.util.Hashtable;
 
 import javax.swing.JComponent;
 import javax.swing.JPanel;
+import javax.swing.JTable;
+import javax.swing.SwingUtilities;
+
+import org.vcell.client.undo.DocumentHistory;
+import org.vcell.client.undo.HistoryHost;
+import org.vcell.client.undo.HistoryRecorder;
 
 import org.vcell.util.document.User;
 import org.vcell.util.document.VCDocument;
@@ -207,6 +213,141 @@ public void reconnect() {
 
 
 public abstract void resetDocument(VCDocument newDocument);
+
+
+private DocumentHistory documentHistory = null; // null until the window is shown, and for documents without undo
+private HistoryRecorder historyRecorder = null;
+
+/**
+ * @return what records and restores this kind of document for undo/redo, or null if it has no undo/redo; called once,
+ * when the window is shown
+ */
+protected HistoryHost createHistoryHost() {
+	return null;
+}
+
+/** @return this document's undo/redo history, or null if it has none */
+public DocumentHistory getDocumentHistory() {
+	return this.documentHistory;
+}
+
+/**
+ * Starts this document's undo/redo history at the document as opened, and records a step after each edit gesture in
+ * its window. Called once its window is shown.
+ */
+public void startHistory() {
+	if (null != this.documentHistory) return;
+	HistoryHost historyHost = this.createHistoryHost();
+	if (null == historyHost) return;
+	this.documentHistory = new DocumentHistory(historyHost);
+	this.historyRecorder = new HistoryRecorder(this.documentHistory, ClientTaskDispatcher::hasOutstandingTasks);
+	this.documentHistory.reset();
+	DocumentEditor documentEditor = this.getDocumentEditor();
+	if (null != documentEditor) documentEditor.addEditGestureListener(this.historyRecorder::gestureEnded);
+}
+
+/** Reads a history step's VCML back into a document; runs off the Swing event thread. */
+protected interface HistoryDocumentReader {
+	VCDocument read(String vcml) throws Exception;
+}
+
+/**
+ * Restores a history step: reads its VCML in the background (with the usual progress popup, since a large model takes
+ * seconds), then has <code>installer</code> put the document into this window on the Swing event thread.
+ * @param vcml      the step's document
+ * @param reader    reads the VCML into a document
+ * @param installer swaps the read document into this window; must replace the document before anything that can fail
+ * @param whenDone  told whether the window now shows the restored document
+ */
+protected void dispatchHistoryRestore(String vcml, HistoryDocumentReader reader, java.util.function.Consumer<VCDocument> installer,
+		java.util.function.Consumer<Boolean> whenDone) {
+	final String restoredDocumentKey = "historyRestoredDocument";
+	AsynchClientTask readTask = new AsynchClientTask("Reading the earlier version", AsynchClientTask.TASKTYPE_NONSWING_BLOCKING) {
+		@Override
+		public void run(Hashtable<String, Object> hashTable) throws Exception {
+			hashTable.put(restoredDocumentKey, reader.read(vcml));
+		}
+	};
+	AsynchClientTask installTask = new AsynchClientTask("Showing the earlier version", AsynchClientTask.TASKTYPE_SWING_BLOCKING, false, false) {
+		@Override
+		public void run(Hashtable<String, Object> hashTable) {
+			VCDocument restoredDocument = (VCDocument) hashTable.get(restoredDocumentKey);
+			if (null == restoredDocument) {
+				whenDone.accept(false); // reading failed or was cancelled: the window still shows its document
+				return;
+			}
+			try {
+				installer.accept(restoredDocument);
+			} finally {
+				whenDone.accept(true); // the installer replaces the document first, so even a later failure leaves it shown
+			}
+		}
+	};
+	ClientTaskDispatcher.dispatch(this.getComponent(), new Hashtable<>(), new AsynchClientTask[] {readTask, installTask});
+}
+
+/** Lets the history go when the window closes. */
+public void disposeHistory() {
+	if (null == this.documentHistory) return;
+	this.historyRecorder.stop();
+	this.documentHistory.dispose();
+}
+
+/**
+ * Starts the history over at the document as it is now: called whenever the document is replaced from outside (save,
+ * Revert to Saved, merge, unit conversion), since an older step would bring back keys and versions the save replaced.
+ */
+protected void resetHistory() {
+	if (null == this.documentHistory) return;
+	this.historyRecorder.stop();
+	this.documentHistory.reset();
+}
+
+/** Undoes the last edit; while a table cell is being edited, cancels that edit instead. */
+public void undo() {
+	if (null == this.documentHistory || DocumentWindowManager.isModalDialogActive()) return;
+	if (DocumentWindowManager.cancelFocusedTableEdit()) return;
+	this.historyRecorder.stop();
+	this.documentHistory.undo();
+}
+
+/** Redoes the last undone edit. */
+public void redo() {
+	if (null == this.documentHistory || DocumentWindowManager.isModalDialogActive()) return;
+	if (DocumentWindowManager.cancelFocusedTableEdit()) return;
+	this.historyRecorder.stop();
+	this.documentHistory.redo();
+}
+
+// a modal dialog (such as the simulation editor) may be editing a copy that it writes back on OK: leave the model alone
+private static boolean isModalDialogActive() {
+	java.awt.Window activeWindow = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow();
+	return activeWindow instanceof java.awt.Dialog dialog && dialog.isModal();
+}
+
+// an edit typed into a table cell is not in the model yet: Undo throws it away, as a text field's own undo would
+private static boolean cancelFocusedTableEdit() {
+	Component focusOwner = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+	JTable table = (JTable) SwingUtilities.getAncestorOfClass(JTable.class, focusOwner);
+	if (null == table || !table.isEditing()) return false;
+	table.getCellEditor().cancelCellEditing();
+	return true;
+}
+
+/**
+ * Whether a child window may stay open when undo/redo replaces the document: only windows that hold no objects of the
+ * replaced document, or that the restore re-points (simulation results). Any other kind closes, so a new kind of child
+ * window is safe until someone decides it can stay.
+ */
+protected static boolean survivesHistoryRestore(Object childWindowContext) {
+	return childWindowContext instanceof SimulationWindow
+			|| childWindowContext instanceof cbit.plot.gui.PlotPane
+			|| childWindowContext instanceof cbit.vcell.client.data.KymographPanel
+			|| childWindowContext instanceof cbit.vcell.simdata.gui.PdeTimePlotMultipleVariablesPanel
+			|| childWindowContext instanceof cbit.vcell.client.data.ODETimePlotMultipleScansPanel
+			|| childWindowContext instanceof XmlTreeDiff
+			|| TopLevelWindowManager.isPreferencesWindow(childWindowContext);
+}
 
 
 

@@ -124,9 +124,15 @@ public final class SignInOnlyOperations {
 		return method + " " + IDENTIFIER.matcher(path).replaceAll("/{id}");
 	}
 
-	/** Results for the data area; anything else, the feature. */
+	/** Exports; other results of the data area; the dictionary; anything else, the feature. */
 	static String refusal(URI uri) {
 		String path = uri == null || uri.getPath() == null ? "" : uri.getPath();
+		if (path.contains("/api/v2/data/exports")) {
+			return SignInRequired.EXPORT;
+		}
+		if (path.contains("/api/v2/dictionary")) {
+			return SignInRequired.SEARCH_DATABASE;
+		}
 		return path.contains("/api/v2/data/") ? SignInRequired.VIEW_RESULTS : SignInRequired.USE_FEATURE;
 	}
 }

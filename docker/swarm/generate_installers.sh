@@ -63,18 +63,14 @@ VCELL_VERSION=$(grep VCELL_VERSION\= "$local_config_file" | cut -d"=" -f2)
 VCELL_UPDATE_SITE=$(grep VCELL_UPDATE_SITE "$local_config_file" | cut -d"=" -f2)
 VCELL_API_HOST_EXTERNAL=$(grep VCELL_API_HOST_EXTERNAL "$local_config_file" | cut -d"=" -f2)
 VCELL_API_PORT_EXTERNAL=$(grep VCELL_API_PORT_EXTERNAL "$local_config_file" | cut -d"=" -f2)
-VCELL_API_PREFIX_V0=$(grep VCELL_API_PREFIX_V0 "$local_config_file" | cut -d"=" -f2)
 VCELL_API_PREFIX_V1=$(grep VCELL_API_PREFIX_V1 "$local_config_file" | cut -d"=" -f2)
 VCELL_BIOFORMATS_JAR_FILE=$(grep VCELL_BIOFORMATS_JAR_FILE "$local_config_file" | cut -d"=" -f2)
 VCELL_BIOFORMATS_JAR_URL=$(grep VCELL_BIOFORMATS_JAR_URL "$local_config_file" | cut -d"=" -f2)
 VCELL_CLIENT_APPID=$(grep VCELL_CLIENT_APPID "$local_config_file" | cut -d"=" -f2)
 
 # Per-site client feature gates; the per-site values are set in serverconfig-uch.sh. A config file
-# written before a gate existed has no such key: fall back to that gate's behaviour in those releases
-# (true for the field viewer and FEniCSx, false for the 3D viewer's data, non-spatial results and time series over
-# /api/v2 and for the events, identity and
-# error-report and dictionary switches), never to an empty
-# string, which would ship an empty -Dvcell.*= in the vmoptions.
+# written before a gate existed has no such key: fall back to true (the field viewer and FEniCSx), never to an
+# empty string, which would ship an empty -Dvcell.*= in the vmoptions.
 read_gate() {
   local value
   value=$(grep "^$1=" "$local_config_file" | tail -1 | cut -d"=" -f2 | tr -d '[:space:]')
@@ -86,18 +82,7 @@ read_gate() {
 }
 VCELL_FIELDVIEWER_ENABLED=$(read_gate VCELL_FIELDVIEWER_ENABLED) || exit 1
 VCELL_FENICS_ENABLED=$(read_gate VCELL_FENICS_ENABLED) || exit 1
-VCELL_DATAV2_VIEWERDATA_ENABLED=$(read_gate VCELL_DATAV2_VIEWERDATA_ENABLED false) || exit 1
-VCELL_DATAV2_NONSPATIAL_ENABLED=$(read_gate VCELL_DATAV2_NONSPATIAL_ENABLED false) || exit 1
-VCELL_DATAV2_POSTPROCESSING_ENABLED=$(read_gate VCELL_DATAV2_POSTPROCESSING_ENABLED false) || exit 1
-VCELL_EVENTS_V2_ENABLED=$(read_gate VCELL_EVENTS_V2_ENABLED false) || exit 1
-VCELL_IDENTITY_V2_ENABLED=$(read_gate VCELL_IDENTITY_V2_ENABLED false) || exit 1
-# new in 8.3 (exports over API v2): off unless the site's config turns it on
-VCELL_DATAV2_EXPORTS_ENABLED=$(read_gate VCELL_DATAV2_EXPORTS_ENABLED false) || exit 1
-# new in 8.3 (time series over API v2): off unless the site's config turns it on
-VCELL_TIMESERIES_V2_ENABLED=$(read_gate VCELL_TIMESERIES_V2_ENABLED false) || exit 1
-VCELL_ERRORREPORTS_V2_ENABLED=$(read_gate VCELL_ERRORREPORTS_V2_ENABLED false) || exit 1
-VCELL_DICTIONARY_V2_ENABLED=$(read_gate VCELL_DICTIONARY_V2_ENABLED false) || exit 1
-echo "client feature gates: VCELL_FIELDVIEWER_ENABLED=$VCELL_FIELDVIEWER_ENABLED VCELL_FENICS_ENABLED=$VCELL_FENICS_ENABLED VCELL_DATAV2_VIEWERDATA_ENABLED=$VCELL_DATAV2_VIEWERDATA_ENABLED VCELL_DATAV2_NONSPATIAL_ENABLED=$VCELL_DATAV2_NONSPATIAL_ENABLED VCELL_TIMESERIES_V2_ENABLED=$VCELL_TIMESERIES_V2_ENABLED VCELL_EVENTS_V2_ENABLED=$VCELL_EVENTS_V2_ENABLED VCELL_IDENTITY_V2_ENABLED=$VCELL_IDENTITY_V2_ENABLED VCELL_ERRORREPORTS_V2_ENABLED=$VCELL_ERRORREPORTS_V2_ENABLED VCELL_DATAV2_EXPORTS_ENABLED=$VCELL_DATAV2_EXPORTS_ENABLED VCELL_DICTIONARY_V2_ENABLED=$VCELL_DICTIONARY_V2_ENABLED VCELL_DATAV2_POSTPROCESSING_ENABLED=$VCELL_DATAV2_POSTPROCESSING_ENABLED"
+echo "client feature gates: VCELL_FIELDVIEWER_ENABLED=$VCELL_FIELDVIEWER_ENABLED VCELL_FENICS_ENABLED=$VCELL_FENICS_ENABLED"
 
 VCELL_REPO_NAMESPACE=$(grep VCELL_REPO_NAMESPACE "$local_config_file" | cut -d"=" -f2)
 VCELL_TAG=$(grep VCELL_TAG "$local_config_file" | cut -d"=" -f2)
@@ -124,22 +109,12 @@ echo "    -e compiler_vcellVersion=$VCELL_VERSION_NUMBER \\"
 echo "    -e compiler_vcellBuild=$VCELL_BUILD_NUMBER \\"
 echo "    -e compiler_softwareVersionString=$VCELL_VERSION \\"
 echo "    -e compiler_rmiHosts=${VCELL_API_HOST_EXTERNAL}:$VCELL_API_PORT_EXTERNAL \\"
-echo "    -e compiler_serverPrefixV0=$VCELL_API_PREFIX_V0 \\"
 echo "    -e compiler_serverPrefixV1=$VCELL_API_PREFIX_V1 \\"
 echo "    -e compiler_bioformatsJarFile=$VCELL_BIOFORMATS_JAR_FILE \\"
 echo "    -e compiler_bioformatsJarDownloadURL=$VCELL_BIOFORMATS_JAR_URL \\"
 echo "    -e compiler_applicationId=$VCELL_CLIENT_APPID \\"
 echo "    -e compiler_fieldViewerEnabled=$VCELL_FIELDVIEWER_ENABLED \\"
 echo "    -e compiler_fenicsEnabled=$VCELL_FENICS_ENABLED \\"
-echo "    -e compiler_dataV2ViewerDataEnabled=$VCELL_DATAV2_VIEWERDATA_ENABLED \\"
-echo "    -e compiler_dataV2NonSpatialEnabled=$VCELL_DATAV2_NONSPATIAL_ENABLED \\"
-echo "    -e compiler_dataV2PostProcessingEnabled=$VCELL_DATAV2_POSTPROCESSING_ENABLED \\"
-echo "    -e compiler_eventsV2Enabled=$VCELL_EVENTS_V2_ENABLED \\"
-echo "    -e compiler_identityV2Enabled=$VCELL_IDENTITY_V2_ENABLED \\"
-echo "    -e compiler_dataV2ExportsEnabled=$VCELL_DATAV2_EXPORTS_ENABLED \\"
-echo "    -e compiler_timeSeriesV2Enabled=$VCELL_TIMESERIES_V2_ENABLED \\"
-echo "    -e compiler_errorReportsV2Enabled=$VCELL_ERRORREPORTS_V2_ENABLED \\"
-echo "    -e compiler_dictionaryV2Enabled=$VCELL_DICTIONARY_V2_ENABLED \\"
 echo "    -e winCodeSignKeystore_pfx=/buildsecrets/VCELL_UCONN_MS_2017.pfx \\"
 echo "    -e winCodeSignKeystore_pswdfile=/buildsecrets/VCELL_UCONN_MS_2017_pswd.txt \\"
 echo "    -e macCodeSignKeystore_p12=/buildsecrets/Apple_Dev_Id_Certificate_exp_20270924.p12 \\"
@@ -163,22 +138,12 @@ if ! sudo --preserve-env=INSTALL4J_ADD_VM_PARAMS docker run --rm \
     -e compiler_vcellBuild="$VCELL_BUILD_NUMBER" \
     -e compiler_softwareVersionString="$VCELL_VERSION" \
     -e compiler_rmiHosts="${VCELL_API_HOST_EXTERNAL}:$VCELL_API_PORT_EXTERNAL" \
-    -e compiler_serverPrefixV0="$VCELL_API_PREFIX_V0" \
     -e compiler_serverPrefixV1="$VCELL_API_PREFIX_V1" \
     -e compiler_bioformatsJarFile="$VCELL_BIOFORMATS_JAR_FILE" \
     -e compiler_bioformatsJarDownloadURL="$VCELL_BIOFORMATS_JAR_URL" \
     -e compiler_applicationId="$VCELL_CLIENT_APPID" \
     -e compiler_fieldViewerEnabled="$VCELL_FIELDVIEWER_ENABLED" \
     -e compiler_fenicsEnabled="$VCELL_FENICS_ENABLED" \
-    -e compiler_dataV2ViewerDataEnabled="$VCELL_DATAV2_VIEWERDATA_ENABLED" \
-    -e compiler_dataV2NonSpatialEnabled="$VCELL_DATAV2_NONSPATIAL_ENABLED" \
-    -e compiler_dataV2PostProcessingEnabled="$VCELL_DATAV2_POSTPROCESSING_ENABLED" \
-    -e compiler_eventsV2Enabled="$VCELL_EVENTS_V2_ENABLED" \
-    -e compiler_identityV2Enabled="$VCELL_IDENTITY_V2_ENABLED" \
-    -e compiler_dataV2ExportsEnabled="$VCELL_DATAV2_EXPORTS_ENABLED" \
-    -e compiler_timeSeriesV2Enabled="$VCELL_TIMESERIES_V2_ENABLED" \
-    -e compiler_errorReportsV2Enabled="$VCELL_ERRORREPORTS_V2_ENABLED" \
-    -e compiler_dictionaryV2Enabled="$VCELL_DICTIONARY_V2_ENABLED" \
     -e winCodeSignKeystore_pfx=/buildsecrets/VCELL_UCONN_MS_2017.pfx \
     -e winCodeSignKeystore_pswdfile=/buildsecrets/VCELL_UCONN_MS_2017_pswd.txt \
     -e macCodeSignKeystore_p12=/buildsecrets/Apple_Dev_Id_Certificate_exp_20270924.p12 \

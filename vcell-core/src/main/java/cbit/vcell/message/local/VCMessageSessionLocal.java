@@ -2,23 +2,13 @@ package cbit.vcell.message.local;
 
 import java.io.Serializable;
 
-import org.vcell.util.document.UserLoginInfo;
-
 import cbit.vcell.message.VCMessage;
 import cbit.vcell.message.VCMessageSession;
 import cbit.vcell.message.VCMessagingException;
-import cbit.vcell.message.VCMessagingInvocationTargetException;
-import cbit.vcell.message.VCRpcRequest;
 import cbit.vcell.message.VCellQueue;
 import cbit.vcell.message.VCellTopic;
 
 public abstract class VCMessageSessionLocal implements VCMessageSession {
-
-	@Override
-	public Object sendRpcMessage(VCellQueue queue, VCRpcRequest vcRpcRequest, boolean returnRequired, long timeoutMS, String[] specialProperties, Object[] specialValues, UserLoginInfo userLoginInfo) 
-			throws VCMessagingException, VCMessagingInvocationTargetException {
-		throw new RuntimeException("rpc not implemented - must override sendRpcMessage() to implement");
-	}
 
 	@Override
 	public void sendQueueMessage(VCellQueue queue, VCMessage message, Boolean persistent, Long timeToLiveMS) throws VCMessagingException {

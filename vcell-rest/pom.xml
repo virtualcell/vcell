@@ -287,6 +287,12 @@
       <artifactId>zip4j</artifactId>
       <version>2.11.5</version>
     </dependency>
+    <!-- the /api/v0 HTML pages, vcell-api's FreeMarker templates (#2658 step 2) -->
+    <dependency>
+      <groupId>org.freemarker</groupId>
+      <artifactId>freemarker</artifactId>
+      <version>2.3.34</version>
+    </dependency>
     <dependency>
       <groupId>org.jboss.logmanager</groupId>
       <artifactId>log4j2-jboss-logmanager</artifactId>
@@ -356,6 +362,35 @@
               <goal>generate-code</goal>
               <goal>generate-code-tests</goal>
             </goals>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <!-- Rule-based math runs BioNetGen (perl). The image's build context is vcell-rest/ only,
+             so stage the files the root Dockerfile also ships under target/bionetgen. -->
+        <artifactId>maven-resources-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>copy-bionetgen</id>
+            <phase>package</phase>
+            <goals>
+              <goal>copy-resources</goal>
+            </goals>
+            <configuration>
+              <outputDirectory>${project.build.directory}/bionetgen</outputDirectory>
+              <resources>
+                <resource>
+                  <directory>${project.basedir}/../bionetgen</directory>
+                  <filtering>false</filtering>
+                  <includes>
+                    <include>BNG2.pl</include>
+                    <include>*.txt</include>
+                    <include>VERSION</include>
+                    <include>Perl2/**</include>
+                  </includes>
+                </resource>
+              </resources>
+            </configuration>
           </execution>
         </executions>
       </plugin>

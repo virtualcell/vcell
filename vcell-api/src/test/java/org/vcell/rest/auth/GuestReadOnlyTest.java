@@ -31,8 +31,6 @@ import org.vcell.rest.UserService;
 import org.vcell.rest.VCellApiApplication;
 import org.vcell.rest.common.OverrideRepresentation;
 import org.vcell.rest.server.BiomodelSimulationSaveServerResource;
-import org.vcell.rest.server.BiomodelSimulationStartServerResource;
-import org.vcell.rest.server.BiomodelSimulationStopServerResource;
 import org.vcell.rest.server.BiomodelsServerResource;
 import org.vcell.rest.server.RestDatabaseService;
 import org.vcell.util.ObjectNotFoundException;
@@ -41,7 +39,6 @@ import org.vcell.util.document.User;
 
 import cbit.vcell.modeldb.ApiAccessToken;
 import cbit.vcell.modeldb.BioModelRep;
-import cbit.vcell.modeldb.SimulationRep;
 import cbit.vcell.resource.PropertyLoader;
 
 /**
@@ -99,18 +96,6 @@ public class GuestReadOnlyTest {
 		}
 
 		@Override
-		public SimulationRep startSimulation(BiomodelSimulationStartServerResource resource, User user) throws ObjectNotFoundException {
-			calls.add("startSimulation:" + user.getName());
-			throw new ObjectNotFoundException("test double");
-		}
-
-		@Override
-		public SimulationRep stopSimulation(BiomodelSimulationStopServerResource resource, User user) throws ObjectNotFoundException {
-			calls.add("stopSimulation:" + user.getName());
-			throw new ObjectNotFoundException("test double");
-		}
-
-		@Override
 		public void publishDirectly(KeyValue publicationKey, KeyValue[] bioModels, KeyValue[] mathModels, User user) {
 			calls.add("publishDirectly:" + user.getName());
 		}
@@ -133,7 +118,7 @@ public class GuestReadOnlyTest {
 		previousPrefix = System.getProperty(PropertyLoader.vcellServerPrefixV0);
 		System.setProperty(PropertyLoader.vcellServerPrefixV0, "/api/v0");
 		File scripts = Files.createTempDirectory("v0-scripts").toFile();
-		app = new VCellApiApplication(new FakeRestDatabaseService(), new FakeUserService(), null, null, null, null, null, scripts);
+		app = new VCellApiApplication(new FakeRestDatabaseService(), new FakeUserService(), null, null, null, scripts);
 		app.setContext(new Context());
 		root = app.createInboundRoot();
 		previousApplication = Application.getCurrent();
@@ -205,11 +190,18 @@ public class GuestReadOnlyTest {
 		assertGuestRefused(Method.POST, SIM + "/stopSimulation", null);
 	}
 
+	/** v0 start and stop are gone (plan §5.1.2, D-26): an owner is not refused for the account, but answered 410. */
 	@Test
-	public void anOwnerCanStillStartAndStopASimulation() {
-		assertEquals(Status.CLIENT_ERROR_NOT_FOUND, send(Method.POST, SIM + "/startSimulation", OWNER_TOKEN, null).getStatus());
-		assertEquals(Status.CLIENT_ERROR_NOT_FOUND, send(Method.POST, SIM + "/stopSimulation", OWNER_TOKEN, null).getStatus());
-		assertEquals(List.of("startSimulation:" + OWNER.getName(), "stopSimulation:" + OWNER.getName()), calls);
+	public void anOwnersStartAndStopAreGone() {
+		Response start = send(Method.POST, SIM + "/startSimulation", OWNER_TOKEN, null);
+		Response stop = send(Method.POST, SIM + "/stopSimulation", OWNER_TOKEN, null);
+		assertEquals(Status.CLIENT_ERROR_GONE, start.getStatus());
+		assertEquals(Status.CLIENT_ERROR_GONE, stop.getStatus());
+		assertTrue(start.getEntityAsText().contains("POST /api/v2/simulations/{simulationId}/runs"), start.getEntityAsText());
+		assertTrue(stop.getEntityAsText().contains("POST /api/v2/simulations/{simulationId}/runs/{runId}/stop"), stop.getEntityAsText());
+		// an anonymous caller is told the same
+		assertEquals(Status.CLIENT_ERROR_GONE, send(Method.POST, SIM + "/startSimulation", null, null).getStatus());
+		assertEquals(List.of(), calls);
 	}
 
 	@Test

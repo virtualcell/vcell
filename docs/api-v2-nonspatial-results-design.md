@@ -89,7 +89,7 @@ api pod, each a pass-through in LDSCM (273-287, 289-300, 303-314, 608-620) and `
 - **`hdf5FileBytes`** (the multi-trial statistics file: mean, min, max, std per time) is carried whole on every D6, but
   its only reader, `ODEDataInterfaceImpl.extractColumn(name, SummaryStatisticType)` (:104-111), is called only from
   commented-out code (`ODESolverPlotSpecificationPanel.java:1031-1033`). The wire-compatibility gate does not cover it
-  either ([`rpc-wire-compatibility.md`](rpc-wire-compatibility.md), "Not covered"). NS-4 decided it: `hdf5FileBytes` is dropped.
+  either (`rpc-wire-compatibility.md`, "Not covered"; that policy ended with RPC's removal, D-26). NS-4 decided it: `hdf5FileBytes` is dropped.
 
 ### 1.5 Sizes
 
@@ -134,7 +134,7 @@ Feature group `data.nonspatial` (for pyvcell and other clients; the desktop read
 
 **DTO names are the API's, not the domain's.** Commit `51eb1bba23` renamed `RowColumnResultSet`'s fields
 (`fieldValues` → `values`, …); under Java serialization that silently dropped the data on older desktops
-([`rpc-wire-compatibility.md`](rpc-wire-compatibility.md)). The records below are named for the API, the mappers in
+(`rpc-wire-compatibility.md`, whose policy ended with RPC's removal, D-26). The records below are named for the API, the mappers in
 vcell-api-mapping are the only code that knows `ODESimData`, and a domain refactor cannot change the wire (oasdiff on
 the spec, the round-trip tests of §7).
 
@@ -463,7 +463,24 @@ runs from the debug-bridge click to the results window shown.
 | v2 | 420 / 454 ms | `info` 4 ms (`304`), `tables/{table}` 5 ms (16,408 B), `langevin-trajectory/site-ids` 4 ms, `langevin-trajectory` 4 ms (5,091 B) |
 
 **D8: pass** (v2 faster at p50 and p95). **D7 was not exercised on v2.** `info` reports no batch for a single-trial
-run, so v2 skips the batch read, while RPC calls D7 on every open. D7 needs a multi-trial SpringSaLaD run: **pending**.
+run, so v2 skips the batch read, while RPC calls D7 on every open. ~~D7 needs a multi-trial SpringSaLaD run: **pending**.~~
+
+**D7 measured 2026-12-20 on dev 8.3.20.01: pass.**
+- **Fixture:** the public BioModel Actin-SpringSaLaD-with-batch (333022409, owner schaff). It's a copy of M. Blinov's
+  Actin-SpringSaLaD, with its SpringSaLaD application run as a batch. Simulation 333022406:0 lists all seven batch
+  tables (`mean`, `min`, `max`, `std-dev`, `cluster-counts`, `cluster-mean`, `cluster-overall`) as well as `values`.
+  The cluster tables came without any separate setting, because the actin filaments form clusters.
+- **Method:** read signed out as the facade reads it: the info, then every batch table it lists, in parallel, as
+  Arrow. 20 reads, one every 3 s. The script is `tools/desktop-soak/measure/langevin-batch.py`.
+- **Budget:** RPC is gone (D-26), so it's absolute: about 1 s (lead architect, 2026-12-20, as for P2/P3).
+
+| Read | first | warm p50 / p95 (n=19) |
+|---|---|---|
+| whole batch read (info + 7 tables) | 288 ms | 275 / 352 ms |
+| each table (1.2-2.4 kB Arrow, gzip) | 138-146 ms | 139-143 / 150-227 ms |
+
+None of the 160 requests was refused under the anonymous limits. A batch read costs 8 tokens, and one read every
+3 s stays inside the burst bucket's refill.
 
 **To re-run** (for example signed in, for D7/D8): the test is tagged `live-service` and skipped unless `VCELL_LIVE_SOAK_TEST=1` (or `-Dvcell.soak.live=true`) is set, so no CI group runs it. From the repository root, on JDK 17:
 
@@ -553,6 +570,9 @@ _Decided 2026-12-06 (lead architect): NS-4: `hdf5FileBytes` is dropped (option a
 _Decided 2026-12-06 (lead architect): NS-5: caps of 2^24 values per table and 256 MB per file, answering 413 with an export pointer. The numbers are confirmed or adjusted by the step 1 dev counts._
 
 _Decided 2026-12-06 (lead architect): NS-6: aim for the Jan 5, 2027 release without holding it. If the desktop switch meets its dev budget before the release-candidate cut (about Dec 29), it ships; otherwise Jan 5 ships with "sign in to view" for non-spatial results, and a patch follows._
+
+_Superseded 2026-12-18 by plan D-26 (§5.1.2): RPC and its wire gate were removed; the desktop has no
+switch; v2 on every site._
 
 _Decided 2026-12-09 (lead architect): NS-7: build a per-pod cache of parsed tables in rest-data, keyed by the dataset version (the endpoints' version / ETag basis), bounded by the existing D-20 memory reservation. RPC and the shared `Cachetable` are unchanged._
 

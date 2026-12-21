@@ -60,9 +60,9 @@ import cbit.vcell.server.ReferencingDocuments;
  *   <li>document geometries: {@code ModelGeometryOP} is #15 or #16.</li>
  * </ul>
  * A v2 failure, of a read or a write, is reported and never repeated over RPC: not after a refusal ({@code 4xx}, a
- * {@code 401} included), and not after no answer, a timeout or a {@code 5xx} (a write may have taken effect). The only
- * RPC call left is a test-suite operation other than {@code ModelGeometryOP}, which has no v2 endpoint (the testing
- * framework is not ported, §1.6).
+ * {@code 401} included), and not after no answer, a timeout or a {@code 5xx} (a write may have taken effect). A
+ * test-suite operation other than {@code ModelGeometryOP} has no v2 endpoint and is refused (the testing framework is
+ * not ported, §1.6); nothing goes to RPC (D-26).
  *
  * <p><b>Publish is never sent</b> (§4.1, decided 2026-12-01): a curator publishes through the publication workflow, so
  * {@link #curate} refuses {@link CurateSpec#PUBLISH} whatever the server; released desktops keep RPC's owner-publish
@@ -91,31 +91,25 @@ public class DocumentFamiliesV2Facade {
             + "Support) with the publication's reference and the model's ID, and ask for it to be published.";
 
     /**
-     * The calls this facade makes outside v2's database families, as one seam: {@code LocalUserMetaDbServerMessaging}
-     * provides them; tests use a fake. The RPC test-suite operations other than {@code ModelGeometryOP} (no v2
-     * endpoint), and the v1 summary reads the facade answers with after a v2 write (P4-23: the {@code GroupAccess}
-     * mapping stays in one place).
+     * The one call this facade makes outside v2's database families: the v1 summary read it answers with after a v2
+     * write (P4-23: the {@code GroupAccess} mapping stays in one place). {@code LocalUserMetaDbServerMessaging}
+     * provides it; tests use a fake.
      */
-    public interface Legacy {
-        /**
-         * RPC, for a test-suite operation that has no v2 endpoint (never a {@code ModelGeometryOP}). The desktop no longer
-         * sends one: its testing-framework UI was removed (D-21, amended 2026-12-10); kept for the interface.
-         */
-        TestSuiteOPResults doTestSuiteOP(TestSuiteOP op) throws DataAccessException;
-
+    @FunctionalInterface
+    public interface Summaries {
         /** The version's summary as the server has it now (v1 {@code …/summary}), mapped to the desktop's info. */
         VersionInfo readSummary(VersionableType type, KeyValue key) throws DataAccessException;
     }
 
-    private final Legacy rpc;
+    private final Summaries summaries;
     private final DocumentsClient v2;
 
     /**
-     * @param rpc the test-suite operations without a v2 endpoint, and the v1 summary reads
-     * @param v2  the v2 calls (with their timeouts, {@link DocumentsClient#of})
+     * @param summaries the v1 summary reads
+     * @param v2        the v2 calls (with their timeouts, {@link DocumentsClient#of})
      */
-    public DocumentFamiliesV2Facade(Legacy rpc, DocumentsClient v2) {
-        this.rpc = rpc;
+    public DocumentFamiliesV2Facade(Summaries summaries, DocumentsClient v2) {
+        this.summaries = summaries;
         this.v2 = v2;
     }
 
@@ -198,7 +192,7 @@ public class DocumentFamiliesV2Facade {
      */
     private VersionInfo summaryAfterChange(VersionableType type, KeyValue key, String what) throws DataAccessException {
         try {
-            return rpc.readSummary(type, key);
+            return summaries.readSummary(type, key);
         } catch (DataAccessException | RuntimeException e) {
             throw new ChangedButNotRefreshedException(what + ", but its details could not be read again ("
                     + e.getMessage() + "). Reconnect (Server > Reconnect) to refresh the list.", e);
@@ -373,12 +367,13 @@ public class DocumentFamiliesV2Facade {
 
     /**
      * B5. {@code ModelGeometryOP} over v2: #15 for a BioModel, matched by application name, or #16 for a MathModel;
-     * any failure is reported. Every other test suite operation has no v2 endpoint and stays on RPC, its only path
-     * (the testing framework is not ported, §1.6).
+     * any failure is reported. Every other test suite operation has no v2 endpoint and is refused: the testing
+     * framework is not ported (§1.6), and the desktop no longer sends one (D-21, amended 2026-12-10; D-26).
      */
     public TestSuiteOPResults doTestSuiteOP(TestSuiteOP op) throws DataAccessException {
         if (!(op instanceof ModelGeometryOP geometryOP)) {
-            return rpc.doTestSuiteOP(op);
+            throw new DataAccessException("The test suite operation " + (op == null ? null : op.getClass().getSimpleName())
+                    + " is not available from the VCell server in this version of VCell.");
         }
         VCDocumentInfo document = geometryOP.getVCDocumentInfo();
         boolean bioModel = VersionableType.BioModelMetaData.equals(document.getVersionType());

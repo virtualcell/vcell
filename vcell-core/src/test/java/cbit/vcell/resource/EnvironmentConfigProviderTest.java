@@ -176,7 +176,7 @@ public class EnvironmentConfigProviderTest {
 	}
 
 	/**
-	 * The other half of that trade: opting in must not be forgotten. These five are the mains the
+	 * The other half of that trade: opting in must not be forgotten. These four are the mains the
 	 * service Dockerfiles launch, and each one's configuration arrives as container environment.
 	 * A service that stopped installing the provider would lose it silently — the properties would
 	 * simply read as unset, and the failure would surface as a missing-configuration error at
@@ -186,7 +186,6 @@ public class EnvironmentConfigProviderTest {
 	public void everyServiceMainInstallsTheProvider() throws java.io.IOException {
 		String[] mains = {
 				"../vcell-api/src/main/java/org/vcell/rest/VCellApiMain.java",
-				"../vcell-server/src/main/java/cbit/vcell/message/server/data/SimDataServerMain.java",
 				"../vcell-server/src/main/java/cbit/vcell/message/server/db/DatabaseServer.java",
 				"../vcell-server/src/main/java/cbit/vcell/message/server/dispatcher/SimulationDispatcherMain.java",
 				"../vcell-server/src/main/java/cbit/vcell/message/server/batch/sim/HtcSimulationWorker.java",

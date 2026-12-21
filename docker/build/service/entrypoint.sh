@@ -1,8 +1,9 @@
 #!/bin/bash
 #
-# Launches one of the five VCell server services from the single vcell-service image.
+# Launches one of the four VCell server services from the single vcell-service image.
+# (There were five: the data service went with RPC, plan §5.1.2 item 3, D-26.)
 #
-# These five ran from five near-identical Dockerfiles that differed only in a main class, a
+# These ran from five near-identical Dockerfiles that differed only in a main class, a
 # log4j file, a handful of literal -D flags, and 98 more -D flags whose only job was renaming
 # container environment variables into system properties. EnvironmentConfigProvider does that
 # renaming now, so what is left is small enough to read in one screen -- which is the point:
@@ -19,7 +20,7 @@ set -euo pipefail
 
 usage() {
 	cat >&2 <<-EOF
-	usage: $(basename "$0") <api|data|db|sched|submit> [extra JVM args...]
+	usage: $(basename "$0") <api|db|sched|submit> [extra JVM args...]
 
 	The service name selects the main class, the log4j configuration and the directory
 	layout. Everything else comes from the environment; see EnvironmentConfigProvider.
@@ -31,7 +32,7 @@ if [ $# -gt 0 ]; then
 	shift
 fi
 
-# Shared by all five. installDir and the log4j manager are properties of the image layout
+# Shared by all four. installDir and the log4j manager are properties of the image layout
 # rather than of a deployment, which is why they stay here instead of moving to the
 # environment with everything else.
 common_properties=(
@@ -79,41 +80,10 @@ case "${service}" in
 		# NOTE: api alone did not set -Djava.awt.headless=true. Preserved as-is rather than
 		# quietly normalised -- it looks accidental, but this change is a refactor.
 		;;
-	data)
-		main_class=cbit.vcell.message.server.data.SimDataServerMain
-		service_properties=(
-			-Djava.awt.headless=true
-			-Dvcell.python.executable=/usr/local/bin/python
-			-Dvcell.primarySimdatadir.internal=/simdata
-			-Dvcell.secondarySimdatadir.internal=/simdata_secondary
-			-Dvcell.n5DataDir.internal=/n5DataDir
-			-Dvcell.export.baseDir.internal=/exportdir/
-		)
-		# NOTE: data alone still runs at MaxRAMPercentage=80 without periodic GC or native
-		# memory tracking -- it was not part of the sizing fix. Preserved; worth revisiting
-		# with the same measurement that produced the numbers above.
-		memory_flags=(-XX:MaxRAMPercentage=80)
-
-		# `data` selects a service TWICE, and the two are unrelated -- worth being explicit,
-		# because this script made "which service" mean something new.
-		#
-		#   $1 = data          which of the five VCell services this container runs (new here)
-		#   $servertype        which role SimDataServer plays inside that service:
-		#                      ExportDataOnly | SimDataOnly | CombinedData
-		#
-		# servertype is SimDataServerMain's sole argument and it is required -- args.length
-		# must be 1, and the value goes through SimDataServiceType.valueOf, so anything else
-		# throws. Every overlay sets it in config/<overlay>/data.env, and every one currently
-		# says CombinedData: one pod serving both simulation data and export data. The image
-		# default is deliberately the invalid "servertype-not-set", so a deployment that
-		# forgets it fails loudly instead of silently picking a role.
-		#
-		# Note this is NOT the `export` deployment, which is the separate Quarkus
-		# vcell-exporter image.
-		app_args=("${servertype:-}")
-		;;
 	db)
 		main_class=cbit.vcell.message.server.db.DatabaseServer
+		# The database cleanup only (one site per database, VCELL_DB_CLEANUP_ENABLED); its RPC
+		# consumer went with RPC (plan §5.1.2 item 3, D-26).
 		service_properties=(-Djava.awt.headless=true)
 		;;
 	sched)

@@ -201,29 +201,12 @@ public class ErrorUtilsTest {
                 "user message, model, events and log each say (none): " + text);
     }
 
-    // ------------------------------------------------------------------ CD-118: the v2 destination behind a gate
+    // ------------------------------------------------------------------ CD-118, D-26: the v2 destination only
 
     @Test
     @Tag("Fast")
-    public void reportsGoToContactUsUnlessTheGateIsOn() {
-        assertEquals("https://vcell.example/api/v0/contactus", ErrorUtils.reportUrl("vcell.example", "/api/v0", false));
-        assertEquals("https://vcell.example/api/v2/support/error-reports",
-                ErrorUtils.reportUrl("vcell.example", "/api/v0", true));
-        String before = System.getProperty(ErrorUtils.V2_PROPERTY);
-        try {
-            System.clearProperty(ErrorUtils.V2_PROPERTY);
-            assertFalse(ErrorUtils.useV2(), "off by default (prod installers, and any launch without the vmoption)");
-            System.setProperty(ErrorUtils.V2_PROPERTY, "true");
-            assertTrue(ErrorUtils.useV2());
-            System.setProperty(ErrorUtils.V2_PROPERTY, "false");
-            assertFalse(ErrorUtils.useV2());
-        } finally {
-            if (before == null) {
-                System.clearProperty(ErrorUtils.V2_PROPERTY);
-            } else {
-                System.setProperty(ErrorUtils.V2_PROPERTY, before);
-            }
-        }
+    public void reportsGoToTheV2EndpointOnly() {
+        assertEquals("https://vcell.example/api/v2/support/error-reports", ErrorUtils.reportUrl("vcell.example"));
     }
 
     /** v0's fields under the names of the v2 {@code ErrorReport} (org.vcell.api.dto.support.ErrorReport); nulls left out. */

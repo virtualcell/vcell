@@ -61,7 +61,7 @@ public class SignInCancelTest {
     }
 
     private VCellApiClient notSignedIn() throws Exception {
-        VCellApiClient api = new VCellApiClient("localhost", server.getAddress().getPort(), "/api/v0", true, true, true);
+        VCellApiClient api = new VCellApiClient("localhost", server.getAddress().getPort(), true, true, true);
         api.createNotSignedInClient(true);
         return api;
     }

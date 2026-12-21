@@ -6,10 +6,10 @@
 #   tools/release/send-broadcast.sh [options] <site> clear       # remove the current notice
 #   tools/release/send-broadcast.sh --to v2 <site> show          # print the current v2 announcement
 #
-#   --to legacy|v2|both  which path (default legacy, as before). During the transition use both: 8.1 desktops and
-#                        master-line desktops with the events switch off read only the legacy broadcast; master-line
-#                        desktops with vcell.desktop.eventsV2 on (dev and stage now; the Jan 5, 2027 desktop) read only
-#                        the v2 announcement.
+#   --to v2|legacy|both  which path (default v2). Master-line desktops (the Jan 5, 2027 desktop) read only the v2
+#                        announcement. The legacy broadcast reaches only 8.1 desktops through an 8.1 vcell-api, so only
+#                        prod before the cutover: it is refused for dev and stage, which run the master line (whose
+#                        vcell-api has no /api/v0/events since RPC was removed), and warns on prod.
 #   --token-file FILE    v2 only: file holding a VCell administrator's access token (else $VCELL_API_TOKEN).
 #                        tools/release/README.md, "Getting an admin token", says how to get one.
 #   --base-url URL       v2 only: send to URL instead of the site's own (a local server, a test stub). A URL on a
@@ -21,10 +21,12 @@
 # message never leaves the two paths saying different things. "show" reads only v2: the legacy broadcast has no read
 # path.
 #
-# Legacy path: a JMS TextMessage with JMSType BroadcastMessage on topic clientStatus of the activemqint broker ->
-# vcell-api's ClientTopicMessageCollector -> RestEventService (keeps ONE broadcast per api pod until "clear" or a pod
-# restart) -> v0 /api/v0/events -> the desktop. 8.1 and master-line desktops show it as a modal info dialog, at once
-# and again at every fresh login while it is set (not on Reconnect). Guests whose /events polling fails never see it.
+# Legacy path (8.1 only): a JMS TextMessage with JMSType BroadcastMessage on topic clientStatus of the activemqint
+# broker -> the 8.1 vcell-api's ClientTopicMessageCollector -> RestEventService (one broadcast per api pod until
+# "clear" or a pod restart) -> v0 /api/v0/events -> the desktop. Those classes and /api/v0/events are gone from the
+# master line (plan §5.1.2 item 3), so on a master-line site the message is published and nobody reads it. 8.1
+# desktops show it as a modal info dialog, at once and again at every fresh login while it is set (not on Reconnect).
+# Guests whose /events polling fails never see it.
 # The URL in it cannot be clicked. Rehearsed on dev 2026-12-03 with an 8.1.9.03 desktop. The broker's bundled
 # "activemq producer" cannot set the JMS type, so a STOMP frame is sent from inside the broker pod (ActiveMQ maps the
 # STOMP "type" header to JMSType; no content-length header -> a TextMessage). Needs kubectl and the cluster kubeconfig.
@@ -36,7 +38,7 @@ set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 usage() { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
-TO=legacy; TOKEN_FILE=""; BASE_URL=""; DRY_RUN=0; CONFIRM_PROD=0
+TO=v2; TOKEN_FILE=""; BASE_URL=""; DRY_RUN=0; CONFIRM_PROD=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --to) TO=${2:-}; shift 2 || usage ;;
@@ -98,6 +100,20 @@ if [ -n "$URL_SITE" ] && [ "$URL_SITE" != "$SITE" ]; then
   exit 2
 fi
 case "$TEXT" in clear) ACTION=clear ;; show) ACTION=show ;; *) ACTION=set ;; esac
+
+# The legacy broadcast reaches nobody on a master-line site: refuse it there rather than report a send that no
+# desktop reads. Prod runs 8.1 until the Jan 5 cutover; after it, prod is master-line too.
+if [ "$TO" != v2 ] && [ "$ACTION" != show ]; then
+  case "$SITE" in
+    dev|stage)
+      echo "refusing: --to $TO on $SITE: $SITE runs the master line, where the legacy broadcast reaches no desktop" \
+           "(no /api/v0/events since RPC was removed). Use --to v2 (the default)." >&2
+      exit 2 ;;
+    prod)
+      echo "WARNING: the legacy broadcast reaches only 8.1 desktops through prod's 8.1 vcell-api. After the Jan 5" \
+           "cutover it reaches NOBODY: use --to v2 (the default) then." >&2 ;;
+  esac
+fi
 
 if [ "$ACTION" = show ]; then
   [ "$TO" = v2 ] || { echo "show reads only the v2 announcement (the legacy broadcast has no read path): use --to v2" >&2; exit 2; }

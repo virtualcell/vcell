@@ -241,7 +241,6 @@ vmopts=(
   -Dvcell.autoflushlog=true
   "-Dvcell.softwareVersion=$VERSION"
   "-Dvcell.serverHost=$API_HOST"
-  -Dvcell.serverPrefix.v0=/api/v0
   -Dvcell.serverPrefix.v1=/api/v1
   -Dvcell.onlineResourcesURL=http://vcell.org
   -Dvcell.bioformatsJarFileName=vcell-bioformats-0.0.9-jar-with-dependencies.jar

@@ -28,9 +28,9 @@ Status:
 
 | Path | Role | Status | What it is for |
 |---|---|---|---|
-| `docs/api-v0-to-v1-migration-plan.md` | plan | authoritative | phases 0–8, decision table §3.0, release plan §5.1 (the master-line release), independent reviews §5.2; round 9 decisions A–J (2026-12-03); **the RPC-free Jan 5 goal (2026-12-10, §5.1.1): the Jan 5, 2027 desktop makes no `/api/v0` call, RPC only as a per-group fallback (D-25 point 8), with the audit of every remaining call site and its owner**; the gap table refreshed 2026-12-11 (releases 8.3.11.01 and 8.3.12.01, the open desktop drafts for release D, the G2 rulings) and 2026-12-16 (those drafts shipped in 8.3.13.01, FEniCSx 0.4.1, the error-report fix, G7's images and animations pending a ruling) |
+| `docs/api-v0-to-v1-migration-plan.md` | plan | authoritative | phases 0–8, decision table §3.0, release plan §5.1 (the master-line release), independent reviews §5.2; round 9 decisions A–J (2026-12-03); **the RPC-free Jan 5 goal (2026-12-10, §5.1.1): the Jan 5, 2027 desktop makes no `/api/v0` call, RPC only as a per-group fallback (D-25 point 8), with the audit of every remaining call site and its owner**; the gap table refreshed 2026-12-11 (releases 8.3.11.01 and 8.3.12.01, the open desktop drafts for release D, the G2 rulings) and 2026-12-16 (those drafts shipped in 8.3.13.01, FEniCSx 0.4.1, the error-report fix, G7's images and animations pending a ruling); **D-26 (2026-12-18, §5.1.2): the RC has no RPC, client or server** |
 | `docs/api-style-guide.md` | rules | authoritative | how every `/api/v2` endpoint is built: resources, DTOs, errors, auth, testing, tooling; §0 (2026-12-12): the transitional RPC-shaped operations, not to be copied or extended |
-| `docs/api-v0-rpc-inventory.md` | rules | authoritative | every v0 RPC method and where it goes; the work list |
+| `docs/api-v0-rpc-inventory.md` | rules | authoritative | the record of what v0 RPC carried and where each method went; RPC removed 2026-12-19 (#2639; D-26, 2026-12-18) |
 | `docs/api-v1-plan-timeseries.md` | design | authoritative | time series and region statistics (P-1..P-5 decided); the style guide's worked example; amended 2026-12-09 by the time-series design's TS-3 (request structure), TS-5 (no job, `413` over the caps) and TS-7 (statistics) |
 | `docs/api-v2-run-control-design.md` | design | authoritative | Phase 5: run control, status and jobs, events; §4.3 sched review gate |
 | `docs/sched-status-guard-proposal.md` | decisions | authoritative | sched job-status fixes A, B1, C (approved 2026-11-29, merged) |
@@ -56,7 +56,8 @@ Status:
 | `docs/api-v2-contract-defaults.md` | decisions | open PR #2537 | the contract-defaults ruling sheet: 119 values picked by builders, ruled 2026-12-10 by the lead architect (plan §3.0, "Contract-defaults rulings"); not on master |
 | `tools/openapi.yaml` | contract | authoritative | the generated OpenAPI spec; its diff is reviewed as the contract |
 | `tools/spectral/vcell-api.spectral.yaml` | contract | authoritative | Spectral rules for the style guide; `baseline.txt` records legacy violations |
-| `tools/oasdiff/check-breaking.sh` | contract | authoritative | the breaking-change gate (style guide §6.1); since 2026-12-12 `drop-removed-transitional.mjs` lets a change remove an operation the base marks transitional (§0), and no other |
+| `tools/oasdiff/check-breaking.sh` | contract | authoritative | the breaking-change gate (style guide §6.1); `drop-removed-transitional.mjs` lets a change remove an operation only when the base marks it both transitional and `deprecated: true` (style guide §0; since 2026-12-12, deprecation required since `812e09372b`, 2026-12-16), and no other |
+| `tools/oasdiff/test-check-breaking.sh` | contract | authoritative | the gate's fixture test: removing a transitional operation passes only when the base already marks it deprecated (style guide §0, §6.1); runs in CI's api-contract job |
 | `tools/openapi-clients.sh` | contract | authoritative | regenerates the spec and the Java, Python and TypeScript clients |
 | `tools/validate-openapi-spec.sh` | contract | authoritative | validates the generated spec |
 | `tools/java-config.yaml` | contract | authoritative | OpenAPI Generator configuration of the Java client (`vcell-restclient`); sets its own package version, not the spec's `info.version` (style guide §6.1) |
@@ -69,14 +70,15 @@ Status:
 | `tools/devdb/documents-measurements.sql` | evidence | authoritative | read-only measurements for the documents design (§12) |
 | `tools/devdb/run-documents-measurements.sh` | evidence | authoritative | runs the documents measurements read-only |
 | `tools/public-data-storage-tier` | evidence | authoritative | the public-data storage tier probe cited by the non-spatial results design |
-| `tools/rpc-wire-reverse-check.sh` | contract | authoritative | the reverse check of the RPC wire gate (`docs/rpc-wire-compatibility.md`) |
-| `docs/rpc-wire-compatibility.md` | rules | authoritative | what a server release may change in the classes the remaining RPC carries without forcing a desktop update, and how `RpcWireCompatibilityTest` gates it (approved 2026-12-06; interim until Phase 6 moves those paths to v2); since 2026-12-10 it matters only for groups on their fallback, and protects desktops from the Jan 5 baseline on, not 8.1 |
-| `docs/MESSAGING.md` | context | authoritative | brokers and RPC transport; Artemis is the destination |
+| `tools/rpc-wire-reverse-check.sh` | contract | removed | removed 2026-12-19 with RPC (plan §5.1.2 item 3) |
+| `docs/rpc-wire-compatibility.md` | rules | removed | removed 2026-12-19 with RPC (plan §5.1.2 item 3); the policy for classes the RPC carried no longer applies |
+| `docs/MESSAGING.md` | context | authoritative | brokers and one-way messaging (RPC removed, D-26); Artemis is the destination |
 | `release-notes/major/8.3.md` | context | authoritative | the user-facing narrative of VCell 8.3, the master-line release of 2027-01-05 (#2479); `RELEASING.md` names it |
-| `docker/build/installers/README.md` | rules | authoritative | how each site's installers are built and their eleven per-site gates set (`vcell.fieldViewer.enabled`, `vcell.fenics.enabled` and the `vcell.desktop.*` switches of plan §5.1.1); cited by `RELEASING.md` |
+| `docker/build/installers/README.md` | rules | authoritative | how each site's installers are built and their two per-site gates set (`vcell.fieldViewer.enabled`, `vcell.fenics.enabled`); the nine `/api/v2` switch gates (`vcell.desktop.*`, plan §5.1.1) were removed by D-26 (2026-12-18); cited by `RELEASING.md` |
 | `docs/geometry-memory.md` | context | authoritative | geometry and image memory plan (the 62 MP OOM, `vc_image` duplicates and their cleanup); cited by the documents design for save memory and #2212 |
 | `docs/chombo-solver-notes.md` | context | authoritative | Chombo's file formats and retired status; cited by the field values and mesh design (FM-8) |
 | `tools/debug-bridge/` | context | authoritative | drives the running desktop client; used to verify desktop facades against dev |
+| `tools/desktop-soak/` | rules | authoritative | scripted, query-checked desktop soaks; how releases are validated (lead architect, 2026-12-19); AI only when a script fails |
 | `tools/geometry-server/` | context | authoritative | geometry-server spike, option D of plan §7 |
 | `docs/sim-monitor-warning-2026-06-01.md` | context | authoritative | incident note cited by the RPC inventory |
 | `docs/3d-renderer-design.md` | context | authoritative | the hosted field viewer (plan §7) and its authorization notes |
@@ -95,8 +97,6 @@ deleted. Reviewers treat these rows as binding.
 
 | Date | Decision | Will be recorded in |
 |---|---|---|
-| 2026-12-09 | The time-series desktop switch's default for the Jan 5 release is decided by the lead architect before the release candidate; the 8.3 notes' statistics item depends on it | time-series design (when the desktop switch merges) |
-| 2026-12-10 | RPC-free Jan 5 (plan §5.1.1): each group's desktop switch name, its per-site gate and prod's setting (decided Dec 22–26) are recorded by the group's desktop PR | the group designs, `docker/build/installers/README.md`, and plan §5.1.1's gap table |
 | 2026-12-01 | Known, accepted gaps are tracked by reference to issue #2321 | issue #2321, then the design each one belongs to |
 
 ## v1 → v2 coverage
@@ -251,7 +251,7 @@ telemetry (§6.3 of the style guide) says that.
 
 | v1 operation | v2 equivalent | Status | Where planned (`not yet`) | Known callers |
 |---|---|---|---|---|
-| `POST /api/v1/users/bearerToken` `getLegacyApiToken` | — | drop (decided 2026-12-05, lead architect: no v2 equivalent; plan D-18 is fully decided). It retires with v0 in Phase 8 (#1979), after vcell-ai moves to v2; the desktop needs it only while it uses RPC | — | desktop (`VCellApiClient.getLegacyToken`, used by `RemoteProxyVCellConnectionFactory`); vcell-ai (`vcelldb_service.py`); webapp-ng, pyvcell: none found |
+| `POST /api/v1/users/bearerToken` `getLegacyApiToken` | — | drop (decided 2026-12-05, lead architect: no v2 equivalent; plan D-18 is fully decided). It retires with v0 in Phase 8 (#1979), after vcell-ai moves to v2; ~~the desktop needs it only while it uses RPC~~ the desktop no longer calls it (D-26, 2026-12-18); it stays until vcell-api is deleted in January | — | vcell-ai (`vcelldb_service.py`); 8.1 desktops (until refused); desktop, webapp-ng, pyvcell: none found |
 | `POST /api/v1/users/forgotLegacyPassword` `forgotLegacyPassword` | — | drop (decided 2026-12-05, lead architect). The code already refuses every call (comment in `UsersResource`: retired because it emailed a new password in clear text); no decision document found | — | none found |
 | `POST /api/v1/users/guestBearerToken` `getGuestLegacyApiToken` | — | drop (decided 2026-12-02: plan D-18 guest question; anonymous-access design AA-5, deprecated in Phase 7, retired in Phase 8) | — | desktop: none in master source (anonymous-access steps 3-6); released 8.1 desktops still call it (anonymous-access design §6.1); others: none found |
 | `POST /api/v1/users/mapUser` `mapUser` | — | not yet | none found (account linking is in no plan or design) | webapp-ng (`vcell-identity.component.ts`); vcell-ai (`vcell_identity_service.py`); desktop, pyvcell: none found |

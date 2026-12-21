@@ -75,17 +75,11 @@ public class DocumentFamiliesV2FacadeTest {
 
     // ------------------------------------------------------------------ fakes
 
-    /** The RPC test-suite operations and v1 summary reads, recording each call. */
-    static class FakeLegacy implements DocumentFamiliesV2Facade.Legacy {
+    /** The v1 summary reads, recording each call. */
+    static class FakeSummaries implements DocumentFamiliesV2Facade.Summaries {
         final List<String> calls = new ArrayList<>();
         VersionInfo summary = bioModelInfo(BM_KEY, VersionFlag.Current);
         DataAccessException summaryFailure = null;
-
-        @Override
-        public TestSuiteOPResults doTestSuiteOP(TestSuiteOP op) {
-            calls.add("doTestSuiteOP " + op.getClass().getSimpleName());
-            return new ModelGeometryOPResults(new KeyValue("999"));
-        }
 
         @Override
         public VersionInfo readSummary(VersionableType type, KeyValue key) throws DataAccessException {
@@ -172,11 +166,11 @@ public class DocumentFamiliesV2FacadeTest {
         }
     }
 
-    final FakeLegacy rpc = new FakeLegacy();
+    final FakeSummaries summaries = new FakeSummaries();
     final FakeV2 v2 = new FakeV2();
 
     DocumentFamiliesV2Facade facade() {
-        return new DocumentFamiliesV2Facade(rpc, v2);
+        return new DocumentFamiliesV2Facade(summaries, v2);
     }
 
     // ------------------------------------------------------------------ records
@@ -229,7 +223,7 @@ public class DocumentFamiliesV2FacadeTest {
         assertEquals(List.of("GET access 201", "PUT access 201", "PUT curation-status 201 archived",
                 "GET geometry referencing-documents 500", "GET mathmodel geometries 301"), v2.calls,
                 "no capabilities request, nothing else first");
-        assertEquals(List.of("readSummary 201", "readSummary 201"), rpc.calls, "v1 summary reads after the writes, no RPC");
+        assertEquals(List.of("readSummary 201", "readSummary 201"), summaries.calls, "v1 summary reads after the writes, no RPC");
     }
 
     /** The failures the facade used to answer over RPC (reads): no answer, a server error, a refused token. */
@@ -242,16 +236,16 @@ public class DocumentFamiliesV2FacadeTest {
         for (ApiException failure : failuresThatUsedToFallBack()) {
             FakeV2 fresh = new FakeV2();
             fresh.referencePages.add(failure);
-            assertThrows(Exception.class, () -> new DocumentFamiliesV2Facade(rpc, fresh)
+            assertThrows(Exception.class, () -> new DocumentFamiliesV2Facade(summaries, fresh)
                     .listReferencingDocuments(new ReferenceQuerySpec(VersionableType.Geometry, GEOM_KEY)), failure.getMessage());
             // the second page fails: the first page's rows are not shown, nothing is read over RPC
             FakeV2 later = new FakeV2();
             later.referencePages.add(new ReferencingDocumentPage(List.of(), "c1", false, 0));
             later.referencePages.add(failure);
-            assertThrows(Exception.class, () -> new DocumentFamiliesV2Facade(rpc, later)
+            assertThrows(Exception.class, () -> new DocumentFamiliesV2Facade(summaries, later)
                     .listReferencingDocuments(new ReferenceQuerySpec(VersionableType.Geometry, GEOM_KEY)), failure.getMessage());
         }
-        assertEquals(0, rpc.calls.size(), "zero RPC calls: " + rpc.calls);
+        assertEquals(0, summaries.calls.size(), "zero RPC calls: " + summaries.calls);
     }
 
     @Test
@@ -259,10 +253,10 @@ public class DocumentFamiliesV2FacadeTest {
         for (ApiException failure : failuresThatUsedToFallBack()) {
             FakeV2 fresh = new FakeV2();
             fresh.geometries.add(failure);
-            assertThrows(Exception.class, () -> new DocumentFamiliesV2Facade(rpc, fresh)
+            assertThrows(Exception.class, () -> new DocumentFamiliesV2Facade(summaries, fresh)
                     .doTestSuiteOP(new ModelGeometryOP(mathModelInfo(MM_KEY))), failure.getMessage());
         }
-        assertEquals(0, rpc.calls.size(), "zero RPC calls: " + rpc.calls);
+        assertEquals(0, summaries.calls.size(), "zero RPC calls: " + summaries.calls);
     }
 
     @Test
@@ -270,19 +264,19 @@ public class DocumentFamiliesV2FacadeTest {
         for (ApiException failure : failuresThatUsedToFallBack()) {
             FakeV2 reads = new FakeV2();
             reads.accessReads.add(failure);
-            assertThrows(Exception.class, () -> new DocumentFamiliesV2Facade(rpc, reads)
+            assertThrows(Exception.class, () -> new DocumentFamiliesV2Facade(summaries, reads)
                     .groupAddUser(VersionableType.BioModelMetaData, BM_KEY, "asmith", false), failure.getMessage());
             FakeV2 writes = new FakeV2();
             writes.accessReads.add(privateAccess(TAG));
             writes.accessWrites.add(failure);
-            assertThrows(Exception.class, () -> new DocumentFamiliesV2Facade(rpc, writes)
+            assertThrows(Exception.class, () -> new DocumentFamiliesV2Facade(summaries, writes)
                     .groupSetPublic(VersionableType.BioModelMetaData, BM_KEY), failure.getMessage());
             FakeV2 archive = new FakeV2();
             archive.curationWrites.add(failure);
-            assertThrows(Exception.class, () -> new DocumentFamiliesV2Facade(rpc, archive)
+            assertThrows(Exception.class, () -> new DocumentFamiliesV2Facade(summaries, archive)
                     .curate(new CurateSpec(bioModelInfo(BM_KEY, VersionFlag.Current), CurateSpec.ARCHIVE)), failure.getMessage());
         }
-        assertEquals(0, rpc.calls.size(), "zero RPC calls: " + rpc.calls);
+        assertEquals(0, summaries.calls.size(), "zero RPC calls: " + summaries.calls);
     }
 
     @Test
@@ -291,14 +285,15 @@ public class DocumentFamiliesV2FacadeTest {
         PermissionException e = assertThrows(PermissionException.class,
                 () -> facade().listReferencingDocuments(new ReferenceQuerySpec(VersionableType.Geometry, GEOM_KEY)));
         assertTrue(e.getMessage().contains("sign in again"), e.getMessage());
-        assertEquals(List.of(), rpc.calls);
+        assertEquals(List.of(), summaries.calls);
     }
 
     @Test
-    public void aTestSuiteOperationWithoutAV2EndpointStaysOnRpc() throws Exception {
+    public void aTestSuiteOperationWithoutAV2EndpointIsRefused() throws Exception {
         TestSuiteOP other = new cbit.vcell.numericstest.RemoveTestSuiteOP(new java.math.BigDecimal("1.0"));
-        facade().doTestSuiteOP(other);
-        assertEquals(List.of("doTestSuiteOP RemoveTestSuiteOP"), rpc.calls);
+        DataAccessException e = assertThrows(DataAccessException.class, () -> facade().doTestSuiteOP(other));
+        assertTrue(e.getMessage().contains("RemoveTestSuiteOP"), e.getMessage());
+        assertEquals(List.of(), summaries.calls);
         assertEquals(List.of(), v2.calls);
     }
 
@@ -320,8 +315,8 @@ public class DocumentFamiliesV2FacadeTest {
         assertEquals(List.of(TAG), v2.writtenIfMatch);
         assertEquals(new DocumentAccess(AccessVisibility.SHARED, List.of(new SharedUser(null, "asmith"), new SharedUser(null, "cdoe"))),
                 v2.writtenBodies.get(0), "members by name only; the server resolves them");
-        assertSame(rpc.summary, answered);
-        assertEquals(List.of("readSummary 201"), rpc.calls, "the summary is re-read over v1 (P4-23); no RPC write");
+        assertSame(summaries.summary, answered);
+        assertEquals(List.of("readSummary 201"), summaries.calls, "the summary is re-read over v1 (P4-23); no RPC write");
     }
 
     @Test
@@ -332,19 +327,19 @@ public class DocumentFamiliesV2FacadeTest {
                 VersionableType.MathModelMetaData, MM_KEY, DocumentAccessSetting.publicAccess().withETag(TAG)));
         assertEquals(AccessChangeRefusedException.Reason.CHANGED_ELSEWHERE, e.reason());
         assertTrue(e.getMessage().contains("changed elsewhere"), e.getMessage());
-        assertEquals(List.of(), rpc.calls, "never repeated over RPC");
+        assertEquals(List.of(), summaries.calls, "never repeated over RPC");
     }
 
     @Test
     public void aReplaceIsNeverSentWithoutATag() {
         for (String tag : new String[]{null, " "}) {
             FakeV2 fresh = new FakeV2();
-            FakeLegacy legacy = new FakeLegacy();
-            DataAccessException e = assertThrows(DataAccessException.class, () -> new DocumentFamiliesV2Facade(legacy, fresh)
+            FakeSummaries summaries = new FakeSummaries();
+            DataAccessException e = assertThrows(DataAccessException.class, () -> new DocumentFamiliesV2Facade(summaries, fresh)
                     .replaceDocumentAccess(VersionableType.BioModelMetaData, BM_KEY, DocumentAccessSetting.publicAccess().withETag(tag)));
             assertTrue(e.getMessage().contains("not changed"), e.getMessage());
             assertEquals(List.of(), fresh.work(), "no PUT without If-Match");
-            assertEquals(List.of(), legacy.calls);
+            assertEquals(List.of(), summaries.calls);
         }
     }
 
@@ -362,15 +357,15 @@ public class DocumentFamiliesV2FacadeTest {
         v2.accessReads.add(shared("\"t2\"", "cdoe", "asmith"));
         VersionInfo answered = facade().replaceDocumentAccess(VersionableType.BioModelMetaData, BM_KEY,
                 DocumentAccessSetting.shared(List.of("asmith", "cdoe")).withETag(TAG));
-        assertSame(rpc.summary, answered);
+        assertSame(summaries.summary, answered);
         assertEquals(List.of("PUT access 201", "GET access 201"), v2.work(), "one re-read, no second PUT");
-        assertEquals(List.of("readSummary 201"), rpc.calls);
+        assertEquals(List.of("readSummary 201"), summaries.calls);
     }
 
     @Test
     public void aChangeWhoseSummaryCannotBeReadIsReportedAsMade() {
         v2.accessWrites.add(shared("\"t2\"", "asmith"));
-        rpc.summaryFailure = new DataAccessException("summary read failed: HTTP 502");
+        summaries.summaryFailure = new DataAccessException("summary read failed: HTTP 502");
         cbit.vcell.server.ChangedButNotRefreshedException e = assertThrows(cbit.vcell.server.ChangedButNotRefreshedException.class,
                 () -> facade().replaceDocumentAccess(VersionableType.BioModelMetaData, BM_KEY,
                         DocumentAccessSetting.shared(List.of("asmith")).withETag(TAG)));
@@ -378,7 +373,7 @@ public class DocumentFamiliesV2FacadeTest {
         FakeV2 fresh = new FakeV2();
         fresh.curationWrites.add(new CurationStatus(CurationState.ARCHIVED));
         cbit.vcell.server.ChangedButNotRefreshedException archived = assertThrows(cbit.vcell.server.ChangedButNotRefreshedException.class,
-                () -> new DocumentFamiliesV2Facade(rpc, fresh).curate(new CurateSpec(bioModelInfo(BM_KEY, VersionFlag.Current), CurateSpec.ARCHIVE)));
+                () -> new DocumentFamiliesV2Facade(summaries, fresh).curate(new CurateSpec(bioModelInfo(BM_KEY, VersionFlag.Current), CurateSpec.ARCHIVE)));
         assertTrue(archived.getMessage().contains("was archived"), archived.getMessage());
     }
 
@@ -389,7 +384,7 @@ public class DocumentFamiliesV2FacadeTest {
                 VersionableType.BioModelMetaData, BM_KEY, DocumentAccessSetting.privateAccess().withETag(TAG)));
         assertEquals(AccessChangeRefusedException.Reason.PUBLISHED, e.reason());
         assertTrue(e.getMessage().contains("is published") && e.getMessage().contains("stay public"), e.getMessage());
-        assertEquals(List.of(), rpc.calls);
+        assertEquals(List.of(), summaries.calls);
     }
 
     @Test
@@ -399,7 +394,7 @@ public class DocumentFamiliesV2FacadeTest {
                 VersionableType.Geometry, GEOM_KEY, DocumentAccessSetting.publicAccess().withETag(TAG)));
         assertEquals(AccessChangeRefusedException.Reason.BUSY, e.reason());
         assertTrue(e.getMessage().contains("try again"), e.getMessage());
-        assertEquals(List.of(), rpc.calls);
+        assertEquals(List.of(), summaries.calls);
         assertEquals(List.of("PUT access 500"), v2.work(), "not retried by the facade");
     }
 
@@ -407,13 +402,13 @@ public class DocumentFamiliesV2FacadeTest {
     public void anAmbiguousWriteFailureIsReportedNeverRepeated() {
         for (ApiException failure : List.of(transportFailure(), problem(500, "internal-error", "boom"))) {
             FakeV2 fresh = new FakeV2();
-            FakeLegacy legacy = new FakeLegacy();
+            FakeSummaries summaries = new FakeSummaries();
             fresh.accessWrites.add(failure);
-            DataAccessException e = assertThrows(DataAccessException.class, () -> new DocumentFamiliesV2Facade(legacy, fresh)
+            DataAccessException e = assertThrows(DataAccessException.class, () -> new DocumentFamiliesV2Facade(summaries, fresh)
                     .replaceDocumentAccess(VersionableType.BioModelMetaData, BM_KEY, DocumentAccessSetting.publicAccess().withETag(TAG)));
             assertFalse(e instanceof AccessChangeRefusedException, "may have taken effect: not a refusal");
             assertTrue(e.getMessage().contains("may or may not"), e.getMessage());
-            assertEquals(List.of(), legacy.calls);
+            assertEquals(List.of(), summaries.calls);
             assertEquals(List.of("PUT access 201"), fresh.work());
         }
     }
@@ -427,7 +422,7 @@ public class DocumentFamiliesV2FacadeTest {
                 VersionableType.BioModelMetaData, BM_KEY, DocumentAccessSetting.shared(List.of("asmith", "nobody")).withETag(TAG)));
         assertEquals(AccessChangeRefusedException.Reason.INVALID, e.reason());
         assertEquals("Error adding user 'nobody' : no VCell user is named 'nobody'", e.getMessage());
-        assertEquals(List.of(), rpc.calls);
+        assertEquals(List.of(), summaries.calls);
     }
 
     @Test
@@ -435,14 +430,14 @@ public class DocumentFamiliesV2FacadeTest {
         v2.accessWrites.add(problem(403, "forbidden", "not the owner"));
         assertThrows(PermissionException.class, () -> facade().replaceDocumentAccess(
                 VersionableType.BioModelMetaData, BM_KEY, DocumentAccessSetting.publicAccess().withETag(TAG)));
-        assertEquals(List.of(), rpc.calls);
+        assertEquals(List.of(), summaries.calls);
     }
 
     @Test
     public void aFailedAccessReadIsReportedNotAnsweredFromRpc() {
         v2.accessReads.add(problem(503, "service-unavailable", null));
         assertThrows(DataAccessException.class, () -> facade().getDocumentAccess(VersionableType.BioModelMetaData, BM_KEY));
-        assertEquals(List.of(), rpc.calls);
+        assertEquals(List.of(), summaries.calls);
     }
 
     @Test
@@ -453,7 +448,7 @@ public class DocumentFamiliesV2FacadeTest {
         assertEquals(List.of("GET access 201", "PUT access 201"), v2.work());
         assertEquals(List.of(TAG), v2.writtenIfMatch);
         assertEquals(List.of("asmith", "bwong"), v2.writtenBodies.get(0).sharedWith().stream().map(SharedUser::userName).toList());
-        assertEquals(List.of("readSummary 201"), rpc.calls);
+        assertEquals(List.of("readSummary 201"), summaries.calls);
     }
 
     @Test
@@ -472,7 +467,7 @@ public class DocumentFamiliesV2FacadeTest {
         facade().groupSetPublic(VersionableType.VCImage, GEOM_KEY);
         assertEquals(AccessVisibility.PUBLIC, v2.writtenBodies.get(0).visibility());
         assertEquals(List.of(TAG), v2.writtenIfMatch);
-        assertEquals(List.of("readSummary 500"), rpc.calls);
+        assertEquals(List.of("readSummary 500"), summaries.calls);
     }
 
     // ------------------------------------------------------------------ curation
@@ -485,18 +480,18 @@ public class DocumentFamiliesV2FacadeTest {
         assertTrue(e.getMessage().contains("vcell_support@uchc.edu") && e.getMessage().contains("Help > Contact VCell Support"),
                 "a channel the owner can use: " + e.getMessage());
         assertFalse(e.getMessage().contains("publications pages"), "not the curators' read-only pages");
-        assertEquals(List.of(), rpc.calls, "no RPC curate(PUBLISH)");
+        assertEquals(List.of(), summaries.calls, "no RPC curate(PUBLISH)");
         assertEquals(List.of(), v2.calls, "nothing over v2");
     }
 
     @Test
     public void archiveIsAPutOfTheStateThenTheSummary() throws Exception {
         v2.curationWrites.add(new CurationStatus(CurationState.ARCHIVED));
-        rpc.summary = bioModelInfo(BM_KEY, VersionFlag.Archived);
+        summaries.summary = bioModelInfo(BM_KEY, VersionFlag.Archived);
         VCDocumentInfo answered = facade().curate(new CurateSpec(bioModelInfo(BM_KEY, VersionFlag.Current), CurateSpec.ARCHIVE));
         assertEquals(List.of("PUT curation-status 201 archived"), v2.work());
-        assertEquals(List.of("readSummary 201"), rpc.calls);
-        assertSame(rpc.summary, answered);
+        assertEquals(List.of("readSummary 201"), summaries.calls);
+        assertSame(summaries.summary, answered);
     }
 
     @Test
@@ -505,7 +500,7 @@ public class DocumentFamiliesV2FacadeTest {
         DataAccessException e = assertThrows(DataAccessException.class,
                 () -> facade().curate(new CurateSpec(mathModelInfo(MM_KEY), CurateSpec.ARCHIVE)));
         assertTrue(e.getMessage().contains("only an administrator can undo curation"), e.getMessage());
-        assertEquals(List.of(), rpc.calls);
+        assertEquals(List.of(), summaries.calls);
     }
 
     @Test
@@ -514,7 +509,7 @@ public class DocumentFamiliesV2FacadeTest {
         DataAccessException e = assertThrows(DataAccessException.class,
                 () -> facade().curate(new CurateSpec(bioModelInfo(BM_KEY, VersionFlag.Current), CurateSpec.ARCHIVE)));
         assertTrue(e.getMessage().contains("may or may not"), e.getMessage());
-        assertEquals(List.of(), rpc.calls);
+        assertEquals(List.of(), summaries.calls);
         assertEquals(List.of("PUT curation-status 201 archived"), v2.work());
     }
 
@@ -569,7 +564,7 @@ public class DocumentFamiliesV2FacadeTest {
                 .map(r -> r.documentKey().toString()).toList());
         assertEquals(java.util.Set.of("3D spatial", "2D slice"), java.util.Set.of(overV2.rows().get(1).applicationName(),
                 overV2.rows().get(2).applicationName()));
-        assertEquals(List.of(), rpc.calls);
+        assertEquals(List.of(), summaries.calls);
     }
 
     /** The RPC graph flattened by the helper the server's rows are checked against (ReferencingDocumentMapper.toPage). */
@@ -592,7 +587,7 @@ public class DocumentFamiliesV2FacadeTest {
         ReferencingDocuments refs = facade().listReferencingDocuments(new ReferenceQuerySpec(VersionableType.Geometry, GEOM_KEY));
         assertEquals(java.util.Arrays.asList(null, "c1", null, "d1"), v2.referenceCursors, "restarted from the first page");
         assertEquals(4, refs.rows().size(), "each row once");
-        assertEquals(List.of(), rpc.calls);
+        assertEquals(List.of(), summaries.calls);
 
         v2.referenceCursors.clear();
         v2.referencePages.add(new ReferencingDocumentPage(rows.subList(0, 2), "c1", false, 0));
@@ -603,7 +598,7 @@ public class DocumentFamiliesV2FacadeTest {
         assertThrows(DataAccessException.class, () -> f.listReferencingDocuments(new ReferenceQuerySpec(VersionableType.Geometry, GEOM_KEY)),
                 "refused again after the restart: reported, as before");
         assertEquals(java.util.Arrays.asList(null, "c1", null, "d1"), v2.referenceCursors, "one restart, not a loop");
-        assertEquals(List.of(), rpc.calls, "not repeated over RPC");
+        assertEquals(List.of(), summaries.calls, "not repeated over RPC");
     }
 
     /**
@@ -658,7 +653,7 @@ public class DocumentFamiliesV2FacadeTest {
         v2.referencePages.add(new ReferencingDocumentPage(List.of(), null, true, 0));
         assertTrue(facade().listReferencingDocuments(new ReferenceQuerySpec(fd)).hasUnlinkedReferences());
         assertEquals(List.of("GET field-data referencing-documents 700"), v2.work());
-        assertEquals(List.of(), rpc.calls);
+        assertEquals(List.of(), summaries.calls);
         // the RPC graph's helper: a math description that uses it but no document links is unlinked, as the dialog
         // has always said
         VersionableTypeVersion md = vtv(VersionableType.MathDescription, "600", "m", null);
@@ -675,9 +670,9 @@ public class DocumentFamiliesV2FacadeTest {
                 () -> facade().listReferencingDocuments(new ReferenceQuerySpec(VersionableType.Geometry, GEOM_KEY)));
         FakeV2 fresh = new FakeV2();
         fresh.referencePages.add(problem(403, "account-not-linked", null));
-        assertThrows(PermissionException.class, () -> new DocumentFamiliesV2Facade(rpc, fresh)
+        assertThrows(PermissionException.class, () -> new DocumentFamiliesV2Facade(summaries, fresh)
                 .listReferencingDocuments(new ReferenceQuerySpec(VersionableType.Geometry, GEOM_KEY)));
-        assertEquals(List.of(), rpc.calls, "never repeated over RPC what v2 refused");
+        assertEquals(List.of(), summaries.calls, "never repeated over RPC what v2 refused");
     }
 
     // ------------------------------------------------------------------ document geometries
@@ -689,7 +684,7 @@ public class DocumentFamiliesV2FacadeTest {
         TestSuiteOPResults r = facade().doTestSuiteOP(new ModelGeometryOP(bioModelInfo(BM_KEY, VersionFlag.Current), "3D spatial"));
         assertEquals(new KeyValue("512"), assertInstanceOf(ModelGeometryOPResults.class, r).getGeometryKey());
         assertEquals(List.of("GET biomodel geometries 201"), v2.work());
-        assertEquals(List.of(), rpc.calls);
+        assertEquals(List.of(), summaries.calls);
     }
 
     @Test
@@ -704,7 +699,7 @@ public class DocumentFamiliesV2FacadeTest {
     public void aDocumentThatIsNotFoundIsReported() {
         v2.geometries.add(problem(404, "not-found", null));
         assertThrows(ObjectNotFoundException.class, () -> facade().doTestSuiteOP(new ModelGeometryOP(mathModelInfo(MM_KEY))));
-        assertEquals(List.of(), rpc.calls);
+        assertEquals(List.of(), summaries.calls);
     }
 
     @Test

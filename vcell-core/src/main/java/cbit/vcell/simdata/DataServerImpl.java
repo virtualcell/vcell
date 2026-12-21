@@ -47,10 +47,9 @@ public DataServerImpl (DataSetControllerImpl dsControllerImpl, ExportServiceImpl
 
 
 /**
- * Nothing to check here: this class has no database. Read access for RPC callers is decided at the RPC entry, where
- * the caller is known (vcell-api's RpcRestlet, with org.vcell.access.RpcDataReadAccess), before a call reaches the
- * data service. In-process callers (the export service's own reads, the desktop's local data, tests) read without a
- * check.
+ * Nothing to check here: this class has no database. Remote callers' read access is decided where the caller is known
+ * (the REST resources, with AccessPolicy), before a call reaches this class. In-process callers (the export service's
+ * own reads, the desktop's local data, tests) read without a check.
  */
 private void checkReadAccess(User user, VCDataIdentifier vcdID) throws PermissionException {
 }

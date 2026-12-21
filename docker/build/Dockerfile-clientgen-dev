@@ -84,21 +84,11 @@ ENV compiler_updateSiteBaseUrl="update-site-not-set" \
     compiler_vcellVersion=VCELL-VERSION-NOT-SET \
     compiler_vcellBuild=VCELL-BUILD-NOT-SET \
     compiler_rmiHosts="apihost-not-set:api-port-not-set" \
-    compiler_serverPrefixV0="server-prefix-v0-not-set" \
     compiler_serverPrefixV1="server-prefix-v1-not-set" \
     compiler_bioformatsJarFile=vcell-bioformats-0.0.9-jar-with-dependencies.jar \
     compiler_bioformatsJarDownloadURL=http://vcell.org/webstart/vcell-bioformats-0.0.9-jar-with-dependencies.jar \
     compiler_applicationId="client-applicationId-not-set" \
     compiler_fieldViewerEnabled=true \
-    compiler_fenicsEnabled=true \
-    compiler_timeSeriesV2Enabled=false \
-    compiler_dictionaryV2Enabled=false \
-    compiler_dataV2ViewerDataEnabled=false \
-    compiler_dataV2NonSpatialEnabled=false \
-    compiler_dataV2PostProcessingEnabled=false \
-    compiler_eventsV2Enabled=false \
-    compiler_identityV2Enabled=false \
-    compiler_dataV2ExportsEnabled=false \
-    compiler_errorReportsV2Enabled=false
+    compiler_fenicsEnabled=true
 
 ENTRYPOINT [ "/config/build_installers.sh" ]

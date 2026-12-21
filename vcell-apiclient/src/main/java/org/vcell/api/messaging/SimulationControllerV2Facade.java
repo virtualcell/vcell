@@ -159,28 +159,25 @@ public class SimulationControllerV2Facade implements SimulationController {
     private final AtomicBoolean jobRowSkippedLogged = new AtomicBoolean(false);
 
     /**
-     * @param rpc                the RPC controller; no longer called (since G12, 2026-12-10, a job query no v2
-     *                           endpoint can answer is refused locally). Kept so the wiring does not change
      * @param v2                 the v2 calls (with their timeouts, {@link SimulationRunsClient#of})
      * @param caller             the signed-in user, who owns the jobs #7 answers; null (or a null user): no caller
      *                           for #7, so job queries are refused (sign in first)
      * @param pollIntervalMillis the poll interval; {@code <= 0} to poll only through {@link #pollOnce()} (tests)
      */
-    public SimulationControllerV2Facade(SimulationController rpc, SimulationRunsClient v2, Supplier<User> caller,
-                                        long pollIntervalMillis) {
+    public SimulationControllerV2Facade(SimulationRunsClient v2, Supplier<User> caller, long pollIntervalMillis) {
         this.v2 = v2;
         this.caller = caller == null ? () -> null : caller;
         this.pollIntervalMillis = pollIntervalMillis;
     }
 
     /** As the four-argument constructor, without a caller: job queries are refused (tests). */
-    public SimulationControllerV2Facade(SimulationController rpc, SimulationRunsClient v2, long pollIntervalMillis) {
-        this(rpc, v2, null, pollIntervalMillis);
+    public SimulationControllerV2Facade(SimulationRunsClient v2, long pollIntervalMillis) {
+        this(v2, null, pollIntervalMillis);
     }
 
     /** Production wiring: polls every 5 s. */
-    public SimulationControllerV2Facade(SimulationController rpc, SimulationRunsClient v2, Supplier<User> caller) {
-        this(rpc, v2, caller, POLL_INTERVAL_MILLIS);
+    public SimulationControllerV2Facade(SimulationRunsClient v2, Supplier<User> caller) {
+        this(v2, caller, POLL_INTERVAL_MILLIS);
     }
 
     /** The v2 calls of this connection (the desktop's event feed reads #9 and #10 through them). */

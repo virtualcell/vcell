@@ -17,35 +17,36 @@ be able to disappear underneath it.
 | `verify-deploy.sh <version> <site>` | fluxcd commit, image tags, pod readiness, node placement, site HTTP, the site reports `<version>`; then says (informational) whether `webstart/<Site>/updates.xml` offers it yet, and if not the `publish-installers.sh` command |
 | `check-site-version.sh <version> <site> [--wait S]` | the site's `GET /api/v2/version` `serverVersion` (or `/api/v0/swversion` on an older server) is exactly `<version>` |
 | `publish-installers.sh <version> <site> <cd-run-id> [--dry-run]` | publish the installers that CD-sites run built to `webstart/<Site>` (a `publish_installers_only` run); only after `verify-deploy.sh` passed |
-| `send-broadcast.sh [--to legacy\|v2\|both] <site> "<text>"\|clear\|show` | send one notice to every running desktop on a site, or clear it, over the legacy broadcast, the `/api/v2` announcement, or both (prod needs the lead architect's permission and `--confirm-prod`); see "Notices to desktops" below |
+| `send-broadcast.sh [--to v2\|legacy\|both] <site> "<text>"\|clear\|show` | send one notice to every running desktop on a site, or clear it, over the legacy broadcast, the `/api/v2` announcement, or both (prod needs the lead architect's permission and `--confirm-prod`); see "Notices to desktops" below |
 
 The ones that call GitHub take `REPO` from the environment (default `virtualcell/vcell`), and
 `verify-deploy.sh` takes `LOKI_KUBECONFIG` (default `~/.kube/kubeconfig_vxrails.yaml`).
 
 ## Notices to desktops (`send-broadcast.sh`)
 
-Two paths reach desktops, and until 8.1 is gone a notice has to go both ways:
+Two paths reach desktops. The legacy one needs an 8.1 vcell-api, so it reaches desktops only on prod before the Jan 5
+cutover; the script refuses it for dev and stage (master line) and warns on prod. `--to v2` is the default.
 
 | path | sent by | read by |
 |---|---|---|
-| legacy broadcast (JMS → vcell-api → v0 `/api/v0/events`) | `--to legacy` (the default): `kubectl exec` into the site's `activemqint` pod | 8.1 desktops, and master-line desktops with the events switch off (prod until the release candidate decides); signed in only |
-| v2 announcement (`PUT`/`DELETE /api/v2/admin/announcement`) | `--to v2`: an HTTPS request as a VCell administrator | master-line desktops (8.3), signed in or not; **the only notice a desktop with `vcell.desktop.eventsV2` on sees** (dev and stage now, the Jan 5, 2027 desktop) |
+| legacy broadcast (JMS → 8.1 vcell-api → v0 `/api/v0/events`) | `--to legacy`: `kubectl exec` into the site's `activemqint` pod | 8.1 desktops on prod before the cutover; signed in only. Master-line vcell-api has no `/events` (RPC removed), so on dev and stage it reaches nobody and is refused |
+| v2 announcement (`PUT`/`DELETE /api/v2/admin/announcement`) | `--to v2` (the default): an HTTPS request as a VCell administrator | master-line desktops (8.3), signed in or not; **the only notice a master-line desktop built since D-26 sees** (it no longer reads v0 `/events`; the Jan 5, 2027 desktop) |
 
 ```bash
 export VCELL_API_TOKEN="$(cat ~/.vcell/admin-token-dev)"   # or pass --token-file ~/.vcell/admin-token-dev
 
-# check first: prints both requests (token redacted), sends nothing
-tools/release/send-broadcast.sh --to both --dry-run dev "VCell 8.3 arrives Jan 5; update when asked. vcell.org"
+# check first: prints the request (token redacted), sends nothing
+tools/release/send-broadcast.sh --dry-run dev "VCell 8.3 arrives Jan 5; update when asked. vcell.org"
 
-# send to both paths: v2 first, then the legacy broadcast only if v2 accepted it
-tools/release/send-broadcast.sh --to both dev "VCell 8.3 arrives Jan 5; update when asked. vcell.org"
-tools/release/send-broadcast.sh --to v2 dev show      # what the v2 announcement is now (no token needed)
-tools/release/send-broadcast.sh --to both dev clear   # remove it from both paths
+# dev and stage: the v2 announcement (the default)
+tools/release/send-broadcast.sh dev "VCell 8.3 arrives Jan 5; update when asked. vcell.org"
+tools/release/send-broadcast.sh dev show      # what the v2 announcement is now (no token needed)
+tools/release/send-broadcast.sh dev clear     # remove it
 
-# prod: only with the lead architect's permission. Before the Jan 5 cutover prod has no v2 endpoint (legacy only);
-# after it, both paths with a prod token
-tools/release/send-broadcast.sh --confirm-prod prod "<text>"
-tools/release/send-broadcast.sh --to both --confirm-prod --token-file ~/.vcell/admin-token-prod prod "<text>"
+# prod: only with the lead architect's permission. Before the Jan 5 cutover prod has no v2 endpoint (legacy only,
+# which warns); after it, v2 only (the legacy path then reaches nobody)
+tools/release/send-broadcast.sh --to legacy --confirm-prod prod "<text>"
+tools/release/send-broadcast.sh --confirm-prod --token-file ~/.vcell/admin-token-prod prod "<text>"
 ```
 
 - `<site>` is `dev`, `stage` or `prod`: the Kubernetes namespace for the legacy path and
@@ -56,12 +57,11 @@ tools/release/send-broadcast.sh --to both --confirm-prod --token-file ~/.vcell/a
   that reads both paths shows the same text once (it de-duplicates by text within 2 minutes).
 - `show` reads only v2; the legacy broadcast has no read path.
 - **Prod has no v2 announcement until the master-line release** (the script reports the 404 as such): on prod the
-  notice before the Jan 5 cutover goes `--to legacy`. After the cutover use `--to both`: whether a prod desktop reads
-  the v2 announcement or the v0 broadcast depends on prod's `vcell.desktop.eventsV2` default, decided at the release
-  candidate, and a desktop reading both shows the text once. On dev and stage, which already run the master line,
-  use `--to both` now.
+  notice before the Jan 5 cutover goes `--to legacy` (with a warning). After the cutover use `--to v2` (the default):
+  prod's vcell-api no longer has `/events`, so the legacy path reaches nobody. Dev and stage already run the master
+  line: `--to v2` only; the script refuses `--to legacy` and `--to both` there.
 - Exit codes: 0 sent, 1 the server refused or was unreachable (the Problem's type, title and detail are printed,
-  with a hint for 401/403/404), 2 bad arguments, a message v2 would refuse, or prod without `--confirm-prod`.
+  with a hint for 401/403/404), 2 bad arguments, a message v2 would refuse, prod without `--confirm-prod`, or the legacy path on dev or stage.
 - Tests: `python3 -m unittest tools/release/test_send_broadcast.py` (a stub server and a fake `kubectl`; run in CI's
   `build` job).
 

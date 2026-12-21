@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.function.BooleanSupplier;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -16,6 +15,8 @@ import org.vcell.api.mapping.dictionary.ReactionSearchMapper;
 import org.vcell.api.mapping.dictionary.ReactionSourceMapper;
 import org.vcell.api.mapping.dictionary.SpeciesNameMatchesMapper;
 import org.vcell.restclient.ApiException;
+import cbit.vcell.client.server.SignInRequired;
+import cbit.vcell.client.server.SignInRequiredException;
 import org.vcell.util.DataAccessException;
 import org.vcell.util.document.KeyValue;
 
@@ -27,9 +28,9 @@ import cbit.vcell.model.ReactionStepInfo;
 
 /**
  * The desktop's species and reaction dictionary (docs/api-v2-database-families-design.md §2.9; plan D-21, amended
- * 2026-12-10, §5.1.1 G10): with the switch {@value #SWITCH_PROPERTY} on, B9 ({@code getDatabaseSpecies}), B18
- * ({@code getUserReactionDescriptions}), B13 ({@code getReactionStepInfos}) and B12 ({@code getReactionStepAsModel})
- * go to {@code /api/v2/dictionary} and nothing goes to RPC; off (the default), all four go to RPC as before. Each
+ * 2026-12-10, §5.1.1 G10): B9 ({@code getDatabaseSpecies}), B18 ({@code getUserReactionDescriptions}), B13
+ * ({@code getReactionStepInfos}) and B12 ({@code getReactionStepAsModel}) go to {@code /api/v2/dictionary}; nothing
+ * goes to RPC (D-26). Each
  * method returns what the RPC method returned, through the shared mappers ({@code org.vcell.api.mapping.dictionary}),
  * so the dialogs are unchanged.
  *
@@ -41,13 +42,6 @@ public final class DictionaryV2Facade {
 
     private static final Logger lg = LogManager.getLogger(DictionaryV2Facade.class);
 
-    /**
-     * The dictionary's switch: {@code true} sends the dictionary's calls over {@code /api/v2}; anything else (the
-     * default) keeps them on RPC. Read on each call. Set per site by the installer gate
-     * {@code VCELL_DICTIONARY_V2_ENABLED} (docker/swarm/serverconfig-uch.sh), or per user in the launcher's vmoptions.
-     */
-    public static final String SWITCH_PROPERTY = "vcell.desktop.dictionaryV2";
-
     /** The server's maximum of {@code …/compounds} and the like: names read. */
     static final int SPECIES_LIMIT_MAX = 1000;
     /** The server's maximum of {@code …/species-name-matches}; RPC's search had no limit ({@code rowLimit} -1). */
@@ -57,38 +51,15 @@ public final class DictionaryV2Facade {
     /** The server's maximum ids per {@code …/reaction-sources} call. */
     static final int SOURCES_PER_CALL = 200;
 
-    /** The RPC calls, the switch's off position. */
-    public interface Legacy {
-        DBFormalSpecies[] getDatabaseSpecies(String likeString, boolean isBound, FormalSpeciesType speciesType,
-                                             int restrictSearch, int rowLimit, boolean bOnlyUser) throws DataAccessException;
-
-        ReactionDescription[] getUserReactionDescriptions(ReactionQuerySpec spec) throws DataAccessException;
-
-        ReactionStepInfo[] getReactionStepInfos(KeyValue[] reactionStepKeys) throws DataAccessException;
-
-        String getReactionStepAsModel(KeyValue reactionStepKey) throws DataAccessException;
-    }
-
-    private final Legacy rpc;
     private final DictionaryClient v2;
-    private final BooleanSupplier switchedOn;
 
-    public DictionaryV2Facade(Legacy rpc, DictionaryClient v2) {
-        this(rpc, v2, () -> Boolean.parseBoolean(System.getProperty(SWITCH_PROPERTY, "false")));
-    }
-
-    DictionaryV2Facade(Legacy rpc, DictionaryClient v2, BooleanSupplier switchedOn) {
-        this.rpc = rpc;
+    public DictionaryV2Facade(DictionaryClient v2) {
         this.v2 = v2;
-        this.switchedOn = switchedOn;
     }
 
     /** B9: a dictionary search (compound, enzyme, protein) or the BioModel species-name search. */
     public DBFormalSpecies[] getDatabaseSpecies(String likeString, boolean isBound, FormalSpeciesType speciesType,
                                                 int restrictSearch, int rowLimit, boolean bOnlyUser) throws DataAccessException {
-        if (!switchedOn.getAsBoolean()) {
-            return rpc.getDatabaseSpecies(likeString, isBound, speciesType, restrictSearch, rowLimit, bOnlyUser);
-        }
         try {
             if (speciesType instanceof FormalSpeciesType.MatchSearchFormalSpeciesType match) {
                 String[] criteria = match.getMatchCriterias();
@@ -115,15 +86,12 @@ public final class DictionaryV2Facade {
         } catch (IllegalArgumentException e) {
             throw new DataAccessException("The dictionary search cannot be sent over API v2: " + e.getMessage(), e);
         } catch (ApiException e) {
-            throw DocumentFamiliesV2Facade.refused("the dictionary search", e);
+            throw refused("the dictionary search", e);
         }
     }
 
     /** B18: reactions in the BioModel versions the caller can read. */
     public ReactionDescription[] getUserReactionDescriptions(ReactionQuerySpec spec) throws DataAccessException {
-        if (!switchedOn.getAsBoolean()) {
-            return rpc.getUserReactionDescriptions(spec);
-        }
         try {
             ModelReactions found = v2.listModelReactions(ReactionSearchMapper.toSearch(spec), REACTIONS_LIMIT);
             if (found.truncated()) {
@@ -133,15 +101,12 @@ public final class DictionaryV2Facade {
         } catch (IllegalArgumentException e) {
             throw new DataAccessException("The reaction search cannot be read over API v2: " + e.getMessage(), e);
         } catch (ApiException e) {
-            throw DocumentFamiliesV2Facade.refused("the reaction search", e);
+            throw refused("the reaction search", e);
         }
     }
 
     /** B13: the BioModel versions that contain reactions, in calls of at most {@link #SOURCES_PER_CALL} ids. */
     public ReactionStepInfo[] getReactionStepInfos(KeyValue[] reactionStepKeys) throws DataAccessException {
-        if (!switchedOn.getAsBoolean()) {
-            return rpc.getReactionStepInfos(reactionStepKeys);
-        }
         if (reactionStepKeys == null || reactionStepKeys.length == 0) {
             return null;
         }
@@ -156,20 +121,31 @@ public final class DictionaryV2Facade {
                 }
             }
         } catch (ApiException e) {
-            throw DocumentFamiliesV2Facade.refused("the reactions' BioModels", e);
+            throw refused("the reactions' BioModels", e);
         }
         return all.isEmpty() ? null : all.toArray(new ReactionStepInfo[0]);
     }
 
     /** B12: the VCML of the physiology that contains a reaction. */
     public String getReactionStepAsModel(KeyValue reactionStepKey) throws DataAccessException {
-        if (!switchedOn.getAsBoolean()) {
-            return rpc.getReactionStepAsModel(reactionStepKey);
-        }
         try {
             return v2.getReactionModelVcml(reactionStepKey.toString());
         } catch (ApiException e) {
-            throw DocumentFamiliesV2Facade.refused("the reaction " + reactionStepKey, e);
+            throw refused("the reaction " + reactionStepKey, e);
         }
+    }
+
+    /**
+     * A refusal as the dictionary shows it: a {@code 401} (a session that is not signed in) asks to sign in, with a
+     * {@link SignInRequiredException} among its causes so the dialog offers the Sign in button; the rest as the
+     * documents facade's.
+     */
+    static DataAccessException refused(String what, ApiException e) {
+        if (e.getCode() == 401) {
+            SignInRequiredException signIn = new SignInRequiredException(SignInRequired.SEARCH_DATABASE);
+            signIn.initCause(e);
+            return new DataAccessException(SignInRequired.SEARCH_DATABASE, signIn);
+        }
+        return DocumentFamiliesV2Facade.refused(what, e);
     }
 }
