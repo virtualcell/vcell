@@ -14,6 +14,37 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+## [8.3.22.01] - 2026-12-21
+
+**Highlights.** Undo and Redo in BioModel and MathModel windows, with each step named for what it changes, and a
+reworked Compare Models window. Reactome pathways import again, now as BioPAX Level 3. vcell-rest's `/api/v0` now
+handles rule-based models: the model's parameters on the simulation page, and the usual SBML refusal.
+
+### Added
+- **Undo and Redo** in BioModel and MathModel windows (Edit menu and the platform's keys), and in the VCML editor
+  (#2627). Each step is named from its change to the model. Undo and Redo shortcuts in the Shortcuts wizard.
+- **Compare Models** (#2627): opens as a VCell window with one tree, a key to its markings, "Only differences", a
+  Side by Side view, renamed items matched, and a help page.
+- **vcell-rest image: BioNetGen** (perl and `BNG2.pl`, +15 MB), and `vcell.installDir` set in its
+  `application.properties` (`VCELL_INSTALLDIR` overrides) (#2665). Rule-based math generation now works in vcell-rest:
+  - `/api/v0/biomodel/{id}/simulation/{simId}` lists a rule-based model's parameters with their model symbols, not
+    raw math constants;
+  - `/api/v0/biomodel/{id}/biomodel.sbml` gives "has reaction rules, SBML Export is not supported", as vcell-api did;
+  - `POST /api/v1/solver/getFVSolverInputFromVCML` and `…FromSBML` (pyvcell) accept a VCML with a rule-based
+    application.
+- **Database:** a nullable `vc_softwareversion.givenName` column (`nvarchar2(255)`, applied 2026-12-18) for named
+  versions (#2542). Saves write null until a later release saves names.
+
+### Fixed
+- **Reactome pathway import** (Tools > Pathway Tools > Pathway Lookup): Reactome's BioPAX Level 2 export now
+  answers 404, so imports use Level 3, and Level 3 references resolve correctly (#2626).
+- **Saved versions' dates** are read as New York time, no longer 5 hours early (#2627).
+- **macOS idle CPU:** the desktop client used 20–28% of a core while idle; now under 0.5% (#2614). Closed models
+  are freed from memory.
+
+### Changed
+- CI: the Quarkus tests run in five shards, log at INFO, and two timing-flaky tests are fixed (#2630).
+
 ## [8.3.21.01] - 2026-12-21
 
 **Highlights.** vcell-rest can now serve the public `/api/v0` routes (model pages and downloads, publications,
