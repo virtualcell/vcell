@@ -279,6 +279,15 @@ public class SlurmProxyTest {
 	}
 
 	@Test
+	public void testWorkerEventTransportIsPassedToTheJob() throws IOException, XmlParseException, ExpressionException {
+		// the fixtures show the default (jms); a site that sends batch-side worker events through the proxy says http
+		setProperty(PropertyLoader.jmsSimTransport, "http");
+		String script = cvodeScript();
+		Assertions.assertTrue(script.contains("--env jms_sim_transport=http "), script);
+		Assertions.assertFalse(script.contains("jms_sim_transport=jms"), script);
+	}
+
+	@Test
 	public void testModulesInitConfigured() throws IOException, XmlParseException, ExpressionException {
 		// the new cluster's nodes keep environment modules under /usr/share/modules, not /usr/share/Modules
 		setProperty(PropertyLoader.slurm_modules_init, "/usr/share/modules/init/bash");

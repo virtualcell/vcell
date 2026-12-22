@@ -24,6 +24,8 @@ jvmprop="${jvmprop} -Dvcell.installDir=${installdir}"
 jvmprop="${jvmprop} -Dvcell.jms.sim.host.internal=${jmshost_sim_internal}"
 jvmprop="${jvmprop} -Dvcell.jms.sim.port.internal=${jmsport_sim_internal}"
 jvmprop="${jvmprop} -Dvcell.jms.sim.restport.internal=${jmsrestport_sim_internal}"
+# jms (OpenWire to the sim broker) or http (the worker-event proxy); jobs submitted before the setting existed have neither
+jvmprop="${jvmprop} -Dvcell.jms.sim.transport=${jms_sim_transport:-jms}"
 jvmprop="${jvmprop} -Dvcell.jms.sim.host.external=${jmshost_sim_internal}"
 jvmprop="${jvmprop} -Dvcell.jms.sim.port.external=${jmsport_sim_internal}"
 jvmprop="${jvmprop} -Dvcell.jms.sim.restport.external=${jmsrestport_sim_internal}"

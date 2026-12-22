@@ -25,10 +25,8 @@ import org.vcell.util.document.User;
 import cbit.vcell.message.VCMessageSession;
 import cbit.vcell.message.VCMessagingException;
 import cbit.vcell.message.VCMessagingService;
-import cbit.vcell.message.jms.activeMQ.VCMessagingServiceActiveMQ;
 import cbit.vcell.message.messages.WorkerEventMessage;
 import cbit.vcell.message.server.ManageUtils;
-import cbit.vcell.message.server.ServerMessagingDelegate;
 import cbit.vcell.mongodb.VCMongoMessage;
 import cbit.vcell.mongodb.VCMongoMessage.ServiceName;
 import cbit.vcell.resource.PropertyLoader;
@@ -70,10 +68,7 @@ public class SolverPostprocessor  {
 
 			VCMongoMessage.serviceStartup(ServiceName.solverPostprocessor, Integer.valueOf(simKey.toString()), args);
 
-			vcMessagingService = new VCMessagingServiceActiveMQ();
-    		String jmshost = PropertyLoader.getRequiredProperty(PropertyLoader.jmsSimHostInternal);
-    		int jmsport = Integer.parseInt(PropertyLoader.getRequiredProperty(PropertyLoader.jmsSimPortInternal));
-			vcMessagingService.setConfiguration(new ServerMessagingDelegate(), jmshost, jmsport);
+			vcMessagingService = BatchJobMessaging.createWorkerEventService();
 			VCMessageSession session = vcMessagingService.createProducerSession();
 			WorkerEventMessage workerEventMessage;
 			if (solverExitCode==0){

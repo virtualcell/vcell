@@ -1,5 +1,6 @@
 package cbit.vcell.message.server.htc.slurm;
 
+import cbit.vcell.message.server.batch.sim.BatchJobMessaging;
 import cbit.vcell.message.server.cmd.CommandService;
 import cbit.vcell.message.server.cmd.CommandService.CommandOutput;
 import cbit.vcell.message.server.cmd.CommandServiceLocal;
@@ -766,6 +767,14 @@ public class SlurmProxy extends HtcProxy {
 		lsb.write("echo \"=================================\"");
 		lsb.write("");
 	}
+	/**
+	 * How the batch job's Java side sends worker events, {@code jms_sim_transport=jms} or {@code =http}: this site's
+	 * {@code vcell.jms.sim.transport} (see BatchJobMessaging), passed on to the job.
+	 */
+	static String jmsSimTransportEnv() {
+		return "jms_sim_transport=" + BatchJobMessaging.configured().name().toLowerCase(Locale.ROOT);
+	}
+
 	private void writeBatchContainerBindingsAndEnv(LineStringBuilder lsb, int javaMemXmx) {
 		String primaryDataDir = PropertyLoader.getRequiredProperty(PropertyLoader.primarySimDataDirExternalProperty);
 		String secondaryDataDir = PropertyLoader.getRequiredProperty(PropertyLoader.secondarySimDataDirExternalProperty);
@@ -797,6 +806,7 @@ public class SlurmProxy extends HtcProxy {
 		lsb.write("container_env+=\"--env jmshost_sim_internal=" + jmsHost + " \"");
 		lsb.write("container_env+=\"--env jmsport_sim_internal=" + jmsPort + " \"");
 		lsb.write("container_env+=\"--env jmsrestport_sim_internal=" + jmsRestPort + " \"");
+		lsb.write("container_env+=\"--env " + jmsSimTransportEnv() + " \"");
 		lsb.write("container_env+=\"--env jmsuser=" + jmsUser + " \"");
 		lsb.write("container_env+=\"--env jmspswd=" + jmsPswd + " \"");
 		lsb.write("container_env+=\"--env jmsblob_minsize=" + jmsBlobMinSize + " \"");
@@ -966,6 +976,7 @@ public class SlurmProxy extends HtcProxy {
 				"jmshost_sim_internal="+jmshost_sim_external,
 				"jmsport_sim_internal="+jmsport_sim_external,
 				"jmsrestport_sim_internal="+jmsrestport_sim_external,
+				jmsSimTransportEnv(),
 				"jmsuser="+jmsuser,
 				"jmspswd="+jmspswd,
 				"jmsblob_minsize="+jmsblob_minsize,
