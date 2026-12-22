@@ -12,7 +12,11 @@ Each section opens with a `Highlights.` paragraph (the user-facing story)
 followed by flat Keep-a-Changelog categories. API consumers should scan
 `Changed` and `Removed` for breaking changes.
 
-## [Unreleased]
+## [8.3.26.01] - 2026-12-22
+
+**Highlights.** Simulation dispatch moves to the Artemis broker: sched hands jobs to submit through `artemismq`
+instead of ActiveMQ Classic `activemqint`. A dispatched simulation that never reaches the compute cluster now fails
+after an hour with a request to run it again, instead of waiting a year.
 
 ### Changed
 - **sched and submit's int broker traffic is on Artemis by default** (D-28). The `simJob` queue (sched dispatches,
@@ -28,6 +32,10 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   run it again", and stops counting against its owner's running jobs. Jobs waiting in SLURM's queue are unaffected.
   sched's dispatch message now expires after 50 minutes on `simJob`, so a submit that comes back late can never
   sbatch a job sched has already failed.
+
+### Removed
+- `docs-misc/` (the RPC-era flow-control notes and the Eclipse-era release steps) and README links to files that no
+  longer existed (#2681); the committed Quarkus CLI plugin cache, `.quarkus/` (#2682).
 
 ## [8.3.25.01] - 2026-12-21
 
