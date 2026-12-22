@@ -87,6 +87,23 @@ public class ListedModelActionsTest {
 	}
 
 	@Test
+	public void renameVersionIsForYourOwnVersionsThatAreNeitherPublishedNorArchived() {
+		JMenuItem mine = this.find(this.menuFor(this.bioModel("Mine", ListedModelActionsTest.ME, 1, 0, VersionFlag.Current)), "Rename Version...");
+		assertTrue(mine.isEnabled());
+		assertNull(mine.getToolTipText());
+		JMenuItem theirs = this.find(this.menuFor(this.bioModel("Theirs", ListedModelActionsTest.SOMEONE_ELSE, 2, 0, VersionFlag.Current)), "Rename Version...");
+		assertFalse(theirs.isEnabled());
+		assertEquals("Only for your own BioModels", theirs.getToolTipText());
+		for (VersionFlag frozen : new VersionFlag[] { VersionFlag.Published, VersionFlag.Archived }) {
+			JMenuItem item = this.find(this.menuFor(this.bioModel("Frozen", ListedModelActionsTest.ME, 3, 0, frozen)), "Rename Version...");
+			assertFalse(item.isEnabled());
+			assertEquals("Not for a published or archived BioModel", item.getToolTipText());
+		}
+		MathModelInfo math = new MathModelInfo(this.version("M", ListedModelActionsTest.ME, 4, 0, VersionFlag.Current), new KeyValue("7"), (String) null, null);
+		assertTrue(this.find(this.menuFor(math), "Rename Version...").isEnabled());
+	}
+
+	@Test
 	public void publishOpensThePublicationWorkflowAndNeverCurates() {
 		// a curator publishes with the publication; the desktop no longer sends B2 PUBLISH
 		// (docs/api-v2-database-families-design.md §4.1)
@@ -115,6 +132,7 @@ public class ListedModelActionsTest {
 		JPopupMenu menu = this.menuFor(geometry);
 		assertNotNull(this.find(menu, "Models Using Geometry"));
 		assertNull(this.find(menu, "Compare With"));
+		assertNull(this.find(menu, "Rename Version..."), "a geometry's versions have no names");
 		assertNotNull(this.find(menu, "Copy Geometry ID Number"));
 	}
 

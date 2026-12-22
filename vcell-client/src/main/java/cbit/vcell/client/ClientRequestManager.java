@@ -4129,7 +4129,7 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 	 * Names a saved version, renames it, or (name null) removes its name, in the background; then done gets the
 	 * version as it now is, on the Swing thread. A refusal is shown over the requester's window.
 	 */
-	public void renameVersion(VCDocumentInfo saved, String name, DocumentWindowManager requester, java.util.function.Consumer<VCDocumentInfo> done) {
+	public void renameVersion(VCDocumentInfo saved, String name, TopLevelWindowManager requester, java.util.function.Consumer<VCDocumentInfo> done) {
 		final String renamedKey = "renamedVersion";
 		AsynchClientTask renameTask = new AsynchClientTask(null == name ? "Removing the version's name" : "Naming the version",
 				AsynchClientTask.TASKTYPE_NONSWING_BLOCKING) {
@@ -4142,7 +4142,8 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 			@Override
 			public void run(Hashtable<String, Object> hashTable) {
 				done.accept((VCDocumentInfo) hashTable.get(renamedKey));
-				ClientRequestManager.this.getMdiManager().setCanonicalTitle(requester.getManagerID()); // it may name the window's version
+				// the window the version is open in, if any (not always the requester's), may name it in its title
+				ClientRequestManager.this.getMdiManager().setCanonicalTitle(saved.getVersion().getVersionKey().toString());
 			}
 		};
 		ClientTaskDispatcher.dispatch(requester.getComponent(), new Hashtable<>(), new AsynchClientTask[] { renameTask, doneTask }, false);

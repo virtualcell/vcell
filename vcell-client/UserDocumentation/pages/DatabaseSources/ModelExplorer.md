@@ -72,7 +72,8 @@ choose **Show in Model Explorer** to open it at that model.
 ways (its button is **Import**).
 
 **Right-click** a model for the menu the Welcome window's lists have: Open, Export / Save to File,
-Compare With, Copy Name and ID, and, for your own models, Permissions, Archive, Publish and Delete.
+Compare With, Copy Name and ID, and, for your own models, Rename Version, Permissions, Archive,
+Publish and Delete.
 
 **Compare two models**: select both (Cmd-click on macOS, Ctrl-click elsewhere); a bar above the tree
 names them, with a **Compare** button, and right-clicking either offers **Compare**. Two BioModels,

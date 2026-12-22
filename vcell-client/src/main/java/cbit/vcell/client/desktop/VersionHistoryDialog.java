@@ -315,17 +315,8 @@ public final class VersionHistoryDialog extends LWChildDialog {
 	private void renameSelected(){
 		Entry selected = this.selectedEntry();
 		if (null == selected || null == selected.saved()) return;
-		String current = selected.versionName();
-		String suggestion = null != current ? current
-				: org.vcell.client.versions.VersionNames.forNewVersion(java.time.LocalDateTime.ofInstant(selected.when(), ZoneId.systemDefault()));
-		VersionNameDialog.Answer answer;
-		try {
-			answer = VersionNameDialog.ask(this, new VersionNameDialog.Question(null == current ? "Name Version" : "Rename Version",
-					"Version name:", suggestion, null == current ? "Name" : "Rename", HelpIds.VERSION_HISTORY));
-		} catch (Exception notAsked) {
-			throw new IllegalStateException(notAsked); // asked on the Swing thread: nothing to wait for
-		}
-		if (answer.cancelled() || answer.name().equals(current)) return;
+		VersionNameDialog.Answer answer = VersionNameDialog.askToRename(this, selected.saved());
+		if (answer.cancelled()) return;
 		this.actions.rename(selected.saved(), answer.name(), changed -> this.replace(selected, changed));
 	}
 

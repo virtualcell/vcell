@@ -49,7 +49,8 @@ Select a version, then:
   not been saved; save it with **Save As** to keep it.
 - **Compare with Current** - shows how it differs from the model in the window, in
   [Compare Models](CompareModels.md).
-- **Rename...** - names a saved version, or changes its name.
+- **Rename...** - names a saved version, or changes its name. **Rename Version...** does the same without
+  opening the model: right-click it in the Model Explorer or in the Welcome window's lists.
 - **Delete...** - deletes a saved version from the VCell database, after asking. Its simulation
   results that no other version shares go with it, and it can't be undone. The version open in the
   window can't be deleted.

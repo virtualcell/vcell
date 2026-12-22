@@ -21,11 +21,13 @@ import org.vcell.util.document.VCDocumentInfo;
 import org.vcell.util.document.Version;
 import org.vcell.util.document.VersionFlag;
 
+import cbit.vcell.client.desktop.VersionNameDialog;
 import cbit.vcell.clientdb.DocumentManager;
 
 /**
  * The right-click menu of a saved model listed in the welcome window: what the database browser in model windows
- * offered (open, compare, permissions, archive, publish, delete, copy its name), plus export and copying its ID number.
+ * offered (open, compare, permissions, archive, publish, delete, copy its name), plus export, copying its ID number and
+ * naming its version.
  * <br/>
  * Items that don't apply stay in the menu, disabled, with a tooltip saying why, so the menu reads the same for every
  * model. The rules for owner-only items are the database browser's.
@@ -111,6 +113,11 @@ public class ListedModelActions {
 
 		menu.addSeparator();
 		String notYours = "Only for your own " + typeName + "s";
+		if (!(model instanceof GeometryInfo)) { // a geometry's versions have no names
+			JMenuItem renameVersion = ListedModelActions.item("Rename Version...", () -> this.renameVersion(model));
+			ListedModelActions.enable(renameVersion, owned && !archived && !published, owned ? "Not for a published or archived " + typeName : notYours);
+			menu.add(renameVersion);
+		}
 		JMenuItem permissions = ListedModelActions.item("Permissions...", () -> this.manager().accessPermissions(this.owner.getComponent(), model, false));
 		ListedModelActions.enable(permissions, owned && !published, owned ? "Not for a published " + typeName : notYours);
 		menu.add(permissions);
@@ -126,6 +133,13 @@ public class ListedModelActions {
 		ListedModelActions.enable(delete, owned && !archived && !published, owned ? "Not for a published or archived " + typeName : notYours);
 		menu.add(delete);
 		return menu;
+	}
+
+	// names the version, or changes its name; the lists follow the change by themselves
+	private void renameVersion(VCDocumentInfo model) {
+		VersionNameDialog.Answer answer = VersionNameDialog.askToRename(this.owner.getComponent(), model);
+		if (answer.cancelled()) return;
+		((ClientRequestManager) this.owner.getRequestManager()).renameVersion(model, answer.name(), this.owner, renamed -> {});
 	}
 
 	/** The number in a model's ID: its version key, as in "biomodel-233648465". */
