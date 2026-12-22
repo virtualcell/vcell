@@ -12,7 +12,11 @@ Each section opens with a `Highlights.` paragraph (the user-facing story)
 followed by flat Keep-a-Changelog categories. API consumers should scan
 `Changed` and `Removed` for breaking changes.
 
-## [Unreleased]
+## [8.3.27.01] - 2026-12-22
+
+**Highlights.** The worker-event proxy, the piece that lets the `activemqsim` broker be retired: batch jobs can report
+progress and results over HTTP to a small service that forwards them to Artemis. Off by default; dev switches to it
+in a separate configuration change.
 
 ### Added
 - **The worker-event proxy, so `activemqsim` can be retired** (`docs/MESSAGING.md` §2b). A small HTTP service
