@@ -99,6 +99,31 @@ public class ServiceEntrypointTest {
 						+ " immediately fail with NoClassDefFoundError");
 	}
 
+	/**
+	 * Every service is configured by VCELL_* environment variables, which PropertyLoader reads only once its main
+	 * installs EnvironmentConfigProvider. The worker-event proxy first shipped without it and crash-looped on dev
+	 * ("required System property ... not defined") although its ConfigMap had every value.
+	 */
+	@Test
+	public void everyMainClassReadsTheEnvironment() throws IOException {
+		Path repo = Path.of("..");
+		List<String> missing = new ArrayList<>();
+		for (Map.Entry<String, String> entry : mainClassByService().entrySet()) {
+			String relative = entry.getValue().replace('.', '/') + ".java";
+			Path source;
+			try (Stream<Path> modules = Files.list(repo)) {
+				source = modules.filter(Files::isDirectory)
+						.map(module -> module.resolve("src/main/java").resolve(relative))
+						.filter(Files::isRegularFile).findFirst().orElse(null);
+			}
+			if (source != null && !Files.readString(source).contains("setConfigProvider(new EnvironmentConfigProvider())")) {
+				missing.add(entry.getKey() + " -> " + entry.getValue());
+			}
+		}
+		assertEquals(List.of(), missing, "these services' main classes never install EnvironmentConfigProvider, so a"
+				+ " deployment's VCELL_* environment variables are ignored and the pod fails at startup");
+	}
+
 	/** Each service loads its own log4j file by name, so each must actually be there. */
 	@Test
 	public void everyServiceHasALog4jConfiguration() throws IOException {
