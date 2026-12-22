@@ -12,14 +12,22 @@ Each section opens with a `Highlights.` paragraph (the user-facing story)
 followed by flat Keep-a-Changelog categories. API consumers should scan
 `Changed` and `Removed` for breaking changes.
 
-## [Unreleased]
+## [8.3.25.01] - 2026-12-21
+
+**Highlights.** The legacy vcell-api server is gone: `/api/v0` is served by vcell-rest on its own deployment,
+`rest-v0`. The `/api/v0/health` canary now clears its leftover models a few at a time instead of all at once.
+
+### Fixed
+- **`/api/v0/health` canary cleanup is capped** (#2677). Each attempt first deletes the canary account's stale
+  `test_<ms>` models; with no limit, its first attempt on dev deleted a backlog of 12,234 (2020-2026) in about five
+  minutes on the shared database. It now deletes at most 10 per attempt, oldest first.
 
 ### Removed
 - **vcell-api** (the legacy Restlet `/api/v0` server), its Restlet jars (#2261) and the service image's `api` role
   (D-27). vcell-rest serves the same `/api/v0` URLs (#2658), on its own deployment, `rest-v0`.
   - **Deployment:** a site moving to this release must drop its `api` Deployment (the image exits 64 for `api`)
     and send `/api/v0/` and `/swversion` to `rest-v0` in the same change; `rest-v0` runs the `/health` canary
-    (`VCELL_HEALTH_CANARY_ENABLED=true`).
+    (`VCELL_HEALTH_CANARY_ENABLED=true`, safe to enable from this release on, #2677).
 
 ## [8.3.24.01] - 2026-12-21
 
