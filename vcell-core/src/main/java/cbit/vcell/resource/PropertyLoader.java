@@ -291,6 +291,8 @@ public class PropertyLoader {
 	public static final String jmsSimRestPortExternal		= record("vcell.jms.sim.restport.external",ValueType.GEN);
 	public static final String jmsArtemisHostInternal		= record("vcell.jms.artemis.host.internal",ValueType.GEN);
 	public static final String jmsArtemisPortInternal		= record("vcell.jms.artemis.port.internal",ValueType.GEN);
+	/** Broker for sched and submit's "int" traffic (simJob, clientStatus): artemis (default) or activemq. See InternalBroker. */
+	public static final String jmsIntBroker					= record("vcell.jms.int.broker",ValueType.GEN);
 	public static final String jmsUser						= record("vcell.jms.user",ValueType.GEN);
 	public static final String jmsPasswordValue				= record("vcell.jms.password",ValueType.GEN);
 	public static final String jmsPasswordFile				= record("vcell.jms.pswdfile",ValueType.FILE);

@@ -12,6 +12,7 @@ import cbit.vcell.message.VCDestination;
 import cbit.vcell.message.VCMessageSelector;
 import cbit.vcell.message.VCMessagingService;
 import cbit.vcell.message.VCellQueue;
+import cbit.vcell.message.jms.JmsFailoverWatchdog;
 import cbit.vcell.message.jms.VCMessagingServiceJms;
 
 /**
@@ -59,6 +60,18 @@ public class VCMessagingServiceArtemis extends VCMessagingServiceJms implements 
 
 	public VCMessagingServiceArtemis() {
 		super();
+	}
+
+	/**
+	 * For a long-running service that consumes from this broker (sched, submit): the JVM exits
+	 * when failover gives up, so Kubernetes restarts the pod instead of leaving it up around a
+	 * connection that can never be used again. Same policy as
+	 * {@link cbit.vcell.message.jms.activeMQ.VCMessagingServiceActiveMQ#createForLongLivedConsumerService()}.
+	 */
+	public static VCMessagingServiceArtemis createForLongLivedConsumerService() {
+		VCMessagingServiceArtemis service = new VCMessagingServiceArtemis();
+		service.setFailoverWatchdog(JmsFailoverWatchdog.jvmExitOnTerminal());
+		return service;
 	}
 
 	@Override

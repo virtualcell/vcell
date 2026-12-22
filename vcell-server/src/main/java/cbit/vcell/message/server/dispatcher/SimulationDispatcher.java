@@ -17,6 +17,7 @@ import cbit.vcell.message.jms.activeMQ.VCMessagingServiceActiveMQ;
 import cbit.vcell.message.messages.MessageConstants;
 import cbit.vcell.message.messages.StatusMessage;
 import cbit.vcell.message.messages.WorkerEventMessage;
+import cbit.vcell.message.jms.InternalBroker;
 import cbit.vcell.message.server.ServerMessagingDelegate;
 import cbit.vcell.message.server.dispatcher.BatchScheduler.ActiveJob;
 import cbit.vcell.message.server.dispatcher.BatchScheduler.SchedulerDecisions;
@@ -816,10 +817,8 @@ public class SimulationDispatcher {
 		AdminDBTopLevel adminDbTopLevel = new AdminDBTopLevel(conFactory);
 		SimulationDatabase simulationDatabase = new SimulationDatabaseDirect(adminDbTopLevel, databaseServerImpl, true);
 
-		VCMessagingService vcMessagingServiceInternal = VCMessagingServiceActiveMQ.createForLongLivedConsumerService();
-		String jmshost_int = PropertyLoader.getRequiredProperty(PropertyLoader.jmsIntHostInternal);
-		int jmsport_int = Integer.parseInt(PropertyLoader.getRequiredProperty(PropertyLoader.jmsIntPortInternal));
-		vcMessagingServiceInternal.setConfiguration(new ServerMessagingDelegate(), jmshost_int, jmsport_int);
+		// simJob and clientStatus: Artemis by default, activemqint if vcell.jms.int.broker=activemq (InternalBroker)
+		VCMessagingService vcMessagingServiceInternal = InternalBroker.createForLongLivedConsumerService("sched");
 
 		VCMessagingService vcMessagingServiceSim = VCMessagingServiceActiveMQ.createForLongLivedConsumerService();
 		String jmshost_sim = PropertyLoader.getRequiredProperty(PropertyLoader.jmsSimHostInternal);
