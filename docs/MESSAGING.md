@@ -132,12 +132,16 @@ never takes that path; the ObjectMessages (job status on `clientStatus`) do.
 
 **Rollout: sched and submit move together.** A job sched dispatches on one broker is never seen by a submit
 listening on the other. A job dispatched to `activemqint` by the old sched while the new submit is already on
-Artemis stays on `activemqint`'s `simJob` queue, and sched keeps it `DISPATCHED`: the queue flusher fails a
-dispatched or running job only after `INTERVAL_SIMULATIONJOBSTATUS_DISPATCHED_RUNNING_TIMEOUT_MS`, **365 days**, and
-the ZombieKiller skips a dispatched job that has no batch job yet. It counts against its owner's running-job limit
-until someone stops it. So after the rollout, check `activemqint`'s `simJob` queue is empty
-(`kubectl exec deploy/activemqint -- bin/activemq dstat queues`); any job still there was stranded and its owner
-should stop and restart it. Jobs sched dispatches to Artemis before the new submit starts are not lost: they wait on
+Artemis stays on `activemqint`'s `simJob` queue, and sched keeps it `DISPATCHED` with no batch job id. The
+ZombieKiller cannot see such a job (it starts from SLURM's running jobs), and the 365-day dispatched/running timeout
+was the only backstop. Since 2026-12-22 the queue flusher fails a `DISPATCHED` job that still has no batch job id
+after `INTERVAL_SIMULATIONJOBSTATUS_DISPATCHED_NOT_SUBMITTED_TIMEOUT_MS` (**1 hour**) with "not submitted to the
+compute cluster within an hour; please run it again". The same covers a `simJob` message lost with a broker
+restart (Artemis keeps its journal in the container). A job with a batch job id may wait in SLURM's queue for hours
+and keeps the 365-day rule. Checking `activemqint`'s `simJob` queue after the rollout
+(`kubectl exec deploy/activemqint -- bin/activemq dstat queues`) is still worthwhile: a job found there can be
+restarted at once instead of failing an hour later.
+Jobs sched dispatches to Artemis before the new submit starts are not lost: they wait on
 Artemis's `simJob` queue.
 
 **Retiring `activemqint`.** With the default, nothing connects to it (the api, data and db services that also used

@@ -484,6 +484,22 @@ public class SimulationDispatcher {
 		}
 	}
 
+	/**
+	 * A job DISPATCHED for longer than {@link MessageConstants#INTERVAL_SIMULATIONJOBSTATUS_DISPATCHED_NOT_SUBMITTED_TIMEOUT_MS}
+	 * (plus the flush time) with no batch job id: submit never sbatch'ed it, so its simJob message was lost. A job
+	 * with a batch job id is left alone, as it may wait in SLURM's queue for hours.
+	 */
+	static boolean isDispatchedButNeverSubmitted(SimulationJobStatus jobStatus, long timeSinceLastUpdateMS, long messageFlushTimeMS) {
+		if (!jobStatus.getSchedulerStatus().isDispatched()) {
+			return false;
+		}
+		SimulationExecutionStatus exeStatus = jobStatus.getSimulationExecutionStatus();
+		if (exeStatus != null && exeStatus.getHtcJobID() != null) {
+			return false;
+		}
+		return timeSinceLastUpdateMS > MessageConstants.INTERVAL_SIMULATIONJOBSTATUS_DISPATCHED_NOT_SUBMITTED_TIMEOUT_MS + messageFlushTimeMS;
+	}
+
 	class SimulationMonitor implements ThreadFactory, RejectedExecutionHandler {
 		protected final ScheduledThreadPoolExecutor executor;
 		private int threadCount;
@@ -660,6 +676,7 @@ public class SimulationDispatcher {
 		 class QueueFlusher implements Runnable {
 			protected final static String timeOutFailure = "failed: timed out";
 			protected final static String unreferencedFailure = "failed: unreferenced simulation";
+			protected final static String notSubmittedFailure = "failed: the simulation was not submitted to the compute cluster within an hour; please run it again";
 			protected final CompletionSignal finishListener = new CompletionSignal(); //used for tests
 			public void run() {
 				try {
@@ -736,6 +753,11 @@ public class SimulationDispatcher {
 					boolean bTimedOutSimulation = (schedulerStatus.isRunning() || schedulerStatus.isDispatched()) && (timeSinceLastUpdateMS > (MessageConstants.INTERVAL_SIMULATIONJOBSTATUS_DISPATCHED_RUNNING_TIMEOUT_MS + messageFlushTimeMS));
 
 					//
+					// fail any dispatched job that never reached the cluster (no batch job id) within the hour
+					//
+					boolean bNotSubmitted = !bTimedOutSimulation && isDispatchedButNeverSubmitted(activeJobStatus, timeSinceLastUpdateMS, messageFlushTimeMS);
+
+					//
 					// fail any queued jobs
 					//
 					if (schedulerStatus.isQueued() && (timeSinceLastUpdateMS > MessageConstants.INTERVAL_SIMULATIONJOBSTATUS_QUEUED_TIMEOUT_MS + messageFlushTimeMS)){
@@ -744,8 +766,8 @@ public class SimulationDispatcher {
 
 					boolean bUnreferencedSimulation = unreferencedSimKeys.contains(activeJobStatus.getVCSimulationIdentifier().getSimulationKey());
 
-					if (bTimedOutSimulation || bUnreferencedSimulation){
-						String failureMessage = (bTimedOutSimulation) ? timeOutFailure : unreferencedFailure;
+					if (bTimedOutSimulation || bNotSubmitted || bUnreferencedSimulation){
+						String failureMessage = (bTimedOutSimulation) ? timeOutFailure : (bNotSubmitted ? notSubmittedFailure : unreferencedFailure);
                         lg.info("obsolete job detected at timestampMS={}, status={}", currentTimeMS, activeJobStatus);
 						//SimulationStateMachine simStateMachine = simDispatcherEngine.getSimulationStateMachine(activeJobStatus.getVCSimulationIdentifier().getSimulationKey(), activeJobStatus.getJobIndex());
 						//					lg.debug(simStateMachine.show());
