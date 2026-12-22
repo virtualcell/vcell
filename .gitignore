@@ -276,3 +276,6 @@ obsolescence-sweep.json
 vcell-client/UserDocumentation/.obsidian/*
 !vcell-client/UserDocumentation/.obsidian/app.json
 vcell-client/UserDocumentation/.trash/
+
+# Quarkus CLI local state (plugin catalog cache), written on first use of the quarkus CLI
+.quarkus/
