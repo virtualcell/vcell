@@ -323,7 +323,7 @@ public void run(Hashtable<String, Object> hashTable) throws Exception {
 
 /*
  * The save changed the math of simulations that have results, so those results stay with the previous version. A
- * plain Save no longer deletes it, but it is a record version, which cleanup may remove as it ages: offer to name it,
+ * plain Save no longer deletes it, but it is a Backup version, which cleanup may remove as it ages: offer to name it,
  * which keeps it (docs/undo-redo-design.md §12.2 C). Nothing to ask when it already has a name.
  */
 private void offerToKeepResults(DocumentWindowManager documentWindowManager, DocumentManager documentManager,
@@ -332,7 +332,7 @@ private void offerToKeepResults(DocumentWindowManager documentWindowManager, Doc
 	VCDocumentInfo previousInfo = currentDocument instanceof BioModel
 			? documentManager.getBioModelInfo(previousVersion.getVersionKey())
 			: documentManager.getMathModelInfo(previousVersion.getVersionKey());
-	if (null != previousInfo && null != previousInfo.getGivenName()) return; // a named version is kept, results and all
+	if (null != previousInfo && null != previousInfo.getGivenName()) return; // an Official version is kept, results and all
 
 	LocalDateTime previousSaved = LocalDateTime.ofInstant(previousVersion.getDate().toInstant(), ZoneId.systemDefault());
 	LostResultsDialog.Answer answer = LostResultsDialog.ask(documentWindowManager.getComponent(),
@@ -346,7 +346,7 @@ private void offerToKeepResults(DocumentWindowManager documentWindowManager, Doc
 		requestManager.deleteDocument(savedInfo, documentWindowManager, true);
 		throw UserCancelException.CANCEL_GENERIC;
 	}
-	if (!answer.keepResults()) return; // discarded: the previous version stays a record version
+	if (!answer.keepResults()) return; // discarded: the previous version stays a Backup version
 	if (null == previousInfo) return;
 	try {
 		documentManager.nameVersion(previousInfo, answer.name());
@@ -354,7 +354,7 @@ private void offerToKeepResults(DocumentWindowManager documentWindowManager, Doc
 		DialogUtils.showWarningDialog(documentWindowManager.getComponent(),
 				"The model was saved, but the previous version, which has the old results, could not be named \""
 						+ answer.name() + "\": " + notNamed.getMessage()
-						+ "\n\nIt is a record version for now. To keep it, open File > Version History, select it and choose Rename.");
+						+ "\n\nIt is a Backup version for now. To keep it, open File > Version History, select it and choose \"Make this Version Official\".");
 	}
 }
 

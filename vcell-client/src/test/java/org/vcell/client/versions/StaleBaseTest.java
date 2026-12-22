@@ -82,11 +82,11 @@ public class StaleBaseTest {
 	public void setAsideWarningCountsNamedVersions(){
 		Assertions.assertEquals("Everything saved after \"Figure 3\" (1 Dec 2026, 08:50) is discarded from the Model,"
 						+ " including the \"Current\" work. Until VCell cleans them up, those versions can still be opened"
-						+ " from Version History. The 1 named version among them is kept.",
+						+ " from Version History. The 1 Official version among them is kept.",
 				StaleBase.find(V11, BRANCH).orElseThrow().setAsideWarning());
 		Assertions.assertTrue(StaleBase.find(V13, BRANCH).orElseThrow().setAsideWarning().endsWith("from Version History."));
 		StaleBase twoNamed = StaleBase.find(V10, List.of(V10, V13, StaleBaseTest.version(16, "Later"), V14)).orElseThrow();
-		Assertions.assertTrue(twoNamed.setAsideWarning().endsWith("The 2 named versions among them are kept."));
+		Assertions.assertTrue(twoNamed.setAsideWarning().endsWith("The 2 Official versions among them are kept."));
 	}
 
 	@Test

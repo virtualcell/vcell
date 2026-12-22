@@ -14,7 +14,7 @@ import java.util.Hashtable;
 
 /**
  * Save New Version: asks for the new version's name before it is saved (pre-filled with the desktop's suggestion).
- * An empty name saves a record version; Cancel cancels the save. {@link NameSavedVersion} gives the name after it.
+ * An empty name saves a Backup version; Cancel cancels the save. {@link NameSavedVersion} gives the name after it.
  */
 public class AskVersionName extends AsynchClientTask {
 

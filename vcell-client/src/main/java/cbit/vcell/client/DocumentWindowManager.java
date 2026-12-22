@@ -390,7 +390,7 @@ public void showVersionHistory() {
 
 /**
  * Which saved version the window's edits are based on, for its title: "Latest" when it is the newest of its model's
- * versions (by key), else its name in quotes, else null (a record version; the title shows its date). From the cached
+ * versions (by key), else its name in quotes, else null (a Backup version; the title shows its date). From the cached
  * version lists: a title needn't wait for the server.
  */
 public String baseVersionLabel() {
@@ -412,7 +412,7 @@ public String baseVersionLabel() {
 	return null == givenName ? null : "\u201C" + givenName + "\u201D";
 }
 
-// Version History's Rename, Remove Name and Delete, for the user's own versions that are neither archived nor published
+// Version History's rename and Delete, for the user's own versions that are neither archived nor published
 private cbit.vcell.client.desktop.VersionHistoryDialog.SavedVersionActions savedVersionActions(ClientRequestManager requestManager) {
 	return new cbit.vcell.client.desktop.VersionHistoryDialog.SavedVersionActions() {
 		@Override

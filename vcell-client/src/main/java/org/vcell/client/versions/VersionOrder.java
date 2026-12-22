@@ -35,10 +35,10 @@ public final class VersionOrder {
 	}
 
 	/**
-	 * A model's versions as a version list offers them: Latest first, then the named versions newest first, then the
-	 * record versions newest first.
+	 * A model's versions as a version list offers them: Latest first, then the Official versions newest first, then the
+	 * Backup versions newest first.
 	 */
-	public static List<VCDocumentInfo> latestThenNamedThenRecord(List<VCDocumentInfo> versions){
+	public static List<VCDocumentInfo> latestThenOfficialThenBackup(List<VCDocumentInfo> versions){
 		List<VCDocumentInfo> newestFirst = new ArrayList<>(versions);
 		newestFirst.sort(VersionOrder.NEWEST_FIRST);
 		List<VCDocumentInfo> ordered = new ArrayList<>(newestFirst.size());

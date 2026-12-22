@@ -4650,7 +4650,7 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 		if (replace) {
 			// save it
 			AsynchClientTask saveDocument = new SaveDocument(false);
-			// offer to keep results the save leaves with the previous version; a plain Save saves a record version
+			// offer to keep results the save leaves with the previous version; a plain Save saves a Backup version
 			// and no longer deletes the previous one (docs/undo-redo-design.md §12.2 B)
 			AsynchClientTask checkBeforeDelete = new CheckBeforeDelete();
 			// a base that isn't Latest any more asks how to save (docs/undo-redo-design.md §12.3)

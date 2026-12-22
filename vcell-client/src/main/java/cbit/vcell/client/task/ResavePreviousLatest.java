@@ -52,7 +52,7 @@ public class ResavePreviousLatest extends AsynchClientTask {
 		} catch (Exception notSaved) {
 			lg.error("Couldn't save the previous Latest again on top of the named work", notSaved);
 			DialogUtils.showWarningDialog(documentWindowManager.getComponent(),
-					"Your work was saved as a named version, and is Latest for now: the previous Latest could not be saved again "
+					"Your work was saved as an Official version, and is Latest for now: the previous Latest could not be saved again "
 							+ "on top of it (" + notSaved.getMessage() + ").\n\nThe previous Latest is still in File > Version History.");
 		}
 	}

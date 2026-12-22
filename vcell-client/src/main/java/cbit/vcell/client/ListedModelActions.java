@@ -21,6 +21,7 @@ import org.vcell.util.document.VCDocumentInfo;
 import org.vcell.util.document.Version;
 import org.vcell.util.document.VersionFlag;
 
+import cbit.vcell.client.desktop.VersionHistoryDialog;
 import cbit.vcell.client.desktop.VersionNameDialog;
 import cbit.vcell.clientdb.DocumentManager;
 
@@ -114,7 +115,7 @@ public class ListedModelActions {
 		menu.addSeparator();
 		String notYours = "Only for your own " + typeName + "s";
 		if (!(model instanceof GeometryInfo)) { // a geometry's versions have no names
-			JMenuItem renameVersion = ListedModelActions.item("Rename Version...", () -> this.renameVersion(model));
+			JMenuItem renameVersion = ListedModelActions.item(VersionHistoryDialog.renameText(null != model.getGivenName()) + "...", () -> this.renameVersion(model));
 			ListedModelActions.enable(renameVersion, owned && !archived && !published, owned ? "Not for a published or archived " + typeName : notYours);
 			menu.add(renameVersion);
 		}

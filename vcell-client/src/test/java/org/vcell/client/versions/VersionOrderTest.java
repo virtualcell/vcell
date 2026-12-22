@@ -38,15 +38,15 @@ public class VersionOrderTest {
 	}
 
 	@Test
-	public void latestThenNamedThenRecord(){
+	public void latestThenOfficialThenBackup(){
 		VCDocumentInfo v1 = VersionOrderTest.version(1, "First");
 		VCDocumentInfo v2 = VersionOrderTest.version(2, null);
 		VCDocumentInfo v3 = VersionOrderTest.version(3, "Figure 3");
 		VCDocumentInfo v4 = VersionOrderTest.version(4, null);
 		VCDocumentInfo v5 = VersionOrderTest.version(5, null);
-		Assertions.assertEquals(List.of(v5, v3, v1, v4, v2), VersionOrder.latestThenNamedThenRecord(List.of(v2, v5, v1, v4, v3)));
+		Assertions.assertEquals(List.of(v5, v3, v1, v4, v2), VersionOrder.latestThenOfficialThenBackup(List.of(v2, v5, v1, v4, v3)));
 		VCDocumentInfo named = VersionOrderTest.version(6, "Latest and named");
-		Assertions.assertEquals(List.of(named, v3, v1, v5), VersionOrder.latestThenNamedThenRecord(List.of(v1, v3, v5, named)));
-		Assertions.assertEquals(List.of(), VersionOrder.latestThenNamedThenRecord(List.of()));
+		Assertions.assertEquals(List.of(named, v3, v1, v5), VersionOrder.latestThenOfficialThenBackup(List.of(v1, v3, v5, named)));
+		Assertions.assertEquals(List.of(), VersionOrder.latestThenOfficialThenBackup(List.of()));
 	}
 }

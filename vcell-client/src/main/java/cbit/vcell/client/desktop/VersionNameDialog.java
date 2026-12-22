@@ -31,8 +31,8 @@ import java.time.ZoneId;
 /**
  * Asks for a version's name: a name field (pre-filled with the desktop's suggestion, selected and focused; its tooltip
  * says what it is for), Cancel, and one button that uses the name. Used by Save New Version, by Version History's
- * Rename and by a listed model's Rename Version. The button needs a name: the desktop never asks for a name to make a record version. Enter gives the button,
- * Escape cancels.
+ * rename button and by a listed model's menu. The button needs a name: the desktop never asks for a name to make a
+ * Backup version. Enter gives the button, Escape cancels.
  */
 public final class VersionNameDialog extends LWDialog {
 
@@ -171,8 +171,8 @@ public final class VersionNameDialog extends LWDialog {
 		String current = saved.getGivenName();
 		String suggestion = null != current ? current : VersionNames.forNewVersion(
 				LocalDateTime.ofInstant(saved.getVersion().getDate().toInstant(), ZoneId.systemDefault()));
-		Answer answer = VersionNameDialog.askOnSwingThread(requester, new Question(null == current ? "Name Version" : "Rename Version",
-				"Version name:", suggestion, null == current ? "Name" : "Rename", HelpIds.VERSION_HISTORY));
+		Answer answer = VersionNameDialog.askOnSwingThread(requester, new Question(null == current ? "Make Version Official" : "Rename Version",
+				"Version name:", suggestion, null == current ? "Make Official" : "Rename", HelpIds.VERSION_HISTORY));
 		return !answer.cancelled() && answer.name().equals(current) ? Answer.CANCELLED : answer;
 	}
 

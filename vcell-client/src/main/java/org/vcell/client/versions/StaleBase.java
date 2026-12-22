@@ -16,8 +16,8 @@ import java.util.Optional;
  *
  * @param base             the version the edits are based on
  * @param latest           the branch's newest version, which is not the base
- * @param ancestor         the newest named version at or before the base, or null when there is none
- * @param namedAfterBase   how many named versions were saved after the base (option 4 keeps them)
+ * @param ancestor         the newest Official version at or before the base, or null when there is none
+ * @param namedAfterBase   how many Official versions were saved after the base (option 4 keeps them)
  */
 public record StaleBase(Version base, Version latest, Version ancestor, int namedAfterBase) {
 
@@ -25,7 +25,7 @@ public record StaleBase(Version base, Version latest, Version ancestor, int name
 	 * One saved version of the branch, as far as this needs to know it.
 	 * @param key       its database key, which only rises
 	 * @param saved     when it was saved, for the user to read
-	 * @param givenName its name, or null for a record version
+	 * @param givenName its name, or null for a Backup version
 	 */
 	public record Version(BigDecimal key, LocalDateTime saved, String givenName) {
 		public boolean isNamed(){
@@ -130,7 +130,7 @@ public record StaleBase(Version base, Version latest, Version ancestor, int name
 		String warning = "Everything saved after " + after + " is discarded from the Model, including the \"Current\" work. Until VCell cleans them up, "
 				+ "those versions can still be opened from Version History.";
 		if (0 == this.namedAfterBase) return warning;
-		if (1 == this.namedAfterBase) return warning + " The 1 named version among them is kept.";
-		return warning + " The " + this.namedAfterBase + " named versions among them are kept.";
+		if (1 == this.namedAfterBase) return warning + " The 1 Official version among them is kept.";
+		return warning + " The " + this.namedAfterBase + " Official versions among them are kept.";
 	}
 }

@@ -6,7 +6,7 @@ import java.util.Locale;
 
 /**
  * The names of saved versions, as the desktop handles them (docs/undo-redo-design.md §12.1): a version with a name is
- * a named version, one without is a record version. Only a plain Save makes record versions: wherever the desktop asks
+ * an Official version, one without is a Backup version. Only a plain Save makes Backup versions: wherever the desktop asks
  * for a name, it needs one. The desktop, not the database, suggests the name; the user can change it. The server stores
  * a name as sent, up to {@link #MAX_LENGTH} UTF-16 units, and refuses a blank one or one with control characters.
  */
@@ -35,7 +35,7 @@ public final class VersionNames {
 	}
 
 	/**
-	 * What to store for a typed name: null (a record version) when it is empty or only spaces, else the name as typed.
+	 * What to store for a typed name: null (a Backup version) when it is empty or only spaces, else the name as typed.
 	 */
 	public static String toStored(String typed){
 		if (null == typed || typed.isBlank()) return null;
@@ -47,7 +47,7 @@ public final class VersionNames {
 
 	/**
 	 * Why a typed name can't be stored, as a sentence for the user, or null when it can. A name is needed: the desktop
-	 * never asks for a name to make a record version.
+	 * never asks for a name to make a Backup version.
 	 */
 	public static String findProblem(String typed){
 		if (null == typed || typed.isBlank()) return "Enter a name.";

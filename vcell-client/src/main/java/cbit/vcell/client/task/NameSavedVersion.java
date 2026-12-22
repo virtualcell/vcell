@@ -13,12 +13,12 @@ import java.util.Hashtable;
 
 /**
  * Names the version a save just made, with the name asked for before the save ({@link #VERSION_NAME_KEY}); with no
- * name there it leaves a record version. Saving and naming are two calls (docs/api-v2-database-families-design.md
+ * name there it leaves a Backup version. Saving and naming are two calls (docs/api-v2-database-families-design.md
  * §2.10), so a name the server refuses leaves the version saved, unnamed: the user is told, and can name it in
  * Version History.
  */
 public class NameSavedVersion extends AsynchClientTask {
-	/** The name for the version the save makes; absent for a record version. */
+	/** The name for the version the save makes; absent for a Backup version. */
 	public static final String VERSION_NAME_KEY = "versionName";
 
 	public NameSavedVersion(){
@@ -54,6 +54,6 @@ public class NameSavedVersion extends AsynchClientTask {
 	/** What to tell the user when a saved version could not be named. */
 	public static String notNamedMessage(String versionName, Exception notNamed){
 		return "The model was saved, but its new version could not be named \"" + versionName + "\": " + notNamed.getMessage()
-				+ "\n\nIt is a record version for now. To name it, open File > Version History, select it and choose Rename.";
+				+ "\n\nIt is a Backup version for now. To name it, open File > Version History, select it and choose \"Make this Version Official\".";
 	}
 }

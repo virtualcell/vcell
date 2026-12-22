@@ -347,13 +347,13 @@ public final class ModelExplorerTree {
 	}
 
 	// The versions as models (their versions share a branch), in the options' order; each model's versions Latest first
-	// (by key), then its named versions newest first, then its record versions
+	// (by key), then its Official versions newest first, then its Backup versions
 	static List<Model> models(List<VCDocumentInfo> versions, Input input) {
 		Map<String, List<VCDocumentInfo>> byModel = new LinkedHashMap<>();
 		for (VCDocumentInfo info : versions) byModel.computeIfAbsent(ModelExplorerTree.modelKey(info), key -> new ArrayList<>()).add(info);
 		List<Model> models = new ArrayList<>();
 		for (List<VCDocumentInfo> modelVersions : byModel.values()) {
-			List<VCDocumentInfo> sorted = org.vcell.client.versions.VersionOrder.latestThenNamedThenRecord(modelVersions.stream().distinct().toList());
+			List<VCDocumentInfo> sorted = org.vcell.client.versions.VersionOrder.latestThenOfficialThenBackup(modelVersions.stream().distinct().toList());
 			models.add(new Model(sorted.get(0), sorted));
 		}
 		Comparator<Model> byName = Comparator.comparing((Model model) -> model.latest().getVersion().getName(), String.CASE_INSENSITIVE_ORDER)

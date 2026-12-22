@@ -88,19 +88,28 @@ public class ListedModelActionsTest {
 
 	@Test
 	public void renameVersionIsForYourOwnVersionsThatAreNeitherPublishedNorArchived() {
-		JMenuItem mine = this.find(this.menuFor(this.bioModel("Mine", ListedModelActionsTest.ME, 1, 0, VersionFlag.Current)), "Rename Version...");
+		JMenuItem mine = this.find(this.menuFor(this.bioModel("Mine", ListedModelActionsTest.ME, 1, 0, VersionFlag.Current)), "Make this Version Official...");
 		assertTrue(mine.isEnabled());
 		assertNull(mine.getToolTipText());
-		JMenuItem theirs = this.find(this.menuFor(this.bioModel("Theirs", ListedModelActionsTest.SOMEONE_ELSE, 2, 0, VersionFlag.Current)), "Rename Version...");
+		JMenuItem theirs = this.find(this.menuFor(this.bioModel("Theirs", ListedModelActionsTest.SOMEONE_ELSE, 2, 0, VersionFlag.Current)), "Make this Version Official...");
 		assertFalse(theirs.isEnabled());
 		assertEquals("Only for your own BioModels", theirs.getToolTipText());
 		for (VersionFlag frozen : new VersionFlag[] { VersionFlag.Published, VersionFlag.Archived }) {
-			JMenuItem item = this.find(this.menuFor(this.bioModel("Frozen", ListedModelActionsTest.ME, 3, 0, frozen)), "Rename Version...");
+			JMenuItem item = this.find(this.menuFor(this.bioModel("Frozen", ListedModelActionsTest.ME, 3, 0, frozen)), "Make this Version Official...");
 			assertFalse(item.isEnabled());
 			assertEquals("Not for a published or archived BioModel", item.getToolTipText());
 		}
 		MathModelInfo math = new MathModelInfo(this.version("M", ListedModelActionsTest.ME, 4, 0, VersionFlag.Current), new KeyValue("7"), (String) null, null);
-		assertTrue(this.find(this.menuFor(math), "Rename Version...").isEnabled());
+		assertTrue(this.find(this.menuFor(math), "Make this Version Official...").isEnabled());
+	}
+
+	@Test
+	public void theRenameItemSaysWhatItDoesToThisVersion() {
+		BioModelInfo model = this.bioModel("Mine", ListedModelActionsTest.ME, 1, 0, VersionFlag.Current);
+		model.setGivenName("Figure 3");
+		JPopupMenu menu = this.menuFor(model);
+		assertTrue(this.find(menu, "Rename this Version...").isEnabled());
+		assertNull(this.find(menu, "Make this Version Official..."), "it is Official already");
 	}
 
 	@Test
@@ -132,7 +141,8 @@ public class ListedModelActionsTest {
 		JPopupMenu menu = this.menuFor(geometry);
 		assertNotNull(this.find(menu, "Models Using Geometry"));
 		assertNull(this.find(menu, "Compare With"));
-		assertNull(this.find(menu, "Rename Version..."), "a geometry's versions have no names");
+		assertNull(this.find(menu, "Make this Version Official..."), "a geometry's versions have no names");
+		assertNull(this.find(menu, "Rename this Version..."), "a geometry's versions have no names");
 		assertNotNull(this.find(menu, "Copy Geometry ID Number"));
 	}
 

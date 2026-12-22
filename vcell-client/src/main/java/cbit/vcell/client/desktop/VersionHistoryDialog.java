@@ -3,27 +3,35 @@ package cbit.vcell.client.desktop;
 import org.vcell.client.logicalwindow.LWChildDialog;
 import org.vcell.client.logicalwindow.LWContainerHandle;
 import org.vcell.client.undo.RecoveryVersion;
+import org.vcell.documentation.HelpButton;
 import org.vcell.documentation.HelpContext;
 import org.vcell.documentation.HelpIds;
 import org.vcell.util.document.VCDocumentInfo;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
-import javax.swing.JComboBox;
+import javax.swing.JCheckBox;
+import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
-import javax.swing.JTextField;
+import javax.swing.JToggleButton;
 import javax.swing.KeyStroke;
 import javax.swing.ListSelectionModel;
 import javax.swing.RowFilter;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.table.AbstractTableModel;
+import javax.swing.table.DefaultTableCellRenderer;
+import javax.swing.table.JTableHeader;
+import javax.swing.table.TableColumnModel;
 import javax.swing.table.TableRowSorter;
 import java.awt.BorderLayout;
+import java.awt.Component;
+import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.Rectangle;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -34,53 +42,59 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 
 /**
- * A model's Version History: the versions saved to the VCell database, named and record versions, and the recovery
+ * A model's Version History: the versions saved to the VCell database, Official and Backup versions, and the recovery
  * versions VCell kept on this computer by itself, newest first. Saved versions are in key order, the order they were
  * saved in; the newest is marked Latest. Any version can be opened in a window of its own or compared with the model
  * in its window; the owner can name or rename a saved version, or delete it (docs/undo-redo-design.md §12.2 F).
  * <p>
  * One of VCell's own windows, owned by the model's window: what it opens, its error messages included, is owned by it
  * in turn and shows in front of it.
+ * <p>
+ * Every row is the same model's, so no column names it: a Save keeps the model's name and version branch, Save As
+ * starts a new model with a history of its own, and recovery versions are kept by branch too.
  */
 public final class VersionHistoryDialog extends LWChildDialog {
 	private static final DateTimeFormatter WHEN = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
 			.withZone(ZoneId.systemDefault());
-	private static final String[] COLUMNS = {"When", "Kind", "Version name", "Model", "Last change"};
+	private static final String[] COLUMNS = {"Tags", "When", "Version Kind", "Version Name", "Last Change"};
+	private static final int TAGS_COLUMN = 0;
 
 	/**
 	 * One row: a saved version or a recovery version.
 	 * @param when         when it was saved or kept
 	 * @param kind         for a recovery version, why it was kept ("Autosaved", ...); for a saved one, "Saved version"
-	 * @param name         the model's name in it
 	 * @param note         the last change it holds, if known
 	 * @param recovery     the recovery version, or null for a saved one
 	 * @param saved        the saved version, or null for a recovery one
 	 * @param inThisWindow whether it is the version open in the model's window
 	 */
-	public record Entry(Instant when, String kind, String name, String note, RecoveryVersion recovery, VCDocumentInfo saved,
-						boolean inThisWindow) {
+	public record Entry(Instant when, String kind, String note, RecoveryVersion recovery, VCDocumentInfo saved, boolean inThisWindow) {
 
 		public static Entry of(RecoveryVersion recovery){
-			return new Entry(recovery.savedAt(), recovery.reason().description(), recovery.documentName(), recovery.label(), recovery, null, false);
+			return new Entry(recovery.savedAt(), recovery.reason().description(), recovery.label(), recovery, null, false);
 		}
 
 		public static Entry of(VCDocumentInfo saved, boolean inThisWindow){
-			return new Entry(saved.getVersion().getDate().toInstant(), "Saved version", saved.getVersion().getName(), null, null, saved, inThisWindow);
+			return new Entry(saved.getVersion().getDate().toInstant(), "Saved version", null, null, saved, inThisWindow);
 		}
 
-		/** The saved version's name, or null: a record version, or a recovery version. */
+		/** The saved version's name, or null: a Backup version, or a recovery version. */
 		public String versionName(){
 			return null == this.saved ? null : this.saved.getGivenName();
 		}
 
 		/** The same row, for the saved version as it now is (renamed, say). */
 		public Entry withSaved(VCDocumentInfo changed){
-			return new Entry(this.when, this.kind, changed.getVersion().getName(), this.note, null, changed, this.inThisWindow);
+			return new Entry(this.when, this.kind, this.note, null, changed, this.inThisWindow);
 		}
 
 		BigDecimal key(){
@@ -88,28 +102,51 @@ public final class VersionHistoryDialog extends LWChildDialog {
 		}
 	}
 
-	/** What the Show drop-down keeps. */
-	public enum Show {
-		ALL("All versions"), NAMED("Named versions"), RECORD("Record versions"), RECOVERY("Kept on this computer");
+	/** What the Tags column marks a version with. */
+	public enum Tag {
+		CURRENT("★", "Current", "The current version: the one open in this model's window"),
+		LATEST("L", "Latest", "The latest version: the newest one saved to the VCell database");
 
+		private final String symbol;
 		private final String label;
+		private final String meaning;
 
-		Show(String label){
+		Tag(String symbol, String label, String meaning){
+			this.symbol = symbol;
 			this.label = label;
+			this.meaning = meaning;
 		}
 
-		@Override
-		public String toString(){
+		public String symbol(){
+			return this.symbol;
+		}
+
+		public String label(){
 			return this.label;
 		}
 
-		public boolean keeps(Entry entry){
-			return switch (this) {
-				case ALL -> true;
-				case NAMED -> null != entry.saved() && null != entry.versionName();
-				case RECORD -> null != entry.saved() && null == entry.versionName();
-				case RECOVERY -> null != entry.recovery();
-			};
+		public String meaning(){
+			return this.meaning;
+		}
+	}
+
+	/** The kinds of version, each with a box under Filters. */
+	public enum Kind {
+		OFFICIAL("Official"), BACKUP("Backup"), RECOVERY("Kept on this computer");
+
+		private final String label;
+
+		Kind(String label){
+			this.label = label;
+		}
+
+		public String label(){
+			return this.label;
+		}
+
+		public static Kind of(Entry entry){
+			if (null == entry.saved()) return Kind.RECOVERY;
+			return null == entry.versionName() ? Kind.BACKUP : Kind.OFFICIAL;
 		}
 	}
 
@@ -126,16 +163,17 @@ public final class VersionHistoryDialog extends LWChildDialog {
 	}
 
 	private final List<Entry> entries;
-	private final BigDecimal latestKey;
 	private final SavedVersionActions actions;
 	private final EntryTableModel tableModel = new EntryTableModel();
 	private final JTable table;
 	private final TableRowSorter<EntryTableModel> sorter; // made once the entries are there: it counts the rows
-	private final JComboBox<Show> showBox = new JComboBox<>(Show.values());
-	private final JTextField findField = new JTextField(16);
+	private final WelcomePanel.SearchField searchField = new WelcomePanel.SearchField("Search versions");
+	private final JToggleButton filtersButton = new JToggleButton(); // shows the filters, under the search
+	private final JPanel filters = new JPanel(new BorderLayout(8, 0));
+	private final Map<Kind, JCheckBox> kindBoxes = new EnumMap<>(Kind.class);
 	private final JButton openButton = new JButton("Open");
 	private final JButton compareButton = new JButton("Compare with Current");
-	private final JButton renameButton = new JButton("Rename…");
+	private final JButton renameButton = new JButton();
 	private final JButton deleteButton = new JButton("Delete…");
 
 	/**
@@ -152,7 +190,6 @@ public final class VersionHistoryDialog extends LWChildDialog {
 		super(owner, "Version History - " + modelName);
 		this.setName("VersionHistoryDialog");
 		this.entries = VersionHistoryDialog.newestFirst(entries);
-		this.latestKey = this.entries.stream().filter(entry -> null != entry.saved()).map(Entry::key).max(Comparator.naturalOrder()).orElse(null);
 		this.actions = actions;
 		this.sorter = new TableRowSorter<>(this.tableModel);
 		this.table = new JTable(this.tableModel);
@@ -162,7 +199,9 @@ public final class VersionHistoryDialog extends LWChildDialog {
 		this.table.setFillsViewportHeight(true);
 		this.table.setRowSorter(this.sorter);
 		for (int column = 0; column < COLUMNS.length; column++) this.sorter.setSortable(column, false); // the order is the history's
-		int[] widths = {140, 190, 160, 140, 200};
+		this.table.setTableHeader(new HeaderWithTagsKey(this.table.getColumnModel()));
+		this.table.getColumnModel().getColumn(TAGS_COLUMN).setCellRenderer(new TagsRenderer());
+		int[] widths = {70, 150, 170, 240, 210};
 		for (int column = 0; column < widths.length; column++) this.table.getColumnModel().getColumn(column).setPreferredWidth(widths[column]);
 		// Tab leaves the table for the buttons rather than moving between cells
 		this.table.setFocusTraversalKeys(java.awt.KeyboardFocusManager.FORWARD_TRAVERSAL_KEYS, null);
@@ -182,25 +221,6 @@ public final class VersionHistoryDialog extends LWChildDialog {
 			}
 		});
 
-		this.showBox.setName("VersionHistoryShow");
-		this.showBox.addActionListener(event -> this.applyFilter());
-		this.findField.setName("VersionHistoryFind");
-		this.findField.getDocument().addDocumentListener(new DocumentListener() {
-			@Override public void insertUpdate(DocumentEvent event){ VersionHistoryDialog.this.applyFilter(); }
-			@Override public void removeUpdate(DocumentEvent event){ VersionHistoryDialog.this.applyFilter(); }
-			@Override public void changedUpdate(DocumentEvent event){ VersionHistoryDialog.this.applyFilter(); }
-		});
-		JLabel showLabel = new JLabel("Show:");
-		showLabel.setLabelFor(this.showBox);
-		JLabel findLabel = new JLabel("Find:");
-		findLabel.setLabelFor(this.findField);
-		JPanel filters = new JPanel(new FlowLayout(FlowLayout.LEADING, 6, 0));
-		filters.setBorder(BorderFactory.createEmptyBorder(0, 0, 6, 0));
-		filters.add(showLabel);
-		filters.add(this.showBox);
-		filters.add(findLabel);
-		filters.add(this.findField);
-
 		this.openButton.setName("VersionHistoryOpenButton");
 		this.openButton.setToolTipText("Opens the selected version in a window of its own");
 		this.openButton.addActionListener(event -> opener.accept(this.selectedEntry()));
@@ -208,7 +228,7 @@ public final class VersionHistoryDialog extends LWChildDialog {
 		this.compareButton.setToolTipText("Shows how the selected version differs from the model in its window");
 		this.compareButton.addActionListener(event -> comparer.accept(this.selectedEntry()));
 		this.renameButton.setName("VersionHistoryRenameButton");
-		this.renameButton.setToolTipText("Names the selected saved version, or changes its name");
+		VersionHistoryDialog.fitEitherText(this.renameButton);
 		this.renameButton.addActionListener(event -> this.renameSelected());
 		this.deleteButton.setName("VersionHistoryDeleteButton");
 		this.deleteButton.setToolTipText("Deletes the selected saved version from the VCell database");
@@ -233,17 +253,127 @@ public final class VersionHistoryDialog extends LWChildDialog {
 
 		JPanel content = new JPanel(new BorderLayout());
 		content.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
-		content.add(filters, BorderLayout.NORTH);
+		content.add(this.createTop(), BorderLayout.NORTH);
 		content.add(new JScrollPane(this.table), BorderLayout.CENTER);
 		content.add(bottom, BorderLayout.SOUTH);
 		this.setContentPane(content);
 		HelpContext.setPage(this.getRootPane(), HelpIds.VERSION_HISTORY); // F1
 		this.getRootPane().registerKeyboardAction(event -> this.dispose(), KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0),
-				javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW);
+				JComponent.WHEN_IN_FOCUSED_WINDOW);
 		if (!this.entries.isEmpty()) this.table.setRowSelectionInterval(0, 0);
 		this.updateButtons();
 		this.setSize(900, 440);
 		this.setLocationRelativeTo(null == owner ? null : owner.getWindow());
+	}
+
+	// The search, and the Filters button that shows the filters under it, as in the welcome window and the Model Explorer
+	private JComponent createTop(){
+		this.searchField.setName("VersionHistorySearch");
+		this.searchField.setToolTipText("Finds versions by any column: tags (current, latest), when, kind, name or last change; Filters narrows the list by kind");
+		this.searchField.putClientProperty("JTextField.variant", "search");
+		this.searchField.getDocument().addDocumentListener(new DocumentListener() {
+			@Override public void insertUpdate(DocumentEvent event){ VersionHistoryDialog.this.applyFilter(); }
+			@Override public void removeUpdate(DocumentEvent event){ VersionHistoryDialog.this.applyFilter(); }
+			@Override public void changedUpdate(DocumentEvent event){ VersionHistoryDialog.this.applyFilter(); }
+		});
+		// Escape clears the search; with nothing to clear, it closes the window, as elsewhere in it
+		this.searchField.registerKeyboardAction(event -> {
+			if (this.searchField.getText().isEmpty()) this.dispose();
+			else this.searchField.setText("");
+		}, KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), JComponent.WHEN_FOCUSED);
+		this.filtersButton.setName("VersionHistoryFilters");
+		this.filtersButton.addActionListener(event -> this.showFilters(this.filtersButton.isSelected()));
+
+		JPanel boxes = new JPanel(new FlowLayout(FlowLayout.LEADING, 8, 0));
+		boxes.add(new JLabel("Version Kind"));
+		for (Kind kind : Kind.values()) {
+			JCheckBox box = new JCheckBox(kind.label(), true);
+			box.setName("VersionHistoryKind" + kind.name());
+			box.addActionListener(event -> this.filtersChanged());
+			this.kindBoxes.put(kind, box);
+			boxes.add(box);
+		}
+		JButton resetButton = new JButton("Reset");
+		resetButton.setName("VersionHistoryFiltersReset");
+		resetButton.setToolTipText("Lists every kind of version again");
+		resetButton.addActionListener(event -> {
+			for (JCheckBox box : this.kindBoxes.values()) box.setSelected(true);
+			this.filtersChanged();
+		});
+		this.filters.setName("VersionHistoryFilterPanel");
+		this.filters.setBorder(BorderFactory.createEmptyBorder(6, 0, 0, 0));
+		this.filters.add(boxes, BorderLayout.CENTER);
+		this.filters.add(resetButton, BorderLayout.EAST);
+
+		JPanel searchRow = new JPanel(new BorderLayout(8, 0));
+		searchRow.add(this.searchField, BorderLayout.CENTER);
+		searchRow.add(this.filtersButton, BorderLayout.EAST);
+		JPanel top = new JPanel(new BorderLayout());
+		top.setBorder(BorderFactory.createEmptyBorder(0, 0, 6, 0));
+		top.add(searchRow, BorderLayout.NORTH);
+		top.add(this.filters, BorderLayout.CENTER);
+		this.showFilters(false);
+		return top;
+	}
+
+	private void showFilters(boolean shown){
+		this.filters.setVisible(shown);
+		this.showFiltersButtonState();
+		this.revalidate();
+	}
+
+	private void filtersChanged(){
+		this.lockLastChecked();
+		this.showFiltersButtonState();
+		this.applyFilter();
+	}
+
+	// the last kind checked can't be unchecked: the list would be empty
+	private void lockLastChecked(){
+		Set<Kind> shown = this.shownKinds();
+		for (Map.Entry<Kind, JCheckBox> kindBox : this.kindBoxes.entrySet()) {
+			boolean locked = 1 == shown.size() && shown.contains(kindBox.getKey());
+			kindBox.getValue().setEnabled(!locked);
+			kindBox.getValue().setToolTipText(locked ? "At least one must stay checked" : null);
+		}
+	}
+
+	// how many kinds are hidden, and whether the filters show
+	private void showFiltersButtonState(){
+		int hidden = Kind.values().length - this.shownKinds().size();
+		this.filtersButton.setText("Filters" + (0 < hidden ? " (" + hidden + ")" : "") + (this.filtersButton.isSelected() ? " ▴" : " ▾"));
+		this.filtersButton.setToolTipText(0 < hidden ? "Which kinds of version to list; hidden now: " + hidden : "Which kinds of version to list");
+	}
+
+	private Set<Kind> shownKinds(){
+		Set<Kind> shown = EnumSet.noneOf(Kind.class);
+		for (Map.Entry<Kind, JCheckBox> kindBox : this.kindBoxes.entrySet()) {
+			if (kindBox.getValue().isSelected()) shown.add(kindBox.getKey());
+		}
+		return shown;
+	}
+
+	// wide enough for either of the button's texts, so the buttons stay put as the selection changes
+	private static void fitEitherText(JButton button){
+		button.setText(VersionHistoryDialog.renameText(true));
+		Dimension forOfficial = button.getPreferredSize();
+		button.setText(VersionHistoryDialog.renameText(false));
+		Dimension forBackup = button.getPreferredSize();
+		button.setPreferredSize(new Dimension(Math.max(forOfficial.width, forBackup.width), forBackup.height));
+	}
+
+	/** What renaming a saved version is called: an Official version has a name to change, a Backup one gets its first. */
+	public static String renameText(boolean official){
+		return official ? "Rename this Version" : "Make this Version Official";
+	}
+
+	// what the rename button does to this version, or why it can't
+	private static String renameToolTip(Entry selected, boolean changeable){
+		if (null == selected) return null;
+		if (null == selected.saved()) return "VCell kept this version on this computer: open it and save it to give it a name";
+		if (!changeable) return "Only for your own versions, neither archived nor published";
+		return Kind.OFFICIAL == Kind.of(selected) ? "Changes the selected version's name"
+				: "Gives the selected version a name, so it is kept until you delete it";
 	}
 
 	/**
@@ -266,29 +396,58 @@ public final class VersionHistoryDialog extends LWChildDialog {
 		return merged;
 	}
 
-	/** The Kind column: why a recovery version was kept, or a saved version's kind and marks. */
-	public static String kindOf(Entry entry, boolean latest){
+	/** The Version Kind column: why a recovery version was kept, or a saved version's kind. */
+	public static String kindOf(Entry entry){
 		if (null == entry.saved()) return entry.kind();
-		StringBuilder kind = new StringBuilder(null == entry.versionName() ? "Record version" : "Named version");
-		if (latest) kind.append(" · Latest");
-		if (entry.inThisWindow()) kind.append(" · open here");
-		return kind.toString();
+		return Kind.of(entry).label();
+	}
+
+	/** The Tags column: whether it is the version in the window, and whether it is Latest. */
+	public static List<Tag> tagsOf(Entry entry, boolean latest){
+		List<Tag> tags = new ArrayList<>();
+		if (entry.inThisWindow()) tags.add(Tag.CURRENT);
+		if (latest) tags.add(Tag.LATEST);
+		return tags;
+	}
+
+	/** The tags in words, "Current, Latest": what a search finds and a screen reader reads; empty for none. */
+	public static String tagLabels(List<Tag> tags){
+		return String.join(", ", tags.stream().map(Tag::label).toList());
+	}
+
+	/** The key to the tags, for the "?" in their column's heading. */
+	public static String tagsKey(){
+		StringBuilder html = new StringBuilder("<html><b>Tags</b><table cellpadding='3'>");
+		for (Tag tag : Tag.values()) {
+			html.append("<tr><td align='center'><b>").append(tag.symbol()).append("</b></td><td>").append(tag.meaning()).append("</td></tr>");
+		}
+		return html.append("</table></html>").toString();
+	}
+
+	private List<Tag> tagsOf(Entry entry){
+		return VersionHistoryDialog.tagsOf(entry, this.isLatest(entry));
 	}
 
 	private boolean isLatest(Entry entry){
-		return null != entry.saved() && null != this.latestKey && 0 == entry.key().compareTo(this.latestKey);
+		if (null == entry.saved()) return false;
+		for (Entry other : this.entries) {
+			if (null != other.saved()) return other == entry; // newest first, so the first saved one
+		}
+		return false;
 	}
 
 	private void applyFilter(){
-		Show show = (Show) this.showBox.getSelectedItem();
-		String find = this.findField.getText().trim().toLowerCase(Locale.ROOT);
+		Set<Kind> shown = this.shownKinds();
+		String find = this.searchField.getText().trim().toLowerCase(Locale.ROOT);
 		this.sorter.setRowFilter(new RowFilter<>() {
 			@Override
 			public boolean include(Entry<? extends EntryTableModel, ? extends Integer> row){
 				VersionHistoryDialog.Entry entry = VersionHistoryDialog.this.entries.get(row.getIdentifier());
-				if (null != show && !show.keeps(entry)) return false;
+				if (!shown.contains(Kind.of(entry))) return false;
 				if (find.isEmpty()) return true;
+				if (VersionHistoryDialog.tagLabels(VersionHistoryDialog.this.tagsOf(entry)).toLowerCase(Locale.ROOT).contains(find)) return true;
 				for (int column = 0; column < COLUMNS.length; column++) {
+					if (TAGS_COLUMN == column) continue; // found by its words, not its symbols
 					if (row.getStringValue(column).toLowerCase(Locale.ROOT).contains(find)) return true;
 				}
 				return false;
@@ -308,6 +467,9 @@ public final class VersionHistoryDialog extends LWChildDialog {
 		this.openButton.setEnabled(null != selected);
 		this.compareButton.setEnabled(null != selected);
 		boolean changeable = null != selected && null != selected.saved() && this.actions.canChange(selected.saved());
+		boolean official = null != selected && Kind.OFFICIAL == Kind.of(selected);
+		this.renameButton.setText(VersionHistoryDialog.renameText(official));
+		this.renameButton.setToolTipText(VersionHistoryDialog.renameToolTip(selected, changeable));
 		this.renameButton.setEnabled(changeable);
 		this.deleteButton.setEnabled(changeable && !selected.inThisWindow()); // never the version the window is editing
 	}
@@ -355,6 +517,49 @@ public final class VersionHistoryDialog extends LWChildDialog {
 		return action.equals(choice); // the action's name, never null
 	}
 
+	/** The table's heading, with a "?" beside Tags: the key to the tags, on hover and on a click. */
+	private static final class HeaderWithTagsKey extends JTableHeader {
+		private final HelpButton tagsKey = new HelpButton("VersionHistoryTagsKey", "the tags");
+
+		HeaderWithTagsKey(TableColumnModel columns){
+			super(columns);
+			this.setReorderingAllowed(false);
+			this.tagsKey.setExplanation(VersionHistoryDialog.tagsKey());
+			this.tagsKey.setPage(HelpIds.VERSION_HISTORY);
+			this.add(this.tagsKey);
+		}
+
+		@Override
+		public void doLayout(){
+			super.doLayout();
+			Rectangle heading = this.getHeaderRect(TAGS_COLUMN);
+			Dimension size = this.tagsKey.getPreferredSize();
+			this.tagsKey.setBounds(heading.x + heading.width - size.width - 4, (this.getHeight() - size.height) / 2, size.width, size.height);
+		}
+
+		@Override
+		public Dimension getPreferredSize(){
+			Dimension size = super.getPreferredSize();
+			if (null != this.tagsKey) size.height = Math.max(size.height, this.tagsKey.getPreferredSize().height + 2); // null while super constructs
+			return size;
+		}
+	}
+
+	/** The tags' symbols, their meanings in the tooltip and their words for a screen reader. */
+	private static final class TagsRenderer extends DefaultTableCellRenderer {
+		@Override
+		public Component getTableCellRendererComponent(JTable table, Object value, boolean selected, boolean focused, int row, int column){
+			super.getTableCellRendererComponent(table, "", selected, focused, row, column);
+			if (!(value instanceof List<?> values)) return this;
+			List<Tag> tags = values.stream().map(Tag.class::cast).toList();
+			this.setHorizontalAlignment(DefaultTableCellRenderer.CENTER);
+			this.setText(String.join(" ", tags.stream().map(Tag::symbol).toList()));
+			this.setToolTipText(tags.isEmpty() ? null : "<html>" + String.join("<br>", tags.stream().map(Tag::meaning).toList()) + "</html>");
+			this.getAccessibleContext().setAccessibleName(VersionHistoryDialog.tagLabels(tags));
+			return this;
+		}
+	}
+
 	private final class EntryTableModel extends AbstractTableModel {
 		@Override
 		public int getRowCount(){
@@ -375,10 +580,10 @@ public final class VersionHistoryDialog extends LWChildDialog {
 		public Object getValueAt(int row, int column){
 			Entry entry = VersionHistoryDialog.this.entries.get(row);
 			return switch (column) {
-				case 0 -> WHEN.format(entry.when());
-				case 1 -> VersionHistoryDialog.kindOf(entry, VersionHistoryDialog.this.isLatest(entry));
-				case 2 -> null == entry.versionName() ? "" : entry.versionName();
-				case 3 -> null == entry.name() ? "" : entry.name();
+				case TAGS_COLUMN -> VersionHistoryDialog.this.tagsOf(entry);
+				case 1 -> WHEN.format(entry.when());
+				case 2 -> VersionHistoryDialog.kindOf(entry);
+				case 3 -> null == entry.versionName() ? "" : entry.versionName();
 				default -> null == entry.note() ? "" : entry.note();
 			};
 		}
