@@ -272,7 +272,9 @@ public class MessageProducerSessionJms implements VCMessageSession {
     /** Builds the message on the given session. */
     private VCMessage createObjectMessage(Session jmsSession, Serializable object){
         try {
-            // if the serialized object is very large, send it as a BlobMessage (ActiveMQ specific).
+            // if the serialized object is very large, store it outside the broker (MongoDB GridFS, or a file) and send
+            // an ordinary ObjectMessage carrying only properties that locate it. Nothing broker-specific: it works the
+            // same on ActiveMQ Classic and Artemis (InternalBrokerArtemisTest). VCMessageJms.loadBlobFile() reads it back.
             long t1 = System.currentTimeMillis();
             byte[] serializedBytes = null;
 
