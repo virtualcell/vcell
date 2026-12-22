@@ -77,7 +77,7 @@ again in a new one; only `~/.m2` is shared.
 | `vcell-restclient` | Auto-generated Java API client |
 | `vcell-server` | Server-side business logic |
 | `vcell-api-types` | Shared API type definitions |
-| `vcell-apiclient` | Legacy API client |
+| `vcell-apiclient` | Hand-written desktop client layer over `vcell-restclient`: sign-in, connection, and the v2 facades that replaced RPC |
 | `vcell-client` | Desktop/standalone Java client |
 | `vcell-cli` | Command-line interface |
 | `vcell-admin` | Administration tools |
