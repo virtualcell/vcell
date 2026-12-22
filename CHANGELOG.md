@@ -12,6 +12,16 @@ Each section opens with a `Highlights.` paragraph (the user-facing story)
 followed by flat Keep-a-Changelog categories. API consumers should scan
 `Changed` and `Removed` for breaking changes.
 
+## [Unreleased]
+
+### Added
+- **The worker-event proxy, so `activemqsim` can be retired** (`docs/MESSAGING.md` §2b). A small HTTP service
+  (service image arg `workerevent`) accepts the worker events batch jobs post, in the form the native solvers have
+  always used, and puts them on Artemis. The Java side of a batch job can post the same way
+  (`VCELL_JMS_SIM_TRANSPORT=http`), so nothing outside the cluster connects to a broker. Off by default: every site
+  keeps `activemqsim` until it changes four settings; dev switches first. SLURM scripts now name the transport
+  (`jms_sim_transport`).
+
 ## [8.3.26.01] - 2026-12-22
 
 **Highlights.** Simulation dispatch moves to the Artemis broker: sched hands jobs to submit through `artemismq`

@@ -150,6 +150,53 @@ Artemis's `simJob` queue.
 it are gone, D-26/D-27). After a clean dev soak, delete its Deployment, Service and `activemqint-config` from
 vcell-fluxcd, and the `VCELL_JMS_INT_*` values and `activemq` rollback with it.
 
+### 2b. Worker events without `activemqsim`: the worker-event proxy
+
+Batch jobs report on `workerEvent` from the cluster nodes, outside Kubernetes, which is why `activemqsim` is reachable
+through NodePorts. The **native solvers** (vcell-messaging's `CurlProxy::sendStatus`, and the batch entrypoint's
+`SendErrorMsg`) never subscribe to anything: each event is one `POST /api/message/workerEvent?type=queue&...` to
+ActiveMQ Classic's REST servlet, with an empty body, the event in the query and a hard-coded `admin:admin`. Stopping a
+solver does not use messaging (sched kills the batch job through SLURM, §2a). The **Java side** of a batch job (the
+preprocessor, Java solvers, the postprocessor) uses OpenWire and sends a serialized `WorkerEvent` object.
+
+Artemis cannot simply take `activemqsim`'s NodePort: its clients connect without credentials, so exposing its acceptor
+would let anything on the network put a message on `simJob`, which submit would sbatch. Instead:
+
+- **`WorkerEventProxy`** (`cbit.vcell.message.server.workerevent`, service image arg `workerevent`) accepts the
+  solvers' exact POST and puts the event on Artemis's `workerEvent` queue as a message with no body whose properties
+  are the event's, as strings (what the REST servlet made of them). It forwards only the worker-event properties
+  (`WorkerEventForm.PROPERTIES`), refuses anything that is not a worker event (400), ignores the credentials, and can
+  read nothing back. A send waits at most 10 s for the broker (503 after that). It logs a count every 10 minutes.
+- **The Java side posts too**, with `vcell.jms.sim.transport=http` (`BatchJobMessaging`): `VCMessagingServiceWorkerEventHttp`
+  sends the event's fields as a form, the `SimulationMessage` serialized in `WorkerEvent_StatusMsg`, and retries twice.
+  submit writes its own setting into every SLURM script (`jms_sim_transport=jms|http`); the batch scripts pass it to
+  Java and assume `jms` for a script that predates it. A batch job no longer sends a serialized Java object to anything.
+- **sched and submit** read `workerEvent` (and submit writes its accepted/starting events) over OpenWire inside the
+  cluster. The client is unchanged (`VCMessagingServiceActiveMQ`, measured against Artemis by
+  `WorkerEventProxyArtemisTest`); pointing `vcell.jms.sim.host.internal` / `.port.internal` at `artemismq:61616` moves them.
+
+Measured by `WorkerEventProxyArtemisTest` on Artemis: a solver-shaped POST (progress, and a failure with
+`curl_easy_escape`d text) and the Java sender's events (a failure with a newline, `|`, `&`, `=` and non-ASCII text, and
+a completion) arrive and decode through `WorkerEventMessage` as sched decodes them; extra parameters are dropped;
+refused requests queue nothing.
+
+**Settings for a site that switches** (sched, submit, and the proxy roll out together):
+
+| setting | value |
+|---|---|
+| `VCELL_JMS_SIM_HOST_INTERNAL` / `_PORT_INTERNAL` (sched, submit) | `artemismq` / `61616` |
+| `VCELL_JMS_SIM_RESTPORT_EXTERNAL` (submit) | the proxy's NodePort; it goes into every solver input file and SLURM script |
+| `VCELL_JMS_SIM_TRANSPORT` (submit) | `http` |
+| `VCELL_JMS_SIM_HOST_EXTERNAL` (submit) | unchanged: a node name, now the proxy's |
+
+Rolling back is the same four values. **Switch when the site has no batch jobs running.** A job submitted before the
+switch keeps posting to the old endpoint until it ends (SpringSaLaD may run 20 days), and after the switch nothing reads
+`activemqsim`'s `workerEvent` queue, so sched never hears from it. One that SLURM reports failed or stopped is settled by
+the terminal-state reporter, but one that **completes normally stays RUNNING** under the 365-day rule (the ZombieKiller
+starts from `squeue`, where a finished job no longer is), counting against its owner's running jobs, although its
+results are written. Check the site's jobs in `squeue` (job names carry the site, `V_<SITE>_`) before switching, and
+keep `activemqsim` until none of its jobs is left.
+
 ---
 
 ## 3. The Quarkus stack (`vcell-rest`)
@@ -391,6 +438,7 @@ Ordered roughly by risk.
    (`jmshost_sim_external=k8s-wn-01.cam.uchc.edu`, port 31617). Any migration of `workerEvent`
    must keep an externally reachable acceptor, and solvers may be running versions built against
    the old endpoint.
+   *Answered by the worker-event proxy (§2b): the solvers keep their endpoint shape and only the port changes.*
 7. **Two things that are *not* obstacles.** The wrapper's abstraction means callers do not touch
    `javax.jms`, so most code changes nothing. And OpenWire-against-Artemis already works in
    production (§4), so destinations can be migrated one at a time with the existing client
@@ -403,7 +451,7 @@ Ordered roughly by risk.
    submit's whole int connection (`simJob`, `clientStatus`), §2a.*
 2. Then `clientStatus`, to flush out item 5 (multiple subscribers). (An RPC destination was step 2; RPC is gone.)
    *Moved with the int connection (§2a); it has no subscriber left.*
-3. Leave `workerEvent` until last, because of the external NodePort and out-of-cluster solvers.
+3. Leave `workerEvent` until last, because of the external NodePort and out-of-cluster solvers. *In progress: the worker-event proxy (§2b), on dev first.*
 4. Only after all destinations move, retire `VCMessagingServiceActiveMQ` / the OpenWire client.
 
 Because Artemis is the destination, **do not invest further in Classic-side machinery** —
