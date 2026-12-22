@@ -246,7 +246,20 @@ jobs:
           -f ${{ matrix.image.dockerfile }} \
           --tag ${FULL_TAG} \
           ${{ matrix.image.context }}
-        docker push ${FULL_TAG}
+        # ghcr.io intermittently answers a push with "unknown blob" (8.3.25.01, 8.3.27.01: twice in a row on one
+        # image). The image is built and most layers are already up, so a retry finishes it instead of failing
+        # the release; tag-and-push retries the same way.
+        attempt=1 delay=15
+        until docker push ${FULL_TAG}; do
+          if [ "${attempt}" -ge 4 ]; then
+            echo "::error::${FULL_TAG}: push still failing after ${attempt} attempts"
+            exit 1
+          fi
+          echo "${FULL_TAG}: push failed (attempt ${attempt}); retrying in ${delay}s"
+          sleep "${delay}"
+          delay=$(( delay * 2 ))
+          attempt=$(( attempt + 1 ))
+        done
 
   tag-and-push:
     runs-on: ubuntu-22.04
