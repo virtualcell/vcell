@@ -26,6 +26,8 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   dispatched but submit never handed to SLURM (no batch job id: its message was lost with a broker restart, or
   stranded by the broker switch above) is failed with "not submitted to the compute cluster within an hour; please
   run it again", and stops counting against its owner's running jobs. Jobs waiting in SLURM's queue are unaffected.
+  sched's dispatch message now expires after 50 minutes on `simJob`, so a submit that comes back late can never
+  sbatch a job sched has already failed.
 
 ## [8.3.25.01] - 2026-12-21
 

@@ -138,7 +138,9 @@ was the only backstop. Since 2026-12-22 the queue flusher fails a `DISPATCHED` j
 after `INTERVAL_SIMULATIONJOBSTATUS_DISPATCHED_NOT_SUBMITTED_TIMEOUT_MS` (**1 hour**) with "not submitted to the
 compute cluster within an hour; please run it again". The same covers a `simJob` message lost with a broker
 restart (Artemis keeps its journal in the container). A job with a batch job id may wait in SLURM's queue for hours
-and keeps the 365-day rule. Checking `activemqint`'s `simJob` queue after the rollout
+and keeps the 365-day rule. The dispatch message itself expires after 50 minutes (`SimulationTaskMessage.TIME_TO_LIVE_MS`, the
+hour minus 10 minutes), so the broker drops it before sched fails the job, and a submit that comes back late can
+never sbatch a failed job. Checking `activemqint`'s `simJob` queue after the rollout
 (`kubectl exec deploy/activemqint -- bin/activemq dstat queues`) is still worthwhile: a job found there can be
 restarted at once instead of failing an hour later.
 Jobs sched dispatches to Artemis before the new submit starts are not lost: they wait on

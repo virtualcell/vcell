@@ -152,6 +152,48 @@ public class InternalBrokerArtemisTest {
 		assertEquals(XmlHelper.simTaskToXML(sent), XmlHelper.simTaskToXML(got), "the task round-trips unchanged");
 	}
 
+	/** sched's dispatch message carries the 50-minute time to live, so the broker drops it before sched fails the job. */
+	@Test
+	public void aDispatchedSimulationTaskExpiresBeforeSchedFailsIt() throws Exception {
+		long ttl = SimulationTaskMessage.TIME_TO_LIVE_MS;
+		assertEquals(50L * MessageConstants.MINUTE_IN_MS, ttl);
+		assertTrue(ttl <= MessageConstants.INTERVAL_SIMULATIONJOBSTATUS_DISPATCHED_NOT_SUBMITTED_TIMEOUT_MS - 10L * MessageConstants.MINUTE_IN_MS,
+				"at least 10 minutes before sched's never-submitted timeout");
+
+		BlockingQueue<Long> expirations = new LinkedBlockingQueue<>();
+		VCQueueConsumer consumer = new VCQueueConsumer(VCellQueue.SimJobQueue, (m, s) -> {
+			try {
+				javax.jms.Message jms = ((VCMessageJms) m).getJmsMessage();
+				expirations.add(jms.getJMSExpiration() - jms.getJMSTimestamp());
+			} catch (Exception e) {
+				throw new RuntimeException(e);
+			}
+		}, submit.createSelector(HtcSimulationWorker.jobSelector()), "test simJob ttl", MessageConstants.PREFETCH_LIMIT_SIM_JOB_HTC);
+		submit.addMessageConsumer(consumer);
+		cleanup.add(() -> submit.removeMessageConsumer(consumer));
+
+		send(new SimulationTaskMessage(XmlHelper.XMLToSimTask(fixture())));
+
+		Long lifetime = expirations.poll(30, TimeUnit.SECONDS);
+		assertNotNull(lifetime, "the job should arrive");
+		assertEquals(ttl, lifetime.longValue(), "expiration = send time + TIME_TO_LIVE_MS");
+	}
+
+	/** A dispatch message nobody took before it expired is never delivered: a late submit cannot sbatch a failed job. */
+	@Test
+	public void anExpiredDispatchIsNeverDelivered() throws Exception {
+		VCMessageSession session = sched.createProducerSession();
+		try {
+			new SimulationTaskMessage(XmlHelper.XMLToSimTask(fixture())).sendSimulationTask(session, 1_000L);
+		} finally {
+			session.close();
+		}
+		Thread.sleep(3_000);   // no consumer yet: it expires on the queue
+
+		BlockingQueue<SimulationTask> received = consumeSimJobs(HtcSimulationWorker.jobSelector());
+		assertEquals(null, received.poll(5, TimeUnit.SECONDS), "an expired dispatch must not reach submit");
+	}
+
 	/** The selector filters on Artemis: a consumer selecting another message type does not take the job. */
 	@Test
 	public void aConsumerWithAnotherSelectorDoesNotTakeTheJob() throws Exception {

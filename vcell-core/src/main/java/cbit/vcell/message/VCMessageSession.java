@@ -4,7 +4,7 @@ import java.io.Serializable;
 
 
 public interface VCMessageSession extends AutoCloseable {
-	public void sendQueueMessage(VCellQueue queue, VCMessage message, Boolean persistent, Long clientTimeoutMS) throws VCMessagingException;
+	public void sendQueueMessage(VCellQueue queue, VCMessage message, Boolean persistent, Long timeToLiveMS) throws VCMessagingException;
 	
 	public void sendTopicMessage(VCellTopic topic, VCMessage message) throws VCMessagingException;
 	
