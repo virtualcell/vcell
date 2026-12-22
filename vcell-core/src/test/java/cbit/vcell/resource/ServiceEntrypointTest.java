@@ -52,11 +52,12 @@ public class ServiceEntrypointTest {
 
 	/** The image is only useful if it can launch every service the deployment asks it for. */
 	@Test
-	public void theEntrypointDispatchesToAllThreeServices() throws IOException {
-		// the data service went with RPC (plan §5.1.2 item 3, D-26); api, vcell-api, before the RC (D-27)
-		assertEquals(List.of("db", "sched", "submit"),
+	public void theEntrypointDispatchesToAllFourServices() throws IOException {
+		// the data service went with RPC (plan §5.1.2 item 3, D-26); api, vcell-api, before the RC (D-27);
+		// workerevent, the worker-event proxy, came with activemqsim's replacement (docs/MESSAGING.md 2b)
+		assertEquals(List.of("db", "sched", "submit", "workerevent"),
 				new ArrayList<>(mainClassByService().keySet()),
-				"these are the three services the Kubernetes Deployments pass as args");
+				"these are the four services the Kubernetes Deployments pass as args");
 	}
 
 	/**

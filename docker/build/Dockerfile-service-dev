@@ -100,6 +100,7 @@ COPY ./nativelibs/linux64 ./nativelibs/linux64
 COPY ./docker/build/vcell-db.log4j.xml \
      ./docker/build/vcell-sched.log4j.xml \
      ./docker/build/vcell-submit.log4j.xml \
+     ./docker/build/vcell-workerevent.log4j.xml \
      ./
 
 COPY ./docker/build/service/entrypoint.sh /vcellscripts/entrypoint.sh

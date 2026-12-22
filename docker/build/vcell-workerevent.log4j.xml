@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Configuration status="WARN" monitorInterval="5">
+  <Appenders>
+    <Console name="Console" target="SYSTEM_OUT">
+      <JsonTemplateLayout eventTemplateUri="classpath:VCellEcsLayout.json"
+                          locationInfoEnabled="true"
+                          maxStringLength="65535"
+                          truncatedStringSuffix="...TRUNCATED...">
+        <EventTemplateAdditionalField key="vcell_service" value="vcell-workerevent"/>
+      </JsonTemplateLayout>
+    </Console>
+  </Appenders>
+  <Loggers>
+    <Root level="info">
+      <AppenderRef ref="Console"/>
+    </Root>
+  </Loggers>
+</Configuration>

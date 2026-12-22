@@ -21,7 +21,7 @@ set -euo pipefail
 
 usage() {
 	cat >&2 <<-EOF
-	usage: $(basename "$0") <db|sched|submit> [extra JVM args...]
+	usage: $(basename "$0") <db|sched|submit|workerevent> [extra JVM args...]
 
 	The service name selects the main class, the log4j configuration and the directory
 	layout. Everything else comes from the environment; see EnvironmentConfigProvider.
@@ -99,6 +99,11 @@ case "${service}" in
 			-Dvcell.simulation.preprocessor=JavaPreprocessor64
 			-Dvcell.javaSimulation.executable=JavaSimExe64
 		)
+		;;
+	workerevent)
+		main_class=cbit.vcell.message.server.workerevent.WorkerEventProxy
+		# the worker-event proxy: batch jobs POST worker events here, it puts them on Artemis (docs/MESSAGING.md 2b)
+		memory_flags=(-XX:MaxRAMPercentage=50)
 		;;
 	""|-h|--help|help)
 		usage
