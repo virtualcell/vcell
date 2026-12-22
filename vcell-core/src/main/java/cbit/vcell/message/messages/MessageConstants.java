@@ -64,6 +64,13 @@ public interface MessageConstants {
 	public static final long INTERVAL_HTCJOBKILL_DONE_TIMEOUT_MS = 10 * MINUTE_IN_MS; // in milliseconds
 	public static final long INTERVAL_SIMULATIONJOBSTATUS_DISPATCHED_RUNNING_TIMEOUT_MS = 365 * 24 * HOUR_IN_MS; // in milliseconds
 	public static final long INTERVAL_SIMULATIONJOBSTATUS_QUEUED_TIMEOUT_MS = 24 * HOUR_IN_MS; // in milliseconds
+	/**
+	 * A DISPATCHED job that has no batch job id after this long never reached the compute cluster: its simJob message was
+	 * lost (a broker restart, or the 2026-12 activemqint -> Artemis switch) or submit could not take it. It is failed so
+	 * the user can run it again, instead of waiting out the 365-day timeout above while it counts against their running
+	 * jobs. Once a job has a batch job id it may wait in SLURM's queue for hours, so this does not apply to it.
+	 */
+	public static final long INTERVAL_SIMULATIONJOBSTATUS_DISPATCHED_NOT_SUBMITTED_TIMEOUT_MS = HOUR_IN_MS; // in milliseconds
 	public static final long INTERVAL_PROGRESS_MESSAGE_MS = 5 * SECOND_IN_MS;
 	
 	public static final int PREFETCH_LIMIT_CLIENT_TOPIC = 1000;

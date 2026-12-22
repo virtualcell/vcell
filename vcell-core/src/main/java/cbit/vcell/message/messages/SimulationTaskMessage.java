@@ -52,8 +52,23 @@ private void parse(VCMessage message) throws XmlParseException {
 	}
 }
 
+/**
+ * How long a dispatch message may wait on simJob for submit: 10 minutes less than the time after which sched fails a
+ * dispatched job that never reached the cluster
+ * ({@link MessageConstants#INTERVAL_SIMULATIONJOBSTATUS_DISPATCHED_NOT_SUBMITTED_TIMEOUT_MS}). The broker drops it
+ * after that, so submit can never sbatch a job sched has already failed; the 10 minutes cover an sbatch begun just
+ * before expiry (seconds, or the 2-minute ssh timeout) reporting its batch job id.
+ */
+public static final long TIME_TO_LIVE_MS =
+		MessageConstants.INTERVAL_SIMULATIONJOBSTATUS_DISPATCHED_NOT_SUBMITTED_TIMEOUT_MS - 10L * MessageConstants.MINUTE_IN_MS;
+
 public void sendSimulationTask(VCMessageSession session) throws VCMessagingException {
-	session.sendQueueMessage(VCellQueue.SimJobQueue, toMessage(session),true,null);
+	sendSimulationTask(session, TIME_TO_LIVE_MS);
+}
+
+/** As {@link #sendSimulationTask(VCMessageSession)} with another time to live (tests). */
+public void sendSimulationTask(VCMessageSession session, long timeToLiveMS) throws VCMessagingException {
+	session.sendQueueMessage(VCellQueue.SimJobQueue, toMessage(session),true,timeToLiveMS);
 }
 
 private VCMessage toMessage(VCMessageSession session) throws VCMessagingException {
