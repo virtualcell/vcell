@@ -12,6 +12,19 @@ Each section opens with a `Highlights.` paragraph (the user-facing story)
 followed by flat Keep-a-Changelog categories. API consumers should scan
 `Changed` and `Removed` for breaking changes.
 
+## [8.3.28.01] - 2026-12-22
+
+**Highlights.** The worker-event proxy starts: in 8.3.27.01 it ignored its configuration and could not run.
+
+### Fixed
+- **The worker-event proxy read none of its settings** (`workerevent`, 8.3.27.01): it stopped at startup with
+  "required System property vcell.jms.artemis.host.internal not defined" although its deployment set it. It now
+  reads the `VCELL_*` environment like every other service, and a test checks that each service does (#2689). Nothing
+  used the proxy yet.
+
+### Changed
+- Release builds retry an image push that ghcr.io refuses with "unknown blob", instead of failing the release (#2688).
+
 ## [8.3.27.01] - 2026-12-22
 
 **Highlights.** The worker-event proxy, the piece that lets the `activemqsim` broker be retired: batch jobs can report
