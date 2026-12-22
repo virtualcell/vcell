@@ -94,6 +94,13 @@ public class V0HealthCanary {
 	static final Pattern CANARY_MODEL_NAME = Pattern.compile("test_(\\d{10,})");
 	/** Beyond an attempt's longest life (timeout + stop wait), before a leftover canary model counts as stale. */
 	static final long STALE_MARGIN_MS = 2 * 60 * 1000L;
+	/**
+	 * At most this many leftovers deleted per attempt, oldest first. Unbounded, the first attempt on dev (2026-12-21)
+	 * deleted 12,234 leftovers from 2020-2026 in about five minutes on the shared database; capped, a backlog drains
+	 * over many attempts (10 every 5 minutes per replica) and a normal attempt finds none or one.
+	 */
+	static final int MAX_STALE_DELETES_PER_ATTEMPT = 10;
+	int maxStaleDeletesPerAttempt = MAX_STALE_DELETES_PER_ATTEMPT;   // tests lower it
 
 	public enum HealthEventType {
 		RUNSIM_START,
@@ -185,7 +192,7 @@ public class V0HealthCanary {
 	 */
 	volatile boolean stopping;
 
-	private DatabaseServerImpl databaseServer;
+	DatabaseServerImpl databaseServer;   // package-private: tests list the canary account's models
 	private AdminDBTopLevel adminDBTopLevel;
 	private SimulationDatabaseDirect simulationDatabaseDirect;
 	private SimRunRequestWriter runRequestWriter;
@@ -480,11 +487,11 @@ public class V0HealthCanary {
 	 * than an attempt's longest life ago (timeout + stop wait + {@link #STALE_MARGIN_MS}). An attempt deletes its own
 	 * model, but one cut off by a pod's termination (or a database error during cleanup) leaves it; the next attempt,
 	 * on any replica, removes it here. A younger model may be another replica's attempt in flight, so it is left.
-	 * Returns how many were deleted.
+	 * At most {@link #maxStaleDeletesPerAttempt}, oldest first. Returns how many were deleted.
 	 */
 	int deleteStaleCanaryModels(User user, long now_MS) throws Exception {
 		long staleBefore_MS = now_MS - (timeout.toMillis() + stopWait.toMillis() + STALE_MARGIN_MS);
-		int deleted = 0;
+		java.util.List<java.util.Map.Entry<Long, BioModelInfo>> stale = new java.util.ArrayList<>();
 		for (BioModelInfo info : databaseServer.getBioModelInfos(user, false)) {
 			if (info == null || info.getVersion() == null || !user.compareEqual(info.getVersion().getOwner())) {
 				continue;
@@ -493,6 +500,15 @@ public class V0HealthCanary {
 			if (!m.matches() || Long.parseLong(m.group(1)) >= staleBefore_MS) {
 				continue;
 			}
+			stale.add(java.util.Map.entry(Long.parseLong(m.group(1)), info));
+		}
+		stale.sort(java.util.Map.Entry.comparingByKey());
+		if (stale.size() > maxStaleDeletesPerAttempt) {
+			lg.info("canary: {} leftover canary models; deleting the oldest {} this attempt", stale.size(), maxStaleDeletesPerAttempt);
+		}
+		int deleted = 0;
+		for (java.util.Map.Entry<Long, BioModelInfo> entry : stale.subList(0, Math.min(stale.size(), maxStaleDeletesPerAttempt))) {
+			BioModelInfo info = entry.getValue();
 			try {
 				databaseServer.deleteBioModel(user, info.getVersion().getVersionKey());
 				deleted++;

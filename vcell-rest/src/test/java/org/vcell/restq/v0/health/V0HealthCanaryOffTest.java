@@ -64,6 +64,7 @@ public class V0HealthCanaryOffTest {
 		canary.healthEvents.clear();
 		canary.startRequests.clear();
 		canary.finishedAttempts.clear();
+		canary.maxStaleDeletesPerAttempt = V0HealthCanary.MAX_STALE_DELETES_PER_ATTEMPT;
 	}
 
 	@Test
@@ -111,6 +112,31 @@ public class V0HealthCanaryOffTest {
 		assertEquals(0, canary.deleteStaleCanaryModels(user, System.currentTimeMillis()), "too young: may be in flight");
 		long attemptLife = canary.timeout.toMillis() + canary.stopWait.toMillis() + V0HealthCanary.STALE_MARGIN_MS;
 		assertEquals(1, canary.deleteStaleCanaryModels(user, System.currentTimeMillis() + attemptLife + 1_000), "stale");
+		assertEquals(0, canary.deleteStaleCanaryModels(user, farFuture()), "gone");
+	}
+
+	/**
+	 * A backlog of leftovers drains a few per attempt, oldest first, not all at once: unbounded, the first attempt on
+	 * dev (2026-12-21) deleted 12,234 of them in about five minutes on the shared database.
+	 */
+	@Test
+	public void leftoversAreDeletedAFewPerAttemptOldestFirst() throws Exception {
+		User user = canary.testUser();
+		canary.deleteStaleCanaryModels(user, farFuture());   // anything an earlier test class left
+		java.util.List<org.vcell.util.document.KeyValue> saved = new java.util.ArrayList<>();
+		for (int i = 0; i < 3; i++) {
+			saved.add(canary.saveCanaryModel(user).bioModelKey());
+			Thread.sleep(5);                                  // distinct test_<ms> names, so a defined order
+		}
+		canary.maxStaleDeletesPerAttempt = 2;
+
+		assertEquals(2, canary.deleteStaleCanaryModels(user, farFuture()), "capped");
+		java.util.Set<org.vcell.util.document.KeyValue> left = new java.util.HashSet<>();
+		for (org.vcell.util.document.BioModelInfo info : canary.databaseServer.getBioModelInfos(user, false)) {
+			if (info.getVersion().getName().startsWith("test_")) left.add(info.getVersion().getVersionKey());
+		}
+		assertEquals(java.util.Set.of(saved.get(2)), left, "the newest is left: oldest first");
+		assertEquals(1, canary.deleteStaleCanaryModels(user, farFuture()), "the next attempt");
 		assertEquals(0, canary.deleteStaleCanaryModels(user, farFuture()), "gone");
 	}
 }
