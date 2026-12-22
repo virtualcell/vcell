@@ -13,33 +13,44 @@ two kinds:
     or a change of unit system: the changes that were replaced.
   - **Closed without saving** - when you close the window and choose not to save.
 
-  The **Last change** column names the last change such a version holds, as the Edit menu does.
+  The **Last Change** column names the last change such a version holds, as the Edit menu does.
   They work without signing in and without a connection. VCell keeps a model's 20 newest for up to
   30 days, and at most 500 MB of them in all, dropping the models you worked on longest ago first.
 
-## Named and record versions
+## Official and Backup versions
 
 Every save makes a new saved version; none is ever changed by a later save. A saved version is
 either:
 
-- **Named** - it has a name you gave it, shown in the **Version name** column. A named version is
-  kept until you delete it.
-- **Record** - it has no name. **Save** makes record versions. VCell may clean up older record
+- **Official** - it has a name you gave it, shown in the **Version Name** column. An Official version
+  is kept until you delete it.
+- **Backup** - it has no name. **Save** makes Backup versions. VCell may clean up older Backup
   versions as they age, keeping fewer the older they get.
 
-The newest saved version is the model's **Latest**, named or not. The **Kind** column marks it
-*Latest*, and the version the window was opened from, or last saved as, *open here*. The window's
+The newest saved version is the model's **Latest**, Official or not. The **Tags** column marks:
+
+- **★** - the current version: the one open in the model's window (opened there, or last saved from
+  it).
+- **L** - the latest version: the newest one saved to the VCell database.
+
+The **?** in the column's heading shows this key. A version can have both tags. The window's
 title says *Latest* when that is the version it holds, or the version's name.
 
 **Save New Version** asks for the new version's name, starting with a suggestion ("Saved" and the
 date and time). [Save As](SaveAs.md) asks for the name of the new model's first version beside the
-model's name. Wherever VCell asks for a version's name it needs one; only **Save** makes record
+model's name. Wherever VCell asks for a version's name it needs one; only **Save** makes Backup
 versions.
 
 ## Finding a version
 
-**Show** narrows the list to named versions, record versions, or the versions VCell kept on this
-computer. **Find** keeps the rows that contain what you type, in any column.
+**Search versions** keeps the rows that contain what you type, in any column (*current* and *latest* find
+the tags); **Esc** clears it.
+**Filters** opens the filters under the search: check the kinds of version to list - **Official**,
+**Backup**, and those **Kept on this computer**. The button says how many kinds are hidden, and
+**Reset** lists them all again.
+
+The list holds this model's versions only. [Save As](SaveAs.md) makes a new model, which starts a
+history of its own.
 
 ## What you can do with a version
 
@@ -49,8 +60,10 @@ Select a version, then:
   not been saved; save it with **Save As** to keep it.
 - **Compare with Current** - shows how it differs from the model in the window, in
   [Compare Models](CompareModels.md).
-- **Rename...** - names a saved version, or changes its name. **Rename Version...** does the same without
-  opening the model: right-click it in the Model Explorer or in the Welcome window's lists.
+- **Make this Version Official** - gives the selected Backup version a name, so it is kept until you
+  delete it. For an Official version the button is **Rename this Version**, which changes its name.
+  Either can be done without opening the model: right-click it in the Model Explorer or in the
+  Welcome window's lists.
 - **Delete...** - deletes a saved version from the VCell database, after asking. Its simulation
   results that no other version shares go with it, and it can't be undone. The version open in the
   window can't be deleted.
@@ -67,7 +80,7 @@ choices:
 1. **Save the previous results as a new, specific version of this Model** (selected to begin with) -
    names the version before the save, with the name in **Version name** ("Results of" and its date
    to begin with), so it is kept with its results until you delete it.
-2. **Discard the previous results** - leaves that version a record version, which VCell may clean up
+2. **Discard the previous results** - leaves that version a Backup version, which VCell may clean up
    as it ages.
 
 **Confirm** (or **Enter**) goes ahead; **Cancel** (or **Esc**) saves nothing, and your changes stay in
@@ -90,7 +103,7 @@ Latest is the **"Current"** work. The dialog names both, and offers four choices
   the name you give it (or the name it already has), and your changes become Latest.
 - **Discard the "Current" work, and use the "Proposed" work instead** - your changes become Latest.
   What was saved after the version you started from is no longer part of the model, but stays in
-  Version History until VCell cleans it up; named versions among it are kept.
+  Version History until VCell cleans it up; Official versions among it are kept.
 
 The **Up** and **Down** arrows move between the choices; **Tab** goes on to the name. **Confirm** (or
 **Enter**) saves; **Cancel** (or **Esc**) saves nothing. If another version is saved while you

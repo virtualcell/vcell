@@ -11,7 +11,7 @@ Clicking the File menu displays a popup menu with the following choices:
 - [Open](Open.md)
 - **Close** - closes the currently open document.
 - **Save** (**Cmd+S** on macOS, **Ctrl+S** on Windows and Linux) - saves the current document to
-  database as a new *record version*, which becomes the model's Latest; the version before it stays
+  database as a new *Backup version*, which becomes the model's Latest; the version before it stays
   in [Version History](VersionHistory.md). If the save leaves simulation results behind, VCell asks
   whether to [keep them](VersionHistory.md#keeping-old-results), and if the window's version is no
   longer Latest, [how to save](VersionHistory.md#saving-from-a-version-that-isnt-latest). Note that this menu option, and its shortcut, are
@@ -25,7 +25,7 @@ Clicking the File menu displays a popup menu with the following choices:
 ![](../../images/FileSaveWarning.png)
 
 - **Save New Version** - saves the document as a new version and asks for its name first: a
-  [named version](VersionHistory.md#named-and-record-versions) is kept until you delete it.
+  [Official version](VersionHistory.md#official-and-backup-versions) is kept until you delete it.
 - [Save As...](SaveAs.md) (**Cmd+Shift+S** on macOS, **Ctrl+Shift+S** on Windows and Linux) - saves
   copy of document to database with new name.
 - [Revert To Saved](RevertToSaved.md)

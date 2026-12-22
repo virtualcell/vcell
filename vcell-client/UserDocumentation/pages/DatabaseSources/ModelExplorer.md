@@ -72,7 +72,7 @@ choose **Show in Model Explorer** to open it at that model.
 ways (its button is **Import**).
 
 **Right-click** a model for the menu the Welcome window's lists have: Open, Export / Save to File,
-Compare With, Copy Name and ID, and, for your own models, Rename Version, Permissions, Archive,
+Compare With, Copy Name and ID, and, for your own models, Rename this Version (or Make this Version Official), Permissions, Archive,
 Publish and Delete.
 
 **Compare two models**: select both (Cmd-click on macOS, Ctrl-click elsewhere); a bar above the tree

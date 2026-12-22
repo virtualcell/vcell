@@ -31,8 +31,8 @@ it and press **Shift+F10**), or in the Model Explorer's tree, for its menu:
   with there.
 - **Copy Name**, and **Copy BioModel ID Number** (or MathModel), which copies just the number in its
   ID, such as 233648465 for biomodel-233648465.
-- For your own models: **Rename Version...**, which names the version you right-clicked or changes its
-  name (on a model with several versions, its latest; see [Version History](../Introduction/VersionHistory.md)),
+- For your own models: **Make this Version Official...**, which names the version you right-clicked, or
+  **Rename this Version...** if it has a name already (on a model with several versions, its latest; see [Version History](../Introduction/VersionHistory.md)),
   **Permissions...**, **Archive**, **Publish** and **Delete...** (which asks first). Items that don't apply to a model are greyed out, and their tooltip says why.
 
 Choosing this tab displays another set of 3 tabs - **BioModels**, **MathModels**, and **Geometry**
