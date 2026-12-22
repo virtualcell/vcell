@@ -16,7 +16,11 @@ import org.vcell.util.gui.DefaultScrollTableCellRenderer;
 import org.vcell.util.gui.VCellIcons;
 
 import javax.swing.*;
+import javax.swing.event.PopupMenuEvent;
+import javax.swing.event.PopupMenuListener;
 import java.awt.*;
+import java.awt.event.ActionEvent;
+import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -25,10 +29,13 @@ import java.text.DateFormat;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.Date;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.StringJoiner;
+import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 /**
@@ -36,6 +43,10 @@ import java.util.function.Predicate;
  * was saved; or, {@linkplain #setOneLine on one line}, the two side by side, cut off where the list ends; a model shared with the user, in a list of the user's own, says so, with the icon VCell's trees give other
  * users. While searching, a model found only by its description says so. Its tooltip is its Database File Info, then its description. Every other entry is striped, as VCell's tables are. Shared by the lists of
  * models the welcome window shows.
+ * <p>
+ * A model with Official versions, where they are {@linkplain #offerVersions offered}, has a caret at its bottom right,
+ * after how many versions there are (not on one line); it lists them, and only it does: opening the entry opens the
+ * model it is of.
  */
 @SuppressWarnings("serial")
 final class ModelListRenderer extends JPanel implements ListCellRenderer<VCDocumentInfo> {
@@ -48,6 +59,7 @@ final class ModelListRenderer extends JPanel implements ListCellRenderer<VCDocum
 	private static final Icon SHARED_ICON = Objects.requireNonNull(VCellIcons.makeIcon("/icons/aUsers.png"));
 	private static final int TOOL_TIP_LINE_LENGTH = 70; // characters
 	private static final int DETAILS_INDENT = 22, SHARED_ICON_GAP = 6; // the details under the name, past the icon
+	private static final int CARET_GAP = 6; // before the caret, and before the count of versions
 	private static final int ONE_LINE_GAP = 12; // between the name and the details beside it
 
 	private final boolean showOwner;
@@ -56,6 +68,10 @@ final class ModelListRenderer extends JPanel implements ListCellRenderer<VCDocum
 	private Set<SearchOptions.Field> searchFields = SearchOptions.defaults().getFields();
 	private final JLabel name = new JLabel();
 	private final JLabel details = new JLabel();
+	private final JLabel versionCount = new JLabel();
+	private final JLabel versionsCaret = new JLabel("\u25BE");
+	private Function<VCDocumentInfo, List<VCDocumentInfo>> versionsOf = info -> List.of();
+	private Dimension cellSize = new Dimension(); // of the entry last made, to find its caret in
 	private boolean oneLine = false;
 
 	/** A renderer whose second line names each model's owner too, if {@code showOwner}. */
@@ -72,6 +88,8 @@ final class ModelListRenderer extends JPanel implements ListCellRenderer<VCDocum
 		this.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
 		this.add(this.name);
 		this.add(this.details);
+		this.add(this.versionCount);
+		this.add(this.versionsCaret);
 		this.details.setIconTextGap(SHARED_ICON_GAP);
 	}
 
@@ -99,7 +117,119 @@ final class ModelListRenderer extends JPanel implements ListCellRenderer<VCDocum
 		this.name.setForeground(selected ? list.getSelectionForeground() : list.getForeground());
 		this.details.setForeground(selected ? list.getSelectionForeground() : VCellColors.getDimForeground());
 		this.setToolTipText(ModelListRenderer.toolTipFor(info));
+		this.showVersionCount(this.versionsOf.apply(info).size());
+		this.cellSize = new Dimension(list.getWidth(), 0 < list.getFixedCellHeight() ? list.getFixedCellHeight() : this.getPreferredSize().height);
 		return this;
+	}
+
+	// after the entry's name and details have their fonts and colors, which these follow
+	private void showVersionCount(int versions){
+		this.versionsCaret.setVisible(0 < versions);
+		this.versionCount.setVisible(0 < versions && !this.oneLine);
+		this.versionCount.setText(1 == versions ? "1 version" : versions + " versions");
+		this.versionCount.setFont(this.details.getFont().deriveFont(Font.ITALIC));
+		this.versionsCaret.setFont(this.name.getFont());
+		this.versionCount.setForeground(this.details.getForeground());
+		this.versionsCaret.setForeground(this.name.getForeground());
+	}
+
+	// where a click lists the entry's versions: the count and the caret, out to the entry's bottom right corner; empty
+	// for an entry with none
+	private Rectangle versionsArea(){
+		if (!this.versionsCaret.isVisible()) return new Rectangle();
+		this.setSize(this.cellSize);
+		this.doLayout();
+		int left = (this.versionCount.isVisible() ? this.versionCount : this.versionsCaret).getX() - CARET_GAP;
+		int top = this.oneLine ? 0 : this.details.getY();
+		return new Rectangle(left, top, this.cellSize.width - left, this.cellSize.height - top);
+	}
+
+	@Override
+	public String getToolTipText(MouseEvent event){
+		return this.versionsArea().contains(event.getPoint()) ? "Lists this model's versions, to open one (Alt+Down)" : super.getToolTipText(event);
+	}
+
+	// whether this point of the list is on an entry's versions; the entry's index, or -1
+	private int versionsIndexAt(JList<VCDocumentInfo> list, Point point){
+		int index = list.locationToIndex(point);
+		if (0 > index) return -1;
+		Rectangle cell = list.getCellBounds(index, index);
+		if (!cell.contains(point)) return -1;
+		this.getListCellRendererComponent(list, list.getModel().getElementAt(index), index, false, false);
+		return this.versionsArea().contains(point.x - cell.x, point.y - cell.y) ? index : -1;
+	}
+
+	/**
+	 * Puts a caret on the entries of models with versions to offer ({@code versionsOf}; none for the rest). A click on
+	 * it, or Alt+Down with the entry selected, lists them in a menu, where choosing one hands it to {@code opener}.
+	 */
+	void offerVersions(JList<VCDocumentInfo> list, Function<VCDocumentInfo, List<VCDocumentInfo>> versionsOf, Consumer<VCDocumentInfo> opener){
+		this.versionsOf = versionsOf;
+		CaretMouse caretMouse = new CaretMouse(list, opener);
+		list.addMouseListener(caretMouse);
+		list.addMouseMotionListener(caretMouse);
+		list.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, InputEvent.ALT_DOWN_MASK), "showModelVersions");
+		list.getActionMap().put("showModelVersions", new AbstractAction() {
+			@Override
+			public void actionPerformed(ActionEvent event){
+				int index = list.getSelectedIndex();
+				if (0 > index || versionsOf.apply(list.getSelectedValue()).isEmpty()) return;
+				list.ensureIndexIsVisible(index);
+				JPopupMenu menu = ModelListRenderer.this.showVersions(list, index, opener);
+				MenuSelectionManager.defaultManager().setSelectedPath(new MenuElement[] {menu, (MenuElement) menu.getComponent(0)});
+			}
+		});
+	}
+
+	/** The mouse on the entries' carets: a press lists the entry's versions, and a second one closes the list. */
+	private final class CaretMouse extends MouseAdapter implements PopupMenuListener {
+		private static final long CLOSING_PRESS_MILLIS = 300; // a menu hidden this recently was closed by the same press
+
+		private final JList<VCDocumentInfo> list;
+		private final Consumer<VCDocumentInfo> opener;
+		private int menuIndex = -1; // the entry whose menu showed last
+		private long menuHiddenAt = 0;
+
+		private CaretMouse(JList<VCDocumentInfo> list, Consumer<VCDocumentInfo> opener){
+			this.list = list;
+			this.opener = opener;
+		}
+
+		@Override
+		public void mousePressed(MouseEvent event){
+			if (!SwingUtilities.isLeftMouseButton(event) || event.isPopupTrigger()) return;
+			int index = ModelListRenderer.this.versionsIndexAt(this.list, event.getPoint());
+			if (0 > index) return;
+			boolean closedIt = index == this.menuIndex && CLOSING_PRESS_MILLIS > System.currentTimeMillis() - this.menuHiddenAt;
+			if (closedIt) return;
+			this.menuIndex = index;
+			ModelListRenderer.this.showVersions(this.list, index, this.opener).addPopupMenuListener(this);
+		}
+
+		@Override
+		public void mouseMoved(MouseEvent event){
+			boolean onCaret = 0 <= ModelListRenderer.this.versionsIndexAt(this.list, event.getPoint());
+			this.list.setCursor(onCaret ? Cursor.getPredefinedCursor(Cursor.HAND_CURSOR) : null);
+		}
+
+		@Override
+		public void popupMenuWillBecomeVisible(PopupMenuEvent event){}
+
+		@Override
+		public void popupMenuWillBecomeInvisible(PopupMenuEvent event){
+			this.menuHiddenAt = System.currentTimeMillis();
+		}
+
+		@Override
+		public void popupMenuCanceled(PopupMenuEvent event){}
+	}
+
+	// the menu of an entry's versions, under the entry, its right edge at the caret's
+	private JPopupMenu showVersions(JList<VCDocumentInfo> list, int index, Consumer<VCDocumentInfo> opener){
+		Rectangle cell = list.getCellBounds(index, index);
+		JPopupMenu menu = ModelVersionsMenu.create(this.versionsOf.apply(list.getModel().getElementAt(index)), opener);
+		menu.show(list, Math.max(cell.x, cell.x + cell.width - menu.getPreferredSize().width), cell.y + cell.height);
+		return menu;
 	}
 
 	/** Whether each model takes one line, its details beside its name and cut off where the list ends, or two. */
@@ -120,7 +250,9 @@ final class ModelListRenderer extends JPanel implements ListCellRenderer<VCDocum
 			public void mouseClicked(MouseEvent e) {
 				if (2 != e.getClickCount() || !SwingUtilities.isLeftMouseButton(e)) return;
 				int index = list.locationToIndex(e.getPoint());
-				if (index >= 0 && list.getCellBounds(index, index).contains(e.getPoint())) open.run();
+				if (index < 0 || !list.getCellBounds(index, index).contains(e.getPoint())) return;
+				if (list.getCellRenderer() instanceof ModelListRenderer renderer && 0 <= renderer.versionsIndexAt(list, e.getPoint())) return; // the caret's
+				open.run();
 			}
 		});
 		list.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "openModel");
@@ -308,11 +440,26 @@ final class ModelListRenderer extends JPanel implements ListCellRenderer<VCDocum
 			int width = Math.max(0, parent.getWidth() - insets.left - insets.right), height = Math.max(0, parent.getHeight() - insets.top - insets.bottom);
 			JLabel name = ModelListRenderer.this.name, details = ModelListRenderer.this.details;
 			Dimension namePreferred = name.getPreferredSize(), detailsPreferred = details.getPreferredSize();
+			JLabel count = ModelListRenderer.this.versionCount, caret = ModelListRenderer.this.versionsCaret;
+			int versionsWidth = 0; // at the right of the line the details are on, which end before it
+			if (caret.isVisible()) {
+				Dimension caretPreferred = caret.getPreferredSize(), countPreferred = count.getPreferredSize();
+				int lineY = ModelListRenderer.this.oneLine ? y : y + namePreferred.height + LINE_GAP;
+				int lineHeight = ModelListRenderer.this.oneLine ? height : detailsPreferred.height;
+				caret.setBounds(x + width - caretPreferred.width, lineY + (lineHeight - caretPreferred.height) / 2, caretPreferred.width, caretPreferred.height);
+				versionsWidth = caretPreferred.width + CARET_GAP;
+				if (count.isVisible()) {
+					int countX = caret.getX() - CARET_GAP - countPreferred.width;
+					count.setBounds(countX, lineY + (lineHeight - countPreferred.height) / 2, countPreferred.width, countPreferred.height);
+					versionsWidth += countPreferred.width + CARET_GAP;
+				}
+			}
 			if (!ModelListRenderer.this.oneLine) {
 				name.setBounds(x, y, width, namePreferred.height);
-				details.setBounds(x, y + namePreferred.height + LINE_GAP, width, detailsPreferred.height);
+				details.setBounds(x, y + namePreferred.height + LINE_GAP, Math.max(0, width - versionsWidth), detailsPreferred.height);
 				return;
 			}
+			width = Math.max(0, width - versionsWidth);
 			int nameWidth = Math.min(namePreferred.width, width - Math.min(detailsPreferred.width, width * 2 / 5));
 			name.setBounds(x, y + (height - namePreferred.height) / 2, nameWidth, namePreferred.height);
 			details.setBounds(x + nameWidth, y + (height - detailsPreferred.height) / 2, width - nameWidth, detailsPreferred.height);

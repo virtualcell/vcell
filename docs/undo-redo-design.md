@@ -601,7 +601,12 @@ The window title shows "- Latest" or the base's name (`DocumentWindowManager.bas
 
 **G. Partly built.** The welcome window's lists, Recent Models and the Model Explorer find Latest by key
 (`VersionOrder`). The Model Explorer lists a model's versions Latest first, then Official, then Backup, and marks Latest
-and names on each row. **The per-model version drop-down in the welcome window is a follow-up PR.**
+and names on each row. **The per-model version drop-down is built** (2026-12-22): a model
+with an Official version has a caret at the bottom right of its entry in the welcome window's lists, after an italic
+count (no count in compact mode). The caret, or Alt+Down, lists Latest then the Official versions newest first
+(`VersionOrder.latestAndOfficial`, `ModelVersionsMenu`), and choosing one opens it. Nothing else opens the menu, and
+opening the entry opens the version it is of: Latest, or in a list such as Published the latest that belongs there.
+Backup versions stay in Version History. The model picker's lists have no caret.
 
 **H. Built**: help (`VersionHistory.md`: Official and Backup versions, filters, actions, keeping old results, the
 stale-base dialog; `File.md`; `SaveAs.md`), F1 on each new dialog. `bridge.sh focusorder` reports 0 issues on Save

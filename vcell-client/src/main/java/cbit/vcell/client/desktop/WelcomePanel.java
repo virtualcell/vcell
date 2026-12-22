@@ -133,6 +133,7 @@ public class WelcomePanel extends JPanel {
 		this.manager = manager;
 		this.databaseModels.setOpener(manager::openModel);
 		this.databaseModels.setMenuMaker(manager::createModelMenu);
+		this.databaseModels.offerVersions();
 		this.bioModelsNetPanel.setDocumentWindowManager(manager);
 		this.setName("WelcomePanel");
 		HelpContext.setPage(this, HelpIds.INTRODUCTION); // Help > VCell Help, as Learn How to Use VCell
@@ -153,6 +154,7 @@ public class WelcomePanel extends JPanel {
 		this.add(this.createFooter(), BorderLayout.SOUTH);
 		this.recentModels.setOpener(manager::openModel);
 		this.recentModels.setMenuMaker(manager::createModelMenu);
+		this.recentModels.offerVersions();
 		this.detailsSide = this.createDetailsSide();
 		this.updateConnectionStatus(null, null);
 	}

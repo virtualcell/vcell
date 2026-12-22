@@ -35,6 +35,21 @@ public final class VersionOrder {
 	}
 
 	/**
+	 * The versions a model's entry offers beside opening its Latest: Latest first, then the other Official versions
+	 * newest first; none when the model has no Official version. Backup versions are left to Version History.
+	 */
+	public static List<VCDocumentInfo> latestAndOfficial(List<VCDocumentInfo> versions){
+		List<VCDocumentInfo> offered = new ArrayList<>();
+		boolean anyOfficial = false;
+		for (VCDocumentInfo info : VersionOrder.latestThenOfficialThenBackup(versions)) {
+			boolean official = null != info.getGivenName();
+			anyOfficial |= official;
+			if (official || offered.isEmpty()) offered.add(info); // the first is Latest, Official or not
+		}
+		return anyOfficial ? offered : List.of();
+	}
+
+	/**
 	 * A model's versions as a version list offers them: Latest first, then the Official versions newest first, then the
 	 * Backup versions newest first.
 	 */

@@ -50,6 +50,7 @@ public class RecentModelsPanel extends JPanel {
 	private final JPanel cardPanel = new JPanel(this.cards);
 	private final JButton showMoreButton = new JButton("Show more");
 	private final ModelListRenderer renderer = new ModelListRenderer(false);
+	private Map<String, List<VCDocumentInfo>> versionsByModel = Map.of(); // to offer from an entry's caret, by model
 	private List<VCDocumentInfo> allRecentModels = List.of(); // all of them, newest first
 	private List<VCDocumentInfo> recentModels = List.of(); // those the search matches; the list shows the first few
 	private String searchText = "";
@@ -112,6 +113,12 @@ public class RecentModelsPanel extends JPanel {
 		this.opener = Objects.requireNonNull(opener);
 	}
 
+	/** Offers a model's Latest and Official versions from a caret on its entry; one chosen is opened as an entry is. */
+	public void offerVersions() {
+		this.renderer.offerVersions(this.list, info -> this.versionsByModel.getOrDefault(ModelVersionsMenu.modelKey(info), List.of()),
+				version -> this.opener.accept(version));
+	}
+
 	/** What a listed model's right-click menu holds (null for none); it opens the menu for whichever model was clicked. */
 	public void setMenuMaker(Function<VCDocumentInfo, JPopupMenu> menuMaker) {
 		this.menuMaker = menuMaker;
@@ -130,6 +137,7 @@ public class RecentModelsPanel extends JPanel {
 	/** Lists the models again, from what the document manager knows now. */
 	public void refresh() {
 		User user = null == this.documentManager ? null : this.documentManager.getUser();
+		this.versionsByModel = Map.of();
 		this.allRecentModels = null == user ? List.of() : this.getRecentModels(user);
 		this.recentModels = ModelSearch.search(this.allRecentModels, this.searchText, this.searchOptions, new Date()); // newest, if equal
 		if (null == user) {
@@ -212,7 +220,13 @@ public class RecentModelsPanel extends JPanel {
 			this.listModel.clear();
 			for (VCDocumentInfo info : this.recentModels.subList(0, count)) this.listModel.addElement(info);
 			if (null != selected) this.list.setSelectedValue(selected, false);
+		} else {
+			// equal by version key: one renamed is a new info for the same version
+			for (int index = 0; index < count; index++) {
+				if (this.listModel.get(index) != this.recentModels.get(index)) this.listModel.set(index, this.recentModels.get(index));
+			}
 		}
+		this.list.repaint(); // the versions offered may have changed
 		boolean more = count < this.recentModels.size();
 		if (more != this.showMoreButton.isVisible()) {
 			this.showMoreButton.setVisible(more);
@@ -239,12 +253,12 @@ public class RecentModelsPanel extends JPanel {
 		if (this.documentTypes.contains(VCDocumentType.BIOMODEL_DOC)) infos.addAll(Arrays.asList(this.documentManager.getBioModelInfos()));
 		if (this.documentTypes.contains(VCDocumentType.MATHMODEL_DOC)) infos.addAll(Arrays.asList(this.documentManager.getMathModelInfos()));
 		if (this.documentTypes.contains(VCDocumentType.GEOMETRY_DOC)) infos.addAll(Arrays.asList(this.documentManager.getGeometryInfos()));
+		this.versionsByModel = ModelVersionsMenu.versionsByModel(infos);
 		Map<String, VCDocumentInfo> latestPerModel = new HashMap<>();
 		for (VCDocumentInfo info : infos) {
 			Version version = info.getVersion();
 			if (null == version || null == version.getDate() || !user.compareEqual(version.getOwner())) continue;
-			String model = ModelListRenderer.getDocumentType(info) + ":" + (null == version.getBranchID() ? version.getVersionKey() : version.getBranchID());
-			latestPerModel.merge(model, info, org.vcell.client.versions.VersionOrder::newer); // Latest: by key, not date
+			latestPerModel.merge(ModelVersionsMenu.modelKey(info), info, org.vcell.client.versions.VersionOrder::newer); // Latest: by key, not date
 		}
 		return latestPerModel.values().stream()
 				.sorted(org.vcell.client.versions.VersionOrder.NEWEST_FIRST)
