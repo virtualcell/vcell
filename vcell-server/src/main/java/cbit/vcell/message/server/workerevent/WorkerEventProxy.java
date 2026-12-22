@@ -33,6 +33,7 @@ import cbit.vcell.message.VCellQueue;
 import cbit.vcell.message.http.WorkerEventForm;
 import cbit.vcell.message.jms.JmsFailoverWatchdog;
 import cbit.vcell.message.messages.MessageConstants;
+import cbit.vcell.resource.EnvironmentConfigProvider;
 import cbit.vcell.resource.PropertyLoader;
 
 /**
@@ -272,7 +273,14 @@ public final class WorkerEventProxy {
 		return connection;
 	}
 
+	/** What the proxy needs; its port has a default. */
+	static final String[] REQUIRED_PROPERTIES = { PropertyLoader.jmsArtemisHostInternal, PropertyLoader.jmsArtemisPortInternal };
+
 	public static void main(String[] args) throws Exception {
+		// as every service the entrypoint starts: the deployment configures it with VCELL_* environment variables,
+		// which PropertyLoader reads only through this provider (without it: "required System property ... not defined")
+		PropertyLoader.setConfigProvider(new EnvironmentConfigProvider());
+		PropertyLoader.loadProperties(REQUIRED_PROPERTIES);
 		int port = Integer.parseInt(PropertyLoader.getProperty(PropertyLoader.workerEventProxyPort, "8080"));
 		String host = PropertyLoader.getRequiredProperty(PropertyLoader.jmsArtemisHostInternal);
 		int brokerPort = Integer.parseInt(PropertyLoader.getRequiredProperty(PropertyLoader.jmsArtemisPortInternal));
