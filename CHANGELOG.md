@@ -12,6 +12,17 @@ Each section opens with a `Highlights.` paragraph (the user-facing story)
 followed by flat Keep-a-Changelog categories. API consumers should scan
 `Changed` and `Removed` for breaking changes.
 
+## [Unreleased]
+
+### Changed
+- **sched and submit's int broker traffic is on Artemis by default** (D-28). The `simJob` queue (sched dispatches,
+  submit takes the job and runs sbatch) and what sched publishes on the same connection (`clientStatus`, stop messages
+  on `serviceControl`) move from ActiveMQ Classic `activemqint` to `artemismq`. `VCELL_JMS_INT_BROKER=activemq` rolls
+  back without a rebuild. `activemqsim` (worker events) is unchanged.
+  - **Deployment:** sched and submit must roll out together. Afterwards, `activemqint`'s `simJob` queue should be
+    empty; a job still there was dispatched by the old sched and stays `DISPATCHED` until its owner stops it
+    (`docs/MESSAGING.md` §2a). Nothing else uses `activemqint`; it is deleted after a dev soak.
+
 ## [8.3.25.01] - 2026-12-21
 
 **Highlights.** The legacy vcell-api server is gone: `/api/v0` is served by vcell-rest on its own deployment,

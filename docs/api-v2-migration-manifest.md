@@ -72,7 +72,7 @@ Status:
 | `tools/public-data-storage-tier` | evidence | authoritative | the public-data storage tier probe cited by the non-spatial results design |
 | `tools/rpc-wire-reverse-check.sh` | contract | removed | removed 2026-12-19 with RPC (plan §5.1.2 item 3) |
 | `docs/rpc-wire-compatibility.md` | rules | removed | removed 2026-12-19 with RPC (plan §5.1.2 item 3); the policy for classes the RPC carried no longer applies |
-| `docs/MESSAGING.md` | context | authoritative | brokers and one-way messaging (RPC removed, D-26); Artemis is the destination |
+| `docs/MESSAGING.md` | context | authoritative | brokers and one-way messaging (RPC removed, D-26); Artemis is the destination; sched and submit's int traffic on Artemis by default (D-28, §2a) |
 | `release-notes/major/8.3.md` | context | authoritative | the user-facing narrative of VCell 8.3, the master-line release of 2027-01-05 (#2479); `RELEASING.md` names it |
 | `docker/build/installers/README.md` | rules | authoritative | how each site's installers are built and their two per-site gates set (`vcell.fieldViewer.enabled`, `vcell.fenics.enabled`); the nine `/api/v2` switch gates (`vcell.desktop.*`, plan §5.1.1) were removed by D-26 (2026-12-18); cited by `RELEASING.md` |
 | `docs/geometry-memory.md` | context | authoritative | geometry and image memory plan (the 62 MP OOM, `vc_image` duplicates and their cleanup); cited by the documents design for save memory and #2212 |

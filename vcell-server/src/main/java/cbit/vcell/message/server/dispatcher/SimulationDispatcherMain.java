@@ -11,6 +11,7 @@
 package cbit.vcell.message.server.dispatcher;
 
 import org.vcell.util.OperatingSystemInfo;
+import cbit.vcell.message.jms.InternalBroker;
 import cbit.vcell.resource.EnvironmentConfigProvider;
 import cbit.vcell.resource.PropertyLoader;
 import com.google.inject.Guice;
@@ -44,7 +45,7 @@ public class SimulationDispatcherMain {
 			// environment VCell does not control -- so this is installed per service rather than being
 			// the default in PropertyLoader. vcell-rest installs CDIVCellConfigProvider for the same reason.
 			PropertyLoader.setConfigProvider(new EnvironmentConfigProvider());
-			PropertyLoader.loadProperties(REQUIRED_SERVICE_PROPERTIES);
+			PropertyLoader.loadProperties(InternalBroker.withRequiredProperties(REQUIRED_SERVICE_PROPERTIES));
 
 			Injector injector = Guice.createInjector(new VCellServerModule());
 
@@ -69,8 +70,7 @@ public class SimulationDispatcherMain {
 			PropertyLoader.mongodbHostInternal,
 			PropertyLoader.mongodbPortInternal,
 			PropertyLoader.mongodbDatabase,
-			PropertyLoader.jmsIntHostInternal,
-			PropertyLoader.jmsIntPortInternal,
+			// the int broker's host and port are added by InternalBroker.withRequiredProperties()
 			PropertyLoader.jmsSimHostInternal,
 			PropertyLoader.jmsSimPortInternal,
 			PropertyLoader.jmsUser,

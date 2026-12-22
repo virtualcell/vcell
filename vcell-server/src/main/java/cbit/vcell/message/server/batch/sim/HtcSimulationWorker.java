@@ -13,6 +13,7 @@ package cbit.vcell.message.server.batch.sim;
 import cbit.util.xml.XmlUtil;
 import cbit.vcell.message.*;
 import cbit.vcell.message.VCQueueConsumer.QueueListener;
+import cbit.vcell.message.jms.InternalBroker;
 import cbit.vcell.message.jms.activeMQ.VCMessagingServiceActiveMQ;
 import cbit.vcell.message.messages.MessageConstants;
 import cbit.vcell.message.messages.SimulationTaskMessage;
@@ -87,10 +88,8 @@ public class HtcSimulationWorker implements HtcProxy.HtcProxyFactory  {
 public HtcSimulationWorker() {
 	this.htcProxy = SlurmProxy.createRemoteProxy();
 
-	this.vcMessagingService_int = VCMessagingServiceActiveMQ.createForLongLivedConsumerService();
-	String jmshost_int = PropertyLoader.getRequiredProperty(PropertyLoader.jmsIntHostInternal);
-	int jmsport_int = Integer.parseInt(PropertyLoader.getRequiredProperty(PropertyLoader.jmsIntPortInternal));
-	this.vcMessagingService_int.setConfiguration(new ServerMessagingDelegate(), jmshost_int, jmsport_int);
+	// simJob: Artemis by default, activemqint if vcell.jms.int.broker=activemq (InternalBroker)
+	this.vcMessagingService_int = InternalBroker.createForLongLivedConsumerService("submit");
 
 	this.vcMessagingService_sim = VCMessagingServiceActiveMQ.createForLongLivedConsumerService();
 	String jmshost_sim = PropertyLoader.getRequiredProperty(PropertyLoader.jmsSimHostInternal);
@@ -106,9 +105,12 @@ public HtcSimulationWorker() {
 	}
 
 	public final String getJobSelector() {
-	String jobSelector = "(" + VCMessagingConstants.MESSAGE_TYPE_PROPERTY + "='" + MessageConstants.MESSAGE_TYPE_SIMULATION_JOB_VALUE + "')";
+	return jobSelector();
+}
 
-	return jobSelector;
+/** The selector submit consumes simJob with (static so a broker test can use the real one). */
+public static String jobSelector() {
+	return "(" + VCMessagingConstants.MESSAGE_TYPE_PROPERTY + "='" + MessageConstants.MESSAGE_TYPE_SIMULATION_JOB_VALUE + "')";
 }
 
 public void init() {
@@ -449,7 +451,7 @@ public static void main(String[] args) throws IOException {
 		// environment VCell does not control -- so this is installed per service rather than being
 		// the default in PropertyLoader. vcell-rest installs CDIVCellConfigProvider for the same reason.
 		PropertyLoader.setConfigProvider(new EnvironmentConfigProvider());
-		PropertyLoader.loadProperties(REQUIRED_SERVICE_PROPERTIES);
+		PropertyLoader.loadProperties(InternalBroker.withRequiredProperties(REQUIRED_SERVICE_PROPERTIES));
 
 		Injector injector = Guice.createInjector(new VCellServerModule());
 		HtcSimulationWorker htcSimulationWorker = injector.getInstance(HtcSimulationWorker.class);
@@ -476,8 +478,7 @@ private static final String REQUIRED_SERVICE_PROPERTIES[] = {
 		PropertyLoader.mongodbHostExternal,
 		PropertyLoader.mongodbPortExternal,
 		PropertyLoader.mongodbDatabase,
-		PropertyLoader.jmsIntHostInternal,
-		PropertyLoader.jmsIntPortInternal,
+		// the int broker's host and port are added by InternalBroker.withRequiredProperties()
 		PropertyLoader.jmsSimHostInternal,
 		PropertyLoader.jmsSimPortInternal,
 		PropertyLoader.jmsSimHostExternal,

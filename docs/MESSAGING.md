@@ -22,13 +22,13 @@ There are **three brokers** and **two client stacks**, and they overlap:
 
 | broker | image / kind | port | protocol(s) | carries |
 |---|---|---|---|---|
-| `activemqint` | ActiveMQ **Classic** | 61616 | OpenWire | `simJob`, topic `clientStatus` (`simReq`, `dataReq`, `dbReq` until RPC was removed) |
+| `activemqint` | ActiveMQ **Classic** | 61616 | OpenWire | nothing by default since `vcell.jms.int.broker` (§2a); `simJob` and `clientStatus` if a site sets it to `activemq`. To be deleted after a dev soak |
 | `activemqsim` | ActiveMQ **Classic** | 61616 (NodePort 31617 external) | OpenWire | `workerEvent`, topic `serviceControl` |
-| `artemismq` | **Artemis** `apache/activemq-artemis:2.42.0` | 61616 | **all protocols on one acceptor** | `opt-request`, `opt-status`, `export.request.queue`, `client.status.topic`; `export.request.v2` (auto-created, not in `broker.xml`) |
+| `artemismq` | **Artemis** `apache/activemq-artemis:2.42.0` | 61616 | **all protocols on one acceptor** | `opt-request`, `opt-status`, `export.request.queue`, `client.status.topic`; `export.request.v2`; **sched and submit's int traffic by default: `simJob`, `clientStatus`, sched's stop messages on `serviceControl`** (all auto-created, not in `broker.xml`) |
 
 | client stack | where | talks to |
 |---|---|---|
-| `VCMessagingService` — the legacy IoC wrapper | `vcell-core` API, `vcell-server` JMS impl | Classic (`activemqint`, `activemqsim`) **and Artemis** |
+| `VCMessagingService` — the legacy IoC wrapper | `vcell-core` API, `vcell-server` JMS impl | Classic (`activemqsim`; `activemqint` only if configured) **and Artemis** |
 | Quarkus / SmallRye Reactive Messaging (AMQP 1.0) | `vcell-rest` | **Artemis** |
 
 The single most surprising fact, and the one that makes migration tractable: **Artemis exposes
@@ -93,6 +93,56 @@ Two rules follow, and violating either has produced an incident:
 - a **shared** session must never be closed while callers are using it, and
 - a `javax.jms.Session` is **not thread-safe**, so shared sessions need per-call sessions
   underneath (see §5).
+
+### 2a. sched and submit's int broker (`vcell.jms.int.broker`)
+
+sched and submit each hold two connections: **sim** (`activemqsim`: worker events from the solvers, which reach it
+from the cluster nodes) and **int** (`simJob`: sched dispatches a job, submit takes it with its job selector and runs
+sbatch; and what sched publishes on the same connection, `clientStatus` and its stop messages on `serviceControl`).
+
+`cbit.vcell.message.jms.InternalBroker` is the one place that builds the int connection, from
+`vcell.jms.int.broker` (`VCELL_JMS_INT_BROKER`):
+
+| value | broker | host / port properties |
+|---|---|---|
+| `artemis` (**default**, from the RC) | `artemismq`, `VCMessagingServiceArtemis` | `vcell.jms.artemis.host.internal` / `.port.internal` |
+| `activemq` (rollback, no rebuild) | `activemqint`, `VCMessagingServiceActiveMQ` | `vcell.jms.int.host.internal` / `.port.internal` |
+
+Each service requires only the chosen broker's host and port and logs the choice at startup
+(`sched: int broker (vcell.jms.int.broker) is artemis at artemismq:61616`). Every site's `shared.env` already has
+both pairs. The sim connection does not change.
+
+**On Artemis**, measured by `InternalBrokerArtemisTest` (and locally against `apache/activemq-artemis:2.42.0` with the
+sites' `broker.xml`): the addresses are auto-created (anycast `simJob`, multicast `clientStatus`/`serviceControl`),
+`broker.xml` needs no entry, security is off so no credentials are needed, submit's selector filters, a 4 MB task
+(an Artemis large message) arrives intact, and the BLOB offload works unchanged. The BLOB offload is not
+broker-specific: an object over `vcell.jms.blobMessageMinSize` (100000 in the image) is stored in MongoDB GridFS
+(`vcell.jms.blobMessageUseMongo=true`, set by the service entrypoint) and the message carries only `mongoObjectId`;
+the consumer reads it back and deletes it after its commit. `simJob` itself carries the task as XML **text**, so it
+never takes that path; the ObjectMessages (job status on `clientStatus`) do.
+
+**Differences from `activemqint` that matter:**
+
+- **Redelivery.** A `simJob` message whose consumer keeps failing is retried broker-side by Artemis's default
+  (10 delivery attempts, no dead-letter address: then dropped with a broker warning), not by the Classic client's
+  `RedeliveryPolicy` (6, then `ActiveMQ.DLQ`). Either way sched's record stays `DISPATCHED` (below).
+- **Nobody reads `clientStatus` or `serviceControl` on Artemis.** Its last reader went with vcell-api (D-27); solvers
+  listen for stops on `activemqsim`, so sched's stop messages reached no solver on `activemqint` either. The
+  ZombieKiller remains how a stopped job's batch job dies. Removing `clientStatus` publishing is January's.
+
+**Rollout: sched and submit move together.** A job sched dispatches on one broker is never seen by a submit
+listening on the other. A job dispatched to `activemqint` by the old sched while the new submit is already on
+Artemis stays on `activemqint`'s `simJob` queue, and sched keeps it `DISPATCHED`: the queue flusher fails a
+dispatched or running job only after `INTERVAL_SIMULATIONJOBSTATUS_DISPATCHED_RUNNING_TIMEOUT_MS`, **365 days**, and
+the ZombieKiller skips a dispatched job that has no batch job yet. It counts against its owner's running-job limit
+until someone stops it. So after the rollout, check `activemqint`'s `simJob` queue is empty
+(`kubectl exec deploy/activemqint -- bin/activemq dstat queues`); any job still there was stranded and its owner
+should stop and restart it. Jobs sched dispatches to Artemis before the new submit starts are not lost: they wait on
+Artemis's `simJob` queue.
+
+**Retiring `activemqint`.** With the default, nothing connects to it (the api, data and db services that also used
+it are gone, D-26/D-27). After a clean dev soak, delete its Deployment, Service and `activemqint-config` from
+vcell-fluxcd, and the `VCELL_JMS_INT_*` values and `activemq` rollback with it.
 
 ---
 
@@ -343,8 +393,10 @@ Ordered roughly by risk.
 ### A pragmatic order
 
 1. Point one low-risk Classic destination at Artemis by constructing `VCMessagingServiceArtemis`
-   instead of `VCMessagingServiceActiveMQ`, and confirm send/receive.
+   instead of `VCMessagingServiceActiveMQ`, and confirm send/receive. *Done: the optimization queues, then sched and
+   submit's whole int connection (`simJob`, `clientStatus`), §2a.*
 2. Then `clientStatus`, to flush out item 5 (multiple subscribers). (An RPC destination was step 2; RPC is gone.)
+   *Moved with the int connection (§2a); it has no subscriber left.*
 3. Leave `workerEvent` until last, because of the external NodePort and out-of-cluster solvers.
 4. Only after all destinations move, retire `VCMessagingServiceActiveMQ` / the OpenWire client.
 
