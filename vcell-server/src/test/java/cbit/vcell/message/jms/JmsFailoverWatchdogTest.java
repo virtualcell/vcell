@@ -16,12 +16,12 @@ import org.apache.activemq.ActiveMQConnectionFactory;
 import org.apache.activemq.broker.BrokerService;
 import org.apache.activemq.broker.TransportConnector;
 import org.apache.logging.log4j.Level;
-import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.core.LogEvent;
 import org.apache.logging.log4j.core.Logger;
 import org.apache.logging.log4j.core.LoggerContext;
 import org.apache.logging.log4j.core.appender.AbstractAppender;
-import org.apache.logging.log4j.core.config.Configurator;
+import org.apache.logging.log4j.core.config.DefaultConfiguration;
+import org.apache.logging.log4j.core.config.LoggerConfig;
 import org.apache.logging.log4j.core.config.Property;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -93,9 +93,11 @@ public class JmsFailoverWatchdogTest {
 		ActiveMQConnection connection =
 				(ActiveMQConnection) new ActiveMQConnectionFactory("vm://JmsFailoverWatchdogTestVm?broker.persistent=false")
 						.createConnection();
-		ListAppender captured = ListAppender.attachTo(JmsFailoverWatchdog.class);
+		// The watchdog logs to a logger of a private LoggerContext: capturing from the shared one lost events when
+		// another test class changed the shared logging configuration in parallel (CI, 2026-12-22).
+		ListAppender captured = ListAppender.isolated();
 		try {
-			JmsFailoverWatchdog.logOnly().attach(connection);
+			JmsFailoverWatchdog.logOnly(captured.logger()).attach(connection);
 
 			// a plain connect: not a resumption, so it must not reach INFO
 			connection.transportResumed();
@@ -117,38 +119,38 @@ public class JmsFailoverWatchdogTest {
 		}
 	}
 
-	/** Captures events from one logger so a test can assert on level and message. */
+	/**
+	 * Captures every event of one logger in a LoggerContext of its own, so no other test touching the shared logging
+	 * configuration (levels, appenders, updateLoggers) can change what it sees.
+	 */
 	private static final class ListAppender extends AbstractAppender {
 		private final List<LogEvent> events = Collections.synchronizedList(new ArrayList<>());
-		private final Logger logger;
-		private final Level previousLevel;
+		private final LoggerContext context;
 
-		private ListAppender(Logger logger) {
+		private ListAppender(LoggerContext context) {
 			super("watchdog-test-capture", null, null, true, Property.EMPTY_ARRAY);
-			this.logger = logger;
-			this.previousLevel = logger.getLevel();
+			this.context = context;
 		}
 
-		static ListAppender attachTo(Class<?> cls) {
-			LoggerContext ctx = (LoggerContext) LogManager.getContext(false);
-			Logger logger = ctx.getLogger(cls.getName());
-			ListAppender appender = new ListAppender(logger);
+		static ListAppender isolated() {
+			LoggerContext ctx = new LoggerContext("JmsFailoverWatchdogTest-" + System.nanoTime());
+			ctx.start(new DefaultConfiguration());
+			ListAppender appender = new ListAppender(ctx);
 			appender.start();
-			logger.addAppender(appender);
-			// The root level is warn (log4j2-test.xml), so it has to be lowered for a DEBUG or
-			// INFO event to reach us at all. Configurator rather than logger.setLevel(): the
-			// latter lowers the level only for this Logger instance, and the class under test
-			// holds a different instance of the same name (log4j registers one per message
-			// factory and warns about that mismatch when this test runs). Configurator updates
-			// the shared LoggerConfig and calls updateLoggers(), so every instance sees DEBUG.
-			Configurator.setLevel(cls.getName(), Level.DEBUG);
+			LoggerConfig captureConfig = new LoggerConfig("watchdog", Level.ALL, false);
+			captureConfig.addAppender(appender, Level.ALL, null);
+			ctx.getConfiguration().addLogger("watchdog", captureConfig);
+			ctx.updateLoggers();
 			return appender;
 		}
 
+		Logger logger() {
+			return context.getLogger("watchdog");
+		}
+
 		void detach() {
-			logger.removeAppender(this);
-			Configurator.setLevel(logger.getName(), previousLevel);
 			stop();
+			context.stop();
 		}
 
 		@Override

@@ -26,9 +26,16 @@ public final class JmsFailoverWatchdog {
 	private static final Logger lg = LogManager.getLogger(JmsFailoverWatchdog.class);
 
 	private final Runnable onTerminal;
+	/** {@link #lg} except in tests, which log to a logger of their own (see {@link #logOnly(Logger)}). */
+	private final Logger log;
 
 	public JmsFailoverWatchdog(Runnable onTerminal) {
+		this(onTerminal, lg);
+	}
+
+	JmsFailoverWatchdog(Runnable onTerminal, Logger log) {
 		this.onTerminal = Objects.requireNonNull(onTerminal, "onTerminal");
+		this.log = Objects.requireNonNull(log, "log");
 	}
 
 	/**
@@ -49,6 +56,14 @@ public final class JmsFailoverWatchdog {
 	}
 
 	/**
+	 * {@link #logOnly()} logging to {@code log}: tests capture the watchdog's events from a logger in a
+	 * LoggerContext of their own, so no other test changing the shared logging configuration can lose them.
+	 */
+	static JmsFailoverWatchdog logOnly(Logger log) {
+		return new JmsFailoverWatchdog(() -> {}, log);
+	}
+
+	/**
 	 * Escalate a failure the caller detected for itself and cannot recover from in
 	 * place -- e.g. a consumer whose session died while it was still meant to be
 	 * polling. The {@link TransportListener} installed by {@link #attach} covers the
@@ -63,13 +78,13 @@ public final class JmsFailoverWatchdog {
 	 * @param what short description of what was lost, e.g. {@code "transport"}
 	 */
 	public void onTerminalFailure(String what, Throwable cause) {
-		lg.fatal("JMS " + what + " unrecoverable, invoking terminal handler", cause);
+		log.fatal("JMS " + what + " unrecoverable, invoking terminal handler", cause);
 		onTerminal.run();
 	}
 
 	public void attach(Connection connection) {
 		if (!(connection instanceof ActiveMQConnection)) {
-			lg.warn("no failover watchdog for connection type {} -- a wedged transport will not "
+			log.warn("no failover watchdog for connection type {} -- a wedged transport will not "
 					+ "be escalated", connection.getClass().getName());
 			return;
 		}
@@ -87,7 +102,7 @@ public final class JmsFailoverWatchdog {
 			@Override
 			public void transportInterupted() {
 				wasInterrupted.set(true);
-				lg.warn("JMS transport interrupted, failover reconnecting");
+				log.warn("JMS transport interrupted, failover reconnecting");
 			}
 			@Override
 			public void transportResumed() {
@@ -97,9 +112,9 @@ public final class JmsFailoverWatchdog {
 				// former overwhelmingly common: production logged ~3,300 of these a minute,
 				// with zero interruptions, drowning the log for no diagnostic gain.
 				if (wasInterrupted.getAndSet(false)) {
-					lg.info("JMS transport resumed");
+					log.info("JMS transport resumed");
 				} else {
-					lg.debug("JMS transport connected");
+					log.debug("JMS transport connected");
 				}
 			}
 		});
