@@ -56,7 +56,8 @@ history of its own.
 
 Select a version, then:
 
-- **Open** - opens it in a window of its own. A version VCell kept opens as a new model that has
+- **Open** - opens it in a window of its own. The Welcome window opens a model's latest and Official
+  versions directly, from the **▾** on its entry (see [VCell Database](../DatabaseSources/VCellDatabase.md)). A version VCell kept opens as a new model that has
   not been saved; save it with **Save As** to keep it.
 - **Compare with Current** - shows how it differs from the model in the window, in
   [Compare Models](CompareModels.md).
