@@ -292,7 +292,7 @@ private void cacheSimulations(Simulation[] sims) throws DataAccessException{
 }
 
 /**
- * Names a BioModel or MathModel version, renames it, or (null) removes its name, making it a record version
+ * Names a BioModel or MathModel version, renames it, or (null) removes its name, making it a Backup version
  * (docs/undo-redo-design.md §12.1). Updates the cached info and tells listeners, as an archive does. The name is the
  * only change: the version's key and content stay as they are.
  */

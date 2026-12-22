@@ -24,7 +24,7 @@ import org.vcell.util.document.User;
 
 /**
  * The name of a BioModel or MathModel version: {@code GET} and {@code PUT …/version-name}
- * (docs/api-v2-database-families-design.md §2.10). A version with a name is a named version; one without is a record
+ * (docs/api-v2-database-families-design.md §2.10). A version with a name is an Official version; one without is a Backup
  * version (docs/undo-redo-design.md §12.1).
  *
  * <h2>Rules</h2>

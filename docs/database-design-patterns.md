@@ -2218,12 +2218,12 @@ SELECT t.table_name, t.num_rows, t.last_analyzed,
 EXIT
 ```
 
-### `vc_softwareversion.givenName`, named and record versions (#2541): **APPLIED 2026-12-18, as `nvarchar2(255)`**
+### `vc_softwareversion.givenName`, Official and Backup versions (#2541): **APPLIED 2026-12-18, as `nvarchar2(255)`**
 
-One nullable column on the row every save already writes for its new version, for the desktop's named and record
+One nullable column on the row every save already writes for its new version, for the desktop's Official and Backup
 versions ([#2541](https://github.com/virtualcell/vcell/issues/2541)). **A version is named when `givenName` is set and
-a record version when it is null**; there is no separate kind. The name can change after the save: a version can be
-named, renamed, or have its name removed (making it a record version). Java definition:
+a Backup version when it is null**; there is no separate kind. The name can change after the save: a version can be
+named, renamed, or have its name removed (making it a Backup version). Java definition:
 `cbit.vcell.modeldb.SoftwareVersionTable` (`givenName`, `getSQLValueList`, `getSQLGivenNameUpdate`, `bindGivenName`;
 `cbit.sql.Field.SQLDataType.nvarchar2_255`); written by `DbDriver.insertSoftwareVersion`, a prepared statement that
 binds the name (null until a save sends one); read with every version's info through the
@@ -2235,9 +2235,9 @@ existing `LEFT OUTER JOIN` on `vc_softwareversion`. `init.sql` updated.
   `varchar(255)`, already Unicode (255 characters). The name is always **bound**, never put into the SQL
   (`SoftwareVersionTable.bindGivenName`): on Oracle with `setNString`, because `setString` converts through the
   database character set and loses the same characters; PostgreSQL's driver has no `setNString`. Not escaped with
-  `TokenMangler` as other names are: stored as typed. Null for a record version,
+  `TokenMangler` as other names are: stored as typed. Null for a Backup version,
   for every version saved before this, and for versionables other than BioModels and MathModels. A blank name is
-  written as null, so it is a record version on both databases (Oracle stores `''` as null; PostgreSQL does not).
+  written as null, so it is a Backup version on both databases (Oracle stores `''` as null; PostgreSQL does not).
 
 Decided with the lead architect (2026-12-17), after his question on #2542 about this table's purpose and mutability:
 - **This table may be repurposed** to hold per-version facts beyond the software version, `givenName` among them,
@@ -2271,7 +2271,7 @@ database without it.
 
 Test: `SoftwareVersionGivenNameSqlTest` (Oracle_IT, Oracle and PostgreSQL): the table as `SoftwareVersionTable`
 creates it, a release-without-the-column insert beside it, named, record and blank-named rows, every name bound with
-`bindGivenName`; 255 letters, 128 two-byte letters, and a name outside Windows-1252 read back unchanged; naming a record version (one prod's release saved
+`bindGivenName`; 255 letters, 128 two-byte letters, and a name outside Windows-1252 read back unchanged; naming a Backup version (one prod's release saved
 included), renaming, removing a name (null or blank), renaming a version with no row (no row changed), and the delete.
 
 **Applied** by the lead architect on 2026-12-18, 18:40 UTC, as SYSDBA in the `oracle-database` container on
@@ -2294,8 +2294,8 @@ only `ALTER TABLE ... ADD` / `SET UNUSED` and PL/SQL valid on 19c.
   its four grants to `VCELL_ROLE` unchanged.
 - **Re-apply**, exit 0: skipped it.
 - **As `vcell_service`** (session user `VCELL_SERVICE`, current schema `VCELL`), unqualified names: prod's three-column
-  insert (`givenName` null); four-column inserts for a named version (name with an escaped apostrophe) and a record
-  version; naming a row prod's release wrote, renaming the named version, removing a name, naming the record version;
+  insert (`givenName` null); four-column inserts for an Official version (name with an escaped apostrophe) and a Backup
+  version; naming a row prod's release wrote, renaming the Official version, removing a name, naming the Backup version;
   a 256-byte name refused (ORA-12899, actual 512); the rows read back; deletes by `versionableRef`, as
   `DbDriver.deleteVersionableInit` makes them, removed the rows with their names.
 - **Undo**, exit 0: set it unused, 0 remaining; the table back to its three columns with every row kept, and prod's

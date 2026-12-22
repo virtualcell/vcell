@@ -38,7 +38,7 @@ class BioModelSummary(BaseModel):
     summary: Optional[BioModelChildSummary] = None
     publication_information: Optional[List[PublicationInfoRep]] = Field(default=None, alias="publicationInformation")
     v_cell_software_version: Optional[StrictStr] = Field(default=None, alias="vCellSoftwareVersion")
-    given_name: Optional[StrictStr] = Field(default=None, description="The version's name; absent for a record version (docs/undo-redo-design.md §12.1). Set and changed with /api/v2/biomodels/{bioModelId}/version-name.", alias="givenName")
+    given_name: Optional[StrictStr] = Field(default=None, description="The version's name; absent for a Backup version (docs/undo-redo-design.md §12.1). Set and changed with /api/v2/biomodels/{bioModelId}/version-name.", alias="givenName")
     __properties: ClassVar[List[str]] = ["version", "summary", "publicationInformation", "vCellSoftwareVersion", "givenName"]
 
     model_config = {

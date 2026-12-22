@@ -10,7 +10,7 @@ Name | Type | Description | Notes
 **software_version** | **str** |  | [optional] 
 **publication_infos** | [**List[PublicationInfoRep]**](PublicationInfoRep.md) |  | [optional] 
 **annotated_functions** | **str** |  | [optional] 
-**given_name** | **str** | The version&#39;s name; absent for a record version (docs/undo-redo-design.md §12.1). Set and changed with /api/v2/mathmodels/{mathModelId}/version-name. | [optional] 
+**given_name** | **str** | The version&#39;s name; absent for a Backup version (docs/undo-redo-design.md §12.1). Set and changed with /api/v2/mathmodels/{mathModelId}/version-name. | [optional] 
 
 ## Example
 

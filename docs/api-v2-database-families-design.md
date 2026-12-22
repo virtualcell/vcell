@@ -634,13 +634,13 @@ only Oracle accepts); a blocker for the PostgreSQL switch, not for prod.
 
 ### 2.10 Version names (#22-#25; added 2026-12-21)
 
-_Added for named and record versions (docs/undo-redo-design.md §12, step A), after the column was applied
+_Added for Official and Backup versions (docs/undo-redo-design.md §12, step A), after the column was applied
 (`vc_softwareversion.givenName`, `nvarchar2(255)`, #2542). Not an RPC port: no API had this. `/api/v1` gets no new
 endpoints (style §6.2), so renaming is here; the v1 summaries carry the name read-only (below)._
 
 **The resource.** A version's name is a state of the version, read and replaced whole, like its curation state:
 `GET` and `PUT /api/v2/{biomodels|mathmodels}/{id}/version-name`, record `VersionName` with one optional field,
-`name`. A version with a name is a **named** version; one without is a **record** version. `PUT {"name": "…"}` names
+`name`. A version with a name is an **Official** version; one without is a **Backup** version. `PUT {"name": "…"}` names
 or renames it; `PUT {}` (or `"name": null`) removes the name. The `PUT` is repeatable: the name the version already
 has answers `200` and writes nothing. The sub-resource is `version-name`, not `name`, because a BioModel's `name` is
 the model's own name, shared by every version.
@@ -667,7 +667,7 @@ and now select `givenName`; `BioModelInfo` and `MathModelInfo` carry it (`VCDocu
 additively during the transition). Issue #2541 tracks moving the version lists to `/api/v2`.
 
 **Saving with a name** is two calls: the save as today (v1), then `PUT …/version-name` on the new version. v1's save
-gets no new parameter. If the second call fails, the version is saved as a record version and the desktop says so;
+gets no new parameter. If the second call fails, the version is saved as a Backup version and the desktop says so;
 naming it again is safe, since the `PUT` is repeatable.
 
 **Desktop.** `ClientDocumentManager.nameVersion` → `UserMetaDbServer.nameVersion` → `DocumentFamiliesV2Facade`

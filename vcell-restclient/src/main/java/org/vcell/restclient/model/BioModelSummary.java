@@ -177,7 +177,7 @@ public class BioModelSummary {
   }
 
    /**
-   * The version&#39;s name; absent for a record version (docs/undo-redo-design.md §12.1). Set and changed with /api/v2/biomodels/{bioModelId}/version-name.
+   * The version&#39;s name; absent for a Backup version (docs/undo-redo-design.md §12.1). Set and changed with /api/v2/biomodels/{bioModelId}/version-name.
    * @return givenName
   **/
   @javax.annotation.Nullable

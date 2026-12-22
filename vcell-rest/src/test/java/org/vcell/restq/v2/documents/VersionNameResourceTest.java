@@ -299,7 +299,7 @@ public class VersionNameResourceTest {
     @EnumSource(Kind.class)
     public void nameRenameAndRemove(Kind kind) throws Exception {
         KeyValue key = this.document(kind, NAGIOS);
-        assertNull(this.nameInInfo(kind, key), "a new version is a record version");
+        assertNull(this.nameInInfo(kind, key), "a new version is a Backup version");
 
         this.put(Caller.BOB, kind, key, VersionNameResourceTest.named("Figure 3")).then().statusCode(200).body("name", equalTo("Figure 3"));
         assertEquals("Figure 3", this.nameInInfo(kind, key));

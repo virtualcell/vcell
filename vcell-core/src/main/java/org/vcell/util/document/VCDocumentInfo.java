@@ -23,7 +23,7 @@ public interface VCDocumentInfo extends VersionInfo {
 		//do nothing, intended to be overriden
 	}
 	/**
-	 * The version's name (vc_softwareversion.givenName), or null for a record version, and for documents that are not
+	 * The version's name (vc_softwareversion.givenName), or null for a Backup version, and for documents that are not
 	 * named (docs/undo-redo-design.md §12.1).
 	 */
 	default String getGivenName() {

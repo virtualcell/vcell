@@ -31,8 +31,8 @@ import org.vcell.util.DataAccessException;
 
 /**
  * {@code GET} and {@code PUT /api/v2/mathmodels/{mathModelId}/version-name} (docs/api-v2-database-families-design.md
- * §2.10, #24, #25): a MathModel version's name, read and replaced as a state. Naming a version makes it a named
- * version; removing the name makes it a record version (docs/undo-redo-design.md §12.1). The rules and the work are in
+ * §2.10, #24, #25): a MathModel version's name, read and replaced as a state. Naming a version makes it an Official
+ * version; removing the name makes it a Backup version (docs/undo-redo-design.md §12.1). The rules and the work are in
  * {@link VersionNameService}; the access-matrix test is {@code VersionNameResourceTest}.
  */
 @Path(ApiV2.PATH + "/mathmodels/{mathModelId}/version-name")
@@ -59,8 +59,8 @@ public class MathModelVersionNameResource {
     @SecurityRequirementsSet(@SecurityRequirement(name = "openId"))
     @SecurityRequirementsSet
     @Operation(operationId = "getMathModelVersionName", summary = "Get a MathModel version's name",
-            description = "Returns the name of this MathModel version. A version with a name is a named version, one "
-                    + "its owner chose to keep; one without, a record version saved along the way, has no 'name' in "
+            description = "Returns the name of this MathModel version. A version with a name is an Official version, one "
+                    + "its owner chose to keep; one without, a Backup version saved along the way, has no 'name' in "
                     + "the response. Readable by whoever can read the version: its owner, administrators, members of "
                     + "the group it is shared with, and anyone, without signing in, when it is public. A login with no "
                     + "linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a "
@@ -68,7 +68,7 @@ public class MathModelVersionNameResource {
                     + "(not-authenticated).")
     @Parameter(name = "mathModelId", description = "The MathModel version.",
             schema = @Schema(type = SchemaType.STRING, example = "201234567"))
-    @APIResponse(responseCode = "200", description = "The version's name, or no name for a record version.",
+    @APIResponse(responseCode = "200", description = "The version's name, or no name for a Backup version.",
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = VersionName.class)))
     @APIResponse(responseCode = "400", description = "Problem validation-failed: the MathModel id is not a number (errors[] code invalid-id).",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
@@ -91,7 +91,7 @@ public class MathModelVersionNameResource {
     @Produces(MediaType.APPLICATION_JSON)
     @Operation(operationId = "replaceMathModelVersionName", summary = "Name, rename or unname a MathModel version",
             description = "Sets the name of this MathModel version, or removes it when the request has no 'name', "
-                    + "making the version a record version. Only the name changes: the version's content and id stay "
+                    + "making the version a Backup version. Only the name changes: the version's content and id stay "
                     + "as they are, so this is not a save. Sending the name the version already has changes nothing "
                     + "and answers 200. A name is 1 to 255 characters (UTF-16 code units), not blank, with no control "
                     + "characters; it is stored as sent. An archived or published version, and one saved before 2005, "
@@ -104,7 +104,7 @@ public class MathModelVersionNameResource {
             schema = @Schema(type = SchemaType.STRING, example = "201234567"))
     @RequestBody(required = true, content = @Content(mediaType = MediaType.APPLICATION_JSON,
             schema = @Schema(implementation = VersionName.class)))
-    @APIResponse(responseCode = "200", description = "The version's name, now stored, or no name for a record version.",
+    @APIResponse(responseCode = "200", description = "The version's name, now stored, or no name for a Backup version.",
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = VersionName.class)))
     @APIResponse(responseCode = "400", description = "Problem validation-failed (errors[] code invalid-id for the MathModel id; "
             + "too-long or invalid-value for the name) or bad-request (unreadable body).",

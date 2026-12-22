@@ -28,8 +28,8 @@ import org.vcell.util.document.KeyValue;
 import cbit.vcell.resource.PropertyLoader;
 
 /**
- * The {@code givenName} column of {@code vc_softwareversion} (#2541) on Oracle and PostgreSQL: a named version has one,
- * a record version has null. The table as {@link SoftwareVersionTable} creates it, the row a save writes through
+ * The {@code givenName} column of {@code vc_softwareversion} (#2541) on Oracle and PostgreSQL: an Official version has one,
+ * a Backup version has null. The table as {@link SoftwareVersionTable} creates it, the row a save writes through
  * {@link SoftwareVersionTable#getSQLValueList(KeyValue, KeyFactory)}, naming, renaming and unnaming a saved version
  * through {@link SoftwareVersionTable#getSQLGivenNameUpdate(KeyValue)}, every name bound with
  * {@link SoftwareVersionTable#bindGivenName}, and the three-column insert of a release without the column (prod's),
@@ -107,7 +107,7 @@ public class SoftwareVersionGivenNameSqlTest {
 		String twoByteName = "\u00e9".repeat(128);
 		SoftwareVersionGivenNameSqlTest.insert(con, dbSyntax, 1002, "Before the reviewer's changes");
 		SoftwareVersionGivenNameSqlTest.insert(con, dbSyntax, 1003, null);
-		// a blank name is a record version on both: Oracle would store '' as null, PostgreSQL would not
+		// a blank name is a Backup version on both: Oracle would store '' as null, PostgreSQL would not
 		SoftwareVersionGivenNameSqlTest.insert(con, dbSyntax, 1004, "   ");
 		// 255 letters fit on both; on Oracle nvarchar2 counts characters, so two-byte letters fit too
 		SoftwareVersionGivenNameSqlTest.insert(con, dbSyntax, 1005, "n".repeat(255));
@@ -123,7 +123,7 @@ public class SoftwareVersionGivenNameSqlTest {
 		SoftwareVersionGivenNameSqlTest.assertRow(con, 1006, SERVER_VERSION, twoByteName);
 		SoftwareVersionGivenNameSqlTest.assertRow(con, 1007, SERVER_VERSION, unicodeName);
 
-		// name a record version, a version prod's release saved included; rename a named one; unname one, blank or null
+		// name a Backup version, a version prod's release saved included; rename a named one; unname one, blank or null
 		assertEquals(1, SoftwareVersionGivenNameSqlTest.setGivenName(con, dbSyntax, 1003, "Kept: the fitted rates"));
 		assertEquals(1, SoftwareVersionGivenNameSqlTest.setGivenName(con, dbSyntax, 1001, unicodeName));
 		assertEquals(1, SoftwareVersionGivenNameSqlTest.setGivenName(con, dbSyntax, 1002, "After the reviewer's changes"));

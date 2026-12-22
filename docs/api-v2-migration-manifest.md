@@ -307,5 +307,5 @@ authoritative list:
 
 Without a predecessor in either API: `getCapabilities`, `getSimulationRun`, `getSimulationRunRequest`, and the read
 sides of access and curation status (`get…Access`, `get…CurationStatus`), and version names
-(`get…VersionName`, `replace…VersionName`; database families design §2.10, added 2026-12-21 for named and record
+(`get…VersionName`, `replace…VersionName`; database families design §2.10, added 2026-12-21 for Official and Backup
 versions), which no API had.

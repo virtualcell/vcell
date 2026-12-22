@@ -1,11 +1,11 @@
 # VersionName
 
-The name of a saved document version. A version with a name is a named version, one the user chose to keep; one without is a record version, saved along the way. A replace with no name removes the name; a replace with the name the version already has changes nothing.
+The name of a saved document version. A version with a name is an Official version, one the user chose to keep; one without is a Backup version, saved along the way. A replace with no name removes the name; a replace with the name the version already has changes nothing.
 
 ## Properties
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**name** | **str** | The version&#39;s name: 1 to 255 characters (UTF-16 code units), not blank, with no control characters. Absent for a record version. | [optional] 
+**name** | **str** | The version&#39;s name: 1 to 255 characters (UTF-16 code units), not blank, with no control characters. Absent for a Backup version. | [optional] 
 
 ## Example
 

@@ -149,7 +149,7 @@ public class MathModelResource {
         String softwareVersion,
         List<PublicationInfoRep> publicationInfos,
         String annotatedFunctions,
-        @Schema(description = "The version's name; absent for a record version (docs/undo-redo-design.md §12.1). "
+        @Schema(description = "The version's name; absent for a Backup version (docs/undo-redo-design.md §12.1). "
                 + "Set and changed with /api/v2/mathmodels/{mathModelId}/version-name.")
         String givenName
     ){

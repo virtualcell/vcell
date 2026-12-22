@@ -201,7 +201,7 @@ public class BioModelResource {
         BioModelChildSummary summary,
         List<PublicationInfoRep> publicationInformation,
         String vCellSoftwareVersion,
-        @Schema(description = "The version's name; absent for a record version (docs/undo-redo-design.md §12.1). "
+        @Schema(description = "The version's name; absent for a Backup version (docs/undo-redo-design.md §12.1). "
                 + "Set and changed with /api/v2/biomodels/{bioModelId}/version-name.")
         String givenName
     ){

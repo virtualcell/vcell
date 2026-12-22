@@ -4449,13 +4449,13 @@ paths:
   /api/v2/biomodels/{bioModelId}/version-name:
     get:
       description: "Returns the name of this BioModel version. A version with a name\
-        \ is a named version, one its owner chose to keep; one without, a record version\
-        \ saved along the way, has no 'name' in the response. Readable by whoever\
-        \ can read the version: its owner, administrators, members of the group it\
-        \ is shared with, and anyone, without signing in, when it is public. A login\
-        \ with no linked VCell account is treated as anonymous. Anyone else gets 404\
-        \ (not-found), as for a BioModel that does not exist. A token that is sent\
-        \ but invalid or expired gets 401 (not-authenticated)."
+        \ is an Official version, one its owner chose to keep; one without, a Backup\
+        \ version saved along the way, has no 'name' in the response. Readable by\
+        \ whoever can read the version: its owner, administrators, members of the\
+        \ group it is shared with, and anyone, without signing in, when it is public.\
+        \ A login with no linked VCell account is treated as anonymous. Anyone else\
+        \ gets 404 (not-found), as for a BioModel that does not exist. A token that\
+        \ is sent but invalid or expired gets 401 (not-authenticated)."
       operationId: getBioModelVersionName
       parameters:
       - description: The BioModel version.
@@ -4473,7 +4473,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/VersionName'
-          description: "The version's name, or no name for a record version."
+          description: "The version's name, or no name for a Backup version."
         "400":
           content:
             application/problem+json:
@@ -4558,7 +4558,7 @@ paths:
       x-accepts: application/json
     put:
       description: "Sets the name of this BioModel version, or removes it when the\
-        \ request has no 'name', making the version a record version. Only the name\
+        \ request has no 'name', making the version a Backup version. Only the name\
         \ changes: the version's content and id stay as they are, so this is not a\
         \ save. Sending the name the version already has changes nothing and answers\
         \ 200. A name is 1 to 255 characters (UTF-16 code units), not blank, with\
@@ -4592,7 +4592,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/VersionName'
-          description: "The version's name, now stored, or no name for a record version."
+          description: "The version's name, now stored, or no name for a Backup version."
         "400":
           content:
             application/problem+json:
@@ -15879,13 +15879,13 @@ paths:
   /api/v2/mathmodels/{mathModelId}/version-name:
     get:
       description: "Returns the name of this MathModel version. A version with a name\
-        \ is a named version, one its owner chose to keep; one without, a record version\
-        \ saved along the way, has no 'name' in the response. Readable by whoever\
-        \ can read the version: its owner, administrators, members of the group it\
-        \ is shared with, and anyone, without signing in, when it is public. A login\
-        \ with no linked VCell account is treated as anonymous. Anyone else gets 404\
-        \ (not-found), as for a MathModel that does not exist. A token that is sent\
-        \ but invalid or expired gets 401 (not-authenticated)."
+        \ is an Official version, one its owner chose to keep; one without, a Backup\
+        \ version saved along the way, has no 'name' in the response. Readable by\
+        \ whoever can read the version: its owner, administrators, members of the\
+        \ group it is shared with, and anyone, without signing in, when it is public.\
+        \ A login with no linked VCell account is treated as anonymous. Anyone else\
+        \ gets 404 (not-found), as for a MathModel that does not exist. A token that\
+        \ is sent but invalid or expired gets 401 (not-authenticated)."
       operationId: getMathModelVersionName
       parameters:
       - description: The MathModel version.
@@ -15903,7 +15903,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/VersionName'
-          description: "The version's name, or no name for a record version."
+          description: "The version's name, or no name for a Backup version."
         "400":
           content:
             application/problem+json:
@@ -15988,7 +15988,7 @@ paths:
       x-accepts: application/json
     put:
       description: "Sets the name of this MathModel version, or removes it when the\
-        \ request has no 'name', making the version a record version. Only the name\
+        \ request has no 'name', making the version a Backup version. Only the name\
         \ changes: the version's content and id stay as they are, so this is not a\
         \ save. Sending the name the version already has changes nothing and answers\
         \ 200. A name is 1 to 255 characters (UTF-16 code units), not blank, with\
@@ -16022,7 +16022,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/VersionName'
-          description: "The version's name, now stored, or no name for a record version."
+          description: "The version's name, now stored, or no name for a Backup version."
         "400":
           content:
             application/problem+json:
@@ -17681,7 +17681,7 @@ components:
         vCellSoftwareVersion:
           type: string
         givenName:
-          description: "The version's name; absent for a record version (docs/undo-redo-design.md\
+          description: "The version's name; absent for a Backup version (docs/undo-redo-design.md\
             \ §12.1). Set and changed with /api/v2/biomodels/{bioModelId}/version-name."
           type: string
       type: object
@@ -20824,7 +20824,7 @@ components:
         annotatedFunctions:
           type: string
         givenName:
-          description: "The version's name; absent for a record version (docs/undo-redo-design.md\
+          description: "The version's name; absent for a Backup version (docs/undo-redo-design.md\
             \ §12.1). Set and changed with /api/v2/mathmodels/{mathModelId}/version-name."
           type: string
       type: object
@@ -25846,15 +25846,15 @@ components:
       type: object
     VersionName:
       description: "The name of a saved document version. A version with a name is\
-        \ a named version, one the user chose to keep; one without is a record version,\
-        \ saved along the way. A replace with no name removes the name; a replace\
-        \ with the name the version already has changes nothing."
+        \ an Official version, one the user chose to keep; one without is a Backup\
+        \ version, saved along the way. A replace with no name removes the name; a\
+        \ replace with the name the version already has changes nothing."
       example:
         name: "Figure 3, fitted"
       properties:
         name:
           description: "The version's name: 1 to 255 characters (UTF-16 code units),\
-            \ not blank, with no control characters. Absent for a record version."
+            \ not blank, with no control characters. Absent for a Backup version."
           example: "Figure 3, fitted"
           maxLength: 255
           type: string

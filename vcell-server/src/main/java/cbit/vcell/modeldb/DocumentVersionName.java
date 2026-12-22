@@ -18,14 +18,14 @@ import org.vcell.util.document.VersionableType;
  * permission filter: the caller has already decided that the version may be read ({@code AccessPolicy}). Used by
  * {@code /api/v2}'s version-name endpoints (docs/api-v2-database-families-design.md §2.10).
  *
- * <p>A version with a name is a named version; one without is a record version (docs/undo-redo-design.md §12.1).
+ * <p>A version with a name is an Official version; one without is a Backup version (docs/undo-redo-design.md §12.1).
  * Names are bound, never escaped, with {@link SoftwareVersionTable#bindGivenName}.
  */
 public final class DocumentVersionName {
 
 	/**
 	 * The owner's key, the curation state, whether a {@code vc_softwareversion} row exists, and the name (null for a
-	 * record version).
+	 * Backup version).
 	 */
 	public record Row(KeyValue ownerKey, VersionFlag versionFlag, boolean nameable, String givenName) { }
 

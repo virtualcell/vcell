@@ -14,7 +14,7 @@ public final class VersionNameMapper {
     private VersionNameMapper() {
     }
 
-    /** The response for a stored name; null is a record version. */
+    /** The response for a stored name; null is a Backup version. */
     public static VersionName toDto(String givenName) {
         return new VersionName(givenName);
     }

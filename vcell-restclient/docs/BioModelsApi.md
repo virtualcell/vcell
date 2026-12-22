@@ -347,7 +347,7 @@ ApiResponse<[**org.vcell.api.dto.documents.CurationStatus**](org.vcell.api.dto.d
 
 Get a BioModel version&#39;s name
 
-Returns the name of this BioModel version. A version with a name is a named version, one its owner chose to keep; one without, a record version saved along the way, has no &#39;name&#39; in the response. Readable by whoever can read the version: its owner, administrators, members of the group it is shared with, and anyone, without signing in, when it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a BioModel that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
+Returns the name of this BioModel version. A version with a name is an Official version, one its owner chose to keep; one without, a Backup version saved along the way, has no &#39;name&#39; in the response. Readable by whoever can read the version: its owner, administrators, members of the group it is shared with, and anyone, without signing in, when it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a BioModel that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
 
 ### Example
 
@@ -409,7 +409,7 @@ public class Example {
 ### HTTP response details
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
-| **200** | The version&#39;s name, or no name for a record version. |  -  |
+| **200** | The version&#39;s name, or no name for a Backup version. |  -  |
 | **400** | Problem validation-failed: the BioModel id is not a number (errors[] code invalid-id). |  -  |
 | **401** | Problem not-authenticated: a token was sent but is invalid or expired. |  -  |
 | **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. (A login with no linked account reads as anonymous.) |  -  |
@@ -425,7 +425,7 @@ public class Example {
 
 Get a BioModel version&#39;s name
 
-Returns the name of this BioModel version. A version with a name is a named version, one its owner chose to keep; one without, a record version saved along the way, has no &#39;name&#39; in the response. Readable by whoever can read the version: its owner, administrators, members of the group it is shared with, and anyone, without signing in, when it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a BioModel that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
+Returns the name of this BioModel version. A version with a name is an Official version, one its owner chose to keep; one without, a Backup version saved along the way, has no &#39;name&#39; in the response. Readable by whoever can read the version: its owner, administrators, members of the group it is shared with, and anyone, without signing in, when it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a BioModel that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
 
 ### Example
 
@@ -490,7 +490,7 @@ ApiResponse<[**org.vcell.api.dto.documents.VersionName**](org.vcell.api.dto.docu
 ### HTTP response details
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
-| **200** | The version&#39;s name, or no name for a record version. |  -  |
+| **200** | The version&#39;s name, or no name for a Backup version. |  -  |
 | **400** | Problem validation-failed: the BioModel id is not a number (errors[] code invalid-id). |  -  |
 | **401** | Problem not-authenticated: a token was sent but is invalid or expired. |  -  |
 | **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. (A login with no linked account reads as anonymous.) |  -  |
@@ -1005,7 +1005,7 @@ ApiResponse<[**org.vcell.api.dto.documents.CurationStatus**](org.vcell.api.dto.d
 
 Name, rename or unname a BioModel version
 
-Sets the name of this BioModel version, or removes it when the request has no &#39;name&#39;, making the version a record version. Only the name changes: the version&#39;s content and id stay as they are, so this is not a save. Sending the name the version already has changes nothing and answers 200. A name is 1 to 255 characters (UTF-16 code units), not blank, with no control characters; it is stored as sent. An archived or published version, and one saved before 2005, cannot change its name: 409 (version-name-locked). Only the owner may call this: a caller who can read the version but does not own it, administrators included, gets 403 (forbidden); one who cannot read it gets 404 (not-found). Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
+Sets the name of this BioModel version, or removes it when the request has no &#39;name&#39;, making the version a Backup version. Only the name changes: the version&#39;s content and id stay as they are, so this is not a save. Sending the name the version already has changes nothing and answers 200. A name is 1 to 255 characters (UTF-16 code units), not blank, with no control characters; it is stored as sent. An archived or published version, and one saved before 2005, cannot change its name: 409 (version-name-locked). Only the owner may call this: a caller who can read the version but does not own it, administrators included, gets 403 (forbidden); one who cannot read it gets 404 (not-found). Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
 
 ### Example
 
@@ -1069,7 +1069,7 @@ public class Example {
 ### HTTP response details
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
-| **200** | The version&#39;s name, now stored, or no name for a record version. |  -  |
+| **200** | The version&#39;s name, now stored, or no name for a Backup version. |  -  |
 | **400** | Problem validation-failed (errors[] code invalid-id for the BioModel id; too-long or invalid-value for the name) or bad-request (unreadable body). |  -  |
 | **401** | Problem not-authenticated: no valid sign-in. |  -  |
 | **403** | Problem forbidden: the caller can read the BioModel but does not own it, or the login is linked to more than one VCell account; or account-not-linked: the login has no linked VCell account. |  -  |
@@ -1085,7 +1085,7 @@ public class Example {
 
 Name, rename or unname a BioModel version
 
-Sets the name of this BioModel version, or removes it when the request has no &#39;name&#39;, making the version a record version. Only the name changes: the version&#39;s content and id stay as they are, so this is not a save. Sending the name the version already has changes nothing and answers 200. A name is 1 to 255 characters (UTF-16 code units), not blank, with no control characters; it is stored as sent. An archived or published version, and one saved before 2005, cannot change its name: 409 (version-name-locked). Only the owner may call this: a caller who can read the version but does not own it, administrators included, gets 403 (forbidden); one who cannot read it gets 404 (not-found). Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
+Sets the name of this BioModel version, or removes it when the request has no &#39;name&#39;, making the version a Backup version. Only the name changes: the version&#39;s content and id stay as they are, so this is not a save. Sending the name the version already has changes nothing and answers 200. A name is 1 to 255 characters (UTF-16 code units), not blank, with no control characters; it is stored as sent. An archived or published version, and one saved before 2005, cannot change its name: 409 (version-name-locked). Only the owner may call this: a caller who can read the version but does not own it, administrators included, gets 403 (forbidden); one who cannot read it gets 404 (not-found). Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
 
 ### Example
 
@@ -1152,7 +1152,7 @@ ApiResponse<[**org.vcell.api.dto.documents.VersionName**](org.vcell.api.dto.docu
 ### HTTP response details
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
-| **200** | The version&#39;s name, now stored, or no name for a record version. |  -  |
+| **200** | The version&#39;s name, now stored, or no name for a Backup version. |  -  |
 | **400** | Problem validation-failed (errors[] code invalid-id for the BioModel id; too-long or invalid-value for the name) or bad-request (unreadable body). |  -  |
 | **401** | Problem not-authenticated: no valid sign-in. |  -  |
 | **403** | Problem forbidden: the caller can read the BioModel but does not own it, or the login is linked to more than one VCell account; or account-not-linked: the login has no linked VCell account. |  -  |
