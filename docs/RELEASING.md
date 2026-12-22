@@ -501,9 +501,9 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
     owned by the coordinator (the main session). _Rewritten 2026-12-19 (round 13): the desktop switches it used to
     turn on and off are gone (D-26, 2026-12-18), and so is the plan's §5.1.1 fallback rule 6 it mirrored._ On dev, the
     RC build is driven by `tools/desktop-soak` ([README](../tools/desktop-soak/README.md)), signed in and signed out.
-    The ingress log, vcell-rest's request log lines (`RequestLogLine`) and vcell-api's v0 telemetry (#2254) must then
+    The ingress log and vcell-rest's request log lines (`RequestLogLine`, on `rest` and `rest-v0`) must then
     show no `/api/v0` request from the RC's desktop version (its user agent and `VCell-Client-Version` header), apart
-    from the public reads vcell-api still serves. **Negative control:** with `VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE`
+    from the public reads `rest-v0` serves (vcell-api is gone, D-27). **Negative control:** with `VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE`
     set, an 8.1 desktop's login produces vcell-rest's "refused legacy desktop login" log line
     (`LegacyClientRefusal.logRefusal`).
 
@@ -575,8 +575,8 @@ which answers `POST /api/v0/rpc` since RPC was removed (plan §5.1.2 item 3; it 
   `LegacyRpcRefusalResource`. The call is not authenticated (the 8.1 legacy token is not checked) and its body is
   never read.
 - **Where:** vcell-fluxcd `kustomize/config/<site>/rest.env` (the `rest-config` ConfigMap of the `rest` deployment),
-  one line, no quotes. The site's Ingress must send `/api/v0/rpc` to `rest`, ahead of the `/api/v0/` route to
-  `api`:
+  one line, no quotes. The site's Ingress must send `/api/v0/rpc` to `rest`, ahead of the `/api/v0/` route (to
+  `rest-v0` since D-27; to `api` on prod's 8.1 line):
 
   ```
   VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE=This version of VCell is no longer supported. Please download the current version from https://vcell.org.
@@ -644,7 +644,9 @@ in this order, with the lead architect's permission for prod.
    sets `ACTIVEMQ_STATIC_QUEUES=simJob` (done on its branch, commit `981c87d`). If CD-sites' "Changed image tag of
    prod" commit lands on `main` first and Flux applies it before #75, prod's `data` pod (still in `base/`) runs the
    new image, which exits 64 for `data`, and `verify-deploy.sh` fails. sched, api and the desktops move together;
-   prod's sched never moves alone (8.3.19.01 CHANGELOG).
+   prod's sched never moves alone (8.3.19.01 CHANGELOG). The same holds for `api` (D-27): the RC's image exits 64
+   for `api`, so #75 also deletes prod's `api` Deployment and adds `rest-v0` (3 replicas, 4000Mi), which serves
+   `/api/v0/` and `/swversion` and runs the `/health` canary.
 1. **The merge order and `submit.env`.** If CD-sites' commit "Changed image tag of prod to <ver>" (vcell-fluxcd's
    `deploy.yaml`, dispatched by the `rel` CD-sites run) lands on vcell-fluxcd `main` before #75 merges,
    `kustomize/config/prod/submit.env` conflicts: that commit rewrites the `VCELL_HTC_VCELLOPT_APPTAINER_IMAGE` and
@@ -685,7 +687,9 @@ in this order, with the lead architect's permission for prod.
 3. **Merge #75** (`gh pr merge 75 --merge`, not squash), then `flux resume kustomization vcell-prod -n flux-system`
    and `flux reconcile kustomization vcell-prod -n flux-system --with-source`. Confirm it is Ready and that
    `$K get ingress` lists `vcell-ingress`, `vcell-api-v0-ingress` and `vcell-api-v2-data-ingress`, with `/api/v0/`
-   only in `vcell-api-v0-ingress`.
+   only in `vcell-api-v0-ingress`, whose backend is `rest-v0` (D-27). `$K get deploy` lists `rest-v0` with 3 ready
+   replicas and no `api`. Smoke check: `curl -s https://vcell.cam.uchc.edu/api/v0/swversion` names the release, and
+   `curl -s -o /dev/null -w '%{http_code}' 'https://vcell.cam.uchc.edu/api/v0/biomodel?maxRows=1'` is `200`.
 
 If Flux already failed on the Ingress (step 2 skipped), nothing of #75 was applied: run step 2's patch, then
 `flux reconcile kustomization vcell-prod -n flux-system --with-source` at once.

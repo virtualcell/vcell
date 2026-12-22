@@ -19,7 +19,8 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
- * The five server services now run from one image, and the shared entrypoint names the main
+ * The server services (five once, three now: data went with RPC, D-26, and api with vcell-api, D-27)
+ * run from one image, and the shared entrypoint names the main
  * class for each. Those names are strings in a shell script: nothing in the Java build refers to
  * them, so renaming or moving a main class compiles cleanly, passes every test, builds a
  * healthy-looking image, and fails at deploy time with NoClassDefFoundError.
@@ -51,11 +52,26 @@ public class ServiceEntrypointTest {
 
 	/** The image is only useful if it can launch every service the deployment asks it for. */
 	@Test
-	public void theEntrypointDispatchesToAllFourServices() throws IOException {
-		// the data service went with RPC (plan §5.1.2 item 3, D-26)
-		assertEquals(List.of("api", "db", "sched", "submit"),
+	public void theEntrypointDispatchesToAllThreeServices() throws IOException {
+		// the data service went with RPC (plan §5.1.2 item 3, D-26); api, vcell-api, before the RC (D-27)
+		assertEquals(List.of("db", "sched", "submit"),
 				new ArrayList<>(mainClassByService().keySet()),
-				"these are the four services the Kubernetes Deployments pass as args");
+				"these are the three services the Kubernetes Deployments pass as args");
+	}
+
+	/**
+	 * A site that still asks for api (a Deployment left behind) must fail at once with a message naming its
+	 * replacement, not start something else (D-27: /api/v0 is served by vcell-rest's rest-v0 deployment).
+	 */
+	@Test
+	public void apiIsRefusedWithAPointerToRestV0() throws IOException {
+		Assumptions.assumeTrue(Files.isRegularFile(ENTRYPOINT), ENTRYPOINT + " not found");
+		Matcher m = Pattern.compile("^\\s*api\\)\\s*$(.*?);;", Pattern.MULTILINE | Pattern.DOTALL)
+				.matcher(Files.readString(ENTRYPOINT));
+		assertTrue(m.find(), "the entrypoint has no api arm, so api would be reported as an unknown service");
+		String arm = m.group(1);
+		assertTrue(arm.contains("rest-v0") && arm.contains("exit 64") && !arm.contains("main_class"),
+				"the api arm must refuse (exit 64) and name rest-v0:\n" + arm);
 	}
 
 	/**
