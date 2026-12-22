@@ -794,6 +794,7 @@ private void construcutPopupMenu() {
 	boolean bExpand = true;
 	boolean bAddNew = false;
 	boolean bAddNewApp = false;
+	boolean bAddNewAppKinds = false;
 	boolean bCopyApp = false;
 	boolean bDelete = false;
 	boolean bNewBiomodel = false;
@@ -820,6 +821,8 @@ private void construcutPopupMenu() {
 				for (int index = 0; index < selectedNode.getChildCount(); index++) {
 					if (((BioModelNode) selectedNode.getChildAt(index)).getUserObject() instanceof SimulationContext) bRemoveApps = true;
 				}
+			} else if (DocumentEditorTreeFolderClass.NEW_APPLICATION_NODE == folderClass) {
+				bAddNewAppKinds = (selectedPaths.length == 1);
 			} else if (folderClass == DocumentEditorTreeFolderClass.REACTIONS_NODE
 					|| folderClass == DocumentEditorTreeFolderClass.STRUCTURES_NODE
 					|| folderClass == DocumentEditorTreeFolderClass.SPECIES_NODE
@@ -844,26 +847,13 @@ private void construcutPopupMenu() {
 		bRename = false;
 	}
 	if (bAddNewApp) {
-		if (addNewAppMenu == null) {
-			addNewAppMenu = new JMenu("New Application");
-			addNewAppDeterministicMenuItem = new JMenuItem(GuiConstants.MENU_TEXT_DETERMINISTIC_APPLICATION);
-			addNewAppDeterministicMenuItem.addActionListener(eventHandler);
-			addNewAppStochasticMenuItem = new JMenuItem(GuiConstants.MENU_TEXT_STOCHASTIC_APPLICATION);
-			addNewAppStochasticMenuItem.addActionListener(eventHandler);
-			addNewAppRulebasedMenuItem = new JMenuItem(GuiConstants.MENU_TEXT_RULEBASED_APPLICATION);
-			addNewAppRulebasedMenuItem.addActionListener(eventHandler);
-			addNewAppSpringSaLaDMenuItem = new JMenuItem(GuiConstants.MENU_TEXT_SPRINGSALAD_APPLICATION);
-			addNewAppSpringSaLaDMenuItem.addActionListener(eventHandler);
-			addNewAppMenu.add(addNewAppDeterministicMenuItem);
-			addNewAppMenu.add(addNewAppStochasticMenuItem);
-			addNewAppMenu.add(addNewAppRulebasedMenuItem);
-
-			boolean enableSpringSaLaD = SsldUtils.isSsldEnabled();
-			if (enableSpringSaLaD) {
-				addNewAppMenu.add(addNewAppSpringSaLaDMenuItem);
-			}
-		}
+		if (null == this.addNewAppMenu) this.addNewAppMenu = new JMenu("New Application");
+		for (JMenuItem kindItem : this.getNewAppKindItems()) this.addNewAppMenu.add(kindItem);
 		popupMenu.add(addNewAppMenu);
+	}
+	if (bAddNewAppKinds) {
+		// the row is New Application itself: the kinds, without a submenu of the same name
+		for (JMenuItem kindItem : this.getNewAppKindItems()) this.popupMenu.add(kindItem);
 	}
 	if(bRemoveApps){
 		if (removeAppsMenu == null) {
@@ -1005,6 +995,27 @@ private void construcutPopupMenu() {
 		popupMenu.add(expandAllMenuItem);
 		popupMenu.add(collapseAllMenuItem);
 	}
+}
+
+/**
+ * The kinds of application to create, in menu order. The Applications row's submenu and the New Application
+ * row's menu share these items: adding them to one takes them out of the other, so add them each time it's shown.
+ */
+private List<JMenuItem> getNewAppKindItems() {
+	if (null == this.addNewAppDeterministicMenuItem) {
+		this.addNewAppDeterministicMenuItem = new JMenuItem(GuiConstants.MENU_TEXT_DETERMINISTIC_APPLICATION);
+		this.addNewAppDeterministicMenuItem.addActionListener(this.eventHandler);
+		this.addNewAppStochasticMenuItem = new JMenuItem(GuiConstants.MENU_TEXT_STOCHASTIC_APPLICATION);
+		this.addNewAppStochasticMenuItem.addActionListener(this.eventHandler);
+		this.addNewAppRulebasedMenuItem = new JMenuItem(GuiConstants.MENU_TEXT_RULEBASED_APPLICATION);
+		this.addNewAppRulebasedMenuItem.addActionListener(this.eventHandler);
+		this.addNewAppSpringSaLaDMenuItem = new JMenuItem(GuiConstants.MENU_TEXT_SPRINGSALAD_APPLICATION);
+		this.addNewAppSpringSaLaDMenuItem.addActionListener(this.eventHandler);
+	}
+	List<JMenuItem> kindItems = new ArrayList<>(List.of(this.addNewAppDeterministicMenuItem,
+			this.addNewAppStochasticMenuItem, this.addNewAppRulebasedMenuItem));
+	if (SsldUtils.isSsldEnabled()) kindItems.add(this.addNewAppSpringSaLaDMenuItem);
+	return kindItems;
 }
 
 private JPopupMenu getPopupMenu() {
