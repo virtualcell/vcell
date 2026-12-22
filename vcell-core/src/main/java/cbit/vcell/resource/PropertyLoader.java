@@ -289,6 +289,12 @@ public class PropertyLoader {
 	public static final String jmsSimHostExternal			= record("vcell.jms.sim.host.external",ValueType.GEN);
 	public static final String jmsSimPortExternal			= record("vcell.jms.sim.port.external",ValueType.GEN);
 	public static final String jmsSimRestPortExternal		= record("vcell.jms.sim.restport.external",ValueType.GEN);
+	/** A batch job's view of the worker-event HTTP port (the SLURM script passes the external one in). */
+	public static final String jmsSimRestPortInternal		= record("vcell.jms.sim.restport.internal",ValueType.GEN);
+	/** How a batch job's Java code sends worker events: jms (default) or http (the worker-event proxy). See BatchJobMessaging. */
+	public static final String jmsSimTransport				= record("vcell.jms.sim.transport",ValueType.GEN);
+	/** Port the worker-event proxy listens on (default 8080). See WorkerEventProxy. */
+	public static final String workerEventProxyPort			= record("vcell.workerEventProxy.port",ValueType.GEN);
 	public static final String jmsArtemisHostInternal		= record("vcell.jms.artemis.host.internal",ValueType.GEN);
 	public static final String jmsArtemisPortInternal		= record("vcell.jms.artemis.port.internal",ValueType.GEN);
 	/** Broker for sched and submit's "int" traffic (simJob, clientStatus): artemis (default) or activemq. See InternalBroker. */
