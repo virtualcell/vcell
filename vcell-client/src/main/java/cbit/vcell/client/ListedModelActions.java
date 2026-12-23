@@ -4,7 +4,6 @@ import java.awt.Component;
 import java.awt.Toolkit;
 import java.awt.datatransfer.StringSelection;
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -12,6 +11,8 @@ import javax.swing.JMenu;
 import javax.swing.JMenuItem;
 import javax.swing.JPopupMenu;
 
+import org.vcell.client.versions.VersionKind;
+import org.vcell.client.versions.VersionOrder;
 import org.vcell.util.document.BioModelInfo;
 import org.vcell.util.document.CurateSpec;
 import cbit.vcell.geometry.GeometryInfo;
@@ -21,11 +22,14 @@ import org.vcell.util.document.VCDocumentInfo;
 import org.vcell.util.document.Version;
 import org.vcell.util.document.VersionFlag;
 
+import cbit.vcell.client.desktop.VersionHistoryDialog;
+import cbit.vcell.client.desktop.VersionNameDialog;
 import cbit.vcell.clientdb.DocumentManager;
 
 /**
  * The right-click menu of a saved model listed in the welcome window: what the database browser in model windows
- * offered (open, compare, permissions, archive, publish, delete, copy its name), plus export and copying its ID number.
+ * offered (open, compare, permissions, archive, publish, delete, copy its name), plus export, copying its ID number and
+ * naming its version.
  * <br/>
  * Items that don't apply stay in the menu, disabled, with a tooltip saying why, so the menu reads the same for every
  * model. The rules for owner-only items are the database browser's.
@@ -111,6 +115,11 @@ public class ListedModelActions {
 
 		menu.addSeparator();
 		String notYours = "Only for your own " + typeName + "s";
+		if (!(model instanceof GeometryInfo)) { // a geometry's versions have no names
+			JMenuItem renameVersion = ListedModelActions.item(VersionHistoryDialog.renameText(VersionKind.isOfficial(model)) + "...", () -> this.renameVersion(model));
+			ListedModelActions.enable(renameVersion, owned && !archived && !published, owned ? "Not for a published or archived " + typeName : notYours);
+			menu.add(renameVersion);
+		}
 		JMenuItem permissions = ListedModelActions.item("Permissions...", () -> this.manager().accessPermissions(this.owner.getComponent(), model, false));
 		ListedModelActions.enable(permissions, owned && !published, owned ? "Not for a published " + typeName : notYours);
 		menu.add(permissions);
@@ -128,6 +137,13 @@ public class ListedModelActions {
 		return menu;
 	}
 
+	// names the version, or changes its name; the lists follow the change by themselves
+	private void renameVersion(VCDocumentInfo model) {
+		VersionNameDialog.Answer answer = VersionNameDialog.askToRename(this.owner.getComponent(), model);
+		if (answer.cancelled()) return;
+		((ClientRequestManager) this.owner.getRequestManager()).renameVersion(model, answer.name(), this.owner);
+	}
+
 	/** The number in a model's ID: its version key, as in "biomodel-233648465". */
 	public static String idNumber(VCDocumentInfo model) {
 		return model.getVersion().getVersionKey().toString();
@@ -143,10 +159,9 @@ public class ListedModelActions {
 	// Compare With: other editions of this model, when there are some, or another model
 	private JMenu createCompareMenu(VCDocumentInfo model) {
 		JMenu compare = new JMenu("Compare With");
-		List<Date> otherEditions = this.otherEditionDates(model);
-		Date date = model.getVersion().getDate();
-		boolean olderEdition = otherEditions.stream().anyMatch(other -> other.before(date));
-		boolean newerEdition = otherEditions.stream().anyMatch(other -> other.after(date));
+		List<VCDocumentInfo> otherEditions = this.otherEditions(model);
+		boolean olderEdition = otherEditions.stream().anyMatch(other -> VersionOrder.isNewer(model, other));
+		boolean newerEdition = otherEditions.stream().anyMatch(other -> VersionOrder.isNewer(other, model));
 
 		JMenuItem previous = ListedModelActions.item("Previous Edition", () -> this.withListedModel(model).comparePreviousEdition());
 		ListedModelActions.enable(previous, olderEdition, "No earlier edition");
@@ -162,11 +177,11 @@ public class ListedModelActions {
 		return compare;
 	}
 
-	// the dates of the model's other saved editions (same branch), among what the user can see
-	private List<Date> otherEditionDates(VCDocumentInfo model) {
+	// the model's other saved editions (same branch), among what the user can see
+	private List<VCDocumentInfo> otherEditions(VCDocumentInfo model) {
 		DocumentManager documentManager = this.owner.getRequestManager().getDocumentManager();
-		List<Date> dates = new ArrayList<>();
-		if (documentManager == null) return dates;
+		List<VCDocumentInfo> otherEditions = new ArrayList<>();
+		if (null == documentManager) return otherEditions;
 		VCDocumentInfo[] infos = model instanceof BioModelInfo ? documentManager.getBioModelInfos()
 				: model instanceof MathModelInfo ? documentManager.getMathModelInfos()
 				: documentManager.getGeometryInfos();
@@ -175,9 +190,9 @@ public class ListedModelActions {
 			Version other = info.getVersion();
 			if (!version.getBranchID().equals(other.getBranchID())) continue;
 			if (version.getVersionKey().equals(other.getVersionKey())) continue;
-			dates.add(other.getDate());
+			otherEditions.add(info);
 		}
-		return dates;
+		return otherEditions;
 	}
 
 	private boolean isOwnedByUser(Version version) {

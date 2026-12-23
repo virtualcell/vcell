@@ -26,6 +26,7 @@ import org.vcell.util.document.GroupAccessNone;
 import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.MathModelInfo;
 import org.vcell.util.document.User;
+import org.vcell.util.document.VCellSoftwareVersion;
 import org.vcell.util.document.VCDocumentInfo;
 import org.vcell.util.document.Version;
 import org.vcell.util.document.VersionFlag;
@@ -52,7 +53,7 @@ public class ListedModelActionsTest {
 	@Test
 	public void theCopyIdItemIsNamedForTheDocumentType() {
 		assertNotNull(this.find(this.menuFor(this.bioModel("A", ListedModelActionsTest.ME, 1, 0, VersionFlag.Current)), "Copy BioModel ID Number"));
-		MathModelInfo math = new MathModelInfo(this.version("M", ListedModelActionsTest.ME, 2, 0, VersionFlag.Current), new KeyValue("7"), (String) null, null);
+		MathModelInfo math = new MathModelInfo(this.version("M", ListedModelActionsTest.ME, 2, 0, VersionFlag.Current), new KeyValue("7"), (String) null, VCellSoftwareVersion.fromString("Rel_Version_8.4.2_build_01"));
 		assertNotNull(this.find(this.menuFor(math), "Copy MathModel ID Number"));
 	}
 
@@ -87,6 +88,34 @@ public class ListedModelActionsTest {
 	}
 
 	@Test
+	public void renameVersionIsForYourOwnVersionsThatAreNeitherPublishedNorArchived() {
+		JMenuItem mine = this.find(this.menuFor(this.bioModel("Mine", ListedModelActionsTest.ME, 1, 0, VersionFlag.Current)), "Make this Version Official...");
+		assertTrue(mine.isEnabled());
+		assertNull(mine.getToolTipText());
+		JMenuItem theirs = this.find(this.menuFor(this.bioModel("Theirs", ListedModelActionsTest.SOMEONE_ELSE, 2, 0, VersionFlag.Current)), "Make this Version Official...");
+		assertFalse(theirs.isEnabled());
+		assertEquals("Only for your own BioModels", theirs.getToolTipText());
+		for (VersionFlag frozen : new VersionFlag[] { VersionFlag.Published, VersionFlag.Archived }) {
+			JMenuItem item = this.find(this.menuFor(this.bioModel("Frozen", ListedModelActionsTest.ME, 3, 0, frozen)), "Make this Version Official...");
+			assertFalse(item.isEnabled());
+			assertEquals("Not for a published or archived BioModel", item.getToolTipText());
+		}
+		MathModelInfo math = new MathModelInfo(this.version("M", ListedModelActionsTest.ME, 4, 0, VersionFlag.Current), new KeyValue("7"), (String) null, VCellSoftwareVersion.fromString("Rel_Version_8.4.2_build_01"));
+		assertTrue(this.find(this.menuFor(math), "Make this Version Official...").isEnabled());
+	}
+
+	@Test
+	public void theRenameItemSaysWhatItDoesToThisVersion() {
+		BioModelInfo model = this.bioModel("Mine", ListedModelActionsTest.ME, 1, 0, VersionFlag.Current);
+		model.setGivenName("Figure 3");
+		JPopupMenu menu = this.menuFor(model);
+		assertTrue(this.find(menu, "Rename this Version...").isEnabled());
+		assertNull(this.find(menu, "Make this Version Official..."), "it is Official already");
+		BioModelInfo beforeNames = new BioModelInfo(model.getVersion(), (String) null, VCellSoftwareVersion.fromString("Rel_Version_7.7.0_build_40"));
+		assertTrue(this.find(this.menuFor(beforeNames), "Rename this Version...").isEnabled(), "saved before names: Official too");
+	}
+
+	@Test
 	public void publishOpensThePublicationWorkflowAndNeverCurates() {
 		// a curator publishes with the publication; the desktop no longer sends B2 PUBLISH
 		// (docs/api-v2-database-families-design.md §4.1)
@@ -115,6 +144,8 @@ public class ListedModelActionsTest {
 		JPopupMenu menu = this.menuFor(geometry);
 		assertNotNull(this.find(menu, "Models Using Geometry"));
 		assertNull(this.find(menu, "Compare With"));
+		assertNull(this.find(menu, "Make this Version Official..."), "a geometry's versions have no names");
+		assertNull(this.find(menu, "Rename this Version..."), "a geometry's versions have no names");
 		assertNotNull(this.find(menu, "Copy Geometry ID Number"));
 	}
 
@@ -175,7 +206,7 @@ public class ListedModelActionsTest {
 	}
 
 	private BioModelInfo bioModel(String name, User owner, int branch, int day, VersionFlag flag) {
-		BioModelInfo model = new BioModelInfo(this.version(name, owner, branch, day, flag), (String) null, null);
+		BioModelInfo model = new BioModelInfo(this.version(name, owner, branch, day, flag), (String) null, VCellSoftwareVersion.fromString("Rel_Version_8.4.2_build_01"));
 		this.bioModels.add(model);
 		return model;
 	}
