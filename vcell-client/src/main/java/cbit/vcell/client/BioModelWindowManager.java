@@ -489,9 +489,8 @@ private void installRestoredBioModel(BioModel restoredBioModel, SidecarState sid
 	this.setBioModel(restoredBioModel);
 	this.setDocumentID(restoredBioModel);
 	this.updateApplicationHash(true);
-	this.getBioModelEditor().setBioModel(restoredBioModel);
-	ChildWindowManager.findChildWindowManager(this.getJPanel()).closeChildWindowsExcept(DocumentWindowManager::survivesHistoryRestore);
-	this.getBioModelEditor().selectTreeByKeys(sidecarState.treeSelectionKeys());
+	this.getBioModelEditor().setRestoredBioModel(restoredBioModel, sidecarState.treeSelectionKeys(),
+			() -> ChildWindowManager.findChildWindowManager(this.getJPanel()).closeChildWindowsExcept(DocumentWindowManager::survivesHistoryRestore));
 	this.getRequestManager().updateStatusNow();
 }
 

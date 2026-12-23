@@ -8,9 +8,13 @@ import javax.swing.AbstractAction;
 import javax.swing.Action;
 import javax.swing.JMenu;
 import javax.swing.JMenuItem;
+import javax.swing.JRootPane;
+import javax.swing.SwingUtilities;
 import javax.swing.event.MenuEvent;
 import javax.swing.event.MenuListener;
+import java.awt.KeyboardFocusManager;
 import java.awt.event.ActionEvent;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -33,20 +37,30 @@ public final class UndoRedoActions {
 		this.undoAction = new AbstractAction(UNDO_TEXT) {
 			@Override
 			public void actionPerformed(ActionEvent actionEvent){
-				DocumentWindowManager windowManager = UndoRedoActions.this.windowManagerSupplier.get();
-				if (null != windowManager) windowManager.undo();
+				UndoRedoActions.this.runOnceMenuClosed(DocumentWindowManager::undo);
 			}
 		};
 		this.redoAction = new AbstractAction(REDO_TEXT) {
 			@Override
 			public void actionPerformed(ActionEvent actionEvent){
-				DocumentWindowManager windowManager = UndoRedoActions.this.windowManagerSupplier.get();
-				if (null != windowManager) windowManager.redo();
+				UndoRedoActions.this.runOnceMenuClosed(DocumentWindowManager::redo);
 			}
 		};
 		this.undoAction.putValue(Action.ACCELERATOR_KEY, ShortcutsWizard.keyStrokeFor(ShortcutsWizard.Shortcut.UNDO));
 		this.redoAction.putValue(Action.ACCELERATOR_KEY, ShortcutsWizard.keyStrokeFor(ShortcutsWizard.Shortcut.REDO));
 		this.refresh();
+	}
+
+	// an open menu gives its window's root pane the keyboard, and gives it back just after its item runs: undo and redo
+	// go by where the keyboard is (a table cell being edited, the control to return to), so they wait for that
+	private void runOnceMenuClosed(Consumer<DocumentWindowManager> undoOrRedo){
+		DocumentWindowManager windowManager = this.windowManagerSupplier.get();
+		if (null == windowManager) return;
+		if (KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner() instanceof JRootPane) {
+			SwingUtilities.invokeLater(() -> undoOrRedo.accept(windowManager));
+			return;
+		}
+		undoOrRedo.accept(windowManager);
 	}
 
 	Action undoAction(){

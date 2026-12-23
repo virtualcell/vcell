@@ -29,6 +29,12 @@ import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseListener;
 import java.beans.PropertyChangeListener;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Objects;
+import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 
 import javax.swing.JLabel;
 import javax.swing.JMenu;
@@ -473,7 +479,7 @@ public void addEditGestureListener(Runnable editGestureListener) {
  */
 public java.util.List<String> treeSelectionKeys() {
 	TreePath selectionPath = this.documentEditorTree.getSelectionPath();
-	if (null == selectionPath) return java.util.List.of();
+	if (null == selectionPath) return new ArrayList<>();
 	java.util.List<String> keys = new java.util.ArrayList<>();
 	Object[] pathNodes = selectionPath.getPath();
 	for (int depth = 1; depth < pathNodes.length; depth++) keys.add(DocumentEditor.treeNodeKey(pathNodes[depth]));
@@ -496,6 +502,45 @@ public void selectTreeByKeys(java.util.List<String> keys) {
 	TreePath path = new TreePath(node.getPath());
 	this.documentEditorTree.setSelectionPath(path);
 	this.documentEditorTree.scrollPathToVisible(path);
+}
+
+/**
+ * Shows the document undo or redo restored, at the place its step was recorded. When that is where the user already is,
+ * they stay in it as they were: the same tabs and the same objects selected (<code>EditorFocus</code> has the keyboard).
+ * @param showDocument    puts the restored document in this editor; done before anything that can fail
+ * @param stepTreeKeys    the step's place (see <code>treeSelectionKeys</code>); empty for none, to stay here
+ * @param restoredObjects matches the two documents: what stands in the restored one for an object of the replaced one,
+ *                        or null for nothing
+ */
+public void showRestored(Runnable showDocument, List<String> stepTreeKeys, Supplier<UnaryOperator<Object>> restoredObjects) {
+	ActiveView view = this.selectionManager.getActiveView();
+	Object[] selectedObjects = this.selectionManager.getSelectedObjects();
+	Component bottomTab = this.rightBottomTabbedPane.getSelectedComponent();
+	List<String> hereKeys = this.treeSelectionKeys();
+	SimulationContext replacedApplication = null == view ? null : view.getSimulationContext();
+	String replacedApplicationKey = null == replacedApplication ? null : DocumentEditor.treeNodeKey(replacedApplication);
+	showDocument.run();
+
+	UnaryOperator<Object> restoredObjectOf = restoredObjects.get();
+	SimulationContext application = null == replacedApplication ? null : (SimulationContext) restoredObjectOf.apply(replacedApplication);
+	if (null != application) { // under the name it has in the restored document
+		hereKeys.replaceAll(key -> replacedApplicationKey.equals(key) ? DocumentEditor.treeNodeKey(application) : key);
+	}
+	if (!stepTreeKeys.isEmpty() && !stepTreeKeys.equals(hereKeys)) {
+		this.selectTreeByKeys(stepTreeKeys);
+		return;
+	}
+	this.selectTreeByKeys(hereKeys);
+	if (null == view || (null != replacedApplication && null == application)) return; // its application is gone
+	ActiveView restoredView = new ActiveView(application, view.getDocumentEditorTreeFolderClass(), view.getActiveViewID());
+	this.selectionManager.followHyperlink(restoredView, DocumentEditor.restoredSelection(selectedObjects, restoredObjectOf));
+	if (0 <= this.rightBottomTabbedPane.indexOfComponent(bottomTab)) this.rightBottomTabbedPane.setSelectedComponent(bottomTab);
+}
+
+// what stands for the selected objects in the restored document, leaving out those it doesn't have
+private static Object[] restoredSelection(Object[] selectedObjects, UnaryOperator<Object> restoredObjectOf) {
+	if (null == selectedObjects) return new Object[0];
+	return Arrays.stream(selectedObjects).filter(Objects::nonNull).map(restoredObjectOf).filter(Objects::nonNull).toArray();
 }
 
 private static BioModelNode childWithKey(BioModelNode parent, String key) {

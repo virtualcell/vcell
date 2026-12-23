@@ -172,6 +172,11 @@ New `DocumentWindowManager.restoreHistoryState(doc, sidecar)`, a lighter sibling
 - Re-applies sidecar: `Simulation.isDirty`, tree selection **by path/name** (today `restoreTreeSelection`
   matches by object identity, `DocumentEditorTreeModel.java:268`), active tab.
 - Clears `SelectionManager` stale selection.
+- **Keeps the user's place** (2026-12-23). A step holds the tree node its edit was made at, so an undo goes to where
+  the *next* undo acts. If that is where the user already is (or the step is the first, with no edit before it), the
+  view, selected objects, bottom tab, table cell and keyboard focus stay: `DocumentEditor.showRestored` re-selects by
+  kind and name (`RestoredObjects`; the one renamed object of its kind too), and `EditorFocus` gives the focus back
+  once the restore's tasks are over, since the window's glass pane holds it until then.
 - Restore costs about a document open (parse + `refreshDependencies`): ≤ 0.3 s for ordinary models,
   1.6–4.8 s for the synthetic large-image models (§8). Run it under the usual `ClientTaskDispatcher`
   progress. Later optimisation if real image models restore slowly: reuse the current `Geometry`

@@ -97,6 +97,24 @@ public class DocumentHistoryTest {
 	}
 
 	@Test
+	public void aRestoreGoesToTheStepsPlaceButTheFirstStepStaysPut(){
+		this.textDocumentHost.sidecarState = new SidecarState(Map.of("sim", true), List.of("opened here"));
+		this.documentHistory.reset();
+		this.textDocumentHost.sidecarState = new SidecarState(Map.of(), List.of("reactions"));
+		this.edit("<doc>B</doc>");
+		this.textDocumentHost.sidecarState = new SidecarState(Map.of(), List.of("species"));
+		this.edit("<doc>C</doc>");
+
+		this.documentHistory.undo();
+		Assertions.assertEquals(List.of("reactions"), this.textDocumentHost.sidecarState.treeSelectionKeys(), "where the next undo takes an edit back");
+		this.documentHistory.undo();
+		Assertions.assertEquals(List.of(), this.textDocumentHost.sidecarState.treeSelectionKeys(), "nothing more to undo: no place to go to");
+		Assertions.assertEquals(Map.of("sim", true), this.textDocumentHost.sidecarState.simulationDirtyFlags());
+		this.documentHistory.redo();
+		Assertions.assertEquals(List.of("reactions"), this.textDocumentHost.sidecarState.treeSelectionKeys());
+	}
+
+	@Test
 	public void unchangedDocumentRecordsNothing(){
 		Assertions.assertFalse(this.documentHistory.record());
 		this.edit("<doc>B</doc>");
@@ -208,7 +226,7 @@ public class DocumentHistoryTest {
 	public void sidecarComesBackWithItsStep(){
 		SidecarState atA = new SidecarState(Map.of("app\u0000sim", true), List.of("folder:SIMULATIONS_NODE"));
 		this.textDocumentHost.sidecarState = atA;
-		this.documentHistory.reset();
+		this.edit("<doc>A2</doc>");
 		this.textDocumentHost.sidecarState = SidecarState.EMPTY;
 		this.edit("<doc>B</doc>");
 

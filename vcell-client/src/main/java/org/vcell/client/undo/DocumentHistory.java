@@ -204,7 +204,9 @@ public class DocumentHistory {
 		}
 		this.restoring = true;
 		this.fireChanged();
-		this.historyHost.restore(vcml, targetState.sidecarState(), restored -> this.finishRestore(targetIndex, restored));
+		// a step's place is where its edit was made, which the next undo takes back; the first step has no edit to show
+		SidecarState sidecarState = 0 == targetIndex ? targetState.sidecarState().withoutPlace() : targetState.sidecarState();
+		this.historyHost.restore(vcml, sidecarState, restored -> this.finishRestore(targetIndex, restored));
 	}
 
 	private void finishRestore(int targetIndex, boolean restored){

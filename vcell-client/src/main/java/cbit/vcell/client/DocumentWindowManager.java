@@ -34,6 +34,7 @@ import org.vcell.util.importer.PathwayImportPanel.PathwayImportOption;
 import cbit.rmi.event.DataJobEvent;
 import cbit.rmi.event.ExportEvent;
 import cbit.vcell.client.desktop.biomodel.DocumentEditor;
+import cbit.vcell.client.desktop.biomodel.EditorFocus;
 import cbit.vcell.client.desktop.simulation.SimulationWindow;
 import org.vcell.api.server.ConnectionStatus;
 import cbit.vcell.client.task.AsynchClientTask;
@@ -488,6 +489,8 @@ protected interface HistoryDocumentReader {
 protected void dispatchHistoryRestore(String vcml, HistoryDocumentReader reader, java.util.function.Consumer<VCDocument> installer,
 		java.util.function.Consumer<Boolean> whenDone) {
 	final String restoredDocumentKey = "historyRestoredDocument";
+	DocumentEditor documentEditor = this.getDocumentEditor();
+	EditorFocus focus = null == documentEditor ? null : EditorFocus.in(documentEditor);
 	AsynchClientTask readTask = new AsynchClientTask("Reading the earlier version", AsynchClientTask.TASKTYPE_NONSWING_BLOCKING) {
 		@Override
 		public void run(Hashtable<String, Object> hashTable) throws Exception {
@@ -497,6 +500,8 @@ protected void dispatchHistoryRestore(String vcml, HistoryDocumentReader reader,
 	AsynchClientTask installTask = new AsynchClientTask("Showing the earlier version", AsynchClientTask.TASKTYPE_SWING_BLOCKING, false, false) {
 		@Override
 		public void run(Hashtable<String, Object> hashTable) {
+			// the window's glass pane has the keyboard until the tasks are over
+			if (null != focus && focus.isInEditor()) this.setFinalStep(hashTable, focus::giveBack);
 			VCDocument restoredDocument = (VCDocument) hashTable.get(restoredDocumentKey);
 			if (null == restoredDocument) {
 				whenDone.accept(false); // reading failed or was cancelled: the window still shows its document
