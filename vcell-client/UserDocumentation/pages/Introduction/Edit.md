@@ -11,6 +11,11 @@ back again.
   a change you undid again. Redo is only possible straight after an undo: making a new change
   instead starts a new line of changes.
 
+Undo and Redo keep your place. While your changes are in the part of the model you are looking at,
+the keyboard stays in the same field or table cell. In a BioModel, the same object usually stays
+selected too, in the diagram and in its **Object Properties**. When the next change to take back was made somewhere else,
+such as in another table or application, Undo moves there, so you can see it before you undo again.
+
 The shortcuts also work in the windows a model opens, such as simulation results.
 
 ## What counts as a change
