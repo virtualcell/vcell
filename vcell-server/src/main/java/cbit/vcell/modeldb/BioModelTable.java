@@ -126,6 +126,7 @@ public VersionInfo getInfo(ResultSet rset,Connection con,DatabaseSyntax dbSyntax
 	String serialDbChildSummary = DbDriver.varchar2_CLOB_get(rset,BioModelTable.table.childSummarySmall,BioModelTable.table.childSummaryLarge,dbSyntax);
 
 	org.vcell.util.document.BioModelInfo bioModelInfo = new org.vcell.util.document.BioModelInfo(version, serialDbChildSummary, vcSoftwareVersion);
+	bioModelInfo.setGivenName(rset.getString(SoftwareVersionTable.table.givenName.toString()));
 	// issue #1746 Phase 2: simKeys are attached later by stitchSimKeys() (batch, raw rows grouped in
 	// Java), not read from a per-row LISTAGG subquery column here.
 	return bioModelInfo;
@@ -188,7 +189,7 @@ public String getInfoSQL(User user,String extraConditions,String special, Databa
 	// ORA-01489 ("result of string concatenation is too long") and 500'd the whole vcInfoContainer
 	// for that user. They are now batch-fetched as raw rows and grouped in Java (no length limit,
 	// and one grouped query instead of a per-row subquery) — see stitchSimKeys().
-	Field[] f = {userTable.userid,new cbit.sql.StarField(vTable),swvTable.softwareVersion};
+	Field[] f = {userTable.userid,new cbit.sql.StarField(vTable),swvTable.softwareVersion,swvTable.givenName};
 	Table[] t = {vTable,userTable,swvTable};
 	
 	switch (dbSyntax){

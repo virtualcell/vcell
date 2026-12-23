@@ -35,6 +35,7 @@ public class CapabilitiesService {
             Map.entry(Capabilities.FEATURE_DOCUMENTS_CURATION, Capabilities.AREA_CORE),
             Map.entry(Capabilities.FEATURE_DOCUMENTS_REFERENCES, Capabilities.AREA_CORE),
             Map.entry(Capabilities.FEATURE_DOCUMENTS_GEOMETRIES, Capabilities.AREA_CORE),
+            Map.entry(Capabilities.FEATURE_DOCUMENTS_VERSION_NAMES, Capabilities.AREA_CORE),
             // the species and reaction dictionary, thin v2 (docs/api-v2-database-families-design.md §2.9)
             Map.entry(Capabilities.FEATURE_DICTIONARY_SPECIES, Capabilities.AREA_CORE),
             Map.entry(Capabilities.FEATURE_DICTIONARY_REACTIONS, Capabilities.AREA_CORE),

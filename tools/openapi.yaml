@@ -4209,6 +4209,207 @@ paths:
       security:
       - openId: []
       - {}
+  /api/v2/biomodels/{bioModelId}/version-name:
+    get:
+      tags:
+      - BioModels
+      summary: Get a BioModel version's name
+      description: "Returns the name of this BioModel version. A version with a name\
+        \ is an Official version, one its owner chose to keep. One without has no\
+        \ 'name' in the response: it is a Backup version, saved along the way, or\
+        \ was saved before versions could have names (before VCell 8.4) and counts\
+        \ as Official too. Readable by whoever can read the version: its owner, administrators,\
+        \ members of the group it is shared with, and anyone, without signing in,\
+        \ when it is public. A login with no linked VCell account is treated as anonymous.\
+        \ Anyone else gets 404 (not-found), as for a BioModel that does not exist.\
+        \ A token that is sent but invalid or expired gets 401 (not-authenticated)."
+      operationId: getBioModelVersionName
+      parameters:
+      - name: bioModelId
+        in: path
+        description: The BioModel version.
+        required: true
+        schema:
+          type: string
+          example: "201234567"
+      responses:
+        "200":
+          description: The version's name; no 'name' when it has none.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VersionName'
+        "400":
+          description: "Problem validation-failed: the BioModel id is not a number\
+            \ (errors[] code invalid-id)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem forbidden: a token was sent for a login linked to\
+            \ more than one VCell account. (A login with no linked account reads as\
+            \ anonymous.)"
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "404":
+          description: "Problem not-found: no such BioModel, or not one the caller\
+            \ can read."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "426":
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "429":
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              style: simple
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "503":
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              style: simple
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+      - {}
+    put:
+      tags:
+      - BioModels
+      summary: "Name, rename or unname a BioModel version"
+      description: "Sets the name of this BioModel version, or removes it when the\
+        \ request has no 'name', making it a Backup version (one saved before VCell\
+        \ 8.4 counts as Official even without a name). Only the name changes: the\
+        \ version's content and id stay as they are, so this is not a save. Sending\
+        \ the name the version already has changes nothing and answers 200. A name\
+        \ is 1 to 255 characters (UTF-16 code units), not blank, with no control characters;\
+        \ it is stored as sent. An archived or published version, and one saved before\
+        \ 2005, cannot change its name: 409 (version-name-locked). Only the owner\
+        \ may call this: a caller who can read the version but does not own it, administrators\
+        \ included, gets 403 (forbidden); one who cannot read it gets 404 (not-found).\
+        \ Requires a signed-in user with a linked VCell account: anonymous callers\
+        \ get 401 (not-authenticated), a login with no linked account 403 (account-not-linked)."
+      operationId: replaceBioModelVersionName
+      parameters:
+      - name: bioModelId
+        in: path
+        description: The BioModel version.
+        required: true
+        schema:
+          type: string
+          example: "201234567"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VersionName'
+        required: true
+      responses:
+        "200":
+          description: "The version's name, now stored; no 'name' when it has none."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VersionName'
+        "400":
+          description: "Problem validation-failed (errors[] code invalid-id for the\
+            \ BioModel id; too-long or invalid-value for the name, required for no\
+            \ body at all) or bad-request (unreadable body)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: no valid sign-in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem forbidden: the caller can read the BioModel but does\
+            \ not own it, or the login is linked to more than one VCell account; or\
+            \ account-not-linked: the login has no linked VCell account."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "404":
+          description: "Problem not-found: no such BioModel, or not one the caller\
+            \ can read."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "409":
+          description: "Problem version-name-locked: the version is archived or published,\
+            \ or was saved before 2005; the detail says which."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "415":
+          description: "Problem about:blank: the request body is not application/json."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "426":
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
   /api/v2/capabilities:
     get:
       tags:
@@ -14643,6 +14844,207 @@ paths:
       security:
       - openId: []
       - {}
+  /api/v2/mathmodels/{mathModelId}/version-name:
+    get:
+      tags:
+      - MathModels
+      summary: Get a MathModel version's name
+      description: "Returns the name of this MathModel version. A version with a name\
+        \ is an Official version, one its owner chose to keep. One without has no\
+        \ 'name' in the response: it is a Backup version, saved along the way, or\
+        \ was saved before versions could have names (before VCell 8.4) and counts\
+        \ as Official too. Readable by whoever can read the version: its owner, administrators,\
+        \ members of the group it is shared with, and anyone, without signing in,\
+        \ when it is public. A login with no linked VCell account is treated as anonymous.\
+        \ Anyone else gets 404 (not-found), as for a MathModel that does not exist.\
+        \ A token that is sent but invalid or expired gets 401 (not-authenticated)."
+      operationId: getMathModelVersionName
+      parameters:
+      - name: mathModelId
+        in: path
+        description: The MathModel version.
+        required: true
+        schema:
+          type: string
+          example: "201234567"
+      responses:
+        "200":
+          description: The version's name; no 'name' when it has none.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VersionName'
+        "400":
+          description: "Problem validation-failed: the MathModel id is not a number\
+            \ (errors[] code invalid-id)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem forbidden: a token was sent for a login linked to\
+            \ more than one VCell account. (A login with no linked account reads as\
+            \ anonymous.)"
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "404":
+          description: "Problem not-found: no such MathModel, or not one the caller\
+            \ can read."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "426":
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "429":
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: a burst of requests, a rate a second or an hour,\
+            \ or a number of requests at once. The limits are this server's settings\
+            \ (per server instance; heavier requests cost more). The member 'reason'\
+            \ says which: rate, hourly or concurrency. Wait Retry-After seconds and\
+            \ retry, or sign in, which removes these limits."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              style: simple
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "503":
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              style: simple
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+      - {}
+    put:
+      tags:
+      - MathModels
+      summary: "Name, rename or unname a MathModel version"
+      description: "Sets the name of this MathModel version, or removes it when the\
+        \ request has no 'name', making it a Backup version (one saved before VCell\
+        \ 8.4 counts as Official even without a name). Only the name changes: the\
+        \ version's content and id stay as they are, so this is not a save. Sending\
+        \ the name the version already has changes nothing and answers 200. A name\
+        \ is 1 to 255 characters (UTF-16 code units), not blank, with no control characters;\
+        \ it is stored as sent. An archived or published version, and one saved before\
+        \ 2005, cannot change its name: 409 (version-name-locked). Only the owner\
+        \ may call this: a caller who can read the version but does not own it, administrators\
+        \ included, gets 403 (forbidden); one who cannot read it gets 404 (not-found).\
+        \ Requires a signed-in user with a linked VCell account: anonymous callers\
+        \ get 401 (not-authenticated), a login with no linked account 403 (account-not-linked)."
+      operationId: replaceMathModelVersionName
+      parameters:
+      - name: mathModelId
+        in: path
+        description: The MathModel version.
+        required: true
+        schema:
+          type: string
+          example: "201234567"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VersionName'
+        required: true
+      responses:
+        "200":
+          description: "The version's name, now stored; no 'name' when it has none."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VersionName'
+        "400":
+          description: "Problem validation-failed (errors[] code invalid-id for the\
+            \ MathModel id; too-long or invalid-value for the name, required for no\
+            \ body at all) or bad-request (unreadable body)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: no valid sign-in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem forbidden: the caller can read the MathModel but does\
+            \ not own it, or the login is linked to more than one VCell account; or\
+            \ account-not-linked: the login has no linked VCell account."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "404":
+          description: "Problem not-found: no such MathModel, or not one the caller\
+            \ can read."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "409":
+          description: "Problem version-name-locked: the version is archived or published,\
+            \ or was saved before 2005; the detail says which."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "415":
+          description: "Problem about:blank: the request body is not application/json."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "426":
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
   /api/v2/simulations/{simulationId}/run-requests/{requestId}:
     get:
       tags:
@@ -15968,6 +16370,10 @@ components:
           items:
             $ref: '#/components/schemas/PublicationInfoRep'
         vCellSoftwareVersion:
+          type: string
+        givenName:
+          description: "The version's name; null when it has none. Set and changed\
+            \ with /api/v2/biomodels/{bioModelId}/version-name."
           type: string
     BiomodelRef:
       type: object
@@ -18274,6 +18680,10 @@ components:
             $ref: '#/components/schemas/PublicationInfoRep'
         annotatedFunctions:
           type: string
+        givenName:
+          description: "The version's name; null when it has none. Set and changed\
+            \ with /api/v2/mathmodels/{mathModelId}/version-name."
+          type: string
     MathType:
       enum:
       - RuleBased
@@ -19609,10 +20019,11 @@ components:
         \ /api/problems/): bad-request (400), validation-failed (400), not-authenticated\
         \ (401), account-not-linked (403), forbidden (403), not-found (404), no-results\
         \ (404), simulation-running (409), too-many-jobs (409), wrong-site (409),\
-        \ document-published (409), curation-transition (409), not-complete (409),\
-        \ cursor-expired (410), export-expired (410), precondition-failed (412), request-too-large\
-        \ (413), too-large (413), idempotency-key-reused (422), client-too-old (426),\
-        \ too-many-requests (429), internal-error (500), service-unavailable (503)."
+        \ document-published (409), curation-transition (409), version-name-locked\
+        \ (409), not-complete (409), cursor-expired (410), export-expired (410), precondition-failed\
+        \ (412), request-too-large (413), too-large (413), idempotency-key-reused\
+        \ (422), client-too-old (426), too-many-requests (429), internal-error (500),\
+        \ service-unavailable (503)."
       required:
       - type
       - title
@@ -21303,6 +21714,21 @@ components:
           description: Where to download the current VCell desktop.
           type: string
           example: https://vcell.org
+    VersionName:
+      description: "The name of a saved document version. A version with a name is\
+        \ an Official version, one the user chose to keep; one without is a Backup\
+        \ version, saved along the way, unless it was saved before versions could\
+        \ have names (before VCell 8.4): that one counts as Official too. A replace\
+        \ with no name removes the name; a replace with the name the version already\
+        \ has changes nothing."
+      type: object
+      properties:
+        name:
+          description: "The version's name: 1 to 255 characters (UTF-16 code units),\
+            \ not blank, with no control characters. Absent when the version has none."
+          maxLength: 255
+          type: string
+          example: "Figure 3, fitted"
     VersionRep:
       type: object
       properties:

@@ -88,6 +88,12 @@ public record Capabilities(
     public static final String FEATURE_DOCUMENTS_GEOMETRIES = "documents.geometries";
 
     /**
+     * {@code GET} and {@code PUT /api/v2/biomodels/{bioModelId}/version-name} and the same for MathModels: the name that
+     * makes a saved version an Official version (docs/api-v2-database-families-design.md §2.10, #22-#25).
+     */
+    public static final String FEATURE_DOCUMENTS_VERSION_NAMES = "documents.version-names";
+
+    /**
      * The dictionary's species searches: {@code GET /api/v2/dictionary/compounds}, {@code …/enzymes},
      * {@code …/proteins} and {@code …/species-name-matches} (thin v2 of {@code getDatabaseSpecies};
      * docs/api-v2-database-families-design.md §2.9).

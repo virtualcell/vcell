@@ -32,11 +32,11 @@ public class SoftwareVersionTable extends cbit.sql.Table {
 	public final Field versionableRef		= new Field("versionableRef",	SQLDataType.integer,		"UNIQUE NOT NULL");
 	public final Field softwareVersion		= new Field("softwareVersion",	SQLDataType.varchar2_64,	"NOT NULL");
 	/**
-	 * The name a user gave this version (#2541): a named version has one, a record version (kept automatically) has
-	 * null. It can change after the save: renamed, or removed to make the version a record version again. Null for
-	 * every version saved before names, and for versionables other than BioModels and MathModels. Unicode on Oracle
-	 * (nvarchar2: the database character set is WE8MSWIN1252), so always bound with bindGivenName, never put into the
-	 * SQL; 255 UTF-16 units on Oracle, 255 characters on PostgreSQL.
+	 * The name a user gave this version (#2541): an Official version has one, a Backup version (kept automatically) has
+	 * null. It can change after the save: renamed, or removed, which makes it a Backup version unless it was saved
+	 * before names (before VCell 8.4). Null for every version saved before names, and for versionables other than
+	 * BioModels and MathModels. Unicode on Oracle (nvarchar2: the database character set is WE8MSWIN1252), so always
+	 * bound with bindGivenName, never put into the SQL; 255 UTF-16 units on Oracle, 255 characters on PostgreSQL.
 	 */
 	public final Field givenName			= new Field("givenName",	SQLDataType.nvarchar2_255,	"");
 
@@ -66,9 +66,10 @@ public String getSQLValueList(KeyValue newVersionKey, KeyFactory keyFactory) {
 
 
 /**
- * Names a saved version, renames it, or (null or blank) removes its name, making it a record version. givenName is
- * bound with bindGivenName at index 1. Changes one row at most: none for a version saved before 2005, which has no row
- * here (the caller decides what that means).
+ * Names a saved version, renames it, or (null or blank) removes its name, making it a Backup version unless it was
+ * saved before names (before VCell 8.4). givenName is bound with bindGivenName at index 1. Changes one row at most:
+ * none for a version saved before 2005, which has no row here (the caller decides what that means). It does not check
+ * that the version is current: DocumentVersionName.write adds that.
  */
 public String getSQLGivenNameUpdate(KeyValue versionKey) {
 	return "UPDATE " + this.getTableName() + " SET " + this.givenName.getUnqualifiedColName() + " = ?"

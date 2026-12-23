@@ -22,6 +22,13 @@ public interface VCDocumentInfo extends VersionInfo {
 	default void addPublicationInfo(PublicationInfo publicationInfo) {
 		//do nothing, intended to be overriden
 	}
+	/**
+	 * The version's name (vc_softwareversion.givenName), or null when it has none, and for documents that are not
+	 * named (docs/api-v2-database-families-design.md §2.10).
+	 */
+	default String getGivenName() {
+		return null;
+	}
 /**
  * Insert the method's description here.
  * Creation date: (1/25/01 12:24:41 PM)
