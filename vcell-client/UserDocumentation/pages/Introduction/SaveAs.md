@@ -27,5 +27,10 @@ message under the field says why. A name can't be used if it
 - is too long to store (255 characters, where a ' counts as 6 and accented letters as 2 or more);
 - exactly matches (including capitalization) the name of one of your own models of the same type.
 
+For a BioModel or MathModel, **Version name** names the new model's first version. It starts with
+a suggestion, "Saved" and the date and time; change it as you like, but it can't be empty: the
+first version is an [Official version](VersionHistory.md#official-and-backup-versions). It can be up
+to 255 characters, in any language, without line breaks or tabs.
+
 When the name is new, **Save** (or **Enter**) saves the model in the VCell database. **Cancel** (or
 **Esc**) cancels the save operation.

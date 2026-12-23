@@ -1,0 +1,40 @@
+package cbit.vcell.client.task;
+
+import cbit.vcell.client.DocumentWindowManager;
+import cbit.vcell.client.desktop.VersionNameDialog;
+import org.vcell.client.versions.VersionNames;
+import org.vcell.documentation.HelpIds;
+import org.vcell.util.UserCancelException;
+import org.vcell.util.document.VCDocument;
+
+import java.awt.Component;
+import java.time.LocalDateTime;
+import java.util.Hashtable;
+
+/**
+ * Save New Version: asks for the new version's name before it is saved (pre-filled with the desktop's suggestion).
+ * It needs a name; Cancel cancels the save. {@link NameSavedVersion} gives the name after it.
+ */
+public class AskVersionName extends AsynchClientTask {
+
+	public AskVersionName(){
+		super("Asking for the version's name", TASKTYPE_SWING_BLOCKING);
+	}
+
+	@Override
+	public void run(Hashtable<String, Object> hashTable) throws Exception {
+		DocumentWindowManager documentWindowManager = (DocumentWindowManager) hashTable.get(CommonTask.DOCUMENT_WINDOW_MANAGER.name);
+		VCDocument document = documentWindowManager.getVCDocument();
+		if (!VersionNames.canName(document)) return;
+		Component requester = (Component) hashTable.get("currentDocumentWindow");
+		VersionNameDialog.Answer answer = VersionNameDialog.ask(null == requester ? documentWindowManager.getComponent() : requester,
+				AskVersionName.question(LocalDateTime.now()));
+		if (answer.cancelled()) throw UserCancelException.CANCEL_GENERIC;
+		hashTable.put(NameSavedVersion.VERSION_NAME_KEY, answer.name());
+	}
+
+	private static VersionNameDialog.Question question(LocalDateTime now){
+		return new VersionNameDialog.Question("Save New Version", "Version name:", VersionNames.forNewVersion(now), "Save",
+				HelpIds.VERSION_HISTORY);
+	}
+}

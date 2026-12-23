@@ -15,7 +15,7 @@ One history system with three layers, from short-lived to permanent:
 |-------|-----------|----------------|--------------|
 | **Undo stack** | Every finished edit since the last save; Undo / Redo walk it | Memory, per open document | Automatic, on each edit |
 | **Recovery versions** | Quiet copies so nothing is lost: when the undo stack is cleared on save, periodically while editing, and for crash recovery | Local disk, `~/.vcell/recovery/` | Automatic, never asked about |
-| **Named versions** | Versions the user chose to keep, with a name or comment | Server database (what "Save New Version" makes today) | The user |
+| **Official versions** | Versions the user chose to keep, with a name or comment | Server database (what "Save New Version" makes today) | The user |
 
 Undo/Redo is bound through `ShortcutsWizard` (Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z, and Ctrl+Y off macOS) and
 lives in a new **Edit** menu in each document window.
@@ -74,7 +74,7 @@ the scale on a real large image model.
   **hard-coded Ctrl** (`:614-615`, wrong on macOS); `OverlayEditorPanelJAI` (image/ROI editor) binds
   menu-mask+Z `WHEN_IN_FOCUSED_WINDOW` in its own window. Icons: `images/undo.gif` only, no redo.
 
-### 2.5 Versioning
+### 2.5 Versioning (as it was before phase 4, §12)
 - A "document" is the set of `Version` rows sharing a `versionBranchID`; every save makes a new row
   with a new key (sequence, so newer = larger). Full VCML is cached per version in
   `vc_biomodelxml`/`vc_mathmodelxml`; unchanged child rows are shared.
@@ -225,7 +225,7 @@ _The plan. As built, it differs in places, the folder layout and *Restore into t
   (§3.3) are shared by a document's recovery versions. Pruned on startup and after each write.
 - Autosave interval for crash recovery: every **5 minutes** while the document has unsaved edits,
   only if it changed since the last recovery version.
-- Recovery versions appear in the document's **Version History** alongside named versions (decided),
+- Recovery versions appear in the document's **Version History** alongside Official versions (decided),
   marked as automatic, and can be opened, compared, or restored into the window (restoring records an
   undo step, so it can itself be undone).
 - Crash recovery: on startup, a recovery version newer than any save of its document whose window was
@@ -233,17 +233,19 @@ _The plan. As built, it differs in places, the folder layout and *Restore into t
 - Not on the server: it would add a row to the branch on every autosave, make the user's next real save
   look stale against the planned `409`, and the DB has no retention or quota.
 
-## 5. Layer 3 — named versions (server) — "a little love"
+## 5. Layer 3 — Official versions (server) — "a little love"
 
 - **Per-version comment.** Today the "annotation" is the model description. Add a real comment
   (new column on the version row, or a separate table), entered on Save New Version.
 - **Save semantics: unchanged for now (decided).** Save keeps replacing the previous server version;
   the state before the save is kept as a local recovery version. Save New Version stays as is until
   this phase adds a name/comment. Changing what Save keeps can come later if wanted.
-- **History in the document window.** A "Version History…" view listing named versions (server) and
+- **History in the document window.** A "Version History…" view listing Official versions (server) and
   recovery versions (local) for this document: Open, Compare with current, Restore into this window.
-- **Waits for `/api/v2` completion (decided).** Built on the Phase 6b `/versions` endpoints and the
-  `409` stale base, not on new RPC.
+- ~~**Waits for `/api/v2` completion (decided).**~~ Superseded 2026-12-17: names go through today's v1
+  save, stored in `vc_softwareversion.givenName` ([#2542](https://github.com/virtualcell/vcell/pull/2542)),
+  and move to `/api/v2` under [#2541](https://github.com/virtualcell/vcell/issues/2541). The build plan
+  is §12.
 - Until then, Phase 3 ships a Version History view that lists recovery versions (local) and today's
   server versions as the Model Explorer already reads them; Phase 4 adds comments and server-side changes.
 
@@ -255,7 +257,7 @@ _The plan. As built, it differs in places, the folder layout and *Restore into t
 | **1 — undo core** ✅ | `org.vcell.client.undo` (+ unit tests), recording hook, restore path, clear rules, ShortcutsWizard UNDO/REDO, Edit menu, child-window bindings, MultiPurposeTextPanel mask fix, help page | Built 2026-12-08; checked in the running client for BioModel species add/undo/redo (§9) |
 | **2 — labels & polish** ✅ | Step names from a VCML diff (`VcmlEditDescriber`) instead of labels at each edit site; focus-order audit (`bridge.sh focusorder`); no redo icon (no toolbar buttons were added) | Built 2026-12-08; menu reads "Undo Add Reaction r0", "Undo Rename s0 to ATP" in the running client (§10) |
 | **3 — recovery versions** ✅ | Local store, retention, crash-recovery prompt, spill from byte cap, Version History view (recovery + existing server versions) | Built 2026-12-08; `kill -9` mid-edit offered recovery on restart; Version History lists, opens and compares (§11) |
-| **4 — named versions** (after `/api/v2`) | Version comment (DB), named versions in the history view, on `/api/v2` versions endpoints | Users can name, list, compare and restore versions from the document window |
+| **4 — Official and Backup versions** (after #2542) | §12: names on save, rename, the results and stale-base prompts, thinning instead of deleting, Version History actions | Users name, rename and list versions; saving from an old version asks what Latest should be; Save no longer deletes |
 
 ## 7. Decisions
 
@@ -264,7 +266,7 @@ Resolved 2026-12-08:
 1. **Plain Save** keeps deleting the previous server version for now; a local recovery version keeps
    the pre-save state. Revisit later if wanted.
 2. **Recovery versions appear in Version History.** Retention defaults are first guesses (§4).
-3. **Named versions (Phase 4) wait for `/api/v2` completion.**
+3. **Official versions (Phase 4) wait for `/api/v2` completion.**
 4. **Undo crosses math regeneration** — it is part of the state.
 5. **Child dialogs editing a copy** are not tracked until OK (one step) or Cancel (nothing).
 
@@ -423,7 +425,7 @@ edited window, nothing for the unedited copy, and cleared both marks. Client set
 Checked on vcell-dev (signed in, test model `UndoRecoveryCheck_2026-12-08`): Save As wrote *Saved*
 under the new `branch-` key and moved the open mark off the `new-` key; Save New Version wrote a
 second *Saved*; Revert wrote *Before replacing* holding the discarded species; Version History listed
-both database versions (the one in the window marked *open here*) beside the recovery versions, and
+both database versions (the one in the window marked as the current one) beside the recovery versions, and
 Compare and Open worked on a database version. MathModel windows: an applied math edit reads
 **Undo Edit Math** (after a fix: a new math model's `<MathDescription>` has no `Name` until applied,
 so kinds without identity are now matched by position), Undo and Redo work, autosave and *Closed
@@ -444,3 +446,175 @@ Open:
   crash prompt; once that window closes cleanly they wait out retention unseen.
 - Restoring a recovery version into its own window (see above), and *Not Now* asking again only at
   the next start.
+
+## 12. Phase 4: Official and Backup versions (planned 2026-12-17; built 2026-12-21 except E)
+
+**Built on `version-history-recovery` (#2628) after [#2542](https://github.com/virtualcell/vcell/pull/2542) merged**
+(the `vc_softwareversion.givenName` column, applied on prod 2026-12-18 as `nvarchar2(255)`). Steps A-D, F, H and
+part of G are built; E (thinning) is its own PR. What was built, and where it differs from the plan: §12.4.
+
+### 12.1 The model
+
+- **A version is Official when it has a name, and a Backup when it has none** (called "named" and "record" versions
+  until 2026-12-22; the words changed, not the rule). The name lives in
+  `vc_softwareversion.givenName` and can change after the save: renamed, or removed (the version becomes a Backup
+  version). The desktop chooses the name it suggests for a new version. Names are Unicode (`nvarchar2` on Oracle),
+  always bound, never escaped: up to 255 UTF-16 units, which is Java's `String.length()`.
+- **Versions saved before names are Official to the user** (decided 2026-12-23). Internally there are three kinds
+  (`VersionKind`): Official (named), Backup (unnamed) and *classic* (unnamed, but saved before versions could have names).
+  A classic version is Official everywhere in the desktop: its kind in Version History, the caret's menu, the order in the
+  Model Explorer, the rename button's text, and the save prompts, which never ask for a name to keep it. "Classic" is never
+  shown. The desktop tells one by the server's VCell version recorded at the save (before 8.4, or none), not by the key
+  cutoff below, which is not known until the release.
+- **Versions saved before names are kept, by key** (decided 2026-12-18, instead of filling generated names): a
+  version whose key is below the first key the release with names issues is never pruned, and shows no name (Version
+  History shows its date, styled as not chosen). The cutoff is one number, recorded at that release.
+- **A save never changes a stored version.** Every save inserts a new version row with a new key
+  (`DbDriver.updateVersionable`); what users saw as overwriting was the client deleting the previous version after a
+  plain Save (`DeleteOldDocument`). What can change about a version is its name, its access and curation, and whether
+  it exists, and the desktop does each only through an explicit action.
+- **Latest is the newest version on a model's branch** (`versionBranchID`), by key, named or not, among the versions
+  the viewer may see. Nothing stores it; the welcome window's lists, Recent Models and the Model Explorer already
+  compute it (by date: change them to key, as `/api/v2` does). The key, from the one `newSeq` sequence, only rises
+  (prod is single-instance 19c SE2); the date is the saving pod's `new Date()` as New York wall time to the second,
+  so it ties within a second (the stale-base dialog's option 3 saves twice back to back), repeats in November's
+  1:00–2:00, and follows each pod's clock. Order versions by key everywhere, Version History included; show the date. An Official version that is the newest *is* Latest; saving
+  on top of it makes a new Latest and leaves the Official version as it was.
+- **Branches later.** A version saved "as its own model" is a Save As today (a new branch). `versionPRef`, unused for
+  BioModels and MathModels, can record where such a branch came from when branches are revived; out of scope here.
+
+### 12.2 Steps
+
+**A. Server: write, read and rename names** (vcell-server, vcell-rest)
+- v1 save (`saveBioModel`, `saveMathModel` and their Save As forms): an optional `givenName`, threaded through
+  `ServerDocumentManager` and `DBTopLevel` to `DbDriver.insertSoftwareVersion`
+  (bound with `SoftwareVersionTable.bindGivenName`). Refuse a name over 255 UTF-16 units (`400`); blank is no name.
+- Read: the info queries already `LEFT OUTER JOIN` `vc_softwareversion`; add `givenName` to `BioModelInfo` and
+  `MathModelInfo` and the v1 DTOs. Adding a field is safe on the RPC wire (`docs/rpc-wire-compatibility.md`, "Safe
+  without a forced update"); accept it in `RpcWireCompatibilityTest` per that policy.
+- Rename (name, rename, remove a name): `SoftwareVersionTable.getSQLGivenNameUpdate`, bound the same way. Owner only; refused on Published
+  and Archived versions; a version with no `vc_softwareversion` row (saved before 2005) can't be named. **Decide
+  first:** a new `/api/v2` operation designed to [`docs/api-style-guide.md`](api-style-guide.md) (preferred: it is a
+  new capability, and transitional operations must not be extended), or a v1 stopgap tracked by #2541.
+- Tests: the save and rename paths against PostgreSQL (`@QuarkusTest`), Oracle through the existing Oracle_IT test.
+
+**B. Desktop: names on save**
+- **Save New Version** asks for a name (an `LWDialog`): pre-filled with the client's suggestion, selected and
+  focused; capped at 255 characters (`String.length()`) as typed. Clearing it saves a Backup version.
+- **Save As** asks for the version name beside the model name.
+- **Plain Save** saves a Backup version and **no longer deletes the previous version**; thinning (E) takes its place.
+
+**C. Desktop: keeping old results** (replaces the "Saving the model will erase all existing simulation results"
+prompt in `CheckBeforeDelete`, on Save and on Run)
+- Asks whether to keep the old results as an Official version, with a name field pre-filled, selected and focused.
+- **Keep** names the previous version (which holds the results); the user stays on the new one. **Discard** leaves it
+  a Backup version, thinned like any other. **Cancel** as today.
+- The low-precision variant keeps its explanation and gets the same choice.
+
+**D. Desktop: saving from a version that isn't Latest** (the stale-base dialog; §12.3)
+
+**E. Thinning instead of deleting** (replaces `DeleteOldDocument`)
+- After each save, thin the branch's Backup versions by age: group neighbours closer than a window that grows with
+  age (everything from the last day; one per hour for a week; one per day for a month; one per week for a year; one
+  per month after) and keep the latest of each group. No maximum count.
+- Never deleted: Official versions, versions saved before names (their key is below the cutoff, or a server before 8.4
+  saved them: skip a version that either test calls so), Latest, Published and Archived versions, branch points, versions a test suite references. **Its own PR and review** (the lead architect's ask): it
+  deletes versions on the shared database. A delete the server refuses is skipped and logged, not shown.
+- Pure function from (versions, now) to the versions to delete, unit-tested on its own.
+
+**F. Version History** (`VersionHistoryDialog`)
+- Remove the help text. Add the search windows' filters and an Official / Backup / All filter; a Latest marker; the name
+  column.
+- **Rename…**, **Remove Name…** (warns that the version can then be cleaned up), **Delete…** (confirms; names what
+  is lost). Each explicit, none on a double-click.
+- The document window's title says what the edits are based on: "Latest", or "Latest (from 'Figure 3')" once edited.
+
+**G. Latest in the welcome window and Model Explorer** (after F; may be its own PR): a version drop-down per model,
+Latest first and the default, then Official versions newest first, then History… for Backup versions.
+
+**H. Throughout:** help pages (Version History, Saving, the new prompts) with `HelpIds` and screenshots; a
+`bridge.sh focusorder` audit of every new dialog in each of its states, 0 issues; a check on vcell-dev once the
+server image with A is there.
+
+### 12.3 The stale-base dialog (D)
+
+**When:** a save (Save, and the save before Run) whose base version is not Latest any more: the user opened an older
+version, or Latest moved since it was opened. Checked against fresh infos at save time, and again just before acting.
+
+**Form:** an `LWDialog` titled "This isn't the latest version", naming the version the edits are based on and the
+current Latest. Four radio buttons; selecting one shows its description below, and a name field or warning where it
+has one. **Continue** (default button) and **Cancel** (Escape). Default selection: option 2, which loses nothing.
+
+| Option | Description shown | Field / warning | What it does |
+|---|---|---|---|
+| 1. Save as a new model | Your work becomes a separate model; this model and its versions stay as they are. | — | The Save As flow (model name, version name). |
+| 2. Name the previous Latest, and make this work Latest | The current Latest is kept under a name; your work becomes the new Latest. | Name for the previous Latest, pre-filled, selected, focused (shown read-only if it already has a name). | Names the previous Latest (if unnamed), then saves the work as a Backup version on top. |
+| 3. Save this work as an Official version; keep the previous Latest as Latest | Your work is kept under a name; Latest stays what it was. | Name for this work. **Warning:** "The previous Latest will be refreshed to today's date." | Saves the work with the name, then saves the previous Latest's content again on top (its base set to the new Official version), so it is newest again. Unchanged parts, simulations and their results carry over; the copy gets the previous Latest's access. The original keeps its name if it had one, else becomes a Backup version (thinned; its content lives on in the copy). If the second save fails, say so: the named work is Latest until the user retries. |
+| 4. Make this work Latest, setting aside the previous work | Your work becomes Latest; the versions saved after the one you started from drop out of Latest. | **Warning:** "Latest will no longer include work saved after '<ancestor>' (<date>). Those versions stay in Version History until cleanup removes them." Adds "N Official versions after it are kept." when there are any. | Saves the work as a Backup version on top; nothing is named or deleted now. Unnamed versions in between are thinned in time. |
+
+`<ancestor>` is the newest Official version at or before the version the edits are based on, or "the version you
+started from (<date>)" when there is none.
+
+**Tests:** the option logic (which saves and renames, in what order) and the ancestor lookup as unit tests with a fake
+document manager; the dialog through the debug bridge (each option's description, field and warning; keyboard:
+arrows move within the radio group, Tab reaches the field, Escape cancels).
+
+### 12.4 Status (2026-12-21)
+
+**A. Built, decided as a new `/api/v2` operation**, not a v1 parameter: `/api/v1` gets no new endpoints and transitional
+operations are not extended (style guide §0, §6.2). `GET`/`PUT /api/v2/{biomodels|mathmodels}/{id}/version-name`
+(#22-#25 in [`api-v2-database-families-design.md`](api-v2-database-families-design.md) §2.10; owner only; `409
+version-name-locked` for archived, published and pre-2005 versions). The v1 summaries gain a read-only `givenName`, so
+the desktop's lists carry names. **Saving with a name is two calls**: the v1 save, unchanged, then the `PUT`
+(`NameSavedVersion`). A name the server refuses leaves the version saved and unnamed, and the user is told.
+
+**B. Built.** Save New Version asks first (`AskVersionName`, `VersionNameDialog`); Save As has a Version name field
+beside the model's (`DocumentNameDialog`, now an `LWDialog`); names are capped as typed at 255 UTF-16 units
+(`VersionNameField`). **Wherever the desktop asks for a version's name, it needs one** (decided in review,
+2026-12-21): only a plain Save makes Backup versions. The explanations the prompts carried are gone; each name field
+has one tooltip, "Enter the name to apply to this version of the Model." 
+Suggestions are the desktop's (`VersionNames`): "Saved 21 Dec 2026, 14:05", "Results of …", "Latest until …".
+Plain Save and the save before Run no longer delete: `DeleteOldDocument` is gone. **Until E lands, every Save keeps
+its version**, so a model gains one Backup version per Save.
+
+**C. Built** in `CheckBeforeDelete`: `LostResultsDialog`, "Losing Old Work": a warning that the model has changed
+significantly since the simulations were run and how many simulations' results will be lost, then two radio buttons,
+"1. Save the previous results as a new, specific version of this Model." (with the name field; selected at first) and
+"2. Discard the previous results.", and Cancel / Confirm. It is not asked when the previous version already has a
+name. Differs from the plan: **the low-precision-constants prompt is
+unchanged.** Its "keep old results" already keeps the results in the new version, so it has nothing to name.
+
+**D. Built**: `CheckLatest` before the save, `StaleBaseDialog`, `ResavePreviousLatest` after it; the logic is
+`StaleBase`, the VCML step is `VcmlBase`. **The wording and order in §12.3 were replaced in review (2026-12-21)**: the dialog is
+"Latest Version Conflict". The edits are the "Proposed" work and Latest the "Current" work; it says which older
+version the changes are based on, which "Current" work they conflict with, and asks how to resolve it. The options,
+in this order: "Save the 'Proposed' work as a brand-new Model." (1), "Save the 'Proposed' work as a special version
+of the Model; don't touch the 'Current' work." (3), "Shelve a copy of the 'Current' work as its own special version,
+then save the 'Proposed' work in its place." (2, still selected at first; "archive" was avoided, since Archived is a
+version flag) and "Discard the 'Current'
+work, and use the 'Proposed' work instead." (4); each is explained below when selected; Confirm / Cancel. What each option does is unchanged. The branch is read from the server (`getBranchVersionsFromServer`, the
+user's own summaries), before asking and again before acting. If Latest moved meanwhile, the user is told and asked
+again. Option 3 saves the previous Latest's VCML with the named work's top-level `<Version>`, so the server compares
+it with the named work (it would refuse a save identical to its base) and reuses every part that keeps its key.
+Differs from the plan:
+- the shelved Latest is named after the save, not before it, so a save cancelled at Losing Old Work or refused leaves
+  it as it was; if naming it then fails, the user is told and it stays a Backup version;
+- "Discard" says what goes by the version the user started from, not by the newest Official version before it;
+- a Latest that is archived or published is kept as it is, like an Official one, and gets no name (the server refuses one);
+- the check covers a base that is archived or published too; a base that was deleted can only be saved as a new model,
+  since the server refuses to save on top of it;
+- the previous Latest is not saved again on top if someone saved another version meanwhile;
+- the copy gets the access the server gives a save on top of the named work, not explicitly the previous Latest's;
+- option 1 starts Save As and nothing after it: a Run's simulations don't run, and a window being closed stays open;
+- a failed second save tells the user; it is not retried.
+
+**H. Built**: help (`VersionHistory.md`: Official and Backup versions, filters, actions, keeping old results, the
+stale-base dialog; `File.md`; `SaveAs.md`), F1 on each new dialog. `bridge.sh focusorder` reports 0 issues on Save
+New Version (also with the name empty), Losing Old Work (each choice), each of Latest Version Conflict's four options,
+Save As with its version field (also empty). These were checked through a
+preview harness, since the save prompts need a signed-in session. Not done: a check on vcell-dev once a server image
+with A is deployed; the pre-names key cutoff (needs the first key the release issues).
+
+**Tests**: `VersionNamesTest`, `StaleBaseTest`, `VcmlBaseTest`, `SaveVersionTasksTest` (which tasks
+name and save what, with a fake document manager; all Fast, vcell-client); step A's in
+the database families design §2.10.

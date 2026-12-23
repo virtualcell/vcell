@@ -31,10 +31,8 @@ public class UserMessage {
 	public final static String OPTION_DISCARD_CHANGES = "Discard changes";
 	public final static String OPTION_EXIT = "Exit";
 	public final static String OPTION_OVERWRITE_FILE = "Overwrite file";
-	public final static String OPTION_SAVE_AS_NEW_EDITION = "Create new edition";
 	public final static String OPTION_DELETE = "Delete";
 	public final static String OPTION_CONTINUE= "Continue";
-	public final static String OPTION_DISCARD_RESULTS = "Save and Discard results";
 	public final static String OPTION_KEEP_OLD_RESULTS = "Save, Keep old results";
 	public final static String OPTION_CLOSE = "Close";
 	public final static String OPTION_SAVE_AS_NEW = "Save As New...";
@@ -76,9 +74,6 @@ public class UserMessage {
 	public final static UserMessage warn_DeleteSelectedApp = new UserMessage("Are you sure you want to delete application '"+TEXT_REPLACE+"'?",
 			new String[] {OPTION_DELETE, OPTION_CANCEL},					OPTION_DELETE,			UserPreferences.WARN_DELETE_APPLICATION);
 
-	public final static UserMessage question_LostResults = new UserMessage("Saving the model will erase all existing simulation results. Save model and discard simulation results or create a new model edition?",
-				new String[] {OPTION_CANCEL, OPTION_DISCARD_RESULTS, OPTION_SAVE_AS_NEW_EDITION},		OPTION_CANCEL,		-1);
-
 	public final static UserMessage question_LostResultsLowPrecision = new UserMessage(
 			"Note: Several universal constants now have higher precision than in previous VCell versions.\n"+
 					"(see BioModel->'Mathematics & Units'->'Predefined Expressions').\n"+
@@ -116,9 +111,6 @@ public class UserMessage {
 	public final static UserMessage warn_geom_histogram_apply = new UserMessage("Histogram tool has an active pixel range selection, press the 'Apply...' button to update/create Domain Regions.",
 			new String[] {OPTION_OK},					OPTION_OK,		UserPreferences.WARN_GEOMEDIT_HISTOGRAM_APPLY);
 	
-	public final static UserMessage QUESTION_BEFORE_SAVE = new UserMessage("Saving the model will erase all existing simulation results. Save model and discard simulation results, create a new model edition, or cancel?",
-				new String[] {OPTION_DISCARD_RESULTS, OPTION_SAVE_AS_NEW_EDITION, OPTION_CANCEL},		OPTION_DISCARD_RESULTS);
-
 /**
  * UserMessage; user preference to no longer display not active 
  */

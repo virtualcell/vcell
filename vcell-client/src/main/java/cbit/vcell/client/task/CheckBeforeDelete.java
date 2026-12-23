@@ -13,6 +13,16 @@ import java.util.HashMap;
 import java.util.Hashtable;
 import java.util.TreeSet;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.vcell.client.versions.VersionKind;
+import org.vcell.client.versions.VersionNames;
+import org.vcell.util.DataAccessException;
+import org.vcell.util.document.VCDocumentInfo;
+import org.vcell.util.gui.DialogUtils;
+import cbit.vcell.client.RequestManager;
+import cbit.vcell.client.desktop.LostResultsDialog;
+
 import org.vcell.util.UserCancelException;
 import org.vcell.util.document.VCDocument;
 import org.vcell.util.document.Version;
@@ -39,9 +49,10 @@ import cbit.vcell.xml.XmlHelper;
  * @author: Ion Moraru
  */
 public class CheckBeforeDelete extends AsynchClientTask {
+	private static final Logger lg = LogManager.getLogger(CheckBeforeDelete.class);
 	
 	public CheckBeforeDelete() {
-		super("Checking for successful save and possible lost results", TASKTYPE_NONSWING_BLOCKING);
+		super("Checking for results the save leaves with the previous version", TASKTYPE_NONSWING_BLOCKING);
 	}
 
 
@@ -54,7 +65,7 @@ public class CheckBeforeDelete extends AsynchClientTask {
  */
 private HashMap<Simulation, LostFlag> checkLostResults(BioModel oldBioModel, BioModel newlySavedBioModel, cbit.vcell.clientdb.DocumentManager documentManager, Simulation submittedSimulations[]) throws Exception {
 	//
-	// before deleting old version, prompt user if old simulation results will not be availlable in new edition
+	// find the old simulation results that will not be available in the new version, to offer to keep them
 	//
 	HashMap<Simulation, LostFlag> lostSimResultsMap = new HashMap<>();
 //	Vector<Simulation> lostResultsSimulationList = new Vector<Simulation>();
@@ -71,7 +82,7 @@ private HashMap<Simulation, LostFlag> checkLostResults(BioModel oldBioModel, Bio
 		}
 		if (simStatus != null && simStatus.getHasData()) {
 			//
-			// results exist in old version (the BioModel to be deleted) for SimulationInfo "oldSimInfo"
+			// results exist in old version (the previous BioModel) for SimulationInfo "oldSimInfo"
 			// Users should be warned when they are going to loose any simulation results in any unexpected way.
 			//
 			// WARN if the lost data is because new simulation is not mathematically equivalent to old edition
@@ -167,7 +178,7 @@ public static void checkLowPrecisionChange(HashMap<Simulation, LostFlag> lostSim
  */
 private HashMap<Simulation, LostFlag> checkLostResults(MathModel oldMathmodel, MathModel newlySavedMathmodel, cbit.vcell.clientdb.DocumentManager documentManager, Simulation submittedSimulations[]) throws Exception {
 	//
-	// before deleting old version, prompt user if old simulation results will not be availlable in new edition
+	// find the old simulation results that will not be available in the new version, to offer to keep them
 	//
 	HashMap<Simulation, LostFlag> lostSimResultsMap = new HashMap<>();
 	Simulation oldSimulations[] = oldMathmodel.getSimulations();
@@ -184,7 +195,7 @@ private HashMap<Simulation, LostFlag> checkLostResults(MathModel oldMathmodel, M
 		}
 		if (simStatus != null && simStatus.getHasData()) {
 			//
-			// results exist in old version (the Mathmodel to be deleted) for SimulationInfo "oldSimInfo"
+			// results exist in old version (the previous MathModel) for SimulationInfo "oldSimInfo"
 			// Users should be warned when they are going to loose any simulation results in any unexpected way.
 			//
 			// WARN if the lost data is because new simulation is not mathematically equivalent to old edition
@@ -264,19 +275,16 @@ public enum LOW_PRECISION_SAVE {KEEPOLDRESULTS,ASNEW};
  */
 public void run(Hashtable<String, Object> hashTable) throws Exception {
 	DocumentWindowManager documentWindowManager = (DocumentWindowManager)hashTable.get(CommonTask.DOCUMENT_WINDOW_MANAGER.name);
-//	JFrame currentDocumentWindow = (JFrame)hashTable.get("currentDocumentWindow");
 	VCDocument currentDocument = documentWindowManager.getVCDocument();
 	if (! hashTable.containsKey(SaveDocument.DOC_KEY)) {
 		throw new RuntimeException("CheckBeforeDelete task called although SaveDocument task did not complete - should have aborted!!");
 	}
 
-	//Don't delete ARCHIVE or PUBLISH  documents
+	// archived and published versions keep their results as they are
 	if(!currentDocument.getVersion().getFlag().compareEqual(VersionFlag.Current)){
-		hashTable.put("conditionalSkip", new String[] {DeleteOldDocument.class.getName()});
 		return;
 	}
 
-	
 	DocumentManager documentManager = (DocumentManager)hashTable.get(CommonTask.DOCUMENT_MANAGER.name);
 	Simulation simulations[] = (Simulation[])hashTable.get("simulations");
 	VCDocument savedDocument = (VCDocument)hashTable.get(SaveDocument.DOC_KEY);
@@ -285,12 +293,9 @@ public void run(Hashtable<String, Object> hashTable) throws Exception {
 	Version newVersion = savedDocument.getVersion();
 	final boolean bNewDocumentWasNotSaved = newVersion.getVersionKey().compareEqual(oldVersion.getVersionKey());
 	if (bNewDocumentWasNotSaved) {
-		//throw new DataAccessException("CheckBeforeDelete task called but saved document has same version with current document");
-		hashTable.put("conditionalSkip", new String[] {DeleteOldDocument.class.getName()});
 		hashTable.remove(SaveDocument.DOC_KEY);
-//		return;
 	}
-	// we saved a new one, now check for lost simulation data and warn the user
+	// we saved a new one, now check for results the new version doesn't have
 	HashMap<Simulation, LostFlag> simulationsWithLostResults = null;
 	switch (currentDocument.getDocumentType()) {
 		case BIOMODEL_DOC: {
@@ -307,85 +312,75 @@ public void run(Hashtable<String, Object> hashTable) throws Exception {
 	}
 
 	boolean bLost = simulationsWithLostResults != null && simulationsWithLostResults.size() > 0;
-	if (bLost) {
-		UserMessage userMessage = UserMessage.question_LostResults;
-		if(!simulationsWithLostResults.values().contains(LostFlag.DIFF) &&  simulationsWithLostResults.values().contains(LostFlag.LOW_PRECISION) && !simulationsWithLostResults.values().contains(LostFlag.DIFF_AND_LOW_PRECISION)) {
-			userMessage = UserMessage.question_LostResultsLowPrecision;
-//			if(alreadyAskedAboutLostResults.remove(currentDocument.getVersion().getVersionKey().toString())) {
-//				hashTable.remove("conditionalSkip");
-//				return;
-//			}
-		}
-//		else if(!simulationsWithLostResults.values().contains(LostFlag.DIFF) && !simulationsWithLostResults.values().contains(LostFlag.LOW_PRECISION) &&  simulationsWithLostResults.values().contains(LostFlag.DIFF_AND_LOW_PRECISION)) {
-//			userMessage = new UserMessage(UserMessage.question_LostResults.getMessage(null)+",also "+s, UserMessage.question_LostResults.getOptions(), UserMessage.question_LostResults.getDefaultSelection());			
-//		}
-		String choice = PopupGenerator.showWarningDialog(documentWindowManager, documentWindowManager.getUserPreferences(), userMessage, null);
-		if (choice.equals(UserMessage.OPTION_SAVE_AS_NEW)){// from UserMessage.question_LostResultsLowPrecision
-			//Delete the NEW document that was created on the server by default during save because we will save again with new name
-			//Clear simulation versions on current document so when we SaveAs... new document will have no sim results because
-			//we are re-saving as a result of lowPrecisionConstants
-//			if(currentDocument instanceof BioModel) {
-//				if(!bNewDocumentWasNotSaved) {documentWindowManager.getRequestManager().deleteDocument(documentWindowManager.getRequestManager().getDocumentManager().getBioModelInfo(savedDocument.getVersion().getVersionKey()), documentWindowManager,true);}
-//				for (int i = 0; i < ((BioModel)currentDocument).getSimulations().length; i++) {
-//					((BioModel)currentDocument).getSimulations()[i].clearVersion();
-//				}
-//			}
-//			else if(currentDocument instanceof MathModel) {
-//				if(!bNewDocumentWasNotSaved) {documentWindowManager.getRequestManager().deleteDocument(documentWindowManager.getRequestManager().getDocumentManager().getMathModelInfo(savedDocument.getVersion().getVersionKey()), documentWindowManager,true);}			
-//				for (int i = 0; i < ((MathModel)currentDocument).getSimulations().length; i++) {
-//					((MathModel)currentDocument).getSimulations()[i].clearVersion();
-//				}
-//			}
-			hashTable.put(LOW_PRECISION_SAVE.class.getName(), CheckBeforeDelete.LOW_PRECISION_SAVE.ASNEW);
-//			documentWindowManager.saveDocumentAsNew();
-//			hashTable.put(SaveDocument.DOC_KEY, documentWindowManager.getVCDocument());
-//			hashTable.put("conditionalSkip", new String[] {FinishSave.class.getName(),DeleteOldDocument.class.getName()});
-		}else if (choice.equals(UserMessage.OPTION_CANCEL) ) {// from UserMessage.question_LostResults or UserMessage.question_LostResultsLowPrecision
-			//Delete the NEW document that was created on the server by default during save because user doesn't want it,  don't delete original
-			if(currentDocument instanceof BioModel) {
-				if(!bNewDocumentWasNotSaved) {documentWindowManager.getRequestManager().deleteDocument(documentWindowManager.getRequestManager().getDocumentManager().getBioModelInfo(savedDocument.getVersion().getVersionKey()), documentWindowManager,true);}
-			}else if(currentDocument instanceof MathModel) {
-				if(!bNewDocumentWasNotSaved) {documentWindowManager.getRequestManager().deleteDocument(documentWindowManager.getRequestManager().getDocumentManager().getMathModelInfo(savedDocument.getVersion().getVersionKey()), documentWindowManager,true);}			
-			}
-			throw UserCancelException.CANCEL_GENERIC;
-		}else if (choice.equals(UserMessage.OPTION_SAVE_AS_NEW_EDITION) ) {// from UserMessage.question_LostResults
-			//NEW document has already been saved, prevent DeleteOldDocument from removing original doc
-			hashTable.put("conditionalSkip", new String[] {DeleteOldDocument.class.getName()});
-//			hashTable.put(SaveDocument.DOC_KEY, savedDocument);
-			if (bNewDocumentWasNotSaved) {
-				throw new Exception(this.getClass().getName()+" new document should have been saved");
-//				documentWindowManager.saveDocument(false);
-//				hashTable.put(SaveDocument.DOC_KEY, documentWindowManager.getVCDocument());
-			}
-		}else if (choice.equals(UserMessage.OPTION_DISCARD_RESULTS) ) {// from UserMessage.question_LostResults
-			//do nothing here, NEW document has already been saved and original doc will be deleted
-			if (bNewDocumentWasNotSaved) {
-				throw new Exception(this.getClass().getName()+" detected real changes but new document was not saved");
-				//hashTable.put("conditionalSkip", new String[] {DeleteOldDocument.class.getName()});
-			}else {
-				hashTable.remove("conditionalSkip");
-			}
-		}else if (choice.equals(UserMessage.OPTION_KEEP_OLD_RESULTS) ) {// from UserMessage.question_LostResultsLowPrecision
-			//do nothing here, NEW document has already been saved and original doc will be deleted
-			if (bNewDocumentWasNotSaved) {
-//				documentWindowManager.getVCDocument().setDescription(documentWindowManager.getVCDocument().getDescription()+" ");
-//				alreadyAskedAboutLostResults.add(currentDocument.getVersion().getVersionKey().toString());
-				hashTable.put(LOW_PRECISION_SAVE.class.getName(), CheckBeforeDelete.LOW_PRECISION_SAVE.KEEPOLDRESULTS);
-//				documentWindowManager.saveDocument(true);
-//				hashTable.put("conditionalSkip", new String[] {FinishSave.class.getName(),DeleteOldDocument.class.getName()});
-			}else {
-				hashTable.remove("conditionalSkip");
-			}
-		}
-	}else { 
-		if (bNewDocumentWasNotSaved) {
-			hashTable.put("conditionalSkip", new String[] {DeleteOldDocument.class.getName()});
-		}
-//		else {
-//			hashTable.put(SaveDocument.DOC_KEY, savedDocument);
-//		}
+	if (!bLost) return;
+	boolean lowPrecisionOnly = !simulationsWithLostResults.values().contains(LostFlag.DIFF)
+			&& simulationsWithLostResults.values().contains(LostFlag.LOW_PRECISION)
+			&& !simulationsWithLostResults.values().contains(LostFlag.DIFF_AND_LOW_PRECISION);
+	if (lowPrecisionOnly) {
+		this.askAboutLowPrecision(hashTable, documentWindowManager, currentDocument, savedDocument, bNewDocumentWasNotSaved);
+		return;
 	}
-	
+	if (bNewDocumentWasNotSaved) return; // nothing new was saved: the results are where they were
+	this.offerToKeepResults(documentWindowManager, documentManager, currentDocument, savedDocument, simulationsWithLostResults);
+}
+
+/*
+ * The save changed the math of simulations that have results, so those results stay with the previous version. A
+ * plain Save no longer deletes it, but it is a Backup version, which cleanup may remove as it ages: offer to name it,
+ * which keeps it (docs/undo-redo-design.md §12.2 C). Nothing to ask when it is Official already.
+ */
+private void offerToKeepResults(DocumentWindowManager documentWindowManager, DocumentManager documentManager,
+		VCDocument currentDocument, VCDocument savedDocument, HashMap<Simulation, LostFlag> simulationsWithLostResults) throws Exception {
+	VCDocumentInfo previousInfo;
+	try {
+		previousInfo = NameSavedVersion.findInfo(documentManager, currentDocument);
+	} catch (DataAccessException notFound) {
+		lg.warn("Couldn't offer to keep the old results: the previous version isn't listed any more", notFound);
+		return; // the save itself is done
+	}
+	if (VersionKind.isOfficial(previousInfo)) return; // an Official version is kept, results and all
+
+	int simulationCount = CheckBeforeDelete.countLost(simulationsWithLostResults);
+	LostResultsDialog.Answer answer = LostResultsDialog.ask(documentWindowManager.getComponent(),
+			simulationCount, VersionNames.localTime(previousInfo.getVersion().getDate()));
+	if (null == answer) {
+		// as before: the version this save just made goes, and the edits stay unsaved
+		RequestManager requestManager = documentWindowManager.getRequestManager();
+		requestManager.deleteDocument(NameSavedVersion.findInfo(documentManager, savedDocument), documentWindowManager, true);
+		throw UserCancelException.CANCEL_GENERIC;
+	}
+	if (!answer.keepResults()) return; // discarded: the previous version stays a Backup version
+	try {
+		documentManager.nameVersion(previousInfo, answer.name());
+	} catch (DataAccessException | RuntimeException notNamed) {
+		DialogUtils.showWarningDialog(documentWindowManager.getComponent(),
+				NameSavedVersion.notNamedMessage("the previous version, which has the old results,", answer.name(), notNamed));
+	}
+}
+
+// the simulations whose results stay behind; one that only changed precision keeps its results
+static int countLost(HashMap<Simulation, LostFlag> simulationsWithLostResults){
+	return (int) simulationsWithLostResults.values().stream().filter(lostFlag -> LostFlag.LOW_PRECISION != lostFlag).count();
+}
+
+// only constants' precision changed: the explanation and choices this prompt always had
+private void askAboutLowPrecision(Hashtable<String, Object> hashTable, DocumentWindowManager documentWindowManager,
+		VCDocument currentDocument, VCDocument savedDocument, boolean bNewDocumentWasNotSaved) throws Exception {
+	String choice = PopupGenerator.showWarningDialog(documentWindowManager, documentWindowManager.getUserPreferences(),
+			UserMessage.question_LostResultsLowPrecision, null);
+	if (UserMessage.OPTION_SAVE_AS_NEW.equals(choice)){
+		hashTable.put(LOW_PRECISION_SAVE.class.getName(), CheckBeforeDelete.LOW_PRECISION_SAVE.ASNEW);
+	}else if (UserMessage.OPTION_CANCEL.equals(choice)) {
+		//Delete the NEW document that was created on the server by default during save because user doesn't want it,  don't delete original
+		if(currentDocument instanceof BioModel && !bNewDocumentWasNotSaved) {
+			documentWindowManager.getRequestManager().deleteDocument(documentWindowManager.getRequestManager().getDocumentManager().getBioModelInfo(savedDocument.getVersion().getVersionKey()), documentWindowManager,true);
+		}else if(currentDocument instanceof MathModel && !bNewDocumentWasNotSaved) {
+			documentWindowManager.getRequestManager().deleteDocument(documentWindowManager.getRequestManager().getDocumentManager().getMathModelInfo(savedDocument.getVersion().getVersionKey()), documentWindowManager,true);
+		}
+		throw UserCancelException.CANCEL_GENERIC;
+	}else if (UserMessage.OPTION_KEEP_OLD_RESULTS.equals(choice) && bNewDocumentWasNotSaved) {
+		hashTable.put(LOW_PRECISION_SAVE.class.getName(), CheckBeforeDelete.LOW_PRECISION_SAVE.KEEPOLDRESULTS);
+	}
 }
 
 public static AsynchClientTask getLowPrecisionConstantsNewNameTask() {
@@ -421,9 +416,9 @@ public static AsynchClientTask getLowPrecisionConstantsSaveTask() {
 		@Override
 		public void run(Hashtable<String, Object> hashTable) throws Exception {
 			if(hashTable.get(LOW_PRECISION_SAVE.class.getName()) != null) {
-				hashTable.put("conditionalSkip", new String[] {DeleteOldDocument.class.getName()});
 //				Simulation[] storedSims = (Simulation[])hashTable.get("simulations");
 				if(((CheckBeforeDelete.LOW_PRECISION_SAVE)hashTable.get(LOW_PRECISION_SAVE.class.getName()) == LOW_PRECISION_SAVE.ASNEW)) {
+					CheckLatest.forgetLatest(hashTable); // the original model stays as it is
 //					hashTable.put("simulations", ((BioModel)currentDocument).getSimulations());
 					//If LOWPRECISION saveASNew then clear sim results
 //					try {

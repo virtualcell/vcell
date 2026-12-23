@@ -75,7 +75,8 @@ public void run(Hashtable<String, Object> hashTable) throws java.lang.Exception 
 	if (! isChanged) {
 		if (whileSavingForRunningSims) {
 			// just skip the saves and go ahead
-			hashTable.put("conditionalSkip", new String[] {SaveDocument.class.getName(), CheckBeforeDelete.class.getName(), DeleteOldDocument.class.getName()});
+			hashTable.put("conditionalSkip", new String[] {CheckLatest.class.getName(), SaveDocument.class.getName(), CheckBeforeDelete.class.getName(),
+					NameSavedVersion.class.getName(), ResavePreviousLatest.class.getName()});
 		} else {
 			String choice = PopupGenerator.showWarningDialog(documentWindowManager, documentWindowManager.getUserPreferences(), UserMessage.warn_UnchangedDocument,null);
 			if (choice.equals(UserMessage.OPTION_SAVE_AS_NEW)){
