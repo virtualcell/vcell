@@ -127,6 +127,7 @@ public final class HelpIds {
 	public static final String VFRAP_DEFINING_ROIS = "VFrapDefiningROIs";
 	public static final String VFRAP_SIMULATION = "VFrapSpatialSimulation";
 	public static final String VERSION_MISMATCH = "VersionMismatch";
+	public static final String VERSION_HISTORY = "VersionHistory";
 	public static final String VCELL_PREFERENCES = "VCellPreferences";
 	public static final String COMPARE_APPLICATIONS = "CompareApplications";
 	public static final String COMPARE_MODELS = "CompareModels";

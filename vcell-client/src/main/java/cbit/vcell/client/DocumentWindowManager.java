@@ -10,38 +10,62 @@
 
 package cbit.vcell.client;
 import java.awt.Component;
+import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.Hashtable;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 import javax.swing.JComponent;
 import javax.swing.JPanel;
 import javax.swing.JTable;
 import javax.swing.SwingUtilities;
+import javax.swing.Timer;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.vcell.client.logicalwindow.LWNamespace;
 import org.vcell.client.undo.DocumentHistory;
 import org.vcell.client.undo.HistoryHost;
 import org.vcell.client.undo.HistoryRecorder;
+import org.vcell.client.undo.RecoveryDocument;
+import org.vcell.client.undo.RecoveryReason;
+import org.vcell.client.undo.RecoveryStore;
+import org.vcell.client.undo.RecoveryVersion;
 
+import org.vcell.util.DataAccessException;
 import org.vcell.util.document.User;
 import org.vcell.util.document.VCDocument;
 import org.vcell.util.document.VCDocument.VCDocumentType;
 import org.vcell.util.document.VCDocumentInfo;
+import org.vcell.util.document.Version;
 import org.vcell.util.document.VersionableType;
 import org.vcell.util.importer.PathwayImportPanel.PathwayImportOption;
 
 import cbit.rmi.event.DataJobEvent;
 import cbit.rmi.event.ExportEvent;
+import cbit.vcell.biomodel.BioModel;
+import cbit.vcell.client.desktop.VersionHistoryDialog;
 import cbit.vcell.client.desktop.biomodel.DocumentEditor;
 import cbit.vcell.client.desktop.biomodel.EditorFocus;
 import cbit.vcell.client.desktop.simulation.SimulationWindow;
 import org.vcell.api.server.ConnectionStatus;
 import cbit.vcell.client.task.AsynchClientTask;
 import cbit.vcell.client.task.ClientTaskDispatcher;
+import cbit.vcell.clientdb.DocumentManager;
 import cbit.vcell.export.server.ExportSpecs;
+import cbit.vcell.mathmodel.MathModel;
 import cbit.vcell.simdata.OutputContext;
 import cbit.vcell.solver.VCSimulationIdentifier;
+import cbit.vcell.xml.XmlHelper;
+import cbit.vcell.xml.XmlParseException;
 import cbit.xml.merge.XmlTreeDiff;
 
 public abstract class DocumentWindowManager extends TopLevelWindowManager implements java.awt.event.ActionListener, DataViewerManager {
+	private static final Logger lg = LogManager.getLogger(DocumentWindowManager.class);
 
 	private final SimulationRunQueue simulationRunQueue = new SimulationRunQueue(); // this window's simulation runs, newest first
 
@@ -219,6 +243,18 @@ public abstract void resetDocument(VCDocument newDocument);
 private DocumentHistory documentHistory = null; // null until the window is shown, and for documents without undo
 private HistoryRecorder historyRecorder = null;
 
+// recovery versions (RecoveryStore): written on save, every few minutes while there are unsaved edits, when undo steps
+// fall off the history, and on closing without saving
+private static final int RECOVERY_INTERVAL_MILLIS = 1000 * Integer.getInteger("vcell.recoveryIntervalSeconds", 5 * 60); // shorter for testing
+private String recoveryWindowId = UUID.randomUUID().toString(); // this window in the store; also names the document until it is saved
+private RecoveryDocument openRecoveryDocument = null; // the document as marked open in the store
+private Timer recoveryTimer = null;
+private int lastRecoveryHash = 0;     // the VCML last written as a recovery version, so an unchanged one isn't written again
+private int lastRecoveryLength = -1;
+private long lastRecoveryMillis = 0;
+private boolean nextResetIsSave = false;
+private VCDocument savedOnClose = null; // what the save before closing saved: closing leaves the window as it was
+
 /**
  * @return what records and restores this kind of document for undo/redo, or null if it has no undo/redo; called once,
  * when the window is shown
@@ -245,6 +281,193 @@ public void startHistory() {
 	this.documentHistory.reset();
 	DocumentEditor documentEditor = this.getDocumentEditor();
 	if (null != documentEditor) documentEditor.addEditGestureListener(this.historyRecorder::gestureEnded);
+	this.startRecovery();
+}
+
+/**
+ * @return which document recovery versions of this window belong to: its version branch once saved, else an id of the
+ * window's own; null for documents without recovery versions
+ */
+public RecoveryDocument recoveryDocument() {
+	if (null == this.documentHistory) return null;
+	return this.recoveryDocumentOf(this.getVCDocument());
+}
+
+private RecoveryDocument recoveryDocumentOf(VCDocument document) {
+	if (null == document) return null;
+	String documentType = switch (document.getDocumentType()) {
+		case BIOMODEL_DOC -> "BioModel";
+		case MATHMODEL_DOC -> "MathModel";
+		default -> null;
+	};
+	if (null == documentType) return null;
+	Version version = document.getVersion();
+	String versionBranch = null == version || null == version.getBranchID() ? null : version.getBranchID().toString();
+	return RecoveryDocument.of(documentType, document.getName(), versionBranch, this.recoveryWindowId);
+}
+
+private void startRecovery() {
+	RecoveryDocument recoveryDocument = this.recoveryDocument();
+	if (null == recoveryDocument) return;
+	this.followRecoveryDocument(recoveryDocument);
+	this.documentHistory.setOverflowListener(this::undoStepOverflowed);
+	this.recoveryTimer = new Timer(RECOVERY_INTERVAL_MILLIS, event -> this.autosaveRecoveryVersion());
+	this.recoveryTimer.start();
+}
+
+// marks the document open in the store, moving the mark if the document's key changed (its first save)
+private void followRecoveryDocument(RecoveryDocument recoveryDocument) {
+	RecoveryDocument previous = this.openRecoveryDocument;
+	if (null != previous && previous.equals(recoveryDocument)) return;
+	this.openRecoveryDocument = recoveryDocument;
+	RecoveryStore recoveryStore = RecoveryStore.shared();
+	recoveryStore.afterWrites(() -> {
+		if (null != previous && !previous.key().equals(recoveryDocument.key())) recoveryStore.markClosed(previous);
+		recoveryStore.markOpen(recoveryDocument);
+	});
+}
+
+private void writeRecoveryVersion(String vcml, RecoveryReason reason, String label) {
+	this.writeRecoveryVersion(this.recoveryDocument(), vcml, reason, label);
+}
+
+private void writeRecoveryVersion(RecoveryDocument recoveryDocument, String vcml, RecoveryReason reason, String label) {
+	if (null == recoveryDocument || null == vcml) return;
+	this.followRecoveryDocument(recoveryDocument);
+	this.lastRecoveryHash = vcml.hashCode();
+	this.lastRecoveryLength = vcml.length();
+	this.lastRecoveryMillis = System.currentTimeMillis();
+	RecoveryStore.shared().writeLater(recoveryDocument, vcml, reason, label);
+}
+
+private boolean isLastRecoveryVersion(String vcml) {
+	return vcml.length() == this.lastRecoveryLength && vcml.hashCode() == this.lastRecoveryHash;
+}
+
+// every few minutes: the unsaved edits, unless nothing changed since the last recovery version
+private void autosaveRecoveryVersion() {
+	if (null == this.documentHistory || this.documentHistory.isRestoring() || ClientTaskDispatcher.hasOutstandingTasks()) return;
+	this.documentHistory.record();
+	if (!this.documentHistory.hasEditsSinceReset()) return;
+	String vcml = this.documentHistory.currentVcml();
+	if (null == vcml || this.isLastRecoveryVersion(vcml)) return;
+	this.writeRecoveryVersion(vcml, RecoveryReason.AUTOSAVE, this.documentHistory.undoLabel());
+}
+
+// an undo step fell off the history: keep it on disk, at most once per autosave interval
+private void undoStepOverflowed(String label, Supplier<String> vcml) {
+	if (System.currentTimeMillis() - this.lastRecoveryMillis < RECOVERY_INTERVAL_MILLIS) return;
+	this.writeRecoveryVersion(vcml.get(), RecoveryReason.UNDO_OVERFLOW, label);
+}
+
+/**
+ * Carries on for the window a crash left behind: its recovered document keeps one history, a never-saved one included,
+ * and is no longer offered once this window has it open. Called before the window is shown.
+ * @param recoveredVersion the version this window opens with
+ */
+public void continueRecoveryOf(RecoveryVersion recoveredVersion) {
+	this.recoveryWindowId = recoveredVersion.windowId();
+}
+
+/** @return whether this window's document has a Version History: BioModels and MathModels do, geometries don't */
+public boolean hasVersionHistory() {
+	return null != this.recoveryDocument();
+}
+
+/**
+ * Shows the document's Version History: its versions saved to the database and its recovery versions. Lists them in
+ * the background, after any recovery version still being written.
+ */
+public void showVersionHistory() {
+	VCDocument document = this.getVCDocument();
+	RecoveryDocument recoveryDocument = this.recoveryDocument();
+	final String entriesKey = "versionHistoryEntries";
+	final String noteKey = "versionHistoryNote";
+	AsynchClientTask listTask = new AsynchClientTask("Listing versions", AsynchClientTask.TASKTYPE_NONSWING_BLOCKING) {
+		@Override
+		public void run(Hashtable<String, Object> hashTable) throws Exception {
+			List<VersionHistoryDialog.Entry> entries = new ArrayList<>();
+			if (null != recoveryDocument) {
+				CountDownLatch written = new CountDownLatch(1);
+				RecoveryStore.shared().afterWrites(written::countDown);
+				written.await(30, TimeUnit.SECONDS);
+				for (RecoveryVersion version : RecoveryStore.shared().versions(recoveryDocument.key())) {
+					entries.add(VersionHistoryDialog.Entry.of(version));
+				}
+			}
+			Version version = document.getVersion();
+			String note = null == version || null == version.getBranchID()
+					? "This model has not been saved to the VCell database."
+					: DocumentWindowManager.this.addSavedVersions(entries, version);
+			if (null != note) hashTable.put(noteKey, note);
+			hashTable.put(entriesKey, entries);
+		}
+	};
+	AsynchClientTask showTask = new AsynchClientTask("Showing versions", AsynchClientTask.TASKTYPE_SWING_BLOCKING) {
+		@Override
+		@SuppressWarnings("unchecked")
+		public void run(Hashtable<String, Object> hashTable) {
+			List<VersionHistoryDialog.Entry> entries =
+					(List<VersionHistoryDialog.Entry>) hashTable.get(entriesKey);
+			ClientRequestManager requestManager = (ClientRequestManager) DocumentWindowManager.this.getRequestManager();
+			VersionHistoryDialog dialog = new VersionHistoryDialog(
+					LWNamespace.findLWOwner(DocumentWindowManager.this.getComponent()), document.getName(), entries,
+					entry -> requestManager.openVersion(entry, DocumentWindowManager.this),
+					entry -> requestManager.compareVersionWithWindow(entry, DocumentWindowManager.this),
+					(String) hashTable.get(noteKey));
+			dialog.setVisible(true);
+		}
+	};
+	ClientTaskDispatcher.dispatch(this.getComponent(), new Hashtable<>(), new AsynchClientTask[] {listTask, showTask});
+}
+
+// adds the database's versions of this document to entries (version: the one in this window); returns why they could
+// not be listed, or null
+private String addSavedVersions(List<VersionHistoryDialog.Entry> entries,
+		Version version) {
+	try {
+		for (VCDocumentInfo savedVersion : this.savedVersionsOf(version.getBranchID())) {
+			boolean inThisWindow = savedVersion.getVersion().getVersionKey().equals(version.getVersionKey());
+			entries.add(VersionHistoryDialog.Entry.of(savedVersion, inThisWindow));
+		}
+		return null;
+	} catch (RuntimeException | DataAccessException notListed) {
+		lg.warn("could not list the saved versions", notListed);
+		return null == notListed.getMessage() ? "The saved versions could not be listed."
+				: "The saved versions could not be listed: " + notListed.getMessage();
+	}
+}
+
+// the database's versions of this document: those sharing its version branch
+private List<VCDocumentInfo> savedVersionsOf(BigDecimal versionBranch) throws DataAccessException {
+	DocumentManager documentManager = this.getRequestManager().getDocumentManager();
+	VCDocumentInfo[] candidates = switch (this.getVCDocument().getDocumentType()) {
+		case BIOMODEL_DOC -> documentManager.getBioModelInfos();
+		case MATHMODEL_DOC -> documentManager.getMathModelInfos();
+		default -> new VCDocumentInfo[0];
+	};
+	List<VCDocumentInfo> savedVersions = new ArrayList<>();
+	for (VCDocumentInfo candidate : candidates) {
+		if (null == candidate || null == candidate.getVersion()) continue;
+		if (!versionBranch.equals(candidate.getVersion().getBranchID())) continue;
+		savedVersions.add(candidate);
+	}
+	return savedVersions;
+}
+
+/** Puts the document a save returned into this window; its recovery version is marked as saved. */
+public void resetToSaved(VCDocument savedDocument) {
+	this.nextResetIsSave = true;
+	try {
+		this.resetDocument(savedDocument);
+	} finally {
+		this.nextResetIsSave = false;
+	}
+}
+
+/** Says that the document was saved in order to close this window, which keeps showing it as it was until it closes. */
+public void noteSavedOnClose(VCDocument savedDocument) {
+	this.savedOnClose = savedDocument;
 }
 
 /** Reads a history step's VCML back into a document; runs off the Swing event thread. */
@@ -295,7 +518,35 @@ protected void dispatchHistoryRestore(String vcml, HistoryDocumentReader reader,
 public void disposeHistory() {
 	if (null == this.documentHistory) return;
 	this.historyRecorder.stop();
+	this.closeRecovery();
 	this.documentHistory.dispose();
+}
+
+// keeps what was saved, or the edits when closing without saving, as a recovery version, then marks the document closed
+private void closeRecovery() {
+	if (null == this.recoveryTimer) return;
+	this.recoveryTimer.stop();
+	if (!this.documentHistory.isRestoring()) this.documentHistory.record();
+	if (null != this.savedOnClose) {
+		this.writeRecoveryVersion(this.recoveryDocumentOf(this.savedOnClose), DocumentWindowManager.vcmlOf(this.savedOnClose),
+				RecoveryReason.SAVED, this.documentHistory.undoLabel());
+	} else if (this.documentHistory.hasEditsSinceReset()) {
+		this.writeRecoveryVersion(this.documentHistory.currentVcml(), RecoveryReason.CLOSED_UNSAVED, this.documentHistory.undoLabel());
+	}
+	RecoveryDocument closedDocument = this.openRecoveryDocument;
+	if (null != closedDocument) RecoveryStore.shared().afterWrites(() -> RecoveryStore.shared().markClosed(closedDocument));
+	this.openRecoveryDocument = null;
+}
+
+private static String vcmlOf(VCDocument document) {
+	try {
+		if (document instanceof BioModel bioModel) return XmlHelper.bioModelToXML(bioModel, true);
+		if (document instanceof MathModel mathModel) return XmlHelper.mathModelToXML(mathModel);
+		return null;
+	} catch (XmlParseException | RuntimeException notWritable) {
+		lg.warn("could not write the saved document as a recovery version", notWritable);
+		return null;
+	}
 }
 
 /**
@@ -305,7 +556,16 @@ public void disposeHistory() {
 protected void resetHistory() {
 	if (null == this.documentHistory) return;
 	this.historyRecorder.stop();
+	boolean saved = this.nextResetIsSave;
+	this.nextResetIsSave = false;
+	boolean edited = this.documentHistory.hasEditsSinceReset();
+	// replaced from outside (Revert, a change of units, ...): keep the edits being replaced
+	if (edited && !saved) this.writeRecoveryVersion(this.documentHistory.currentVcml(), RecoveryReason.REPLACED, this.documentHistory.undoLabel());
+	String lastLabel = this.documentHistory.undoLabel();
 	this.documentHistory.reset();
+	// saved: keep what was saved, as it now is (with the keys of its new version). Unedited too: a recovered model saved
+	// at once is no longer unsaved work, which its newest recovery version has to say
+	if (saved) this.writeRecoveryVersion(this.documentHistory.currentVcml(), RecoveryReason.SAVED, lastLabel);
 }
 
 /** Undoes the last edit; while a table cell is being edited, cancels that edit instead. */
