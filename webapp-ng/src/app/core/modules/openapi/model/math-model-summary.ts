@@ -21,5 +21,9 @@ export interface MathModelSummary {
     softwareVersion?: string;
     publicationInfos?: Array<PublicationInfoRep>;
     annotatedFunctions?: string;
+    /**
+     * The version\'s name; null when it has none. Set and changed with /api/v2/mathmodels/{mathModelId}/version-name.
+     */
+    givenName?: string;
 }
 

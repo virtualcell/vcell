@@ -97,9 +97,11 @@ Class | Method | HTTP request | Description
 *AdminResourceApi* | [**get_usage**](docs/AdminResourceApi.md#get_usage) | **GET** /api/v1/admin/usage | Get usage summary
 *BioModelsApi* | [**get_bio_model_access**](docs/BioModelsApi.md#get_bio_model_access) | **GET** /api/v2/biomodels/{bioModelId}/access | Get who may read a BioModel
 *BioModelsApi* | [**get_bio_model_curation_status**](docs/BioModelsApi.md#get_bio_model_curation_status) | **GET** /api/v2/biomodels/{bioModelId}/curation-status | Get a BioModel&#39;s curation state
+*BioModelsApi* | [**get_bio_model_version_name**](docs/BioModelsApi.md#get_bio_model_version_name) | **GET** /api/v2/biomodels/{bioModelId}/version-name | Get a BioModel version&#39;s name
 *BioModelsApi* | [**list_bio_model_geometries**](docs/BioModelsApi.md#list_bio_model_geometries) | **GET** /api/v2/biomodels/{bioModelId}/geometries | List a BioModel&#39;s geometries
 *BioModelsApi* | [**replace_bio_model_access**](docs/BioModelsApi.md#replace_bio_model_access) | **PUT** /api/v2/biomodels/{bioModelId}/access | Set who may read a BioModel
 *BioModelsApi* | [**replace_bio_model_curation_status**](docs/BioModelsApi.md#replace_bio_model_curation_status) | **PUT** /api/v2/biomodels/{bioModelId}/curation-status | Set a BioModel&#39;s curation state
+*BioModelsApi* | [**replace_bio_model_version_name**](docs/BioModelsApi.md#replace_bio_model_version_name) | **PUT** /api/v2/biomodels/{bioModelId}/version-name | Name, rename or unname a BioModel version
 *BioModelResourceApi* | [**delete_bio_model**](docs/BioModelResourceApi.md#delete_bio_model) | **DELETE** /api/v1/bioModel/{bioModelID} | Delete the BioModel from VCell&#39;s database.
 *BioModelResourceApi* | [**get_bio_model**](docs/BioModelResourceApi.md#get_bio_model) | **GET** /api/v1/bioModel/{bioModelID} | Get BioModel.
 *BioModelResourceApi* | [**get_bio_model_summaries**](docs/BioModelResourceApi.md#get_bio_model_summaries) | **GET** /api/v1/bioModel/summaries | Return BioModel summaries.
@@ -152,9 +154,11 @@ Class | Method | HTTP request | Description
 *ImagesApi* | [**replace_image_access**](docs/ImagesApi.md#replace_image_access) | **PUT** /api/v2/images/{imageId}/access | Set who may read an image
 *MathModelsApi* | [**get_math_model_access**](docs/MathModelsApi.md#get_math_model_access) | **GET** /api/v2/mathmodels/{mathModelId}/access | Get who may read a MathModel
 *MathModelsApi* | [**get_math_model_curation_status**](docs/MathModelsApi.md#get_math_model_curation_status) | **GET** /api/v2/mathmodels/{mathModelId}/curation-status | Get a MathModel&#39;s curation state
+*MathModelsApi* | [**get_math_model_version_name**](docs/MathModelsApi.md#get_math_model_version_name) | **GET** /api/v2/mathmodels/{mathModelId}/version-name | Get a MathModel version&#39;s name
 *MathModelsApi* | [**list_math_model_geometries**](docs/MathModelsApi.md#list_math_model_geometries) | **GET** /api/v2/mathmodels/{mathModelId}/geometries | List a MathModel&#39;s geometries
 *MathModelsApi* | [**replace_math_model_access**](docs/MathModelsApi.md#replace_math_model_access) | **PUT** /api/v2/mathmodels/{mathModelId}/access | Set who may read a MathModel
 *MathModelsApi* | [**replace_math_model_curation_status**](docs/MathModelsApi.md#replace_math_model_curation_status) | **PUT** /api/v2/mathmodels/{mathModelId}/curation-status | Set a MathModel&#39;s curation state
+*MathModelsApi* | [**replace_math_model_version_name**](docs/MathModelsApi.md#replace_math_model_version_name) | **PUT** /api/v2/mathmodels/{mathModelId}/version-name | Name, rename or unname a MathModel version
 *MathModelResourceApi* | [**delete_math_model**](docs/MathModelResourceApi.md#delete_math_model) | **DELETE** /api/v1/mathModel/{id} | 
 *MathModelResourceApi* | [**get_summaries**](docs/MathModelResourceApi.md#get_summaries) | **GET** /api/v1/mathModel/summaries | 
 *MathModelResourceApi* | [**get_summary**](docs/MathModelResourceApi.md#get_summary) | **GET** /api/v1/mathModel/summary/{id} | 
@@ -474,6 +478,7 @@ Class | Method | HTTP request | Description
  - [Vcellopt](docs/Vcellopt.md)
  - [VcelloptStatus](docs/VcelloptStatus.md)
  - [VersionInfo](docs/VersionInfo.md)
+ - [VersionName](docs/VersionName.md)
  - [VersionRep](docs/VersionRep.md)
  - [VolumeCurveSelection](docs/VolumeCurveSelection.md)
  - [VolumeExportRequest](docs/VolumeExportRequest.md)

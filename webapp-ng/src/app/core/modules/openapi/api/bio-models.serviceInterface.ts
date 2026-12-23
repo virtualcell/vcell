@@ -17,6 +17,7 @@ import { CurationStatus } from '../model/models';
 import { DocumentAccess } from '../model/models';
 import { DocumentGeometries } from '../model/models';
 import { Problem } from '../model/models';
+import { VersionName } from '../model/models';
 
 
 import { Configuration }                                     from '../configuration';
@@ -42,6 +43,13 @@ export interface BioModelsServiceInterface {
     getBioModelCurationStatus(bioModelId: string, extraHttpRequestParams?: any): Observable<CurationStatus>;
 
     /**
+     * Get a BioModel version\&#39;s name
+     * Returns the name of this BioModel version. A version with a name is an Official version, one its owner chose to keep. One without has no \&#39;name\&#39; in the response: it is a Backup version, saved along the way, or was saved before versions could have names (before VCell 8.4) and counts as Official too. Readable by whoever can read the version: its owner, administrators, members of the group it is shared with, and anyone, without signing in, when it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a BioModel that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
+     * @param bioModelId The BioModel version.
+     */
+    getBioModelVersionName(bioModelId: string, extraHttpRequestParams?: any): Observable<VersionName>;
+
+    /**
      * List a BioModel\&#39;s geometries
      * Returns the spatial geometry of each application of this BioModel version, in the document\&#39;s order: the application\&#39;s name, the geometry\&#39;s id and name, and its dimension (1 to 3). Applications without a spatial geometry are not listed, so a BioModel with none gives an empty list. Readable by whoever can read the version: its owner, administrators, members of the group it is shared with, and anyone, without signing in, when it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a BioModel that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
      * @param bioModelId The BioModel version.
@@ -64,5 +72,13 @@ export interface BioModelsServiceInterface {
      * @param curationStatus 
      */
     replaceBioModelCurationStatus(bioModelId: string, curationStatus: CurationStatus, extraHttpRequestParams?: any): Observable<CurationStatus>;
+
+    /**
+     * Name, rename or unname a BioModel version
+     * Sets the name of this BioModel version, or removes it when the request has no \&#39;name\&#39;, making it a Backup version (one saved before VCell 8.4 counts as Official even without a name). Only the name changes: the version\&#39;s content and id stay as they are, so this is not a save. Sending the name the version already has changes nothing and answers 200. A name is 1 to 255 characters (UTF-16 code units), not blank, with no control characters; it is stored as sent. An archived or published version, and one saved before 2005, cannot change its name: 409 (version-name-locked). Only the owner may call this: a caller who can read the version but does not own it, administrators included, gets 403 (forbidden); one who cannot read it gets 404 (not-found). Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
+     * @param bioModelId The BioModel version.
+     * @param versionName 
+     */
+    replaceBioModelVersionName(bioModelId: string, versionName: VersionName, extraHttpRequestParams?: any): Observable<VersionName>;
 
 }

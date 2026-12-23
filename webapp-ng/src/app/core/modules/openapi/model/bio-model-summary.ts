@@ -19,5 +19,9 @@ export interface BioModelSummary {
     summary?: BioModelChildSummary;
     publicationInformation?: Array<PublicationInfoRep>;
     vCellSoftwareVersion?: string;
+    /**
+     * The version\'s name; null when it has none. Set and changed with /api/v2/biomodels/{bioModelId}/version-name.
+     */
+    givenName?: string;
 }
 

@@ -40,7 +40,8 @@ import com.fasterxml.jackson.annotation.JsonPropertyOrder;
   BioModelSummary.JSON_PROPERTY_VERSION,
   BioModelSummary.JSON_PROPERTY_SUMMARY,
   BioModelSummary.JSON_PROPERTY_PUBLICATION_INFORMATION,
-  BioModelSummary.JSON_PROPERTY_V_CELL_SOFTWARE_VERSION
+  BioModelSummary.JSON_PROPERTY_V_CELL_SOFTWARE_VERSION,
+  BioModelSummary.JSON_PROPERTY_GIVEN_NAME
 })
 @javax.annotation.Generated(value = "org.openapitools.codegen.languages.JavaClientCodegen")
 public class BioModelSummary {
@@ -55,6 +56,9 @@ public class BioModelSummary {
 
   public static final String JSON_PROPERTY_V_CELL_SOFTWARE_VERSION = "vCellSoftwareVersion";
   private String vCellSoftwareVersion;
+
+  public static final String JSON_PROPERTY_GIVEN_NAME = "givenName";
+  private String givenName;
 
   public BioModelSummary() { 
   }
@@ -167,6 +171,31 @@ public class BioModelSummary {
   }
 
 
+  public BioModelSummary givenName(String givenName) {
+    this.givenName = givenName;
+    return this;
+  }
+
+   /**
+   * The version&#39;s name; null when it has none. Set and changed with /api/v2/biomodels/{bioModelId}/version-name.
+   * @return givenName
+  **/
+  @javax.annotation.Nullable
+  @JsonProperty(JSON_PROPERTY_GIVEN_NAME)
+  @JsonInclude(value = JsonInclude.Include.USE_DEFAULTS)
+
+  public String getGivenName() {
+    return givenName;
+  }
+
+
+  @JsonProperty(JSON_PROPERTY_GIVEN_NAME)
+  @JsonInclude(value = JsonInclude.Include.USE_DEFAULTS)
+  public void setGivenName(String givenName) {
+    this.givenName = givenName;
+  }
+
+
   /**
    * Return true if this BioModelSummary object is equal to o.
    */
@@ -182,12 +211,13 @@ public class BioModelSummary {
     return Objects.equals(this.version, bioModelSummary.version) &&
         Objects.equals(this.summary, bioModelSummary.summary) &&
         Objects.equals(this.publicationInformation, bioModelSummary.publicationInformation) &&
-        Objects.equals(this.vCellSoftwareVersion, bioModelSummary.vCellSoftwareVersion);
+        Objects.equals(this.vCellSoftwareVersion, bioModelSummary.vCellSoftwareVersion) &&
+        Objects.equals(this.givenName, bioModelSummary.givenName);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(version, summary, publicationInformation, vCellSoftwareVersion);
+    return Objects.hash(version, summary, publicationInformation, vCellSoftwareVersion, givenName);
   }
 
   @Override
@@ -198,6 +228,7 @@ public class BioModelSummary {
     sb.append("    summary: ").append(toIndentedString(summary)).append("\n");
     sb.append("    publicationInformation: ").append(toIndentedString(publicationInformation)).append("\n");
     sb.append("    vCellSoftwareVersion: ").append(toIndentedString(vCellSoftwareVersion)).append("\n");
+    sb.append("    givenName: ").append(toIndentedString(givenName)).append("\n");
     sb.append("}");
     return sb.toString();
   }
@@ -268,6 +299,11 @@ public class BioModelSummary {
     // add `vCellSoftwareVersion` to the URL query string
     if (getvCellSoftwareVersion() != null) {
       joiner.add(String.format("%svCellSoftwareVersion%s=%s", prefix, suffix, URLEncoder.encode(String.valueOf(getvCellSoftwareVersion()), StandardCharsets.UTF_8).replaceAll("\\+", "%20")));
+    }
+
+    // add `givenName` to the URL query string
+    if (getGivenName() != null) {
+      joiner.add(String.format("%sgivenName%s=%s", prefix, suffix, URLEncoder.encode(String.valueOf(getGivenName()), StandardCharsets.UTF_8).replaceAll("\\+", "%20")));
     }
 
     return joiner.toString();

@@ -291,6 +291,7 @@ model/vc-simulation-identifier.ts
 model/vcellopt-status.ts
 model/vcellopt.ts
 model/version-info.ts
+model/version-name.ts
 model/version-rep.ts
 model/volume-curve-selection.ts
 model/volume-export-request.ts
