@@ -33,6 +33,8 @@ import org.vcell.util.VCellThreadChecker;
 import org.vcell.util.document.VCDocument;
 
 import javax.swing.*;
+import java.awt.Desktop;
+import java.awt.desktop.QuitResponse;
 import java.util.Hashtable;
 /**
  * Insert the type's description here.
@@ -196,6 +198,42 @@ private void setStatusUpdater(StatusUpdater newStatusUpdater) {
 	statusUpdater = newStatusUpdater;
 }
 
+/**
+ * On macOS, Cmd-Q, the app menu's Quit VCell and the Dock's Quit would otherwise just end the JVM: route them through
+ * the normal exit instead, with its checks (unsaved changes, ...), so that cancelling there keeps VCell running.
+ * Other platforms have no such handler and behave as before.
+ */
+private void registerQuitHandler() {
+	if (!Desktop.isDesktopSupported()) return;
+	Desktop desktop = Desktop.getDesktop();
+	if (!desktop.isSupported(Desktop.Action.APP_QUIT_HANDLER)) return;
+	desktop.setQuitHandler((quitEvent, quitResponse) -> {
+		if (SwingUtilities.isEventDispatchThread()) {
+			this.quitFromSystem(quitResponse);
+			return;
+		}
+		SwingUtilities.invokeLater(() -> this.quitFromSystem(quitResponse));
+	});
+}
+
+/**
+ * A quit asked for by the system (see {@link #registerQuitHandler()}). The quit is cancelled unless the normal exit goes
+ * ahead; when it does, the exit ends the JVM itself (at once, or once outstanding tasks end), so the response is left
+ * pending until then, as a system log-out expects.
+ */
+private void quitFromSystem(QuitResponse quitResponse) {
+	if (!(this.getRequestManager() instanceof ClientRequestManager clientRequestManager)) {
+		quitResponse.performQuit();
+		return;
+	}
+	boolean exiting = false;
+	try {
+		exiting = clientRequestManager.exitApplication(false);
+	} finally {
+		if (!exiting) quitResponse.cancelQuit();
+	}
+}
+
 public void startClient(final VCDocument startupDoc, final ClientServerInfo clientServerInfo) {
 	VCellLookAndFeel.initializeVCellLookAndFeel();
 	// when login cannot open a browser, its window offers to report that to VCell
@@ -212,6 +250,7 @@ public void startClient(final VCDocument startupDoc, final ClientServerInfo clie
 			VCellClient.this.setRequestManager(new ClientRequestManager(VCellClient.this));
 			VCellClient.this.setMdiManager(new ClientMDIManager(VCellClient.this.getRequestManager()));
 			VCellClient.setInstance(VCellClient.this);
+			VCellClient.this.registerQuitHandler();
 			// start auxilliary stuff
 			VCellClient.this.startStatusThreads();
 			// a model to open at startup; without one, VCell starts at the welcome window

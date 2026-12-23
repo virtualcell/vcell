@@ -2905,14 +2905,20 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 		}
 	}
 
-	public void exitApplication(boolean loggingOut) {
+	/**
+	 * Closes every window, running the checks (unsaved changes, ...), then exits: at once with no client task
+	 * outstanding, else once the last one ends.
+	 * @return false when the user cancelled in the checks and VCell keeps running; true when the exit goes ahead
+	 * (it returns only while outstanding tasks hold the exit back)
+	 */
+	public boolean exitApplication(boolean loggingOut) {
 		try (VCellThreadChecker.SuppressIntensive si = new VCellThreadChecker.SuppressIntensive()) {
 			if (!bExiting) {
 				// close all windows - this will run checks
 				boolean closedAllWindows = closeAllWindows(true);
 				if (!closedAllWindows) {
 					// user bailed out at some point, we're not gonna exit
-					return;
+					return false;
 				}
 				this.setBExiting(true); // no bringing back the welcome window as the remaining windows close
 			}
@@ -2932,6 +2938,7 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 				System.exit(0);
 			}
 			new Timer(1000, evt -> checkTasksDone()).start();
+			return true;
 		}
 	}
 
