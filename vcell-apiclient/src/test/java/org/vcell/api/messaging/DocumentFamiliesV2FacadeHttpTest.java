@@ -37,6 +37,8 @@ public class DocumentFamiliesV2FacadeHttpTest {
     private HttpServer server;
     /** "METHOD path?query [If-Match]" per request. */
     private final List<String> requests = new CopyOnWriteArrayList<>();
+    /** "METHOD path body" per version-name request: with no name the body must be {}, not nothing. */
+    private final List<String> nameRequests = new CopyOnWriteArrayList<>();
     private final DocumentFamiliesV2FacadeTest.FakeSummaries summaries = new DocumentFamiliesV2FacadeTest.FakeSummaries();
 
     private static final String TAG = "\"0123456789abcdef0123456789abcdef\"";
@@ -49,7 +51,10 @@ public class DocumentFamiliesV2FacadeHttpTest {
             String key = exchange.getRequestMethod() + " " + exchange.getRequestURI().getPath() + (query == null ? "" : "?" + query);
             String ifMatch = exchange.getRequestHeaders().getFirst("If-Match");
             requests.add(key + (ifMatch == null ? "" : " If-Match=" + ifMatch));
-            exchange.getRequestBody().readAllBytes();
+            String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            if (key.endsWith("/version-name")) {
+                nameRequests.add(key + " " + body);
+            }
             Object[] answer = answers.getOrDefault(key, new Object[]{404,
                     "{\"type\":\"about:blank\",\"title\":\"Not Found\",\"status\":404}"});
             int status = (Integer) answer[0];
@@ -132,6 +137,18 @@ public class DocumentFamiliesV2FacadeHttpTest {
         assertEquals(new KeyValue("513"), r.getGeometryKey());
         assertEquals(List.of("PUT /api/v2/mathmodels/301/curation-status",
                 "GET /api/v2/mathmodels/301/geometries"), requests);
+    }
+
+    @Test
+    public void aVersionNameUsesItsPath() throws Exception {
+        DocumentFamiliesV2Facade facade = this.facade(Map.of(
+                "PUT /api/v2/biomodels/201/version-name", new Object[]{200, "{\"name\":\"Figure 3\"}"},
+                "PUT /api/v2/mathmodels/301/version-name", new Object[]{200, "{}"}));
+        facade.nameVersion(VersionableType.BioModelMetaData, new KeyValue("201"), "Figure 3");
+        facade.nameVersion(VersionableType.MathModelMetaData, new KeyValue("301"), null);
+        assertEquals(List.of("PUT /api/v2/biomodels/201/version-name {\"name\":\"Figure 3\"}",
+                "PUT /api/v2/mathmodels/301/version-name {}"), this.nameRequests);
+        assertEquals(List.of("readSummary 201", "readSummary 301"), this.summaries.calls);
     }
 
     @Test

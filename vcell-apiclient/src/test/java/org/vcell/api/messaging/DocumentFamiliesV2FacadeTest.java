@@ -27,6 +27,7 @@ import org.vcell.api.dto.documents.DocumentGeometry;
 import org.vcell.api.dto.documents.ReferencingDocument;
 import org.vcell.api.dto.documents.ReferencingDocumentPage;
 import org.vcell.api.dto.documents.SharedUser;
+import org.vcell.api.dto.documents.VersionName;
 import org.vcell.api.mapping.documents.ReferencingDocumentMapper;
 import org.vcell.restclient.ApiException;
 import org.vcell.util.DataAccessException;
@@ -99,6 +100,7 @@ public class DocumentFamiliesV2FacadeTest {
         final List<DocumentAccess> writtenBodies = new ArrayList<>();
         final List<String> writtenIfMatch = new ArrayList<>();
         final Deque<Object> curationWrites = new ArrayDeque<>();
+        final Deque<Object> nameWrites = new ArrayDeque<>();
         final Deque<Object> referencePages = new ArrayDeque<>();
         final List<String> referenceCursors = new ArrayList<>();
         final Deque<Object> geometries = new ArrayDeque<>();
@@ -121,6 +123,12 @@ public class DocumentFamiliesV2FacadeTest {
         public CurationStatus replaceCurationStatus(VersionableType type, String id, CurationStatus status) throws ApiException {
             calls.add("PUT curation-status " + id + " " + status.state().value());
             return answer(curationWrites, CurationStatus.class);
+        }
+
+        @Override
+        public VersionName replaceVersionName(VersionableType type, String id, VersionName versionName) throws ApiException {
+            calls.add("PUT version-name " + id + " " + versionName.name());
+            return answer(nameWrites, VersionName.class);
         }
 
         @Override
@@ -511,6 +519,42 @@ public class DocumentFamiliesV2FacadeTest {
         assertTrue(e.getMessage().contains("may or may not"), e.getMessage());
         assertEquals(List.of(), summaries.calls);
         assertEquals(List.of("PUT curation-status 201 archived"), v2.work());
+    }
+
+    // ------------------------------------------------------------------ version names
+
+    @Test
+    public void namingIsAPutOfTheNameThenTheSummary() throws Exception {
+        v2.nameWrites.add(new VersionName("Figure 3"));
+        VCDocumentInfo answered = this.facade().nameVersion(VersionableType.BioModelMetaData, BM_KEY, "Figure 3");
+        assertEquals(List.of("PUT version-name 201 Figure 3"), v2.work());
+        assertEquals(List.of("readSummary 201"), summaries.calls);
+        assertSame(summaries.summary, answered);
+    }
+
+    @Test
+    public void removingANameSendsNoName() throws Exception {
+        v2.nameWrites.add(new VersionName(null));
+        this.facade().nameVersion(VersionableType.MathModelMetaData, MM_KEY, null);
+        assertEquals(List.of("PUT version-name 301 null"), v2.work());
+    }
+
+    @Test
+    public void aRefusedNameShowsTheProblem() {
+        v2.nameWrites.add(problem(409, "version-name-locked", "BioModel 201 is archived, so its name cannot change."));
+        DataAccessException e = assertThrows(DataAccessException.class,
+                () -> this.facade().nameVersion(VersionableType.BioModelMetaData, BM_KEY, "Figure 3"));
+        assertTrue(e.getMessage().contains("is archived"), e.getMessage());
+        assertEquals(List.of(), summaries.calls);
+    }
+
+    @Test
+    public void anAmbiguousNamingFailureIsReported() {
+        v2.nameWrites.add(problem(502, "internal-error", null));
+        DataAccessException e = assertThrows(DataAccessException.class,
+                () -> this.facade().nameVersion(VersionableType.BioModelMetaData, BM_KEY, "Figure 3"));
+        assertTrue(e.getMessage().contains("may or may not"), e.getMessage());
+        assertEquals(List.of(), summaries.calls);
     }
 
     // ------------------------------------------------------------------ references

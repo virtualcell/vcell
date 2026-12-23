@@ -65,6 +65,11 @@ public VCDocumentInfo curate(CurateSpec curateSpec) throws DataAccessException, 
 	return dbServerImpl.curate(user,curateSpec);
 }
 
+public VCDocumentInfo nameVersion(VersionableType type, KeyValue versionKey, String givenName) throws DataAccessException {
+	// names are set in one place, /api/v2's version-name endpoints (docs/api-v2-database-families-design.md §2.10)
+	throw new DataAccessException("version names are set through /api/v2, not over a local connection");
+}
+
 public UserRegistrationResults userRegistrationOP(UserRegistrationOP userRegistrationOP) throws DataAccessException, ObjectNotFoundException {
 	return dbServerImpl.userRegistrationOP(user,userRegistrationOP);
 }

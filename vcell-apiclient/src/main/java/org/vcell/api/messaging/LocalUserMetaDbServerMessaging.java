@@ -55,7 +55,7 @@ public class LocalUserMetaDbServerMessaging implements UserMetaDbServer {
 	private final UserLoginInfo userLoginInfo;
 	private static Logger lg = LogManager.getLogger(LocalUserMetaDbServerMessaging.class);
 	/**
-	 * Sharing, curation, references and document geometries over /api/v2, with no RPC fallback
+	 * Sharing, curation, version names, references and document geometries over /api/v2, with no RPC fallback
 	 * (docs/api-v2-database-families-design.md §4.1, build step 7; decision of 2026-12-02).
 	 */
 	private final DocumentFamiliesV2Facade documentsV2;
@@ -116,6 +116,11 @@ public TreeMap<SpecialUser.SPECIAL_CLAIM,TreeMap<User,String>> getSpecialUsers()
 public org.vcell.util.document.VCDocumentInfo curate(CurateSpec curateSpec) throws DataAccessException, ObjectNotFoundException {
 	// Archive over /api/v2; Publish is never sent (design §4.1)
 	return documentsV2.curate(curateSpec);
+}
+
+public VCDocumentInfo nameVersion(VersionableType type, KeyValue versionKey, String givenName) throws DataAccessException {
+	// over /api/v2 (PUT …/version-name)
+	return documentsV2.nameVersion(type, versionKey, givenName);
 }
 
 /**
