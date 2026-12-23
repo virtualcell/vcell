@@ -35,6 +35,7 @@ import org.vcell.client.undo.RecoveryDocument;
 import org.vcell.client.undo.RecoveryReason;
 import org.vcell.client.undo.RecoveryStore;
 import org.vcell.client.undo.RecoveryVersion;
+import org.vcell.client.versions.VersionOrder;
 
 import org.vcell.util.DataAccessException;
 import org.vcell.util.document.User;
@@ -42,6 +43,8 @@ import org.vcell.util.document.VCDocument;
 import org.vcell.util.document.VCDocument.VCDocumentType;
 import org.vcell.util.document.VCDocumentInfo;
 import org.vcell.util.document.Version;
+import org.vcell.util.document.VersionFlag;
+import org.vcell.util.document.VersionInfo;
 import org.vcell.util.document.VersionableType;
 import org.vcell.util.importer.PathwayImportPanel.PathwayImportOption;
 
@@ -54,6 +57,8 @@ import cbit.vcell.client.desktop.simulation.SimulationWindow;
 import org.vcell.api.server.ConnectionStatus;
 import cbit.vcell.client.task.AsynchClientTask;
 import cbit.vcell.client.task.ClientTaskDispatcher;
+import cbit.vcell.clientdb.DatabaseEvent;
+import cbit.vcell.clientdb.DatabaseListener;
 import cbit.vcell.clientdb.DocumentManager;
 import cbit.vcell.export.server.ExportSpecs;
 import cbit.vcell.mathmodel.MathModel;
@@ -245,6 +250,8 @@ private HistoryRecorder historyRecorder = null;
 // recovery versions (RecoveryStore): written on save, every few minutes while there are unsaved edits, when undo steps
 // fall off the history, and on closing without saving
 private static final int RECOVERY_INTERVAL_MILLIS = 1000 * Integer.getInteger("vcell.recoveryIntervalSeconds", 5 * 60); // shorter for testing
+private final SavedVersionsFollower savedVersionsFollower = new SavedVersionsFollower();
+private VersionHistoryDialog versionHistoryDialog = null; // the one last opened, if any
 private String recoveryWindowId = UUID.randomUUID().toString(); // this window in the store; also names the document until it is saved
 private RecoveryDocument openRecoveryDocument = null; // the document as marked open in the store
 private Timer recoveryTimer = null;
@@ -281,6 +288,7 @@ public void startHistory() {
 	DocumentEditor documentEditor = this.getDocumentEditor();
 	if (null != documentEditor) documentEditor.addEditGestureListener(this.historyRecorder::gestureEnded);
 	this.startRecovery();
+	this.getRequestManager().getDocumentManager().addDatabaseListener(this.savedVersionsFollower);
 }
 
 /**
@@ -373,51 +381,157 @@ public boolean hasVersionHistory() {
 	return null != this.recoveryDocument();
 }
 
+/** What Version History shows: the model's name, its versions, and what is missing and why (or null). */
+private record ListedVersions(String modelName, List<VersionHistoryDialog.Entry> entries, String note) {}
+
 /**
  * Shows the document's Version History: its versions saved to the database and its recovery versions. Lists them in
- * the background, after any recovery version still being written.
+ * the background, after any recovery version still being written. One already open comes to the front instead.
  */
 public void showVersionHistory() {
+	if (null != this.versionHistoryDialog && this.versionHistoryDialog.isDisplayable()) {
+		this.refreshVersionHistory();
+		this.versionHistoryDialog.toFront();
+		return;
+	}
 	VCDocument document = this.getVCDocument();
 	RecoveryDocument recoveryDocument = this.recoveryDocument();
-	final String entriesKey = "versionHistoryEntries";
-	final String noteKey = "versionHistoryNote";
+	final String listedKey = "listedVersions";
 	AsynchClientTask listTask = new AsynchClientTask("Listing versions", AsynchClientTask.TASKTYPE_NONSWING_BLOCKING) {
 		@Override
 		public void run(Hashtable<String, Object> hashTable) throws Exception {
-			List<VersionHistoryDialog.Entry> entries = new ArrayList<>();
 			if (null != recoveryDocument) {
 				CountDownLatch written = new CountDownLatch(1);
 				RecoveryStore.shared().afterWrites(written::countDown);
 				written.await(30, TimeUnit.SECONDS);
-				for (RecoveryVersion version : RecoveryStore.shared().versions(recoveryDocument.key())) {
-					entries.add(VersionHistoryDialog.Entry.of(version));
-				}
 			}
-			Version version = document.getVersion();
-			String note = null == version || null == version.getBranchID()
-					? "This model has not been saved to the VCell database."
-					: DocumentWindowManager.this.addSavedVersions(entries, version);
-			if (null != note) hashTable.put(noteKey, note);
-			hashTable.put(entriesKey, entries);
+			hashTable.put(listedKey, DocumentWindowManager.this.listVersions(document, recoveryDocument));
 		}
 	};
 	AsynchClientTask showTask = new AsynchClientTask("Showing versions", AsynchClientTask.TASKTYPE_SWING_BLOCKING) {
 		@Override
-		@SuppressWarnings("unchecked")
 		public void run(Hashtable<String, Object> hashTable) {
-			List<VersionHistoryDialog.Entry> entries =
-					(List<VersionHistoryDialog.Entry>) hashTable.get(entriesKey);
+			ListedVersions listed = (ListedVersions) hashTable.get(listedKey);
 			ClientRequestManager requestManager = (ClientRequestManager) DocumentWindowManager.this.getRequestManager();
 			VersionHistoryDialog dialog = new VersionHistoryDialog(
-					LWNamespace.findLWOwner(DocumentWindowManager.this.getComponent()), document.getName(), entries,
+					LWNamespace.findLWOwner(DocumentWindowManager.this.getComponent()), listed.modelName(), listed.entries(),
 					entry -> requestManager.openVersion(entry, DocumentWindowManager.this),
 					entry -> requestManager.compareVersionWithWindow(entry, DocumentWindowManager.this),
-					(String) hashTable.get(noteKey));
+					DocumentWindowManager.this.savedVersionActions(requestManager), listed.note());
+			DocumentWindowManager.this.versionHistoryDialog = dialog;
 			dialog.setVisible(true);
 		}
 	};
 	ClientTaskDispatcher.dispatch(this.getComponent(), new Hashtable<>(), new AsynchClientTask[] {listTask, showTask});
+}
+
+// off the Swing thread: reads the recovery versions' index
+private ListedVersions listVersions(VCDocument document, RecoveryDocument recoveryDocument) {
+	List<VersionHistoryDialog.Entry> entries = new ArrayList<>();
+	if (null != recoveryDocument) {
+		for (RecoveryVersion version : RecoveryStore.shared().versions(recoveryDocument.key())) {
+			entries.add(VersionHistoryDialog.Entry.of(version));
+		}
+	}
+	Version version = document.getVersion();
+	String note = null == version || null == version.getBranchID()
+			? "This model has not been saved to the VCell database."
+			: this.addSavedVersions(entries, version);
+	return new ListedVersions(document.getName(), entries, note);
+}
+
+// lists the versions again in an open Version History, in the background: one was saved, renamed or deleted
+private void refreshVersionHistory() {
+	VersionHistoryDialog dialog = this.versionHistoryDialog;
+	if (null == dialog || !dialog.isDisplayable()) return;
+	VCDocument document = this.getVCDocument();
+	RecoveryDocument recoveryDocument = this.recoveryDocument();
+	RecoveryStore.shared().afterWrites(() -> {
+		ListedVersions listed = this.listVersions(document, recoveryDocument);
+		SwingUtilities.invokeLater(() -> {
+			if (dialog.isDisplayable()) dialog.showVersions(listed.modelName(), listed.entries(), listed.note());
+		});
+	});
+}
+
+/** Follows the database's changes to this model's versions, whichever window made them. */
+private final class SavedVersionsFollower implements DatabaseListener {
+	@Override
+	public void databaseInsert(DatabaseEvent event) {
+		this.follow(event.getNewVersionInfo());
+	}
+
+	@Override
+	public void databaseDelete(DatabaseEvent event) {
+		this.follow(event.getOldVersionInfo());
+	}
+
+	@Override
+	public void databaseUpdate(DatabaseEvent event) {
+		this.follow(event.getNewVersionInfo());
+	}
+
+	@Override
+	public void databaseRefresh(DatabaseEvent event) {
+		DocumentWindowManager.this.savedVersionsChanged();
+	}
+
+	private void follow(VersionInfo changed) {
+		Version version = DocumentWindowManager.this.getVCDocument().getVersion();
+		if (null == version || null == version.getBranchID() || null == changed) return;
+		if (version.getBranchID().equals(changed.getVersion().getBranchID())) DocumentWindowManager.this.savedVersionsChanged();
+	}
+}
+
+// Latest may have moved, or the version's name changed
+private void savedVersionsChanged() {
+	((ClientRequestManager) this.getRequestManager()).updateTitle(this);
+	this.refreshVersionHistory();
+}
+
+/**
+ * Which saved version the window's edits are based on, for its title: "Latest" when it is the newest of its model's
+ * versions (by key), else its name in quotes, else null (it has no name; the title shows its date). From the cached
+ * version lists: a title needn't wait for the server.
+ */
+public String baseVersionLabel() {
+	Version version = this.getVCDocument().getVersion();
+	if (null == version || null == version.getBranchID()) return null;
+	try {
+		List<VCDocumentInfo> savedVersions = this.savedVersionsOf(version.getBranchID());
+		for (VCDocumentInfo savedVersion : savedVersions) {
+			if (!savedVersion.getVersion().getVersionKey().equals(version.getVersionKey())) continue;
+			if (savedVersion == VersionOrder.newestOf(savedVersions)) return "Latest";
+			String givenName = savedVersion.getGivenName();
+			return null == givenName ? null : "\u201C" + givenName + "\u201D";
+		}
+		return null;
+	} catch (RuntimeException | DataAccessException notListed) {
+		return null;
+	}
+}
+
+// Version History's rename and Delete, for the user's own versions that are neither archived nor published
+private VersionHistoryDialog.SavedVersionActions savedVersionActions(ClientRequestManager requestManager) {
+	return new VersionHistoryDialog.SavedVersionActions() {
+		@Override
+		public boolean canChange(VCDocumentInfo saved) {
+			Version version = saved.getVersion();
+			User user = requestManager.getDocumentManager().getUser();
+			if (null == user || !version.getOwner().compareEqual(user)) return false;
+			return version.getFlag().compareEqual(VersionFlag.Current);
+		}
+
+		@Override
+		public void rename(VCDocumentInfo saved, String name) {
+			requestManager.renameVersion(saved, name, DocumentWindowManager.this);
+		}
+
+		@Override
+		public void delete(VCDocumentInfo saved, Runnable finished) {
+			requestManager.deleteVersion(saved, DocumentWindowManager.this, finished);
+		}
+	};
 }
 
 // adds the database's versions of this document to entries (version: the one in this window); returns why they could
@@ -512,6 +626,7 @@ protected void dispatchHistoryRestore(String vcml, HistoryDocumentReader reader,
 /** Lets the history go when the window closes. */
 public void disposeHistory() {
 	if (null == this.documentHistory) return;
+	this.getRequestManager().getDocumentManager().removeDatabaseListener(this.savedVersionsFollower);
 	this.historyRecorder.stop();
 	this.closeRecovery();
 	this.documentHistory.dispose();
@@ -561,6 +676,7 @@ protected void resetHistory() {
 	// saved: keep what was saved, as it now is (with the keys of its new version). Unedited too: a recovered model saved
 	// at once is no longer unsaved work, which its newest recovery version has to say
 	if (saved) this.writeRecoveryVersion(this.documentHistory.currentVcml(), RecoveryReason.SAVED, lastLabel);
+	this.refreshVersionHistory();
 }
 
 /** Undoes the last edit; while a table cell is being edited, cancels that edit instead. */

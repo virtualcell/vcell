@@ -12,6 +12,7 @@ import javax.swing.UIManager;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeCellRenderer;
 
+import org.vcell.client.versions.VersionKind;
 import org.vcell.util.document.VCDocumentInfo;
 import org.vcell.util.document.Version;
 import org.vcell.util.gui.VCellIcons;
@@ -85,8 +86,9 @@ public class ModelExplorerTreeRenderer extends DefaultTreeCellRenderer {
 		} else if (object instanceof VCDocumentInfo info) { // a version of the model above it
 			Version version = info.getVersion();
 			this.setIcon(VERSION_ICON);
-			this.setText(null == version.getDate() ? version.getName()
-					: DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(version.getDate()) + "  —  " + ModelListRenderer.permissionsOf(info));
+			String when = null == version.getDate() ? version.getName()
+					: DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(version.getDate()) + "  —  " + ModelListRenderer.permissionsOf(info);
+			this.setText(ModelExplorerTreeRenderer.versionLabel(value, info) + when);
 			this.setToolTipText(ModelListRenderer.toolTipFor(info));
 			if (this.isComparing(info)) this.markComparing(false); // its model says so
 		} else if (object instanceof BioModelsNetModelInfo info) {
@@ -96,6 +98,20 @@ public class ModelExplorerTreeRenderer extends DefaultTreeCellRenderer {
 			if (!info.isSupported() && !selected) this.setForeground(UIManager.getColor("Label.disabledForeground"));
 		}
 		return this;
+	}
+
+	// what comes before a version's date: "Latest" for its model's newest version, its name if it has one,
+	// or "Official" for an Official one without (saved before versions could have names)
+	private static String versionLabel(Object value, VCDocumentInfo info) {
+		StringBuilder label = new StringBuilder();
+		boolean latest = value instanceof DefaultMutableTreeNode node
+				&& node.getParent() instanceof DefaultMutableTreeNode parent
+				&& parent.getUserObject() instanceof Model model
+				&& model.holdsLatest() && model.latest().getVersion().getVersionKey().equals(info.getVersion().getVersionKey());
+		if (latest) label.append("Latest");
+		if (null != info.getGivenName()) label.append(latest ? ", " : "").append('\u201C').append(info.getGivenName()).append('\u201D');
+		else if (!latest && VersionKind.isOfficial(info)) label.append("Official");
+		return label.isEmpty() ? "" : label.append("  —  ").toString();
 	}
 
 	private boolean isComparing(VCDocumentInfo info) {

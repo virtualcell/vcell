@@ -14,6 +14,8 @@ import org.vcell.util.document.VCDocument.VCDocumentType;
 import javax.swing.*;
 import java.awt.BorderLayout;
 import java.awt.FlowLayout;
+import java.awt.event.InputEvent;
+import java.awt.event.MouseEvent;
 import java.lang.reflect.Proxy;
 import java.math.BigDecimal;
 import java.util.*;
@@ -64,11 +66,12 @@ public class RecentModelsPanelTest {
 
 	@Test
 	public void listsTheLatestVersionOfEachOwnModelNewestFirst() throws Exception {
+		// made in the order they were saved: keys rise with each save, whatever the model, and the list goes by key
 		this.bioModels.add(this.bioModel("Signalling", ME, 1, 10));
-		BioModelInfo signallingLatest = this.bioModel("Signalling", ME, 1, 30); // a later save of the same model
-		this.bioModels.add(signallingLatest);
 		MathModelInfo diffusion = this.mathModel("Diffusion", ME, 2, 20);
 		this.mathModels.add(diffusion);
+		BioModelInfo signallingLatest = this.bioModel("Signalling", ME, 1, 30); // a later save of the same model
+		this.bioModels.add(signallingLatest);
 		this.bioModels.add(this.bioModel("Shared with me", SOMEONE_ELSE, 3, 40)); // not mine
 		this.geometries.add(this.geometry("Cell shape", ME, 4, 50)); // geometries only when asked for
 
@@ -195,6 +198,46 @@ public class RecentModelsPanelTest {
 		assertEquals(4, lines.length); // 200 characters in lines of at most 70, then the annotation's own second line
 		for (String line : lines) assertTrue(line.length() <= 70, line);
 		assertEquals("A &lt;b&gt; &amp; c", lines[3]); // shown as typed, not as markup
+	}
+
+	@Test
+	public void theCaretIsOnlyForModelsWithOfficialVersionsAndNeverOpensTheModel() throws Exception {
+		BioModelInfo figure = this.bioModel("Signalling", ME, 1, 10);
+		figure.setGivenName("Figure 3");
+		BioModelInfo latest = this.bioModel("Signalling", ME, 1, 30);
+		this.bioModels.addAll(List.of(figure, latest, this.bioModel("Plain", ME, 2, 5)));
+		RecentModelsPanel panel = this.panelFor(); // newest first: Plain, Signalling
+		List<VCDocumentInfo> opened = new ArrayList<>();
+		this.onEdt(() -> {
+			panel.setOpener(opened::add);
+			panel.offerVersions();
+			panel.getList().setFixedCellHeight(40);
+			panel.getList().setSize(400, 80);
+		});
+		this.onEdt(() -> this.doubleClick(panel, 1, 390, 30)); // Signalling's caret
+		assertEquals(List.of(), opened, "the caret lists versions; it doesn't open the model");
+		this.onEdt(() -> this.doubleClick(panel, 1, 30, 10)); // its name
+		this.onEdt(() -> this.doubleClick(panel, 0, 390, 30)); // Plain has no caret there
+		assertEquals(List.of("Signalling", "Plain"), opened.stream().map(info -> info.getVersion().getName()).toList());
+		assertSame(latest, opened.get(0), "opening the entry opens Latest");
+	}
+
+	private void doubleClick(RecentModelsPanel panel, int index, int x, int y) {
+		panel.getList().setSelectedIndex(index);
+		panel.getList().dispatchEvent(new MouseEvent(panel.getList(), MouseEvent.MOUSE_CLICKED, 0,
+				InputEvent.BUTTON1_DOWN_MASK, x, index * 40 + y, 2, false, MouseEvent.BUTTON1));
+	}
+
+	@Test
+	public void aRenamedVersionReplacesTheOldEntry() throws Exception {
+		BioModelInfo model = this.bioModel("Signalling", ME, 1, 10);
+		this.bioModels.add(model);
+		RecentModelsPanel panel = this.panelFor();
+		BioModelInfo renamed = new BioModelInfo(model.getVersion(), (String) null, null); // the same version, so equal
+		renamed.setGivenName("Figure 3");
+		this.bioModels.set(0, renamed);
+		this.onEdt(panel::refresh);
+		assertSame(renamed, this.shown(panel).get(0));
 	}
 
 	private RecentModelsPanel panelFor(VCDocumentType... types) throws Exception {

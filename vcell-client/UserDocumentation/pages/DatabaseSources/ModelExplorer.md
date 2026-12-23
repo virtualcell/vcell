@@ -30,8 +30,10 @@ folder is arranged its own way:
 - **BioModels Database**: EBI's models, by name. Only the models VCell can import are listed, and
   they are found by their names and IDs only.
 
-A model saved more than once has its versions listed under it, newest first, with when each was
-saved and its permissions; the model itself stands for its latest version. Each folder and owner
+A model saved more than once has its versions listed under it: the latest first, then its other
+[Official versions](../Introduction/VersionHistory.md#official-and-backup-versions), then its Backup
+versions, each newest first. Each row shows when it was saved and its permissions, after **Latest**, the
+version's name, or **Official** for one without a name. The model itself stands for the latest version listed. Each folder and owner
 says how many models it holds. **Published** and **Curated**, and each publication, count published
 (or curated) versions instead, as VCell's database tree always has: a model published twice counts
 twice. **Public Models** adds up its three folders.
@@ -72,7 +74,8 @@ choose **Show in Model Explorer** to open it at that model.
 ways (its button is **Import**).
 
 **Right-click** a model for the menu the Welcome window's lists have: Open, Export / Save to File,
-Compare With, Copy Name and ID, and, for your own models, Permissions, Archive, Publish and Delete.
+Compare With, Copy Name and ID, and, for your own models, Rename this Version (or Make this Version Official), Permissions, Archive,
+Publish and Delete.
 
 **Compare two models**: select both (Cmd-click on macOS, Ctrl-click elsewhere); a bar above the tree
 names them, with a **Compare** button, and right-clicking either offers **Compare**. Two BioModels,

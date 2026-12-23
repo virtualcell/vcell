@@ -168,8 +168,8 @@ public class SearchOptionsTest {
 	@Test
 	public void looksOnlyWhereAskedAndOrdersAsAsked() {
 		BioModelInfo older = this.bioModel("Zebra calcium", JESSICA, 30, new GroupAccessNone(), MathType.Deterministic);
-		BioModelInfo newer = this.bioModel("Apple calcium", JESSICA, 3, new GroupAccessNone(), MathType.Deterministic);
 		BioModelInfo byOwner = this.bioModel("Glycolysis", BORIS, 10, new GroupAccessNone(), MathType.Deterministic);
+		BioModelInfo newer = this.bioModel("Apple calcium", JESSICA, 3, new GroupAccessNone(), MathType.Deterministic);
 		List<VCDocumentInfo> models = List.of(older, newer, byOwner);
 
 		SearchOptions namesByName = this.options(EnumSet.of(Field.NAME), Set.of(VCDocumentType.BIOMODEL_DOC, VCDocumentType.MATHMODEL_DOC), "",

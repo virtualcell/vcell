@@ -20,6 +20,14 @@ import, and is searched by their names and IDs only, so on its tab the filters a
 Document windows no longer have a database panel of their own, so parts of the description below,
 written for that panel, may differ from what these windows show.
 
+Opening a model from one of the Welcome window's lists opens the latest version that belongs in that
+list (in **Published**, the latest published one). If the model has
+other [Official versions](../Introduction/VersionHistory.md#official-and-backup-versions), its entry
+says at the bottom right how many versions there are to choose from (the Official ones, and the
+latest), with a **▾** beside it. Click the **▾** (or select the model and press **Alt+Down**) to list them,
+then click one to open it. **Compact Mode** shows just the **▾**. Backup versions are in the model's
+**Version History**.
+
 Right-click a model in the Welcome window's **Recent**, **Personal** or **VCell Database** lists (or select
 it and press **Shift+F10**), or in the Model Explorer's tree, for its menu:
 
@@ -31,8 +39,13 @@ it and press **Shift+F10**), or in the Model Explorer's tree, for its menu:
   with there.
 - **Copy Name**, and **Copy BioModel ID Number** (or MathModel), which copies just the number in its
   ID, such as 233648465 for biomodel-233648465.
-- For your own models: **Permissions...**, **Archive**, **Publish** and **Delete...** (which asks
-  first). Items that don't apply to a model are greyed out, and their tooltip says why.
+- For your own models:
+  - **Make this Version Official...** names the version you right-clicked; for one that is Official
+    already, it is **Rename this Version...** instead. A model's own entry stands for its latest version
+    (see [Version History](../Introduction/VersionHistory.md)).
+  - **Permissions...**, **Archive**, **Publish** and **Delete...** (which asks first).
+
+Items that don't apply to a model are greyed out, and their tooltip says why.
 
 Choosing this tab displays another set of 3 tabs - **BioModels**, **MathModels**, and **Geometry**
 that display the accessible models of that document type.

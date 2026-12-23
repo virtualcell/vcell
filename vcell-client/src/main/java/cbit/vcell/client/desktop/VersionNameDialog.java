@@ -3,9 +3,11 @@ package cbit.vcell.client.desktop;
 import org.vcell.client.logicalwindow.LWContainerHandle;
 import org.vcell.client.logicalwindow.LWDialog;
 import org.vcell.client.logicalwindow.LWNamespace;
+import org.vcell.client.versions.VersionKind;
 import org.vcell.client.versions.VersionNames;
 import org.vcell.documentation.HelpContext;
 import org.vcell.documentation.HelpIds;
+import org.vcell.util.document.VCDocumentInfo;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -24,11 +26,14 @@ import java.awt.Insets;
 import java.awt.event.KeyEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 
 /**
  * Asks for a version's name: a name field (pre-filled with the desktop's suggestion, selected and focused; its tooltip
- * says what it is for), Cancel, and one button that uses the name. Used by Save New Version. The button needs a name:
- * the desktop never asks for a name to make a Backup version. Enter presses the button, Escape cancels.
+ * says what it is for), Cancel, and one button that uses the name. Used by Save New Version, by Version History's
+ * rename button and by a listed model's menu. The button needs a name: the desktop never asks for a name to make a
+ * Backup version. Enter presses the button, Escape cancels.
  */
 public final class VersionNameDialog extends LWDialog {
 
@@ -157,6 +162,20 @@ public final class VersionNameDialog extends LWDialog {
 		Answer[] answer = {Answer.CANCELLED};
 		SwingUtilities.invokeAndWait(() -> answer[0] = VersionNameDialog.askOnSwingThread(requester, question));
 		return answer[0];
+	}
+
+	/**
+	 * Asks for a saved version's name, or a new one, over the requester; on the Swing thread. Cancelled too when the
+	 * name is left as it was: there is nothing to do.
+	 */
+	public static Answer askToRename(Component requester, VCDocumentInfo saved){
+		String current = saved.getGivenName();
+		boolean official = VersionKind.isOfficial(saved);
+		String suggestion = null != current ? current : VersionNames.forNewVersion(
+				LocalDateTime.ofInstant(saved.getVersion().getDate().toInstant(), ZoneId.systemDefault()));
+		Answer answer = VersionNameDialog.askOnSwingThread(requester, new Question(official ? "Rename Version" : "Make Version Official",
+				"Version name:", suggestion, official ? "Rename" : "Make Official", HelpIds.VERSION_HISTORY));
+		return !answer.cancelled() && answer.name().equals(current) ? Answer.CANCELLED : answer;
 	}
 
 	private static Answer askOnSwingThread(Component requester, Question question){

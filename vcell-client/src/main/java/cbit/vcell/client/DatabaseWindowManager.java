@@ -31,6 +31,7 @@ import cbit.vcell.xml.ExternalDocInfo;
 import cbit.xml.merge.XmlTreeDiff;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.vcell.client.versions.VersionOrder;
 import org.vcell.util.Compare;
 import org.vcell.util.DataAccessException;
 import org.vcell.util.ObjectNotFoundException;
@@ -363,15 +364,8 @@ public class DatabaseWindowManager extends TopLevelWindowManager {
         //
         // Obtaining the latest version of the current documentInfo
         //
-        VCDocumentInfo latestDocumentInfo = documentVersionsList[documentVersionsList.length - 1];
-
-        for (int i = 0; i < documentVersionsList.length; i++) {
-            if (documentVersionsList[i].getVersion().getDate().after(latestDocumentInfo.getVersion().getDate())) {
-                latestDocumentInfo = documentVersionsList[i];
-            }
-        }
-
-        if (thisDocumentInfo.getVersion().getDate().after(latestDocumentInfo.getVersion().getDate())) {
+        VCDocumentInfo latestDocumentInfo = VersionOrder.newestOf(Arrays.asList(documentVersionsList));
+        if (VersionOrder.isNewer(thisDocumentInfo, latestDocumentInfo)) {
             PopupGenerator.showErrorDialog(this, "Current Version is the latest! Choose another Version or Model to compare!");
             return;
         }
@@ -417,25 +411,10 @@ public class DatabaseWindowManager extends TopLevelWindowManager {
             return;
         }
         //
-        // Obtaining the previous version of the current biomodel. Set the previousBioModelInfo to
-        // the first version in the bioModelVersionList. Then compare all the versions in the list
-        // with the previousBioModelInfo to see if any of them are before previousBioModelInfo
-        // datewise. If so, update previousBioModelInfo. The biomodelinfo stored in previousBioModelInfo
-        // when it comes out of the loop is the previous version of the biomodel.
+        // The version saved just before this one
         //
-        VCDocumentInfo previousDocumentInfo = documentVersionsList[0];
-        boolean bPrevious = false;
-
-        for (int i = 0; i < documentVersionsList.length; i++) {
-            if (documentVersionsList[i].getVersion().getDate().before(thisDocumentInfo.getVersion().getDate())) {
-                bPrevious = true;
-                previousDocumentInfo = documentVersionsList[i];
-            } else {
-                break;
-            }
-        }
-
-        if (previousDocumentInfo.equals(documentVersionsList[0]) && !bPrevious) {
+        VCDocumentInfo previousDocumentInfo = VersionOrder.previousTo(thisDocumentInfo, Arrays.asList(documentVersionsList));
+        if (null == previousDocumentInfo) {
             PopupGenerator.showErrorDialog(this, "Current Version is the oldest! Choose another Version or Model to compare!");
             return;
         }
@@ -655,25 +634,14 @@ public class DatabaseWindowManager extends TopLevelWindowManager {
             return new VCDocumentInfo[0];
         }
 
-        VCDocumentInfo vcDocumentInfosInBranch[] = new VCDocumentInfo[documentBranchList.size()];
-        documentBranchList.copyInto(vcDocumentInfosInBranch);
-
         //
         // From the versions list, remove the currently selected version and return the remaining list of
         // versions for the biomodel
         //
 
-        VCDocumentInfo revisedDocInfosInBranch[] = new VCDocumentInfo[vcDocumentInfosInBranch.length - 1];
-        int j = 0;
-
-        for (int i = 0; i < vcDocumentInfosInBranch.length; i++) {
-            if (!thisDocumentInfo.getVersion().getDate().equals(vcDocumentInfosInBranch[i].getVersion().getDate())) {
-                revisedDocInfosInBranch[j] = vcDocumentInfosInBranch[i];
-                j++;
-            }
-        }
-
-        return revisedDocInfosInBranch;
+        return documentBranchList.stream()
+                .filter(info -> !info.getVersion().getVersionKey().equals(thisDocumentInfo.getVersion().getVersionKey()))
+                .sorted(VersionOrder.NEWEST_FIRST).toArray(VCDocumentInfo[]::new);
     }
 
 
@@ -803,17 +771,7 @@ public class DatabaseWindowManager extends TopLevelWindowManager {
             // Obtaining the latest version of the current documentInfo
             //
             if (documentVersionsList != null && documentVersionsList.length > 0) {
-                latestDocumentInfo = documentVersionsList[documentVersionsList.length - 1];
-
-                for (int i = 0; i < documentVersionsList.length; i++) {
-                    if (documentVersionsList[i].getVersion().getDate().after(latestDocumentInfo.getVersion().getDate())) {
-                        latestDocumentInfo = documentVersionsList[i];
-                    }
-                }
-
-                if (thisDocumentInfo.getVersion().getDate().after(latestDocumentInfo.getVersion().getDate())) {
-                    latestDocumentInfo = thisDocumentInfo;
-                }
+                latestDocumentInfo = VersionOrder.newer(thisDocumentInfo, VersionOrder.newestOf(Arrays.asList(documentVersionsList)));
             } else {
                 latestDocumentInfo = thisDocumentInfo;
             }

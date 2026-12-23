@@ -9,6 +9,7 @@ import cbit.vcell.xml.XmlHelper;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.vcell.client.versions.VcmlBase;
+import org.vcell.client.versions.VersionOrder;
 import org.vcell.util.DataAccessException;
 import org.vcell.util.document.BioModelInfo;
 import org.vcell.util.document.MathModelInfo;
@@ -61,7 +62,7 @@ public class ResavePreviousLatest extends AsynchClientTask {
 
 	// saving the old Latest over a version someone just saved elsewhere would hide that work
 	static void checkNothingSavedSince(DocumentManager documentManager, VCDocument savedWork) throws DataAccessException {
-		VCDocumentInfo newest = CheckLatest.newestOf(CheckLatest.readBranch(documentManager, savedWork));
+		VCDocumentInfo newest = VersionOrder.newestOf(CheckLatest.readBranch(documentManager, savedWork));
 		if (null == newest || 0 >= CheckLatest.key(newest.getVersion()).compareTo(CheckLatest.key(savedWork.getVersion()))) return;
 		throw new DataAccessException("another version of this model was saved meanwhile, and is Latest now.");
 	}

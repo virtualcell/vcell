@@ -4,6 +4,7 @@ import cbit.vcell.client.laf.VCellColors;
 import cbit.vcell.clientdb.DatabaseEvent;
 import cbit.vcell.clientdb.DatabaseListener;
 import cbit.vcell.clientdb.DocumentManager;
+import org.vcell.client.versions.VersionOrder;
 import org.vcell.util.document.GroupAccess;
 import org.vcell.util.document.GroupAccessSome;
 import org.vcell.util.document.PublicationInfo;
@@ -81,6 +82,7 @@ public class DatabaseModelsPanel extends JPanel {
 	private Consumer<VCDocumentInfo> opener = info -> {};
 	private Function<VCDocumentInfo, JPopupMenu> menuMaker = null; // a listed model's right-click menu, if any
 	private Map<ModelList, List<VCDocumentInfo>> allModels = new EnumMap<>(ModelList.class); // each list's, whatever the search
+	private Map<String, List<VCDocumentInfo>> versionsByModel = Map.of(); // to offer from an entry's caret, by model
 	private String searchText = "";
 	private SearchOptions searchOptions = SearchOptions.defaults();
 	private boolean counted = false; // someone is logged in, so the tabs say how many
@@ -147,6 +149,14 @@ public class DatabaseModelsPanel extends JPanel {
 		this.opener = Objects.requireNonNull(opener);
 	}
 
+	/** Offers a model's Latest and Official versions from a caret on its entry; one chosen is opened as an entry is. */
+	public void offerVersions() {
+		for (ModelListView view : this.views.values()) {
+			view.renderer.offerVersions(view.list, info -> this.versionsByModel.getOrDefault(ModelVersionsMenu.modelKey(info), List.of()),
+					version -> this.opener.accept(version));
+		}
+	}
+
 	/** What a listed model's right-click menu holds (null for none); it opens the menu for whichever model was clicked. */
 	public void setMenuMaker(Function<VCDocumentInfo, JPopupMenu> menuMaker) {
 		this.menuMaker = menuMaker;
@@ -196,6 +206,7 @@ public class DatabaseModelsPanel extends JPanel {
 			if (this.documentTypes.contains(VCDocumentType.GEOMETRY_DOC)) infos.addAll(Arrays.asList(this.documentManager.getGeometryInfos()));
 		}
 		this.allModels = !listed ? new EnumMap<>(ModelList.class) : DatabaseModelsPanel.sortIntoLists(infos, user);
+		this.versionsByModel = ModelVersionsMenu.versionsByModel(infos);
 		this.counted = listed;
 		this.showPersonalTab(!listed || this.documentManager.isSignedIn());
 		this.showSearched();
@@ -319,12 +330,6 @@ public class DatabaseModelsPanel extends JPanel {
 		return users;
 	}
 
-	// Which model a version is of: its versions share a branch
-	private static String modelKey(VCDocumentInfo info) {
-		Version version = info.getVersion();
-		return ModelListRenderer.getDocumentType(info) + ":" + (null == version.getBranchID() ? version.getVersionKey() : version.getBranchID());
-	}
-
 	/** The models a list shows now. */
 	List<VCDocumentInfo> getShown(ModelList modelList) {
 		return this.views.get(modelList).getModels();
@@ -339,10 +344,10 @@ public class DatabaseModelsPanel extends JPanel {
 		for (VCDocumentInfo info : infos) {
 			Version version = info.getVersion();
 			if (null == version || null == version.getDate() || null == version.getOwner()) continue;
-			String model = DatabaseModelsPanel.modelKey(info);
+			String model = ModelVersionsMenu.modelKey(info);
 			for (ModelList modelList : DatabaseModelsPanel.listsFor(info, user)) {
 				latestPerModel.computeIfAbsent(modelList, list -> new HashMap<>())
-						.merge(model, info, (a, b) -> a.getVersion().getDate().after(b.getVersion().getDate()) ? a : b);
+						.merge(model, info, VersionOrder::newer); // Latest: by key, not date
 			}
 		}
 		Comparator<VCDocumentInfo> byName = Comparator.comparing((VCDocumentInfo info) -> info.getVersion().getName(), String.CASE_INSENSITIVE_ORDER)
@@ -474,7 +479,14 @@ public class DatabaseModelsPanel extends JPanel {
 		void setModels(List<VCDocumentInfo> models, String emptyMessage) {
 			this.message.setText(emptyMessage);
 			this.cards.show(this.cardsPanel, models.isEmpty() ? MESSAGE : LIST);
-			if (models.equals(this.getModels())) return; // database events come often; keep the scroll and selection
+			if (models.equals(this.getModels())) { // database events come often; keep the scroll and selection
+				// equal by version key: one renamed is a new info for the same version
+				for (int index = 0; index < models.size(); index++) {
+					if (this.listModel.get(index) != models.get(index)) this.listModel.set(index, models.get(index));
+				}
+				this.list.repaint(); // the versions offered may have changed
+				return;
+			}
 			VCDocumentInfo selected = this.list.getSelectedValue();
 			this.listModel.clear();
 			this.listModel.addAll(models);

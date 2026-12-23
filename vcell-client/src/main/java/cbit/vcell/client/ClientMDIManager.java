@@ -179,6 +179,14 @@ public boolean isAnyWindowShowing() {
  * @param loginUser org.vcell.util.document.User
  */
 public static String createCanonicalTitle(VCDocument vcDocument, User loginUser) {
+	return ClientMDIManager.createCanonicalTitle(vcDocument, loginUser, null);
+}
+
+/**
+ * @param versionLabel which version the window's edits are based on ("Latest", or the version's name in quotes), or
+ *                     null to say nothing about it
+ */
+public static String createCanonicalTitle(VCDocument vcDocument, User loginUser, String versionLabel) {
 
 	Version version = vcDocument.getVersion();
 	VCDocumentType docType = vcDocument.getDocumentType();
@@ -200,6 +208,7 @@ public static String createCanonicalTitle(VCDocument vcDocument, User loginUser)
 		(docType == VCDocumentType.MATHMODEL_DOC?"MATHMODEL: ":"")+
 		(docType == VCDocumentType.GEOMETRY_DOC?"GEOMETRY: ":"")+
 		docName+" "+
+		(null != versionLabel ? "- "+versionLabel+" " : "")+
 		"("+(docDate != null?docDate.toString():"NoDate")+")";
 	title +=  " -- VCell " + DocumentWindowAboutBox.getVERSION_NO() + " (build " + DocumentWindowAboutBox.getBUILD_NO() + ")";
 	return title;
@@ -583,7 +592,8 @@ public void setCanonicalTitle(java.lang.String windowID) {
 	if (manager instanceof DocumentWindowManager) {
 		windowTitle =
 			createCanonicalTitle(
-				((DocumentWindowManager)manager).getVCDocument(), ((DocumentWindowManager)manager).getUser());
+				((DocumentWindowManager)manager).getVCDocument(), ((DocumentWindowManager)manager).getUser(),
+				((DocumentWindowManager)manager).baseVersionLabel());
 	} else if (manager instanceof DatabaseWindowManager) {
 		windowTitle = "Database Manager";
 	} else if (manager instanceof BNGWindowManager) {
