@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.Hashtable;
+import java.util.List;
 import java.util.Objects;
 
 import javax.swing.JComponent;
@@ -1099,6 +1100,18 @@ public void setBioModel(BioModel bioModel) {
 	bioPaxObjectPropertiesPanel.setBioModel(bioModel);
 	
 	getAnnotationsPanel().setBioModel(bioModel);
+}
+
+/**
+ * Shows a BioModel undo or redo restored, keeping the user's place if the step was recorded there (see <code>showRestored</code>).
+ * @param closeStaleWindows closes the windows still on the replaced model; it can move the view, as a detached diagram's does
+ */
+public void setRestoredBioModel(BioModel restoredBioModel, List<String> stepTreeKeys, Runnable closeStaleWindows) {
+	BioModel replacedBioModel = this.bioModel;
+	this.showRestored(() -> {
+		this.setBioModel(restoredBioModel);
+		closeStaleWindows.run();
+	}, stepTreeKeys, () -> new RestoredObjects(replacedBioModel, restoredBioModel)::find);
 }
 
 /**
