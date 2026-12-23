@@ -57,6 +57,7 @@ import cbit.vcell.numericstest.ModelGeometryOPResults;
 import cbit.vcell.parser.Expression;
 import cbit.vcell.render.Vect3d;
 import cbit.vcell.resource.ResourceUtil;
+import cbit.vcell.server.ChangedButNotRefreshedException;
 import cbit.vcell.server.ServerInfo;
 import cbit.vcell.server.SimulationStatus;
 import cbit.vcell.simdata.*;
@@ -2461,7 +2462,7 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 											+ " not supported for VCDocumentInfo type "
 											+ documentInfo.getClass().getName());
 								}
-							} catch (cbit.vcell.server.ChangedButNotRefreshedException e) {
+							} catch (ChangedButNotRefreshedException e) {
 								// archived; only re-reading its summary failed (design §4.1): not a failure
 								PopupGenerator.showInfoDialog(requester, e.getMessage());
 							}
@@ -4147,6 +4148,56 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 			return;
 		}
 		this.openDocument(entry.saved(), requester, true);
+	}
+
+	/** Writes a window's title again: which version it holds, or what that is called, may have changed. */
+	void updateTitle(DocumentWindowManager windowManager) {
+		this.getMdiManager().setCanonicalTitle(windowManager.getManagerID());
+	}
+
+	/**
+	 * Names a saved version, or renames it, in the background. The lists of versions and the windows' titles follow
+	 * the change by themselves; a refusal is shown over the requester's window.
+	 */
+	public void renameVersion(VCDocumentInfo saved, String name, TopLevelWindowManager requester) {
+		AsynchClientTask renameTask = new AsynchClientTask("Naming the version", AsynchClientTask.TASKTYPE_NONSWING_BLOCKING) {
+			@Override
+			public void run(Hashtable<String, Object> hashTable) throws Exception {
+				try {
+					ClientRequestManager.this.getDocumentManager().nameVersion(saved, name);
+				} catch (ChangedButNotRefreshedException named) {
+					PopupGenerator.showInfoDialog(requester, named.getMessage()); // only reading it again failed
+				}
+			}
+		};
+		ClientTaskDispatcher.dispatch(requester.getComponent(), new Hashtable<>(), new AsynchClientTask[] { renameTask }, false);
+	}
+
+	/**
+	 * Deletes a saved version from Version History, asked there already; then finished runs on the Swing thread,
+	 * whether or not it could be deleted. Refuses a version open in a window, as deleteDocument does.
+	 */
+	public void deleteVersion(VCDocumentInfo saved, DocumentWindowManager requester, Runnable finished) {
+		if (this.getMdiManager().haveWindow(saved.getVersion().getVersionKey().toString())) {
+			finished.run();
+			PopupGenerator.showErrorDialog(requester, "This version is open in a window: close it first, then delete it.");
+			return;
+		}
+		AsynchClientTask deleteTask = new AsynchClientTask("Deleting the version", AsynchClientTask.TASKTYPE_NONSWING_BLOCKING) {
+			@Override
+			public void run(Hashtable<String, Object> hashTable) throws Exception {
+				if (saved instanceof BioModelInfo bioModelInfo) ClientRequestManager.this.getDocumentManager().delete(bioModelInfo);
+				else if (saved instanceof MathModelInfo mathModelInfo) ClientRequestManager.this.getDocumentManager().delete(mathModelInfo);
+				else throw new IllegalArgumentException("Version History has no " + saved.getClass().getSimpleName());
+			}
+		};
+		AsynchClientTask finishedTask = new AsynchClientTask("Updating Version History", AsynchClientTask.TASKTYPE_SWING_BLOCKING, false, false) {
+			@Override
+			public void run(Hashtable<String, Object> hashTable) {
+				finished.run();
+			}
+		};
+		ClientTaskDispatcher.dispatch(requester.getComponent(), new Hashtable<>(), new AsynchClientTask[] { deleteTask, finishedTask }, false);
 	}
 
 	/** Shows how a version from a model's Version History differs from the model in its window. */
