@@ -518,8 +518,9 @@ prompt in `CheckBeforeDelete`, on Save and on Run)
   age (everything from the last day; one per hour for a week; one per day for a month; one per week for a year; one
   per month after) and keep the latest of each group. No maximum count.
 - Never deleted: Official versions, versions saved before names (their key is below the cutoff, or a server before 8.4
-  saved them: skip a version that either test calls so), Latest, Published and Archived versions, branch points, versions a test suite references. **Its own PR and review** (the lead architect's ask): it
-  deletes versions on the shared database. A delete the server refuses is skipped and logged, not shown.
+  saved them: skip a version that either test calls so), Latest, Published and Archived versions, branch points,
+  versions a test suite references. **Its own PR and review** (the lead architect's ask): it deletes versions on the
+  shared database. A delete the server refuses is skipped and logged, not shown.
 - Pure function from (versions, now) to the versions to delete, unit-tested on its own.
 
 **F. Version History** (`VersionHistoryDialog`)
@@ -608,13 +609,38 @@ Differs from the plan:
 - option 1 starts Save As and nothing after it: a Run's simulations don't run, and a window being closed stays open;
 - a failed second save tells the user; it is not retried.
 
+**F. Built**: Version History has a search field and a Filters button that opens a box per kind (Official / Backup /
+Kept on this computer; the last one checked stays checked), as in the welcome window, a Version Name column, a Version
+Kind column, a Tags column (★ the current version, the one open in the window; L Latest) with its key on a "?" in the
+heading, key order (`VersionHistoryDialog.newestFirst`), and a rename button and Delete… (owner, current versions only;
+never the version open in the window). **Remove Name… was dropped in review**: it was the one
+way left to make a Backup version in the GUI. The rename button follows the selection: "Rename this Version" for an
+Official version, "Make this Version Official" for a Backup one; the right-click menus say the same. There is no
+Model column: a history never crosses Save As, which starts a new branch, and a Save keeps the name. The help text above
+the list is gone. The window title shows "- Latest" or the base's name (`DocumentWindowManager.baseVersionLabel`, from
+the cache). A model's window listens to the document manager (`SavedVersionsFollower`): its title and its open Version
+History follow a save, rename or delete made in any window.
+**Not built: "Latest (from 'Figure 3')" once edited**, which needs the title to follow every edit.
+
+**G. Partly built.** The welcome window's lists, Recent Models and the Model Explorer find Latest by key
+(`VersionOrder`), and so do **Newest first** and **Compare With**'s latest and previous editions. The Model Explorer lists
+a model's versions Latest first, then Official, then Backup, and marks Latest and names on each row; "Latest" is only for
+the model's newest version of all, which a search or a folder such as Published may leave out. **The per-model version drop-down is built** (2026-12-22): a model
+with an Official version beside its Latest has a caret at the bottom right of its entry in the welcome window's
+lists, after an italic count (no count in compact mode). The caret, or Alt+Down, lists Latest, then the Official versions
+newest first (`VersionOrder.latestAndOfficial`, `ModelVersionsMenu`), and choosing one opens it. Nothing else opens the
+menu, and opening the entry opens the version it is of: Latest, or in a list such as Published the latest that belongs
+there. Backup versions stay in Version History. The model picker's lists have no caret.
+
 **H. Built**: help (`VersionHistory.md`: Official and Backup versions, filters, actions, keeping old results, the
 stale-base dialog; `File.md`; `SaveAs.md`), F1 on each new dialog. `bridge.sh focusorder` reports 0 issues on Save
 New Version (also with the name empty), Losing Old Work (each choice), each of Latest Version Conflict's four options,
-Save As with its version field (also empty). These were checked through a
+Save As with its version field (also empty), and Version History (a Backup Latest selected, an Official version current,
+filters open and closed). These were checked through a
 preview harness, since the save prompts need a signed-in session. Not done: a check on vcell-dev once a server image
 with A is deployed; the pre-names key cutoff (needs the first key the release issues).
 
-**Tests**: `VersionNamesTest`, `StaleBaseTest`, `VcmlBaseTest`, `SaveVersionTasksTest` (which tasks
-name and save what, with a fake document manager; all Fast, vcell-client); step A's in
+**Tests**: `VersionNamesTest`, `StaleBaseTest`, `VcmlBaseTest`, `VersionOrderTest`, `VersionHistoryDialogTest`,
+`ModelVersionsMenuTest`, `SaveVersionTasksTest` (which tasks name and save what, with a fake document manager; all Fast,
+vcell-client); step A's in
 the database families design §2.10.
