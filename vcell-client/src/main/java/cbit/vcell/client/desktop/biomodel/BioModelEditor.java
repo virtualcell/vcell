@@ -346,11 +346,19 @@ protected void popupMenuActionPerformed(DocumentEditorPopupMenuAction action, St
  */
 private void newApplication(SimulationContext.Application appType) {
 	Objects.requireNonNull(appType);
+	ActiveView startingView = this.selectionManager.getActiveView();
+	boolean fromNewApplicationRow = null != startingView
+			&& DocumentEditorTreeFolderClass.NEW_APPLICATION_NODE == startingView.getDocumentEditorTreeFolderClass();
 	AsynchClientTask task = new AsynchClientTask("show application", AsynchClientTask.TASKTYPE_SWING_BLOCKING) {
 		
 		@Override
 		public void run(Hashtable<String, Object> hashTable) throws Exception {
 			SimulationContext newSimulationContext = (SimulationContext)hashTable.get("newSimulationContext");
+			if (fromNewApplicationRow) {
+				// its form doesn't list applications: open the new one, as the form's Create Application does
+				BioModelEditor.this.selectionManager.setActiveView(new ActiveView(newSimulationContext, null, null));
+				return;
+			}
 			selectionManager.setSelectedObjects(new Object[]{newSimulationContext});
 		}
 	};
