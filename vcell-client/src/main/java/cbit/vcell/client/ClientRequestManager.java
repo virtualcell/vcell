@@ -4508,8 +4508,8 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 			// run the simulations
 			AsynchClientTask runSims = new RunSims();
 			// assemble array
-			tasks = new AsynchClientTask[] { documentValid, setMathDescription, newName, saveDocument, finishSave,
-					runSims };
+			tasks = new AsynchClientTask[] { documentValid, setMathDescription, newName, saveDocument,
+					new NameSavedVersion(), finishSave, runSims };
 		} else {
 			// check document consistency first
 			AsynchClientTask documentValid = new DocumentValidTask();
@@ -4518,20 +4518,17 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 			AsynchClientTask checkUnchanged = new CheckUnchanged(true);
 			// save it
 			AsynchClientTask saveDocument = new SaveDocument(false);
-			// check for lost results
+			// offer to keep results the save leaves with the previous version (which is no longer deleted)
 			AsynchClientTask checkBeforeDelete = new CheckBeforeDelete();
-			// delete old document
-			AsynchClientTask deleteOldDocument = new DeleteOldDocument();
 			// clean up
 			AsynchClientTask finishSave = new FinishSave();
 			// run the simulations
 			AsynchClientTask runSims = new RunSims();
 			// assemble array
-			tasks = new AsynchClientTask[] { documentValid, setMathDescription, checkUnchanged, saveDocument,
+			tasks = new AsynchClientTask[] { documentValid, setMathDescription, checkUnchanged, new CheckLatest(), saveDocument,
 					checkBeforeDelete, CheckBeforeDelete.getLowPrecisionConstantsNewNameTask(),
-					CheckBeforeDelete.getLowPrecisionConstantsSaveTask(), deleteOldDocument, finishSave,
-//			lowPrecisionConstantsWaitSave,
-					runSims };
+					CheckBeforeDelete.getLowPrecisionConstantsSaveTask(), new NameSavedVersion(), new ResavePreviousLatest(),
+					finishSave, runSims };
 			if(endTasks != null && endTasks.length > 0) {
 				AsynchClientTask[] temp = Arrays.copyOf(tasks, tasks.length+endTasks.length);
 				System.arraycopy(endTasks, 0, temp, tasks.length, endTasks.length);
@@ -4624,18 +4621,19 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 		if (replace) {
 			// save it
 			AsynchClientTask saveDocument = new SaveDocument(false);
-			// check for lost results
+			// offer to keep results the save leaves with the previous version; a plain Save saves a Backup version
+			// and no longer deletes the previous one (docs/undo-redo-design.md §12.2 B)
 			AsynchClientTask checkBeforeDelete = new CheckBeforeDelete();
-			// delete old document
-			AsynchClientTask deleteOldDocument = new DeleteOldDocument();
-			tasks = new AsynchClientTask[] { documentValid, setMathDescription, checkUnchanged, saveDocument,
+			// a base that isn't Latest any more asks how to save (docs/undo-redo-design.md §12.3)
+			tasks = new AsynchClientTask[] { documentValid, setMathDescription, checkUnchanged, new CheckLatest(), saveDocument,
 					checkBeforeDelete, CheckBeforeDelete.getLowPrecisionConstantsNewNameTask(),
-					CheckBeforeDelete.getLowPrecisionConstantsSaveTask(), deleteOldDocument, finishSave };
-		} else {
-			// save it
-			AsynchClientTask saveDocument = new SaveDocument(true);
-			tasks = new AsynchClientTask[] { documentValid, setMathDescription, checkUnchanged, saveDocument,
+					CheckBeforeDelete.getLowPrecisionConstantsSaveTask(), new NameSavedVersion(), new ResavePreviousLatest(),
 					finishSave };
+		} else {
+			// Save New Version: asks for the version's name first
+			AsynchClientTask saveDocument = new SaveDocument(true);
+			tasks = new AsynchClientTask[] { documentValid, setMathDescription, checkUnchanged, new AskVersionName(),
+					saveDocument, new NameSavedVersion(), finishSave };
 		}
 		if (closeWindowTask != null) {
 			// replace finishSave
@@ -4748,7 +4746,7 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 		AsynchClientTask finishSave = new FinishSave();
 		// assemble array
 		AsynchClientTask[] tasks = new AsynchClientTask[] { documentValid, setMathDescription, newName, saveDocument,
-				finishSave };
+				new NameSavedVersion(), finishSave };
 
 		if (closeWindowTask != null) {
 			// replace finishSave

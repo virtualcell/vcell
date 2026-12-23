@@ -50,6 +50,12 @@ mechanical. `7.7.0.77` and `7.7.0.78` are the 77th and 78th builds of the
 - A new modeling modality with its own identity (e.g. SpringSaLaD GA)
 - A major UI or workflow overhaul worth highlighting on vcell.org
 
+**Version names need 8.4 or later.** Saved versions can have names from VCell 8.4
+on, and the desktop goes by that: an unnamed version that an older server saved
+is kept, as Official (`VersionKind`, [undo-redo-design.md](undo-redo-design.md)
+§12.1). So the release that first ships names must be 8.4.0 or later, and the
+server ships no later than the desktop.
+
 **A user-facing breaking change** — a file-format incompatibility, a silent
 change in simulation results, the removal of a feature users depend on — is
 called out prominently in the release's `Highlights.` paragraph. It does not by
