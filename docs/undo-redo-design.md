@@ -212,6 +212,8 @@ reopen. Before clearing, the stack's last state is kept as a recovery version (�
 
 ## 4. Layer 2 — recovery versions (local disk)
 
+_The plan. As built, it differs in places, the folder layout and *Restore into this window* among them: §11._
+
 - Location: `~/.vcell/recovery/<biomodel|mathmodel>/<branchId or unsaved-uuid>/<timestamp>.vcml.gz`,
   plus `index.json` (document name, version key it was based on, label, reason). Next to `simdata`,
   `logs`, `download` (`ResourceUtil`). Works for guests and offline.
@@ -252,7 +254,7 @@ reopen. Before clearing, the stack's last state is kept as a recovery version (�
 | **0 — spike** ✅ | Time `bioModelToXML` and restore on the largest test models and on large image-based models; measure state size with and without the image pool (§3.3 option 1); work out which child windows survive a restore | Done 2026-12-08 (§8): **go**; image pool required; child-window policy in §3.4 |
 | **1 — undo core** ✅ | `org.vcell.client.undo` (+ unit tests), recording hook, restore path, clear rules, ShortcutsWizard UNDO/REDO, Edit menu, child-window bindings, MultiPurposeTextPanel mask fix, help page | Built 2026-12-08; checked in the running client for BioModel species add/undo/redo (§9) |
 | **2 — labels & polish** ✅ | Step names from a VCML diff (`VcmlEditDescriber`) instead of labels at each edit site; focus-order audit (`bridge.sh focusorder`); no redo icon (no toolbar buttons were added) | Built 2026-12-08; menu reads "Undo Add Reaction r0", "Undo Rename s0 to ATP" in the running client (§10) |
-| **3 — recovery versions** | Local store, retention, crash-recovery prompt, spill from byte cap, Version History view (recovery + existing server versions) | Killing the client mid-edit offers recovery on restart; history lists both kinds |
+| **3 — recovery versions** ✅ | Local store, retention, crash-recovery prompt, spill from byte cap, Version History view (recovery + existing server versions) | Built 2026-12-08; `kill -9` mid-edit offered recovery on restart; Version History lists, opens and compares (§11) |
 | **4 — named versions** (after `/api/v2`) | Version comment (DB), named versions in the history view, on `/api/v2` versions endpoints | Users can name, list, compare and restore versions from the document window |
 
 ## 7. Decisions
@@ -370,3 +372,75 @@ Open:
 - Edits that reach the model with no mouse or key release (the bridge's `setcell`, timers) are
   recorded only at the next gesture or Undo, so the menu's name lags until then.
 - Adds and deletes of one kind in one step (a paste that replaces) have no name.
+
+## 11. Phase 3 status (2026-12-08)
+
+**Store** (`org.vcell.client.undo.RecoveryStore`): `~/.vcell/recovery/<key>/` per document, where the
+key is `<biomodel|mathmodel>-branch-<versionBranchID>` once saved, else `-new-<uuid>` of its window.
+Each holds `index.json` (its versions, and the windows that have the document open: a window id, with
+the pid and process start time of their VCell; each version names the window that wrote it), `versions/<id>.vcml.gz` (VCML with image pixels lifted out) and `images/<sha256>.bin` (shared by
+the document's versions, written once). Files are written beside their place, forced to disk and moved in, so
+a crash or a power cut mid-write leaves no half file. Indexes are changed under a file lock, since two
+VCells can run at once; one that can't be parsed is put aside as `index.json.damaged`. Retention as §4 (20 per document, 30 days, 500 MB, least recently
+written documents first); a document open in a running VCell keeps at least one version, and work still
+to be offered after a crash is kept until it is opened or discarded. All writes
+run on one background thread, which a shutdown hook lets finish (VCell quits with `System.exit` right
+after closing its windows); nothing is shown on failure.
+
+**When a version is written** (`DocumentWindowManager`):
+
+| Reason | When | Content |
+|--------|------|---------|
+| Saved | `FinishSave` → `resetToSaved`, and the save made on closing a window (`noteSavedOnClose`) | the saved document, with its new keys |
+| Before replacing | any other `resetDocument` (Revert, unit conversion, merge), if edited | the edits being replaced |
+| Autosaved | every 5 minutes (`-Dvcell.recoveryIntervalSeconds` for testing) while edited and changed since the last version | the document as last recorded |
+| Older than Undo reaches | an undo step falls off the history, at most once per interval | that step |
+| Closed without saving | the window closes with edits since the last save, and was not saved on closing | the document |
+
+A key that changes on first save moves the open mark to the new key; versions before it stay under
+the old key.
+
+**Crash recovery**: at startup a background check finds windows of a VCell no longer running that never
+closed, and whose newest version is Autosaved (or, with nothing newer in content, Older than Undo
+reaches). `RecoveryPrompt` offers them (Open / Not Now / Discard); Open restores the document as written
+(keys kept, so Save carries on with it). The new window takes over the crashed one's id, which is what
+ends the offer: a model that fails to open, and one left unticked, are offered again. Two windows on
+versions of one model each have their own mark. Startup also prunes.
+
+**Version History** (File menu, `VersionHistoryDialog`): recovery versions plus the database versions
+sharing the document's version branch (from the cached document infos), newest first. **Open** opens
+a saved version as usual and a recovery version as an unsaved copy (the model and all its parts lose
+their keys, `clearAllVersions`), since its saved version may have been replaced and its parts deleted; **Compare with Current** uses the usual Compare Models dialog.
+*Restore into this window* was left out: an older version's keys may name database rows a later save
+deleted, so restoring it in place could make the next Save point at them.
+
+Checked in the running client: autosave written with the last edit's name; `kill -9`, restart → the
+prompt (4 stops, 0 issues) → Open restored both species in a new window, same recovery key, re-marked
+open; Version History listed both autosaves (4 stops, 0 issues); Compare with Current showed the
+difference; Open made a copy; quitting with **No** to saving wrote *Closed without saving* for the
+edited window, nothing for the unedited copy, and cleared both marks. Client settings restored.
+
+Checked on vcell-dev (signed in, test model `UndoRecoveryCheck_2026-12-08`): Save As wrote *Saved*
+under the new `branch-` key and moved the open mark off the `new-` key; Save New Version wrote a
+second *Saved*; Revert wrote *Before replacing* holding the discarded species; Version History listed
+both database versions (the one in the window marked *open here*) beside the recovery versions, and
+Compare and Open worked on a database version. MathModel windows: an applied math edit reads
+**Undo Edit Math** (after a fix: a new math model's `<MathDescription>` has no `Name` until applied,
+so kinds without identity are now matched by position), Undo and Redo work, autosave and *Closed
+without saving* are written, and a window undone back to blank writes nothing. MathModel window focus
+order: 7 stops, 8 issues, all in the existing editor (unreachable view radio button and split-pane
+arrows; unnamed VCML text pane and search field). Since resolved: the VCML text and its search field
+have names, and the focus audit now counts keys Swing gives besides Tab (a button group's arrows, a
+tool bar's arrows, F8 for split-pane arrows) and column order; every Physiology tab of a BioModel
+window and both views of a MathModel window audit at 0 issues.
+
+Open:
+- ~~Database version times 5 hours early~~ (fixed): after a save, `ClientDocumentManager` read the
+  returned VCML's version date (the server's New York wall time) as UTC; it now reads it as
+  `America/New_York`, the zone every VCell server pod runs in. Checked on vcell-dev: a just-saved
+  version shows the save's time; test models deleted afterwards.
+- Edits after the last autosave (up to 5 minutes) are lost in a crash.
+- A never-saved document's versions are reachable only from the window that wrote them, or from the
+  crash prompt; once that window closes cleanly they wait out retention unseen.
+- Restoring a recovery version into its own window (see above), and *Not Now* asking again only at
+  the next start.
