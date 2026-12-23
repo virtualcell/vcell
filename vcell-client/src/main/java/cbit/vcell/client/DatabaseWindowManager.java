@@ -1321,6 +1321,22 @@ public class DatabaseWindowManager extends TopLevelWindowManager {
         return chosenName;
     }
 
+    /**
+     * As {@link #showSaveDialog}, also asking for the name of the new document's first version.
+     * @param suggestedVersionName what the version name field starts with
+     */
+    public DocumentNameDialog.Names showSaveAsDialog(final VCDocumentType documentType, final Component requester, final String oldName,
+            final Collection<String> takenNames, final String suggestedVersionName) throws Exception {
+        String documentTypeName = switch (documentType) {
+            case BIOMODEL_DOC -> "BioModel";
+            case MATHMODEL_DOC -> "MathModel";
+            default -> throw new RuntimeException("DatabaseWindowManager.showSaveAsDialog() - no version names for " + documentType);
+        };
+        DocumentNameDialog.Names names = DocumentNameDialog.askNames(requester, documentTypeName, oldName, takenNames, suggestedVersionName);
+        if (null == names) throw UserCancelException.CANCEL_NEW_NAME;
+        return names;
+    }
+
     public void reconnect() {
         getRequestManager().reconnect(this);
     }

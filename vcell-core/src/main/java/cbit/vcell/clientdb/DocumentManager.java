@@ -35,6 +35,8 @@ import org.vcell.util.DependencyException;
 import org.vcell.util.Preference;
 import org.vcell.util.document.*;
 
+import java.math.BigDecimal;
+
 /**
  * Insert the type's description here.
  * Creation date: (10/28/00 12:05:57 AM)
@@ -99,6 +101,19 @@ MathModelInfo addUserToGroup(MathModelInfo mathModelInfo,String user) throws Dat
  * @param curateFunction int
  */
 void curate(CurateSpec curateSpec) throws DataAccessException;
+
+/**
+ * Names a saved BioModel or MathModel version, renames it, or (givenName null) removes its name, making it a Backup
+ * version. Owner only; refused for archived, published and pre-2005 versions.
+ * @return the version's info as it now is
+ */
+VCDocumentInfo nameVersion(VCDocumentInfo documentInfo, String givenName) throws DataAccessException;
+
+/**
+ * The saved versions of one of the user's BioModels or MathModels (those sharing its version branch), read from the
+ * server now rather than from the cache, which another computer's saves leave out of date. Updates the cache.
+ */
+VCDocumentInfo[] getBranchVersionsFromServer(VCDocument.VCDocumentType documentType, BigDecimal versionBranch) throws DataAccessException;
 
 
 /**

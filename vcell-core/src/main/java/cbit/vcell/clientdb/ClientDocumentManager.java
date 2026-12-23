@@ -54,6 +54,7 @@ import org.jdom2.Element;
 import org.vcell.util.*;
 import org.vcell.util.document.*;
 
+import java.math.BigDecimal;
 import java.util.*;
 
 public class ClientDocumentManager implements DocumentManager{
@@ -320,6 +321,31 @@ public VCDocumentInfo nameVersion(VCDocumentInfo documentInfo, String givenName)
 	}
 	this.fireDatabaseUpdate(new DatabaseEvent(this, DatabaseEvent.UPDATE, documentInfo, named));
 	return named;
+}
+
+public VCDocumentInfo[] getBranchVersionsFromServer(VCDocument.VCDocumentType documentType, BigDecimal versionBranch) throws DataAccessException {
+	VCDocumentInfo[] ownInfos;
+	try {
+		// bAll false: the user's own and those shared with them, which include every version the user saved
+		ownInfos = switch (documentType) {
+			case BIOMODEL_DOC -> this.sessionManager.getUserMetaDbServer().getBioModelInfos(false);
+			case MATHMODEL_DOC -> this.sessionManager.getUserMetaDbServer().getMathModelInfos(false);
+			default -> throw new IllegalArgumentException("no version branches are listed for " + documentType);
+		};
+	} catch (RemoteProxyException e) {
+		this.handleRemoteProxyException(e);
+		throw new DataAccessException("RemoteProxyException: " + e.getMessage());
+	}
+	List<VCDocumentInfo> branchVersions = new ArrayList<>();
+	for (VCDocumentInfo info : null == ownInfos ? new VCDocumentInfo[0] : ownInfos) {
+		if (null == info || null == info.getVersion()) continue;
+		if (info instanceof BioModelInfo bioModelInfo) this.bioModelInfoHash.put(info.getVersion().getVersionKey(), bioModelInfo);
+		if (info instanceof MathModelInfo mathModelInfo) this.mathModelInfoHash.put(info.getVersion().getVersionKey(), mathModelInfo);
+		BigDecimal infoBranch = info.getVersion().getBranchID();
+		if (null == infoBranch || 0 != versionBranch.compareTo(infoBranch)) continue;
+		branchVersions.add(info);
+	}
+	return branchVersions.toArray(new VCDocumentInfo[0]);
 }
 
 public void curate(CurateSpec curateSpec) throws DataAccessException{
