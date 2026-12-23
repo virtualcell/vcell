@@ -160,6 +160,14 @@ public abstract class AsynchClientTask {
 	}
 	
 	/**
+	 * Runs this once all the tasks are over and the window they blocked takes input again: what gives it back its focus.
+	 * In place of a final window; only one of the two per run of tasks.
+	 */
+	protected void setFinalStep(Hashtable<String, Object> hashTable, Runnable finalStep) {
+		ClientTaskDispatcher.setFinalWindow(hashTable, finalStep::run);
+	}
+
+	/**
 	 * set final window to be raised
 	 * @param hashTable non null
 	 * @param cw non null

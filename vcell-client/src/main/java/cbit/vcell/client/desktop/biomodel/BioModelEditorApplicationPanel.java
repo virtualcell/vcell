@@ -177,7 +177,6 @@ public class BioModelEditorApplicationPanel extends DocumentEditorSubPanel {
 			return;
 		}
 		final boolean respondingToSelectionManager = selectionManager.isBusy();
-		final Object[] selectedObj = selectionManager.getSelectedObjects();
 		SimulationContext oldValue = simulationContext;
 		if (oldValue != null) {
 			oldValue.removePropertyChangeListener(eventHandler);
@@ -197,6 +196,9 @@ public class BioModelEditorApplicationPanel extends DocumentEditorSubPanel {
 			
 			@Override
 			public void run(Hashtable<String, Object> hashTable) throws Exception {
+				// as it is now, not when the loading began: undo and redo select the user's objects in between, and the
+				// tables drop them on being filled
+				Object[] selectedObj = selectionManager.getSelectedObjects();
 				applicationGeometryPanel.setSimulationContext(simulationContext);
 				applicationSpecificationsPanel.setSimulationContext(simulationContext);
 				applicationProtocolsPanel.setSimulationContext(simulationContext);
@@ -204,7 +206,7 @@ public class BioModelEditorApplicationPanel extends DocumentEditorSubPanel {
 				parameterEstimationPanel.setSelectionManager(null);
 				showOrHideFittingPanel();
 				parameterEstimationPanel.setSelectionManager(selectionManager);
-				if (respondingToSelectionManager){
+				if (respondingToSelectionManager || (null != selectedObj && 0 < selectedObj.length)){
 					selectionManager.setSelectedObjects(new Object[0]);
 					selectionManager.setSelectedObjects(selectedObj);
 				}

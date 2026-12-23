@@ -372,10 +372,11 @@ private void installRestoredMathModel(MathModel restoredMathModel, SidecarState 
 	this.mathModel = restoredMathModel;
 	this.setDocumentID(restoredMathModel);
 	this.simulationWorkspace.setSimulationOwner(restoredMathModel);
-	this.mathModelEditor.setMathModel(restoredMathModel);
-	this.checkValidSimulationDataViewerFrames();
-	ChildWindowManager.findChildWindowManager(this.getJPanel()).closeChildWindowsExcept(DocumentWindowManager::survivesHistoryRestore);
-	this.mathModelEditor.selectTreeByKeys(sidecarState.treeSelectionKeys());
+	this.mathModelEditor.showRestored(() -> {
+		this.mathModelEditor.setMathModel(restoredMathModel);
+		this.checkValidSimulationDataViewerFrames();
+		ChildWindowManager.findChildWindowManager(this.getJPanel()).closeChildWindowsExcept(DocumentWindowManager::survivesHistoryRestore);
+	}, sidecarState.treeSelectionKeys(), () -> replaced -> null); // its editor selects no parts of the model, only places in it
 	this.getRequestManager().updateStatusNow();
 }
 

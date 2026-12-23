@@ -18,4 +18,9 @@ public record SidecarState(Map<String, Boolean> simulationDirtyFlags, List<Strin
 		simulationDirtyFlags = Map.copyOf(simulationDirtyFlags);
 		treeSelectionKeys = List.copyOf(treeSelectionKeys);
 	}
+
+	/** @return this state with no place in the navigation tree: restoring it stays where the user is */
+	SidecarState withoutPlace(){
+		return new SidecarState(this.simulationDirtyFlags, List.of());
+	}
 }
