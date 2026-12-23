@@ -7,6 +7,7 @@ import cbit.vcell.clientdb.DocumentManager;
 import org.vcell.client.versions.StaleBase;
 import org.vcell.client.versions.VersionKind;
 import org.vcell.client.versions.VersionNames;
+import org.vcell.client.versions.VersionOrder;
 import org.vcell.util.DataAccessException;
 import org.vcell.util.UserCancelException;
 import org.vcell.util.document.VCDocument;
@@ -69,7 +70,7 @@ public class CheckLatest extends AsynchClientTask {
 
 			// again, just before acting: another computer may have saved meanwhile
 			List<VCDocumentInfo> branchNow = CheckLatest.readBranch(documentManager, document);
-			VCDocumentInfo latestNow = CheckLatest.newestOf(branchNow);
+			VCDocumentInfo latestNow = VersionOrder.newestOf(branchNow);
 			boolean latestMoved = null == latestNow || 0 != CheckLatest.key(latestNow.getVersion()).compareTo(stale.get().latest().key());
 			if (latestMoved) {
 				prompts.tell("The versions of this model changed while you were choosing. VCell will check them again.");
@@ -111,15 +112,6 @@ public class CheckLatest extends AsynchClientTask {
 
 	static List<VCDocumentInfo> readBranch(DocumentManager documentManager, VCDocument document) throws DataAccessException {
 		return List.of(documentManager.getBranchVersionsFromServer(document.getDocumentType(), document.getVersion().getBranchID()));
-	}
-
-	/** The newest version by key, or null for none. */
-	static VCDocumentInfo newestOf(List<VCDocumentInfo> branch){
-		VCDocumentInfo newest = null;
-		for (VCDocumentInfo info : branch) {
-			if (null == newest || 0 < CheckLatest.key(info.getVersion()).compareTo(CheckLatest.key(newest.getVersion()))) newest = info;
-		}
-		return newest;
 	}
 
 	static BigDecimal key(Version version){

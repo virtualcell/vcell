@@ -1,5 +1,6 @@
 package cbit.vcell.desktop;
 
+import org.vcell.client.versions.VersionOrder;
 import org.vcell.util.document.VCDocumentInfo;
 import org.vcell.util.document.Version;
 
@@ -77,8 +78,7 @@ final class ModelSearch {
 			case BEST_MATCH -> ModelSearch.isBlank(searchText) ? found
 					: found.stream().sorted(Comparator.comparingInt(info -> ModelSearch.rank(info, searchText, fields))).toList(); // stable
 			case NAME -> found.stream().sorted(Comparator.comparing((VCDocumentInfo info) -> info.getVersion().getName(), String.CASE_INSENSITIVE_ORDER)).toList();
-			case NEWEST -> found.stream().sorted(Comparator.comparing((VCDocumentInfo info) -> info.getVersion().getDate(),
-					Comparator.nullsLast(Comparator.reverseOrder()))).toList();
+			case NEWEST -> found.stream().sorted(VersionOrder.NEWEST_FIRST).toList();
 		};
 	}
 

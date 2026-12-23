@@ -1,6 +1,7 @@
 package cbit.vcell.desktop;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -104,6 +105,23 @@ public class ModelExplorerTreeTest {
 		assertEquals(List.of("Tutorial"), ModelExplorerTreeTest.names(this.folder(root, Section.TUTORIALS)));
 		// someone else's private model is nowhere
 		assertNull(ModelExplorerTree.find(root, hidden));
+	}
+
+	@Test
+	public void latestIsOnlyTheNewestOfAllAModelsVersions() {
+		PublicationInfo paper = this.publication("A paper", "Smith J", 2019);
+		BioModelInfo first = this.bioModel("Model", ME, new GroupAccessAll(), VersionFlag.Published, paper, 8, 1);
+		BioModelInfo second = this.bioModel("Model", ME, new GroupAccessAll(), VersionFlag.Published, paper, 8, 2);
+		BioModelInfo newest = this.bioModel("Model", ME, new GroupAccessNone(), VersionFlag.Current, null, 8, 3); // not published
+		DefaultMutableTreeNode root = this.build(List.of(first, second, newest), "");
+
+		Model mine = (Model) ((DefaultMutableTreeNode) this.folder(root, Section.MY_MODELS).getChildAt(0)).getUserObject();
+		assertSame(newest, mine.latest());
+		assertTrue(mine.holdsLatest());
+		DefaultMutableTreeNode publication = (DefaultMutableTreeNode) this.folder(this.folder(root, Section.PUBLIC), Section.PUBLISHED).getChildAt(0);
+		Model published = (Model) ((DefaultMutableTreeNode) publication.getChildAt(0)).getUserObject();
+		assertSame(second, published.latest());
+		assertFalse(published.holdsLatest());
 	}
 
 	@Test

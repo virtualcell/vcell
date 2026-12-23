@@ -7,6 +7,7 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.Enumeration;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -17,8 +18,10 @@ import java.util.TreeMap;
 import java.util.function.Function;
 
 import javax.swing.tree.DefaultMutableTreeNode;
+import javax.swing.tree.TreeNode;
 import javax.swing.tree.TreePath;
 
+import org.vcell.client.versions.VersionOrder;
 import org.vcell.util.document.BioModelInfo;
 import org.vcell.util.document.GroupAccess;
 import org.vcell.util.document.KeyValue;
@@ -102,8 +105,13 @@ public final class ModelExplorerTree {
 		}
 	}
 
-	/** A model (all its versions shown here, newest first): its node stands for the latest. */
-	public record Model(VCDocumentInfo latest, List<VCDocumentInfo> versions) {
+	/**
+	 * A model, and its versions shown here: the latest first, then its other Official versions, then its Backup
+	 * versions, each newest first. Its node stands for the latest.
+	 * @param holdsLatest whether the latest shown here is the model's Latest: a search, or a folder that takes only some
+	 *                    versions (Published, say), may leave that out
+	 */
+	public record Model(VCDocumentInfo latest, List<VCDocumentInfo> versions, boolean holdsLatest) {
 		@Override
 		public String toString() {
 			return this.latest.getVersion().getName();
@@ -182,14 +190,35 @@ public final class ModelExplorerTree {
 		root.add(geometryFolder);
 
 		root.add(ModelExplorerTree.bioModelsDatabaseFolder(input));
+		ModelExplorerTree.markHoldingLatest(root, input);
 		return root;
+	}
+
+	// says of each model listed whether its Latest is, among all its versions the user can see
+	private static void markHoldingLatest(DefaultMutableTreeNode root, Input input) {
+		Map<String, VCDocumentInfo> latestByModel = new HashMap<>();
+		ModelExplorerTree.findLatest(input.models(), latestByModel);
+		ModelExplorerTree.findLatest(input.geometries(), latestByModel);
+		for (Enumeration<TreeNode> nodes = root.preorderEnumeration(); nodes.hasMoreElements(); ) {
+			DefaultMutableTreeNode node = (DefaultMutableTreeNode) nodes.nextElement();
+			if (!(node.getUserObject() instanceof Model model)) continue;
+			boolean holdsLatest = ModelExplorerTree.sameVersion(latestByModel.get(ModelExplorerTree.modelKey(model.latest())), model.latest());
+			node.setUserObject(new Model(model.latest(), model.versions(), holdsLatest));
+		}
+	}
+
+	private static void findLatest(Collection<? extends VCDocumentInfo> infos, Map<String, VCDocumentInfo> latestByModel) {
+		if (null == infos) return;
+		for (VCDocumentInfo info : infos) {
+			if (null != info.getVersion()) latestByModel.merge(ModelExplorerTree.modelKey(info), info, VersionOrder::newer);
+		}
 	}
 
 	/** The path to where a model shows: its version, or its model node; in My Models first, if it's there. Null if not shown. */
 	public static TreePath find(DefaultMutableTreeNode root, VCDocumentInfo target) {
 		if (null == target || null == target.getVersion()) return null;
 		DefaultMutableTreeNode sameModel = null;
-		for (Enumeration<javax.swing.tree.TreeNode> nodes = root.preorderEnumeration(); nodes.hasMoreElements(); ) {
+		for (Enumeration<TreeNode> nodes = root.preorderEnumeration(); nodes.hasMoreElements(); ) {
 			DefaultMutableTreeNode node = (DefaultMutableTreeNode) nodes.nextElement();
 			Object object = node.getUserObject();
 			if (object instanceof VCDocumentInfo info && ModelExplorerTree.sameVersion(info, target)) return new TreePath(node.getPath());
@@ -328,7 +357,7 @@ public final class ModelExplorerTree {
 
 	// A folder that only holds folders counts the distinct models under them
 	private static void countModels(DefaultMutableTreeNode folder, List<List<VCDocumentInfo>> lists) {
-		java.util.Set<String> models = new java.util.HashSet<>();
+		Set<String> models = new java.util.HashSet<>();
 		for (List<VCDocumentInfo> list : lists) for (VCDocumentInfo info : list) models.add(ModelExplorerTree.modelKey(info));
 		((Folder) folder.getUserObject()).count = models.size();
 	}
@@ -346,21 +375,21 @@ public final class ModelExplorerTree {
 		return ModelListRenderer.getDocumentType(info) + ":" + info.getVersion().getVersionKey();
 	}
 
-	// The versions as models (their versions share a branch), each's versions newest first, in the options' order
+	// The versions as models (their versions share a branch), in the options' order; each model's versions Latest first
+	// (by key), then its Official versions newest first, then its Backup versions
 	static List<Model> models(List<VCDocumentInfo> versions, Input input) {
 		Map<String, List<VCDocumentInfo>> byModel = new LinkedHashMap<>();
 		for (VCDocumentInfo info : versions) byModel.computeIfAbsent(ModelExplorerTree.modelKey(info), key -> new ArrayList<>()).add(info);
-		Comparator<VCDocumentInfo> newestFirst = Comparator.comparing((VCDocumentInfo info) -> info.getVersion().getDate(), Comparator.nullsLast(Comparator.reverseOrder()));
 		List<Model> models = new ArrayList<>();
 		for (List<VCDocumentInfo> modelVersions : byModel.values()) {
-			List<VCDocumentInfo> sorted = modelVersions.stream().sorted(newestFirst).distinct().toList();
-			models.add(new Model(sorted.get(0), sorted));
+			List<VCDocumentInfo> sorted = VersionOrder.latestThenOfficialThenBackup(modelVersions.stream().distinct().toList());
+			models.add(new Model(sorted.get(0), sorted, false)); // until the whole tree is there
 		}
 		Comparator<Model> byName = Comparator.comparing((Model model) -> model.latest().getVersion().getName(), String.CASE_INSENSITIVE_ORDER)
 				.thenComparing(model -> ModelListRenderer.getDocumentType(model.latest()).ordinal());
 		Comparator<Model> order = switch (input.options().getOrder()) {
 			case NAME -> byName;
-			case NEWEST -> Comparator.comparing((Model model) -> model.latest().getVersion().getDate(), Comparator.nullsLast(Comparator.reverseOrder()));
+			case NEWEST -> Comparator.comparing(Model::latest, VersionOrder.NEWEST_FIRST);
 			case BEST_MATCH -> ModelSearch.isBlank(input.searchText()) ? byName
 					: Comparator.comparingInt((Model model) -> model.versions().stream()
 							.mapToInt(info -> ModelSearch.rank(info, input.searchText(), input.options().getFields())).min().orElse(ModelSearch.NO_MATCH))
@@ -494,7 +523,7 @@ public final class ModelExplorerTree {
 	public static List<TableRow> tableRows(DefaultMutableTreeNode root) {
 		Map<String, Model> models = new LinkedHashMap<>();
 		Map<String, java.util.LinkedHashSet<Section>> folders = new LinkedHashMap<>();
-		for (Enumeration<javax.swing.tree.TreeNode> nodes = root.preorderEnumeration(); nodes.hasMoreElements(); ) {
+		for (Enumeration<TreeNode> nodes = root.preorderEnumeration(); nodes.hasMoreElements(); ) {
 			DefaultMutableTreeNode node = (DefaultMutableTreeNode) nodes.nextElement();
 			if (!(node.getUserObject() instanceof Model model)) continue;
 			String key = ModelExplorerTree.modelKey(model.latest());

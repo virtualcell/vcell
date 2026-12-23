@@ -342,7 +342,7 @@ public class DatabaseModelsPanel extends JPanel {
 			String model = DatabaseModelsPanel.modelKey(info);
 			for (ModelList modelList : DatabaseModelsPanel.listsFor(info, user)) {
 				latestPerModel.computeIfAbsent(modelList, list -> new HashMap<>())
-						.merge(model, info, (a, b) -> a.getVersion().getDate().after(b.getVersion().getDate()) ? a : b);
+						.merge(model, info, org.vcell.client.versions.VersionOrder::newer); // Latest: by key, not date
 			}
 		}
 		Comparator<VCDocumentInfo> byName = Comparator.comparing((VCDocumentInfo info) -> info.getVersion().getName(), String.CASE_INSENSITIVE_ORDER)
