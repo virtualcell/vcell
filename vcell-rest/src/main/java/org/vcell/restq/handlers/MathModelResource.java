@@ -8,6 +8,7 @@ import jakarta.inject.Inject;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.MediaType;
 import org.eclipse.microprofile.openapi.annotations.Operation;
+import org.eclipse.microprofile.openapi.annotations.media.Schema;
 import org.eclipse.microprofile.openapi.annotations.parameters.Parameter;
 import org.eclipse.microprofile.openapi.annotations.parameters.RequestBody;
 import org.jdom2.JDOMException;
@@ -147,7 +148,10 @@ public class MathModelResource {
         MathModelChildSummary modelInfo,
         String softwareVersion,
         List<PublicationInfoRep> publicationInfos,
-        String annotatedFunctions
+        String annotatedFunctions,
+        @Schema(description = "The version's name; null when it has none. "
+                + "Set and changed with /api/v2/mathmodels/{mathModelId}/version-name.")
+        String givenName
     ){
         public static MathModelSummary fromMathModelInfo(MathModelInfo info) {
             return new MathModelSummary(
@@ -156,7 +160,8 @@ public class MathModelResource {
                     info.getMathModelChildSummary(),
                     info.getSoftwareVersion() == null ? null : info.getSoftwareVersion().getSoftwareVersionString(),
                     PublicationInfoRep.fromArray(info.getPublicationInfos()),
-                    info.getAnnotatedFunctionsStr());
+                    info.getAnnotatedFunctionsStr(),
+                    info.getGivenName());
         }
     }
 

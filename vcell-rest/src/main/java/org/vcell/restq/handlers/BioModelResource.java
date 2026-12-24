@@ -10,6 +10,7 @@ import jakarta.inject.Inject;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.MediaType;
 import org.eclipse.microprofile.openapi.annotations.Operation;
+import org.eclipse.microprofile.openapi.annotations.media.Schema;
 import org.eclipse.microprofile.openapi.annotations.parameters.Parameter;
 import org.eclipse.microprofile.openapi.annotations.parameters.RequestBody;
 import org.jdom2.JDOMException;
@@ -199,14 +200,18 @@ public class BioModelResource {
         VersionRep version,
         BioModelChildSummary summary,
         List<PublicationInfoRep> publicationInformation,
-        String vCellSoftwareVersion
+        String vCellSoftwareVersion,
+        @Schema(description = "The version's name; null when it has none. "
+                + "Set and changed with /api/v2/biomodels/{bioModelId}/version-name.")
+        String givenName
     ){
         public static BioModelSummary fromBioModelInfo(BioModelInfo info) {
             return new BioModelSummary(
                     VersionRep.fromVersion(info.getVersion()),
                     info.getBioModelChildSummary(),
                     PublicationInfoRep.fromArray(info.getPublicationInfos()),
-                    info.getSoftwareVersion() == null ? null : info.getSoftwareVersion().getSoftwareVersionString());
+                    info.getSoftwareVersion() == null ? null : info.getSoftwareVersion().getSoftwareVersionString(),
+                    info.getGivenName());
         }
     }
 }

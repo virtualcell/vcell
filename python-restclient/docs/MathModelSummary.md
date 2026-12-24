@@ -10,6 +10,7 @@ Name | Type | Description | Notes
 **software_version** | **str** |  | [optional] 
 **publication_infos** | [**List[PublicationInfoRep]**](PublicationInfoRep.md) |  | [optional] 
 **annotated_functions** | **str** |  | [optional] 
+**given_name** | **str** | The version&#39;s name; null when it has none. Set and changed with /api/v2/mathmodels/{mathModelId}/version-name. | [optional] 
 
 ## Example
 

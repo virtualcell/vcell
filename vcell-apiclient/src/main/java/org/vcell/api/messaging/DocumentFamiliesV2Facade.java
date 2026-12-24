@@ -15,6 +15,7 @@ import org.vcell.api.dto.documents.DocumentGeometries;
 import org.vcell.api.dto.documents.ReferencingDocument;
 import org.vcell.api.dto.documents.ReferencingDocumentPage;
 import org.vcell.api.dto.documents.SharedUser;
+import org.vcell.api.dto.documents.VersionName;
 import org.vcell.api.dto.problem.FieldError;
 import org.vcell.api.dto.problem.Problem;
 import org.vcell.api.dto.problem.ProblemType;
@@ -43,8 +44,8 @@ import cbit.vcell.server.DocumentAccessSetting.Visibility;
 import cbit.vcell.server.ReferencingDocuments;
 
 /**
- * The desktop's database-family calls (sharing, curation, references, document geometries) over {@code /api/v2}
- * (docs/api-v2-database-families-design.md §4.1, build step 7). {@code LocalUserMetaDbServerMessaging} delegates these
+ * The desktop's database-family calls (sharing, curation, version names, references, document geometries) over
+ * {@code /api/v2} (docs/api-v2-database-families-design.md §4.1, build step 7). {@code LocalUserMetaDbServerMessaging} delegates these
  * methods here; callers above it do not change, except the permissions dialog, which reads and replaces a version's
  * whole access setting ({@link #getDocumentAccess}, {@link #replaceDocumentAccess}), and the two reference dialogs,
  * which show a flat list ({@link #listReferencingDocuments}).
@@ -56,6 +57,7 @@ import cbit.vcell.server.ReferencingDocuments;
  *       {@code If-Match}. The group methods ({@link #groupAddUser} ...) are read, modify, replace with
  *       {@code If-Match}.</li>
  *   <li>curation: Archive is {@code PUT …/curation-status} with {@code archived}.</li>
+ *   <li>version names: {@link #nameVersion} is {@code PUT …/version-name} (§2.10).</li>
  *   <li>references: every page of #13 or #14.</li>
  *   <li>document geometries: {@code ModelGeometryOP} is #15 or #16.</li>
  * </ul>
@@ -271,6 +273,30 @@ public class DocumentFamiliesV2Facade {
             throw refused("Archiving " + describe(type, key) + " failed", e);
         }
         return (VCDocumentInfo) summaryAfterChange(type, key, describeCapitalized(type, key) + " was archived");
+    }
+
+    // ------------------------------------------------------------------ version names
+
+    /**
+     * Names a BioModel or MathModel version, renames it, or (null) removes its name: {@code PUT …/version-name}, then
+     * the summary as the server has it now (docs/api-v2-database-families-design.md §2.10). Refusals: {@code 409 version-name-locked}
+     * (archived, published or saved before 2005; the detail says which), {@code 400} (too long, blank, control
+     * characters), {@code 403} ({@link PermissionException}), {@code 404} ({@link ObjectNotFoundException}). The
+     * {@code PUT} is repeatable, but a transport failure, timeout or {@code 5xx} is still reported as possibly done.
+     */
+    public VCDocumentInfo nameVersion(VersionableType type, KeyValue key, String givenName) throws DataAccessException {
+        try {
+            v2.replaceVersionName(type, key.toString(), new VersionName(givenName));
+        } catch (ApiException e) {
+            Problem problem = problemOf(e);
+            if (isAmbiguous(e)) {
+                throw new DataAccessException("Naming " + describe(type, key) + " failed, and the name may or may not "
+                        + "have been stored (" + problemText(e, problem) + "). Reconnect (Server > Reconnect) to see it.", e);
+            }
+            throw refused("Naming " + describe(type, key) + " failed", e);
+        }
+        String what = describeCapitalized(type, key) + (null == givenName ? " lost its name" : " was named");
+        return (VCDocumentInfo) summaryAfterChange(type, key, what);
     }
 
     // ------------------------------------------------------------------ references

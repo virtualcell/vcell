@@ -8,6 +8,7 @@ Name | Type | Description | Notes
 **summary** | [**BioModelChildSummary**](BioModelChildSummary.md) |  | [optional] 
 **publication_information** | [**List[PublicationInfoRep]**](PublicationInfoRep.md) |  | [optional] 
 **v_cell_software_version** | **str** |  | [optional] 
+**given_name** | **str** | The version&#39;s name; null when it has none. Set and changed with /api/v2/biomodels/{bioModelId}/version-name. | [optional] 
 
 ## Example
 

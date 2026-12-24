@@ -258,6 +258,7 @@ docs/VariableType.md
 docs/Vcellopt.md
 docs/VcelloptStatus.md
 docs/VersionInfo.md
+docs/VersionName.md
 docs/VersionRep.md
 docs/VolumeCurveSelection.md
 docs/VolumeExportRequest.md
@@ -536,6 +537,7 @@ vcell_client/models/vc_simulation_identifier.py
 vcell_client/models/vcellopt.py
 vcell_client/models/vcellopt_status.py
 vcell_client/models/version_info.py
+vcell_client/models/version_name.py
 vcell_client/models/version_rep.py
 vcell_client/models/volume_curve_selection.py
 vcell_client/models/volume_export_request.py

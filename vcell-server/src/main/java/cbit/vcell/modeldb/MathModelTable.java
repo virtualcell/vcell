@@ -64,6 +64,7 @@ public VersionInfo getInfo(ResultSet rset,Connection con,DatabaseSyntax dbSyntax
 	String softwareVersion = rset.getString(SoftwareVersionTable.table.softwareVersion.toString());
 	
 	MathModelInfo mathModelInfo = new MathModelInfo(version, mathRef, serialDbChildSummary, VCellSoftwareVersion.fromString(softwareVersion));
+	mathModelInfo.setGivenName(rset.getString(SoftwareVersionTable.table.givenName.toString()));
 	// issue #1746 Phase 2: simKeys are attached later by stitchSimKeys() (batch, raw rows grouped in Java).
 	return mathModelInfo;
 }
@@ -125,7 +126,7 @@ public String getInfoSQL(User user,String extraConditions,String special,Databas
 	// issue #1746 Phase 2 (ORA-01489 fix): simKeys are batch-fetched as raw rows and grouped in Java
 	// (see stitchSimKeys), not aggregated here via a per-row LISTAGG subquery (which overflowed
 	// VARCHAR2's 4000-byte cap for models with many simulations).
-	Field[] f = {userTable.userid,new cbit.sql.StarField(vTable),swvTable.softwareVersion};
+	Field[] f = {userTable.userid,new cbit.sql.StarField(vTable),swvTable.softwareVersion,swvTable.givenName};
 	Table[] t = {vTable,userTable,swvTable};
 	
 	switch (dbSyntax){

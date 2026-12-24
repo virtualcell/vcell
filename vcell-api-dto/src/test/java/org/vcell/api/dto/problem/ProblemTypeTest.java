@@ -77,6 +77,10 @@ public class ProblemTypeTest {
         assertEquals(412, ProblemType.PRECONDITION_FAILED.status());
         assertEquals("/api/problems/precondition-failed", ProblemType.PRECONDITION_FAILED.type());
         assertEquals(ProblemType.CURATION_TRANSITION, ProblemType.fromType("/api/problems/curation-transition"));
+        // §2.10
+        assertEquals(409, ProblemType.VERSION_NAME_LOCKED.status());
+        assertEquals("/api/problems/version-name-locked", ProblemType.VERSION_NAME_LOCKED.type());
+        assertEquals(ProblemType.VERSION_NAME_LOCKED, ProblemType.fromType("/api/problems/version-name-locked"));
     }
 
     @Test

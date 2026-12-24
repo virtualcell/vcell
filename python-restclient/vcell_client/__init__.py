@@ -288,6 +288,7 @@ from vcell_client.models.variable_type import VariableType
 from vcell_client.models.vcellopt import Vcellopt
 from vcell_client.models.vcellopt_status import VcelloptStatus
 from vcell_client.models.version_info import VersionInfo
+from vcell_client.models.version_name import VersionName
 from vcell_client.models.version_rep import VersionRep
 from vcell_client.models.volume_curve_selection import VolumeCurveSelection
 from vcell_client.models.volume_export_request import VolumeExportRequest

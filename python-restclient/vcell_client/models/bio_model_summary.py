@@ -38,7 +38,8 @@ class BioModelSummary(BaseModel):
     summary: Optional[BioModelChildSummary] = None
     publication_information: Optional[List[PublicationInfoRep]] = Field(default=None, alias="publicationInformation")
     v_cell_software_version: Optional[StrictStr] = Field(default=None, alias="vCellSoftwareVersion")
-    __properties: ClassVar[List[str]] = ["version", "summary", "publicationInformation", "vCellSoftwareVersion"]
+    given_name: Optional[StrictStr] = Field(default=None, description="The version's name; null when it has none. Set and changed with /api/v2/biomodels/{bioModelId}/version-name.", alias="givenName")
+    __properties: ClassVar[List[str]] = ["version", "summary", "publicationInformation", "vCellSoftwareVersion", "givenName"]
 
     model_config = {
         "populate_by_name": True,
@@ -109,7 +110,8 @@ class BioModelSummary(BaseModel):
             "version": VersionRep.from_dict(obj.get("version")) if obj.get("version") is not None else None,
             "summary": BioModelChildSummary.from_dict(obj.get("summary")) if obj.get("summary") is not None else None,
             "publicationInformation": [PublicationInfoRep.from_dict(_item) for _item in obj.get("publicationInformation")] if obj.get("publicationInformation") is not None else None,
-            "vCellSoftwareVersion": obj.get("vCellSoftwareVersion")
+            "vCellSoftwareVersion": obj.get("vCellSoftwareVersion"),
+            "givenName": obj.get("givenName")
         })
         return _obj
 

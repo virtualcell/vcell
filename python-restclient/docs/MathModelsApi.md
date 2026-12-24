@@ -6,9 +6,11 @@ Method | HTTP request | Description
 ------------- | ------------- | -------------
 [**get_math_model_access**](MathModelsApi.md#get_math_model_access) | **GET** /api/v2/mathmodels/{mathModelId}/access | Get who may read a MathModel
 [**get_math_model_curation_status**](MathModelsApi.md#get_math_model_curation_status) | **GET** /api/v2/mathmodels/{mathModelId}/curation-status | Get a MathModel&#39;s curation state
+[**get_math_model_version_name**](MathModelsApi.md#get_math_model_version_name) | **GET** /api/v2/mathmodels/{mathModelId}/version-name | Get a MathModel version&#39;s name
 [**list_math_model_geometries**](MathModelsApi.md#list_math_model_geometries) | **GET** /api/v2/mathmodels/{mathModelId}/geometries | List a MathModel&#39;s geometries
 [**replace_math_model_access**](MathModelsApi.md#replace_math_model_access) | **PUT** /api/v2/mathmodels/{mathModelId}/access | Set who may read a MathModel
 [**replace_math_model_curation_status**](MathModelsApi.md#replace_math_model_curation_status) | **PUT** /api/v2/mathmodels/{mathModelId}/curation-status | Set a MathModel&#39;s curation state
+[**replace_math_model_version_name**](MathModelsApi.md#replace_math_model_version_name) | **PUT** /api/v2/mathmodels/{mathModelId}/version-name | Name, rename or unname a MathModel version
 
 
 # **get_math_model_access**
@@ -164,6 +166,88 @@ Name | Type | Description  | Notes
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
 **200** | The version&#39;s curation state. |  -  |
+**400** | Problem validation-failed: the MathModel id is not a number (errors[] code invalid-id). |  -  |
+**401** | Problem not-authenticated: a token was sent but is invalid or expired. |  -  |
+**403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. (A login with no linked account reads as anonymous.) |  -  |
+**404** | Problem not-found: no such MathModel, or not one the caller can read. |  -  |
+**426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+**429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: a burst of requests, a rate a second or an hour, or a number of requests at once. The limits are this server&#39;s settings (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in, which removes these limits. |  * Retry-After - Seconds to wait before retrying. <br>  |
+**500** | Problem internal-error: unexpected server error. |  -  |
+**503** | Problem service-unavailable: this server&#39;s capacity for anonymous callers is full. Retry after Retry-After seconds, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
+
+# **get_math_model_version_name**
+> VersionName get_math_model_version_name(math_model_id)
+
+Get a MathModel version's name
+
+Returns the name of this MathModel version. A version with a name is an Official version, one its owner chose to keep. One without has no 'name' in the response: it is a Backup version, saved along the way, or was saved before versions could have names (before VCell 8.4) and counts as Official too. Readable by whoever can read the version: its owner, administrators, members of the group it is shared with, and anyone, without signing in, when it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a MathModel that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
+
+### Example
+
+* OAuth Authentication (openId):
+```python
+import time
+import os
+import vcell_client
+from vcell_client.models.version_name import VersionName
+from vcell_client.rest import ApiException
+from pprint import pprint
+
+# Defining the host is optional and defaults to https://vcell.cam.uchc.edu
+# See configuration.py for a list of all supported configuration parameters.
+configuration = vcell_client.Configuration(
+    host = "https://vcell.cam.uchc.edu"
+)
+
+# The client must configure the authentication and authorization parameters
+# in accordance with the API server security policy.
+# Examples for each auth method are provided below, use the example that
+# satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
+
+# Enter a context with an instance of the API client
+with vcell_client.ApiClient(configuration) as api_client:
+    # Create an instance of the API class
+    api_instance = vcell_client.MathModelsApi(api_client)
+    math_model_id = '201234567' # str | The MathModel version.
+
+    try:
+        # Get a MathModel version's name
+        api_response = api_instance.get_math_model_version_name(math_model_id)
+        print("The response of MathModelsApi->get_math_model_version_name:\n")
+        pprint(api_response)
+    except Exception as e:
+        print("Exception when calling MathModelsApi->get_math_model_version_name: %s\n" % e)
+```
+
+
+
+### Parameters
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+ **math_model_id** | **str**| The MathModel version. | 
+
+### Return type
+
+[**VersionName**](VersionName.md)
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+ - **Content-Type**: Not defined
+ - **Accept**: application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+**200** | The version&#39;s name; no &#39;name&#39; when it has none. |  -  |
 **400** | Problem validation-failed: the MathModel id is not a number (errors[] code invalid-id). |  -  |
 **401** | Problem not-authenticated: a token was sent but is invalid or expired. |  -  |
 **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. (A login with no linked account reads as anonymous.) |  -  |
@@ -424,6 +508,90 @@ Name | Type | Description  | Notes
 **403** | Problem forbidden: the caller can read the MathModel but does not own it, or the login is linked to more than one VCell account; or account-not-linked: the login has no linked VCell account. |  -  |
 **404** | Problem not-found: no such MathModel, or not one the caller can read. |  -  |
 **409** | Problem curation-transition: a step back, or &#39;published&#39;; the detail names the allowed step. |  -  |
+**415** | Problem about:blank: the request body is not application/json. |  -  |
+**426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+**500** | Problem internal-error: unexpected server error. |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
+
+# **replace_math_model_version_name**
+> VersionName replace_math_model_version_name(math_model_id, version_name)
+
+Name, rename or unname a MathModel version
+
+Sets the name of this MathModel version, or removes it when the request has no 'name', making it a Backup version (one saved before VCell 8.4 counts as Official even without a name). Only the name changes: the version's content and id stay as they are, so this is not a save. Sending the name the version already has changes nothing and answers 200. A name is 1 to 255 characters (UTF-16 code units), not blank, with no control characters; it is stored as sent. An archived or published version, and one saved before 2005, cannot change its name: 409 (version-name-locked). Only the owner may call this: a caller who can read the version but does not own it, administrators included, gets 403 (forbidden); one who cannot read it gets 404 (not-found). Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
+
+### Example
+
+* OAuth Authentication (openId):
+```python
+import time
+import os
+import vcell_client
+from vcell_client.models.version_name import VersionName
+from vcell_client.rest import ApiException
+from pprint import pprint
+
+# Defining the host is optional and defaults to https://vcell.cam.uchc.edu
+# See configuration.py for a list of all supported configuration parameters.
+configuration = vcell_client.Configuration(
+    host = "https://vcell.cam.uchc.edu"
+)
+
+# The client must configure the authentication and authorization parameters
+# in accordance with the API server security policy.
+# Examples for each auth method are provided below, use the example that
+# satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
+
+# Enter a context with an instance of the API client
+with vcell_client.ApiClient(configuration) as api_client:
+    # Create an instance of the API class
+    api_instance = vcell_client.MathModelsApi(api_client)
+    math_model_id = '201234567' # str | The MathModel version.
+    version_name = vcell_client.VersionName() # VersionName | 
+
+    try:
+        # Name, rename or unname a MathModel version
+        api_response = api_instance.replace_math_model_version_name(math_model_id, version_name)
+        print("The response of MathModelsApi->replace_math_model_version_name:\n")
+        pprint(api_response)
+    except Exception as e:
+        print("Exception when calling MathModelsApi->replace_math_model_version_name: %s\n" % e)
+```
+
+
+
+### Parameters
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+ **math_model_id** | **str**| The MathModel version. | 
+ **version_name** | [**VersionName**](VersionName.md)|  | 
+
+### Return type
+
+[**VersionName**](VersionName.md)
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+ - **Content-Type**: application/json
+ - **Accept**: application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+**200** | The version&#39;s name, now stored; no &#39;name&#39; when it has none. |  -  |
+**400** | Problem validation-failed (errors[] code invalid-id for the MathModel id; too-long or invalid-value for the name, required for no body at all) or bad-request (unreadable body). |  -  |
+**401** | Problem not-authenticated: no valid sign-in. |  -  |
+**403** | Problem forbidden: the caller can read the MathModel but does not own it, or the login is linked to more than one VCell account; or account-not-linked: the login has no linked VCell account. |  -  |
+**404** | Problem not-found: no such MathModel, or not one the caller can read. |  -  |
+**409** | Problem version-name-locked: the version is archived or published, or was saved before 2005; the detail says which. |  -  |
 **415** | Problem about:blank: the request body is not application/json. |  -  |
 **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
 **500** | Problem internal-error: unexpected server error. |  -  |

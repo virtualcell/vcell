@@ -197,7 +197,7 @@ v1 `GET` `/vcInfoContainer`, `/bioModel/{id}` (and `/summary`, `/summaries`, `/v
 summaries), `/geometry/{id}` (and summaries), `/image/{id}` (and summaries), `/publications`, `/publications/{id}`,
 `/users/me`, `/helloworld`, `POST /solver/getFVSolverInput*`, `GET /users/processMagicLink`; v2 `GET` `/capabilities`,
 `/announcement`, `/biomodels/{id}/access`, `/mathmodels/{id}/access`, `/geometries/{id}/access`, `/images/{id}/access`,
-`…/curation-status`, `…/geometries`, `…/simulation-run-statuses`, `/simulations/{id}/run-status`,
+`…/curation-status`, `…/geometries`, `…/version-name` (BioModels and MathModels), `…/simulation-run-statuses`, `/simulations/{id}/run-status`,
 `/simulations/{id}/runs/{runId}`, `/data/simulations/{id}/jobs/{job}/info`. The v1 `DELETE` routes and `POST /image`
 declare no security in the spec but require a login in code (`getUserFromIdentity`, e.g. `BioModelResource.java:166`,
 `VCImageResource.java:43, 117`). pyvcell reports that an anonymous `GET /api/v1/bioModel/summaries` fails and guards
@@ -347,6 +347,7 @@ would be:
 | `documents.access` | `get{BioModel,MathModel,Geometry,Image}Access` | always |
 | `documents.curation` | `get{BioModel,MathModel}CurationStatus` | always |
 | `documents.geometries` | `list{BioModel,MathModel}Geometries` | always |
+| `documents.version-names` | `get{BioModel,MathModel}VersionName` | always |
 | `data.dataset-info` | `getDatasetInfo` | `vcell.api.data.anonymous` is on |
 | `data.mesh`, `data.field-values`, `data.particles` (planned, FM-17) | their reads | as `data.dataset-info` |
 

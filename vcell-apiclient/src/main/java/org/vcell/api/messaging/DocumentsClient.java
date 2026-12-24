@@ -10,6 +10,7 @@ import org.vcell.api.dto.documents.CurationStatus;
 import org.vcell.api.dto.documents.DocumentAccess;
 import org.vcell.api.dto.documents.DocumentGeometries;
 import org.vcell.api.dto.documents.ReferencingDocumentPage;
+import org.vcell.api.dto.documents.VersionName;
 import org.vcell.restclient.ApiClient;
 import org.vcell.restclient.ApiException;
 import org.vcell.restclient.ApiResponse;
@@ -22,7 +23,7 @@ import org.vcell.util.document.VersionableType;
 
 /**
  * The {@code /api/v2} calls the desktop's database-families facade makes (docs/api-v2-database-families-design.md
- * §2.1 #1-#16 as the desktop uses them), as one seam: production uses the generated client ({@link #of}); tests use
+ * §2.1 #1-#16, #23 and #25 as the desktop uses them), as one seam: production uses the generated client ({@link #of}); tests use
  * a fake, or the generated client signed in as a test user ({@link #over}). The desktop does not read
  * {@code GET /api/v2/capabilities} (decision of 2026-12-02), so it is not here. Every method
  * throws the generated client's {@link ApiException}: code 0 for a transport failure or a timeout, otherwise the HTTP
@@ -37,7 +38,7 @@ public interface DocumentsClient {
     Duration READ_TIMEOUT = Duration.ofSeconds(15);
 
     /**
-     * Read timeout of the writes (access, curation state). Longer than the server's wait for the version row's lock
+     * Read timeout of the writes (access, curation state, version name). Longer than the server's wait for the version row's lock
      * ({@code vcell.api.sharing.lock-timeout-seconds}, 10 s by default), so a busy row answers {@code 503} before the
      * desktop gives up.
      */
@@ -55,6 +56,9 @@ public interface DocumentsClient {
 
     /** #10, #12 {@code PUT …/curation-status} (BioModels and MathModels only). */
     CurationStatus replaceCurationStatus(VersionableType type, String id, CurationStatus status) throws ApiException;
+
+    /** #23, #25 {@code PUT …/version-name} (BioModels and MathModels only). */
+    VersionName replaceVersionName(VersionableType type, String id, VersionName versionName) throws ApiException;
 
     /** #13 {@code GET /api/v2/geometries/{geometryId}/referencing-documents}: one page. */
     ReferencingDocumentPage listGeometryReferencingDocuments(String geometryId, String cursor, Integer limit) throws ApiException;
@@ -144,6 +148,18 @@ public interface DocumentsClient {
                     return new MathModelsApi(clients.apply(WRITE_TIMEOUT)).replaceMathModelCurationStatus(id, status);
                 }
                 throw new IllegalArgumentException("no curation state for " + type);
+            }
+
+            @Override
+            public VersionName replaceVersionName(VersionableType type, String id, VersionName versionName)
+                    throws ApiException {
+                if (VersionableType.BioModelMetaData.equals(type)) {
+                    return new BioModelsApi(clients.apply(WRITE_TIMEOUT)).replaceBioModelVersionName(id, versionName);
+                }
+                if (VersionableType.MathModelMetaData.equals(type)) {
+                    return new MathModelsApi(clients.apply(WRITE_TIMEOUT)).replaceMathModelVersionName(id, versionName);
+                }
+                throw new IllegalArgumentException("no version name for " + type);
             }
 
             @Override

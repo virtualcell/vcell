@@ -291,6 +291,37 @@ private void cacheSimulations(Simulation[] sims) throws DataAccessException{
 	//}
 }
 
+/**
+ * Names a BioModel or MathModel version, renames it, or (null) removes its name
+ * (docs/api-v2-database-families-design.md §2.10). Updates the cached info and tells listeners, as an archive does. The name is the
+ * only change: the version's key and content stay as they are.
+ */
+public VCDocumentInfo nameVersion(VCDocumentInfo documentInfo, String givenName) throws DataAccessException {
+	KeyValue key = documentInfo.getVersion().getVersionKey();
+	VCDocumentInfo named;
+	try {
+		named = this.getSessionManager().getUserMetaDbServer().nameVersion(documentInfo.getVersionType(), key, givenName);
+	} catch (ChangedButNotRefreshedException e) {
+		this.forgetCachedInfo(documentInfo);
+		throw e;
+	} catch (DataAccessException e) {
+		throw e;   // a refusal (frozen, too long, not found ...): its message is for the user
+	} catch (RuntimeException e) {
+		// e.g. PermissionException (not the owner): the message only, never a Java class name
+		String message = e.getMessage();
+		throw new DataAccessException(null == message || message.isBlank()
+				? "The version's name may or may not have been changed: the server's answer could not be read. "
+				+ "Use Server > Reconnect to see it." : message, e);
+	}
+	if (named instanceof MathModelInfo mathModelInfo) {
+		this.mathModelInfoHash.put(key, mathModelInfo);
+	} else if (named instanceof BioModelInfo bioModelInfo) {
+		this.bioModelInfoHash.put(key, bioModelInfo);
+	}
+	this.fireDatabaseUpdate(new DatabaseEvent(this, DatabaseEvent.UPDATE, documentInfo, named));
+	return named;
+}
+
 public void curate(CurateSpec curateSpec) throws DataAccessException{
 	
 	VCDocumentInfo newVCDocumentInfo;

@@ -231,6 +231,78 @@ public class MathModelsApi {
     return localVarRequestBuilder;
   }
   /**
+   * Get a MathModel version&#39;s name
+   * Returns the name of this MathModel version. A version with a name is an Official version, one its owner chose to keep. One without has no &#39;name&#39; in the response: it is a Backup version, saved along the way, or was saved before versions could have names (before VCell 8.4) and counts as Official too. Readable by whoever can read the version: its owner, administrators, members of the group it is shared with, and anyone, without signing in, when it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a MathModel that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
+   * @param mathModelId The MathModel version. (required)
+   * @return org.vcell.api.dto.documents.VersionName
+   * @throws ApiException if fails to make API call
+   */
+  public org.vcell.api.dto.documents.VersionName getMathModelVersionName(String mathModelId) throws ApiException {
+    ApiResponse<org.vcell.api.dto.documents.VersionName> localVarResponse = getMathModelVersionNameWithHttpInfo(mathModelId);
+    return localVarResponse.getData();
+  }
+
+  /**
+   * Get a MathModel version&#39;s name
+   * Returns the name of this MathModel version. A version with a name is an Official version, one its owner chose to keep. One without has no &#39;name&#39; in the response: it is a Backup version, saved along the way, or was saved before versions could have names (before VCell 8.4) and counts as Official too. Readable by whoever can read the version: its owner, administrators, members of the group it is shared with, and anyone, without signing in, when it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a MathModel that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
+   * @param mathModelId The MathModel version. (required)
+   * @return ApiResponse&lt;org.vcell.api.dto.documents.VersionName&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<org.vcell.api.dto.documents.VersionName> getMathModelVersionNameWithHttpInfo(String mathModelId) throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = getMathModelVersionNameRequestBuilder(mathModelId);
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("getMathModelVersionName", localVarResponse);
+        }
+        return new ApiResponse<org.vcell.api.dto.documents.VersionName>(
+          localVarResponse.statusCode(),
+          localVarResponse.headers().map(),
+          localVarResponse.body() == null ? null : memberVarObjectMapper.readValue(localVarResponse.body(), new TypeReference<org.vcell.api.dto.documents.VersionName>() {}) // closes the InputStream
+        );
+      } finally {
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder getMathModelVersionNameRequestBuilder(String mathModelId) throws ApiException {
+    // verify the required parameter 'mathModelId' is set
+    if (mathModelId == null) {
+      throw new ApiException(400, "Missing the required parameter 'mathModelId' when calling getMathModelVersionName");
+    }
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/api/v2/mathmodels/{mathModelId}/version-name"
+        .replace("{mathModelId}", ApiClient.urlEncode(mathModelId.toString()));
+
+    localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+
+    localVarRequestBuilder.header("Accept", "application/json, application/problem+json");
+
+    localVarRequestBuilder.method("GET", HttpRequest.BodyPublishers.noBody());
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
+  /**
    * List a MathModel&#39;s geometries
    * Returns the geometry of this MathModel version when it is spatial: its id, name and dimension (1 to 3), as the list&#39;s one entry; a compartmental MathModel gives an empty list. Readable by whoever can read the version: its owner, administrators, members of the group it is shared with, and anyone, without signing in, when it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a MathModel that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
    * @param mathModelId The MathModel version. (required)
@@ -463,6 +535,90 @@ public class MathModelsApi {
 
     try {
       byte[] localVarPostBody = memberVarObjectMapper.writeValueAsBytes(orgVcellApiDtoDocumentsCurationStatus);
+      localVarRequestBuilder.method("PUT", HttpRequest.BodyPublishers.ofByteArray(localVarPostBody));
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
+  /**
+   * Name, rename or unname a MathModel version
+   * Sets the name of this MathModel version, or removes it when the request has no &#39;name&#39;, making it a Backup version (one saved before VCell 8.4 counts as Official even without a name). Only the name changes: the version&#39;s content and id stay as they are, so this is not a save. Sending the name the version already has changes nothing and answers 200. A name is 1 to 255 characters (UTF-16 code units), not blank, with no control characters; it is stored as sent. An archived or published version, and one saved before 2005, cannot change its name: 409 (version-name-locked). Only the owner may call this: a caller who can read the version but does not own it, administrators included, gets 403 (forbidden); one who cannot read it gets 404 (not-found). Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
+   * @param mathModelId The MathModel version. (required)
+   * @param orgVcellApiDtoDocumentsVersionName  (required)
+   * @return org.vcell.api.dto.documents.VersionName
+   * @throws ApiException if fails to make API call
+   */
+  public org.vcell.api.dto.documents.VersionName replaceMathModelVersionName(String mathModelId, org.vcell.api.dto.documents.VersionName orgVcellApiDtoDocumentsVersionName) throws ApiException {
+    ApiResponse<org.vcell.api.dto.documents.VersionName> localVarResponse = replaceMathModelVersionNameWithHttpInfo(mathModelId, orgVcellApiDtoDocumentsVersionName);
+    return localVarResponse.getData();
+  }
+
+  /**
+   * Name, rename or unname a MathModel version
+   * Sets the name of this MathModel version, or removes it when the request has no &#39;name&#39;, making it a Backup version (one saved before VCell 8.4 counts as Official even without a name). Only the name changes: the version&#39;s content and id stay as they are, so this is not a save. Sending the name the version already has changes nothing and answers 200. A name is 1 to 255 characters (UTF-16 code units), not blank, with no control characters; it is stored as sent. An archived or published version, and one saved before 2005, cannot change its name: 409 (version-name-locked). Only the owner may call this: a caller who can read the version but does not own it, administrators included, gets 403 (forbidden); one who cannot read it gets 404 (not-found). Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
+   * @param mathModelId The MathModel version. (required)
+   * @param orgVcellApiDtoDocumentsVersionName  (required)
+   * @return ApiResponse&lt;org.vcell.api.dto.documents.VersionName&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<org.vcell.api.dto.documents.VersionName> replaceMathModelVersionNameWithHttpInfo(String mathModelId, org.vcell.api.dto.documents.VersionName orgVcellApiDtoDocumentsVersionName) throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = replaceMathModelVersionNameRequestBuilder(mathModelId, orgVcellApiDtoDocumentsVersionName);
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("replaceMathModelVersionName", localVarResponse);
+        }
+        return new ApiResponse<org.vcell.api.dto.documents.VersionName>(
+          localVarResponse.statusCode(),
+          localVarResponse.headers().map(),
+          localVarResponse.body() == null ? null : memberVarObjectMapper.readValue(localVarResponse.body(), new TypeReference<org.vcell.api.dto.documents.VersionName>() {}) // closes the InputStream
+        );
+      } finally {
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder replaceMathModelVersionNameRequestBuilder(String mathModelId, org.vcell.api.dto.documents.VersionName orgVcellApiDtoDocumentsVersionName) throws ApiException {
+    // verify the required parameter 'mathModelId' is set
+    if (mathModelId == null) {
+      throw new ApiException(400, "Missing the required parameter 'mathModelId' when calling replaceMathModelVersionName");
+    }
+    // verify the required parameter 'orgVcellApiDtoDocumentsVersionName' is set
+    if (orgVcellApiDtoDocumentsVersionName == null) {
+      throw new ApiException(400, "Missing the required parameter 'orgVcellApiDtoDocumentsVersionName' when calling replaceMathModelVersionName");
+    }
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/api/v2/mathmodels/{mathModelId}/version-name"
+        .replace("{mathModelId}", ApiClient.urlEncode(mathModelId.toString()));
+
+    localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+
+    localVarRequestBuilder.header("Content-Type", "application/json");
+    localVarRequestBuilder.header("Accept", "application/json, application/problem+json");
+
+    try {
+      byte[] localVarPostBody = memberVarObjectMapper.writeValueAsBytes(orgVcellApiDtoDocumentsVersionName);
       localVarRequestBuilder.method("PUT", HttpRequest.BodyPublishers.ofByteArray(localVarPostBody));
     } catch (IOException e) {
       throw new ApiException(e);
