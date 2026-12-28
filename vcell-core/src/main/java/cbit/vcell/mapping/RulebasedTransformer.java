@@ -404,13 +404,15 @@ public class RulebasedTransformer implements SimContextTransformer {
 			newModel.removeReactionStep(rs);
 		}
 		
-		// TODO; for debug only, can be commented out once this code gets stable enough
-		StringWriter bnglStringWriter = new StringWriter();
-		PrintWriter pw = new PrintWriter(bnglStringWriter);
-		RbmNetworkGenerator.writeBngl(transformedSimulationContext, pw, false, false);
-		String resultString = bnglStringWriter.toString();
-		System.out.println(resultString);
-		pw.close();
+		// The BNGL this transformation produced, for debugging rule-based applications. Off by default:
+		// enable the logger cbit.vcell.mapping.RulebasedTransformer at DEBUG (desktop: -Dvcell.debug.rulebased=debug).
+		if (lg.isDebugEnabled()) {
+			StringWriter bnglStringWriter = new StringWriter();
+			try (PrintWriter pw = new PrintWriter(bnglStringWriter)) {
+				RbmNetworkGenerator.writeBngl(transformedSimulationContext, pw, false, false);
+			}
+			lg.debug("BNGL for {}:\n{}", transformedSimulationContext.getName(), bnglStringWriter);
+		}
 		
 		try {
 			// we invoke bngl just for the purpose of generating the xml file, which we'll then use to extract the symmetry factor
