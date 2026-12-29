@@ -144,6 +144,7 @@ public class ClientRequestManager
 
 	private boolean bOpening = false;
 	private boolean bExiting = false;
+	private Runnable atExit = null; // run last, once VCell is really exiting (exitApplicationThen)
 	private boolean bClosingAllWindows = false; // see afterDocumentWindowClosed
 
 	private static final Logger lg = LogManager.getLogger(ClientRequestManager.class);
@@ -2935,7 +2936,7 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 						}
 					}
 				}
-				System.exit(0);
+				exitNow();
 			}
 			new Timer(1000, evt -> checkTasksDone()).start();
 			return true;
@@ -2946,6 +2947,22 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 		exitApplication(false);
 	}
 
+	/** As {@link #exitApplication()}, and if the exit goes ahead runs {@code last} just before VCell ends. */
+	public void exitApplicationThen(Runnable last) {
+		this.atExit = last;
+		if (!exitApplication(false)) this.atExit = null; // cancelled
+	}
+
+	private void exitNow() {
+		Runnable last = this.atExit;
+		this.atExit = null;
+		try {
+			if (null != last) last.run();
+		} finally {
+			System.exit(0);
+		}
+	}
+
 	/**
 	 * see if there are outstanding tasks ... if not, exit the application
 	 */
@@ -2953,7 +2970,7 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 		Collection<String> ot = ClientTaskDispatcher.outstandingTasks();
 		if (ot.isEmpty()) {
 			// ready to exit now
-			System.exit(0);
+			exitNow();
 		}
 		System.out.println("waiting for " + ot.toString());
 	}

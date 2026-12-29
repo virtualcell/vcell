@@ -1,5 +1,8 @@
 package cbit.vcell.client.desktop;
 
+import com.centerkey.utils.BareBonesBrowserLaunch;
+import cbit.vcell.client.ClientRequestManager;
+import cbit.vcell.client.InstallerUpdate;
 import cbit.vcell.client.WelcomeWindowManager;
 import cbit.vcell.client.WelcomeWindowManager.NewModel;
 import cbit.vcell.client.desktop.biomodel.BioModelsNetPanel;
@@ -311,18 +314,23 @@ public class WelcomePanel extends JPanel {
 			Notices.withdraw(VERSION_MISMATCH_NOTICE);
 			return;
 		}
-		Notices.post(WelcomePanel.updateNotice(mismatch));
+		Notices.post(WelcomePanel.updateNotice(mismatch, InstallerUpdate.isInstalled(), () -> InstallerUpdate.updateNow(
+				(ClientRequestManager) this.manager.getRequestManager(), DOWNLOAD_URL)));
 	}
 
-	static Notice updateNotice(VersionMismatch mismatch) {
+	private static final String DOWNLOAD_URL = "https://vcell.org";
+
+	/** An installed VCell updates itself, with {@code updateNow}; a source build can only open the download page. */
+	static Notice updateNotice(VersionMismatch mismatch, boolean installed, Runnable updateNow) {
 		String available = mismatch.server().getVersionNumber() + " (build " + mismatch.server().getBuildNumber() + ")";
-		String installed = mismatch.client().getVersionNumber() + " (build " + mismatch.client().getBuildNumber() + ")";
-		String versions = "VCell " + available + " is available; this is " + installed + ". ";
-		return mismatch.recommended()
-				? new Notice(VERSION_MISMATCH_NOTICE, Notice.Level.WARNING, "Update recommended",
-						versions + "Updating is recommended: save your work, then restart VCell to install it.", null, null, HelpIds.VERSION_MISMATCH)
-				: new Notice(VERSION_MISMATCH_NOTICE, Notice.Level.NOTIFICATION, "Newer version available",
-						versions + "You can keep working with this one, and update when it suits you from https://vcell.org.", null, null, HelpIds.VERSION_MISMATCH);
+		String current = mismatch.client().getVersionNumber() + " (build " + mismatch.client().getBuildNumber() + ")";
+		String detail = "VCell " + available + " is available; this is " + current + ". "
+				+ (mismatch.recommended() ? "Updating is recommended." : "You can keep working with this one, and update when it suits you.")
+				+ (installed ? " To update, VCell closes, asking to save your changes, and the installer opens." : "");
+		return new Notice(VERSION_MISMATCH_NOTICE, mismatch.recommended() ? Notice.Level.WARNING : Notice.Level.NOTIFICATION,
+				mismatch.recommended() ? "Update recommended" : "Newer version available", detail,
+				installed ? "Update Now..." : "Open Download Page", installed ? updateNow : () -> BareBonesBrowserLaunch.openURL(DOWNLOAD_URL),
+				HelpIds.VERSION_MISMATCH);
 	}
 
 	// At the right: who is signed in (the window's connection greeting, once placed); under it, the ways to sign in and

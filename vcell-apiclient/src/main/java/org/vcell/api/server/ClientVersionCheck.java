@@ -26,8 +26,7 @@ public final class ClientVersionCheck {
 
     /** The blocking dialog when this desktop is below the site's minimum; the download URL is shown below it. */
     public static final String MUST_UPDATE_MESSAGE = "You must update VCell to continue.\n\n"
-            + "This version is no longer supported by the server. You can still work offline.\n\n"
-            + "Download the current version from:";
+            + "This version is no longer supported by the server. You can still work offline.";
 
     /** The blocking dialog when the server is older than this desktop. */
     public static final String SERVER_TOO_OLD_MESSAGE = "The VCell server hasn't been updated to this version yet, "

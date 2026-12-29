@@ -25,8 +25,11 @@ message. **Save your work** first, then exit and restart VCell.
 
 ## How to update
 
-1. Save any open work and exit VCell.
-2. Start VCell again. If it offers the update, accept it.
-3. Otherwise, download the current version from https://vcell.org, install it, and start VCell.
+1. Click the notice in the window's footer, then **Update Now...**.
+2. VCell asks you to save any changes, then closes. If you cancel, VCell stays open and nothing is updated.
+3. The installer opens. Follow it to download and install the latest version, then start VCell.
+
+If there is no **Update Now...** button, or the installer does not open, download the current version from
+https://vcell.org.
 
 Once your copy is up to date, the notice no longer appears.

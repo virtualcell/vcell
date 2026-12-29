@@ -280,7 +280,7 @@ VCELL_CLIENT_DOWNLOAD_URL=https://vcell.org
 
 - `VCELL_CLIENT_MINIMUM_VERSION`: the oldest desktop the site accepts, as a VCell version (`Rel_Version_8.3.7_build_01`)
   or four dotted numbers (`8.3.7.01`), compared by MAJOR.MINOR.PATCH.BUILD. Unset: no minimum. A desktop below it does
-  not connect ("You must update VCell to continue", with the download URL), and a running one is disconnected at its
+  not connect ("You must update VCell to continue", with a button that installs the update), and a running one is disconnected at its
   next `/api/v2` request, which gets `426 client-too-old`. Offline work goes on.
 - `VCELL_CLIENT_MINIMUM_RECOMMENDED_VERSION`: the oldest desktop whose user is not asked to update, written and compared like the
   minimum. A desktop below it still connects, but when it starts it offers the latest installer, and its window shows a
