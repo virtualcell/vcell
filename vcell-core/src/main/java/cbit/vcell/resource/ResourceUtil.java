@@ -109,19 +109,21 @@ public class ResourceUtil {
 	/**
 	 * Looks for an executable in VCell's configuration and then on the system path only. Unlike
 	 * {@link #getExecutable} it never searches the Program Files trees, which can take tens of seconds
-	 * on Windows, so it is cheap enough for the Swing event thread.
+	 * on Windows. The path may still have slow network folders: do not call it on the Swing event thread.
 	 * @param executableName file name, including any extension (see {@link #getExecutableName})
 	 * @return the executable, or null if it is in neither place
-	 * @throws FileNotFoundException if the system path has an entry that is not a directory
 	 */
-	public static File findConfiguredOrOnPath(String executableName) throws FileNotFoundException {
+	public static File findConfiguredOrOnPath(String executableName) {
 		File executable = VCellConfiguration.getFileProperty(executableName);
 		if (executable!=null){
 			return executable;
 		}
-		Collection<File> exes = FileUtils.findFileByName(executableName, getSystemPath());
-		if (exes != null && !exes.isEmpty()) {
-			return VCellConfiguration.setFileProperty(executableName, exes.iterator().next());
+		for (File dir : getSystemPath()) {
+			// ask for the one file: listing the directory is slow when it is a large network folder
+			File candidate = new File(dir, executableName);
+			if (candidate.isFile()) {
+				return VCellConfiguration.setFileProperty(executableName, candidate);
+			}
 		}
 		return null;
 	}

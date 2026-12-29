@@ -3,6 +3,7 @@ package org.vcell.solver.fenics;
 import org.vcell.util.OperatingSystemInfo;
 import cbit.vcell.resource.PropertyLoader;
 import cbit.vcell.resource.ResourceUtil;
+import cbit.vcell.resource.VCellConfiguration;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -63,28 +64,41 @@ public final class FenicsDocker {
 	/**
 	 * Finds the {@code docker} CLI: VCell's configuration, then PATH, then where Docker Desktop and the
 	 * package managers install it (a client started from the Finder or the Start menu does not see the
-	 * shell's PATH). It checks those places only and never searches a directory tree, because the
-	 * simulation list calls it on the Swing event thread every time it refreshes its buttons.
+	 * shell's PATH). On Windows Docker Desktop's directory comes before PATH, which may have slow network
+	 * folders. It checks those places only and never searches a directory tree, but PATH can still be
+	 * slow, so do not call it on the Swing event thread.
 	 */
 	public static FenicsDocker find() throws FileNotFoundException {
 		OperatingSystemInfo osi = OperatingSystemInfo.getInstance();
 		String exeName = ResourceUtil.getExecutableName("docker", false, osi);
-		try {
-			File configuredOrOnPath = ResourceUtil.findConfiguredOrOnPath(exeName);
-			if (configuredOrOnPath != null) {
-				return new FenicsDocker(configuredOrOnPath);
+		File docker = null;
+		if (osi.isWindows()) {
+			docker = VCellConfiguration.getFileProperty(exeName);
+			if (docker == null) {
+				docker = firstExecutable(windowsDirectories(System.getenv()), exeName);
 			}
-		} catch (FileNotFoundException e) {
-			// PATH has an entry that is not a directory: fall through to the usual install locations
-			lg.debug("looking for docker on PATH: {}", e.getMessage());
 		}
-		for (String dir : osi.isWindows() ? windowsDirectories(System.getenv()) : unixDirectories(osi.isMac())) {
+		if (docker == null) {
+			docker = ResourceUtil.findConfiguredOrOnPath(exeName);
+		}
+		if (docker == null && !osi.isWindows()) {
+			docker = firstExecutable(unixDirectories(osi.isMac()), exeName);
+		}
+		if (docker == null) {
+			throw new FileNotFoundException("cannot find the docker executable; install Docker Desktop (https://www.docker.com/products/docker-desktop/)");
+		}
+		return new FenicsDocker(docker);
+	}
+
+	/** @return the first executable file of that name in {@code dirs}, or null */
+	static File firstExecutable(List<String> dirs, String exeName) {
+		for (String dir : dirs) {
 			File candidate = new File(dir, exeName);
 			if (candidate.isFile() && candidate.canExecute()) {
-				return new FenicsDocker(candidate);
+				return candidate;
 			}
 		}
-		throw new FileNotFoundException("cannot find the docker executable; install Docker Desktop (https://www.docker.com/products/docker-desktop/)");
+		return null;
 	}
 
 	/** where Docker Desktop installs its CLI: under Program Files, wherever Windows has that */

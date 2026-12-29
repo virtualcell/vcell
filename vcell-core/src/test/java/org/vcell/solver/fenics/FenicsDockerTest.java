@@ -43,6 +43,14 @@ public class FenicsDockerTest {
 	}
 
 	@Test
+	public void testFirstExecutable() throws Exception {
+		File docker = new File(dir, "docker-test");
+		assertTrue(docker.createNewFile() && docker.setExecutable(true));
+		assertEquals(docker, FenicsDocker.firstExecutable(List.of(new File(dir, "missing").getPath(), dir.getPath()), "docker-test"));
+		assertNull(FenicsDocker.firstExecutable(List.of(dir.getPath()), "other"));
+	}
+
+	@Test
 	public void testExecutableNotOnPathIsNull() throws Exception {
 		assertNull(ResourceUtil.findConfiguredOrOnPath("no-such-executable-vcell"));
 	}
