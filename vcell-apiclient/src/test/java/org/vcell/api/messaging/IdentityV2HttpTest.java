@@ -18,6 +18,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.vcell.api.client.VCellApiClient;
 import org.vcell.api.dto.users.MyAccount;
 import org.vcell.api.dto.users.VCellRole;
@@ -38,6 +39,7 @@ import cbit.vcell.solver.VCSimulationIdentifier;
  * {@code getSpecialUsers} answers from {@code users/me}'s roles with no RPC.
  */
 @Tag("Fast")
+@ResourceLock("vcellGlobalConfig") // sets this JVM-wide property, and CI runs test classes in parallel
 public class IdentityV2HttpTest {
 
     private static final String MY_ACCOUNT = "{\"linked\":true,\"userId\":\"17\",\"userName\":\"owner\","

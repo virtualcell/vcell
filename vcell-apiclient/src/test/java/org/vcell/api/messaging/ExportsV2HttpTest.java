@@ -22,6 +22,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.api.io.TempDir;
@@ -52,6 +53,7 @@ import cbit.vcell.simdata.OutputContext;
  * streams X3 through the session's client.
  */
 @Tag("Fast")
+@ResourceLock("vcellGlobalConfig") // sets this JVM-wide property, and CI runs test classes in parallel
 public class ExportsV2HttpTest {
 
     private static final byte[] FILE = "PK\u0003\u0004 an exported file".getBytes(StandardCharsets.ISO_8859_1);

@@ -16,6 +16,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.vcell.api.dto.meta.VersionInfo;
 import org.vcell.api.messaging.RemoteProxyVCellConnectionFactory;
 import org.vcell.restclient.ApiException;
@@ -38,6 +39,7 @@ import cbit.vcell.server.VCellConnectionFactory;
  * exception out of it.
  */
 @Tag("Fast")
+@ResourceLock("vcellGlobalConfig") // sets this JVM-wide property, and CI runs test classes in parallel
 public class ReconnectAfterSignInOnlyMarkTest {
 
     private HttpServer server;

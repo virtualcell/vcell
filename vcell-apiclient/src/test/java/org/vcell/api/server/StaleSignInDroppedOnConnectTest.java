@@ -15,6 +15,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.vcell.api.client.VCellApiClient;
 import org.vcell.api.dto.meta.VersionInfo;
 import org.vcell.api.messaging.RemoteProxyVCellConnectionFactory;
@@ -29,6 +30,7 @@ import cbit.vcell.resource.PropertyLoader;
  * looked up) is dropped by the next connect, so its token is never used by a later lookup.
  */
 @Tag("Fast")
+@ResourceLock("vcellGlobalConfig") // sets this JVM-wide property, and CI runs test classes in parallel
 public class StaleSignInDroppedOnConnectTest {
 
     private HttpServer server;
