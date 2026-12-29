@@ -8,10 +8,13 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.vcell.model.rbm.MolecularTypePattern;
 import org.vcell.model.rbm.SpeciesPattern;
+import org.vcell.util.CommentStringTokenizer;
+import org.vcell.util.Compare;
 import org.vcell.util.Issue;
 import org.vcell.util.IssueContext;
 import org.vcell.util.document.DocumentValidUtil;
 
+import java.awt.Point;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -21,7 +24,7 @@ import java.util.Vector;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Creation and decay reactions and rules: load, validity, xml round trip.
+ * Creation and decay reactions and rules: load, validity, xml round trip, diagram vcml (database) round trip.
  *
  * The model (CreationDecayModelTest.vcml, same folder in the test resources) holds one of each form,
  * all in Intracellular, mass action kinetics, no applications yet:
@@ -44,12 +47,7 @@ public class CreationDecayModelTest {
 	@Test
 	public void test_load_validity_roundtrip() throws Exception {
 
-		BioModel bioModel;
-		try (InputStream inputStream = CreationDecayModelTest.class.getResourceAsStream(ModelFileName)) {
-			assertNotNull(inputStream, "resource not found: " + ModelFileName);
-			bioModel = XmlHelper.XMLToBioModel(new XMLSource(IOUtils.toString(inputStream, StandardCharsets.UTF_8)));
-		}
-		assertNotNull(bioModel, "expecting a non-null biomodel");
+		BioModel bioModel = loadBioModel();
 		checkModel(bioModel.getModel(), "original");
 
 		// validity: no error issues (an error issue would also prevent saving the model)
@@ -81,6 +79,83 @@ public class CreationDecayModelTest {
 		assertTrue(bioModel.getModel().compareEqual(bioModel2.getModel()), "model changed in the xml round trip");
 		String xml2 = XmlHelper.bioModelToXML(bioModel2);
 		assertEquals(xml1, xml2, "xml changed in the second round trip");
+	}
+
+	/*
+	 * The database does not keep the diagram as xml: it stores Diagram.getVCML() (one line per node,
+	 * 'RuleParticipantShortSignature "<name>" x y', see NodeReference.write) and reads it back with
+	 * Diagram.fromTokens(new CommentStringTokenizer(text)) (vcell-server DiagramTable.getDiagram).
+	 * We repeat those 2 lines here, so this covers the database path without a database.
+	 */
+	@Test
+	public void test_diagram_vcml_roundtrip() throws Exception {
+
+		Model model = loadBioModel().getModel();
+		Diagram diagram = model.getDiagram(model.getStructure("Intracellular"));
+
+		// same as DiagramTable.getDiagram: the structure is null, it's attached later
+		Diagram copy = new Diagram(null, diagram.getName());
+		copy.fromTokens(new CommentStringTokenizer(diagram.getVCML()));
+
+		// NodeReference.compareEqual checks mode, name, type and location
+		// (not Diagram.compareEqual: it also compares the structure, null in the copy)
+		assertTrue(Compare.isEqual(diagram.getNodeFullList(), copy.getNodeFullList()), "full nodes changed in the vcml round trip");
+		assertTrue(Compare.isEqual(diagram.getNodeMoleculeList(), copy.getNodeMoleculeList()), "molecule nodes changed in the vcml round trip");
+		assertTrue(Compare.isEqual(diagram.getNodeRuleList(), copy.getNodeRuleList()), "rule nodes changed in the vcml round trip");
+
+		// the actual bug: the shared empty participant shape keeps its name and its position
+		Point emptyLocation = null;
+		for(NodeReference node : diagram.getNodeMoleculeList()) {
+			if(node.nodeType == NodeReference.RULE_PARTICIPANT_SIGNATURE_SHORT_NODE && RuleParticipantSignature.EmptyPatternName.equals(node.getName())) {
+				emptyLocation = node.location;
+			}
+		}
+		assertNotNull(emptyLocation, "missing the empty participant shape '" + RuleParticipantSignature.EmptyPatternName + "' in the original");
+		boolean bFound = false;
+		for(NodeReference node : copy.getNodeMoleculeList()) {
+			if(node.nodeType == NodeReference.RULE_PARTICIPANT_SIGNATURE_SHORT_NODE && RuleParticipantSignature.EmptyPatternName.equals(node.getName())) {
+				assertEquals(emptyLocation, node.location, "the empty participant shape moved in the vcml round trip");
+				bFound = true;
+			}
+		}
+		assertTrue(bFound, "the empty participant shape '" + RuleParticipantSignature.EmptyPatternName + "' was lost in the vcml round trip");
+	}
+
+	/*
+	 * Why the empty shape is named RuleParticipantSignature.EmptyPatternName and not "":
+	 * CommentStringTokenizer drops an empty quoted string, so a "" node name is lost in the vcml round trip
+	 * and fromTokens takes the following tokens as the name until 2 of them parse as x y.
+	 * E.g. the 2 nodes below come back as ONE node named '269 126 RuleParticipantShortSignature MT0(Site0)'
+	 * at (54, 124).
+	 * If this test fails, the tokenizer now keeps "" and EmptyPatternName may no longer be needed
+	 * (keep it anyway for the files and database rows already saved with it).
+	 */
+	@Test
+	public void test_empty_name_lost_in_vcml() throws Exception {
+
+		Diagram diagram = new Diagram(new Feature("Intracellular"), "c0");
+		List<NodeReference> nodes = new ArrayList<>();
+		nodes.add(new NodeReference(NodeReference.Mode.molecule, NodeReference.RULE_PARTICIPANT_SIGNATURE_SHORT_NODE, "", new Point(269, 126)));
+		nodes.add(new NodeReference(NodeReference.Mode.molecule, NodeReference.RULE_PARTICIPANT_SIGNATURE_SHORT_NODE, "MT0(Site0)", new Point(54, 124)));
+		diagram.setNodeReferences(nodes);
+
+		Diagram copy = new Diagram(null, diagram.getName());
+		copy.fromTokens(new CommentStringTokenizer(diagram.getVCML()));
+
+		assertFalse(Compare.isEqual(diagram.getNodeMoleculeList(), copy.getNodeMoleculeList()), "expecting the \"\" node name to be lost in the vcml round trip");
+		for(NodeReference node : copy.getNodeMoleculeList()) {
+			assertNotEquals("", node.getName(), "a \"\" node name survived the vcml round trip");
+		}
+	}
+
+	private static BioModel loadBioModel() throws Exception {
+		BioModel bioModel;
+		try (InputStream inputStream = CreationDecayModelTest.class.getResourceAsStream(ModelFileName)) {
+			assertNotNull(inputStream, "resource not found: " + ModelFileName);
+			bioModel = XmlHelper.XMLToBioModel(new XMLSource(IOUtils.toString(inputStream, StandardCharsets.UTF_8)));
+		}
+		assertNotNull(bioModel, "expecting a non-null biomodel");
+		return bioModel;
 	}
 
 	// the content we expect, checked on the original and on the round trip copy

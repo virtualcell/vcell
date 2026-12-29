@@ -41,6 +41,7 @@
     </Appenders>
 
     <Loggers>
+        <Logger name="cbit.vcell.mapping.RulebasedTransformer" level="${sys:vcell.debug.rulebased:-warn}"/>
         <Root level="warn">
             <AppenderRef ref="console"/>
         </Root>
