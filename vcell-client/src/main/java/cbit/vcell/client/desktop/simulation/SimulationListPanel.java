@@ -1154,7 +1154,7 @@ private static boolean findDocker() {
 		System.err.println("SimulationListPanel.findDocker(): " + e.getMessage());
 		return false;
 	} finally {
-		lg.info("looked for docker in {} ms", (System.nanoTime() - start) / 1_000_000);
+		System.out.println("SimulationListPanel.findDocker(): looked for docker in " + (System.nanoTime() - start) / 1_000_000 + " ms");
 	}
 }
 /**

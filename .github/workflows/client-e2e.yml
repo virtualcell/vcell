@@ -161,3 +161,56 @@ jobs:
           path: client-e2e-logs/
           if-no-files-found: ignore
           retention-days: 7
+
+  docker-lookup:
+    # Selecting a FEniCSx simulation looks for docker. On a Windows PC with no docker, slow network
+    # folders on the PATH and a large Program Files, that froze the client for 30 seconds. This makes
+    # the runner such a PC: docker is hidden, and the client's PATH ends with a share on a host that
+    # never answers.
+    name: docker lookup does not freeze the client (windows)
+    if: ${{ !inputs.os || inputs.os == 'all' || inputs.os == 'windows' }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: setup java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: hide docker
+        shell: pwsh
+        run: |
+          Stop-Service docker -Force -ErrorAction SilentlyContinue
+          $found = @(Get-Command docker.exe -All -ErrorAction SilentlyContinue | ForEach-Object Source)
+          $found += @(Get-ChildItem $env:ProgramFiles, ${env:ProgramFiles(x86)} -Recurse -Filter docker.exe -File -ErrorAction SilentlyContinue | ForEach-Object FullName)
+          $found | Sort-Object -Unique | ForEach-Object { Write-Host "hiding $_"; Rename-Item $_ docker-hidden.exe }
+          if (Get-Command docker.exe -ErrorAction SilentlyContinue) { throw "docker is still on the PATH" }
+          exit 0
+
+      - name: build the client
+        # see the same step above
+        run: |
+          mvn -B -q --no-transfer-progress install -pl vcell-client -am -DskipTests \
+            -Daether.connector.resumeDownloads=false
+
+      - name: launch the client with a dead network share on its PATH
+        run: |
+          mkdir -p "$HOME/vcell-install"
+          tools/debug-bridge/scenarios/fenics-select-responsive.sh --write-model "$HOME/fenics.vcml"
+          PATH="$PATH://10.255.255.1/tools" VCELL_INSTALL_DIR="$HOME/vcell-install" \
+            tools/debug-bridge/launch-client.sh "$(cygpath -w "$HOME/fenics.vcml")"
+
+      - name: select a FEniCSx simulation
+        run: EXPECT_DOCKER=no tools/debug-bridge/scenarios/fenics-select-responsive.sh
+
+      - name: what the client logged
+        if: always()
+        run: tail -n 200 "$HOME"/.vcell/logs/vcellrun*.log || true
