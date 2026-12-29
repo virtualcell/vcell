@@ -15,9 +15,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -61,20 +63,22 @@ public final class FenicsDocker {
 	/**
 	 * Finds the {@code docker} CLI: VCell's configuration, then PATH, then where Docker Desktop and the
 	 * package managers install it (a client started from the Finder or the Start menu does not see the
-	 * shell's PATH).
+	 * shell's PATH). It checks those places only and never searches a directory tree, because the
+	 * simulation list calls it on the Swing event thread every time it refreshes its buttons.
 	 */
 	public static FenicsDocker find() throws FileNotFoundException {
-		try {
-			return new FenicsDocker(ResourceUtil.getExecutable("docker", false));
-		} catch (FileNotFoundException e) {
-			// fall through to the usual install locations
-		} catch (InterruptedException e) {
-			Thread.currentThread().interrupt();
-			throw new FileNotFoundException("interrupted while looking for docker");
-		}
 		OperatingSystemInfo osi = OperatingSystemInfo.getInstance();
 		String exeName = ResourceUtil.getExecutableName("docker", false, osi);
-		for (String dir : candidateDirectories(osi)) {
+		try {
+			File configuredOrOnPath = ResourceUtil.findConfiguredOrOnPath(exeName);
+			if (configuredOrOnPath != null) {
+				return new FenicsDocker(configuredOrOnPath);
+			}
+		} catch (FileNotFoundException e) {
+			// PATH has an entry that is not a directory: fall through to the usual install locations
+			lg.debug("looking for docker on PATH: {}", e.getMessage());
+		}
+		for (String dir : osi.isWindows() ? windowsDirectories(System.getenv()) : unixDirectories(osi.isMac())) {
 			File candidate = new File(dir, exeName);
 			if (candidate.isFile() && candidate.canExecute()) {
 				return new FenicsDocker(candidate);
@@ -83,19 +87,31 @@ public final class FenicsDocker {
 		throw new FileNotFoundException("cannot find the docker executable; install Docker Desktop (https://www.docker.com/products/docker-desktop/)");
 	}
 
-	static List<String> candidateDirectories(OperatingSystemInfo osi) {
-		List<String> dirs = new ArrayList<>();
-		String home = System.getProperty("user.home");
-		if (osi.isWindows()) {
-			dirs.add("C:\\Program Files\\Docker\\Docker\\resources\\bin");
-		} else {
-			dirs.add("/usr/local/bin");
-			dirs.add("/opt/homebrew/bin");
-			dirs.add("/usr/bin");
-			dirs.add(home + "/.docker/bin");
-			if (osi.isMac()) {
-				dirs.add("/Applications/Docker.app/Contents/Resources/bin");
+	/** where Docker Desktop installs its CLI: under Program Files, wherever Windows has that */
+	static List<String> windowsDirectories(Map<String, String> env) {
+		Set<String> programFiles = new LinkedHashSet<>();
+		for (String name : List.of("ProgramFiles", "ProgramW6432")) {
+			String dir = env.get(name);
+			if (dir != null && !dir.isBlank()) {
+				programFiles.add(dir);
 			}
+		}
+		programFiles.add("C:\\Program Files");
+		List<String> dirs = new ArrayList<>();
+		for (String dir : programFiles) {
+			dirs.add(dir + "\\Docker\\Docker\\resources\\bin");
+		}
+		return dirs;
+	}
+
+	static List<String> unixDirectories(boolean mac) {
+		List<String> dirs = new ArrayList<>();
+		dirs.add("/usr/local/bin");
+		dirs.add("/opt/homebrew/bin");
+		dirs.add("/usr/bin");
+		dirs.add(System.getProperty("user.home") + "/.docker/bin");
+		if (mac) {
+			dirs.add("/Applications/Docker.app/Contents/Resources/bin");
 		}
 		return dirs;
 	}
