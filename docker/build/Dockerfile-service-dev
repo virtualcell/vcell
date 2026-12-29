@@ -22,12 +22,15 @@ RUN $JAVA_HOME/bin/jlink \
 #
 #     docker run ghcr.io/virtualcell/vcell-service sched
 #
-# python:3.10-slim rather than debian-slim because api needed Python (vcell_cli_utils and
+# python:3.11-slim rather than debian-slim because api needed Python (vcell_cli_utils and
 # pythonVtk; so did the data service); db, sched and submit may carry it unused (see below). openssh-client is
 # here for sched and submit, which reach the cluster over ssh. That is the cost of one image
 # instead of five, taken deliberately: the per-service drift this replaces is worth more than the
 # layers.
-FROM python:3.10.15-slim
+#
+# 3.11 because pythonVtk needs it: Pillow 13, which has the 2026 critical fixes, dropped Python 3.10.
+# bookworm is named so that a Python bump does not also change the Debian release.
+FROM python:3.11.18-slim-bookworm
 ENV JAVA_HOME=/opt/java/openjdk
 ENV PATH="${JAVA_HOME}/bin:${PATH}"
 COPY --from=jre-build /javaruntime $JAVA_HOME
