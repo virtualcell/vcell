@@ -139,7 +139,7 @@ class SendBroadcastTest(unittest.TestCase):
     # --- the v2 path -------------------------------------------------------------------------------------------
 
     def test_v2_set_sends_put_with_bearer_token_and_json_message(self):
-        text = 'VCell 8.3 arrives Jan 5 - "update" \\ now\nhttps://vcell.org'
+        text = 'VCell 9 arrives Jan 5 - "update" \\ now\nhttps://vcell.org'
         r = self.run_script("--to", "v2", "--base-url", self.url, "dev", text, token=TOKEN)
         self.assertEqual(r.returncode, 0, r.stderr)
         [req] = self.server.requests

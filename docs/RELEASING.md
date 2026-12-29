@@ -123,7 +123,8 @@ By default, one file per `MAJOR.MINOR` line, not per build.
 
 - `release-notes/major/8.0.md` — VCell 8.0
 - `release-notes/major/8.1.md` — VCell 8.1
-- `release-notes/major/8.2.md` — VCell 8.2 (in progress)
+- `release-notes/major/8.2.md` — VCell 8.2 (never released to production; absorbed by 9.0)
+- `release-notes/major/9.0.md` — VCell 9 (in progress)
 
 ### The narrative name and the build version may differ
 
@@ -143,7 +144,7 @@ only.
 So, at release-cut time, add the user-facing items to the narrative
 file for the release **currently being accumulated**: the newest file in
 `release-notes/major/` whose `**Released:**` line says it is in progress
-(`8.2.md` as of 2026-11-30, which the dev-line 8.3.x builds also feed).
+(`9.0.md` as of 2026-12-28, which the dev-line 8.3.x builds also feed).
 That is not necessarily the file whose name matches the build's
 `MAJOR.MINOR`. `CHANGELOG.md` is unaffected: it is organised strictly
 by build version and always records the real number.
@@ -447,7 +448,7 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
     **on for dev (`alpha`) and stage (`test`), off for prod (`rel`)** until the lead architect decides Dec 22–26,
     before the RC (NS-6; D-25 point 8; it said "at the Dec 29 release candidate" until 2026-12-16). Before turning prod on: the signed-in D7/D8 measurement on a private SpringSaLaD run and
     the re-measurement of the large ODE re-reads after NS-7 (design §7.3); then flip the `REL` line and, if parity is
-    claimed, drop the 8.3 known issue.
+    claimed, drop the VCell 9 known issue.
     _Update 2026-12-18 (D-26):_ the desktop's `/api/v2` switches (`vcell.desktop.dataV2` and its groups, events,
     identity, error reports, dictionary) and their installer gates are removed; the desktop speaks only `/api/v1` and
     `/api/v2`, so non-spatial and 3D viewer reads go over v2 on every site, prod included.
@@ -512,9 +513,13 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
 - **Window:** early to mid January; the date is fixed once item 13 is in sight, and the 8.1 notice (email, broadcast,
   alert page) starts three weeks before it. _Decided 2026-12-06 (lead architect):_ **the date is Tuesday 2027-01-05,
   early morning (about 7:00 ET)**, and the notice plan is replaced (see "Notice plan" below; no 3-week lead).
-- _Decided 2026-12-06 (lead architect):_ **the version is a PATCH cut**, the next PATCH after the 8.3.7.x dev builds
-  (8.3.8.01 and 8.3.9.01 are already dev tags, 2026-12-08), named "VCell 8.3" in the narrative
-  `release-notes/major/8.3.md`, which absorbs 8.2. That file exists (#2479).
+- _Decided 2026-12-28 (lead architect):_ **the release is VCell 9, numbered 9.0.0.01**, with the narrative
+  `release-notes/major/9.0.md`, which absorbs 8.2 and 8.3. This replaces the decision of 2026-12-06 (a PATCH cut named
+  "VCell 8.3"). It is a MAJOR because of what is new together: the FEniCSx solver with moving boundaries in 3D, the
+  browser field viewer, and a desktop that uses only the documented API.
+- **Version names and 9.0.0.01:** #2717 treats an unnamed version saved by any server from 8.4 on as a Backup. Either
+  #2717 and #2718 ship in 9.0.0.01, or that first version (`VersionKind`, and the texts of #2716) moves to the release that
+  does ship them. Otherwise everything saved in VCell 9 would later show as Backup instead of Official.
 - **Items 4–5 need no prod access:** dev and prod share one Oracle database, and dev's sched already writes the event
   log to it. Item 4 is one read-only count of prod's job status changes per minute in `vc_simulationjob` (prod's
   server ID), run as `vcell_dev`; item 5 is read from dev sched's slow or lost event-insert log lines, with the caveat
@@ -555,7 +560,7 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
   on the desktop's 3D viewer reads, the FEniCSx soak's v2 times within RPC's, and signed-out 3D viewing of public
   Chombo and moving-boundary results working); the lead architect gets a report first. Turning it on is one line,
   `_client_datav2_viewerdata_enabled=true` in the `REL` case, merged before the candidate is cut. With it on, the
-  8.3 release notes' known issue about signed-out 3D viewing should be reworded to say it is fixed.
+  VCell 9 release notes' known issue about signed-out 3D viewing should be reworded to say it is fixed.
   _Update 2026-12-18 (D-26):_ this gate and the other `/api/v2` desktop gates are removed; the 3D viewer's data goes
   over `/api/v2` in every installer. Only the field viewer and FEniCSx gates remain.
 
@@ -601,7 +606,7 @@ kept for further rehearsals with 8.1 or older desktops):
 |---|---|---|---|
 | 1–2 weeks before (decided 2026-12-06): one email, no reminder, sent by the lead architect | Email | users active in the last 6 months (logged in or ran simulations) | — |
 | Notice period | Broadcast (`tools/release/send-broadcast.sh --to legacy <ns> "<text>"`, `clear` to remove; prod only before the cutover: the script refuses it on dev and stage, where no desktop reads it) | signed-in desktops | a modal info dialog, at once and at every fresh login while set (not on Reconnect); no title on macOS; the URL cannot be clicked. Guests miss it (their `/events` polling fails against master) |
-| Notice period | Announcement (`tools/release/send-broadcast.sh <ns> "<text>"`, `--to v2` being the default, i.e. `PUT /api/v2/admin/announcement` as an admin, `clear` to remove; EV-3. The admin token and usage: `tools/release/README.md`, "Notices to desktops") | master-line desktops (8.3), signed in or not. **The only notice a master-line desktop sees** (from D-26 it reads no v0 broadcasts) | not shown (8.1 reads v0 only); send both when both lines must hear it: `send-broadcast.sh --to both <ns> "<text>"` (prod adds `--confirm-prod`) |
+| Notice period | Announcement (`tools/release/send-broadcast.sh <ns> "<text>"`, `--to v2` being the default, i.e. `PUT /api/v2/admin/announcement` as an admin, `clear` to remove; EV-3. The admin token and usage: `tools/release/README.md`, "Notices to desktops") | master-line desktops (8.3.x and VCell 9), signed in or not. **The only notice a master-line desktop sees** (from D-26 it reads no v0 broadcasts) | not shown (8.1 reads v0 only); send both when both lines must hear it: `send-broadcast.sh --to both <ns> "<text>"` (prod adds `--confirm-prod`) |
 | Notice period | Alert page `https://vcell.org/webstart/VCell_alert/VCell_Alert.html` | every desktop on every site, guests included | its `<title>` blinks as a red "Administrator Notification" line on the bottom row for about 45 s; clicking it opens the page, which carries the full explanation and the download links. A 404 hides it, so publishing the page reaches prod too: it is an announcement step |
 | Cutover | Updater offer: the new installers published to `webstart/Rel` | everyone who starts the desktop | the standard "New version available" wizard at startup, before login; the user can decline |
 | Cutover | `VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE` | every 8.1 login, guests included | the version-mismatch warning, then "Server connection failed:" and the message |
@@ -614,7 +619,7 @@ desktops built since, and the refusal keeps 8.1 from reaching those calls.
 
 Steps, each for prod with the lead architect's permission (plan §5.1 rule 1):
 
-1. **Advance notice.** The one announcement email (1–2 weeks before; VCell 8.3 on Jan 5, the update is required this
+1. **Advance notice.** The one announcement email (1–2 weeks before; VCell 9 on Jan 5, the update is required this
    time, from now on many server updates will not require a desktop update, the guest account is gone), the broadcast, and the alert
    page, as in the table above. Clear the broadcast and take the alert page down after the cutover. Prod runs 8.1
    until the cutover, so it has no v2 announcement yet: the prod notice goes the legacy way

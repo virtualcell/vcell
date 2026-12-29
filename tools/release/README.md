@@ -30,16 +30,16 @@ cutover; the script refuses it for dev and stage (master line) and warns on prod
 | path | sent by | read by |
 |---|---|---|
 | legacy broadcast (JMS → 8.1 vcell-api → v0 `/api/v0/events`) | `--to legacy`: `kubectl exec` into the site's `activemqint` pod | 8.1 desktops on prod before the cutover; signed in only. Master-line vcell-api has no `/events` (RPC removed), so on dev and stage it reaches nobody and is refused |
-| v2 announcement (`PUT`/`DELETE /api/v2/admin/announcement`) | `--to v2` (the default): an HTTPS request as a VCell administrator | master-line desktops (8.3), signed in or not; **the only notice a master-line desktop built since D-26 sees** (it no longer reads v0 `/events`; the Jan 5, 2027 desktop) |
+| v2 announcement (`PUT`/`DELETE /api/v2/admin/announcement`) | `--to v2` (the default): an HTTPS request as a VCell administrator | master-line desktops (8.3.x and VCell 9), signed in or not; **the only notice a master-line desktop built since D-26 sees** (it no longer reads v0 `/events`; the Jan 5, 2027 desktop) |
 
 ```bash
 export VCELL_API_TOKEN="$(cat ~/.vcell/admin-token-dev)"   # or pass --token-file ~/.vcell/admin-token-dev
 
 # check first: prints the request (token redacted), sends nothing
-tools/release/send-broadcast.sh --dry-run dev "VCell 8.3 arrives Jan 5; update when asked. vcell.org"
+tools/release/send-broadcast.sh --dry-run dev "VCell 9 arrives Jan 5; update when asked. vcell.org"
 
 # dev and stage: the v2 announcement (the default)
-tools/release/send-broadcast.sh dev "VCell 8.3 arrives Jan 5; update when asked. vcell.org"
+tools/release/send-broadcast.sh dev "VCell 9 arrives Jan 5; update when asked. vcell.org"
 tools/release/send-broadcast.sh dev show      # what the v2 announcement is now (no token needed)
 tools/release/send-broadcast.sh dev clear     # remove it
 
