@@ -140,7 +140,7 @@ public class VersionCheckAtConnectTest {
     }
 
     private static VersionInfo info(String minimum, String current) {
-        return new VersionInfo(SERVER, minimum, current, URL);
+        return new VersionInfo(SERVER, minimum, null, current, URL);
     }
 
     private int status() {
@@ -297,5 +297,62 @@ public class VersionCheckAtConnectTest {
 
         assertEquals(ConnectionStatus.CONNECTED, status());
         assertEquals(List.of(), requester.mustUpdate);
+    }
+
+    private static VersionInfo recommending(String recommended) {
+        return new VersionInfo(SERVER, null, recommended, SERVER, URL);
+    }
+
+    @Test
+    public void belowTheRecommendedVersionTheDesktopConnectsWithTheStrongerNotice() {
+        manager("Rel_Version_8.3.6_build_02", () -> recommending("8.3.6.03")).connect(requester);
+
+        assertEquals(ConnectionStatus.CONNECTED, status(), "login is allowed");
+        assertTrue(csm.getVersionMismatch().recommended());
+        assertEquals(List.of(), requester.mustUpdate);
+        assertEquals(List.of(), requester.errors);
+
+        // negative control: at the minimum recommended version, the quiet notice
+        manager("Rel_Version_8.3.6_build_03", () -> recommending("8.3.6.03")).connect(requester);
+        assertEquals(false, csm.getVersionMismatch().recommended());
+    }
+
+    @Test
+    public void noNoticeUntilTheInstallerIsPublished() {
+        manager("Rel_Version_8.3.6_build_02", () -> recommending("8.3.6.03"));
+        csm.setPublishedUpdateSource(() -> new ClientServerManager.PublishedUpdate(true, null));
+        csm.connect(requester);
+        assertEquals(ConnectionStatus.CONNECTED, status());
+        assertNull(csm.getVersionMismatch(), "nothing to install yet");
+
+        csm.setPublishedUpdateSource(() -> new ClientServerManager.PublishedUpdate(true, "8.3.7.06"));
+        csm.connect(requester);
+        assertEquals("06", csm.getVersionMismatch().server().getBuildNumber(), "the published version is the one named");
+
+        csm.setPublishedUpdateSource(() -> {
+            throw new NoClassDefFoundError("no installer runtime");
+        });
+        csm.connect(requester);
+        assertNotNull(csm.getVersionMismatch(), "unknown: the server's answer decides");
+    }
+
+    @Test
+    public void theMinimumIsEnforcedWhateverIsPublished() {
+        manager("Rel_Version_8.3.7_build_04", () -> info("Rel_Version_8.3.7_build_05", SERVER));
+        csm.setPublishedUpdateSource(() -> new ClientServerManager.PublishedUpdate(true, null));
+        csm.connect(requester);
+        assertEquals(0, factory.made.get());
+        assertEquals(1, requester.mustUpdate.size());
+    }
+
+    @Test
+    public void startingAsksTheServerWhetherToOfferTheUpdate() {
+        assertTrue(manager("Rel_Version_8.3.6_build_02", () -> recommending("8.3.6.03")).isUpdateToBeOfferedAtStart());
+        assertEquals(false, manager("Rel_Version_8.3.6_build_02", () -> recommending(null)).isUpdateToBeOfferedAtStart());
+        assertEquals(false, manager("Alpha_Version_devel_build_x", () -> recommending("8.3.6.03")).isUpdateToBeOfferedAtStart());
+        assertEquals(false, manager("Rel_Version_8.3.6_build_02", () -> {
+            throw new IOException("connection refused");
+        }).isUpdateToBeOfferedAtStart(), "starting never depends on the server");
+        assertEquals(0, factory.made.get(), "asked without connecting");
     }
 }

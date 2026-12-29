@@ -98,7 +98,7 @@ public class ReconnectRaceTest {
         ClientServerManager session = new ClientServerManager(factory, ClientServerInfo.createRemoteServerInfo("localhost", 1, null),
                 () -> QUIET, new Auth0ConnectionUtils(api));
         session.getAsynchMessageManager();
-        session.setVersionCheck("Alpha_Version_devel_build_x", () -> new VersionInfo(null, null, null, null));
+        session.setVersionCheck("Alpha_Version_devel_build_x", () -> new VersionInfo(null, null, null, null, null));
         session.connect(QUIET);
         assertEquals(ConnectionStatus.CONNECTED, session.getConnectionStatus().getStatus(), "connected, not signed in");
         return session;
@@ -147,7 +147,7 @@ public class ReconnectRaceTest {
         csm = new ClientServerManager(factory, ClientServerInfo.createRemoteServerInfo("localhost", 1, null),
                 () -> QUIET, new Auth0ConnectionUtils(api));
         csm.getAsynchMessageManager();
-        csm.setVersionCheck("Alpha_Version_devel_build_x", () -> new VersionInfo(null, null, null, null));
+        csm.setVersionCheck("Alpha_Version_devel_build_x", () -> new VersionInfo(null, null, null, null, null));
 
         Thread reconnect = new Thread(csm::reconnect, "automatic reconnect");
         reconnect.start();

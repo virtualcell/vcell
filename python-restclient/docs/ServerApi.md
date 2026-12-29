@@ -159,7 +159,7 @@ No authorization required
 
 Get the server's version and the supported client versions
 
-Returns this server's VCell version, the oldest VCell desktop version this site accepts (minimumClientVersion; null for none), the current desktop version (currentClientVersion) and where to download it. A VCell desktop below minimumClientVersion must be updated: its other /api/v2 requests are answered 426 (client-too-old). This endpoint is never refused that way. Versions compare by MAJOR.MINOR.PATCH.BUILD. Public: no sign-in is needed and the answer is the same for every caller. A token that is sent but invalid or expired gets 401 (not-authenticated).
+Returns this server's VCell version, the oldest VCell desktop version this site accepts (minimumClientVersion; null for none), the oldest one it recommends (minimumRecommendedClientVersion; null for none), the current desktop version (currentClientVersion) and where to download it. A VCell desktop below minimumClientVersion must be updated: its other /api/v2 requests are answered 426 (client-too-old). This endpoint is never refused that way. Versions compare by MAJOR.MINOR.PATCH.BUILD. Public: no sign-in is needed and the answer is the same for every caller. A token that is sent but invalid or expired gets 401 (not-authenticated).
 
 ### Example
 

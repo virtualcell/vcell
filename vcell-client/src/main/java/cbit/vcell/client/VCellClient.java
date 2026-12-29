@@ -21,7 +21,6 @@ import cbit.vcell.geometry.Geometry;
 import cbit.vcell.mathmodel.MathModel;
 import cbit.vcell.server.VCellConnectionFactory;
 import com.google.inject.Inject;
-import com.install4j.api.launcher.ApplicationLauncher;
 import org.vcell.util.gui.DialogUtils;
 import org.vcell.api.messaging.RemoteProxyVCellConnectionFactory;
 import org.vcell.api.server.ClientServerManager;
@@ -45,8 +44,6 @@ public class VCellClient {
 	private static final org.apache.logging.log4j.Logger lg =
 			org.apache.logging.log4j.LogManager.getLogger(VCellClient.class);
 
-	/** install4j id of the "Updater with silent version check" application in VCell.install4j. */
-	private static final String UPDATER_APPLICATION_ID = "127";
 	/** Set by the update-check task when it fails, so the GUI task can report it with an owner. */
 	private static final String UPDATE_CHECK_FAILURE = "updateCheckFailure";
 
@@ -247,6 +244,7 @@ public void startClient(final VCDocument startupDoc, final ClientServerInfo clie
 			// start management layer
 			InteractiveContextDefaultProvider defaultRequester = new VCellGuiInteractiveContextDefaultProvider();
 			VCellClient.this.setClientServerManager(new ClientServerManager(vcellConnectionFactory, clientServerInfo, defaultRequester, auth0ConnectionUtils));
+			VCellClient.this.getClientServerManager().setPublishedUpdateSource(InstallerUpdate::newerForThisPlatform);
 			VCellClient.this.setRequestManager(new ClientRequestManager(VCellClient.this));
 			VCellClient.this.setMdiManager(new ClientMDIManager(VCellClient.this.getRequestManager()));
 			VCellClient.setInstance(VCellClient.this);
@@ -297,6 +295,11 @@ public void startClient(final VCDocument startupDoc, final ClientServerInfo clie
 		@Override
 		public void run(Hashtable<String, Object> hashTable) throws Exception {
 			try {
+				// Only for an update the site requires or recommends. Any other newer version is a notice in
+				// the window's footer (see WelcomePanel.showVersionMismatch), and does not hold up starting.
+				if (!VCellClient.this.getClientServerManager().isUpdateToBeOfferedAtStart()) {
+					return;
+				}
 				// Blocking, and scheduled before the GUI is created. The updater's dialog belongs
 				// to install4j, so it can never be an LW-owned child and nothing can raise it back
 				// once something covers it. Previously this launched non-blocking, so the main
@@ -306,7 +309,7 @@ public void startClient(final VCDocument startupDoc, final ClientServerInfo clie
 				//
 				// Declining the update just ends the updater, which returns normally: VCell then
 				// carries on starting with the installed version.
-				ApplicationLauncher.launchApplication(UPDATER_APPLICATION_ID, null, true, null);
+				InstallerUpdate.runAndWait();
 			} catch (Throwable e) {
 				// A failed update check must never stop VCell from starting. Throwable rather than
 				// Exception because a source build has no install4j runtime, which surfaces as a
@@ -317,7 +320,7 @@ public void startClient(final VCDocument startupDoc, final ClientServerInfo clie
 				// message is handed to the GUI task so the dialog is owned by the main window,
 				// rather than floating unparented here where no window exists yet.
 				lg.error("VCell update check failed", e);
-				if (System.getProperty("install4j.launcherId") != null) {
+				if (InstallerUpdate.isInstalled()) {
 					hashTable.put(UPDATE_CHECK_FAILURE, e.getMessage() == null ? e.toString() : e.getMessage());
 				}
 			}

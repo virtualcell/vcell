@@ -109,7 +109,7 @@ public class ReconnectAfterSignInOnlyMarkTest {
         csm = new ClientServerManager(factory, ClientServerInfo.createRemoteServerInfo("localhost", port, null),
                 () -> requester, factory.getAuth0ConnectionUtils());
         csm.getAsynchMessageManager();
-        csm.setVersionCheck("Alpha_Version_devel_build_x", () -> new VersionInfo(null, null, null, null));
+        csm.setVersionCheck("Alpha_Version_devel_build_x", () -> new VersionInfo(null, null, null, null, null));
 
         csm.reconnect();   // the Reconnector's attempt
         assertEquals(ConnectionStatus.CONNECTED, csm.getConnectionStatus().getStatus(), "reconnected: " + errors);
@@ -122,7 +122,7 @@ public class ReconnectAfterSignInOnlyMarkTest {
         csm = new ClientServerManager(factory, ClientServerInfo.createRemoteServerInfo("localhost", 1, null),
                 () -> requester, null);
         csm.getAsynchMessageManager();
-        csm.setVersionCheck("Alpha_Version_devel_build_x", () -> new VersionInfo(null, null, null, null));
+        csm.setVersionCheck("Alpha_Version_devel_build_x", () -> new VersionInfo(null, null, null, null, null));
 
         csm.attemptReconnect();   // the reconnector is running, as after a lost connection
         csm.reconnect();          // one attempt: no exception escapes it

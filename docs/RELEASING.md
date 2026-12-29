@@ -268,25 +268,34 @@ Publish within 7 days, while that run's `installers` artifact exists. The CD-sit
 whether `webstart/<Site>/updates.xml` already offers the version. `server_only=true` rolls the server and builds no installers, as before. Procedure:
 [`.claude/skills/deploy/SKILL.md`](../.claude/skills/deploy/SKILL.md); scripts: [`tools/release/`](../tools/release/README.md).
 
-**The minimum client version** (plan D-16, decision C). Each site's vcell-rest has three settings, in vcell-fluxcd
+**The minimum client version** (plan D-16, decision C). Each site's vcell-rest has four settings, in vcell-fluxcd
 `kustomize/config/<site>/rest.env`, one line each, no quotes:
 
 ```
 VCELL_CLIENT_MINIMUM_VERSION=Rel_Version_8.3.7_build_01
+VCELL_CLIENT_MINIMUM_RECOMMENDED_VERSION=
 VCELL_CLIENT_CURRENT_VERSION=
 VCELL_CLIENT_DOWNLOAD_URL=https://vcell.org
 ```
 
 - `VCELL_CLIENT_MINIMUM_VERSION`: the oldest desktop the site accepts, as a VCell version (`Rel_Version_8.3.7_build_01`)
   or four dotted numbers (`8.3.7.01`), compared by MAJOR.MINOR.PATCH.BUILD. Unset: no minimum. A desktop below it does
-  not connect ("You must update VCell to continue", with the download URL), and a running one is disconnected at its
+  not connect ("You must update VCell to continue", with a button that installs the update), and a running one is disconnected at its
   next `/api/v2` request, which gets `426 client-too-old`. Offline work goes on.
+- `VCELL_CLIENT_MINIMUM_RECOMMENDED_VERSION`: the oldest desktop whose user is not asked to update, written and compared like the
+  minimum. A desktop below it still connects, but when it starts it offers the latest installer, and its window shows a
+  warning. Unset: nobody is asked. One above the current version is reported as the current version. Only desktops that
+  know this setting follow it; older ones offer every newer installer at each start.
 - `VCELL_CLIENT_CURRENT_VERSION`: leave unset, so it is the server's own version (lockstep). Desktops at or above the
-  minimum whose release (MAJOR.MINOR.PATCH; BUILD is ignored) is older than it get the non-blocking "newer version
-  available" notice; a newer BUILD of the same release gives no notice.
+  minimum whose release (MAJOR.MINOR.PATCH; BUILD is ignored) is older than it get a quiet "Newer version
+  available" notification, once the installer is published; a newer BUILD of the same release gives no notice.
 - `VCELL_CLIENT_DOWNLOAD_URL`: unset means `https://vcell.org`.
-- A value that is not a VCell version is logged at `WARN` by vcell-rest at startup and ignored (no minimum). Check
+- A value that is not a VCell version is logged at `WARN` by vcell-rest at startup and ignored (no minimum or recommendation). Check
   `GET /api/v2/version` after the rollout: it shows the values in force.
+
+**Raising the minimum recommended version** is a per-release choice too: raise it to a release that fixes something every user
+should have (wrong results, lost work, security), and leave it for ordinary feature releases. Like the minimum, raise it
+only after that release's installers are published.
 
 **Raising the minimum** is a per-release decision, made with the release: raise it to the first build of the release
 when the release needs every desktop on it (a change of a v2 contract the older desktops use, or a serialization pin),

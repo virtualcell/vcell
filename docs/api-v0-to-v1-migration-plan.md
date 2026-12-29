@@ -349,6 +349,13 @@ manifest on 2026-12-02 (#2396); moved here.
   switch `VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE` (#2396, #2397; [`RELEASING.md`](RELEASING.md), "Moving prod to the
   master line"). Since RPC was removed (§5.1.2 item 3) vcell-rest serves it at the same path, `POST /api/v0/rpc`
   (lead architect, 2026-12-19).
+- **Minimum recommended version** _(added 2026-12-29, lead architect, for VCell 9)._ `/api/v2/version` also returns
+  `minimumRecommendedClientVersion` (`VCELL_CLIENT_MINIMUM_RECOMMENDED_VERSION`; unset: none). Below it, and at or above the minimum, the
+  desktop connects, but warns and offers the latest installer when it starts. At or above it, a newer version is only a
+  quiet notification. Before, the installer's updater asked at every start about any newer build. The updater now runs
+  only when the update is required or recommended, and the installers' `updates.xml` is read silently, so no update is
+  announced before its installer is published. Every one of these notices has an "Update Now..." button: VCell
+  closes as Exit does, asking to save, and then opens the updater.
 - **Build item:** `/api/v2/version`, the desktop's forced-update and older-server checks, and the `426` filter. It is
   a Phase 6 item and a prerequisite of the master-line release (§5.1).
 
@@ -376,7 +383,7 @@ _Built (#2402):_
   on every other `/api/v2` operation (style guide §9.3).
 - **The desktop** (`ClientServerManager`, at connect and at an automatic reconnect) reads `/api/v2/version` instead of
   `/swversion` (its client code is removed): below the minimum, no connection and a blocking "You must update VCell to
-  continue" dialog with the download URL in a selectable field (offline work goes on); a server of an older release
+  continue" dialog whose button runs the installer's updater (a source build gets the download URL; offline work goes on); a server of an older release
   (MAJOR.MINOR.PATCH, decision B), or one that answers `404` for the endpoint (it predates it, so it is older), no
   connection and a blocking "the server hasn't been updated to this version yet"; at or above the minimum but of an
   older release than the current version (MAJOR.MINOR.PATCH only; BUILD is ignored, as in today's check), today's

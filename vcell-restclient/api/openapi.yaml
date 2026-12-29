@@ -17129,13 +17129,14 @@ paths:
   /api/v2/version:
     get:
       description: "Returns this server's VCell version, the oldest VCell desktop\
-        \ version this site accepts (minimumClientVersion; null for none), the current\
-        \ desktop version (currentClientVersion) and where to download it. A VCell\
-        \ desktop below minimumClientVersion must be updated: its other /api/v2 requests\
-        \ are answered 426 (client-too-old). This endpoint is never refused that way.\
-        \ Versions compare by MAJOR.MINOR.PATCH.BUILD. Public: no sign-in is needed\
-        \ and the answer is the same for every caller. A token that is sent but invalid\
-        \ or expired gets 401 (not-authenticated)."
+        \ version this site accepts (minimumClientVersion; null for none), the oldest\
+        \ one it recommends (minimumRecommendedClientVersion; null for none), the\
+        \ current desktop version (currentClientVersion) and where to download it.\
+        \ A VCell desktop below minimumClientVersion must be updated: its other /api/v2\
+        \ requests are answered 426 (client-too-old). This endpoint is never refused\
+        \ that way. Versions compare by MAJOR.MINOR.PATCH.BUILD. Public: no sign-in\
+        \ is needed and the answer is the same for every caller. A token that is sent\
+        \ but invalid or expired gets 401 (not-authenticated)."
       operationId: getVersion
       responses:
         "200":
@@ -25809,9 +25810,11 @@ components:
       description: "This server's VCell version and the desktop versions this site\
         \ accepts. A VCell desktop reads it when it connects: below minimumClientVersion\
         \ it must be updated (its /api/v2 requests are answered 426 client-too-old);\
-        \ below currentClientVersion a newer version is available."
+        \ below minimumRecommendedClientVersion it should be updated, and its user\
+        \ is asked to; below currentClientVersion a newer version is available."
       example:
         currentClientVersion: Rel_Version_8.3.7_build_07
+        minimumRecommendedClientVersion: Rel_Version_8.3.7_build_05
         serverVersion: Rel_Version_8.3.7_build_07
         minimumClientVersion: Rel_Version_8.3.7_build_01
         downloadUrl: https://vcell.org
@@ -25829,6 +25832,14 @@ components:
           example: Rel_Version_8.3.7_build_01
           nullable: true
           type: string
+        minimumRecommendedClientVersion:
+          description: "The minimum recommended VCell desktop version: this one or\
+            \ any later one is recommended. A desktop below it still works, but its\
+            \ user is asked to update. Never above currentClientVersion. Null: no\
+            \ recommendation."
+          example: Rel_Version_8.3.7_build_05
+          nullable: true
+          type: string
         currentClientVersion:
           description: "The current VCell desktop version for this site, to download.\
             \ This server's own version unless the site sets another. Null only if\
@@ -25844,6 +25855,7 @@ components:
       - currentClientVersion
       - downloadUrl
       - minimumClientVersion
+      - minimumRecommendedClientVersion
       - serverVersion
       type: object
     VersionName:

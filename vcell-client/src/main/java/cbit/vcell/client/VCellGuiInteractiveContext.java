@@ -40,28 +40,36 @@ public class VCellGuiInteractiveContext implements InteractiveClientServerContex
 	}
 
 	/**
-	 * The must-update dialog (migration plan D-16, decision C): the message, the download URL in a field the user can
-	 * select and copy, and a button that opens it in the browser. Blocks until closed.
+	 * The must-update dialog (migration plan D-16, decision C). An installed VCell updates itself with one button; a
+	 * source build has no updater, so it gets the download URL, to copy or to open in the browser. Blocks until closed.
 	 */
 	@Override
 	public void showMustUpdateDialog(String message, String downloadUrl) {
 		VCSwingFunction.executeAsRuntimeException(() -> {
+			boolean installed = InstallerUpdate.isInstalled();
 			JPanel panel = new JPanel(new BorderLayout(0, 8));
-			panel.add(MessagePanelFactory.createSimple(message), BorderLayout.CENTER);
-			JTextField url = new JTextField(downloadUrl);
-			url.setName("MustUpdateDownloadUrl");
-			url.setEditable(false);
-			panel.add(url, BorderLayout.SOUTH);
+			panel.add(MessagePanelFactory.createSimple(message + "\n\n" + (installed
+					? "To update, VCell closes, asking to save your changes, and the installer opens."
+					: "Download the current version from:")), BorderLayout.CENTER);
+			if (!installed) {
+				JTextField url = new JTextField(downloadUrl);
+				url.setName("MustUpdateDownloadUrl");
+				url.setEditable(false);
+				panel.add(url, BorderLayout.SOUTH);
+			}
+			String update = "Update Now...";
 			String open = "Open Download Page";
 			String close = "Close";
 			JOptionPane pane = new JOptionPane(panel, JOptionPane.ERROR_MESSAGE, JOptionPane.DEFAULT_OPTION, null,
-					new Object[]{open, close}, open);
+					new Object[]{installed ? update : open, close}, installed ? update : open);
 			JDialog dialog = new LWTitledOptionPaneDialog(LWNamespace.findLWOwner(topLevelWindowManager.getComponent()),
 					"Update VCell", pane);
 			dialog.setResizable(true);
 			try {
 				dialog.setVisible(true);
-				if (open.equals(pane.getValue())) {
+				if (update.equals(pane.getValue())) {
+					InstallerUpdate.updateNow((ClientRequestManager) topLevelWindowManager.getRequestManager(), downloadUrl);
+				} else if (open.equals(pane.getValue())) {
 					BareBonesBrowserLaunch.openURL(downloadUrl);
 				}
 			} finally {

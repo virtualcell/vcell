@@ -707,7 +707,7 @@ Spectral enforces: an `@Tag` on every operation that is declared at the top leve
   that has a v2 endpoint. RPC stays only for features with no v2 endpoint yet, as their only path. Clients that
   release independently of the server, such as pyvcell, and the hosted viewer use this endpoint. _Decided 2026-12-03
   (plan D-16, decision C):_ the desktop reads `GET /api/v2/version` instead of `/api/v0/swversion` (built): the server's
-  version and the site's minimum and current desktop versions; below the minimum the desktop must update, and its
+  version and the site's minimum, minimum recommended and current desktop versions; below the minimum the desktop must update, and its
   `/api/v2` requests get `426 client-too-old` (§9.2).
 - **Feature-group identifiers** are `<domain>.<feature>`, lower case, words joined by hyphens. `<domain>` names the
   part of the API the group belongs to: the resource family (the first path segment after `/api/v2/`) when all the
