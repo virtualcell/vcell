@@ -15,6 +15,7 @@
 #
 # USAGE   scenarios/fenics-select-responsive.sh [port]
 #         EXPECT_DOCKER=yes|no    also check what Quick Run ends up as
+#         MIN_LOOKUP_MS=5000      fail unless the lookup took this long: proves the test was a real one
 #         MAX_BUSY_MS=2000        longest the event thread may be busy
 
 set -euo pipefail
@@ -32,6 +33,7 @@ fi
 BRIDGE="$HERE/../bridge.sh"
 export BRIDGE_PORT="${1:-${BRIDGE_PORT:-9123}}"
 MAX_BUSY_MS="${MAX_BUSY_MS:-2000}"
+MIN_LOOKUP_MS="${MIN_LOOKUP_MS:-0}"
 EXPECT_DOCKER="${EXPECT_DOCKER:-}"
 PY=""
 for candidate in python3 python py; do
@@ -67,8 +69,11 @@ echo "Simulations tab shown after $(( $(now_ms) - start )) ms"
 
 step "select the FEniCSx simulation"
 start="$(now_ms)"
-"$BRIDGE" trow name=SimulationsTable 0
-"$BRIDGE" idle
+# a frozen client answers neither in time: keep asking, so the freeze is measured rather than an error
+"$BRIDGE" trow name=SimulationsTable 0 || true
+until "$BRIDGE" idle; do
+  [ $(( $(now_ms) - start )) -lt 180000 ] || { echo "FAIL  the client is still frozen after 3 minutes"; exit 1; }
+done
 busy=$(( $(now_ms) - start ))
 echo "event thread free again after ${busy} ms (limit ${MAX_BUSY_MS})"
 
@@ -78,12 +83,14 @@ for _ in $(seq 1 180); do
   tip="$("$BRIDGE" props name=QuickRunButton | "$PY" -c "import json,sys; d=json.load(sys.stdin); print(d.get('tooltip') or d.get('toolTipText') or d)" | tr -d '\r')"
   case "$tip" in *"Looking for Docker"*) sleep 1 ;; *) break ;; esac
 done
-echo "after $(( $(now_ms) - start )) ms: $tip"
+lookup=$(( $(now_ms) - start ))
+echo "after ${lookup} ms: $tip"
 
 ok=true
 [ "$busy" -le "$MAX_BUSY_MS" ] || { echo "FAIL  the client froze for ${busy} ms"; ok=false; }
+[ "$lookup" -ge "$MIN_LOOKUP_MS" ] || { echo "FAIL  the lookup took only ${lookup} ms, so this run proves nothing"; ok=false; }
 case "$EXPECT_DOCKER" in
   no)  case "$tip" in *"needs Docker Desktop"*) ;; *) echo "FAIL  expected the 'needs Docker Desktop' tooltip"; ok=false ;; esac ;;
   yes) case "$tip" in *"Native Quick Run"*) ;; *) echo "FAIL  expected Quick Run to be offered"; ok=false ;; esac ;;
 esac
-$ok && echo "PASS"
+if $ok; then echo "PASS"; else exit 1; fi

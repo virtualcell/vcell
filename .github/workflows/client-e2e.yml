@@ -189,9 +189,7 @@ jobs:
         shell: pwsh
         run: |
           Stop-Service docker -Force -ErrorAction SilentlyContinue
-          $found = @(Get-Command docker.exe -All -ErrorAction SilentlyContinue | ForEach-Object Source)
-          $found += @(Get-ChildItem $env:ProgramFiles, ${env:ProgramFiles(x86)} -Recurse -Filter docker.exe -File -ErrorAction SilentlyContinue | ForEach-Object FullName)
-          $found | Sort-Object -Unique | ForEach-Object { Write-Host "hiding $_"; Rename-Item $_ docker-hidden.exe }
+          Get-Command docker.exe -All -ErrorAction SilentlyContinue | ForEach-Object Source | Sort-Object -Unique | ForEach-Object { Write-Host "hiding $_"; Rename-Item $_ docker-hidden.exe }
           if (Get-Command docker.exe -ErrorAction SilentlyContinue) { throw "docker is still on the PATH" }
           exit 0
 
@@ -202,14 +200,16 @@ jobs:
             -Daether.connector.resumeDownloads=false
 
       - name: launch the client with a dead network share on its PATH
+        # 192.0.2.1 is reserved for documentation: Windows waits about 21 s for it. (10.x addresses
+        # fail at once on a runner.) Windows then remembers the failure for a while.
         run: |
           mkdir -p "$HOME/vcell-install"
           tools/debug-bridge/scenarios/fenics-select-responsive.sh --write-model "$HOME/fenics.vcml"
-          PATH="$PATH://10.255.255.1/tools" VCELL_INSTALL_DIR="$HOME/vcell-install" \
+          PATH="$PATH://192.0.2.1/tools" VCELL_INSTALL_DIR="$HOME/vcell-install" \
             tools/debug-bridge/launch-client.sh "$(cygpath -w "$HOME/fenics.vcml")"
 
       - name: select a FEniCSx simulation
-        run: EXPECT_DOCKER=no tools/debug-bridge/scenarios/fenics-select-responsive.sh
+        run: EXPECT_DOCKER=no MIN_LOOKUP_MS=5000 tools/debug-bridge/scenarios/fenics-select-responsive.sh
 
       - name: what the client logged
         if: always()
