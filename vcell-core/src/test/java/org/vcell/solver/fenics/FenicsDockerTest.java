@@ -1,6 +1,7 @@
 package org.vcell.solver.fenics;
 
 import cbit.vcell.resource.PropertyLoader;
+import cbit.vcell.resource.ResourceUtil;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -31,6 +32,27 @@ public class FenicsDockerTest {
 		assertEquals(FenicsDocker.DEFAULT_IMAGE, FenicsDocker.image());
 		System.setProperty(PropertyLoader.fenicsImage, " ghcr.io/virtualcell/vcell-fenics:latest ");
 		assertEquals("ghcr.io/virtualcell/vcell-fenics:latest", FenicsDocker.image());
+	}
+
+	@Test
+	public void testWindowsDirectories() {
+		assertEquals(List.of("C:\\Program Files\\Docker\\Docker\\resources\\bin"),
+				FenicsDocker.windowsDirectories(Map.of("ProgramFiles", "C:\\Program Files", "ProgramW6432", "C:\\Program Files")));
+		assertEquals(List.of("D:\\Programs\\Docker\\Docker\\resources\\bin", "C:\\Program Files\\Docker\\Docker\\resources\\bin"),
+				FenicsDocker.windowsDirectories(Map.of("ProgramFiles", "D:\\Programs")));
+	}
+
+	@Test
+	public void testFirstExecutable() throws Exception {
+		File docker = new File(dir, "docker-test");
+		assertTrue(docker.createNewFile() && docker.setExecutable(true));
+		assertEquals(docker, FenicsDocker.firstExecutable(List.of(new File(dir, "missing").getPath(), dir.getPath()), "docker-test"));
+		assertNull(FenicsDocker.firstExecutable(List.of(dir.getPath()), "other"));
+	}
+
+	@Test
+	public void testExecutableNotOnPathIsNull() throws Exception {
+		assertNull(ResourceUtil.findConfiguredOrOnPath("no-such-executable-vcell"));
 	}
 
 	@Test

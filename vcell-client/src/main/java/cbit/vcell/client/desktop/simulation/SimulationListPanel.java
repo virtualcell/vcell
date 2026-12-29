@@ -91,6 +91,7 @@ import org.vcell.util.gui.TableRowActions;
 import javax.swing.AbstractAction;
 import javax.swing.JComponent;
 import javax.swing.KeyStroke;
+import javax.swing.SwingUtilities;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
 import org.vcell.util.gui.TrashIcon;
@@ -110,6 +111,15 @@ public class SimulationListPanel extends DocumentEditorSubPanel {
 //	private static final String QUICK_RUN_PYTHON_TOOL_TIP = "Python Quick Run";
 	private static final String QUICK_RUN_NATIVE_TOOL_TIP = "Native Quick Run";
 	private static final String SERVER_RUN_TOOL_TIP = "Run and Save Simulation";
+
+	/** is docker installed; looked up off the Swing thread, because the PATH may have slow network shares */
+	private static final BackgroundCheck DOCKER_INSTALLED = new BackgroundCheck(SimulationListPanel::findDocker, 60_000,
+			task -> {
+				Thread thread = new Thread(task, "find docker");
+				thread.setDaemon(true);
+				thread.start();
+			}, SwingUtilities::invokeLater, () -> System.nanoTime() / 1_000_000);
+	private final Runnable dockerLookupListener = this::dockerLookupFinished;
 	
 	private OutputFunctionsPanel outputFunctionsPanel;
 	private JToolBar toolBar = null;
@@ -1130,6 +1140,23 @@ private void newSimulation(final NetworkGenerationRequirements networkGeneration
 	ClientTaskDispatcher.dispatch(this, new Hashtable<String, Object>(), new AsynchClientTask[] {task1, task2});
 }
 
+private void dockerLookupFinished() {
+	if (fieldSimulationWorkspace != null) {
+		refreshButtonsLax();
+	}
+}
+private static boolean findDocker() {
+	long start = System.nanoTime();
+	try {
+		FenicsDocker.find();
+		return true;
+	} catch (FileNotFoundException e) {
+		System.err.println("SimulationListPanel.findDocker(): " + e.getMessage());
+		return false;
+	} finally {
+		System.out.println("SimulationListPanel.findDocker(): looked for docker in " + (System.nanoTime() - start) / 1_000_000 + " ms");
+	}
+}
 /**
  * can this task run locally?
  * @param taskDesc
@@ -1156,10 +1183,12 @@ private boolean canQuickRun(SolverTaskDescription taskDesc) {
 			quickNativeRunButton.setToolTipText("FEniCSx quick run does not support parameter scans");
 			return false;
 		}
-		try {
-			FenicsDocker.find();
-		} catch (FileNotFoundException e) {
-			System.err.println("SimulationListPanel.canQuickRun(): " + e.getMessage());
+		BackgroundCheck.Answer dockerInstalled = DOCKER_INSTALLED.get(dockerLookupListener);
+		if (dockerInstalled == BackgroundCheck.Answer.UNKNOWN) {
+			quickNativeRunButton.setToolTipText("Looking for Docker Desktop...");
+			return false;
+		}
+		if (dockerInstalled == BackgroundCheck.Answer.NO) {
 			quickNativeRunButton.setToolTipText("FEniCSx quick run needs Docker Desktop (https://www.docker.com/products/docker-desktop/)");
 			return false;
 		}

@@ -107,7 +107,30 @@ public class ResourceUtil {
 		}
 	}
 	/**
-	 * get executable based on name; will try stored values, common program names and optional finder
+	 * Looks for an executable in VCell's configuration and then on the system path only. Unlike
+	 * {@link #getExecutable} it never searches the Program Files trees, which can take tens of seconds
+	 * on Windows. The path may still have slow network folders: do not call it on the Swing event thread.
+	 * @param executableName file name, including any extension (see {@link #getExecutableName})
+	 * @return the executable, or null if it is in neither place
+	 */
+	public static File findConfiguredOrOnPath(String executableName) {
+		File executable = VCellConfiguration.getFileProperty(executableName);
+		if (executable!=null){
+			return executable;
+		}
+		for (File dir : getSystemPath()) {
+			// ask for the one file: listing the directory is slow when it is a large network folder
+			File candidate = new File(dir, executableName);
+			if (candidate.isFile()) {
+				return VCellConfiguration.setFileProperty(executableName, candidate);
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * get executable based on name; will try stored values, common program names and optional finder.
+	 * On Windows this may search all of Program Files: do not call it on the Swing event thread.
 	 * @param name
 	 * @param useBitSuffix whether to use VCell rules for naming executable
 	 * @return executable file if it can be found
@@ -121,16 +144,12 @@ public class ResourceUtil {
 //		try{
 		OperatingSystemInfo osi = OperatingSystemInfo.getInstance( );
 		executableName = getExecutableName(name, useBitSuffix, osi);
-		File executable = VCellConfiguration.getFileProperty(executableName);
+		//
+		// check the configuration and the system path first
+		//
+		File executable = findConfiguredOrOnPath(executableName);
 		if (executable!=null){
 			return executable;
-		}
-		//
-		// check the system path first
-		//
-		Collection<File> exes = FileUtils.findFileByName(executableName, getSystemPath());
-		if (exes != null && !exes.isEmpty()) {
-			return VCellConfiguration.setFileProperty(executableName, exes.iterator().next());
 		}
 		//
 		// not in path, look in common places
@@ -148,7 +167,7 @@ public class ResourceUtil {
 			for (String pf :searchDirs) {
 				File programFiles = new File(pf);
 				if (programFiles.isDirectory()){
-					exes = FileUtils.findFileByName(executableName,FileUtils.getAllDirectoriesCollection(programFiles));
+					Collection<File> exes = FileUtils.findFileByName(executableName,FileUtils.getAllDirectoriesCollection(programFiles));
 					if (!exes.isEmpty()) {
 						return VCellConfiguration.setFileProperty(executableName, exes.iterator().next());
 					}
