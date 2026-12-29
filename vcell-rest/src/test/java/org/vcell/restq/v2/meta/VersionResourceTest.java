@@ -34,7 +34,7 @@ public class VersionResourceTest {
         given().filter(MATCHES_THE_SPEC).get(PATH).then().statusCode(200).contentType(ContentType.JSON)
                 .body("serverVersion", equalTo("8.0.0"))            // %test.vcell.softwareVersion
                 .body("minimumClientVersion", nullValue())          // unset: no minimum
-                .body("recommendedClientVersion", nullValue())      // unset: no recommendation
+                .body("minimumRecommendedClientVersion", nullValue())      // unset: no recommendation
                 .body("currentClientVersion", equalTo("8.0.0"))     // unset: the server's version
                 .body("downloadUrl", equalTo("https://vcell.org"));
     }

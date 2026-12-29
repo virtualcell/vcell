@@ -30,7 +30,7 @@ public class VersionInfoMapperTest {
     public void aMistypedSettingRefusesNobody() {
         VersionInfo v = VersionInfoMapper.toDto(SERVER, "8.3.7", "newest", "latest", null);
         assertEquals(null, v.minimumClientVersion());
-        assertEquals(null, v.recommendedClientVersion());
+        assertEquals(null, v.minimumRecommendedClientVersion());
         assertEquals(SERVER, v.currentClientVersion());
     }
 
@@ -42,8 +42,8 @@ public class VersionInfoMapperTest {
 
     @Test
     public void theRecommendedVersionIsNeverAboveTheCurrentOne() {
-        assertEquals("8.3.7.06", VersionInfoMapper.toDto(SERVER, null, "8.3.8.01", "8.3.7.06", null).recommendedClientVersion());
-        assertEquals(SERVER, VersionInfoMapper.toDto(SERVER, null, "9.0.0.01", null, null).recommendedClientVersion());
-        assertEquals("8.3.7.06", VersionInfoMapper.toDto(SERVER, null, "8.3.7.06", null, null).recommendedClientVersion());
+        assertEquals("8.3.7.06", VersionInfoMapper.toDto(SERVER, null, "8.3.8.01", "8.3.7.06", null).minimumRecommendedClientVersion());
+        assertEquals(SERVER, VersionInfoMapper.toDto(SERVER, null, "9.0.0.01", null, null).minimumRecommendedClientVersion());
+        assertEquals("8.3.7.06", VersionInfoMapper.toDto(SERVER, null, "8.3.7.06", null, null).minimumRecommendedClientVersion());
     }
 }

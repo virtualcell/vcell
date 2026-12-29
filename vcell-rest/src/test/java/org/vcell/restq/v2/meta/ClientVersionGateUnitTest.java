@@ -51,7 +51,7 @@ public class ClientVersionGateUnitTest {
         ClientVersionSettings s = new ClientVersionSettings(Optional.of("Rel_Version_8.3.7_build_07"),
                 Optional.of("8.3.7"), Optional.of("newest"), Optional.of("latest"), Optional.empty());
         assertNull(s.minimumClientVersion());
-        assertNull(s.versionInfo().recommendedClientVersion());
+        assertNull(s.versionInfo().minimumRecommendedClientVersion());
         assertEquals("Rel_Version_8.3.7_build_07", s.versionInfo().currentClientVersion());
         assertEquals("https://vcell.org", s.downloadUrl());
     }

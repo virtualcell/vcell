@@ -51,7 +51,7 @@ public final class ClientVersionCheck {
         if (ClientVersions.isOlderRelease(info.serverVersion(), clientVersion)) {
             return Outcome.SERVER_TOO_OLD;
         }
-        if (ClientVersions.isBelow(clientVersion, info.recommendedClientVersion())) {
+        if (ClientVersions.isBelow(clientVersion, info.minimumRecommendedClientVersion())) {
             return Outcome.UPDATE_RECOMMENDED;
         }
         if (ClientVersions.isOlderRelease(clientVersion, info.currentClientVersion())) {

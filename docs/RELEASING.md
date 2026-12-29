@@ -273,7 +273,7 @@ whether `webstart/<Site>/updates.xml` already offers the version. `server_only=t
 
 ```
 VCELL_CLIENT_MINIMUM_VERSION=Rel_Version_8.3.7_build_01
-VCELL_CLIENT_RECOMMENDED_VERSION=
+VCELL_CLIENT_MINIMUM_RECOMMENDED_VERSION=
 VCELL_CLIENT_CURRENT_VERSION=
 VCELL_CLIENT_DOWNLOAD_URL=https://vcell.org
 ```
@@ -282,7 +282,7 @@ VCELL_CLIENT_DOWNLOAD_URL=https://vcell.org
   or four dotted numbers (`8.3.7.01`), compared by MAJOR.MINOR.PATCH.BUILD. Unset: no minimum. A desktop below it does
   not connect ("You must update VCell to continue", with the download URL), and a running one is disconnected at its
   next `/api/v2` request, which gets `426 client-too-old`. Offline work goes on.
-- `VCELL_CLIENT_RECOMMENDED_VERSION`: the oldest desktop whose user is not asked to update, written and compared like the
+- `VCELL_CLIENT_MINIMUM_RECOMMENDED_VERSION`: the oldest desktop whose user is not asked to update, written and compared like the
   minimum. A desktop below it still connects, but when it starts it offers the latest installer, and its window shows a
   warning. Unset: nobody is asked. One above the current version is reported as the current version. Only desktops that
   know this setting follow it; older ones offer every newer installer at each start.
@@ -293,7 +293,7 @@ VCELL_CLIENT_DOWNLOAD_URL=https://vcell.org
 - A value that is not a VCell version is logged at `WARN` by vcell-rest at startup and ignored (no minimum or recommendation). Check
   `GET /api/v2/version` after the rollout: it shows the values in force.
 
-**Raising the recommended version** is a per-release choice too: raise it to a release that fixes something every user
+**Raising the minimum recommended version** is a per-release choice too: raise it to a release that fixes something every user
 should have (wrong results, lost work, security), and leave it for ordinary feature releases. Like the minimum, raise it
 only after that release's installers are published.
 

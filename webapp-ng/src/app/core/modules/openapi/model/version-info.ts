@@ -12,7 +12,7 @@
 
 
 /**
- * This server\'s VCell version and the desktop versions this site accepts. A VCell desktop reads it when it connects: below minimumClientVersion it must be updated (its /api/v2 requests are answered 426 client-too-old); below recommendedClientVersion it should be updated, and its user is asked to; below currentClientVersion a newer version is available.
+ * This server\'s VCell version and the desktop versions this site accepts. A VCell desktop reads it when it connects: below minimumClientVersion it must be updated (its /api/v2 requests are answered 426 client-too-old); below minimumRecommendedClientVersion it should be updated, and its user is asked to; below currentClientVersion a newer version is available.
  */
 export interface VersionInfo { 
     /**
@@ -24,9 +24,9 @@ export interface VersionInfo {
      */
     minimumClientVersion: string | null;
     /**
-     * The oldest VCell desktop version this site recommends. A desktop below it still works, but its user is asked to update. Never above currentClientVersion. Null: no recommendation.
+     * The minimum recommended VCell desktop version: this one or any later one is recommended. A desktop below it still works, but its user is asked to update. Never above currentClientVersion. Null: no recommendation.
      */
-    recommendedClientVersion: string | null;
+    minimumRecommendedClientVersion: string | null;
     /**
      * The current VCell desktop version for this site, to download. This server\'s own version unless the site sets another. Null only if neither is configured.
      */

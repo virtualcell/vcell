@@ -349,8 +349,8 @@ manifest on 2026-12-02 (#2396); moved here.
   switch `VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE` (#2396, #2397; [`RELEASING.md`](RELEASING.md), "Moving prod to the
   master line"). Since RPC was removed (§5.1.2 item 3) vcell-rest serves it at the same path, `POST /api/v0/rpc`
   (lead architect, 2026-12-19).
-- **Recommended version** _(added 2026-12-29, lead architect, for VCell 9)._ `/api/v2/version` also returns
-  `recommendedClientVersion` (`VCELL_CLIENT_RECOMMENDED_VERSION`; unset: none). Below it, and at or above the minimum, the
+- **Minimum recommended version** _(added 2026-12-29, lead architect, for VCell 9)._ `/api/v2/version` also returns
+  `minimumRecommendedClientVersion` (`VCELL_CLIENT_MINIMUM_RECOMMENDED_VERSION`; unset: none). Below it, and at or above the minimum, the
   desktop connects, but warns and offers the latest installer when it starts. At or above it, a newer version is only a
   quiet notification. Before, the installer's updater asked at every start about any newer build. The updater now runs
   only when the update is required or recommended, and the installers' `updates.xml` is read silently, so no update is

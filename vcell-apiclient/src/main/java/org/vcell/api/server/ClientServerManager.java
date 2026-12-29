@@ -622,7 +622,7 @@ static String downloadUrl(VersionInfo info) {
  *   <li>below the site's minimum client version: {@link VersionRefusal#MUST_UPDATE};</li>
  *   <li>a server of an older release (MAJOR.MINOR.PATCH) than this desktop, or a server without the endpoint
  *       ({@code 404}: it predates it, so it is older): {@link VersionRefusal#SERVER_TOO_OLD};</li>
- *   <li>a release below the current one, or below the recommended version: connect, with a notice
+ *   <li>a release below the current one, or below the minimum recommended version: connect, with a notice
  *       ({@link #PROPERTY_VERSION_MISMATCH}), once its installer is published; a dialog only when the update is
  *       recommended and the server was updated underneath a running client;</li>
  *   <li>the endpoint failing otherwise ({@code 5xx}, the network, an unreadable answer): connect, as the

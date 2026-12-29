@@ -11,7 +11,7 @@ import org.vcell.api.dto.meta.VersionInfo;
  * <ul>
  *   <li>blank values are unset;</li>
  *   <li>a minimum that is not a known VCell version ({@link ClientVersions#parse}) is reported as no minimum;</li>
- *   <li>the same goes for the recommended version; one above the current version is reported as the current version,
+ *   <li>the same goes for the minimum recommended version; one above the current version is reported as the current version,
  *       so that nobody is asked for an update that does not exist;</li>
  *   <li>the current client version defaults to the server's version, as does one that is not a known version;</li>
  *   <li>the download URL defaults to {@value #DEFAULT_DOWNLOAD_URL}.</li>
@@ -26,7 +26,7 @@ public final class VersionInfoMapper {
     }
 
     /** The record a server answers, with the defaults above applied. */
-    public static VersionInfo toDto(String serverVersion, String minimumClientVersion, String recommendedClientVersion,
+    public static VersionInfo toDto(String serverVersion, String minimumClientVersion, String minimumRecommendedClientVersion,
                                     String currentClientVersion, String downloadUrl) {
         String server = blankToNull(serverVersion);
         String minimum = blankToNull(minimumClientVersion);
@@ -37,7 +37,7 @@ public final class VersionInfoMapper {
         if (current == null || !ClientVersions.isKnown(current)) {
             current = server;
         }
-        String recommended = blankToNull(recommendedClientVersion);
+        String recommended = blankToNull(minimumRecommendedClientVersion);
         if (recommended != null && !ClientVersions.isKnown(recommended)) {
             recommended = null;
         }

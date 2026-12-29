@@ -69,7 +69,7 @@ public class ClientVersionCheckTest {
         assertEquals(Outcome.UPDATE_RECOMMENDED, ClientVersionCheck.evaluate("Rel_Version_8.3.7_build_01", recommending(null, "8.3.7.02")));
         // the minimum comes first
         assertEquals(Outcome.MUST_UPDATE, ClientVersionCheck.evaluate("Rel_Version_8.3.5_build_01", recommending("8.3.6.01", "8.3.6.03")));
-        // negative control: at the recommended version, only the notice
+        // negative control: at the minimum recommended version, only the notice
         assertEquals(Outcome.UPDATE_AVAILABLE, ClientVersionCheck.evaluate("Rel_Version_8.3.6_build_03", recommending(null, "8.3.6.03")));
     }
 

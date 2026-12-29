@@ -312,7 +312,7 @@ public class VersionCheckAtConnectTest {
         assertEquals(List.of(), requester.mustUpdate);
         assertEquals(List.of(), requester.errors);
 
-        // negative control: at the recommended version, the quiet notice
+        // negative control: at the minimum recommended version, the quiet notice
         manager("Rel_Version_8.3.6_build_03", () -> recommending("8.3.6.03")).connect(requester);
         assertEquals(false, csm.getVersionMismatch().recommended());
     }

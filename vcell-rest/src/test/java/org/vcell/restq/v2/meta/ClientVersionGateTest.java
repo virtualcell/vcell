@@ -38,7 +38,7 @@ public class ClientVersionGateTest {
     public static class MinimumSet implements QuarkusTestProfile {
         @Override
         public Map<String, String> getConfigOverrides() {
-            return Map.of(ClientVersionSettings.MINIMUM, MINIMUM, ClientVersionSettings.RECOMMENDED, RECOMMENDED,
+            return Map.of(ClientVersionSettings.MINIMUM, MINIMUM, ClientVersionSettings.MINIMUM_RECOMMENDED, RECOMMENDED,
                     ClientVersionSettings.CURRENT, CURRENT,
                     ClientVersionSettings.DOWNLOAD_URL, DOWNLOAD);
         }
@@ -78,7 +78,7 @@ public class ClientVersionGateTest {
         client(null, null).get(VersionResource.PATH).then().statusCode(200)
                 .body("serverVersion", equalTo("8.0.0"))
                 .body("minimumClientVersion", equalTo(MINIMUM))
-                .body("recommendedClientVersion", equalTo(RECOMMENDED))
+                .body("minimumRecommendedClientVersion", equalTo(RECOMMENDED))
                 .body("currentClientVersion", equalTo(CURRENT))
                 .body("downloadUrl", equalTo(DOWNLOAD));
     }
