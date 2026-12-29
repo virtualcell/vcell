@@ -16,6 +16,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.vcell.api.client.VCellApiClient;
 import org.vcell.restclient.ApiClient;
 import org.vcell.util.DataAccessException;
@@ -40,6 +41,7 @@ import cbit.vcell.solver.VCSimulationIdentifier;
  * it too makes no request to {@code /api/v0} and asks for no legacy token (D-26, G9).
  */
 @Tag("Fast")
+@ResourceLock("vcellGlobalConfig") // sets this JVM-wide property, and CI runs test classes in parallel
 public class NoTokenSessionHttpTest {
 
     private static final String PROBLEM_404 = "{\"type\":\"/api/problems/not-found\",\"title\":\"Not found\",\"status\":404}";
