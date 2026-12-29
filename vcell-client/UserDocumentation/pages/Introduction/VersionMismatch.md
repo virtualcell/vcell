@@ -4,35 +4,29 @@
 > development team has not yet reviewed it, so it may be incomplete or wrong.
 > ([Tracking issue](https://github.com/virtualcell/vcell/issues/2226))
 
-Each time VCell connects to the VCell servers, it compares its own version with the version the
-servers are running. When they differ, the **Welcome window** shows a **Version mismatch** notice
-below your account: an amber caution sign, which pulses a few times and then stays, followed by a
-small round **?**. Click the **?** to see both versions, for example "The latest VCell version is
-7.7.0 (build 12); this is 7.6.0 (build 3)."
+Each time VCell connects to the VCell servers, it asks which version is current. What it does depends on
+how old your copy is:
 
-## What it means
+- **A newer version is available.** The window's footer shows a quiet **Newer version available**
+  notification. You can keep working, and update when it suits you.
+- **An update is recommended.** VCell offers to install the latest version when it starts, and the
+  footer shows an **Update recommended** warning. You can decline, and still log in and work.
+- **An update is required.** Your copy is too old to work with the servers. VCell offers the update when
+  it starts, and does not connect until you update. You can still work without connecting.
 
-Your copy of VCell is older (or, rarely, newer) than the one the servers expect. Versions are
-compared by their first three numbers (major, minor and patch, as in 7.6.0). Builds of the same
-version (the build number in parentheses) are treated as matching, so a different build alone does
-not show the notice.
+Click the **?** beside the notice to open this page. The notice names both versions, for example
+"VCell 9.0.1 (build 02) is available; this is 9.0.0 (build 01)."
 
-The check is made only against the VCell servers: when you work without logging in (see
-[Logging into VCell](Login.md)), there is nothing to compare with.
+For the quiet notification, versions are compared by their first three numbers (major, minor and patch,
+as in 9.0.0), so a different build alone does not show it.
 
-## What you can still do
+If the servers are updated while VCell is running and an update is then recommended, VCell also shows a
+message. **Save your work** first, then exit and restart VCell.
 
-You can keep working, but until you upgrade, **some features will be unavailable**, because this
-client and the servers are not known to work together. Upgrade as soon as you can.
-
-If the servers are updated while VCell is already running, VCell also shows a message saying that
-the server was updated while you were working. **Save your work** first, then exit and restart
-VCell.
-
-## How to upgrade
+## How to update
 
 1. Save any open work and exit VCell.
-2. Download the current version of VCell from the VCell website, https://vcell.org.
-3. Install it and start VCell again.
+2. Start VCell again. If it offers the update, accept it.
+3. Otherwise, download the current version from https://vcell.org, install it, and start VCell.
 
-Once the versions match, the notice no longer appears on the Welcome window.
+Once your copy is up to date, the notice no longer appears.
