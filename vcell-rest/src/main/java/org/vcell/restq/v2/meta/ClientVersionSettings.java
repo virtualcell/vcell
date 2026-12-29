@@ -21,13 +21,15 @@ import org.vcell.api.mapping.meta.VersionInfoMapper;
  *   <li>{@value #MINIMUM} (environment {@code VCELL_CLIENT_MINIMUM_VERSION}): the oldest desktop this site accepts,
  *       a VCell version ({@code Rel_Version_8.3.7_build_01}, or {@code 8.3.7.01}). Unset: no minimum. The release
  *       process raises it (docs/RELEASING.md).</li>
+ *   <li>{@value #RECOMMENDED} ({@code VCELL_CLIENT_RECOMMENDED_VERSION}): the oldest desktop whose user is not asked to
+ *       update. Unset: nobody is asked. Raised for a release worth asking for (docs/RELEASING.md).</li>
  *   <li>{@value #CURRENT} ({@code VCELL_CLIENT_CURRENT_VERSION}): the current desktop for this site. Unset: this
  *       server's own version ({@code vcell.softwareVersion}), which is what lockstep releases ship.</li>
  *   <li>{@value #DOWNLOAD_URL} ({@code VCELL_CLIENT_DOWNLOAD_URL}): where to download it. Unset:
  *       {@value VersionInfoMapper#DEFAULT_DOWNLOAD_URL}.</li>
  * </ul>
  *
- * A version setting that is not a VCell version is logged at {@code WARN} at startup and ignored (no minimum; the
+ * A version setting that is not a VCell version is logged at {@code WARN} at startup and ignored (no minimum or recommendation; the
  * server's version as current): a typo must neither refuse every desktop nor stop the server, which the desktop
  * cannot do without (plan D-25).
  */
@@ -38,6 +40,7 @@ public class ClientVersionSettings {
     private static final Logger lg = LogManager.getLogger(ClientVersionSettings.class);
 
     public static final String MINIMUM = "vcell.client.minimum-version";
+    public static final String RECOMMENDED = "vcell.client.recommended-version";
     public static final String CURRENT = "vcell.client.current-version";
     public static final String DOWNLOAD_URL = "vcell.client.download-url";
 
@@ -46,13 +49,16 @@ public class ClientVersionSettings {
     @Inject
     public ClientVersionSettings(@ConfigProperty(name = "vcell.softwareVersion") Optional<String> serverVersion,
                                  @ConfigProperty(name = MINIMUM) Optional<String> minimum,
+                                 @ConfigProperty(name = RECOMMENDED) Optional<String> recommended,
                                  @ConfigProperty(name = CURRENT) Optional<String> current,
                                  @ConfigProperty(name = DOWNLOAD_URL) Optional<String> downloadUrl) {
         warnIfNotAVersion(MINIMUM, minimum, "no minimum client version is enforced");
+        warnIfNotAVersion(RECOMMENDED, recommended, "no client version is recommended");
         warnIfNotAVersion(CURRENT, current, "the server's version is reported as current");
         this.versionInfo = VersionInfoMapper.toDto(serverVersion.orElse(null), minimum.orElse(null),
-                current.orElse(null), downloadUrl.orElse(null));
-        lg.info("client versions: minimum " + versionInfo.minimumClientVersion() + ", current "
+                recommended.orElse(null), current.orElse(null), downloadUrl.orElse(null));
+        lg.info("client versions: minimum " + versionInfo.minimumClientVersion() + ", recommended "
+                + versionInfo.recommendedClientVersion() + ", current "
                 + versionInfo.currentClientVersion() + ", download " + versionInfo.downloadUrl());
     }
 

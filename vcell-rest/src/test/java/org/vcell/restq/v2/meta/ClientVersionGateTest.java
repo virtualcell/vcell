@@ -30,6 +30,7 @@ import org.vcell.api.dto.problem.ProblemType;
 public class ClientVersionGateTest {
 
     static final String MINIMUM = "Rel_Version_8.3.7_build_05";
+    static final String RECOMMENDED = "8.3.7.07";
     static final String CURRENT = "8.3.7.09";
     static final String DOWNLOAD = "https://vcell.example.org/download";
     static final String V2 = "/api/v2/capabilities";
@@ -37,7 +38,8 @@ public class ClientVersionGateTest {
     public static class MinimumSet implements QuarkusTestProfile {
         @Override
         public Map<String, String> getConfigOverrides() {
-            return Map.of(ClientVersionSettings.MINIMUM, MINIMUM, ClientVersionSettings.CURRENT, CURRENT,
+            return Map.of(ClientVersionSettings.MINIMUM, MINIMUM, ClientVersionSettings.RECOMMENDED, RECOMMENDED,
+                    ClientVersionSettings.CURRENT, CURRENT,
                     ClientVersionSettings.DOWNLOAD_URL, DOWNLOAD);
         }
     }
@@ -76,6 +78,7 @@ public class ClientVersionGateTest {
         client(null, null).get(VersionResource.PATH).then().statusCode(200)
                 .body("serverVersion", equalTo("8.0.0"))
                 .body("minimumClientVersion", equalTo(MINIMUM))
+                .body("recommendedClientVersion", equalTo(RECOMMENDED))
                 .body("currentClientVersion", equalTo(CURRENT))
                 .body("downloadUrl", equalTo(DOWNLOAD));
     }

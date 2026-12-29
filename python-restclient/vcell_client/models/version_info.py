@@ -29,13 +29,14 @@ except ImportError:
 
 class VersionInfo(BaseModel):
     """
-    This server's VCell version and the desktop versions this site accepts. A VCell desktop reads it when it connects: below minimumClientVersion it must be updated (its /api/v2 requests are answered 426 client-too-old); below currentClientVersion a newer version is available.
+    This server's VCell version and the desktop versions this site accepts. A VCell desktop reads it when it connects: below minimumClientVersion it must be updated (its /api/v2 requests are answered 426 client-too-old); below recommendedClientVersion it should be updated, and its user is asked to; below currentClientVersion a newer version is available.
     """ # noqa: E501
     server_version: Optional[StrictStr] = Field(description="VCell software version of this server, as configured on it (the string /api/v0/swversion returns). Null if the server has no version configured.", alias="serverVersion")
     minimum_client_version: Optional[StrictStr] = Field(description="The oldest VCell desktop version this site accepts. A desktop below it must be updated. Null: no minimum.", alias="minimumClientVersion")
+    recommended_client_version: Optional[StrictStr] = Field(description="The oldest VCell desktop version this site recommends. A desktop below it still works, but its user is asked to update. Never above currentClientVersion. Null: no recommendation.", alias="recommendedClientVersion")
     current_client_version: Optional[StrictStr] = Field(description="The current VCell desktop version for this site, to download. This server's own version unless the site sets another. Null only if neither is configured.", alias="currentClientVersion")
     download_url: StrictStr = Field(description="Where to download the current VCell desktop.", alias="downloadUrl")
-    __properties: ClassVar[List[str]] = ["serverVersion", "minimumClientVersion", "currentClientVersion", "downloadUrl"]
+    __properties: ClassVar[List[str]] = ["serverVersion", "minimumClientVersion", "recommendedClientVersion", "currentClientVersion", "downloadUrl"]
 
     model_config = {
         "populate_by_name": True,
@@ -83,6 +84,11 @@ class VersionInfo(BaseModel):
         if self.minimum_client_version is None and "minimum_client_version" in self.model_fields_set:
             _dict['minimumClientVersion'] = None
 
+        # set to None if recommended_client_version (nullable) is None
+        # and model_fields_set contains the field
+        if self.recommended_client_version is None and "recommended_client_version" in self.model_fields_set:
+            _dict['recommendedClientVersion'] = None
+
         # set to None if current_client_version (nullable) is None
         # and model_fields_set contains the field
         if self.current_client_version is None and "current_client_version" in self.model_fields_set:
@@ -107,6 +113,7 @@ class VersionInfo(BaseModel):
         _obj = cls.model_validate({
             "serverVersion": obj.get("serverVersion"),
             "minimumClientVersion": obj.get("minimumClientVersion"),
+            "recommendedClientVersion": obj.get("recommendedClientVersion"),
             "currentClientVersion": obj.get("currentClientVersion"),
             "downloadUrl": obj.get("downloadUrl")
         })

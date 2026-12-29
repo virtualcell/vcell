@@ -15,7 +15,7 @@ public class ClientVersionCheckTest {
     static final String URL = "https://vcell.org";
 
     private static VersionInfo info(String server, String minimum, String current) {
-        return new VersionInfo(server, minimum, current, URL);
+        return new VersionInfo(server, minimum, null, current, URL);
     }
 
     @Test
@@ -56,5 +56,30 @@ public class ClientVersionCheckTest {
         assertEquals(Outcome.CONNECT, ClientVersionCheck.evaluate("Rel_Version_9.0.0_build_01", info(null, null, null)));
         assertEquals(Outcome.CONNECT, ClientVersionCheck.evaluate("Rel_Version_9.0.0_build_01", info("8.0.0", null, "8.0.0")));
         assertEquals(Outcome.CONNECT, ClientVersionCheck.evaluate("Rel_Version_8.3.7_build_07", null));
+    }
+
+    private static VersionInfo recommending(String minimum, String recommended) {
+        return new VersionInfo(SERVER, minimum, recommended, SERVER, URL);
+    }
+
+    @Test
+    public void belowTheRecommendedVersionTheUpdateIsRecommended() {
+        assertEquals(Outcome.UPDATE_RECOMMENDED, ClientVersionCheck.evaluate("Rel_Version_8.3.6_build_02", recommending(null, "8.3.6.03")));
+        // BUILD counts, as it does for the minimum
+        assertEquals(Outcome.UPDATE_RECOMMENDED, ClientVersionCheck.evaluate("Rel_Version_8.3.7_build_01", recommending(null, "8.3.7.02")));
+        // the minimum comes first
+        assertEquals(Outcome.MUST_UPDATE, ClientVersionCheck.evaluate("Rel_Version_8.3.5_build_01", recommending("8.3.6.01", "8.3.6.03")));
+        // negative control: at the recommended version, only the notice
+        assertEquals(Outcome.UPDATE_AVAILABLE, ClientVersionCheck.evaluate("Rel_Version_8.3.6_build_03", recommending(null, "8.3.6.03")));
+    }
+
+    @Test
+    public void theUpdateIsOfferedAtStartOnlyWhenRequiredOrRecommended() {
+        assertEquals(true, ClientVersionCheck.offerUpdateAtStart("8.3.5.01", recommending("8.3.6.01", null)));
+        assertEquals(true, ClientVersionCheck.offerUpdateAtStart("8.3.6.02", recommending(null, "8.3.6.03")));
+        assertEquals(false, ClientVersionCheck.offerUpdateAtStart("8.3.6.03", recommending("8.3.6.01", "8.3.6.03")));
+        assertEquals(false, ClientVersionCheck.offerUpdateAtStart("8.3.6.02", recommending(null, null)));
+        assertEquals(false, ClientVersionCheck.offerUpdateAtStart("unknown", recommending("8.3.6.01", "8.3.6.03")));
+        assertEquals(false, ClientVersionCheck.offerUpdateAtStart("8.3.6.02", null));
     }
 }

@@ -16029,7 +16029,8 @@ paths:
       - Server
       summary: Get the server's version and the supported client versions
       description: "Returns this server's VCell version, the oldest VCell desktop\
-        \ version this site accepts (minimumClientVersion; null for none), the current\
+        \ version this site accepts (minimumClientVersion; null for none), the oldest\
+        \ one it recommends (recommendedClientVersion; null for none), the current\
         \ desktop version (currentClientVersion) and where to download it. A VCell\
         \ desktop below minimumClientVersion must be updated: its other /api/v2 requests\
         \ are answered 426 (client-too-old). This endpoint is never refused that way.\
@@ -21682,10 +21683,12 @@ components:
       description: "This server's VCell version and the desktop versions this site\
         \ accepts. A VCell desktop reads it when it connects: below minimumClientVersion\
         \ it must be updated (its /api/v2 requests are answered 426 client-too-old);\
-        \ below currentClientVersion a newer version is available."
+        \ below recommendedClientVersion it should be updated, and its user is asked\
+        \ to; below currentClientVersion a newer version is available."
       required:
       - serverVersion
       - minimumClientVersion
+      - recommendedClientVersion
       - currentClientVersion
       - downloadUrl
       type: object
@@ -21702,6 +21705,13 @@ components:
             \ below it must be updated. Null: no minimum."
           type: string
           example: Rel_Version_8.3.7_build_01
+          nullable: true
+        recommendedClientVersion:
+          description: "The oldest VCell desktop version this site recommends. A desktop\
+            \ below it still works, but its user is asked to update. Never above currentClientVersion.\
+            \ Null: no recommendation."
+          type: string
+          example: Rel_Version_8.3.7_build_05
           nullable: true
         currentClientVersion:
           description: "The current VCell desktop version for this site, to download.\

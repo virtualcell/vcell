@@ -303,19 +303,26 @@ public class WelcomePanel extends JPanel {
 	public static final String VERSION_MISMATCH_NOTICE = "version-mismatch";
 
 	/**
-	 * Shows, among the window footer's notices, as an alert, that this VCell doesn't match the server's; or withdraws
-	 * that notice when it does.
+	 * Shows, among the window footer's notices, that a newer VCell is available: a quiet notification, or a warning if the
+	 * site recommends updating. Withdraws the notice when there is none.
 	 */
 	public void showVersionMismatch(VersionMismatch mismatch) {
 		if (null == mismatch) {
 			Notices.withdraw(VERSION_MISMATCH_NOTICE);
 			return;
 		}
-		String server = mismatch.server().getVersionNumber() + " (build " + mismatch.server().getBuildNumber() + ")";
-		String client = mismatch.client().getVersionNumber() + " (build " + mismatch.client().getBuildNumber() + ")";
-		Notices.post(new Notice(VERSION_MISMATCH_NOTICE, Notice.Level.ALERT, "Version mismatch",
-				"The latest VCell version is " + server + "; this is " + client + ". Until you upgrade, some features will be unavailable.",
-				null, null, HelpIds.VERSION_MISMATCH));
+		Notices.post(WelcomePanel.updateNotice(mismatch));
+	}
+
+	static Notice updateNotice(VersionMismatch mismatch) {
+		String available = mismatch.server().getVersionNumber() + " (build " + mismatch.server().getBuildNumber() + ")";
+		String installed = mismatch.client().getVersionNumber() + " (build " + mismatch.client().getBuildNumber() + ")";
+		String versions = "VCell " + available + " is available; this is " + installed + ". ";
+		return mismatch.recommended()
+				? new Notice(VERSION_MISMATCH_NOTICE, Notice.Level.WARNING, "Update recommended",
+						versions + "Updating is recommended: save your work, then restart VCell to install it.", null, null, HelpIds.VERSION_MISMATCH)
+				: new Notice(VERSION_MISMATCH_NOTICE, Notice.Level.NOTIFICATION, "Newer version available",
+						versions + "You can keep working with this one, and update when it suits you from https://vcell.org.", null, null, HelpIds.VERSION_MISMATCH);
 	}
 
 	// At the right: who is signed in (the window's connection greeting, once placed); under it, the ways to sign in and

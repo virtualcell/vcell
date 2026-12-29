@@ -14,8 +14,10 @@ public final class ClientVersionCheck {
     public enum Outcome {
         /** Connect. */
         CONNECT,
-        /** Connect, with the non-blocking notice that a newer version is available (the welcome window's badge). */
+        /** Connect, with an unobtrusive notice that a newer version is available. */
         UPDATE_AVAILABLE,
+        /** Connect, but this desktop is below the version the site recommends: offer the update at start-up. */
+        UPDATE_RECOMMENDED,
         /** Don't connect: this desktop is below the site's minimum and must be updated. Offline still works. */
         MUST_UPDATE,
         /** Don't connect: the server is an older release than this desktop (decision B). Offline still works. */
@@ -36,8 +38,8 @@ public final class ClientVersionCheck {
 
     /**
      * The outcome for this desktop's version against the server's answer, in this order: below the minimum (MAJOR,
-     * MINOR, PATCH and BUILD) must update; a server of an older release (MAJOR.MINOR.PATCH) is refused; a release below
-     * the current one (BUILD ignored, as the version notice always has) gets the notice.
+     * MINOR, PATCH and BUILD) must update; a server of an older release (MAJOR.MINOR.PATCH) is refused; below the
+     * recommended version (all four numbers) the update is recommended; a release below the current one (BUILD ignored, as the version notice always has) gets the notice.
      */
     public static Outcome evaluate(String clientVersion, VersionInfo info) {
         if (info == null) {
@@ -49,9 +51,21 @@ public final class ClientVersionCheck {
         if (ClientVersions.isOlderRelease(info.serverVersion(), clientVersion)) {
             return Outcome.SERVER_TOO_OLD;
         }
+        if (ClientVersions.isBelow(clientVersion, info.recommendedClientVersion())) {
+            return Outcome.UPDATE_RECOMMENDED;
+        }
         if (ClientVersions.isOlderRelease(clientVersion, info.currentClientVersion())) {
             return Outcome.UPDATE_AVAILABLE;
         }
         return Outcome.CONNECT;
+    }
+
+    /**
+     * Whether VCell offers the update, with the installer's own dialog, before its windows open: only when the site
+     * requires or recommends it. Otherwise a newer version is a notice, and starting VCell is not held up.
+     */
+    public static boolean offerUpdateAtStart(String clientVersion, VersionInfo info) {
+        Outcome outcome = evaluate(clientVersion, info);
+        return outcome == Outcome.MUST_UPDATE || outcome == Outcome.UPDATE_RECOMMENDED;
     }
 }

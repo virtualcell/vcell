@@ -224,9 +224,10 @@ public class ClientServerManager implements ClientServerInterface {
 	/**
 	 * This desktop's VCell version and the current one its site offers ({@code currentClientVersion} of
 	 * {@code GET /api/v2/version}, by default the server's version), when this desktop's release (MAJOR, MINOR, PATCH)
-	 * is older: the non-blocking "newer version available" notice.
+	 * is older: the non-blocking "newer version available" notice. {@code recommended}: it is below the version
+	 * the site recommends, so the notice is a warning.
 	 */
-	public record VersionMismatch(VCellSoftwareVersion client, VCellSoftwareVersion server) {}
+	public record VersionMismatch(VCellSoftwareVersion client, VCellSoftwareVersion server, boolean recommended) {}
 
 	private VersionMismatch versionMismatch = null;
 
@@ -514,6 +515,61 @@ private volatile String clientVersionForTests = null;
 /** The last answer of {@code GET /api/v2/version}, for the download URL of a mid-session 426. */
 private volatile VersionInfo lastVersionInfo = null;
 
+/**
+ * What can be installed, as the published installers say (install4j's {@code updates.xml}).
+ *
+ * @param known      whether it could be read; not for a source build, or without a network
+ * @param newVersion the version of a newer installer for this platform, or null if there is none
+ */
+public record PublishedUpdate(boolean known, String newVersion) {
+	public static final PublishedUpdate UNKNOWN = new PublishedUpdate(false, null);
+}
+
+private volatile java.util.function.Supplier<PublishedUpdate> publishedUpdateSource = () -> PublishedUpdate.UNKNOWN;
+
+/** Where to ask for the published installers. The desktop sets it; this module has no installer runtime. */
+public void setPublishedUpdateSource(java.util.function.Supplier<PublishedUpdate> source) {
+	this.publishedUpdateSource = source;
+}
+
+private PublishedUpdate publishedUpdate() {
+	try {
+		PublishedUpdate published = publishedUpdateSource.get();
+		return published == null ? PublishedUpdate.UNKNOWN : published;
+	} catch (Throwable e) { // LinkageError too: a source build has no installer runtime
+		lg.warn("could not read which VCell installers are published", e);
+		return PublishedUpdate.UNKNOWN;
+	}
+}
+
+/** How long starting VCell may wait for the version check that decides whether to offer an update. */
+static final Duration START_VERSION_TIMEOUT = Duration.ofSeconds(5);
+
+/**
+ * Whether to offer the update before VCell's windows open: only if the site requires or recommends it. Asks the server,
+ * without connecting or signing in. False if it can't be asked: starting VCell must not depend on it, and connecting
+ * checks the minimum again.
+ */
+public boolean isUpdateToBeOfferedAtStart() {
+	String clientSoftwareVersion = clientSoftwareVersion();
+	if (clientSoftwareVersion == null || clientSoftwareVersion.toLowerCase().contains("devel")) {
+		return false;
+	}
+	VersionSource source = versionSource;
+	if (source == null && vcellConnectionFactory instanceof RemoteProxyVCellConnectionFactory remote) {
+		source = () -> remote.getVCellApiClient().getVersionInfo(START_VERSION_TIMEOUT);
+	}
+	if (source == null) {
+		return false;
+	}
+	try {
+		return ClientVersionCheck.offerUpdateAtStart(clientSoftwareVersion, source.read());
+	} catch (Exception e) {
+		lg.warn("could not read the server's version at start-up; not offering an update: " + e.getMessage());
+		return false;
+	}
+}
+
 /** Tests: read the server's version from {@code source}, as a desktop of version {@code clientVersion}. */
 void setVersionCheck(String clientVersion, VersionSource source) {
 	this.clientVersionForTests = clientVersion;
@@ -566,8 +622,9 @@ static String downloadUrl(VersionInfo info) {
  *   <li>below the site's minimum client version: {@link VersionRefusal#MUST_UPDATE};</li>
  *   <li>a server of an older release (MAJOR.MINOR.PATCH) than this desktop, or a server without the endpoint
  *       ({@code 404}: it predates it, so it is older): {@link VersionRefusal#SERVER_TOO_OLD};</li>
- *   <li>a release below the current one: connect, with the non-blocking notice ({@link #PROPERTY_VERSION_MISMATCH});
- *       a warning dialog only for a server updated underneath a running client, as before;</li>
+ *   <li>a release below the current one, or below the recommended version: connect, with a notice
+ *       ({@link #PROPERTY_VERSION_MISMATCH}), once its installer is published; a dialog only when the update is
+ *       recommended and the server was updated underneath a running client;</li>
  *   <li>the endpoint failing otherwise ({@code 5xx}, the network, an unreadable answer): connect, as the
  *       {@code /swversion} check did; the failure is logged.</li>
  * </ul>
@@ -601,7 +658,8 @@ private VersionRefusal checkClientServerSoftwareVersion(InteractiveClientServerC
 		return null;
 	}
 	lastVersionInfo = info;
-	switch (ClientVersionCheck.evaluate(clientSoftwareVersion, info)) {
+	ClientVersionCheck.Outcome outcome = ClientVersionCheck.evaluate(clientSoftwareVersion, info);
+	switch (outcome) {
 		case MUST_UPDATE -> {
 			lg.warn("this VCell (" + clientSoftwareVersion + ") is below the site's minimum client version ("
 					+ info.minimumClientVersion() + "): not connecting");
@@ -611,23 +669,34 @@ private VersionRefusal checkClientServerSoftwareVersion(InteractiveClientServerC
 			lg.warn("the server (" + info.serverVersion() + ") is older than this VCell (" + clientSoftwareVersion + "): not connecting");
 			return VersionRefusal.SERVER_TOO_OLD;
 		}
-		case UPDATE_AVAILABLE -> {
+		case UPDATE_AVAILABLE, UPDATE_RECOMMENDED -> {
+			boolean recommended = outcome == ClientVersionCheck.Outcome.UPDATE_RECOMMENDED;
 			String current = info.currentClientVersion() != null ? info.currentClientVersion() : info.serverVersion();
+			PublishedUpdate published = publishedUpdate();
+			if (published.known() && published.newVersion() == null) {
+				// The server is updated before its installers are published: until then there is nothing to install.
+				lg.info("the site's current client version is " + current + ", but no newer installer is published yet");
+				setVersionMismatch(null);
+				return null;
+			}
+			if (published.newVersion() != null && ClientVersions.isKnown(published.newVersion())) {
+				current = published.newVersion();
+			}
 			VCellSoftwareVersion clientVersion = VCellSoftwareVersion.fromString(clientSoftwareVersion);
 			VCellSoftwareVersion currentVersion = VCellSoftwareVersion.fromString(ClientVersions.softwareVersionString(current));
 			VersionMismatch previous = this.versionMismatch;
-			setVersionMismatch(new VersionMismatch(clientVersion, currentVersion));
+			setVersionMismatch(new VersionMismatch(clientVersion, currentVersion, recommended));
 			//
-			// The welcome window shows the notice (see PROPERTY_VERSION_MISMATCH) rather than a dialog at every login
-			// and reconnect. A dialog is kept for a server updated underneath a running client, which may have unsaved
-			// work: only when the current version is new since the last check, not at each automatic reconnect. It is
-			// shown on a thread of its own, so the reconnect does not wait for the user.
+			// A notice, not a dialog, at every login and reconnect. A recommended update was offered when VCell started;
+			// a dialog is kept for one that became recommended because the server was updated underneath a running client,
+			// which may have unsaved work: only when it is new since the last check, not at each automatic reconnect. It
+			// is shown on a thread of its own, so the reconnect does not wait for the user.
 			//
-			boolean changed = previous == null
+			boolean changed = previous == null || !previous.recommended()
 					|| !String.valueOf(previous.server().getSoftwareVersionString()).equals(currentVersion.getSoftwareVersionString());
-			if (when == VersionCheck.AFTER_SERVER_CHANGED && changed) {
+			if (recommended && when == VersionCheck.AFTER_SERVER_CHANGED && changed) {
 				showNotice(requester, "The VCell server was updated while you were working, and a newer VCell ("
-						+ currentVersion.getDescription() + ") is available.\n\n"
+						+ currentVersion.getDescription() + ") is recommended.\n\n"
 						+ "Please save your work, then restart VCell to install it.");
 			}
 			return null;
@@ -683,6 +752,7 @@ public VersionMismatch getVersionMismatch() {
 private void setVersionMismatch(VersionMismatch newValue) {
 	VersionMismatch oldValue = versionMismatch;
 	if (oldValue != null && newValue != null // the same versions, checked again: nothing new to tell
+			&& oldValue.recommended() == newValue.recommended()
 			&& oldValue.client().getSoftwareVersionString().equals(newValue.client().getSoftwareVersionString())
 			&& oldValue.server().getSoftwareVersionString().equals(newValue.server().getSoftwareVersionString())) {
 		return;

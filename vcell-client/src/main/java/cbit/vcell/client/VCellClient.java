@@ -247,6 +247,7 @@ public void startClient(final VCDocument startupDoc, final ClientServerInfo clie
 			// start management layer
 			InteractiveContextDefaultProvider defaultRequester = new VCellGuiInteractiveContextDefaultProvider();
 			VCellClient.this.setClientServerManager(new ClientServerManager(vcellConnectionFactory, clientServerInfo, defaultRequester, auth0ConnectionUtils));
+			VCellClient.this.getClientServerManager().setPublishedUpdateSource(PublishedInstallers::newerForThisPlatform);
 			VCellClient.this.setRequestManager(new ClientRequestManager(VCellClient.this));
 			VCellClient.this.setMdiManager(new ClientMDIManager(VCellClient.this.getRequestManager()));
 			VCellClient.setInstance(VCellClient.this);
@@ -297,6 +298,11 @@ public void startClient(final VCDocument startupDoc, final ClientServerInfo clie
 		@Override
 		public void run(Hashtable<String, Object> hashTable) throws Exception {
 			try {
+				// Only for an update the site requires or recommends. Any other newer version is a notice in
+				// the window's footer (see WelcomePanel.showVersionMismatch), and does not hold up starting.
+				if (!VCellClient.this.getClientServerManager().isUpdateToBeOfferedAtStart()) {
+					return;
+				}
 				// Blocking, and scheduled before the GUI is created. The updater's dialog belongs
 				// to install4j, so it can never be an LW-owned child and nothing can raise it back
 				// once something covers it. Previously this launched non-blocking, so the main

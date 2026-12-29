@@ -96,7 +96,7 @@ public class StaleSignInDroppedOnConnectTest {
         csm = new ClientServerManager(factory, ClientServerInfo.createRemoteServerInfo("localhost", port, null),
                 () -> QUIET, factory.getAuth0ConnectionUtils());
         csm.getAsynchMessageManager();
-        csm.setVersionCheck("Alpha_Version_devel_build_x", () -> new VersionInfo(null, null, null, null));
+        csm.setVersionCheck("Alpha_Version_devel_build_x", () -> new VersionInfo(null, null, null, null, null));
         csm.connect(QUIET);   // continue without signing in, say
 
         assertEquals(ConnectionStatus.CONNECTED, csm.getConnectionStatus().getStatus());
