@@ -12,6 +12,43 @@ Each section opens with a `Highlights.` paragraph (the user-facing story)
 followed by flat Keep-a-Changelog categories. API consumers should scan
 `Changed` and `Removed` for breaking changes.
 
+## [9.0.0.01] - 2026-12-29
+
+**Highlights.** The first VCell 9 build. VCell keeps recovery copies of open models and offers them after it stops
+unexpectedly, and File > Version History lists them. VCell asks to update only when an update is required or
+recommended, and "Update Now..." installs it. On macOS, Cmd-Q asks to save.
+
+### Added
+- **Recovery versions** (#2715): autosave every five minutes while a model has unsaved changes, plus copies kept on
+  save, before a model is replaced and on closing without saving, all on the user's computer (`~/.vcell/recovery`).
+  After an unexpected stop, VCell offers the models that were open. **File > Version History** lists the copies beside
+  the saved versions, to open or compare.
+- **A minimum recommended client version** per site, `VCELL_CLIENT_MINIMUM_RECOMMENDED_VERSION` (#2725). A desktop
+  below it still connects, but the installer's updater opens at start and a warning stays in its windows. Unset:
+  nobody is asked. See `docs/RELEASING.md`.
+- **"Update Now..."** in the update notice and in the "You must update VCell" dialog (#2725): VCell closes as Exit
+  does, asking to save, and opens the installer's updater.
+- `/api/v2` version names (#2716): `GET` and `PUT /api/v2/{biomodels|mathmodels}/{id}/version-name`, with capability
+  `documents.version-names`. The desktop doesn't use them yet.
+- Right-clicking a BioModel's **New Application** row lists the kinds of application to create; the menu used to be
+  empty (#2711).
+
+### Changed
+- **An ordinary newer version no longer opens the updater when VCell starts** (#2725). It is a quiet notice in the
+  window's footer, shown once the installer is published. Desktops up to 8.3.28 still ask at every start.
+- Undo and Redo keep the selected object and the keyboard where they were (#2714).
+- The January release is named VCell 9; the splash screen says so (#2724).
+
+### Fixed
+- **macOS: Cmd-Q, Quit VCell and the Dock's Quit lost unsaved changes without asking** (#2691). They now run the same
+  exit as File > Exit, and Cancel keeps VCell open.
+- Tests: intermittent HTTPS failures in the vcell-apiclient tests when classes ran in parallel (#2726).
+
+### Notes for API consumers
+- `GET /api/v2/version` has a new optional field, `minimumRecommendedClientVersion`.
+- The v1 `BioModelSummary` and `MathModelSummary` have a new optional, read-only field, `givenName`.
+- `version-name` answers `409 version-name-locked` (a new problem type) for archived, published and pre-2005 versions.
+
 ## [8.3.28.01] - 2026-12-22
 
 **Highlights.** The worker-event proxy starts: in 8.3.27.01 it ignored its configuration and could not run.
