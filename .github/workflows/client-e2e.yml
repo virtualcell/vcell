@@ -201,7 +201,8 @@ jobs:
 
       - name: launch the client with a dead network share on its PATH
         # 192.0.2.1 is reserved for documentation: Windows waits about 21 s for it. (10.x addresses
-        # fail at once on a runner.) Windows then remembers the failure for a while.
+        # fail at once on a runner.) Windows then remembers the failure
+        # for 30 to 45 s, and starting the client already tries it: hence WAIT_BEFORE_SELECT below.
         run: |
           mkdir -p "$HOME/vcell-install"
           tools/debug-bridge/scenarios/fenics-select-responsive.sh --write-model "$HOME/fenics.vcml"
@@ -209,7 +210,7 @@ jobs:
             tools/debug-bridge/launch-client.sh "$(cygpath -w "$HOME/fenics.vcml")"
 
       - name: select a FEniCSx simulation
-        run: EXPECT_DOCKER=no MIN_LOOKUP_MS=5000 tools/debug-bridge/scenarios/fenics-select-responsive.sh
+        run: EXPECT_DOCKER=no MIN_LOOKUP_MS=5000 WAIT_BEFORE_SELECT=60 tools/debug-bridge/scenarios/fenics-select-responsive.sh
 
       - name: what the client logged
         if: always()

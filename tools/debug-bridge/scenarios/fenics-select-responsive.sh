@@ -16,6 +16,7 @@
 # USAGE   scenarios/fenics-select-responsive.sh [port]
 #         EXPECT_DOCKER=yes|no    also check what Quick Run ends up as
 #         MIN_LOOKUP_MS=5000      fail unless the lookup took this long: proves the test was a real one
+#         WAIT_BEFORE_SELECT=60   seconds to wait first, so Windows forgets that it could not reach a share
 #         MAX_BUSY_MS=2000        longest the event thread may be busy
 
 set -euo pipefail
@@ -60,6 +61,7 @@ done
 [ "$row" -ge 0 ] || { echo "FAIL  no application "3d image""; exit 1; }
 "$BRIDGE" row name=bioModelEditorTree "$row" >/dev/null
 "$BRIDGE" idle >/dev/null
+sleep "${WAIT_BEFORE_SELECT:-0}"
 start="$(now_ms)"
 "$BRIDGE" tab name=ApplicationTabbedPane Simulations >/dev/null
 "$BRIDGE" idle >/dev/null
