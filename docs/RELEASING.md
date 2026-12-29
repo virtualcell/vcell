@@ -517,9 +517,10 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
   `release-notes/major/9.0.md`, which absorbs 8.2 and 8.3. This replaces the decision of 2026-12-06 (a PATCH cut named
   "VCell 8.3"). It is a MAJOR because of what is new together: the FEniCSx solver with moving boundaries in 3D, the
   browser field viewer, and a desktop that uses only the documented API.
-- **Version names and 9.0.0.01:** #2717 treats an unnamed version saved by any server from 8.4 on as a Backup. Either
-  #2717 and #2718 ship in 9.0.0.01, or that first version (`VersionKind`, and the texts of #2716) moves to the release that
-  does ship them. Otherwise everything saved in VCell 9 would later show as Backup instead of Official.
+- **Version names don't hold up this release** (lead architect, 2026-12-28): #2717 and #2718 ship when they are ready, in
+  9.0.0.01 or later. #2717 treats an unnamed version saved by any server from 8.4 on as a Backup, so if 9.0.0.01 ships
+  without it, **before it merges that first version (`VersionKind`, and the texts of #2716) must move to the release that
+  includes it.** Otherwise everything saved in VCell 9 until then would show as Backup instead of Official.
 - **Items 4–5 need no prod access:** dev and prod share one Oracle database, and dev's sched already writes the event
   log to it. Item 4 is one read-only count of prod's job status changes per minute in `vc_simulationjob` (prod's
   server ID), run as `vcell_dev`; item 5 is read from dev sched's slow or lost event-insert log lines, with the caveat
