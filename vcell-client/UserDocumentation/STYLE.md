@@ -87,6 +87,56 @@ request. Do not infer science from the source code.
 - **Pictures must match the current VCell.** If a change makes a picture wrong, take a new one or
   list the picture in the pull request.
 
+## Worked examples
+
+### Explaining what something is for
+
+From *Introduction to SpringSaLaD Modeling*: an AI assistant's text, and Ann's correction.
+
+**Before**
+
+> It is aimed at the middle ground between molecular dynamics and a continuum model -- sites of
+> roughly 1 to 10 nm, standing for functional protein domains; systems of tens to a few thousand
+> particles; and time scales of about a second. Excluded volume, tethering, and the reach of one
+> domain from another are all represented, which is what makes it the right tool for questions like
+> ligand-mediated receptor clustering, where the geometry of the complex is the answer.
+
+**After**
+
+> It is aimed at the middle ground between molecular dynamics and stochastic simulators where
+> molecules and species are approximated as points in space. In SpringSaLaD, sites are typically 1
+> to 10 nm in diameter, standing for functional protein domains; systems may be simulated for tens
+> to a few thousand particles with time scales of about a second. Excluded volume, tethering, and
+> the distance between one domain from another are all represented, which is what makes it the right
+> tool for questions like ligand-mediated receptor clustering, where the geometry of the complex may
+> affect the system behavior.
+
+**Why:** it compares SpringSaLaD with the right alternative, "reach" becomes "distance", and "is the
+answer" becomes a claim that is always true.
+
+### Explaining how to do something *(proposed)*
+
+From *Applications Overview*: an AI assistant's text, and a suggested rewrite. Ann has not reviewed
+this one.
+
+**Before**
+
+> the applications table. At the right of each row, the copy button offers **Copy**, an exact copy of
+> the application, and **Copy As**, a copy as another kind; the trash can deletes the application,
+> with its simulations, once you confirm. The **Delete** key deletes the selected applications the
+> same way, and the context-menu key (or **Shift+F10**) opens a menu of the selected row's buttons.
+
+**After**
+
+> **Copy** an application using the copy button at the right of its row. **Copy** makes an exact copy.
+> **Copy As** makes a copy of another kind, e.g. a stochastic copy of a deterministic application.
+>
+> **Delete** an application using the trash can at the right of its row. Its simulations are also
+> deleted.
+
+**Why:** each paragraph is one action, starting with its verb. The keyboard alternatives are left
+out.
+
 ## Rules for AI assistants
 
 1. **Read this guide and the whole page before changing it.**
@@ -110,10 +160,17 @@ request. Do not infer science from the source code.
 7. **When Ann corrects AI-written text, learn from it.** If the correction shows a rule that is not
    here, propose adding it, with the before and after.
 
+## Checking the help against this guide
+
+An AI assistant reviews recent help changes against this guide once a month, and before each public
+release (the `help-review` skill). It corrects only pages that still carry the "AI-drafted page"
+note. For every other page it lists suggestions for Ann to accept or refuse. Each review is recorded
+in [REVIEWS.md](REVIEWS.md).
+
 ## Questions for Ann
 
 - "The user can..." or "you can..."? The help uses both.
 - Is "sign in" right everywhere, or "login" in some places?
 - Should short dashes (" - ") introduce explanations in lists, as they do now?
-- Are the two *(proposed)* rules right?
+- Are the *(proposed)* rules and the second worked example right?
 - Which existing page is the best example to copy?

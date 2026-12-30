@@ -126,6 +126,7 @@ endpoint to [docs/api-style-guide.md](docs/api-style-guide.md); §0 there covers
 [STYLE.md](vcell-client/UserDocumentation/STYLE.md) and follow it.** Ann Cowan (GitHub `ACowan0105`) edits the
 help and has the last word on it. On a page without the "AI-drafted page" note, change only the sentences the
 software change made wrong, and check first for Ann's unmerged help commits (command in STYLE.md).
+The `help-review` skill checks recent help changes against the guide, monthly and before each public release.
 
 ## Help documentation review branch
 
