@@ -29,6 +29,9 @@ Clicking the File menu displays a popup menu with the following choices:
 - **Compare with Saved** - compares the currently open document with its latest saved version in the
   database and displays the result in a separate window. See
   [Compare Models](CompareModels.md) for further information.
+- [Version History...](VersionHistory.md) - the model's saved versions, and the versions VCell
+  kept on this computer by itself (autosaves, and copies kept on save and on closing without
+  saving).
 - [Permissions...](Permissions.md)
 - [Field Data...](FieldData.md)
 - [Import...](Import.md)

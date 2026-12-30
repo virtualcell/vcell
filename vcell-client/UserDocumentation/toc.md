@@ -14,6 +14,7 @@
     - [File->Save As Menu](pages/Introduction/SaveAs.md)
     - [File->Revert to Saved Menu](pages/Introduction/RevertToSaved.md)
     - [Compare Models](pages/Introduction/CompareModels.md)
+    - [Version History](pages/Introduction/VersionHistory.md)
     - [File->Permissions Menu](pages/Introduction/Permissions.md)
     - [File->Field Data Menu](pages/Introduction/FieldData.md)
     - [File->Import Menu (SBML files)](pages/Introduction/Import.md)

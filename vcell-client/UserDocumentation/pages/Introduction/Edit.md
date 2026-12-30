@@ -38,7 +38,8 @@ the step that caused them.
 The history begins when you open a model, and starts over each time the model is saved
 ([Save, Save New Version or Save As](File.md)), [reverted to its saved version](RevertToSaved.md),
 or replaced by a comparison or a change of unit system. VCell keeps up to 100 steps per model and
-drops the oldest ones first when memory is short.
+drops the oldest ones first when memory is short. VCell also keeps copies of the model on this
+computer from time to time, listed in its [Version History](VersionHistory.md).
 
 Undoing a step in a large model, such as one with big image-based geometries, can take a few
 seconds; VCell shows its progress. Result windows of the model stay open. Windows that show part of
