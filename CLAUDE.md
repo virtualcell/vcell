@@ -120,6 +120,13 @@ Config: `vcell-rest/src/main/resources/application.properties`
 Never model a new endpoint on one, and never extend one (no new parameters, fields or capabilities). Design every
 endpoint to [docs/api-style-guide.md](docs/api-style-guide.md); §0 there covers these operations.
 
+## Writing user help
+
+**Before changing anything under `vcell-client/UserDocumentation/`, read
+[STYLE.md](vcell-client/UserDocumentation/STYLE.md) and follow it.** Ann Cowan (GitHub `ACowan0105`) edits the
+help and has the last word on it. On a page without the "AI-drafted page" note, change only the sentences the
+software change made wrong, and check first for Ann's unmerged help commits (command in STYLE.md).
+
 ## Help documentation review branch
 
 The help writers review the help that AI agents write on the branch **`DOCUMENTATION-TO-REVIEW`**.
