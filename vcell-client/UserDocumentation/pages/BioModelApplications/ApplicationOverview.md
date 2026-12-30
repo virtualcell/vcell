@@ -98,8 +98,8 @@ before the application can be created; while there are any, **Create Application
 pressed. Applications can be added only to your own models: on someone else's (a tutorial, or a
 published model), **Save As...** beside it saves a copy of your own to add them to. To draw a new
 geometry, or make one from images, use the new application's Geometry tab. Right-clicking
-"Applications", and **Add Application...** at the bottom of the applications table, offer the kinds
-as a menu.
+"Applications" or **New Application**, and **Add Application...** at the bottom of the applications
+table, offer the kinds as a menu.
 
 **View/Edit** application components and properties by double-clicking, or selecting the + icon
 beside, the 'Applications' tree in the navigation panel to expose the names of applications
