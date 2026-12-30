@@ -12,6 +12,8 @@ UserDocumentation/
   image-sources/    .psd and original captures; not shipped
 ```
 
+How the text should read: [STYLE.md](STYLE.md).
+
 ## Pages
 
 - **A page's id is its file name** without `.md` (`pages/Introduction/FieldData.md` is
