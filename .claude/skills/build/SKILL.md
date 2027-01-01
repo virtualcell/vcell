@@ -19,7 +19,8 @@ and `localsolvers/` are per worktree; only `~/.m2` is shared.
 pip install -r requirements.txt
 for p in vcell-cli-utils docker/swarm/vcell-admin pythonCopasiOpt/vcell-opt \
          pythonVtk python-utils python-restclient pythonData ; do
-  ( cd "$p" && poetry env use 3.10 && poetry install ) || { echo "FAILED: $p"; break; }
+  py=3.10; [ "$p" = pythonVtk ] && py=3.11
+  ( cd "$p" && poetry env use $py && poetry install ) || { echo "FAILED: $p"; break; }
 done
 
 # Then the whole reactor. dependency:copy-dependencies is required: it fills

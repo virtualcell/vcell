@@ -42,7 +42,7 @@ cd vcell
 ### Building, testing and running VCell on the command line
 - This VCell GitHub project includes all Java/Python source code required to build both the VCell client and the VCell Server.  
 - The native simulation solvers each live in their own repository ([vcell-fvsolver](https://github.com/virtualcell/vcell-fvsolver), [vcell-ode](https://github.com/virtualcell/vcell-ode), [vcell-stochastic](https://github.com/virtualcell/vcell-stochastic), [vcell-nfsim](https://github.com/virtualcell/vcell-nfsim), [vcell-hy3s](https://github.com/virtualcell/vcell-hy3s), [vcell-chombo](https://github.com/virtualcell/vcell-chombo), [vcell-mbsolver](https://github.com/virtualcell/vcell-mbsolver)); the build downloads their release binaries into `localsolvers/` (see [localsolvers/README.md](localsolvers/README.md)).
-- Requirements:  Git, Maven, Poetry, Python 3.10, Java 17
+- Requirements:  Git, Maven, Poetry, Python 3.10 and 3.11, Java 17
 
 #### Build Java and Python
 
@@ -56,7 +56,8 @@ pip install -r requirements.txt     # installs poetry
 # 1. Python packages, all seven
 for p in vcell-cli-utils docker/swarm/vcell-admin pythonCopasiOpt/vcell-opt \
          pythonVtk python-utils python-restclient pythonData ; do
-  ( cd "$p" && poetry env use 3.10 && poetry install ) || { echo "FAILED: $p"; break; }
+  py=3.10; [ "$p" = pythonVtk ] && py=3.11
+  ( cd "$p" && poetry env use $py && poetry install ) || { echo "FAILED: $p"; break; }
 done
 
 # 2. Java

@@ -14,7 +14,7 @@ environmental but are not. See [Why Python first](#why-python-first).
 |---|---|---|
 | Java | 17 | What CI and releases use; `maven.compiler.source`/`target` are 17. Newer JDKs do build the project (verified on 25), but build with 17 if you want to match CI. |
 | Maven | 3.8+ | |
-| Python | 3.10 | Exactly 3.10 — the Poetry environments are created against it. |
+| Python | 3.10 and 3.11 | 3.11 for `pythonVtk`, exactly 3.10 for the other six — the Poetry environments are created against them. `pythonVtk` pulls in Pillow through VTK, and Pillow 13, which has the 2026 critical fixes, dropped 3.10. |
 | Poetry | 1.2.2+ | `pip install -r requirements.txt` |
 | HDF5 tools | any | Only to run the tests (`h5dump`). macOS `brew install hdf5`, Ubuntu `sudo apt-get install hdf5-tools`. |
 | Docker | any | Only for the `vcell-rest` Quarkus tests, which use testcontainers. |
@@ -28,12 +28,14 @@ pip install -r requirements.txt     # installs poetry
 
 for p in vcell-cli-utils docker/swarm/vcell-admin pythonCopasiOpt/vcell-opt \
          pythonVtk python-utils python-restclient pythonData ; do
-  ( cd "$p" && poetry env use 3.10 && poetry install ) || { echo "FAILED: $p"; break; }
+  py=3.10; [ "$p" = pythonVtk ] && py=3.11
+  ( cd "$p" && poetry env use $py && poetry install ) || { echo "FAILED: $p"; break; }
 done
 ```
 
-`poetry env use 3.10` is needed locally but absent from CI, which gets 3.10 from
-`actions/setup-python`. If you manage Python with pyenv, make 3.10 visible first
+`poetry env use 3.10` is needed locally but absent from CI, which gets 3.10 as the default
+from `actions/setup-python` and selects 3.11 only for `pythonVtk`. If you manage Python with
+pyenv, make both versions visible first; for 3.10
 (`pyenv install 3.10` and either `pyenv global`/`pyenv local` it, or point Poetry
 straight at it: `poetry env use "$(pyenv root)/versions/3.10.14/bin/python3.10"`).
 

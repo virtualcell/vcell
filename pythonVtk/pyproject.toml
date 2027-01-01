@@ -6,7 +6,9 @@ authors = ["Jim Schaff <schaff.jim@gmail.com>"]
 readme = "README.md"
 
 [tool.poetry.dependencies]
-python = "^3.9"
+# 3.11, not 3.10 like the other packages: vtk declares matplotlib, matplotlib needs Pillow, and
+# the first Pillow with the 2026 critical fixes (13.0.0) dropped Python 3.10.
+python = "^3.11"
 vtk = "^9.2.6"
 thrift = "^0.16.0"
 

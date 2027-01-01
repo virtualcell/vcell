@@ -20,7 +20,10 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: ${{ env.python-version }}
+          # 3.11 is for pythonVtk only. The last version listed is the default "python".
+          python-version: |
+            3.11
+            ${{ env.python-version }}
           cache: "pip"
 
       - name: Install Dependencies
@@ -47,6 +50,7 @@ jobs:
       - name: build pythonVtk package
         run: |
           cd pythonVtk
+          poetry env use 3.11
           poetry install
           poetry run python -m pytest
 

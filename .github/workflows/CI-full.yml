@@ -50,7 +50,10 @@ jobs:
     - name: Set up Python
       uses: actions/setup-python@v5
       with:
-        python-version: ${{ env.python-version }}
+        # 3.11 is for pythonVtk only. The last version listed is the default "python".
+        python-version: |
+          3.11
+          ${{ env.python-version }}
         cache: "pip"
 
     - name: Install Dependencies
@@ -61,6 +64,7 @@ jobs:
         set -ux
         for POETRY_DIR in vcell-cli-utils docker/swarm/vcell-admin pythonCopasiOpt/vcell-opt pythonVtk python-utils python-restclient pythonData;\
         do pushd $POETRY_DIR;\
+          if [ "$POETRY_DIR" = pythonVtk ]; then poetry env use 3.11; fi;\
           poetry install;\
           poetry run python -m pytest;\
           popd;\

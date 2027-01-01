@@ -28,7 +28,8 @@ Two steps, in this order — the Python packages **first**, then Maven:
 pip install -r requirements.txt
 for p in vcell-cli-utils docker/swarm/vcell-admin pythonCopasiOpt/vcell-opt \
          pythonVtk python-utils python-restclient pythonData ; do
-  ( cd "$p" && poetry env use 3.10 && poetry install ) || { echo "FAILED: $p"; break; }
+  py=3.10; [ "$p" = pythonVtk ] && py=3.11
+  ( cd "$p" && poetry env use $py && poetry install ) || { echo "FAILED: $p"; break; }
 done
 
 # 2. Java. dependency:copy-dependencies is required, not optional - it populates
@@ -180,7 +181,7 @@ SmallRye Reactive Messaging over AMQP). Artemis is the intended destination for 
 
 ## Python Components
 
-Python 3.10 + Poetry 1.2.2+
+Python 3.10 + Poetry 1.2.2+. `pythonVtk` alone needs Python 3.11 (Pillow 13 dropped 3.10).
 
 | Package | Location |
 |---------|----------|
