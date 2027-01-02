@@ -29,11 +29,15 @@ classifiers = [
 # VALIDATE_SEDML_MODELS=True, so removing this would break SBML validation at run time with nothing
 # in the dependency graph to explain why.
 #
+# setuptools is here only to cap it. biosimulators_utils declares setuptools >=74.1.1 with no upper
+# bound but imports pkg_resources, which setuptools 82 removed. 78.1.1 has the CVE-2025-47273 fix.
+#
 # biosimulators_utils 0.2.3 is the newest release (2024-10-10); there is no upgrade to take.
 [tool.poetry.dependencies]
 python = "^3.10"
 biosimulators_utils = "^0.2.3"
 python-libsbml-experimental = "^5.20.1"
+setuptools = ">=78.1.1,<82"
 
 [tool.poetry.dev-dependencies]
 pytest = "^7.4.0"
